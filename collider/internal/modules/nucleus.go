@@ -18,6 +18,9 @@ var Owners = []Owner{
 	{Root: "platforms/macos", Modules: macosModules},
 	{Root: "platforms/android", Modules: androidModules},
 	{Root: "sdk", Modules: sdkModules},
+	// The published package's own files. SwiftPM compiles its targets in an
+	// application's build, and Collider compiles none of them.
+	{Root: "sdk/package", OwnLayout: true},
 	{Root: "desktop", Modules: desktopModules},
 	{Root: "desktop/compositor", Modules: compositorModules},
 	{Root: "desktop/shell", Modules: shellModules},

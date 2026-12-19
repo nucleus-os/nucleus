@@ -362,14 +362,14 @@ framework recipe reads every image it links and fails unless the mark names
 exactly the level. No mark shows a link that left it out. A higher one
 shows that the environment's packages need more than the products declare.
 
-An application developer links the SDK's Skia with their own toolchain, on
+An application developer links the SDK with their own toolchain, on
 a system whose start files may mark nothing. Clang has no flag that marks
 an object, so the Skia build compiles the mark into every C and C++ object
 and afterwards reads each object that holds code. The GNU linker gives a
-program the marks of the objects it takes in, and the
-[consumer check](#operation-classes) holds the application it links to the
-level. LLD drops the marks, and a program it links starts on any
-processor.
+program the marks of the objects it takes in. LLD drops them, so the SDK's
+archive also holds a check of the processor that every program links and
+runs first. The [consumer check](#operation-classes) requires it in
+programs of both linkers.
 
 Lower the level to x86-64-v2 when a machine without AVX2 enters
 [hardware qualification](../desktop/compositor/compositor-hardware-qualification.md)
@@ -778,16 +778,18 @@ and their SwiftPM consumers. The deployment target controls access to
 the Swift runtime even with the same compiler.
 The catalog declares one `sdk` configuration for both native roles. Linux
 builds its objects and links no library. macOS resolves each link unit's
-layout. Compile and link keys read these values independently. The
-`internal/applesdk` recipe owns XCFramework packaging. Linux packaging,
-DocC and the shared compiler recipes do not import it.
+layout. Compile and link keys read these values independently. Its
+`PrivateNames` compiles each module outside the public frameworks under an
+ABI name of its own. The `internal/applesdk` recipe packages macOS and
+`internal/linuxsdk` Linux, and neither imports the other.
 Package optimization for first-party Swift keys those compiles on
 imported binary modules. The macOS SDK build links
 framework install names, collecting dSYMs while the objects are available.
-Each SwiftPM product lists its complete link closure. Only public
+Each macOS product lists its complete link closure. Only public
 frameworks include textual interfaces. The separate source export for
-DocC stays out of the macOS distribution. Linux keeps a source package
-with a Skia artifact bundle. Its development prefixes install public
+DocC stays out of the macOS distribution. Linux ships
+[one archive](../distribution/swift-sdk-distribution.md#linux-sdk).
+Its development prefixes install public
 interfaces beside the libraries selected for each prefix.
 Each release role runs `sdk.surface` over the public textual interfaces
 reachable from its products. The role's `sdk.release-check` compares those

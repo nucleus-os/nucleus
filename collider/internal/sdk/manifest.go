@@ -73,14 +73,10 @@ func render(graph framework.Graph, module framework.Module, platform framework.P
 			edges = append(edges, ".product(name: "+strconv.Quote(dependency.Name)+", package: "+strconv.Quote(dependency.Package)+")")
 		}
 	}
-	// The SDK links Skia through its binary target; a root package links
-	// Skia's archives itself, so it has no such target.
+	// The documentation's sources link Skia through a binary target; a root
+	// package links Skia's archives itself, so it has no such target.
 	if module.Unit == framework.SkiaUnit && !root {
-		binary := "NucleusSkia"
-		if platform == framework.Linux {
-			binary = "NucleusSkiaLinux"
-		}
-		edges = append(edges, ".target(name: "+strconv.Quote(binary)+")")
+		edges = append(edges, ".target(name: "+strconv.Quote(MacOS.Target)+")")
 	}
 	args := []string{"name: " + quoted, "dependencies: [" + strings.Join(edges, ", ") + "]"}
 	var excludes []string
@@ -123,8 +119,8 @@ func render(graph framework.Graph, module framework.Module, platform framework.P
 	if root && module.Unit == framework.SkiaUnit && module.Name == "SkiaGraphiteBridge" {
 		flags = append(flags, framework.SkiaPackageLink()...)
 	}
-	// The SDK's Skia binary carries Skia alone; its clients link the system
-	// libraries Skia calls.
+	// That binary carries Skia alone; its clients link the system libraries
+	// Skia calls.
 	if !root && module.Name == "SkiaGraphiteBridge" {
 		flags = append(flags, framework.SkiaSystemLink(platform)...)
 	}
@@ -213,29 +209,24 @@ func QuotedList(values []string) string {
 	return strings.Join(quoted, ", ")
 }
 
-// Section renders one platform's part of the SDK manifest: the packages
-// and targets its SwiftPM evaluates, from Collider's declarations, with
-// binary as the native binary target.
-func Section(graph framework.Graph, platform framework.Platform, binary string) (string, error) {
-	return section(graph, platform, Products(graph, platform), binary)
-}
-
-func section(graph framework.Graph, platform framework.Platform, roots []string, binary string) (string, error) {
-	modules, packages, err := closure(graph, platform, roots)
+// section renders a platform's SDK as source targets: the packages and
+// targets its SwiftPM evaluates, from Collider's declarations, beside the
+// Skia binary they link.
+func section(graph framework.Graph, platform Platform) (string, error) {
+	roots := Products(graph, platform.Platform)
+	modules, packages, err := closure(graph, platform.Platform, roots)
 	if err != nil {
 		return "", err
 	}
 	var targets []string
 	for _, module := range modules {
-		target, err := render(graph, module, platform, false)
+		target, err := render(graph, module, platform.Platform, false)
 		if err != nil {
 			return "", err
 		}
 		targets = append(targets, target)
 	}
-	if binary != "" {
-		targets = append(targets, binary)
-	}
+	targets = append(targets, platform.LocalBinary())
 	var dependencies []string
 	for _, pkg := range packages {
 		if pkg.Local != "" {
@@ -244,10 +235,6 @@ func section(graph framework.Graph, platform framework.Platform, roots []string,
 		dependencies = append(dependencies, dependency(pkg))
 	}
 	var products []string
-	if platform == framework.Linux && binary != "" {
-		products = append(products, `.plugin(name: "NucleusShaders", targets: ["NucleusShaders"])`)
-		targets = append(targets, `.plugin(name: "NucleusShaders", capability: .buildTool(), dependencies: ["slangc"])`)
-	}
 	for _, name := range roots {
 		quoted := strconv.Quote(name)
 		products = append(products, ".library(name: "+quoted+", targets: ["+quoted+"])")

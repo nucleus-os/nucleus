@@ -84,7 +84,7 @@ func Check(slice Slice, report task.Task) task.Task {
 				return nil, err
 			}
 			if slice.Platform == sdk.Linux {
-				bundles = append(bundles, filepath.Join(pkg, slice.Platform.Bundle), filepath.Join(pkg, sdk.Slang.Bundle))
+				bundles = append(bundles, filepath.Join(pkg, sdk.Slang.Bundle))
 			}
 			for _, bundle := range bundles {
 				if err := os.RemoveAll(bundle); err != nil {

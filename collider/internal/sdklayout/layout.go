@@ -2,12 +2,13 @@
 // on. It holds only those names, so it changes only with the layout.
 package sdklayout
 
-// LinuxSkiaBundle is the SwiftPM artifact bundle that carries the Linux Skia
-// library and headers.
-const LinuxSkiaBundle = "NucleusSkiaLinux.artifactbundle"
-
 // SkiaXCFramework is the macOS Skia library the SDK package declares.
 const SkiaXCFramework = "NucleusSkia.xcframework"
+
+// ProcessorCheck is the symbol of the check every Linux program that links
+// the SDK carries: on a processor below the one the SDK is compiled for it
+// says so and exits.
+const ProcessorCheck = "nucleus_requires_processor"
 
 // VersionPlaceholder stands for the version in what is built before the
 // version has a number: the manifest's download addresses and the

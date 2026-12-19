@@ -75,9 +75,9 @@ that applications, engine users, and third-party developers build against.
   - Linux development prefixes include public interfaces beside the
     libraries the session and shell load. Independently installed
     applications resolve their own [SDK dependencies](../distribution/swift-sdk-distribution.md#runtime-compatibility).
-  - Where SwiftPM cannot consume a binary Swift module, as on Linux, the
-    SDK's slice ships the frameworks' sources, built from the same
-    declarations.
+  - On Linux the SDK ships the same interfaces with
+    [one static archive](../distribution/swift-sdk-distribution.md#linux-sdk)
+    of every module, which an application links into its program.
   - GPU consumers build against `NucleusGPU`.
     Engine-specific code stays outside the platform SDK.
   - [Aufbau](../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutSolver.swift)

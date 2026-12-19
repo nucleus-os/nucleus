@@ -297,7 +297,7 @@ func TestCatalogKeys(t *testing.T) {
 			for _, name := range names {
 				switch name {
 				case "sdk.release", "sdk.package.macos", "sdk.slice.macos", "sdk.release-check.macos-arm64", "sdk.consumer.macos-arm64":
-				case "sdk.surface.macos-arm64", "sdk.surface.linux-x86_64", "sdk.release-check.linux-x86_64", "sdk.package.linux":
+				case "sdk.surface.macos-arm64", "sdk.surface.linux-x86_64", "sdk.slice.linux", "sdk.release-check.linux-x86_64", "sdk.consumer.linux-x86_64", "sdk.package.linux":
 					if edit == "link" {
 						t.Errorf("link layout reached %s", name)
 					}

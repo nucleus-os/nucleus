@@ -1,7 +1,8 @@
 # Prebuilt Swift SDK plan
 
-Status: active. Phase 1 is complete and Phase 2 is next. The [published SDK](swift-sdk-distribution.md)
-keeps its macOS frameworks and Linux sources until the phases below replace them.
+Status: active. Phases 1 and 2 are complete and Phase 3 is next. The [published SDK](swift-sdk-distribution.md)
+keeps its macOS frameworks until Phase 3 replaces them, and its Linux
+sources until the next version.
 
 ## Invariant
 
@@ -66,9 +67,7 @@ with Xcode 27.3, on 2026-12-19, before Phase 1 froze any layout.
 | --- | --- |
 | Linux, no flags | The GPU, Foundation, layout and desktop clients build and pass in debug and release. A clean build of the whole consumer takes 9 to 10 s, against 22 s debug and 42 s release from source. |
 | Linux, Swift 6.4.3 client | The same four pass in release against an archive built by 6.4.4. |
-| Linux, static Swift runtime | Passes with LLD and explicit flags. The default linker leaves Foundation symbols undefined. |
 | Linux, public API benchmark | 0.96 of the source build's time overall, with the [Phase 1](#phase-1--build-the-sdks-objects-once-on-every-role) layouts. |
-| Linux, download | 54 MB for the archive, without Slang. |
 | macOS static, no linker settings | The GPU, Foundation and layout clients build and pass in debug and release. Xcode builds the windowed client, which was not launched. A hardened, ad hoc signed bundle of the layout client runs. LLDB prints Nucleus values and stops in NucleusUI with file and line. |
 | macOS static against dynamic, public API benchmark | 0.97 over 20 alternating rounds. Frame reads take 0.89, and the other four operations 0.98 to 1.00. |
 | macOS static against dynamic, launch of the layout client | 5.4 against 15.7 ms warm, and 98 against 1,107 ms for the first launch of a fresh copy. |
@@ -113,30 +112,37 @@ layout styles with no dominant function.
 
 ## Phase 2 — Ship the Linux archive
 
-Replace the Linux source slice. Merge the SDK's objects and Skia into one
-archive with the linker script, interfaces and link target described above.
-Delete the source closure, the Skia artifact bundle, its header tree and the
-manifest rendering that only they used.
+Complete. The [Linux SDK](swift-sdk-distribution.md#linux-sdk) is one archive
+with its interfaces. It replaced the source slice, the Skia artifact
+bundle and the development packages a client had to install. The
+[`internal/linuxsdk`](../../collider/internal/linuxsdk/linux.go) recipe
+assembles it and fails if any symbol in it stays undefined.
 
-Remove the development packages from the client's requirements. Try link-time
-stubs for the system libraries in the auxiliary directory, so a client needs
-only the runtime libraries a desktop already has. Keep a package that
-cannot be removed and name it in the README.
+The archive keeps its debug information, about 10 MB of the download, for
+crash traces that name Nucleus files. Of the 3,056 Skia objects it holds the 1,128
+that Nucleus can reach. The static Swift runtime requires LLD.
 
-Choose what debug information the archive carries by measuring the download,
-the link and a symbolized backtrace through NucleusUI. Check that LLDB
-prints Nucleus values in a debug client, and record what each sanitizer
-reports when only the client is instrumented. Keep the loader's
-refusal of processors below x86-64-v3, or replace it with a check that names
-the requirement.
+Two names would otherwise clash in an application: a package Nucleus also
+uses, such as `swift-system`, and a module named as one of Nucleus's internal
+ones. [Private names](swift-sdk-distribution.md#linux-sdk) keep them apart.
 
-Make `--static-swift-stdlib` work without a library search path. If the
-default linker cannot, require LLD and state the one command in the README.
+**Gate evidence.** In an Ubuntu 26.04 container without network access,
+holding the toolchain, the packages its installation names and seven runtime
+libraries:
 
-**Gate.** On a clean Ubuntu host with only the toolchain and the named
-packages, all consumer clients build and run in debug and release with no
-flags. Clients need no C++ interoperability setting unless they use C++.
-The static-runtime release build runs on a host without Swift.
+| Check | Result |
+| --- | --- |
+| Consumer, no flags or C++ settings | Every client builds in 7.7 s and passes in debug. |
+| Consumer, release with the static runtime | Builds in 5.4 s. Every client passes without a toolchain on the host and loads no Swift library. |
+| Application with its own `swift-system`, `Renderer` module, libpng, HarfBuzz and FreeType functions and `xdg_wm_base_interface` | Links and runs in debug and release. |
+| Emulated processor below x86-64-v3 | Both builds name the requirement and exit. Both run on an emulated Haswell. |
+| Windowed client, static release build | Opens and draws its shader and blur in a headless compositor on an RTX 4090. This ran outside the container. |
+| Crash through NucleusUI | The trace names Nucleus files and lines. LLDB prints Nucleus values. |
+| Sanitizers, only the client instrumented | The four headless clients run clean under the address, undefined behavior and thread sanitizers, measured before the archive was trimmed. |
+| Download | 33 MB, and 20 MB for the Slang compiler. |
+
+Hosted CI repeats the consumer with no development package of a library the
+SDK uses.
 
 ## Phase 3 — Ship the macOS archive
 
@@ -144,6 +150,9 @@ Replace the dynamic frameworks with one static XCFramework. Delete the
 dynamic framework layout, dSYM collection, the runpath instructions and the
 executable swap, which tests replacing a library no client loads any longer.
 Keep the public API and ABI reports, because `collider ci changes` reads breaks from them.
+Rename the archive's C symbols as the Linux recipe does, since a static
+archive loses the separation that frameworks gave them. The `sdk`
+configuration already gives internal Swift modules private names on macOS.
 
 The [trial](#evidence) found no runtime or launch regression and large launch
 and size gains. Repeat it on the `sdk` configuration's objects with the windowed

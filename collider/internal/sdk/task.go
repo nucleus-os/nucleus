@@ -32,32 +32,27 @@ type Platform struct {
 	// Platform as Collider's declarations do.
 	Name, OS string
 	Platform framework.Platform
-	// Binary produces the native Skia binary, a tar or a zip of Bundle.
-	Binary string
 	// Target is the binary target's name, and Bundle its directory.
 	Target, Bundle string
 }
 
-// Platforms are the SDK's slices.
+// Platforms are the SDK's slices, and Slang the shader compiler the Linux
+// one downloads beside its own binary.
 var (
-	Slang = Platform{Name: "linux", OS: "Linux", Platform: framework.Linux, Binary: slang.Linux, Target: "slangc", Bundle: slang.Bundle}
+	Slang = Platform{Name: "linux", OS: "Linux", Platform: framework.Linux, Target: "slangc", Bundle: slang.Bundle}
 	MacOS = Platform{
-		Name: "macos", OS: "macOS", Platform: framework.MacOS, Binary: "sdk.skia-framework.macos",
+		Name: "macos", OS: "macOS", Platform: framework.MacOS,
 		Target: "NucleusSkia", Bundle: sdklayout.SkiaXCFramework,
 	}
 	Linux = Platform{
-		Name: "linux", OS: "Linux", Platform: framework.Linux, Binary: "sdk.skia-bundle.linux",
-		Target: "NucleusSkiaLinux", Bundle: sdklayout.LinuxSkiaBundle,
+		Name: "linux", OS: "Linux", Platform: framework.Linux,
+		Target: "NucleusLinux", Bundle: "NucleusLinux.xcframework",
 	}
 )
 
-// binarySlot is the output of the platform's binary task.
-func (platform Platform) binarySlot() string {
-	if platform == MacOS {
-		return "framework"
-	}
-	return "zip"
-}
+// MacOSSkia produces the macOS Skia binary the documentation's sources
+// compile against.
+const MacOSSkia = "sdk.skia-framework.macos"
 
 // Asset is the file name of the platform's binary download.
 func (platform Platform) Asset() string { return platform.Bundle + ".zip" }
@@ -81,24 +76,23 @@ func (platform Platform) LocalBinary() string {
 	return ".binaryTarget(name: " + strconv.Quote(platform.Target) + ", path: " + strconv.Quote(platform.Bundle) + ")"
 }
 
-// Slice assembles the platform's SDK package from Collider's declarations,
-// the sources they reach, and its binary. It reads no tools, so any host
-// derives the same bytes. Its outputs are the package with the binary in
-// place, as a consumer of an unpublished build resolves it; the binary's
-// download; and the platform's manifest section as the release declares it.
-func Slice(graph framework.Graph, name string, platform Platform) task.Task {
-	needs := []string{platform.Binary}
-	localBinary := platform.LocalBinary()
-	if platform == Linux {
-		needs = append(needs, slang.Linux)
-		localBinary += ", " + Slang.LocalBinary()
+// DocumentationSources assembles the macOS SDK as a source package, which
+// DocC reads. No SDK ships it. It reads no tools, so any host derives the
+// same bytes.
+func DocumentationSources(graph framework.Graph, name string) task.Task {
+	sources := func(ctx context.Context, env *task.Env) (SourcePackage, error) {
+		products := Products(graph, MacOS.Platform)
+		if err := notices.CheckSDK(env.Workspace, graph, MacOS.Platform, products); err != nil {
+			return SourcePackage{}, err
+		}
+		return ResolveSourcePackage(ctx, env.Workspace, graph, MacOS.Platform, products, []string{PackageFiles})
 	}
 	return task.Task{
-		Name: name, Needs: needs,
+		Name: name, Needs: []string{MacOSSkia},
 		Recipe:  recipe,
-		Outputs: []string{"package", "assets", "section"},
+		Outputs: []string{"package"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
-			source, err := platform.sources(ctx, env, graph)
+			source, err := sources(ctx, env)
 			if err != nil {
 				return identity.Inputs{}, err
 			}
@@ -106,108 +100,44 @@ func Slice(graph framework.Graph, name string, platform Platform) task.Task {
 			if err != nil {
 				return identity.Inputs{}, err
 			}
-			consumed := make(map[string]string)
-			if consumed["binary"], err = env.Digest(platform.Binary, platform.binarySlot()); err != nil {
+			binary, err := env.Digest(MacOSSkia, "framework")
+			if err != nil {
 				return identity.Inputs{}, err
 			}
-			if platform == Linux {
-				if consumed["slang"], err = env.Digest(slang.Linux, "archive"); err != nil {
-					return identity.Inputs{}, err
-				}
-			}
-			section, err := Section(graph, platform.Platform, localBinary)
-			return identity.Inputs{Arguments: []string{platform.Name, section}, Sources: append(source.Sources, terms...), Consumed: consumed}, err
+			section, err := section(graph, MacOS)
+			return identity.Inputs{Arguments: []string{section}, Sources: append(source.Sources, terms...), Consumed: map[string]string{"binary": binary}}, err
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
-			source, err := platform.sources(ctx, env, graph)
+			source, err := sources(ctx, env)
 			if err != nil {
 				return nil, err
 			}
-			binary, err := env.Fetch(ctx, platform.Binary, platform.binarySlot())
+			binary, err := env.Fetch(ctx, MacOSSkia, "framework")
 			if err != nil {
 				return nil, err
 			}
 			pkg := filepath.Join(directory, "package")
-			local, err := Section(graph, platform.Platform, localBinary)
+			section, err := section(graph, MacOS)
 			if err != nil {
 				return nil, err
 			}
-			if err := source.Stage(pkg, []byte(Manifest([]Part{{OS: platform.OS, Section: local}}))); err != nil {
+			if err := source.Stage(pkg, []byte(Manifest([]Part{{OS: MacOS.OS, Section: section}}))); err != nil {
 				return nil, err
 			}
 			if err := notices.Install(env.Workspace, pkg, notices.SDK); err != nil {
 				return nil, err
 			}
-			assets := filepath.Join(directory, "assets")
-			if err := os.Mkdir(assets, 0755); err != nil {
+			staging := filepath.Join(directory, "binary")
+			if err := archive.Extract(binary, staging); err != nil {
+				return nil, fmt.Errorf("unpack %s: %w", MacOS.Bundle, err)
+			}
+			if err := os.Rename(filepath.Join(staging, MacOS.Bundle), filepath.Join(pkg, MacOS.Bundle)); err != nil {
 				return nil, err
 			}
-			asset := filepath.Join(assets, platform.Asset())
-			if err := platform.placeBinary(binary, pkg, asset); err != nil {
-				return nil, err
-			}
-			checksum, err := SHA256File(asset)
-			if err != nil {
-				return nil, err
-			}
-			remoteBinary := platform.RemoteBinary(checksum)
-			if platform == Linux {
-				tool, err := env.Fetch(ctx, slang.Linux, "archive")
-				if err != nil {
-					return nil, err
-				}
-				if err := extractBundleZip(tool, pkg, slang.Bundle); err != nil {
-					return nil, err
-				}
-				if err := CopyFile(tool, filepath.Join(assets, Slang.Asset())); err != nil {
-					return nil, err
-				}
-				toolChecksum, err := SHA256File(tool)
-				if err != nil {
-					return nil, err
-				}
-				remoteBinary += ", " + Slang.RemoteBinary(toolChecksum)
-			}
-			remote, err := Section(graph, platform.Platform, remoteBinary)
-			if err != nil {
-				return nil, err
-			}
-			section := filepath.Join(directory, "section")
-			if err := os.WriteFile(section, []byte(remote), 0644); err != nil {
-				return nil, err
-			}
-			return PackageOutputs(pkg, assets, section)
+			output := pkg + ".tar"
+			return map[string]string{"package": output}, archive.Write(pkg, output)
 		},
 	}
-}
-
-func (platform Platform) sources(ctx context.Context, env *task.Env, graph framework.Graph) (SourcePackage, error) {
-	products := Products(graph, platform.Platform)
-	if err := notices.CheckSDK(env.Workspace, graph, platform.Platform, products); err != nil {
-		return SourcePackage{}, err
-	}
-	return ResolveSourcePackage(ctx, env.Workspace, graph, platform.Platform, products, []string{PackageFiles})
-}
-
-// placeBinary puts the binary in the package and writes its download: the
-// zip SwiftPM fetches, holding the bundle at its root.
-func (platform Platform) placeBinary(binary, pkg, asset string) error {
-	if platform.binarySlot() == "zip" {
-		if err := extractBundleZip(binary, pkg, platform.Bundle); err != nil {
-			return err
-		}
-		return CopyFile(binary, asset)
-	}
-	if err := archive.Extract(binary, filepath.Join(pkg, ".binary")); err != nil {
-		return fmt.Errorf("unpack %s: %w", platform.Bundle, err)
-	}
-	if err := os.Rename(filepath.Join(pkg, ".binary", platform.Bundle), filepath.Join(pkg, platform.Bundle)); err != nil {
-		return err
-	}
-	if err := os.Remove(filepath.Join(pkg, ".binary")); err != nil {
-		return err
-	}
-	return archive.WriteZip(filepath.Join(pkg, platform.Bundle), asset)
 }
 
 // PackageOutputs archives a staged snapshot and its individual downloads.

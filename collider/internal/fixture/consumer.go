@@ -4,18 +4,21 @@ package fixture
 
 import (
 	"context"
+	"debug/elf"
 	"encoding/json"
 	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/macroot"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/sdklayout"
 	"github.com/nucleus-os/nucleus/collider/internal/sdkrepo"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
@@ -37,12 +40,13 @@ type Record struct {
 	Ran     []string `json:"ran"`
 }
 
-// LinuxPackages are the development packages the SDK's README tells a Linux
-// application developer to install, and the Vulkan driver the GPU client
-// renders through without a GPU.
-var LinuxPackages = []string{
-	"libdrm-dev", "libfontconfig-dev", "libfreetype-dev", "libgbm-dev", "libsystemd-dev", "libvulkan-dev",
-	"libwayland-dev", "libxkbcommon-dev", "mesa-vulkan-drivers", "pkgconf", "zlib1g-dev",
+// linuxPackages are the system libraries an application loads, which every
+// desktop installs, and the Vulkan driver the GPU client renders through
+// without a GPU. None is a development package: the SDK holds what a link
+// needs of these libraries.
+var linuxPackages = []string{
+	"libdrm2", "libfontconfig1", "libgbm1", "libsystemd0", "libvulkan1", "libwayland-client0", "libxkbcommon0",
+	"mesa-vulkan-drivers",
 }
 
 // toolchainPackages are what the stock Swift toolchain asks of an Ubuntu
@@ -56,17 +60,64 @@ var toolchainPackages = []string{
 	"libxml2-16",
 }
 
+// staticRuntime are the arguments the README gives for a program that holds
+// the Swift runtime. The default linker drops symbols the static Foundation
+// needs, so LLD links it.
+var staticRuntime = []string{"--static-swift-stdlib", "-Xswiftc", "-use-ld=lld"}
+
+// holdsSwift requires the program at path to load no library of the Swift
+// runtime.
+func holdsSwift(path string) error {
+	file, err := elf.Open(path)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	libraries, err := file.ImportedLibraries()
+	if err != nil {
+		return err
+	}
+	for _, library := range libraries {
+		for _, runtime := range []string{"libswift", "libFoundation", "lib_Foundation", "libdispatch", "libBlocksRuntime"} {
+			if strings.HasPrefix(library, runtime) {
+				return fmt.Errorf("%s loads %s", path, library)
+			}
+		}
+	}
+	return nil
+}
+
+// checksProcessor requires the program at path to hold the SDK's check of
+// the processor it starts on.
+func checksProcessor(path string) error {
+	file, err := elf.Open(path)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	symbols, err := file.Symbols()
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(symbols, func(symbol elf.Symbol) bool {
+		return symbol.Name == sdklayout.ProcessorCheck && symbol.Section != elf.SHN_UNDEF
+	}) {
+		return fmt.Errorf("%s does not check its processor", path)
+	}
+	return nil
+}
+
 // Consumer resolves the platform's SDK slice as the published package,
 // builds the consumer fixture against it with the role's plain
-// swift build, and runs the headless clients. On Linux, dependency resolution
-// reaches the network and the build and run are offline. It runs on the
-// host itself, as an application developer's build does: on Linux with the
-// stock toolchain of the Swift tree and the host's own installation of what
-// that toolchain asks of a host and of the packages the README names.
+// swift build, and runs the headless clients. On Linux nothing reaches the
+// network, and a second, release build holds the Swift runtime. It runs on
+// the host itself, as an application developer's build does: on Linux with
+// the stock toolchain of the Swift tree, the host's own installation of what
+// that toolchain asks of a host, and the system libraries a desktop has.
 func Consumer(name, owner, slice string) task.Task {
 	tools := []string{"swift"}
 	if owner == role.Linux {
-		tools = slices.Concat(toolchainPackages, LinuxPackages)
+		tools = slices.Concat(toolchainPackages, linuxPackages)
 	}
 	return task.Task{
 		Name:    name,
@@ -134,20 +185,20 @@ func Consumer(name, owner, slice string) task.Task {
 			variables = append(variables, "PATH="+filepath.Dir(swift)+":/usr/bin:/bin")
 			state := filepath.Join(directory, "swiftpm-state")
 			isolation := []string{"--security-path", filepath.Join(state, "security"), "--cache-path", filepath.Join(state, "cache")}
-			command := func(offline bool, args ...string) process.Command {
-				return process.Command{Path: swift, Args: args, Dir: work, Env: variables, Isolated: offline && owner == role.Linux}
+			command := func(args ...string) process.Command {
+				return process.Command{Path: swift, Args: args, Dir: work, Env: variables, Isolated: owner == role.Linux}
+			}
+			build := func(args ...string) process.Command {
+				return command(slices.Concat([]string{"build", "--disable-automatic-resolution", "--disable-dependency-cache"}, isolation, args)...)
 			}
 			mirror := (&url.URL{Scheme: "file", Path: filepath.Join(repository, "nucleus-sdk.git")}).String()
 			actions := []task.Action{
-				{Name: name + ".mirror", Command: command(false, "package", "config", "set-mirror", "--original", sdkURL, "--mirror", mirror)},
+				{Name: name + ".mirror", Command: command("package", "config", "set-mirror", "--original", sdkURL, "--mirror", mirror)},
 				{
 					Name: name + ".resolve", After: []string{name + ".mirror"},
-					Command: command(false, append([]string{"package", "resolve", "--disable-dependency-cache"}, isolation...)...),
+					Command: command(append([]string{"package", "resolve", "--disable-dependency-cache"}, isolation...)...),
 				},
-				{
-					Name: name + ".build", After: []string{name + ".resolve"}, Exclusive: true,
-					Command: command(true, append([]string{"build", "--disable-automatic-resolution", "--disable-dependency-cache"}, isolation...)...),
-				},
+				{Name: name + ".build", After: []string{name + ".resolve"}, Exclusive: true, Command: build()},
 			}
 			clients := []string{"GPUConsumer", "FoundationConsumer", "RetainedLayoutConsumer"}
 			if owner == role.Linux {
@@ -158,19 +209,40 @@ func Consumer(name, owner, slice string) task.Task {
 				action := name + ".run." + client
 				actions = append(actions, task.Action{
 					Name: action, After: []string{after},
-					Command: command(true, append(append([]string{"run", "--skip-build"}, isolation...), client)...),
+					Command: command(append(append([]string{"run", "--skip-build"}, isolation...), client)...),
 				})
 				after = action
+			}
+			release := filepath.Join(work, ".build", "release")
+			if owner == role.Linux {
+				// The programs an application ships.
+				actions = append(actions, task.Action{
+					Name: name + ".build-release", After: []string{after}, Exclusive: true,
+					Command: build(append([]string{"-c", "release"}, staticRuntime...)...),
+				})
+				for _, client := range clients {
+					actions = append(actions, task.Action{
+						Name: name + ".run-release." + client, After: []string{name + ".build-release"},
+						Command: process.Command{Path: filepath.Join(release, client), Dir: release, Env: variables, Isolated: true},
+					})
+				}
 			}
 			if err := env.Execute(ctx, actions); err != nil {
 				return nil, err
 			}
 			if owner == role.Linux {
-				// The SDK's Skia is compiled for the processor Linux products
-				// need and carries its mark, so the application a developer
-				// links from it is refused by name on a lesser processor.
-				if err := linuxroot.RequireProcessor(filepath.Join(work, ".build", "debug", application)); err != nil {
-					return nil, err
+				for _, client := range append(slices.Clone(clients), application) {
+					if err := holdsSwift(filepath.Join(release, client)); err != nil {
+						return nil, err
+					}
+				}
+				// The SDK is compiled for the processor Linux products need,
+				// and every program linked from it checks for that processor,
+				// by either linker and however little of Nucleus it uses.
+				for _, configuration := range []string{"debug", "release"} {
+					if err := checksProcessor(filepath.Join(work, ".build", configuration, "FoundationConsumer")); err != nil {
+						return nil, err
+					}
 				}
 			}
 			digest, err := env.Digest(slice, "package")

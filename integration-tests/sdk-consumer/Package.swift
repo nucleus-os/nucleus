@@ -7,10 +7,12 @@ let linuxTargets: [Target] = [
     .executableTarget(
         name: "DesktopConsumer",
         dependencies: [
+            "Renderer",
             .product(name: "NucleusDesktop", package: "nucleus-sdk"),
             .product(name: "NucleusSessionProtocol", package: "nucleus-sdk"),
-        ],
-        swiftSettings: [.interoperabilityMode(.Cxx)])
+        ]),
+    // An application's module can share its name with one inside Nucleus.
+    .target(name: "Renderer"),
 ]
 #else
 let shaderPlugins: [Target.PluginUsage] = []
@@ -35,7 +37,6 @@ let package = Package(
             dependencies: [
                 .product(name: "Nucleus", package: "nucleus-sdk")
             ],
-            swiftSettings: [.interoperabilityMode(.Cxx)],
             linkerSettings: runtime),
         .executableTarget(
             name: "FoundationConsumer",
@@ -43,18 +44,14 @@ let package = Package(
             linkerSettings: runtime),
         .target(
             name: "PortableAuthoringClient",
-            dependencies: [.product(name: "Nucleus", package: "nucleus-sdk")],
-            swiftSettings: [.interoperabilityMode(.Cxx)]),
+            dependencies: [.product(name: "Nucleus", package: "nucleus-sdk")]),
         .executableTarget(
             name: "SDKConsumer",
             dependencies: [.product(name: "Nucleus", package: "nucleus-sdk")],
-            swiftSettings: [.interoperabilityMode(.Cxx)],
             linkerSettings: runtime),
         .executableTarget(
             name: "GPUConsumer",
             dependencies: [.product(name: "NucleusGPU", package: "nucleus-sdk")],
             exclude: ["Shaders"],
-            swiftSettings: [.interoperabilityMode(.Cxx)],
             linkerSettings: runtime, plugins: shaderPlugins),
-    ] + linuxTargets,
-    cxxLanguageStandard: .cxx20)
+    ] + linuxTargets)

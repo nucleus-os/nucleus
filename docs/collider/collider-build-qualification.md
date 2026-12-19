@@ -261,8 +261,8 @@ task is built, so build the Linux package to see what the edit reaches.
 
 | Edit | Changes | Must keep its key |
 | --- | --- | --- |
-| A public member of a shared framework | Both slices, both surfaces, both release checks and consumers, the documentation | The prebuilt Skia bundles |
-| A Linux implementation that ships as source | `sdk.slice.linux`, its release check and consumer, `sdk.package.linux` | Every macOS task, the documentation and, once built, `sdk.surface.linux-x86_64` |
+| A public member of a shared framework | Both slices, both surfaces, both release checks and consumers, the documentation | Both Skia prebuilts and the documentation's Skia framework |
+| A Linux implementation outside the public frameworks | `sdk.slice.linux`, its release check and consumer, `sdk.package.linux` | Every macOS task, the documentation and, once built, `sdk.surface.linux-x86_64` |
 | A role's baseline in `sdk/abi` | That role's release check | Both slices, both surfaces, the other role's release check and package |
 | The package README | Both slices, both release checks and consumers, both packages, the documentation | Every framework product and both surfaces |
 
@@ -308,8 +308,7 @@ From `collider/`, set `NUCLEUS_SDK_CANDIDATE` to that file and run
 on each role: a fresh application resolves the package through a SwiftPM
 mirror of the public URL, takes the archive's binaries from SwiftPM's
 download cache, builds and runs. A role's own package archive stands in for
-the release there. Check that macOS uses XCFrameworks without compiling Nucleus
-sources, and that Linux builds from source with its native artifact bundle.
+the release there. Check that neither platform compiles Nucleus sources.
 On macOS the test first links the two executables with the newest public
 version and afterwards runs them beside the candidate's frameworks, as
 [native SDK delivery](#native-sdk-delivery) describes.
@@ -1840,8 +1839,10 @@ generation:
    changes with it.
 2. Plan the hosted Linux selection. Every Linux key changes.
 3. Build `sdk.consumer.linux-x86_64` and the isolated test lanes on a host
-   whose own start files name no level. The framework links, the Skia
-   build and the consumer check each read the marks they require.
+   whose own start files name no level. The framework links and the Skia
+   build read the marks they require, and the consumer check finds the
+   SDK's own [processor check](../distribution/swift-sdk-distribution.md#linux-sdk)
+   in programs of both linkers.
 4. Read one linked program and one library with `readelf -n`, and count
    the level's instructions in a Swift library against the previous
    build's.

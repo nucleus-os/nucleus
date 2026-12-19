@@ -33,8 +33,8 @@ on the command line.
   every platform's downloads.
 - Its manifest declares only the public products. It carries no
   `unsafeFlags`, so SwiftPM accepts it as a version-pinned remote dependency.
-- macOS consumes verified XCFrameworks and Linux
-  consumes sources plus native artifact bundles. Verify every downloaded
+- macOS consumes verified dynamic XCFrameworks and Linux one static XCFramework.
+  Neither compiles Nucleus. Verify every downloaded
   asset by digest before making its version available.
 
 ### Web distribution
@@ -311,8 +311,8 @@ repository as macOS.
 
 - **Slices.** Each platform's SDK is a slice its own role produces and tests
   without the other. Each slice supplies a resolved manifest section and the
-  payload for its own platform. The macOS section names binary frameworks.
-  Linux includes its Swift source closure and native binary dependencies.
+  payload for its own platform. The macOS section names binary frameworks,
+  and the Linux section one archive and the Slang compiler.
   A slice has two forms: its binary in place, which the role's consumer
   test resolves, and its binary as a checksummed download, which the
   release carries. Verify each slice in its own role before joining them:
@@ -323,29 +323,32 @@ repository as macOS.
   `#if os(macOS)` and `#elseif os(Linux)` sections are the slices' sections,
   so each platform evaluates only its own targets and downloads only its own
   binary, and the joined sources, where a path two slices carry must hold the
-  same bytes. Collider
-  renders each section from its framework declarations: Linux system
-  libraries as `.systemLibrary` targets and typed `.linkedLibrary` settings
-  rather than private pkg-config files, and experimental features as
-  `.enableExperimentalFeature`, so every Linux setting the SDK closure reads is
-  one the SDK can carry. Pin dependencies such as `swift-system` to the revisions the
-  declarations name.
-- **Native libraries.** `NucleusSkiaLinux.artifactbundle` is a SwiftPM
-  static-library artifact bundle: one x86_64 `libNucleusSkia.a`, merged by
-  `llvm-ar` from the archives the monorepo's Linux builds link, and
-  one header tree the compiler discovers from the SDK's bridges. The bridges
-  search Skia's checkout and dependencies, `src`, the vendored Vulkan headers,
-  and Vulkan Memory Allocator, in the monorepo's Linux order; one list drives
-  both the discovery pass and the bundle's `headerPaths`, so a consumer
-  compiles the bridges against the directories their headers were found in.
-  Skia's ICU headers sit at the top of the tree, where they include one
-  another as `unicode/NAME`. The archive links that ICU, and the top comes
-  ahead of any ICU a platform installs, so a consumer needs no ICU package
-  and never compiles against one ICU while linking another. The macOS
-  XCFramework's headers carry them the same way.
-  The tree carries the toolchain's `<swift/bridging>` as well, at its
-  toolchain-relative path, because a stock Linux toolchain's clang does not
-  search the toolchain's own `usr/include`. Each binary ships zipped as a
+  same bytes. Each Linux product lists the archive and `NucleusLink`, a source
+  target that imports the Swift modules whose libraries the archive needs.
+  The SDK has no package dependencies.
+- **Archive.** `NucleusLinux.xcframework` holds the public modules' textual
+  interfaces and one x86_64 static library. The declared library is a linker
+  script. Its `DebugSymbolsPath` directory, whose contents Swift Build copies
+  beside the library, holds what the script names:
+  - the archive of every module's `sdk` objects and the Skia objects they can
+    reach, with debug information, so a crash trace names Nucleus files;
+  - the toolchain's two C++ interoperability libraries, which a static
+    runtime's search path lacks;
+  - a stub for each system library, which exports under the library's soname
+    only the symbols the archive uses. An application needs no
+    development package, and loads only the libraries it reaches.
+
+  The slice links the whole archive once with no symbol left undefined, so a
+  missing stub or object fails its build.
+- **Private names.** An application can link its own `swift-system` or libpng,
+  implement a Wayland protocol itself, or name a module `Renderer`. The `sdk`
+  configuration compiles every module outside the public frameworks under an
+  ABI name of Nucleus's own, and the archive prefixes every C symbol that is
+  not already Nucleus's. C++ symbols keep their names.
+- **Processor.** Every program that links the archive checks for x86-64-v3
+  before its initializers run, and otherwise names the requirement and exits.
+  The loader's own refusal depends on a mark that LLD drops.
+- **Downloads.** Each binary ships zipped as a
   release asset beside the platform's others, and the manifest
   declares it as a remote binary target, so the package repository holds only
   sources. Collider writes the zip itself, so its bytes follow its contents,
@@ -353,12 +356,10 @@ repository as macOS.
   tree's `release.json` tells the publisher each asset's checksum,
   the package's entries and the placeholder the manifest and the site hold
   for the version.
-- **Static linking.** SwiftPM compiles the SDK's sources into the
-  application, so a program loads no Nucleus library.
-  `--static-swift-stdlib` links the Swift runtime in as well. Swift keeps
-  `libswiftCxx.a` and `libswiftCxxStdlib.a`, which C++ interoperability
-  links, only in its dynamic library directory, so the build must name that
-  directory. The [package README](../../sdk/package/README.md) gives the
+- **Static linking.** A Linux program loads no Nucleus library.
+  `--static-swift-stdlib` links the Swift runtime in as well. It requires LLD,
+  because the default linker leaves the static Foundation's symbols
+  undefined. The [package README](../../sdk/package/README.md) gives the
   command. A macOS program loads the XCFrameworks and the system's runtime
   until the [macOS archive](prebuilt-swift-sdk-plan.md#phase-3--ship-the-macos-archive) ships.
 - **Products.** `Nucleus` and `NucleusFoundation` carry their Linux closure,
@@ -366,10 +367,11 @@ repository as macOS.
   `NucleusDesktop` and `NucleusSessionProtocol`. `NucleusGPU` on Linux
   carries math, GPU interfaces and profiling. Its Vulkan backend joins with
   Phase 2 of the [GPU plan](../graphics/nucleus-gpu-plan.md).
-- **Consumer.** The consumer fixture builds on Linux too. Collider resolves it
-  on the host against the Linux slice, then builds it offline in the Linux
-  role's sandbox with the host's toolchain. It runs the GPU, foundation
-  and layout clients on both hosts and the desktop and session client on Linux.
+- **Consumer.** The consumer fixture builds on Linux too. Collider resolves and
+  builds it offline on the host with the stock toolchain, and declares no
+  development package of a library the SDK uses. It runs the GPU, foundation
+  and layout clients on both hosts and the desktop and session client on Linux,
+  where a second, release build holds the Swift runtime.
 - **Samples.** The [native samples workflow](https://github.com/nucleus-os/samples/actions/workflows/samples.yml)
   builds each supported package with ordinary SwiftPM on Ubuntu and macOS.
   Repository changes exercise tracked pins. Release runs resolve the

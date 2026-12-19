@@ -45,6 +45,10 @@ type Configuration struct {
 	// that hold the Swift runtime.
 	Testing        string
 	DisableTesting bool
+	// PrivateNames puts the symbols of every Swift library outside the
+	// public frameworks under a module name of Nucleus's own. A program
+	// that links Nucleus can then hold a module or package of the same name.
+	PrivateNames bool
 	// Layout resolves a unit's installed paths before key derivation.
 	Layout func(unit string) LibraryLayout
 	// Sanitizer is the sanitizer the configuration instruments with.

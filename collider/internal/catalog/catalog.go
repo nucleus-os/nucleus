@@ -22,6 +22,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/generated"
 	"github.com/nucleus-os/nucleus/collider/internal/layoutbench"
 	"github.com/nucleus-os/nucleus/collider/internal/layoutreport"
+	"github.com/nucleus-os/nucleus/collider/internal/linuxsdk"
 	"github.com/nucleus-os/nucleus/collider/internal/modules"
 	"github.com/nucleus-os/nucleus/collider/internal/release"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
@@ -173,11 +174,8 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 		slang.Compiler(),
 		linuxPrebuilt,
 		macOSPrebuilt,
-		skiasdk.LinuxBundle(sdk.Linux.Binary, linuxPrebuilt.Name, bridges),
-		skiasdk.MacOSFramework(sdk.MacOS.Binary, macOSPrebuilt.Name, bridges),
-		sdk.Slice(graph, "sdk.documentation-sources", sdk.MacOS),
-		sdk.Slice(graph, linuxSlice.Task, sdk.Linux),
-		fixture.Consumer("sdk.consumer.linux-x86_64", role.Linux, linuxSlice.Task),
+		skiasdk.MacOSFramework(sdk.MacOSSkia, macOSPrebuilt.Name, bridges),
+		sdk.DocumentationSources(graph, "sdk.documentation-sources"),
 		docc.Site("sdk.docs", "sdk.documentation-sources"),
 		androidPrebuilt,
 		swiftjava.Generator("android.generator"),
@@ -295,7 +293,9 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 		linux := framework.Build{Graph: graph, Role: role.Linux, Configuration: sdkBuild(role.Linux), Skia: linuxPrebuilt.Name}
 		tasks = append(tasks, apple.Tasks(sdk.Products(graph, framework.MacOS))...)
 		tasks = Merge(tasks, linux.Tasks(sdk.Products(graph, framework.Linux)))
-		tasks = append(tasks, applesdk.Slice(apple, macOSSlice.Task), fixture.Consumer("sdk.consumer.macos-arm64", role.MacOS, macOSSlice.Task))
+		tasks = append(tasks,
+			applesdk.Slice(apple, macOSSlice.Task), fixture.Consumer("sdk.consumer.macos-arm64", role.MacOS, macOSSlice.Task),
+			linuxsdk.Slice(linux, linuxSlice.Task, linuxPrebuilt.Name), fixture.Consumer("sdk.consumer.linux-x86_64", role.Linux, linuxSlice.Task))
 		macOSReport := surface.Report(apple)
 		linuxReport := surface.Report(linux)
 		tasks = append(tasks,
@@ -555,7 +555,7 @@ func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOS
 		{name: "core", executable: "HeadlessBenchmarks"},
 		{name: "linux", executable: "LinuxBenchmarks"},
 		{name: "wayland", executable: "WaylandBenchmarks", tools: []string{
-			"libinput10", "libseat1", "libxcb-composite0", "libxcb-ewmh2", "libxcb-icccm4", "libxcb-res0", "libxcb-xfixes0", "libxkbcommon-dev",
+			"libinput10", "libseat1", "libxcb-composite0", "libxcb-ewmh2", "libxcb-icccm4", "libxcb-res0", "libxcb-xfixes0", "libxkbcommon0",
 		}},
 	} {
 		lanes = append(lanes, testlane.Lane{

@@ -13,6 +13,7 @@ func sdkConfiguration(owner string) framework.Configuration {
 		Name: "sdk", Group: "tests",
 		Swift: []string{"-O"}, C: []string{"-Os"},
 		DisableTesting:      true,
+		PrivateNames:        true,
 		PackageOptimization: framework.PackageOptimization,
 	}
 	if owner == role.Linux {

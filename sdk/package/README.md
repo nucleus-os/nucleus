@@ -48,9 +48,9 @@ belong to NucleusUI. Move placement to arranged views and implement
 solver entry points have been removed. This change breaks source and binary
 compatibility.
 
-For portable app targets use `.interoperabilityMode(.Cxx)` and set the package's
-`cxxLanguageStandard: .cxx20`. NucleusFoundation works with plain Swift.
-Both platforms use Swift 6.4 and `swift build`.
+Both platforms use Swift 6.4 and `swift build`, and an application compiles
+none of Nucleus. A target needs `.interoperabilityMode(.Cxx)` only for C++
+of its own.
 
 - macOS 27 on Apple silicon with Xcode uses dynamic XCFrameworks. SwiftPM
   places them beside command-line products. Give the executable target
@@ -64,29 +64,26 @@ Both platforms use Swift 6.4 and `swift build`.
   ]
   ```
 
-- Linux on x86_64 with glibc 2.43 or newer (Ubuntu 26.04 LTS or newer), with the official
-  swift.org toolchain, builds from source with a Skia artifact bundle and needs
-  the distribution's development packages for the system libraries the
-  SDK links:
+- Linux on x86_64 with glibc 2.43 or newer (Ubuntu 26.04 LTS or newer) uses the official
+  swift.org toolchain and one prebuilt static archive. It needs no
+  development package beyond those the toolchain's own installation names.
+  A desktop already has the system libraries an application loads. A
+  container or server may need them:
 
   ```sh
-  sudo apt install libdrm-dev libgbm-dev pkgconf libwayland-dev libvulkan-dev libxkbcommon-dev libfontconfig-dev \
-    libfreetype-dev libsystemd-dev zlib1g-dev
+  sudo apt install libdrm2 libfontconfig1 libgbm1 libsystemd0 libvulkan1 libwayland-client0 libxkbcommon0
   ```
 
   An application runs on a processor of the x86-64-v3 level, which adds AVX2,
   BMI2 and FMA: Intel's Core processors since Haswell and AMD's since
-  Excavator. The Skia bundle is compiled for it and says so, and a program
-  the GNU linker links from it is refused by the loader on a lesser
-  processor.
+  Excavator. On a lesser processor the program names the requirement and exits.
 
   Nucleus is linked into the program. To link the Swift runtime in as well, so
-  that the program runs without a Swift installation, name the directory where
-  the toolchain keeps its C++ interoperability libraries:
+  that the program runs without a Swift installation, build with LLD, which
+  the toolchain includes:
 
   ```sh
-  swift build -c release --static-swift-stdlib \
-    -Xlinker -L"$(swiftc -print-target-info | jq -r .paths.runtimeResourcePath)/linux"
+  swift build -c release --static-swift-stdlib -Xswiftc -use-ld=lld
   ```
 
 - API documentation: <https://nucleus-os.github.io/nucleus-sdk/>

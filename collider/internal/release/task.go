@@ -106,7 +106,7 @@ func Package(name string, slice Slice, report string) task.Task {
 			}
 			// The slice holds its binary in place for a local consumer.
 			inPlace := func(relative string) bool {
-				return relative == platform.Bundle || relative == sdk.Slang.Bundle || strings.HasSuffix(relative, ".xcframework")
+				return relative == sdk.Slang.Bundle || strings.HasSuffix(relative, ".xcframework")
 			}
 			if err := merge(unpacked, pkg, inPlace); err != nil {
 				return nil, fmt.Errorf("stage the %s slice: %w", platform.Name, err)

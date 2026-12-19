@@ -288,7 +288,7 @@ func TestAVersionHasOneRelease(t *testing.T) {
 spec = importlib.util.spec_from_file_location("publisher", sys.argv[1])
 publisher = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(publisher)
-record = {"repository": "nucleus-os/nucleus-sdk", "assets": [{"name": "Nucleus.xcframework.zip"}, {"name": "NucleusSkiaLinux.artifactbundle.zip"}]}
+record = {"repository": "nucleus-os/nucleus-sdk", "assets": [{"name": "Nucleus.xcframework.zip"}, {"name": "NucleusLinux.xcframework.zip"}]}
 if sys.argv[3] == "draft":
     publisher.draft_release(record, pathlib.Path("/bundle"), "0.2.0", sys.argv[2], "token")
 else:
@@ -318,7 +318,7 @@ else:
 		return string(calls)
 	}
 
-	const apple, skia = "/bundle/Nucleus.xcframework.zip\n", "/bundle/NucleusSkiaLinux.artifactbundle.zip\n"
+	const apple, linux = "/bundle/Nucleus.xcframework.zip\n", "/bundle/NucleusLinux.xcframework.zip\n"
 	const draft, public = `{"isDraft": true}`, `{"isDraft": false}`
 	const create, remove, edit = "release\ncreate\n0.2.0\n", "release\ndelete\n0.2.0\n", "release\nedit\n0.2.0\n--draft=false\n--latest\n"
 	created := released("draft", "", true)
@@ -326,7 +326,7 @@ else:
 		t.Errorf("a first draft replaces another:\n%s", created)
 	}
 	for _, want := range []string{
-		create + apple + skia, "--draft\n", `.upToNextMinor(from: "0.2.0")`,
+		create + apple + linux, "--draft\n", `.upToNextMinor(from: "0.2.0")`,
 		`- func Grid.row\<Value>(\_:) has been removed`, "- Use `@inline` in `the_solver` (nucleus-os/nucleus@bbbbbbbbbbbb)\n",
 	} {
 		if !strings.Contains(created, want) {
@@ -334,7 +334,7 @@ else:
 		}
 	}
 	replaced := released("draft", draft, true)
-	if removed, drafted := strings.Index(replaced, remove), strings.Index(replaced, create+apple+skia); removed < 0 || drafted < removed {
+	if removed, drafted := strings.Index(replaced, remove), strings.Index(replaced, create+apple+linux); removed < 0 || drafted < removed {
 		t.Errorf("an interrupted draft is replaced by:\n%s", replaced)
 	}
 	// A public release without a tag is nothing a publication leaves.

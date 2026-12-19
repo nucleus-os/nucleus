@@ -259,7 +259,7 @@ use.
    remote control, encoded recording, and qualification with Firefox,
    Chromium, Discord, Zoom, and OBS.
 4. Preserve the [Linux SDK](distribution/swift-sdk-distribution.md#linux-sdk)
-   manifest closure, static-library artifact bundle and external consumer checks.
+   static archive, private names and external consumer checks.
 5. Complete Phases 2 through 6 of [native shell completion](desktop/shell/native-shell-completion-plan.md)
    in the [shell order](#desktop-shell-parity).
    Qualify everyday workflows, service failure, accessibility and lock recovery.

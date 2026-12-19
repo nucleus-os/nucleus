@@ -16,17 +16,16 @@ import (
 // compiler starts the role's C++ compiler with arguments.
 type compiler func(ctx context.Context, args ...string) *exec.Cmd
 
-// DiscoverSkiaHeaders exports the Skia headers, and the Swift headers when
-// swiftInclude is set, that the bridges include under defines. Each root is
-// copied into the same include tree SwiftPM uses. includes are other
-// header directories the bridges reach, whose headers stay out of the
+// DiscoverSkiaHeaders exports the Skia headers that the bridges include
+// under defines, copied into the include tree SwiftPM uses. includes are
+// other header directories the bridges reach, whose headers stay out of the
 // export.
 //
 // Skia's ICU headers are exported at the top of that tree, where they
-// include one another as unicode/NAME: every consumer searches the top, on
-// macOS nothing else, and it comes ahead of the ICU headers a platform
-// installs, which belong to another ICU than the one the archive links.
-func DiscoverSkiaHeaders(ctx context.Context, compile compiler, defines []string, skia, swiftInclude, destination string, bridges, includes []string, diagnostics io.Writer) error {
+// include one another as unicode/NAME: a consumer searches the top and
+// nothing else, and it comes ahead of the ICU headers a platform installs,
+// which belong to another ICU than the one the archive links.
+func DiscoverSkiaHeaders(ctx context.Context, compile compiler, defines []string, skia, destination string, bridges, includes []string, diagnostics io.Writer) error {
 	if len(bridges) == 0 {
 		return fmt.Errorf("at least one Skia bridge source is required")
 	}
@@ -36,12 +35,6 @@ func DiscoverSkiaHeaders(ctx context.Context, compile compiler, defines []string
 	}
 	icu := filepath.Join(skia, filepath.FromSlash(skiainclude.ICU))
 	roots := []string{icu, skia}
-	if swiftInclude != "" {
-		if swiftInclude, err = filepath.Abs(swiftInclude); err != nil {
-			return err
-		}
-		roots = append(roots, swiftInclude)
-	}
 	stage, err := os.MkdirTemp(filepath.Dir(destination), ".skia-headers-*")
 	if err != nil {
 		return err
@@ -55,15 +48,10 @@ func DiscoverSkiaHeaders(ctx context.Context, compile compiler, defines []string
 		}
 		args := append([]string{"-std=c++20"}, defines...)
 		args = append(args, "-MM", "-MT", "bridge", "-I", filepath.Join(filepath.Dir(bridge), "include"), "-I", icu)
-		if swiftInclude != "" {
-			args = append(args, "-I", swiftInclude)
-		}
 		for _, include := range includes {
 			args = append(args, "-I", include)
 		}
-		for _, root := range skiaHeaderRoots {
-			args = append(args, "-I", filepath.Join(skia, skiaHeaderRelative(root)))
-		}
+		args = append(args, "-I", skia, "-I", filepath.Join(skia, "src"))
 		cmd := compile(ctx, append(args, bridge)...)
 		cmd.Stderr = diagnostics
 		output, err := cmd.Output()
@@ -89,7 +77,7 @@ func DiscoverSkiaHeaders(ctx context.Context, compile compiler, defines []string
 		}
 	}
 	if len(files) == 0 {
-		return fmt.Errorf("the selected bridges did not include any Skia or Swift headers")
+		return fmt.Errorf("the selected bridges did not include any Skia headers")
 	}
 	names := make([]string, 0, len(files))
 	for name := range files {
@@ -148,8 +136,4 @@ func dependencyPaths(output string) ([]string, error) {
 	}
 	appendWord()
 	return paths, nil
-}
-
-func skiaHeaderRelative(root string) string {
-	return filepath.FromSlash(strings.TrimPrefix(strings.TrimPrefix(root, "include"), "/"))
 }

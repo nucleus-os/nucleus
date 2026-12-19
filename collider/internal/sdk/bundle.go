@@ -10,9 +10,9 @@ import (
 	"strings"
 )
 
-// extractBundleZip unpacks a binary download holding bundle at its root into
+// ExtractBundle unpacks a binary download holding bundle at its root into
 // the package.
-func extractBundleZip(file, pkg, bundle string) error {
+func ExtractBundle(file, pkg, bundle string) error {
 	reader, err := zip.OpenReader(file)
 	if err != nil {
 		return err

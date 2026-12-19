@@ -37,7 +37,7 @@ func TestSkiaICUHeadersAreExportedAtTheTopOfTheTree(t *testing.T) {
 		return exec.CommandContext(ctx, "printf", "%s", rule)
 	}
 	destination := filepath.Join(root, "headers")
-	if err := DiscoverSkiaHeaders(t.Context(), compile, nil, skia, "", destination, []string{bridge}, nil, io.Discard); err != nil {
+	if err := DiscoverSkiaHeaders(t.Context(), compile, nil, skia, destination, []string{bridge}, nil, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	var exported []string

@@ -38,16 +38,11 @@ from a gesture and observe `isFullScreen` or `onFullScreenChange` for confirmati
 
 The API reference is at <https://nucleus-os.github.io/nucleus-sdk/>, one site per published
 version. See <https://github.com/nucleus-os/samples> for examples of controls,
-animation, gestures, persistence and GPU rendering. Linux builds the Swift sources and uses
-a Skia artifact bundle. macOS uses prebuilt dynamic XCFrameworks. Read
-the public `.swiftinterface` files for the resolved macOS version.
+animation, gestures, persistence and GPU rendering. The SDK is prebuilt on both platforms: one
+static archive on Linux and dynamic XCFrameworks on macOS. Read the public `.swiftinterface`
+files in the resolved version's XCFrameworks under `.build/artifacts` for exact declarations.
 
 ## Depending on the SDK
-
-Use C++ interoperability and C++20 for portable UI and GPU targets.
-Foundation-only clients can use plain Swift. Missing C++ settings can cause
-clang dependency scanning errors such as
-`'cstdint' file not found` or `module 'TextBackendNative' requires feature 'cplusplus'`.
 
 Start on the latest version. This prints it:
 
@@ -72,12 +67,11 @@ let package = Package(
                 .product(name: "Nucleus", package: "nucleus-sdk"),
                 .product(name: "NucleusGPU", package: "nucleus-sdk"),  // for 3D work
             ],
-            swiftSettings: [.swiftLanguageMode(.v6), .interoperabilityMode(.Cxx)],
+            swiftSettings: [.swiftLanguageMode(.v6)],
             linkerSettings: [
                 .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path"], .when(platforms: [.macOS]))
             ])
-    ],
-    cxxLanguageStandard: .cxx20
+    ]
 )
 ```
 
@@ -85,15 +79,16 @@ let package = Package(
   frameworks beside it. For an app bundle, embed and sign the matching
   frameworks under `Contents/Frameworks` and use `@executable_path/../Frameworks`.
 - One package serves macOS 27 on Apple silicon (Xcode's Swift 6.4) and Linux on x86_64 with glibc
-  2.43 or newer, such as Ubuntu 26.04 LTS (the official swift.org Swift 6.4 toolchain). Linux builds need the
-  development packages for the libraries the SDK links: `libdrm-dev libgbm-dev pkgconf libwayland-dev libvulkan-dev
-  libxkbcommon-dev libfontconfig-dev libfreetype-dev libsystemd-dev zlib1g-dev`, without which the
-  link fails on a missing `-lwayland-client`, `-lvulkan`, or similar. Keep app code to Nucleus's API
+  2.43 or newer, such as Ubuntu 26.04 LTS (the official swift.org Swift 6.4 toolchain). Linux builds
+  need no development package beyond the toolchain's own. A desktop has the system libraries an app
+  loads. A container may need `libdrm2 libfontconfig1 libgbm1 libsystemd0 libvulkan1
+  libwayland-client0 libxkbcommon0`. Keep app code to Nucleus's API
   and put platform frameworks such as Metal behind `#if canImport(Metal)` so it builds on both.
+- Add `.interoperabilityMode(.Cxx)` only to a target that uses C++ of its own.
 - A Linux app needs an x86-64-v3 processor (AVX2, BMI2 and FMA: Intel Core since Haswell, AMD since
-  Excavator), because the SDK's Skia is compiled for it. On an older processor the loader refuses
-  the program with `CPU ISA level is lower than required`: that is the requirement, not a build
-  fault.
+  Excavator), because the SDK is compiled for it. On an older processor the program exits with
+  `This program needs an x86-64-v3 processor`, or the loader refuses it with `CPU ISA level is lower
+  than required`: that is the requirement, not a build fault.
 - On Linux, `App.main()` opens Wayland windows through any compositor with xdg-shell, viewporter,
   and fractional-scale support; the window renders with Vulkan at the compositor's preferred
   scale. Input, text input, the clipboard, and external images on Linux are still to come.
@@ -104,10 +99,10 @@ let package = Package(
 - To move to a version that breaks the API, read what it breaks in its release notes and in those of
   each breaking version between, change the requirement, then fix the code:
   `gh release view <version> --repo nucleus-os/nucleus-sdk`.
-- On Linux SwiftPM links Nucleus into the program. `--static-swift-stdlib` links the Swift runtime
-  in as well, so the program runs without a Swift installation. It needs
-  `-Xlinker -L"$(swiftc -print-target-info | jq -r .paths.runtimeResourcePath)/linux"`, without
-  which the link fails on a missing `-lswiftCxx`. On macOS Nucleus is dynamic frameworks.
+- On Linux SwiftPM links Nucleus into the program.
+  `swift build -c release --static-swift-stdlib -Xswiftc -use-ld=lld` links the Swift runtime in as
+  well, so the program runs without a Swift installation. Without LLD that link fails on undefined
+  CoreFoundation symbols. On macOS Nucleus is dynamic frameworks.
 - Ship the matching runtime from the resolved SDK. Use Swift availability for OS APIs. It cannot
   check a Nucleus version.
 - Developing against a local Nucleus checkout: `swift package edit nucleus-sdk --path <export>` builds
@@ -254,8 +249,6 @@ from another device. The [samples repository](https://github.com/nucleus-os/samp
 
 ## When something fails
 
-- Clang errors about `cstdint` or a module requiring `cplusplus`: add
-  `.interoperabilityMode(.Cxx)` to every importing target and `cxxLanguageStandard: .cxx20`.
 - A frame never appears: check that the texture's size equals `pixelSize`, that it was created
   on `viewport.metalDevice`, and that the ready value is signalled after the render is
   submitted.

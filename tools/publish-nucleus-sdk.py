@@ -7,7 +7,8 @@ qualification records:
 
     package/                              the generated SwiftPM package tree
     *.xcframework.zip                     public and private macOS frameworks
-    NucleusSkiaLinux.artifactbundle.zip   the Linux Skia binary the manifest downloads
+                                          and the Linux archive
+    NucleusSlang.artifactbundle.zip       the Linux shader compiler
     docs.tar.gz                           the DocC site, its base path's version a placeholder
     release.json                          repository, each asset and its checksum,
                                           version placeholder

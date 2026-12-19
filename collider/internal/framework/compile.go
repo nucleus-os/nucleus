@@ -99,6 +99,9 @@ func (build Build) compilation(module Module) compilation {
 			}
 			c.BinaryImports = true
 		}
+		if c.Kind == Library && !c.Public && !c.Client && build.Configuration.PrivateNames {
+			c.Flags = append(slices.Clone(c.Flags), "-module-abi-name", "Nucleus_"+c.Module)
+		}
 		if c.Kind == Library && c.Package == "" && build.Configuration.Bundled {
 			c.Bundled, c.BinaryImports = true, true
 		}
@@ -419,8 +422,8 @@ func (c compilation) swiftFlags(workspace string) []string {
 		)
 	} else {
 		flags = append(flags, "-package-name", strings.ReplaceAll(c.Package, "-", "_"), "-suppress-warnings")
-		flags = append(flags, c.Flags...)
 	}
+	flags = append(flags, c.Flags...)
 	for _, feature := range c.Upcoming {
 		flags = append(flags, "-enable-upcoming-feature", feature)
 	}

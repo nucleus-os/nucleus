@@ -1,6 +1,8 @@
 import NucleusDesktop
 import NucleusSessionProtocol
+import Renderer
 
+precondition(FrameDriver(frames: 3).frames == 3)
 let input = ApplicationInputEvent(
     kind: .keyDown, surfaceID: .init(rawValue: 7), key: .unknown, text: "é")
 precondition(input.surfaceID?.rawValue == 7 && input.text == "é")
