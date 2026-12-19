@@ -44,8 +44,8 @@ import VulkanC
     }
 
     @safe private final class OwnedFence {
-        let fence: VkOwned<VkFence>
-        init(_ fence: consuming VkOwned<VkFence>) { unsafe self.fence = fence }
+        let fence: VkOwned<VK.Fence>
+        init(_ fence: consuming VkOwned<VK.Fence>) { self.fence = fence }
     }
 
     @Test(arguments: orders)
@@ -149,14 +149,14 @@ import VulkanC
         if syncFiles {
             let renderSync = try requireValue(
                 DrmRenderSync(device: gpu.device), "could not create a render semaphore")
-            var signal: VkSemaphore? = unsafe renderSync.semaphore
+            var signal: VkSemaphore? = unsafe renderSync.semaphore.handle.raw
             let submitted = withUnsafePointer(to: &signal) { signalPointer in
                 var info = unsafe VkSubmitInfo()
                 unsafe info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO
                 unsafe info.signalSemaphoreCount = 1
                 unsafe info.pSignalSemaphores = signalPointer
                 return unsafe gpu.device.dispatch.vkQueueSubmit?(
-                    gpu.device.graphicsQueue, 1, &info, nil) == VK_SUCCESS
+                    gpu.device.graphicsQueue.raw, 1, &info, nil) == VK_SUCCESS
             }
             defer { gpu.waitForIdle() }
             try requireTrue(submitted, "could not signal the render semaphore")
@@ -181,10 +181,10 @@ import VulkanC
             recording, waitingOnClientSurfaces: [], submissionSerial: 1)
         try requireTrue(result.isOk(), "could not submit the recording")
 
-        guard let created = unsafe gpu.device.createFence() else {
+        guard let created = gpu.device.createFence() else {
             throw VulkanLaneTestFailure.requirement("could not create a fence")
         }
-        let fence = unsafe OwnedFence(created)
+        let fence = OwnedFence(created)
 
         var slots = [AnyObject?](repeating: nil, count: Held.allCases.count)
         slots[Held.core.rawValue] = core

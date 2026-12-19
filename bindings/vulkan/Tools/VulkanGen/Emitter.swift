@@ -169,11 +169,11 @@ final class Emitter {
                     fail("\(decl.name): conflicting type")
                 }
                 renderBitmask(decl.name, bitsEnum: bitsEnum, bitwidth: bitwidth)
-            case .handle(let isDispatchable, _):
+            case .handle:
                 guard seenTypes.insert(typeName(decl.name)).inserted else {
                     fail("\(decl.name): conflicting type")
                 }
-                renderHandle(decl.name, isDispatchable: isDispatchable)
+                renderHandle(decl.name)
             default:
                 break
             }
@@ -311,34 +311,30 @@ final class Emitter {
         out += "    }\n"
     }
 
-    private func renderHandle(_ vkName: String, isDispatchable: Bool) {
-        let typeName = self.typeName(vkName)
-        if isDispatchable {
-            out +=
-                "    /// An immutable opaque identity. The wrapper never dereferences the handle;\n"
-            out +=
-                "    /// Vulkan operations remain unsafe and require the caller to uphold handle lifetime.\n"
-            out +=
-                "    @safe package struct \(typeName): Equatable, Hashable, @unchecked Sendable {\n"
-            out += "        package let raw: OpaquePointer?\n"
-            out += "        package init(_ raw: OpaquePointer? = nil) { unsafe self.raw = raw }\n"
-            out += "        package static let null = unsafe \(typeName)(nil)\n"
-            out += "        package var isNull: Bool { unsafe raw == nil }\n"
-            out += "        package static func == (lhs: Self, rhs: Self) -> Bool {\n"
-            out += "            unsafe lhs.raw == rhs.raw\n"
-            out += "        }\n"
-            out += "        package func hash(into hasher: inout Hasher) {\n"
-            out += "            unsafe hasher.combine(raw)\n"
-            out += "        }\n"
-            out += "    }\n"
-        } else {
-            out += "    package struct \(typeName): Equatable, Hashable, Sendable {\n"
-            out += "        package var raw: UInt64\n"
-            out += "        package init(_ raw: UInt64 = 0) { self.raw = raw }\n"
-            out += "        package static let null = \(typeName)(0)\n"
-            out += "        package var isNull: Bool { raw == 0 }\n"
-            out += "    }\n"
+    private func renderHandle(_ vkName: String) {
+        // These platform-specific and beta handles have no declaration in
+        // the shared Linux and Android core header.
+        switch vkName {
+        case "VkBufferCollectionFUCHSIA", "VkSemaphoreSciSyncPoolNV", "VkCudaFunctionNV",
+            "VkCudaModuleNV":
+            return
+        default: break
         }
+        let name = typeName(vkName)
+        out += """
+                /// Non-null identity only. The caller borrows a live handle of this kind.
+                @safe package struct \(name): Hashable, @unchecked Sendable {
+                    package let raw: \(vkName)
+                    @unsafe package init(_ raw: \(vkName)) { unsafe self.raw = raw }
+                    package static func == (lhs: Self, rhs: Self) -> Bool {
+                        unsafe lhs.raw == rhs.raw
+                    }
+                    package func hash(into hasher: inout Hasher) {
+                        unsafe hasher.combine(raw)
+                    }
+                }
+
+            """
     }
 
     // --- dispatch + inventory -----------------------------------------------

@@ -139,13 +139,13 @@ private enum FakeDmaBufImporter {
         let descriptor = descriptorWithPipe()
         defer { _ = close(descriptor.writeFD) }
 
-        if let unexpected = unsafe importDmaBufImage(
+        if let unexpected = importDmaBufImage(
             device: fakeDevice,
             operations: nil,
             descriptor: descriptor.value)
         {
             Issue.record("missing Vulkan operations unexpectedly imported an image")
-            _ = unsafe consume unexpected
+            _ = consume unexpected
         }
         #expect(readerClosed(descriptor.writeFD))
     }
@@ -155,13 +155,13 @@ private enum FakeDmaBufImporter {
         defer { _ = close(descriptor.writeFD) }
         FakeDmaBufImporter.reset(failure: .none)
 
-        if let unexpected = unsafe importDmaBufImage(
+        if let unexpected = importDmaBufImage(
             device: fakeDevice,
             operations: FakeDmaBufImporter.operations,
             descriptor: descriptor.value)
         {
             Issue.record("unsupported DRM fourcc unexpectedly imported an image")
-            _ = unsafe consume unexpected
+            _ = consume unexpected
         }
         #expect(FakeDmaBufImporter.events.isEmpty)
         #expect(readerClosed(descriptor.writeFD))
@@ -198,13 +198,13 @@ private enum FakeDmaBufImporter {
             let descriptor = descriptorWithPipe()
             defer { _ = close(descriptor.writeFD) }
             FakeDmaBufImporter.reset(failure: failure)
-            if let unexpected = unsafe importDmaBufImage(
+            if let unexpected = importDmaBufImage(
                 device: fakeDevice,
                 operations: FakeDmaBufImporter.operations,
                 descriptor: descriptor.value)
             {
                 Issue.record("injected Vulkan failure unexpectedly imported an image")
-                _ = unsafe consume unexpected
+                _ = consume unexpected
             }
             #expect(FakeDmaBufImporter.events == expectedEvents)
             #expect(readerClosed(descriptor.writeFD))
@@ -217,7 +217,7 @@ private enum FakeDmaBufImporter {
         FakeDmaBufImporter.reset(failure: .none)
         do {
             guard
-                let image = unsafe importDmaBufImage(
+                let image = importDmaBufImage(
                     device: fakeDevice,
                     operations: FakeDmaBufImporter.operations,
                     descriptor: descriptor.value)
@@ -226,7 +226,7 @@ private enum FakeDmaBufImporter {
                 return
             }
             let importedExpectedHandle =
-                unsafe image.handle == FakeDmaBufImporter.image
+                unsafe image.handle.raw == FakeDmaBufImporter.image
             #expect(importedExpectedHandle)
             #expect(readerClosed(descriptor.writeFD))
         }
@@ -263,13 +263,13 @@ private enum FakeDmaBufImporter {
             ])
         FakeDmaBufImporter.reset(failure: .none)
 
-        if let unexpected = unsafe importDmaBufImage(
+        if let unexpected = importDmaBufImage(
             device: fakeDevice,
             operations: FakeDmaBufImporter.operations,
             descriptor: descriptor)
         {
             Issue.record("partially aliased plane layout was accepted")
-            _ = unsafe consume unexpected
+            _ = consume unexpected
         }
         #expect(FakeDmaBufImporter.events.isEmpty)
         #expect(readerClosed(pipes[0][1]))
@@ -287,7 +287,7 @@ private enum FakeDmaBufImporter {
         return unsafe VulkanDeviceLifetime(
             adopting: OpaquePointer(bitPattern: 0x3333)!,
             dispatch: VK.DeviceDispatch(nil, commands: [], loader: { _, _ in nil }),
-            waitIdle: { _ in VK_SUCCESS }, destroy: { _, _ in }, instance: instance,
+            destroy: { _, _ in }, instance: instance,
             physicalDevice: OpaquePointer(bitPattern: 0x2222)!,
             graphicsQueue: OpaquePointer(bitPattern: 0x4444)!, graphicsQueueFamily: 0)
     }

@@ -38,23 +38,27 @@ package enum SwapchainStatus: Sendable {
     /// for its submission, then destroys both; each retains the device.
     @safe private final class FrameSlot {
         let commands: SwapchainCommands
-        private let acquire: VkOwned<VkSemaphore>
-        private let completion: VkOwned<VkFence>
-        var acquireSemaphore: VkSemaphore { unsafe acquire.handle }
-        var completionFence: VkFence { unsafe completion.handle }
-        var inFlight = false
+        private let acquire: VkOwned<VK.Semaphore>
+        private let completion: VkOwned<VK.Fence>
+        var acquireSemaphore: VkSemaphore { unsafe acquire.handle.raw }
+        var completionFence: VkFence { unsafe completion.handle.raw }
+        // Only a successful queue operation arms this fence. A rejected
+        // discard leaves a signaled acquire semaphore that cannot be reused.
+        enum State { case available, submitted, failed }
+        var state = State.available
+        var acquireBorrow: VkBorrowed<VK.Semaphore> { acquire.borrowed }
 
         init?(device: VulkanDeviceLifetime, commands: SwapchainCommands) {
             self.commands = commands
-            guard let acquire = unsafe device.createSemaphore(),
-                let completion = unsafe device.createFence(signaled: true)
+            guard let acquire = device.createSemaphore(),
+                let completion = device.createFence(signaled: true)
             else { return nil }
-            unsafe self.acquire = acquire
-            unsafe self.completion = completion
+            self.acquire = acquire
+            self.completion = completion
         }
 
         deinit {
-            if inFlight {
+            if state == .submitted {
                 unsafe waitForFence(completionFence, on: completion.device, commands: commands)
             }
         }
@@ -69,10 +73,7 @@ package enum SwapchainStatus: Sendable {
         let commands: SwapchainCommands
         private let surface: VulkanSurface
         let swapchain: VkSwapchainKHR
-        let images: [VkImage?]
-        let presentSemaphores: [VkSemaphore]
-        let presentFences: [VkFence]
-        var presentFenceArmed: [Bool]
+        let images: [SwapchainImage]
         /// The time domain the swapchain takes absolute present times in;
         /// nil when it presents each image when ready.
         let presentTimeDomain: PresentTimeDomain?
@@ -91,17 +92,6 @@ package enum SwapchainStatus: Sendable {
             unsafe self.swapchain = swapchain
             self.presentTimeDomain = presentTimeDomain
             var images: [VkImage?] = unsafe []
-            var semaphores: [VkSemaphore] = unsafe []
-            var fences: [VkFence] = unsafe []
-            func destroyPartial() {
-                for unsafe value in unsafe semaphores {
-                    unsafe commands.vkDestroySemaphore(device.handle, value, nil)
-                }
-                for unsafe value in unsafe fences {
-                    unsafe commands.vkDestroyFence(device.handle, value, nil)
-                }
-                unsafe commands.vkDestroySwapchainKHR(device.handle, swapchain, nil)
-            }
             do {
                 unsafe images = try VkEnumerate.array(
                     VK.DeviceDispatch.Command.vkGetSwapchainImagesKHR.rawValue
@@ -110,60 +100,26 @@ package enum SwapchainStatus: Sendable {
                 }
             } catch {
                 NucleusLogger(subsystem: "vulkan-swapchain").error("\(error)")
-                destroyPartial()
+                unsafe commands.vkDestroySwapchainKHR(device.handle, swapchain, nil)
                 return nil
             }
-            do {
-                var semaphoreInfo = unsafe VkSemaphoreCreateInfo()
-                unsafe semaphoreInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO
-                for unsafe _ in unsafe images {
-                    var semaphore: VkSemaphore? = nil
-                    guard
-                        unsafe commands.vkCreateSemaphore(
-                            device.handle, &semaphoreInfo, nil, &semaphore)
-                            == VK_SUCCESS,
-                        let semaphore = unsafe semaphore
-                    else { break }
-                    unsafe semaphores.append(semaphore)
-                    var fence: VkFence? = nil
-                    guard
-                        unsafe presentFence(
-                            on: device.handle, create: commands.vkCreateFence, result: &fence)
-                            == VK_SUCCESS,
-                        let fence = unsafe fence
-                    else { break }
-                    unsafe fences.append(fence)
-                }
-            }
-            guard unsafe !images.isEmpty, unsafe fences.count == images.count else {
-                destroyPartial()
+            guard let acquired = unsafe SwapchainImage.acquire(images, on: device) else {
+                unsafe commands.vkDestroySwapchainKHR(device.handle, swapchain, nil)
                 return nil
             }
-            unsafe self.images = images
-            unsafe self.presentSemaphores = semaphores
-            unsafe self.presentFences = fences
-            self.presentFenceArmed = unsafe [Bool](repeating: false, count: images.count)
+            self.images = acquired
         }
 
         deinit {
-            for index in unsafe presentFences.indices where presentFenceArmed[index] {
-                unsafe waitForFence(presentFences[index], on: device, commands: commands)
-            }
-            for unsafe semaphore in unsafe presentSemaphores {
-                unsafe commands.vkDestroySemaphore(device.handle, semaphore, nil)
-            }
-            for unsafe fence in unsafe presentFences {
-                unsafe commands.vkDestroyFence(device.handle, fence, nil)
+            for image in images where image.armed {
+                unsafe waitForFence(image.completion.handle.raw, on: device, commands: commands)
             }
             unsafe commands.vkDestroySwapchainKHR(device.handle, swapchain, nil)
         }
 
         /// Whether every armed presentation has completed.
         var presentationsComplete: Bool {
-            return unsafe presentFences.indices.allSatisfy {
-                unsafe !presentFenceArmed[$0]
-                    || commands.vkGetFenceStatus(device.handle, presentFences[$0]) == VK_SUCCESS
-            }
+            images.allSatisfy(\.presentationComplete)
         }
     }
 
@@ -456,8 +412,13 @@ package enum SwapchainStatus: Sendable {
             !frameSlots.isEmpty
         else { return false }
         let slot = frameSlots[nextFrameSlot]
-        return unsafe !slot.inFlight
-            || commands.vkGetFenceStatus(device.handle, slot.completionFence) == VK_SUCCESS
+        switch slot.state {
+        case .available: return true
+        case .failed: return false
+        case .submitted:
+            return unsafe commands.vkGetFenceStatus(device.handle, slot.completionFence)
+                == VK_SUCCESS
+        }
     }
 
     /// The swapchain presents sRGB whatever its content's range.
@@ -477,6 +438,19 @@ package enum SwapchainStatus: Sendable {
 
         let slotIndex = nextFrameSlot
         let slot = frameSlots[slotIndex]
+        slot.state = .available
+        var completionFence: VkFence? = unsafe slot.completionFence
+        guard
+            withUnsafePointer(
+                to: &completionFence,
+                {
+                    unsafe commands.vkResetFences(device.handle, 1, $0) == VK_SUCCESS
+                })
+        else {
+            lastStatus = .acquireFailed
+            return nil
+        }
+
         var imageIndex: UInt32 = 0
         let result = unsafe commands.vkAcquireNextImageKHR(
             device.handle, generation.swapchain, 0, slot.acquireSemaphore, nil, &imageIndex)
@@ -495,40 +469,26 @@ package enum SwapchainStatus: Sendable {
             return nil
         case .acquired: break
         }
-        guard unsafe Int(imageIndex) < generation.images.count,
-            let image = unsafe generation.images[Int(imageIndex)]
-        else {
+        guard Int(imageIndex) < generation.images.count else {
             lastStatus = .acquireFailed
             return nil
         }
 
-        var completionFence: VkFence? = unsafe slot.completionFence
-        guard
-            withUnsafePointer(
-                to: &completionFence,
-                {
-                    unsafe commands.vkResetFences(device.handle, 1, $0) == VK_SUCCESS
-                })
-        else {
-            releaseImage(generation: generation, imageIndex: imageIndex)
-            lastStatus = .acquireFailed
-            return nil
-        }
-        slot.inFlight = true
         acquired = Acquired(
             generation: generation, imageIndex: imageIndex,
             slotIndex: slotIndex, rendererSubmitted: false, completionEnqueued: false)
         nextFrameSlot = (slotIndex + 1) % frameSlots.count
 
-        return unsafe VulkanFrameTarget(
-            image: image, width: lastExtentWidth, height: lastExtentHeight,
+        return VulkanFrameTarget(
+            image: generation.images[Int(imageIndex)].image, width: lastExtentWidth,
+            height: lastExtentHeight,
             format: surfaceFormat.format, tiling: VK_IMAGE_TILING_OPTIMAL,
             initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
             usageFlags: Self.requiredImageUsage,
             queueFamily: device.graphicsQueueFamily,
             hasAlpha: hasAlpha, kind: .swapchainColor,
-            waitSemaphore: slot.acquireSemaphore,
-            signalSemaphore: generation.presentSemaphores[Int(imageIndex)])
+            waitSemaphore: slot.acquireBorrow,
+            signalSemaphore: generation.images[Int(imageIndex)].ready.borrowed)
     }
 
     package func didSubmitTarget(_ outputID: UInt64) -> Bool {
@@ -538,12 +498,13 @@ package enum SwapchainStatus: Sendable {
         acquired.rendererSubmitted = true
         self.acquired = acquired
         guard
-            unsafe commands.vkQueueSubmit(device.graphicsQueue, 0, nil, slot.completionFence)
+            unsafe commands.vkQueueSubmit(device.graphicsQueue.raw, 0, nil, slot.completionFence)
                 == VK_SUCCESS
         else {
             lastStatus = .renderFailed
             return false
         }
+        slot.state = .submitted
         acquired.completionEnqueued = true
         self.acquired = acquired
         return true
@@ -558,7 +519,7 @@ package enum SwapchainStatus: Sendable {
             let targetTime = unsafe time(of: target, in: domain, swapchain: generation.swapchain)
         else {
             return unsafe VK.withInput(&info, &fence) {
-                unsafe commands.vkQueuePresentKHR(device.graphicsQueue, $0.pointer)
+                unsafe commands.vkQueuePresentKHR(device.graphicsQueue.raw, $0.pointer)
             }
         }
         nextPresentID &+= 1
@@ -580,7 +541,7 @@ package enum SwapchainStatus: Sendable {
                 unsafe timings.swapchainCount = info.swapchainCount
                 unsafe timings.pTimingInfos = timingPointer
                 return unsafe VK.withInput(&info, &timings, &ids, &fence) {
-                    unsafe commands.vkQueuePresentKHR(device.graphicsQueue, $0.pointer)
+                    unsafe commands.vkQueuePresentKHR(device.graphicsQueue.raw, $0.pointer)
                 }
             }
         }
@@ -630,14 +591,14 @@ package enum SwapchainStatus: Sendable {
 
         let generation = acquired.generation
         let index = Int(acquired.imageIndex)
-        let presentFence = unsafe generation.presentFences[index]
-        if generation.presentFenceArmed[index] {
+        let presentFence = unsafe generation.images[index].completion.handle.raw
+        if generation.images[index].armed {
             // Reacquiring this image guarantees its preceding presentation will
             // complete, but the acquire semaphore may be signaled after the host
             // acquire call returns. Wait here, after CPU recording overlapped that
             // completion, before resetting the presentation-owned fence.
             unsafe waitForFence(presentFence, on: device, commands: commands)
-            generation.presentFenceArmed[index] = false
+            generation.images[index].armed = false
         }
         var presentFenceOptional: VkFence? = unsafe presentFence
         guard
@@ -656,7 +617,7 @@ package enum SwapchainStatus: Sendable {
 
         var fenceInfo = unsafe VkSwapchainPresentFenceInfoKHR()
         unsafe fenceInfo.swapchainCount = 1
-        var waitSemaphore: VkSemaphore? = unsafe generation.presentSemaphores[index]
+        var waitSemaphore: VkSemaphore? = unsafe generation.images[index].ready.handle.raw
         var swapchain: VkSwapchainKHR? = unsafe generation.swapchain
         var imageIndex = acquired.imageIndex
         let result = withUnsafePointer(to: &presentFenceOptional) { fencePointer in
@@ -679,10 +640,10 @@ package enum SwapchainStatus: Sendable {
 
         switch SwapchainPresentation(result) {
         case .posted:
-            generation.presentFenceArmed[index] = true
+            generation.images[index].armed = true
         case .suboptimal, .outOfDate:
             if result == VK_SUBOPTIMAL_KHR {
-                generation.presentFenceArmed[index] = true
+                generation.images[index].armed = true
             } else {
                 unsafe waitForFence(
                     frameSlots[acquired.slotIndex].completionFence, on: device, commands: commands)
@@ -712,8 +673,9 @@ package enum SwapchainStatus: Sendable {
             // The renderer already queued a wait on the acquire semaphore, so it
             // must not be waited a second time. This is an exceptional recovery
             // path for failure to enqueue the fence-only completion marker.
-            _ = unsafe commands.vkQueueWaitIdle(device.graphicsQueue)
-            slot.inFlight = false
+            let result = unsafe commands.vkQueueWaitIdle(device.graphicsQueue.raw)
+            precondition(result == VK_SUCCESS || result == VK_ERROR_DEVICE_LOST)
+            if result == VK_ERROR_DEVICE_LOST { slot.state = .failed }
         } else if !acquired.completionEnqueued {
             var waitSemaphore: VkSemaphore? = unsafe slot.acquireSemaphore
             var waitStage = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT.rawValue
@@ -725,16 +687,19 @@ package enum SwapchainStatus: Sendable {
                     unsafe info.pWaitSemaphores = waitPointer
                     unsafe info.pWaitDstStageMask = stagePointer
                     return unsafe commands.vkQueueSubmit(
-                        device.graphicsQueue, 1, &info, slot.completionFence)
+                        device.graphicsQueue.raw, 1, &info, slot.completionFence)
                         == VK_SUCCESS
                 }
             }
             guard submitted else {
+                slot.state = .failed
+                releaseImage(generation: acquired.generation, imageIndex: acquired.imageIndex)
                 lastStatus = .renderFailed
                 return
             }
+            slot.state = .submitted
         }
-        if slot.inFlight {
+        if slot.state == .submitted {
             unsafe waitForFence(slot.completionFence, on: device, commands: commands)
         }
         releaseImage(generation: acquired.generation, imageIndex: acquired.imageIndex)
@@ -769,7 +734,8 @@ private func waitForFence(
 ) {
     var optional: VkFence? = unsafe fence
     withUnsafePointer(to: &optional) {
-        _ = unsafe commands.vkWaitForFences(device.handle, 1, $0, 1, UInt64.max)
+        let result = unsafe commands.vkWaitForFences(device.handle, 1, $0, 1, UInt64.max)
+        precondition(result == VK_SUCCESS || result == VK_ERROR_DEVICE_LOST)
     }
 }
 

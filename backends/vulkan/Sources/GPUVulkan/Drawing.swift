@@ -4,7 +4,7 @@ internal import Vulkan
 internal import VulkanC
 
 extension VulkanDevice {
-    /// Identifies the recording slot throughout a render encoder's lifetime.
+    /// Identifies one pass throughout a render encoder's lifetime.
     public typealias RenderPass = UInt64
 
     private var api: QueueCommands { queue.api }
@@ -51,7 +51,13 @@ extension VulkanDevice {
     /// Clear a private or presentation target and optional depth. Present last.
     public mutating func beginRender(_ d: RenderPassDescriptor, label: StaticString) -> UInt64 {
         precondition(d.colorCount == 1 && d.colors[0].resolve.isNone && d.colors[0].store)
-        let target = targets[d.colors[0].texture]!
+        precondition(queue.recording && queue.activePass == nil)
+        let pass = nextIdentity()
+        queue.activePass = pass
+        guard let target = targets[d.colors[0].texture] else {
+            preconditionFailure("Foreign or retired color target")
+        }
+        queue.use(target)
         precondition(
             !target.format.isDepth && queue.output == nil && target.extent.width == d.width
                 && target.extent.height == d.height)
@@ -62,14 +68,17 @@ extension VulkanDevice {
         transition(target, to: VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL)
         var color = unsafe VkRenderingAttachmentInfo()
         unsafe color.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO
-        unsafe color.imageView = target.view.handle
+        unsafe color.imageView = target.view.handle.raw
         unsafe color.imageLayout = target.layout
         unsafe color.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR
         unsafe color.storeOp = VK_ATTACHMENT_STORE_OP_STORE
         unsafe color.clearValue.color.float32 = (rgba.x, rgba.y, rgba.z, rgba.w)
         var depth = unsafe VkRenderingAttachmentInfo()
         if let attachment = d.depth {
-            let z = targets[attachment.texture]!
+            guard let z = targets[attachment.texture] else {
+                preconditionFailure("Foreign or retired depth target")
+            }
+            queue.use(z)
             precondition(
                 z.format.isDepth && z.extent.width == d.width && z.extent.height == d.height)
             precondition(attachment.resolve.isNone && attachment.clear != nil)
@@ -77,7 +86,7 @@ extension VulkanDevice {
             queue.storeDepth = attachment.store && z.sampled
             transition(z, to: VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL)
             unsafe depth.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO
-            unsafe depth.imageView = z.view.handle
+            unsafe depth.imageView = z.view.handle.raw
             unsafe depth.imageLayout = z.layout
             unsafe depth.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR
             unsafe depth.storeOp =
@@ -96,14 +105,15 @@ extension VulkanDevice {
                 unsafe api.vkCmdBeginRendering(cmd, &info)
             }
         }
-        setViewport(x: 0, y: 0, width: d.width, height: d.height, pass: queue.serial)
-        setFrontFace(.counterClockwise, pass: queue.serial)
-        return queue.serial
+        setViewport(x: 0, y: 0, width: d.width, height: d.height, pass: pass)
+        setFrontFace(.counterClockwise, pass: pass)
+        return pass
     }
 
     /// Publish stored sampled attachments to later passes or release the presentation image.
     public mutating func endRender(_ pass: UInt64) {
-        precondition(pass == queue.serial)
+        precondition(queue.activePass == pass)
+        queue.activePass = nil
         unsafe api.vkCmdEndRendering(cmd)
         let color = queue.colorAttachment!
         if color.external != nil {
@@ -124,13 +134,18 @@ extension VulkanDevice {
         _ pipeline: RenderPipelineHandle, geometry: ArgumentTable,
         fragment: ArgumentTable, pass: UInt64
     ) {
-        let state = pipelines[pipeline]!
+        precondition(queue.activePass == pass)
+        guard let state = pipelines[pipeline] else {
+            preconditionFailure("Foreign or retired pipeline")
+        }
+        queue.use(state)
         precondition(
             state.colorFormat == queue.colorAttachment?.format
                 && state.usesDepth == (queue.depthAttachment != nil)
                 && geometry.textureMask == 0 && fragment.textureMask == state.textureMask
                 && geometry.samplerMask | fragment.samplerMask == 0)
-        unsafe api.vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, state.pipeline.handle)
+        unsafe api.vkCmdBindPipeline(
+            cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, state.pipeline.handle.raw)
         var images = fragment.textureMask
         while images != 0 {
             let slot = images.trailingZeroBitCount
@@ -140,8 +155,9 @@ extension VulkanDevice {
             else {
                 preconditionFailure("Expected a stored sampled attachment from an earlier pass")
             }
+            queue.use(texture)
             var descriptor = unsafe VkDescriptorImageInfo()
-            unsafe descriptor.imageView = texture.view.handle
+            unsafe descriptor.imageView = texture.view.handle.raw
             unsafe descriptor.imageLayout = texture.layout
             withUnsafePointer(to: &descriptor) { pointer in
                 var write = unsafe VkWriteDescriptorSet()
@@ -151,7 +167,7 @@ extension VulkanDevice {
                 unsafe write.descriptorCount = 1
                 unsafe write.pImageInfo = pointer
                 unsafe api.vkCmdPushDescriptorSet(
-                    cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, state.layout.handle, 0, 1, &write)
+                    cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, state.layout.handle.raw, 0, 1, &write)
             }
         }
         var mask = geometry.bufferMask | fragment.bufferMask
@@ -170,6 +186,7 @@ extension VulkanDevice {
                     preconditionFailure("Vulkan stages must agree on a shared binding")
                 }
             }
+            queue.use(buffer)
             let uniform = uniforms[slot]
             precondition(storage.contains(slot) || uniform != nil)
             let alignment =
@@ -180,7 +197,7 @@ extension VulkanDevice {
             precondition(bytes <= buffer.length - offset)
             precondition(uniform != nil || bytes <= limits.maxStorageBufferRange)
             var descriptor = unsafe VkDescriptorBufferInfo(
-                buffer: buffer.buffer.handle,
+                buffer: buffer.buffer.handle.raw,
                 offset: UInt64(offset), range: UInt64(bytes))
             withUnsafePointer(to: &descriptor) { pointer in
                 var write = unsafe VkWriteDescriptorSet()
@@ -192,13 +209,14 @@ extension VulkanDevice {
                 unsafe write.descriptorCount = 1
                 unsafe write.pBufferInfo = pointer
                 unsafe api.vkCmdPushDescriptorSet(
-                    cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, state.layout.handle, 0, 1, &write)
+                    cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, state.layout.handle.raw, 0, 1, &write)
             }
         }
     }
 
     /// Match the upper-left origin and positive clip-space Y of the other backends.
     public mutating func setViewport(x: Int, y: Int, width: Int, height: Int, pass: UInt64) {
+        precondition(queue.activePass == pass)
         var viewport = VkViewport(
             x: Float(x), y: Float(y + height), width: Float(width),
             height: -Float(height), minDepth: 0, maxDepth: 1)
@@ -208,6 +226,7 @@ extension VulkanDevice {
 
     /// Clip draws to a pixel rectangle.
     public mutating func setScissor(x: Int, y: Int, width: Int, height: Int, pass: UInt64) {
+        precondition(queue.activePass == pass)
         var rect = VkRect2D(
             offset: VkOffset2D(x: Int32(x), y: Int32(y)),
             extent: VkExtent2D(width: UInt32(width), height: UInt32(height)))
@@ -216,6 +235,7 @@ extension VulkanDevice {
 
     /// Select the front-facing winding.
     public mutating func setFrontFace(_ winding: Winding, pass: UInt64) {
+        precondition(queue.activePass == pass)
         unsafe api.vkCmdSetFrontFace(
             cmd, winding == .clockwise ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE)
     }
@@ -232,6 +252,7 @@ extension VulkanDevice {
     public mutating func draw(
         primitive: PrimitiveType, vertexCount: Int, instanceCount: Int, pass: UInt64
     ) {
+        precondition(queue.activePass == pass)
         topology(primitive)
         unsafe api.vkCmdDraw(cmd, UInt32(vertexCount), UInt32(instanceCount), 0, 0)
     }
@@ -242,13 +263,17 @@ extension VulkanDevice {
         indexCount: Int, firstIndex: Int, baseVertex: Int,
         instanceCount: Int, pass: UInt64
     ) {
+        precondition(queue.activePass == pass)
         topology(primitive)
-        let buffer = buffers[indices]!
+        guard let buffer = buffers[indices] else {
+            preconditionFailure("Foreign or retired index buffer")
+        }
+        queue.use(buffer)
         precondition(
             firstIndex >= 0 && indexCount >= 0
                 && firstIndex + indexCount <= buffer.length / indexType.size)
         unsafe api.vkCmdBindIndexBuffer(
-            cmd, buffer.buffer.handle, 0,
+            cmd, buffer.buffer.handle.raw, 0,
             indexType == .uint32 ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16)
         unsafe api.vkCmdDrawIndexed(
             cmd, UInt32(indexCount), UInt32(instanceCount),

@@ -67,11 +67,14 @@ public struct VulkanDevice: RenderDevice, ~Copyable {
         storage = storageBuffers
     }
 
-    deinit { _ = unsafe queue.api.vkDeviceWaitIdle(queue.gpu.handle) }
-
-    private mutating func register<K: GPUResourceKind>() -> GPUHandle<K> {
+    func nextIdentity() -> UInt64 {
         let next = allocationID.wrappingAdd(1, ordering: .relaxed).oldValue
         precondition(next != 0, "Vulkan allocation identity exhausted")
+        return next
+    }
+
+    private mutating func register<K: GPUResourceKind>() -> GPUHandle<K> {
+        let next = nextIdentity()
         return GPUHandle(index: UInt32(truncatingIfNeeded: next), generation: next)
     }
 
@@ -162,7 +165,9 @@ public struct VulkanDevice: RenderDevice, ~Copyable {
     }
 
     private mutating func collect() {
-        retirement.drain(completed: queue.completed) { item in
+        let completed = queue.completed
+        queue.releaseUses(through: completed)
+        retirement.drain(completed: completed) { item in
             switch item.kind {
             case .buffer:
                 buffers.removeValue(forKey: .init(index: item.index, generation: item.generation))
@@ -180,8 +185,7 @@ public struct VulkanDevice: RenderDevice, ~Copyable {
 
     /// Wait for outstanding submissions and reclaim retired resources.
     public mutating func waitIdle() {
-        let result = unsafe queue.api.vkDeviceWaitIdle(queue.gpu.handle)
-        precondition(result == VK_SUCCESS, "vkDeviceWaitIdle failed: \(result.rawValue)")
+        queue.waitForSubmittedWork()
         collect()
     }
 

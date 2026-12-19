@@ -34,13 +34,15 @@ private extension BlendOperation {
 
 // Pipeline creation copies the SPIR-V and all nested parameters before
 // returning. The Vulkan pipeline and its layouts remain owned together.
-@safe final class Pipeline {
-    let pipeline: VkOwned<VkPipeline>
-    let layout: VkOwned<VkPipelineLayout>
+@safe final class Pipeline: SubmissionResource {
+    var device: VulkanDeviceLifetime { pipeline.device }
+    var lastUse: UInt64 = 0
+    let pipeline: VkOwned<VK.Pipeline>
+    let layout: VkOwned<VK.PipelineLayout>
     let textureMask: UInt32
     let colorFormat: TextureFormat
     let usesDepth: Bool
-    let bindings: VkOwned<VkDescriptorSetLayout>
+    let bindings: VkOwned<VK.DescriptorSetLayout>
 
     init(
         _ gpu: VulkanDeviceLifetime, descriptor d: RenderPipelineDescriptor,
@@ -98,8 +100,9 @@ private extension BlendOperation {
         try unsafe checked(
             vkCreateDescriptorSetLayout(gpu.handle, &set, nil, &descriptorSet),
             "vkCreateDescriptorSetLayout")
-        unsafe bindings = VkOwned(adopting: descriptorSet!, device: gpu) { device, handle in
-            unsafe vkDestroyDescriptorSetLayout(device, handle, nil)
+        unsafe bindings = VkOwned(adopting: VK.DescriptorSetLayout(descriptorSet!), device: gpu) {
+            device, handle in
+            unsafe vkDestroyDescriptorSetLayout(device, handle.raw, nil)
         }
         var info = unsafe VkPipelineLayoutCreateInfo()
         unsafe info.setLayoutCount = 1
@@ -107,7 +110,7 @@ private extension BlendOperation {
         guard let pipelineLayout = unsafe gpu.createPipelineLayout(info: info) else {
             throw .invalidResource
         }
-        unsafe layout = pipelineLayout
+        layout = pipelineLayout
 
         var stages: [VkPipelineShaderStageCreateInfo] = unsafe []
         defer {
@@ -200,16 +203,18 @@ private extension BlendOperation {
         unsafe ci.pDepthStencilState = UnsafePointer(p.copy(depth))
         unsafe ci.pColorBlendState = UnsafePointer(p.copy(blend))
         unsafe ci.pDynamicState = UnsafePointer(p.copy(dynamic))
-        unsafe ci.layout = layout.handle
+        unsafe ci.layout = layout.handle.raw
         var output: VkPipeline?
         let result = unsafe VK.withInput(&ci, &format) {
             unsafe vkCreateGraphicsPipelines(gpu.handle, nil, 1, $0.pointer, nil, &output)
         }
         guard result == VK_SUCCESS, let handle = unsafe output else {
+            // A pipeline batch can publish individual successes on failure.
+            if let output = unsafe output { unsafe vkDestroyPipeline(gpu.handle, output, nil) }
             throw .pipeline(name: d.label, message: "vkCreateGraphicsPipelines: \(result.rawValue)")
         }
-        unsafe pipeline = VkOwned(adopting: handle, device: gpu) { device, handle in
-            unsafe vkDestroyPipeline(device, handle, nil)
+        unsafe pipeline = VkOwned(adopting: VK.Pipeline(handle), device: gpu) { device, handle in
+            unsafe vkDestroyPipeline(device, handle.raw, nil)
         }
     }
 }

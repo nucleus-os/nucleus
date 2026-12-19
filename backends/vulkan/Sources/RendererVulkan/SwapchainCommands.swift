@@ -5,12 +5,8 @@ import VulkanC
 /// A successful lookup binds these functions to one owner. Callers still
 /// serialize queue and pool access and retain the parent through each use.
 @safe internal final class SwapchainCommands {
-    let vkDestroySemaphore: PFN_vkDestroySemaphore
-    let vkDestroyFence: PFN_vkDestroyFence
     let vkDestroySwapchainKHR: PFN_vkDestroySwapchainKHR
     let vkGetSwapchainImagesKHR: PFN_vkGetSwapchainImagesKHR
-    let vkCreateSemaphore: PFN_vkCreateSemaphore
-    let vkCreateFence: PFN_vkCreateFence
     let vkGetFenceStatus: PFN_vkGetFenceStatus
     let vkCreateSwapchainKHR: PFN_vkCreateSwapchainKHR
     let vkAcquireNextImageKHR: PFN_vkAcquireNextImageKHR
@@ -22,18 +18,10 @@ import VulkanC
     let vkWaitForFences: PFN_vkWaitForFences
 
     init?(_ table: VK.DeviceDispatch) {
-        guard let vkDestroySemaphore = unsafe table.vkDestroySemaphore else { return nil }
-        unsafe self.vkDestroySemaphore = vkDestroySemaphore
-        guard let vkDestroyFence = unsafe table.vkDestroyFence else { return nil }
-        unsafe self.vkDestroyFence = vkDestroyFence
         guard let vkDestroySwapchainKHR = unsafe table.vkDestroySwapchainKHR else { return nil }
         unsafe self.vkDestroySwapchainKHR = vkDestroySwapchainKHR
         guard let vkGetSwapchainImagesKHR = unsafe table.vkGetSwapchainImagesKHR else { return nil }
         unsafe self.vkGetSwapchainImagesKHR = vkGetSwapchainImagesKHR
-        guard let vkCreateSemaphore = unsafe table.vkCreateSemaphore else { return nil }
-        unsafe self.vkCreateSemaphore = vkCreateSemaphore
-        guard let vkCreateFence = unsafe table.vkCreateFence else { return nil }
-        unsafe self.vkCreateFence = vkCreateFence
         guard let vkGetFenceStatus = unsafe table.vkGetFenceStatus else { return nil }
         unsafe self.vkGetFenceStatus = vkGetFenceStatus
         guard let vkCreateSwapchainKHR = unsafe table.vkCreateSwapchainKHR else { return nil }
@@ -76,14 +64,44 @@ import VulkanC
     }
 }
 
-/// The first present resets a signaled fence before arming it.
-@unsafe func presentFence(on device: VkDevice, create: PFN_vkCreateFence, result: inout VkFence?)
-    -> VkResult
-{
-    var info = unsafe VkFenceCreateInfo()
-    unsafe info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO
-    unsafe info.flags = VK_FENCE_CREATE_SIGNALED_BIT.rawValue
-    return unsafe create(device, &info, nil, &result)
+/// One borrowed image and the two objects this generation creates for it.
+/// Dropping a partially constructed array releases exactly the successful
+/// acquisitions. Only the swapchain destroys its images.
+final class SwapchainImage {
+    let image: VkBorrowed<VK.Image>
+    let ready: VkOwned<VK.Semaphore>
+    let completion: VkOwned<VK.Fence>
+    var armed = false
+
+    var presentationComplete: Bool {
+        guard armed else { return true }
+        let device = completion.device
+        guard let status = unsafe device.dispatch.vkGetFenceStatus else { return false }
+        return unsafe status(device.handle, completion.handle.raw) == VK_SUCCESS
+    }
+
+    private init?(device: VulkanDeviceLifetime, image: VK.Image) {
+        guard let ready = device.createSemaphore(),
+            let completion = device.createFence(signaled: true)
+        else { return nil }
+        self.image = unsafe VkBorrowed(image, device: device)
+        self.ready = ready
+        self.completion = completion
+    }
+
+    @unsafe static func acquire(_ handles: [VkImage?], on device: VulkanDeviceLifetime)
+        -> [SwapchainImage]?
+    {
+        guard unsafe !handles.isEmpty else { return nil }
+        var images: [SwapchainImage] = []
+        for unsafe handle in unsafe handles {
+            guard let handle = unsafe handle,
+                let image = unsafe SwapchainImage(device: device, image: VK.Image(handle))
+            else { return nil }
+            images.append(image)
+        }
+        return images
+    }
 }
 
 /// Acquisition can return a usable image even when the swapchain is suboptimal.

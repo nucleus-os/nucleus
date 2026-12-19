@@ -3,14 +3,14 @@
 import NucleusDiagnostics
 package import DmaBufLayout
 package import Vulkan
-package import VulkanC
+internal import VulkanC
 
 /// A Vulkan image exported as a DMA-BUF in a modifier chosen from an explicit
 /// list.
 @safe package final class ExportedDmaBufImage {
     private let image: VulkanDmaBuf
-    /// The image the renderer draws into.
-    package let imageHandle: VkImage
+    /// The copy retains the image independently of the exported descriptor.
+    package var owner: VkOwnedImageBox { image.owner }
     package let width: UInt32
     package let height: UInt32
     /// The DRM fourcc of the image's format.
@@ -25,7 +25,6 @@ package import VulkanC
     private init(
         image: VulkanDmaBuf, width: UInt32, height: UInt32, drmFormat: UInt32
     ) {
-        unsafe self.imageHandle = image.image
         self.image = image
         self.width = width
         self.height = height

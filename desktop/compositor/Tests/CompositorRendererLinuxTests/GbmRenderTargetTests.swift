@@ -58,9 +58,9 @@ import VulkanC
                 let completion = try requireValue(
                     RenderCompletionSemaphore(device: device), "no completion semaphore")
                 let target = image.frameTarget(signaling: completion)
-                #expect(unsafe target.signalSemaphore == completion.semaphore)
+                #expect(target.signalSemaphore == completion.semaphore)
                 let params = unsafe ScanoutImageParams(
-                    image: target.image, memory: nil, allocSize: 0,
+                    image: target.image.handle.raw, memory: nil, allocSize: 0,
                     width: target.width, height: target.height, format: target.format,
                     tiling: target.tiling, initialLayout: target.initialLayout,
                     usageFlags: target.usageFlags, queueFamilyIndex: target.queueFamily,
@@ -75,7 +75,8 @@ import VulkanC
                 color.a = 1
                 unsafe surface.getCanvas().clear(color)
                 let recording = unsafe recorder.snapRecording()
-                let signal = unsafe UInt(bitPattern: UnsafeMutableRawPointer(completion.semaphore))
+                let signal = unsafe UInt(
+                    bitPattern: UnsafeMutableRawPointer(completion.semaphore.handle.raw))
                 let waits: [UInt] = []
                 let submitted = unsafe context.submitWithSemaphores(
                     recording, waits.span, signal, 1, false)
@@ -95,13 +96,13 @@ import VulkanC
 
                 // Another importer, such as the compositor, samples the same
                 // memory from the exported descriptor and layout.
-                let imported = unsafe importDmaBufImage(
+                let imported = importDmaBufImage(
                     device: device,
                     descriptor: DmaBufImageDescriptor(
                         fd: dup(image.fileDescriptor), width: image.width,
                         height: image.height, drmFormat: drmFormat,
                         modifier: image.modifier, planes: image.planes, use: .sampled))
-                let importedLayout = unsafe imported != nil
+                let importedLayout = imported != nil
                 #expect(importedLayout, "the exported layout did not import")
             }
         }

@@ -48,6 +48,9 @@ func TestVulkanBorrowDiagnostics(t *testing.T) {
 	for _, test := range []struct{ name, body, diagnostic string }{
 		{"control", "use(image); take(consume owner); VK.withInput(&root, &node) { _ in }", ""},
 		{"kind", "use(buffer)", "VK.Buffer"},
+		{"queue", "let _ = VkOwned<VK.Queue>.self", "VulkanDeviceChild"},
+		{"pooled", "let _ = VkOwned<VK.CommandBuffer>.self", "VulkanDeviceChild"},
+		{"borrowed", "take(owner.borrowed)", "VkBorrowed"},
 		{"copy", "let other = copy owner; take(consume other)", "noncopyable"},
 		{"escape", "VK.withInput(&root, &node) { view in retain(view) }", "Escapable"},
 		{"root", "VK.withInput(&root, &wrong) { _ in }", "withInput"},
@@ -57,9 +60,9 @@ func TestVulkanBorrowDiagnostics(t *testing.T) {
 			source := `import Vulkan
 import VulkanC
 func use(_ image: VK.Image) {}
-func take(_ value: consuming VkOwned<VkImage>) {}
+func take(_ value: consuming VkOwned<VK.Image>) {}
 func retain<T>(_ value: borrowing T) {}
-func check(_ owner: consuming VkOwned<VkImage>, _ image: VK.Image, _ buffer: VK.Buffer) {
+func check(_ owner: consuming VkOwned<VK.Image>, _ image: VK.Image, _ buffer: VK.Buffer) {
     var root = VkSemaphoreCreateInfo()
     var node = VkExportSemaphoreCreateInfo()
     var again = VkExportSemaphoreCreateInfo()

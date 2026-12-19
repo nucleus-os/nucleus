@@ -22,19 +22,19 @@ import VulkanC
     /// The DMA-BUF of the memory. The buffer closes it.
     let descriptor: Int32
     /// The buffer, which frees its memory with it.
-    private let storage: VkOwned<VkBuffer>
+    private let storage: VkOwned<VK.Buffer>
     /// The device the buffer belongs to: only its transfers may read it.
     let device: VulkanDeviceLifetime
 
-    var buffer: VkBuffer { unsafe storage.handle }
+    var buffer: VkBuffer { unsafe storage.handle.raw }
 
     private init(
-        byteCount: Int, descriptor: Int32, storage: consuming VkOwned<VkBuffer>,
+        byteCount: Int, descriptor: Int32, storage: consuming VkOwned<VK.Buffer>,
         device: VulkanDeviceLifetime
     ) {
         self.byteCount = byteCount
         self.descriptor = descriptor
-        unsafe self.storage = storage
+        self.storage = storage
         self.device = device
     }
 
@@ -103,12 +103,12 @@ import VulkanC
 
         adopted = true
         let owned = unsafe VkOwned(
-            adopting: buffer, device: device,
+            adopting: VK.Buffer(buffer), device: device,
             destroy: { device, buffer in
-                unsafe destroyBuffer(device, buffer, nil)
+                unsafe destroyBuffer(device, buffer.raw, nil)
                 unsafe freeMemory(device, bound, nil)
             })
-        return unsafe ClientStagingBuffer(
+        return ClientStagingBuffer(
             byteCount: byteCount, descriptor: fd, storage: owned, device: device)
     }
 }
@@ -152,7 +152,7 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
     /// Released before the texture it borrows.
     let sampled: nucleus.skia.Image
     /// The image, which frees its memory with it.
-    let image: VkOwned<VkImage>
+    let image: VkOwned<VK.Image>
     let width: Int32
     let height: Int32
     let opaque: Bool
@@ -163,11 +163,11 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
     var writers = 0
 
     init(
-        sampled: nucleus.skia.Image, image: consuming VkOwned<VkImage>, width: Int32,
+        sampled: nucleus.skia.Image, image: consuming VkOwned<VK.Image>, width: Int32,
         height: Int32, opaque: Bool
     ) {
         unsafe self.sampled = unsafe sampled
-        unsafe self.image = image
+        self.image = image
         self.width = width
         self.height = height
         self.opaque = opaque
@@ -212,8 +212,8 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
         guard unsafe create(device.handle, &info, nil, &pool) == VK_SUCCESS,
             let pool = unsafe pool
         else { return nil }
-        unsafe self.pool = pool
         self.device = device
+        unsafe self.pool = pool
     }
 
     @unsafe func start(_ commands: VkCommandBuffer) {
@@ -252,7 +252,6 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
     private let device: VulkanDeviceLifetime
     private let api: TransferCommands
     private let copyImage: PFN_vkCmdCopyBufferToImage
-    private let pool: VkCommandPool
     /// The texture each client surface displays.
     private var textures: [UInt64: ClientTexture] = [:]
     /// Replaced or released textures a submitted frame may still sample.
@@ -272,10 +271,20 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
     /// displays nothing until they are submitted.
     private var batch: [Transfer] = []
 
-    @safe private struct Slot {
-        var commands: VkCommandBuffer
-        var fence: VkFence
+    @safe private final class Slot {
+        let storage: VulkanCommandSlot
+        let completion: VkOwned<VK.Fence>
+        var commands: VkCommandBuffer { unsafe storage.command.raw }
+        var fence: VkFence { unsafe completion.handle.raw }
         var timestamps: TransferTimestamps?
+
+        init?(device: VulkanDeviceLifetime) {
+            guard let storage = VulkanCommandSlot(device: device),
+                let completion = device.createFence()
+            else { return nil }
+            self.storage = storage
+            self.completion = completion
+        }
     }
     private var idle: [Slot] = []
 
@@ -287,25 +296,20 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
     }
     /// Submissions whose fences have not been seen signaled, oldest first.
     private var submitted: [Submission] = []
+    private var lost = false
+
+    private func succeeded(_ result: VkResult) -> Bool {
+        if result == VK_ERROR_DEVICE_LOST { lost = true }
+        return result == VK_SUCCESS
+    }
 
     init?(device: VulkanDeviceLifetime) {
         guard let api = TransferCommands(device.dispatch),
-            let copyImage = unsafe device.dispatch.vkCmdCopyBufferToImage,
-            let createPool = unsafe device.dispatch.vkCreateCommandPool
-        else { return nil }
-        var info = unsafe VkCommandPoolCreateInfo()
-        unsafe info.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO
-        unsafe info.flags = VkCommandPoolCreateFlags(
-            VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT.rawValue)
-        unsafe info.queueFamilyIndex = device.graphicsQueueFamily
-        var pool: VkCommandPool? = nil
-        guard unsafe createPool(device.handle, &info, nil, &pool) == VK_SUCCESS,
-            let pool = unsafe pool
+            let copyImage = unsafe device.dispatch.vkCmdCopyBufferToImage
         else { return nil }
         self.device = device
         self.api = api
         unsafe self.copyImage = copyImage
-        unsafe self.pool = pool
     }
 
     /// Stage a transfer of `upload` into `clientSurfaceID`'s texture and
@@ -318,7 +322,7 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
         _ upload: ClientUpload, forClientSurface clientSurfaceID: UInt64,
         recorder: nucleus.skia.Recorder, retiringPreviousAt previousRetirementSerial: UInt64
     ) -> nucleus.skia.Image? {
-        guard let staging = upload.staging as? ClientStagingBuffer, staging.device === device
+        guard !lost, let staging = upload.staging as? ClientStagingBuffer, staging.device === device
         else { return nil }
         let staged = batch.last { $0.clientSurfaceID == clientSurfaceID }?.texture
         var texture = staged ?? textures[clientSurfaceID]
@@ -357,15 +361,15 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
         let transfers = batch
         batch.removeAll(keepingCapacity: true)
         poll()
-        guard var slot = idle.popLast() ?? makeSlot()
+        guard !lost, let slot = idle.popLast() ?? Slot(device: device)
         else { return false }
         var fence: VkFence? = unsafe slot.fence
         var beginInfo = unsafe VkCommandBufferBeginInfo()
         unsafe beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO
         unsafe beginInfo.flags = VkCommandBufferUsageFlags(
             VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT.rawValue)
-        guard unsafe api.vkResetFences(device.handle, 1, &fence) == VK_SUCCESS,
-            unsafe api.vkBeginCommandBuffer(slot.commands, &beginInfo) == VK_SUCCESS
+        guard succeeded(unsafe api.vkResetFences(device.handle, 1, &fence)),
+            succeeded(unsafe api.vkBeginCommandBuffer(slot.commands, &beginInfo))
         else {
             idle.append(slot)
             return false
@@ -397,7 +401,7 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
             unsafe toTransfer.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
             unsafe toTransfer.srcQueueFamilyIndex = UInt32.max
             unsafe toTransfer.dstQueueFamilyIndex = UInt32.max
-            unsafe toTransfer.image = texture.image.handle
+            unsafe toTransfer.image = texture.image.handle.raw
             unsafe toTransfer.subresourceRange = VkImageSubresourceRange(
                 aspectMask: color, baseMipLevel: 0, levelCount: 1, baseArrayLayer: 0,
                 layerCount: 1)
@@ -419,7 +423,7 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
                     unsafe regions.initializeElement(at: index, to: region)
                 }
                 unsafe copyImage(
-                    slot.commands, transfer.staging.buffer, texture.image.handle,
+                    slot.commands, transfer.staging.buffer, texture.image.handle.raw,
                     VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, UInt32(transfer.rows.count),
                     regions.baseAddress)
             }
@@ -433,7 +437,7 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
                 slot.commands, transferStage, fragmentStage, 0, 0, nil, 0, nil, 1, &toSampled)
         }
         if measure != nil { unsafe slot.timestamps?.stop(slot.commands) }
-        guard unsafe api.vkEndCommandBuffer(slot.commands) == VK_SUCCESS else {
+        guard succeeded(unsafe api.vkEndCommandBuffer(slot.commands)) else {
             idle.append(slot)
             return false
         }
@@ -444,9 +448,9 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
         unsafe info.commandBufferCount = 1
         let result = withUnsafePointer(to: &commands) { buffers in
             unsafe info.pCommandBuffers = buffers
-            return unsafe api.vkQueueSubmit(device.graphicsQueue, 1, &info, slot.fence)
+            return unsafe api.vkQueueSubmit(device.graphicsQueue.raw, 1, &info, slot.fence)
         }
-        guard result == VK_SUCCESS else {
+        guard succeeded(result) else {
             idle.append(slot)
             return false
         }
@@ -466,9 +470,10 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
 
     /// See which submissions finished and release what their transfers read.
     func poll() {
+        guard !lost else { return }
         var finished = 0
         for submission in submitted {
-            guard unsafe api.vkGetFenceStatus(device.handle, submission.slot.fence) == VK_SUCCESS
+            guard succeeded(unsafe api.vkGetFenceStatus(device.handle, submission.slot.fence))
             else { break }
             finish(submission)
             finished += 1
@@ -512,38 +517,21 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
     private func waitForSubmissions() {
         for submission in submitted {
             var fence: VkFence? = unsafe submission.slot.fence
-            _ = unsafe api.vkWaitForFences(device.handle, 1, &fence, VK_TRUE, UInt64.max)
-            finish(submission)
+            if !lost {
+                let result = unsafe api.vkWaitForFences(
+                    device.handle, 1, &fence, VK_TRUE, UInt64.max)
+                precondition(result == VK_SUCCESS || result == VK_ERROR_DEVICE_LOST)
+                lost = result == VK_ERROR_DEVICE_LOST
+            }
+            if lost {
+                // Release the lease without reporting a timestamp or recycling the slot.
+                for transfer in submission.transfers { transfer.texture.writers -= 1 }
+                submission.measure?(nil)
+            } else {
+                finish(submission)
+            }
         }
         submitted.removeAll()
-    }
-
-    private func makeSlot() -> Slot? {
-        let dispatch = device.dispatch
-        guard let allocate = unsafe dispatch.vkAllocateCommandBuffers,
-            let createFence = unsafe dispatch.vkCreateFence,
-            let free = unsafe dispatch.vkFreeCommandBuffers
-        else { return nil }
-        var allocateInfo = unsafe VkCommandBufferAllocateInfo()
-        unsafe allocateInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO
-        unsafe allocateInfo.commandPool = pool
-        unsafe allocateInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY
-        unsafe allocateInfo.commandBufferCount = 1
-        var commands: VkCommandBuffer? = nil
-        guard unsafe allocate(device.handle, &allocateInfo, &commands) == VK_SUCCESS,
-            let commands = unsafe commands
-        else { return nil }
-        var fenceInfo = unsafe VkFenceCreateInfo()
-        unsafe fenceInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO
-        var fence: VkFence? = nil
-        guard unsafe createFence(device.handle, &fenceInfo, nil, &fence) == VK_SUCCESS,
-            let fence = unsafe fence
-        else {
-            var returned: VkCommandBuffer? = unsafe commands
-            unsafe free(device.handle, pool, 1, &returned)
-            return nil
-        }
-        return unsafe Slot(commands: commands, fence: fence)
     }
 
     private func makeTexture(
@@ -616,9 +604,9 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
 
         adopted = true
         let owned = unsafe VkOwned(
-            adopting: image, device: device,
+            adopting: VK.Image(image), device: device,
             destroy: { device, image in
-                unsafe destroyImage(device, image, nil)
+                unsafe destroyImage(device, image.raw, nil)
                 unsafe freeMemory(device, bound, nil)
             })
         return unsafe ClientTexture(
@@ -627,10 +615,6 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
 
     isolated deinit {
         waitForSubmissions()
-        for slot in idle {
-            unsafe api.vkDestroyFence(device.handle, slot.fence, nil)
-        }
-        unsafe api.vkDestroyCommandPool(device.handle, pool, nil)
     }
 }
 #endif

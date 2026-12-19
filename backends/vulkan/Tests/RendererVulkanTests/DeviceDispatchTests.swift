@@ -31,9 +31,6 @@ private struct Recording {
             unsafe output?.pointee = device
         }
         return unsafe unsafeBitCast(get, to: PFN_vkVoidFunction.self)
-    case "vkDeviceWaitIdle":
-        let wait: PFN_vkDeviceWaitIdle = { _ in VK_SUCCESS }
-        return unsafe unsafeBitCast(wait, to: PFN_vkVoidFunction.self)
     case "vkDestroyDevice":
         let destroy: PFN_vkDestroyDevice = { device, _ in
             unsafe UnsafeMutableRawPointer(device!).assumingMemoryBound(to: Recording.self).pointee

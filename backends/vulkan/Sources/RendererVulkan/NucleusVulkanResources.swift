@@ -454,7 +454,6 @@ extension VulkanDeviceLifetime {
         }
         var queue: VkQueue? = nil
         guard let getQueue = unsafe dispatch.vkGetDeviceQueue,
-            let wait = unsafe dispatch.vkDeviceWaitIdle,
             let destroy = unsafe dispatch.vkDestroyDevice
         else {
             unsafe (dispatch.vkDestroyDevice ?? vkDestroyDevice)(device, nil)
@@ -466,7 +465,7 @@ extension VulkanDeviceLifetime {
             return nil
         }
         return unsafe VulkanDeviceLifetime(
-            adopting: device, dispatch: dispatch, waitIdle: wait, destroy: destroy,
+            adopting: device, dispatch: dispatch, destroy: destroy,
             instance: instance,
             physicalDevice: selection.physicalDevice,
             graphicsQueue: queue, graphicsQueueFamily: selection.graphicsQueueFamily)

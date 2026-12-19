@@ -34,7 +34,7 @@ package enum FrameTargetKind {
 /// image and semaphore until Graphite reports completion.
 @safe package struct VulkanFrameTarget {
     /// The borrowed color-attachment `VkImage` the frame is composited into.
-    package var image: VkImage?
+    package let image: VkBorrowed<VK.Image>
     package var width: Int32
     package var height: Int32
     package var format: VkFormat
@@ -56,16 +56,21 @@ package enum FrameTargetKind {
     /// `signalSemaphore` as the exportable render-complete semaphore KMS consumes;
     /// only `waitSemaphore` is nil on that path. Wayland clients supply the
     /// signal semaphore whose sync file the presenter exports.
-    package var waitSemaphore: VkSemaphore?
-    package var signalSemaphore: VkSemaphore?
+    package let waitSemaphore: VkBorrowed<VK.Semaphore>?
+    package let signalSemaphore: VkBorrowed<VK.Semaphore>?
     #if os(Linux)
     // The presenter can retire a Wayland pool before Graphite reports the
     // submission complete. Keep the actual Vulkan owners with the borrow.
     var clientBacking: (image: GbmRenderTarget, signal: RenderCompletionSemaphore)?
     #endif
 
+    package func belongs(to device: VulkanDeviceLifetime) -> Bool {
+        image.belongs(to: device) && waitSemaphore?.belongs(to: device) != false
+            && signalSemaphore?.belongs(to: device) != false
+    }
+
     package init(
-        image: VkImage?,
+        image: VkBorrowed<VK.Image>,
         width: Int32,
         height: Int32,
         format: VkFormat,
@@ -75,10 +80,10 @@ package enum FrameTargetKind {
         queueFamily: UInt32,
         hasAlpha: Bool,
         kind: FrameTargetKind,
-        waitSemaphore: VkSemaphore? = nil,
-        signalSemaphore: VkSemaphore? = nil
+        waitSemaphore: VkBorrowed<VK.Semaphore>? = nil,
+        signalSemaphore: VkBorrowed<VK.Semaphore>? = nil
     ) {
-        unsafe self.image = image
+        self.image = image
         self.width = width
         self.height = height
         self.format = format
@@ -88,8 +93,8 @@ package enum FrameTargetKind {
         self.queueFamily = queueFamily
         self.hasAlpha = hasAlpha
         self.kind = kind
-        unsafe self.waitSemaphore = waitSemaphore
-        unsafe self.signalSemaphore = signalSemaphore
+        self.waitSemaphore = waitSemaphore
+        self.signalSemaphore = signalSemaphore
     }
 }
 #endif

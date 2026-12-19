@@ -78,23 +78,26 @@ struct GPUConsumer {
             RenderPipelineDescriptor(
                 "combine", vertexEntry: "fill_vertex", fragmentEntry: "combine",
                 colorFormats: [.bgra8UnormSrgb]), sampledTextures: [0, 1])
-        let color = try device.makeTexture(
-            TextureDescriptor(
-                "color", width: 32, height: 32, format: .rgba16Float,
-                usage: [.renderTarget, .sampled]))
-        let depth = try device.makeTexture(
-            TextureDescriptor(
-                "depth", width: 32, height: 32, format: .depth32Float,
-                usage: [.renderTarget, .sampled]))
-        let output = try device.makeTexture(
-            TextureDescriptor(
-                "output", width: 32, height: 32, format: .bgra8UnormSrgb, usage: .renderTarget))
-        let first = RenderPassDescriptor(
-            width: 32, height: 32, colors: [ColorAttachment(color.handle, load: .clear(.zero))],
-            depth: DepthAttachment(depth.handle, clear: 1, store: true))
-        let last = RenderPassDescriptor(
-            width: 32, height: 32, colors: [ColorAttachment(output.handle, load: .clear(.zero))])
-        for _ in 0..<2 {
+        // Rotate through the submission ring with fresh attachments. Drop
+        // each public owner before the next frame and drain only at shutdown.
+        for _ in 0..<7 {
+            let color = try device.makeTexture(
+                TextureDescriptor(
+                    "color", width: 32, height: 32, format: .rgba16Float,
+                    usage: [.renderTarget, .sampled]))
+            let depth = try device.makeTexture(
+                TextureDescriptor(
+                    "depth", width: 32, height: 32, format: .depth32Float,
+                    usage: [.renderTarget, .sampled]))
+            let output = try device.makeTexture(
+                TextureDescriptor(
+                    "output", width: 32, height: 32, format: .bgra8UnormSrgb, usage: .renderTarget))
+            let first = RenderPassDescriptor(
+                width: 32, height: 32, colors: [ColorAttachment(color.handle, load: .clear(.zero))],
+                depth: DepthAttachment(depth.handle, clear: 1, store: true))
+            let last = RenderPassDescriptor(
+                width: 32, height: 32, colors: [ColorAttachment(output.handle, load: .clear(.zero))]
+            )
             device.frame { frame in
                 frame.render("fill", first) { pass in
                     pass.draw(
@@ -109,11 +112,11 @@ struct GPUConsumer {
                         vertexCount: 3)
                 }
             }
-            device.waitIdle()
             try device.withPresentationImage(output) { fd, _, planes, _ in
                 precondition(fd >= 0 && !planes.isEmpty)
             }
         }
+        device.waitIdle()
     }
     #endif
 

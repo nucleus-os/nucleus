@@ -12,8 +12,6 @@ import VulkanC
     let vkQueueSubmit: PFN_vkQueueSubmit
     let vkGetFenceStatus: PFN_vkGetFenceStatus
     let vkWaitForFences: PFN_vkWaitForFences
-    let vkDestroyCommandPool: PFN_vkDestroyCommandPool
-    let vkDestroyFence: PFN_vkDestroyFence
 
     init?(_ table: VK.DeviceDispatch) {
         guard let vkResetFences = unsafe table.vkResetFences else { return nil }
@@ -30,10 +28,6 @@ import VulkanC
         unsafe self.vkGetFenceStatus = vkGetFenceStatus
         guard let vkWaitForFences = unsafe table.vkWaitForFences else { return nil }
         unsafe self.vkWaitForFences = vkWaitForFences
-        guard let vkDestroyCommandPool = unsafe table.vkDestroyCommandPool else { return nil }
-        unsafe self.vkDestroyCommandPool = vkDestroyCommandPool
-        guard let vkDestroyFence = unsafe table.vkDestroyFence else { return nil }
-        unsafe self.vkDestroyFence = vkDestroyFence
     }
 }
 

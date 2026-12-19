@@ -301,6 +301,23 @@ points. DRM owns plane assignment. Android lifecycle code hands a window
 generation to AndroidPresentation, which holds its own reference
 through swapchain teardown. Offscreen devices need neither integration.
 
+The Vulkan device owns its queue. Each command pool owns its primary
+command buffer. A swapchain owns its images and the presenter owns their
+synchronization objects. Independent children have a single destruction
+obligation. A borrowed image or semaphore carries the device generation
+that issued it. Check the complete target before wrapping or submitting
+it. Sharing dispatch addresses grants no right to record or submit
+concurrently.
+
+A submitted use outlives the call that encoded it. Direct drawing retains
+each resource in its recording slot through queue timeline completion.
+Graphite retains submitted backings through its completion serial. A
+cross-device copy retains its images and semaphores through its own fence.
+Only the issuing copy slot can authenticate the ticket. The presenter
+also holds the display reservation through scanout retirement. A client
+release alone cannot retire GPU work. Drain work on the submitting owner
+before teardown. Final child destruction never waits for the device.
+
 [Mac assembly](../../platforms/macos/Sources/MacHost/MacApplicationAssembly.swift)
 creates [presentation services](../../platforms/macos/Sources/MacPresentation/MacApplicationServices.swift)
 that select the device, render core, text backend and external images.

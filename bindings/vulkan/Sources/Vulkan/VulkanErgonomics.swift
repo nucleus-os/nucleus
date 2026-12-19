@@ -111,17 +111,53 @@ package enum VkEnumerate {
 
 // MARK: - Owned device-child handle
 
+/// Only independently destroyed device children can enter VkOwned.
+/// A queue or command buffer borrows its parent instead.
+package protocol VulkanDeviceChild: Hashable {}
+extension VK.Fence: VulkanDeviceChild {}
+extension VK.Semaphore: VulkanDeviceChild {}
+extension VK.Buffer: VulkanDeviceChild {}
+extension VK.Image: VulkanDeviceChild {}
+extension VK.CommandPool: VulkanDeviceChild {}
+extension VK.DeviceMemory: VulkanDeviceChild {}
+extension VK.ImageView: VulkanDeviceChild {}
+extension VK.Pipeline: VulkanDeviceChild {}
+extension VK.PipelineLayout: VulkanDeviceChild {}
+extension VK.DescriptorPool: VulkanDeviceChild {}
+extension VK.DescriptorSetLayout: VulkanDeviceChild {}
+
+/// A non-owning identity. The presenter or submission holds the resource
+/// owner separately until the last consumer has finished.
+package struct VkBorrowed<Handle: VulkanDeviceChild>: Equatable {
+    package let handle: Handle
+    private let generation: VulkanDeviceGeneration
+
+    /// The resource must have been acquired from this device.
+    @unsafe package init(_ handle: Handle, device: VulkanDeviceLifetime) {
+        self.handle = handle
+        generation = device.generation
+    }
+
+    package func belongs(to device: VulkanDeviceLifetime) -> Bool {
+        generation === device.generation
+    }
+
+    package static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.generation === rhs.generation && lhs.handle == rhs.handle
+    }
+}
+
 /// A noncopyable owner for a device-child handle. It retains the device it was
 /// created on, so the device outlives it; the destroy closure wraps the typed
 /// `PFN_vkDestroy*`, and `deinit` runs it once. The owner never dereferences
 /// the opaque handle. Its caller must arrange Vulkan-required external
 /// synchronization while constructing or destroying it.
-@safe package struct VkOwned<Handle>: ~Copyable {
+@safe package struct VkOwned<Handle: VulkanDeviceChild>: ~Copyable {
     package let handle: Handle
     package let device: VulkanDeviceLifetime
     private let destroyer: (VkDevice, Handle) -> Void
 
-    package init(
+    @unsafe package init(
         adopting handle: Handle, device: VulkanDeviceLifetime,
         destroy: @escaping (VkDevice, Handle) -> Void
     ) {
@@ -130,39 +166,51 @@ package enum VkEnumerate {
         unsafe self.destroyer = destroy
     }
 
+    package var borrowed: VkBorrowed<Handle> { unsafe VkBorrowed(handle, device: device) }
+
     deinit { unsafe destroyer(device.handle, handle) }
 }
 
 // MARK: - Owned-image box
 
-/// A reference-type box that holds a `~Copyable` `VkOwned<VkImage>` so it can be
-/// captured by an `@escaping` destroy closure (and live in maps keyed by id).
-/// `release()` drops the held image exactly once (idempotent);
-/// `deinit` drops it if `release()` was never called.
-/// Encapsulates the unsafe image handle inside `VkOwned`; no raw handle escapes.
-///
-/// Prefer `take()` over `release()` wherever the image outlives the box: moving
-/// the owner out restores static single-ownership, whereas a shared box only
-/// promises single destruction by convention.
+/// Shared retention for users of one image. No reference can destroy
+/// another user's image early.
 @safe package final class VkOwnedImageBox {
-    private var image: VkOwned<VkImage>?
-    package init(consuming image: consuming VkOwned<VkImage>) {
-        unsafe self.image = consume image
+    private let image: VkOwned<VK.Image>
+    package var borrowed: VkBorrowed<VK.Image> { image.borrowed }
+    package init(consuming image: consuming VkOwned<VK.Image>) {
+        self.image = consume image
     }
-    /// Move the held image owner out of the box, transferring destruction duty to
-    /// the caller. The box is empty afterward, so any later `release()`/`deinit`
-    /// — including one reached through another reference to this same box — is a
-    /// no-op rather than a second destroy.
-    package func take() -> VkOwned<VkImage>? { unsafe image.take() }
-    /// Drop the held image now (runs its `deinit`). Safe to call once.
-    package func release() { unsafe image = nil }
-    deinit { unsafe image = nil }
+}
+
+/// One primary command buffer freed by destroying its pool. Each recording
+/// slot owns its own pool. Only that slot may reset or record into it.
+@safe package struct VulkanCommandSlot: ~Copyable {
+    package let pool: VkOwned<VK.CommandPool>
+    package let command: VK.CommandBuffer
+
+    package init?(device: VulkanDeviceLifetime) {
+        guard let allocate = unsafe device.dispatch.vkAllocateCommandBuffers,
+            let pool = device.createCommandPool(queueFamily: device.graphicsQueueFamily)
+        else { return nil }
+        var info = unsafe VkCommandBufferAllocateInfo()
+        unsafe info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO
+        unsafe info.commandPool = pool.handle.raw
+        unsafe info.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY
+        unsafe info.commandBufferCount = 1
+        var command: VkCommandBuffer?
+        guard unsafe allocate(device.handle, &info, &command) == VK_SUCCESS,
+            let command = unsafe command
+        else { return nil }
+        unsafe self.command = VK.CommandBuffer(command)
+        self.pool = pool
+    }
 }
 
 // MARK: - Device-child resource constructors
 
 extension VulkanDeviceLifetime {
-    package func createFence(signaled: Bool = false) -> VkOwned<VkFence>? {
+    package func createFence(signaled: Bool = false) -> VkOwned<VK.Fence>? {
         guard let create = unsafe dispatch.vkCreateFence,
             let destroy = unsafe dispatch.vkDestroyFence
         else { return nil }
@@ -173,12 +221,12 @@ extension VulkanDeviceLifetime {
         guard unsafe create(handle, &ci, nil, &h) == VK_SUCCESS else { return nil }
         guard let h = unsafe h else { return nil }
         return unsafe VkOwned(
-            adopting: h,
+            adopting: VK.Fence(h),
             device: self,
-            destroy: { d, x in unsafe destroy(d, x, nil) })
+            destroy: { d, x in unsafe destroy(d, x.raw, nil) })
     }
 
-    package func createSemaphore() -> VkOwned<VkSemaphore>? {
+    package func createSemaphore() -> VkOwned<VK.Semaphore>? {
         guard let create = unsafe dispatch.vkCreateSemaphore,
             let destroy = unsafe dispatch.vkDestroySemaphore
         else { return nil }
@@ -188,14 +236,12 @@ extension VulkanDeviceLifetime {
         guard unsafe create(handle, &ci, nil, &h) == VK_SUCCESS else { return nil }
         guard let h = unsafe h else { return nil }
         return unsafe VkOwned(
-            adopting: h,
+            adopting: VK.Semaphore(h),
             device: self,
-            destroy: { d, x in unsafe destroy(d, x, nil) })
+            destroy: { d, x in unsafe destroy(d, x.raw, nil) })
     }
 
-    package func createCommandPool(queueFamily: UInt32) -> VkOwned<
-        VkCommandPool
-    >? {
+    package func createCommandPool(queueFamily: UInt32) -> VkOwned<VK.CommandPool>? {
         guard let create = unsafe dispatch.vkCreateCommandPool,
             let destroy = unsafe dispatch.vkDestroyCommandPool
         else { return nil }
@@ -207,14 +253,12 @@ extension VulkanDeviceLifetime {
         guard unsafe create(handle, &ci, nil, &h) == VK_SUCCESS else { return nil }
         guard let h = unsafe h else { return nil }
         return unsafe VkOwned(
-            adopting: h,
+            adopting: VK.CommandPool(h),
             device: self,
-            destroy: { d, x in unsafe destroy(d, x, nil) })
+            destroy: { d, x in unsafe destroy(d, x.raw, nil) })
     }
 
-    package func allocateMemory(info: VkMemoryAllocateInfo) -> VkOwned<
-        VkDeviceMemory
-    >? {
+    package func allocateMemory(info: VkMemoryAllocateInfo) -> VkOwned<VK.DeviceMemory>? {
         guard let allocate = unsafe dispatch.vkAllocateMemory,
             let free = unsafe dispatch.vkFreeMemory
         else { return nil }
@@ -224,12 +268,12 @@ extension VulkanDeviceLifetime {
         guard unsafe allocate(handle, &ci, nil, &h) == VK_SUCCESS else { return nil }
         guard let h = unsafe h else { return nil }
         return unsafe VkOwned(
-            adopting: h,
+            adopting: VK.DeviceMemory(h),
             device: self,
-            destroy: { d, x in unsafe free(d, x, nil) })
+            destroy: { d, x in unsafe free(d, x.raw, nil) })
     }
 
-    package func createBuffer(info: VkBufferCreateInfo) -> VkOwned<VkBuffer>? {
+    package func createBuffer(info: VkBufferCreateInfo) -> VkOwned<VK.Buffer>? {
         guard let create = unsafe dispatch.vkCreateBuffer,
             let destroy = unsafe dispatch.vkDestroyBuffer
         else { return nil }
@@ -239,12 +283,12 @@ extension VulkanDeviceLifetime {
         guard unsafe create(handle, &ci, nil, &h) == VK_SUCCESS else { return nil }
         guard let h = unsafe h else { return nil }
         return unsafe VkOwned(
-            adopting: h,
+            adopting: VK.Buffer(h),
             device: self,
-            destroy: { d, x in unsafe destroy(d, x, nil) })
+            destroy: { d, x in unsafe destroy(d, x.raw, nil) })
     }
 
-    package func createImage(info: VkImageCreateInfo) -> VkOwned<VkImage>? {
+    package func createImage(info: VkImageCreateInfo) -> VkOwned<VK.Image>? {
         guard let create = unsafe dispatch.vkCreateImage,
             let destroy = unsafe dispatch.vkDestroyImage
         else { return nil }
@@ -254,14 +298,12 @@ extension VulkanDeviceLifetime {
         guard unsafe create(handle, &ci, nil, &h) == VK_SUCCESS else { return nil }
         guard let h = unsafe h else { return nil }
         return unsafe VkOwned(
-            adopting: h,
+            adopting: VK.Image(h),
             device: self,
-            destroy: { d, x in unsafe destroy(d, x, nil) })
+            destroy: { d, x in unsafe destroy(d, x.raw, nil) })
     }
 
-    package func createImageView(info: VkImageViewCreateInfo) -> VkOwned<
-        VkImageView
-    >? {
+    package func createImageView(info: VkImageViewCreateInfo) -> VkOwned<VK.ImageView>? {
         guard let create = unsafe dispatch.vkCreateImageView,
             let destroy = unsafe dispatch.vkDestroyImageView
         else { return nil }
@@ -271,13 +313,13 @@ extension VulkanDeviceLifetime {
         guard unsafe create(handle, &ci, nil, &h) == VK_SUCCESS else { return nil }
         guard let h = unsafe h else { return nil }
         return unsafe VkOwned(
-            adopting: h,
+            adopting: VK.ImageView(h),
             device: self,
-            destroy: { d, x in unsafe destroy(d, x, nil) })
+            destroy: { d, x in unsafe destroy(d, x.raw, nil) })
     }
 
     package func createDescriptorPool(info: VkDescriptorPoolCreateInfo)
-        -> VkOwned<VkDescriptorPool>?
+        -> VkOwned<VK.DescriptorPool>?
     {
         guard let create = unsafe dispatch.vkCreateDescriptorPool,
             let destroy = unsafe dispatch.vkDestroyDescriptorPool
@@ -288,13 +330,13 @@ extension VulkanDeviceLifetime {
         guard unsafe create(handle, &ci, nil, &h) == VK_SUCCESS else { return nil }
         guard let h = unsafe h else { return nil }
         return unsafe VkOwned(
-            adopting: h,
+            adopting: VK.DescriptorPool(h),
             device: self,
-            destroy: { d, x in unsafe destroy(d, x, nil) })
+            destroy: { d, x in unsafe destroy(d, x.raw, nil) })
     }
 
     package func createPipelineLayout(info: VkPipelineLayoutCreateInfo)
-        -> VkOwned<VkPipelineLayout>?
+        -> VkOwned<VK.PipelineLayout>?
     {
         guard let create = unsafe dispatch.vkCreatePipelineLayout,
             let destroy = unsafe dispatch.vkDestroyPipelineLayout
@@ -305,9 +347,9 @@ extension VulkanDeviceLifetime {
         guard unsafe create(handle, &ci, nil, &h) == VK_SUCCESS else { return nil }
         guard let h = unsafe h else { return nil }
         return unsafe VkOwned(
-            adopting: h,
+            adopting: VK.PipelineLayout(h),
             device: self,
-            destroy: { d, x in unsafe destroy(d, x, nil) })
+            destroy: { d, x in unsafe destroy(d, x.raw, nil) })
     }
 }
 #endif

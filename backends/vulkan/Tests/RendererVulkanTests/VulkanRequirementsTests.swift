@@ -17,21 +17,6 @@ struct VulkanRequirementsTests {
             !VK.supportsVersion(VkVersion(variant: 1, major: 1, minor: 4).raw, minimum: minimum))
     }
 
-    @Test func presentationFenceStartsSignaled() {
-        var fence: VkFence?
-        let result = unsafe presentFence(
-            on: OpaquePointer(bitPattern: 1)!,
-            create: { _, info, _, _ in
-                guard let info = unsafe info,
-                    unsafe info.pointee.sType == VK_STRUCTURE_TYPE_FENCE_CREATE_INFO,
-                    unsafe info.pointee.flags == VK_FENCE_CREATE_SIGNALED_BIT.rawValue,
-                    unsafe info.pointee.pNext == nil
-                else { return VK_ERROR_UNKNOWN }
-                return VK_SUCCESS
-            }, result: &fence)
-        #expect(result == VK_SUCCESS)
-    }
-
     @Test func operationSpecificResults() {
         #expect(SwapchainAcquisition(VK_TIMEOUT) == .retry)
         #expect(SwapchainAcquisition(VK_NOT_READY) == .retry)

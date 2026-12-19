@@ -172,7 +172,7 @@ internal import VulkanC
 
     package func acquireTarget(_ outputID: UInt64) -> VulkanFrameTarget? {
         guard let target = targets[outputID] else { return nil }
-        return unsafe VulkanFrameTarget(
+        return VulkanFrameTarget(
             image: target.imageHandle,
             width: Int32(target.width),
             height: Int32(target.height),

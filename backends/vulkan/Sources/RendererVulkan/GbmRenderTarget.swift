@@ -8,9 +8,8 @@ import Glibc
 /// An imported image and its allocation live together through both GPU
 /// completion and release by the compositor.
 @safe package final class GbmRenderTarget {
-    private let storage: GbmBuffer
     private let image: VkOwnedImageBox
-    private let imageHandle: VkImage
+    private let storage: GbmBuffer
     private let queueFamily: UInt32
     package let width: UInt32
     package let height: UInt32
@@ -37,10 +36,9 @@ import Glibc
         let descriptor = DmaBufImageDescriptor(
             fd: fd, width: width, height: height, drmFormat: drmFormat,
             modifier: storage.modifier, planes: planes, use: .renderTarget)
-        guard let imported = unsafe importDmaBufImage(device: device, descriptor: descriptor)
+        guard let imported = importDmaBufImage(device: device, descriptor: descriptor)
         else { return nil }
-        unsafe imageHandle = imported.handle
-        image = unsafe VkOwnedImageBox(consuming: imported)
+        image = VkOwnedImageBox(consuming: imported)
         self.storage = storage
         self.width = width
         self.height = height
@@ -49,8 +47,6 @@ import Glibc
         queueFamily = device.graphicsQueueFamily
     }
 
-    deinit { image.release() }
-
     /// The image as one frame's target, signaling `completion` when its
     /// rendering ends. A fresh image and one the compositor last sampled both
     /// start undefined: the frame redraws all of it. Only for an image
@@ -58,8 +54,8 @@ import Glibc
     package func frameTarget(signaling completion: RenderCompletionSemaphore)
         -> VulkanFrameTarget
     {
-        var target = unsafe VulkanFrameTarget(
-            image: imageHandle,
+        var target = VulkanFrameTarget(
+            image: image.borrowed,
             width: Int32(width),
             height: Int32(height),
             format: vulkanFormatForDrm(drmFormat),

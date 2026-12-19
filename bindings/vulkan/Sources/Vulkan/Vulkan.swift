@@ -2333,13 +2333,10 @@ package enum VK {
         package init(rawValue: UInt64) { self.rawValue = rawValue }
         package static let noneKHR = AccessFlags3KHR([])
     }
-    /// An immutable opaque identity. The wrapper never dereferences the handle;
-    /// Vulkan operations remain unsafe and require the caller to uphold handle lifetime.
-    @safe package struct Instance: Equatable, Hashable, @unchecked Sendable {
-        package let raw: OpaquePointer?
-        package init(_ raw: OpaquePointer? = nil) { unsafe self.raw = raw }
-        package static let null = unsafe Instance(nil)
-        package var isNull: Bool { unsafe raw == nil }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct Instance: Hashable, @unchecked Sendable {
+        package let raw: VkInstance
+        @unsafe package init(_ raw: VkInstance) { unsafe self.raw = raw }
         package static func == (lhs: Self, rhs: Self) -> Bool {
             unsafe lhs.raw == rhs.raw
         }
@@ -2347,13 +2344,10 @@ package enum VK {
             unsafe hasher.combine(raw)
         }
     }
-    /// An immutable opaque identity. The wrapper never dereferences the handle;
-    /// Vulkan operations remain unsafe and require the caller to uphold handle lifetime.
-    @safe package struct PhysicalDevice: Equatable, Hashable, @unchecked Sendable {
-        package let raw: OpaquePointer?
-        package init(_ raw: OpaquePointer? = nil) { unsafe self.raw = raw }
-        package static let null = unsafe PhysicalDevice(nil)
-        package var isNull: Bool { unsafe raw == nil }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct PhysicalDevice: Hashable, @unchecked Sendable {
+        package let raw: VkPhysicalDevice
+        @unsafe package init(_ raw: VkPhysicalDevice) { unsafe self.raw = raw }
         package static func == (lhs: Self, rhs: Self) -> Bool {
             unsafe lhs.raw == rhs.raw
         }
@@ -2361,13 +2355,10 @@ package enum VK {
             unsafe hasher.combine(raw)
         }
     }
-    /// An immutable opaque identity. The wrapper never dereferences the handle;
-    /// Vulkan operations remain unsafe and require the caller to uphold handle lifetime.
-    @safe package struct Device: Equatable, Hashable, @unchecked Sendable {
-        package let raw: OpaquePointer?
-        package init(_ raw: OpaquePointer? = nil) { unsafe self.raw = raw }
-        package static let null = unsafe Device(nil)
-        package var isNull: Bool { unsafe raw == nil }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct Device: Hashable, @unchecked Sendable {
+        package let raw: VkDevice
+        @unsafe package init(_ raw: VkDevice) { unsafe self.raw = raw }
         package static func == (lhs: Self, rhs: Self) -> Bool {
             unsafe lhs.raw == rhs.raw
         }
@@ -2375,13 +2366,10 @@ package enum VK {
             unsafe hasher.combine(raw)
         }
     }
-    /// An immutable opaque identity. The wrapper never dereferences the handle;
-    /// Vulkan operations remain unsafe and require the caller to uphold handle lifetime.
-    @safe package struct Queue: Equatable, Hashable, @unchecked Sendable {
-        package let raw: OpaquePointer?
-        package init(_ raw: OpaquePointer? = nil) { unsafe self.raw = raw }
-        package static let null = unsafe Queue(nil)
-        package var isNull: Bool { unsafe raw == nil }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct Queue: Hashable, @unchecked Sendable {
+        package let raw: VkQueue
+        @unsafe package init(_ raw: VkQueue) { unsafe self.raw = raw }
         package static func == (lhs: Self, rhs: Self) -> Bool {
             unsafe lhs.raw == rhs.raw
         }
@@ -2389,13 +2377,10 @@ package enum VK {
             unsafe hasher.combine(raw)
         }
     }
-    /// An immutable opaque identity. The wrapper never dereferences the handle;
-    /// Vulkan operations remain unsafe and require the caller to uphold handle lifetime.
-    @safe package struct CommandBuffer: Equatable, Hashable, @unchecked Sendable {
-        package let raw: OpaquePointer?
-        package init(_ raw: OpaquePointer? = nil) { unsafe self.raw = raw }
-        package static let null = unsafe CommandBuffer(nil)
-        package var isNull: Bool { unsafe raw == nil }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct CommandBuffer: Hashable, @unchecked Sendable {
+        package let raw: VkCommandBuffer
+        @unsafe package init(_ raw: VkCommandBuffer) { unsafe self.raw = raw }
         package static func == (lhs: Self, rhs: Self) -> Bool {
             unsafe lhs.raw == rhs.raw
         }
@@ -2403,331 +2388,549 @@ package enum VK {
             unsafe hasher.combine(raw)
         }
     }
-    package struct DeviceMemory: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = DeviceMemory(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct DeviceMemory: Hashable, @unchecked Sendable {
+        package let raw: VkDeviceMemory
+        @unsafe package init(_ raw: VkDeviceMemory) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct CommandPool: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = CommandPool(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct CommandPool: Hashable, @unchecked Sendable {
+        package let raw: VkCommandPool
+        @unsafe package init(_ raw: VkCommandPool) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct Buffer: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = Buffer(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct Buffer: Hashable, @unchecked Sendable {
+        package let raw: VkBuffer
+        @unsafe package init(_ raw: VkBuffer) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct BufferView: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = BufferView(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct BufferView: Hashable, @unchecked Sendable {
+        package let raw: VkBufferView
+        @unsafe package init(_ raw: VkBufferView) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct Image: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = Image(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct Image: Hashable, @unchecked Sendable {
+        package let raw: VkImage
+        @unsafe package init(_ raw: VkImage) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct ImageView: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = ImageView(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct ImageView: Hashable, @unchecked Sendable {
+        package let raw: VkImageView
+        @unsafe package init(_ raw: VkImageView) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct ShaderModule: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = ShaderModule(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct ShaderModule: Hashable, @unchecked Sendable {
+        package let raw: VkShaderModule
+        @unsafe package init(_ raw: VkShaderModule) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct Pipeline: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = Pipeline(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct Pipeline: Hashable, @unchecked Sendable {
+        package let raw: VkPipeline
+        @unsafe package init(_ raw: VkPipeline) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct PipelineLayout: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = PipelineLayout(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct PipelineLayout: Hashable, @unchecked Sendable {
+        package let raw: VkPipelineLayout
+        @unsafe package init(_ raw: VkPipelineLayout) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct Sampler: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = Sampler(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct Sampler: Hashable, @unchecked Sendable {
+        package let raw: VkSampler
+        @unsafe package init(_ raw: VkSampler) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct DescriptorSet: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = DescriptorSet(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct DescriptorSet: Hashable, @unchecked Sendable {
+        package let raw: VkDescriptorSet
+        @unsafe package init(_ raw: VkDescriptorSet) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct DescriptorSetLayout: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = DescriptorSetLayout(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct DescriptorSetLayout: Hashable, @unchecked Sendable {
+        package let raw: VkDescriptorSetLayout
+        @unsafe package init(_ raw: VkDescriptorSetLayout) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct DescriptorPool: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = DescriptorPool(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct DescriptorPool: Hashable, @unchecked Sendable {
+        package let raw: VkDescriptorPool
+        @unsafe package init(_ raw: VkDescriptorPool) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct Fence: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = Fence(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct Fence: Hashable, @unchecked Sendable {
+        package let raw: VkFence
+        @unsafe package init(_ raw: VkFence) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct Semaphore: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = Semaphore(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct Semaphore: Hashable, @unchecked Sendable {
+        package let raw: VkSemaphore
+        @unsafe package init(_ raw: VkSemaphore) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct Event: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = Event(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct Event: Hashable, @unchecked Sendable {
+        package let raw: VkEvent
+        @unsafe package init(_ raw: VkEvent) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct QueryPool: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = QueryPool(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct QueryPool: Hashable, @unchecked Sendable {
+        package let raw: VkQueryPool
+        @unsafe package init(_ raw: VkQueryPool) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct Framebuffer: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = Framebuffer(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct Framebuffer: Hashable, @unchecked Sendable {
+        package let raw: VkFramebuffer
+        @unsafe package init(_ raw: VkFramebuffer) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct RenderPass: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = RenderPass(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct RenderPass: Hashable, @unchecked Sendable {
+        package let raw: VkRenderPass
+        @unsafe package init(_ raw: VkRenderPass) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct PipelineCache: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = PipelineCache(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct PipelineCache: Hashable, @unchecked Sendable {
+        package let raw: VkPipelineCache
+        @unsafe package init(_ raw: VkPipelineCache) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct PipelineBinaryKHR: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = PipelineBinaryKHR(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct PipelineBinaryKHR: Hashable, @unchecked Sendable {
+        package let raw: VkPipelineBinaryKHR
+        @unsafe package init(_ raw: VkPipelineBinaryKHR) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct IndirectCommandsLayoutNV: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = IndirectCommandsLayoutNV(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct IndirectCommandsLayoutNV: Hashable, @unchecked Sendable {
+        package let raw: VkIndirectCommandsLayoutNV
+        @unsafe package init(_ raw: VkIndirectCommandsLayoutNV) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct IndirectCommandsLayoutEXT: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = IndirectCommandsLayoutEXT(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct IndirectCommandsLayoutEXT: Hashable, @unchecked Sendable {
+        package let raw: VkIndirectCommandsLayoutEXT
+        @unsafe package init(_ raw: VkIndirectCommandsLayoutEXT) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct IndirectExecutionSetEXT: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = IndirectExecutionSetEXT(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct IndirectExecutionSetEXT: Hashable, @unchecked Sendable {
+        package let raw: VkIndirectExecutionSetEXT
+        @unsafe package init(_ raw: VkIndirectExecutionSetEXT) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct DescriptorUpdateTemplate: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = DescriptorUpdateTemplate(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct DescriptorUpdateTemplate: Hashable, @unchecked Sendable {
+        package let raw: VkDescriptorUpdateTemplate
+        @unsafe package init(_ raw: VkDescriptorUpdateTemplate) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct SamplerYcbcrConversion: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = SamplerYcbcrConversion(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct SamplerYcbcrConversion: Hashable, @unchecked Sendable {
+        package let raw: VkSamplerYcbcrConversion
+        @unsafe package init(_ raw: VkSamplerYcbcrConversion) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct ValidationCacheEXT: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = ValidationCacheEXT(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct ValidationCacheEXT: Hashable, @unchecked Sendable {
+        package let raw: VkValidationCacheEXT
+        @unsafe package init(_ raw: VkValidationCacheEXT) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct AccelerationStructureKHR: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = AccelerationStructureKHR(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct AccelerationStructureKHR: Hashable, @unchecked Sendable {
+        package let raw: VkAccelerationStructureKHR
+        @unsafe package init(_ raw: VkAccelerationStructureKHR) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct AccelerationStructureNV: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = AccelerationStructureNV(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct AccelerationStructureNV: Hashable, @unchecked Sendable {
+        package let raw: VkAccelerationStructureNV
+        @unsafe package init(_ raw: VkAccelerationStructureNV) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct PerformanceConfigurationINTEL: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = PerformanceConfigurationINTEL(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct PerformanceConfigurationINTEL: Hashable, @unchecked Sendable {
+        package let raw: VkPerformanceConfigurationINTEL
+        @unsafe package init(_ raw: VkPerformanceConfigurationINTEL) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct BufferCollectionFUCHSIA: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = BufferCollectionFUCHSIA(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct DeferredOperationKHR: Hashable, @unchecked Sendable {
+        package let raw: VkDeferredOperationKHR
+        @unsafe package init(_ raw: VkDeferredOperationKHR) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct DeferredOperationKHR: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = DeferredOperationKHR(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct PrivateDataSlot: Hashable, @unchecked Sendable {
+        package let raw: VkPrivateDataSlot
+        @unsafe package init(_ raw: VkPrivateDataSlot) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct PrivateDataSlot: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = PrivateDataSlot(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct CuModuleNVX: Hashable, @unchecked Sendable {
+        package let raw: VkCuModuleNVX
+        @unsafe package init(_ raw: VkCuModuleNVX) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct CuModuleNVX: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = CuModuleNVX(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct CuFunctionNVX: Hashable, @unchecked Sendable {
+        package let raw: VkCuFunctionNVX
+        @unsafe package init(_ raw: VkCuFunctionNVX) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct CuFunctionNVX: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = CuFunctionNVX(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct OpticalFlowSessionNV: Hashable, @unchecked Sendable {
+        package let raw: VkOpticalFlowSessionNV
+        @unsafe package init(_ raw: VkOpticalFlowSessionNV) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct OpticalFlowSessionNV: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = OpticalFlowSessionNV(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct MicromapEXT: Hashable, @unchecked Sendable {
+        package let raw: VkMicromapEXT
+        @unsafe package init(_ raw: VkMicromapEXT) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct MicromapEXT: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = MicromapEXT(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct ShaderEXT: Hashable, @unchecked Sendable {
+        package let raw: VkShaderEXT
+        @unsafe package init(_ raw: VkShaderEXT) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct ShaderEXT: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = ShaderEXT(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct TensorARM: Hashable, @unchecked Sendable {
+        package let raw: VkTensorARM
+        @unsafe package init(_ raw: VkTensorARM) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct TensorARM: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = TensorARM(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct TensorViewARM: Hashable, @unchecked Sendable {
+        package let raw: VkTensorViewARM
+        @unsafe package init(_ raw: VkTensorViewARM) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct TensorViewARM: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = TensorViewARM(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct DataGraphPipelineSessionARM: Hashable, @unchecked Sendable {
+        package let raw: VkDataGraphPipelineSessionARM
+        @unsafe package init(_ raw: VkDataGraphPipelineSessionARM) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct DataGraphPipelineSessionARM: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = DataGraphPipelineSessionARM(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct ShaderInstrumentationARM: Hashable, @unchecked Sendable {
+        package let raw: VkShaderInstrumentationARM
+        @unsafe package init(_ raw: VkShaderInstrumentationARM) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct ShaderInstrumentationARM: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = ShaderInstrumentationARM(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct DisplayKHR: Hashable, @unchecked Sendable {
+        package let raw: VkDisplayKHR
+        @unsafe package init(_ raw: VkDisplayKHR) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct DisplayKHR: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = DisplayKHR(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct DisplayModeKHR: Hashable, @unchecked Sendable {
+        package let raw: VkDisplayModeKHR
+        @unsafe package init(_ raw: VkDisplayModeKHR) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct DisplayModeKHR: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = DisplayModeKHR(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct SurfaceKHR: Hashable, @unchecked Sendable {
+        package let raw: VkSurfaceKHR
+        @unsafe package init(_ raw: VkSurfaceKHR) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct SurfaceKHR: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = SurfaceKHR(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct SwapchainKHR: Hashable, @unchecked Sendable {
+        package let raw: VkSwapchainKHR
+        @unsafe package init(_ raw: VkSwapchainKHR) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct SwapchainKHR: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = SwapchainKHR(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct DebugReportCallbackEXT: Hashable, @unchecked Sendable {
+        package let raw: VkDebugReportCallbackEXT
+        @unsafe package init(_ raw: VkDebugReportCallbackEXT) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct DebugReportCallbackEXT: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = DebugReportCallbackEXT(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct DebugUtilsMessengerEXT: Hashable, @unchecked Sendable {
+        package let raw: VkDebugUtilsMessengerEXT
+        @unsafe package init(_ raw: VkDebugUtilsMessengerEXT) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct DebugUtilsMessengerEXT: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = DebugUtilsMessengerEXT(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct VideoSessionKHR: Hashable, @unchecked Sendable {
+        package let raw: VkVideoSessionKHR
+        @unsafe package init(_ raw: VkVideoSessionKHR) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct VideoSessionKHR: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = VideoSessionKHR(0)
-        package var isNull: Bool { raw == 0 }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct VideoSessionParametersKHR: Hashable, @unchecked Sendable {
+        package let raw: VkVideoSessionParametersKHR
+        @unsafe package init(_ raw: VkVideoSessionParametersKHR) { unsafe self.raw = raw }
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            unsafe lhs.raw == rhs.raw
+        }
+        package func hash(into hasher: inout Hasher) {
+            unsafe hasher.combine(raw)
+        }
     }
-    package struct VideoSessionParametersKHR: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = VideoSessionParametersKHR(0)
-        package var isNull: Bool { raw == 0 }
-    }
-    package struct SemaphoreSciSyncPoolNV: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = SemaphoreSciSyncPoolNV(0)
-        package var isNull: Bool { raw == 0 }
-    }
-    package struct CudaModuleNV: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = CudaModuleNV(0)
-        package var isNull: Bool { raw == 0 }
-    }
-    package struct CudaFunctionNV: Equatable, Hashable, Sendable {
-        package var raw: UInt64
-        package init(_ raw: UInt64 = 0) { self.raw = raw }
-        package static let null = CudaFunctionNV(0)
-        package var isNull: Bool { raw == 0 }
-    }
-    /// An immutable opaque identity. The wrapper never dereferences the handle;
-    /// Vulkan operations remain unsafe and require the caller to uphold handle lifetime.
-    @safe package struct ExternalComputeQueueNV: Equatable, Hashable, @unchecked Sendable {
-        package let raw: OpaquePointer?
-        package init(_ raw: OpaquePointer? = nil) { unsafe self.raw = raw }
-        package static let null = unsafe ExternalComputeQueueNV(nil)
-        package var isNull: Bool { unsafe raw == nil }
+    /// Non-null identity only. The caller borrows a live handle of this kind.
+    @safe package struct ExternalComputeQueueNV: Hashable, @unchecked Sendable {
+        package let raw: VkExternalComputeQueueNV
+        @unsafe package init(_ raw: VkExternalComputeQueueNV) { unsafe self.raw = raw }
         package static func == (lhs: Self, rhs: Self) -> Bool {
             unsafe lhs.raw == rhs.raw
         }

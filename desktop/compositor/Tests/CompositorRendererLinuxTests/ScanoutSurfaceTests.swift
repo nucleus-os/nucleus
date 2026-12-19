@@ -139,7 +139,7 @@ import VulkanC
             "vkBindImageMemory is unavailable")
 
         var requirements = VkMemoryRequirements()
-        unsafe getReqs(device.handle, imageOwned.handle, &requirements)
+        unsafe getReqs(device.handle, imageOwned.handle.raw, &requirements)
         let memoryTypeBits = requirements.memoryTypeBits
         try requireTrue(
             memoryTypeBits != 0,
@@ -158,15 +158,15 @@ import VulkanC
         }
         let bindSucceeded =
             unsafe bindImage(
-                device.handle, imageOwned.handle,
-                memoryOwned.handle, 0) == VK_SUCCESS
+                device.handle, imageOwned.handle.raw,
+                memoryOwned.handle.raw, 0) == VK_SUCCESS
         try requireTrue(
             bindSucceeded,
             "could not bind scanout test image memory")
 
         let params = unsafe ScanoutImageParams(
-            image: imageOwned.handle,
-            memory: memoryOwned.handle,
+            image: imageOwned.handle.raw,
+            memory: memoryOwned.handle.raw,
             allocSize: requirements.size,
             width: width,
             height: height,

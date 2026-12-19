@@ -5,7 +5,7 @@
 
 #if os(Linux)
 package import Vulkan
-package import VulkanC
+internal import VulkanC
 
 /// One frame's copy on the graphics queue, between two semaphores: it waits
 /// for the render to signal the supplied semaphore, copies the rendered image
@@ -20,82 +20,76 @@ package import VulkanC
     private let api: TransferCommands
     private let copyImage: PFN_vkCmdCopyImage
     private let resetPool: PFN_vkResetCommandPool
-    private let pool: VkCommandPool
-    private let commandBuffer: VkCommandBuffer
-    private let fence: VkFence
-    private var pending = false
-    /// How many copies were submitted; the last one's number is this count.
+    private let storage: VulkanCommandSlot
+    private let completion: VkOwned<VK.Fence>
+    private var fence: VkFence { unsafe completion.handle.raw }
+
+    /// A ticket stays distinct even if a replacement device reuses every
+    /// pointer and the new fence has the same submission count.
+    package struct Submission {
+        fileprivate let scope: Scope
+        fileprivate let serial: UInt64
+    }
+
+    fileprivate final class Scope {
+        let generation: VulkanDeviceGeneration
+        init(_ device: VulkanDeviceLifetime) { generation = device.generation }
+    }
+
+    private let scope: Scope
     private var submissions: UInt64 = 0
+    private var lost = false
+    private var pending:
+        (
+            VkOwnedImageBox, VkOwnedImageBox,
+            RenderCompletionSemaphore, RenderCompletionSemaphore
+        )?
 
     package init?(device: VulkanDeviceLifetime) {
         let dispatch = device.dispatch
         guard let api = TransferCommands(dispatch),
             let copyImage = unsafe dispatch.vkCmdCopyImage,
             let resetPool = unsafe dispatch.vkResetCommandPool,
-            let createPool = unsafe dispatch.vkCreateCommandPool,
-            let allocate = unsafe dispatch.vkAllocateCommandBuffers,
-            let createFence = unsafe dispatch.vkCreateFence,
-            let destroyPool = unsafe dispatch.vkDestroyCommandPool
+            let storage = VulkanCommandSlot(device: device),
+            let completion = device.createFence()
         else { return nil }
-
-        var poolInfo = unsafe VkCommandPoolCreateInfo()
-        unsafe poolInfo.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO
-        unsafe poolInfo.queueFamilyIndex = device.graphicsQueueFamily
-        var pool: VkCommandPool? = nil
-        guard unsafe createPool(device.handle, &poolInfo, nil, &pool) == VK_SUCCESS,
-            let pool = unsafe pool
-        else { return nil }
-
-        var allocateInfo = unsafe VkCommandBufferAllocateInfo()
-        unsafe allocateInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO
-        unsafe allocateInfo.commandPool = pool
-        unsafe allocateInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY
-        unsafe allocateInfo.commandBufferCount = 1
-        var commandBuffer: VkCommandBuffer? = nil
-        var fenceInfo = unsafe VkFenceCreateInfo()
-        unsafe fenceInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO
-        var fence: VkFence? = nil
-        guard unsafe allocate(device.handle, &allocateInfo, &commandBuffer) == VK_SUCCESS,
-            let commandBuffer = unsafe commandBuffer
-        else {
-            unsafe destroyPool(device.handle, pool, nil)
-            return nil
-        }
-        guard unsafe createFence(device.handle, &fenceInfo, nil, &fence) == VK_SUCCESS,
-            let fence = unsafe fence
-        else {
-            unsafe destroyPool(device.handle, pool, nil)
-            return nil
-        }
         self.api = api
         unsafe self.copyImage = copyImage
         unsafe self.resetPool = resetPool
         self.device = device
-        unsafe self.pool = pool
-        unsafe self.commandBuffer = commandBuffer
-        unsafe self.fence = fence
+        self.scope = Scope(device)
+        self.storage = storage
+        self.completion = completion
+    }
+
+    private func succeeded(_ result: VkResult) -> Bool {
+        if result == VK_ERROR_DEVICE_LOST { lost = true }
+        return result == VK_SUCCESS
     }
 
     /// Record and submit the copy of `source`, which the render left in
     /// `VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL`, into `destination`, whose
     /// contents it replaces, and signal `signal` once the copy completes.
-    /// Returns the copy's number for ``hasCompleted(_:)``, or nil when Vulkan
+    /// Returns the copy's ticket for ``hasCompleted(_:)``, or nil when Vulkan
     /// refuses any step; nothing is then submitted.
     package func submit(
-        source: VkImage, destination: VkImage, width: UInt32, height: UInt32,
-        waitingOn renderedSemaphore: VkSemaphore, signal: VkSemaphore
-    ) -> UInt64? {
-        guard hasCompleted(submissions) else { return nil }
-        var fence: VkFence? = unsafe self.fence
-        guard unsafe api.vkResetFences(device.handle, 1, &fence) == VK_SUCCESS,
-            unsafe resetPool(device.handle, pool, 0) == VK_SUCCESS
+        source: VkOwnedImageBox, destination: VkOwnedImageBox, width: UInt32, height: UInt32,
+        waitingOn renderedSemaphore: RenderCompletionSemaphore, signal: RenderCompletionSemaphore
+    ) -> Submission? {
+        guard !lost, source.borrowed.belongs(to: device), destination.borrowed.belongs(to: device),
+            renderedSemaphore.semaphore.belongs(to: device), signal.semaphore.belongs(to: device),
+            poll()
         else { return nil }
-
+        var fence: VkFence? = unsafe self.fence
+        guard succeeded(unsafe api.vkResetFences(device.handle, 1, &fence)),
+            succeeded(unsafe resetPool(device.handle, storage.pool.handle.raw, 0))
+        else { return nil }
+        let commandBuffer = unsafe storage.command.raw
         var beginInfo = unsafe VkCommandBufferBeginInfo()
         unsafe beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO
         unsafe beginInfo.flags = VkCommandBufferUsageFlags(
             VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT.rawValue)
-        guard unsafe api.vkBeginCommandBuffer(commandBuffer, &beginInfo) == VK_SUCCESS else {
+        guard succeeded(unsafe api.vkBeginCommandBuffer(commandBuffer, &beginInfo)) else {
             return nil
         }
 
@@ -114,7 +108,7 @@ package import VulkanC
         unsafe acquire.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
         unsafe acquire.srcQueueFamilyIndex = foreign
         unsafe acquire.dstQueueFamilyIndex = device.graphicsQueueFamily
-        unsafe acquire.image = destination
+        unsafe acquire.image = destination.borrowed.handle.raw
         unsafe acquire.subresourceRange = colorRange
         unsafe api.vkCmdPipelineBarrier(
             commandBuffer, transfer, transfer, 0, 0, nil, 0, nil, 1, &acquire)
@@ -127,7 +121,8 @@ package import VulkanC
         region.dstSubresource = layers
         region.extent = VkExtent3D(width: width, height: height, depth: 1)
         unsafe copyImage(
-            commandBuffer, source, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, destination,
+            commandBuffer, source.borrowed.handle.raw, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+            destination.borrowed.handle.raw,
             VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region)
 
         // Release it back to the display device.
@@ -138,18 +133,18 @@ package import VulkanC
         unsafe release.newLayout = VK_IMAGE_LAYOUT_GENERAL
         unsafe release.srcQueueFamilyIndex = device.graphicsQueueFamily
         unsafe release.dstQueueFamilyIndex = foreign
-        unsafe release.image = destination
+        unsafe release.image = destination.borrowed.handle.raw
         unsafe release.subresourceRange = colorRange
         unsafe api.vkCmdPipelineBarrier(
             commandBuffer, transfer,
             VkPipelineStageFlags(VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT.rawValue), 0, 0, nil, 0,
             nil, 1, &release)
-        guard unsafe api.vkEndCommandBuffer(commandBuffer) == VK_SUCCESS else { return nil }
+        guard succeeded(unsafe api.vkEndCommandBuffer(commandBuffer)) else { return nil }
 
-        var waitSemaphore: VkSemaphore? = unsafe renderedSemaphore
+        var waitSemaphore: VkSemaphore? = unsafe renderedSemaphore.semaphore.handle.raw
         var waitStage = transfer
-        var signalSemaphore: VkSemaphore? = unsafe signal
-        var commandBuffer: VkCommandBuffer? = unsafe self.commandBuffer
+        var signalSemaphore: VkSemaphore? = unsafe signal.semaphore.handle.raw
+        var recorded: VkCommandBuffer? = unsafe commandBuffer
         var info = unsafe VkSubmitInfo()
         unsafe info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO
         unsafe info.waitSemaphoreCount = 1
@@ -158,50 +153,54 @@ package import VulkanC
         let submitted = withUnsafePointer(to: &waitSemaphore) { waits in
             withUnsafePointer(to: &waitStage) { stages in
                 withUnsafePointer(to: &signalSemaphore) { signals in
-                    withUnsafePointer(to: &commandBuffer) { buffers in
+                    withUnsafePointer(to: &recorded) { buffers in
                         unsafe info.pWaitSemaphores = waits
                         unsafe info.pWaitDstStageMask = stages
                         unsafe info.pSignalSemaphores = signals
                         unsafe info.pCommandBuffers = buffers
-                        return unsafe api.vkQueueSubmit(device.graphicsQueue, 1, &info, self.fence)
+                        return unsafe api.vkQueueSubmit(
+                            device.graphicsQueue.raw, 1, &info, self.fence)
                     }
                 }
             }
         }
-        guard submitted == VK_SUCCESS else { return nil }
-        pending = true
+        guard succeeded(submitted) else { return nil }
+        pending = (source, destination, renderedSemaphore, signal)
         submissions += 1
-        return submissions
+        return Submission(scope: scope, serial: submissions)
     }
 
-    /// Whether copy `submission` finished: a later copy waited for it, or
-    /// the fence of the last one signaled.
-    package func hasCompleted(_ submission: UInt64) -> Bool {
-        guard submission == submissions, pending else { return true }
-        guard unsafe api.vkGetFenceStatus(device.handle, fence) == VK_SUCCESS
-        else { return false }
-        pending = false
+    package func hasCompleted(_ submission: Submission) -> Bool {
+        guard submission.scope.generation === device.generation, submission.scope === scope else {
+            return false
+        }
+        return submission.serial < submissions || poll()
+    }
+
+    private func poll() -> Bool {
+        guard pending != nil else { return true }
+        guard !lost, succeeded(unsafe api.vkGetFenceStatus(device.handle, fence)) else {
+            return false
+        }
+        pending = nil
         return true
     }
 
-    /// Wait for the last copy, if one is pending. Returns false when the wait
-    /// fails.
+    /// Teardown only. Device loss ends use without certifying a successful copy.
     @discardableResult
     package func waitForLastCopy() -> Bool {
-        guard pending else { return true }
+        guard pending != nil else { return true }
         var fence: VkFence? = unsafe self.fence
-        guard
-            unsafe api.vkWaitForFences(device.handle, 1, &fence, VK_TRUE, UInt64.max)
-                == VK_SUCCESS
+        guard !lost,
+            succeeded(unsafe api.vkWaitForFences(device.handle, 1, &fence, VK_TRUE, UInt64.max))
         else { return false }
-        pending = false
+        pending = nil
         return true
     }
 
     deinit {
-        waitForLastCopy()
-        unsafe api.vkDestroyFence(device.handle, self.fence, nil)
-        unsafe api.vkDestroyCommandPool(device.handle, pool, nil)
+        let finished = waitForLastCopy()
+        precondition(finished || lost, "Cannot release a pending copy")
     }
 }
 #endif

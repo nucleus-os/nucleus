@@ -97,44 +97,48 @@ package import VulkanC
     }
 }
 
+/// Identity survives teardown without keeping the Vulkan device alive. Even
+/// if the driver recycles a pointer, a replacement gets a distinct identity.
+package final class VulkanDeviceGeneration: Sendable {
+    fileprivate init() {}
+}
+
 /// Owns one `VkDevice` and its graphics queue, and retains the instance the
 /// device was created on.
 ///
 /// Every device child retains it: `VkOwned`, imported images and semaphores,
-/// swapchains, and Graphite's context. Its deinit waits for the device to go
-/// idle, then destroys it; that wait is the device's one release barrier. Its
-/// fields never change, so it may be released from any thread.
+/// swapchains, and Graphite's context. The submitting owner drains work
+/// before dropping submitted uses. The last child can disappear on another
+/// thread and has no authority to synchronize a queue.
 @safe package final class VulkanDeviceLifetime: @unchecked Sendable {
+    package let generation = VulkanDeviceGeneration()
     package let instance: VulkanInstanceLifetime
     package let physicalDevice: VkPhysicalDevice
     package let handle: VkDevice
     package let dispatch: VK.DeviceDispatch
     /// The queue every submission and present uses, borrowed from the device.
-    package let graphicsQueue: VkQueue
+    package let graphicsQueue: VK.Queue
     package let graphicsQueueFamily: UInt32
-    private let waitIdle: PFN_vkDeviceWaitIdle
     private let destroy: PFN_vkDestroyDevice
 
     /// Takes ownership of `handle`, created on `physicalDevice` of `instance`
     /// with `graphicsQueue` in `graphicsQueueFamily`.
     @unsafe package init(
         adopting handle: VkDevice, dispatch: VK.DeviceDispatch,
-        waitIdle: @escaping PFN_vkDeviceWaitIdle, destroy: @escaping PFN_vkDestroyDevice,
+        destroy: @escaping PFN_vkDestroyDevice,
         instance: VulkanInstanceLifetime, physicalDevice: VkPhysicalDevice,
         graphicsQueue: VkQueue, graphicsQueueFamily: UInt32
     ) {
-        unsafe self.waitIdle = waitIdle
         unsafe self.destroy = destroy
         self.instance = instance
         unsafe self.physicalDevice = physicalDevice
         unsafe self.handle = handle
         self.dispatch = dispatch
-        unsafe self.graphicsQueue = graphicsQueue
+        unsafe self.graphicsQueue = VK.Queue(graphicsQueue)
         self.graphicsQueueFamily = graphicsQueueFamily
     }
 
     deinit {
-        _ = unsafe waitIdle(handle)
         unsafe destroy(handle, nil)
     }
 }

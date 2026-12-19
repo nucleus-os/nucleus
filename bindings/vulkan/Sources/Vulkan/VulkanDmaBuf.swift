@@ -10,15 +10,14 @@ package import VulkanC
         package let rowPitch: UInt64
     }
 
-    private let owner: VkOwnedImageBox
-    package let image: VkImage
+    package let owner: VkOwnedImageBox
+    package var image: VkBorrowed<VK.Image> { owner.borrowed }
     package let planes: [Plane]
     package let modifier: UInt64
     package let fileDescriptor: Int32
 
-    private init(image: consuming VkOwned<VkImage>, modifier: UInt64, planes: [Plane], fd: Int32) {
-        unsafe self.image = image.handle
-        self.owner = unsafe VkOwnedImageBox(consuming: image)
+    private init(image: consuming VkOwned<VK.Image>, modifier: UInt64, planes: [Plane], fd: Int32) {
+        self.owner = VkOwnedImageBox(consuming: image)
         self.modifier = modifier
         self.planes = planes
         fileDescriptor = fd
@@ -156,9 +155,9 @@ package import VulkanC
 
         bound = true
         let owned = unsafe VkOwned(
-            adopting: image, device: device,
+            adopting: VK.Image(image), device: device,
             destroy: { d, img in
-                unsafe destroyImage(d, img, nil)
+                unsafe destroyImage(d, img.raw, nil)
                 unsafe freeMemory(d, boundMemory, nil)
             })
         return unsafe VulkanDmaBuf(

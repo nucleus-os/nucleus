@@ -5,7 +5,6 @@ internal import VulkanC
 /// A successful lookup binds these functions to one owner. Callers still
 /// serialize queue and pool access and retain the parent through each use.
 @safe internal final class QueueCommands {
-    let vkAllocateCommandBuffers: PFN_vkAllocateCommandBuffers
     let vkBeginCommandBuffer: PFN_vkBeginCommandBuffer
     let vkCmdBeginRendering: PFN_vkCmdBeginRendering
     let vkCmdBindIndexBuffer: PFN_vkCmdBindIndexBuffer
@@ -29,10 +28,6 @@ internal import VulkanC
     let vkWaitSemaphores: PFN_vkWaitSemaphores
 
     init?(_ table: VK.DeviceDispatch) {
-        guard let vkAllocateCommandBuffers = unsafe table.vkAllocateCommandBuffers else {
-            return nil
-        }
-        unsafe self.vkAllocateCommandBuffers = vkAllocateCommandBuffers
         guard let vkBeginCommandBuffer = unsafe table.vkBeginCommandBuffer else { return nil }
         unsafe self.vkBeginCommandBuffer = vkBeginCommandBuffer
         guard let vkCmdBeginRendering = unsafe table.vkCmdBeginRendering else { return nil }

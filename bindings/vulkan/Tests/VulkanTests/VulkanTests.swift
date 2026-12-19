@@ -69,7 +69,11 @@ import VulkanProbeC
 }
 
 @Test func typedHandlesAndOptionSets() {
-    #expect(VK.Instance.null.isNull)
+    let instance = unsafe VK.Instance(OpaquePointer(bitPattern: 1)!)
+    let rawSize = unsafe MemoryLayout<VkInstance>.size
+    #expect(MemoryLayout<VK.Instance>.size == rawSize)
+    let duplicate = unsafe VK.Instance(instance.raw)
+    #expect(instance == duplicate)
     // Dispatch tables are typed structs; just confirm the type composes.
     let empty: VK.QueryPoolCreateFlags = []
     #expect(empty.rawValue == 0)

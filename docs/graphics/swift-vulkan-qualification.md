@@ -157,6 +157,48 @@ and unrelated targets progress. Include headless validation, Linux
 cross-device copy and Android swapchain replacement where applicable.
 Repeat owner movement and shutdown under thread sanitization.
 
+Run the [borrow checks](#dispatch-and-borrowing) and add
+`sanitize.thread.vulkan-ownership.linux-x86_64`,
+`test.CompositorRendererLinuxTests.linux-x86_64`,
+`test.LinuxHostIntegrationTests.linux-x86_64` and
+`sdk.consumer.linux-x86_64`. For the [published platform consumer](../collider/collider-build-qualification.md#native-sdk-delivery),
+set `NUCLEUS_TEST_DRM_RENDER_NODE` to the qualified render node and
+`VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation`. Inspect validation
+messages as well as the exit status. Without the node the consumer
+checks shader packaging and invalid inputs only. With it, submit seven
+two-pass frames with fresh color, depth and export targets. Drop their
+public owners between frames. Drain once after wrapping the three-slot
+ring twice.
+
+The counting driver in `VulkanTransferOwnershipTests` uses real Swift
+owners and synthetic entry points. Fail each semaphore or fence in a
+three-image batch. Require no live objects after rollback. A borrowed
+swapchain image never enters the destruction count. Reuse the same raw
+handle for a replacement device, reject a mixed-generation frame and
+check that an armed old presentation still needs its own fence.
+Reject a copy during recording and again at submit. While holding
+completion, require no pool reset or early destruction, allow another
+slot to finish, and reject tickets from both that slot and a replacement
+device. Device loss must never certify a successful copy. For sync-file
+and DMA-BUF imports check the retained pipe writer to avoid confusing
+descriptor reuse with a leak.
+
+Linux runs `20261219T172733.014Z-159690936` and
+`20261219T173157.152Z-740277106` supplied 19 binding tests, the two
+ThreadSanitizer ownership tests, 27 renderer binding tests, 145 compositor
+tests, two loader tests and 34 headless tests. The validation control
+deliberately passed a null count to `vkEnumeratePhysicalDevices` and
+required one error. The release-order cases required zero. The compiler
+also rejected queue and command-buffer ownership and consuming a borrow
+as an owner. The generator and the Mac SDK consumer passed.
+
+Final replay `20261219T174010.974Z-3203869215` passed 17 DRM compositor and 44
+window tests on an RTX 4090 with a virtual display, including cross-device
+writeback, rejected frames, late copies and client release. The Android
+host cross-compiled. Synthetic replacement covers ownership and completion
+with reused identities. Recheck live acquisition, discard, replacement
+and presentation on Android hardware when available.
+
 ## Command cost
 
 Compare the generated Swift call with a direct C call through the same

@@ -266,9 +266,10 @@ allow cancellation at explicit checkpoints and drain outstanding leases
 on their owner after publication stops. Never require the document to
 wait for a worker. Host assembly selects the runtime and executor.
 
-Dispatch and scoped borrows passed on the current executor. Before moving
-ownership, complete [Swift Vulkan Phase 4](swift-vulkan-bindings-plan.md#phase-4--separate-handle-ownership-from-in-flight-use)
-on that executor. Repeat the [retirement checks](swift-vulkan-qualification.md#ownership-and-retirement)
+[Swift Vulkan Phase 4](swift-vulkan-bindings-plan.md#phase-4--separate-handle-ownership-from-in-flight-use)
+established typed ownership, device generations and independent submission
+lifetimes on the current executor. Repeat the
+[retirement checks](swift-vulkan-qualification.md#ownership-and-retirement)
 after the move. Keep command selection constant across this comparison.
 
 Move frame scheduling and GPU execution off the main actor. Use one GPU

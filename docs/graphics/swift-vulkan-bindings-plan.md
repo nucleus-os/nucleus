@@ -1,9 +1,8 @@
 # Swift Vulkan bindings
 
-Status: active. Phases 1 through 3 are complete. Next complete Phase 4
-on the current executor before [render concurrency Phase 3](render-concurrency-and-presentation-pipeline-plan.md#phase-3--separate-rendering-gpu-submission-and-display-ownership)
-moves device ownership. Open render Phase 4
-with Phase 5. Complete Phase 6 immediately before the
+Status: active. Phases 1 through 4 are complete on the current executor.
+Repeat the retirement checks when [render concurrency Phase 3](render-concurrency-and-presentation-pipeline-plan.md#phase-3--separate-rendering-gpu-submission-and-display-ownership)
+moves device ownership. Open render Phase 4 with Swift Vulkan Phase 5. Complete Phase 6 immediately before the
 [native compositor experiment](native-render-execution-plan.md#phase-3--isolate-the-native-compositor-opportunity).
 
 ## Invariant
@@ -133,25 +132,21 @@ qualification.
 
 ## Phase 4 — Separate handle ownership from in-flight use
 
-Complete on the existing executor before render Phase 3. Bind each handle
-kind to its imported representation. Prevent accidental interchange even
-where C imports several kinds as the same pointer type. Distinguish borrowed
-queue and swapchain images, pool children and independently destroyed
-objects. Extend the existing noncopyable owners and retained parent
-lifetimes. Generate creation and destruction pairs only when ownership,
-partial success, allocator and parent rules are unambiguous.
+The generated identities use the imported handle type. Optional values
+express absence. The noncopyable owner accepts independently destroyed
+device children. Queue borrows, command pool children and swapchain images
+stay with their parents. Creation and destruction remain explicit where
+the same type admits multiple ownership rules or partial success.
 
-Keep a submitted use alive independently of the lexical handle borrow.
-The renderer records device generation and completion evidence. The
-binding cannot infer safety to recycle from a Swift reference count.
-Track imported descriptor ownership on both success and failure. Reject
-cross-device handle use when binding resources to an encoder. Keep external synchronization
-with the queue or pool owner. Sharing immutable dispatch data grants no
-permission to submit concurrently.
+The [runtime ownership rules](../architecture/nucleus-runtime-architecture.md#platform-and-backend-independence)
+separate registry lifetime from GPU use. Frame targets check device
+generation, render passes have distinct identities and copy tickets
+identify their issuing slot. A rejected submission arms no fence.
 
-**Gate.** Pass [ownership and retirement](swift-vulkan-qualification.md#ownership-and-retirement)
-before moving executors. Repeat under the new owner in render Phase 3.
-Keep device-wide idle waits confined to explicit shutdown or recovery.
+**Gate passed on the current executor.** The [ownership checks](swift-vulkan-qualification.md#ownership-and-retirement)
+cover compiler rejection, partial acquisition, imported descriptors,
+delayed completion, replacement and loss. Repeat under the new owner in
+render Phase 3. Live Android presentation remains device qualification.
 
 ## Phase 5 — Prove command encoding on a real copy
 

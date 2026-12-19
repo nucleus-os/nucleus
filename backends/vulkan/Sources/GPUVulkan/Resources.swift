@@ -5,7 +5,7 @@ internal import GPUCore
 
 extension VulkanDeviceLifetime {
     func allocate(_ requirements: VkMemoryRequirements, flags: UInt32)
-        throws(GPUError) -> VkOwned<VkDeviceMemory>
+        throws(GPUError) -> VkOwned<VK.DeviceMemory>
     {
         guard
             let vkGetPhysicalDeviceMemoryProperties = unsafe instance.dispatch
@@ -27,15 +27,17 @@ extension VulkanDeviceLifetime {
         guard let allocation = unsafe allocateMemory(info: info) else {
             throw .allocationFailed(label: "Vulkan memory", bytes: Int(requirements.size))
         }
-        return unsafe allocation
+        return allocation
     }
 }
 
 // Mapped once. Coherent memory needs no host flush. Callers synchronize writes
 // with their slots' completion and keep each access within the recorded length.
-@safe final class Buffer {
-    let buffer: VkOwned<VkBuffer>
-    let memory: VkOwned<VkDeviceMemory>
+@safe final class Buffer: SubmissionResource {
+    var device: VulkanDeviceLifetime { buffer.device }
+    var lastUse: UInt64 = 0
+    let buffer: VkOwned<VK.Buffer>
+    let memory: VkOwned<VK.DeviceMemory>
     let contents: UnsafeMutableRawPointer
     private let unmap: PFN_vkUnmapMemory
     let length: Int
@@ -58,33 +60,35 @@ extension VulkanDeviceLifetime {
             throw .allocationFailed(label: "buffer", bytes: size)
         }
         var req = VkMemoryRequirements()
-        unsafe vkGetBufferMemoryRequirements(gpu.handle, b.handle, &req)
-        let allocation = try unsafe gpu.allocate(
+        unsafe vkGetBufferMemoryRequirements(gpu.handle, b.handle.raw, &req)
+        let allocation = try gpu.allocate(
             req,
             flags: VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT.rawValue
                 | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT.rawValue)
         try unsafe checked(
-            vkBindBufferMemory(gpu.handle, b.handle, allocation.handle, 0),
+            vkBindBufferMemory(gpu.handle, b.handle.raw, allocation.handle.raw, 0),
             "vkBindBufferMemory")
         var address: UnsafeMutableRawPointer?
         try unsafe checked(
-            vkMapMemory(gpu.handle, allocation.handle, 0, info.size, 0, &address),
+            vkMapMemory(gpu.handle, allocation.handle.raw, 0, info.size, 0, &address),
             "vkMapMemory")
         unsafe self.contents = address!
         length = size
-        unsafe self.buffer = b
-        unsafe self.memory = allocation
+        self.buffer = b
+        self.memory = allocation
     }
 
-    deinit { unsafe unmap(memory.device.handle, memory.handle) }
+    deinit { unsafe unmap(memory.device.handle, memory.handle.raw) }
 }
 
-@safe final class Target {
-    let view: VkOwned<VkImageView>
-    let owned: VkOwned<VkImage>?
+@safe final class Target: SubmissionResource {
+    var device: VulkanDeviceLifetime { view.device }
+    var lastUse: UInt64 = 0
+    let view: VkOwned<VK.ImageView>
+    let owned: VkOwned<VK.Image>?
     let sampled: Bool
     let format: TextureFormat
-    let allocation: VkOwned<VkDeviceMemory>?
+    let allocation: VkOwned<VK.DeviceMemory>?
     let external: VulkanDmaBuf?
     let image: VkImage
     let extent: VkExtent2D
@@ -117,9 +121,9 @@ extension VulkanDeviceLifetime {
                     modifiers: modifiers, report: { detail = $0 })
             else { throw .surface(detail) }
             external = shared
-            unsafe self.image = shared.image
-            unsafe self.owned = nil
-            unsafe self.allocation = nil
+            unsafe self.image = shared.image.handle.raw
+            self.owned = nil
+            self.allocation = nil
         case .depth32Float, .rgba16Float:
             let depth = desc.format.isDepth
             format = depth ? VK_FORMAT_D32_SFLOAT : VK_FORMAT_R16G16B16A16_SFLOAT
@@ -142,15 +146,15 @@ extension VulkanDeviceLifetime {
                 let vkGetImageMemoryRequirements = unsafe gpu.dispatch.vkGetImageMemoryRequirements,
                 let vkBindImageMemory = unsafe gpu.dispatch.vkBindImageMemory
             else { throw .deviceUnavailable("Incomplete Vulkan dispatch") }
-            unsafe vkGetImageMemoryRequirements(gpu.handle, d.handle, &req)
-            let memory = try unsafe gpu.allocate(
+            unsafe vkGetImageMemoryRequirements(gpu.handle, d.handle.raw, &req)
+            let memory = try gpu.allocate(
                 req, flags: VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT.rawValue)
             try unsafe checked(
-                vkBindImageMemory(gpu.handle, d.handle, memory.handle, 0),
+                vkBindImageMemory(gpu.handle, d.handle.raw, memory.handle.raw, 0),
                 "vkBindImageMemory")
-            unsafe self.image = d.handle
-            unsafe self.owned = consume d
-            unsafe self.allocation = consume memory
+            unsafe self.image = d.handle.raw
+            self.owned = consume d
+            self.allocation = consume memory
             external = nil
         default: throw .invalidResource
         }
@@ -163,7 +167,7 @@ extension VulkanDeviceLifetime {
         unsafe info.format = format
         unsafe info.subresourceRange = range
         guard let v = unsafe gpu.createImageView(info: info) else { throw .invalidResource }
-        unsafe self.view = v
+        self.view = v
     }
 }
 #endif

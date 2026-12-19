@@ -118,7 +118,7 @@ import VulkanC
         // color, submit, and read it back.
         do {
             let params = unsafe ScanoutImageParams(
-                image: buffer.imageHandle,
+                image: buffer.imageHandle.handle.raw,
                 memory: nil,
                 allocSize: 0,
                 width: Int32(width),

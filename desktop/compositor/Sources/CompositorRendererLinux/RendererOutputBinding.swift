@@ -58,7 +58,7 @@ final class DiagnosticSyncFile {
         self.crossDevice = crossDevice
     }
 
-    var imageHandle: VkImage { unsafe buffer.imageHandle }
+    var imageHandle: VkBorrowed<VK.Image> { buffer.imageHandle }
     var fbId: UInt32 { framebuffer?.id ?? 0 }
     /// The layout the plane scans out.
     var modifier: UInt64 { crossDevice?.destination.modifier ?? buffer.modifier }
@@ -67,7 +67,7 @@ final class DiagnosticSyncFile {
 /// The exportable completion semaphore of one composited frame, retained
 /// through its KMS presentation.
 @safe final class DrmRenderSync {
-    private let completion: RenderCompletionSemaphore
+    let completion: RenderCompletionSemaphore
     private(set) var syncFd: Int32 = -1
     private var exported = false
     var submissionSerial: UInt64 = 0
@@ -77,7 +77,7 @@ final class DiagnosticSyncFile {
     /// The copy that signals the semaphore, for a frame copied into another
     /// device's buffer, and its number: the semaphore stays alive until it
     /// completes.
-    var copy: (DmaBufImageCopy, submission: UInt64)?
+    var copy: (DmaBufImageCopy, submission: DmaBufImageCopy.Submission)?
 
     init?(device: VulkanDeviceLifetime) {
         guard let completion = RenderCompletionSemaphore(device: device) else { return nil }
@@ -87,7 +87,7 @@ final class DiagnosticSyncFile {
     /// Whether the copy that signals the semaphore, if any, completed.
     var copyCompleted: Bool { copy.map { $0.0.hasCompleted($0.submission) } ?? true }
 
-    var semaphore: VkSemaphore { unsafe completion.semaphore }
+    var semaphore: VkBorrowed<VK.Semaphore> { completion.semaphore }
 
     func exportSyncFd(from signal: RenderCompletionSemaphore? = nil) -> Bool {
         guard !exported, let fd = (signal ?? completion).exportSyncFile() else { return false }

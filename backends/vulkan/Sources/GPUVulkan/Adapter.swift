@@ -244,14 +244,14 @@ func openAdapter(renderDevice: UInt64) throws(GPUError) -> (
     if let getQueue = unsafe dispatch.vkGetDeviceQueue {
         unsafe getQueue(device, UInt32(family), 0, &graphics)
     }
-    guard let graphics = unsafe graphics, let wait = unsafe dispatch.vkDeviceWaitIdle,
+    guard let graphics = unsafe graphics,
         let destroy = unsafe dispatch.vkDestroyDevice
     else {
         unsafe (dispatch.vkDestroyDevice ?? vkDestroyDevice)(device, nil)
         throw .deviceUnavailable("vkGetDeviceQueue returned no queue")
     }
     return unsafe VulkanDeviceLifetime(
-        adopting: device, dispatch: dispatch, waitIdle: wait, destroy: destroy, instance: instance,
+        adopting: device, dispatch: dispatch, destroy: destroy, instance: instance,
         physicalDevice: gpu, graphicsQueue: graphics, graphicsQueueFamily: UInt32(family))
 }
 #endif

@@ -353,7 +353,7 @@ extension DRMScanoutPresenter {
     func target(for binding: RenderOutputBinding, frame: CompositeFrame) -> VulkanFrameTarget {
         let slot = frame.reservation.buffer
         // A copied frame signals its copy, which signals the fence KMS waits on.
-        return unsafe VulkanFrameTarget(
+        return VulkanFrameTarget(
             image: slot.imageHandle,
             width: binding.width,
             height: binding.height,
@@ -389,10 +389,10 @@ extension DRMScanoutPresenter {
             UInt64(framesAwaitingGpuCompletion.count))
         var copied = true
         if let crossDevice = slot.crossDevice, let wait = frame.copyWait {
-            let submission = unsafe crossDevice.copy.submit(
-                source: slot.buffer.imageHandle, destination: crossDevice.destination.imageHandle,
+            let submission = crossDevice.copy.submit(
+                source: slot.buffer.image, destination: crossDevice.destination.owner,
                 width: UInt32(binding.width), height: UInt32(binding.height),
-                waitingOn: wait.semaphore, signal: sync.semaphore)
+                waitingOn: wait, signal: sync.completion)
             sync.copy = submission.map { (crossDevice.copy, $0) }
             copied = submission != nil
             // The render signaled a binary semaphore that no copy waited on.

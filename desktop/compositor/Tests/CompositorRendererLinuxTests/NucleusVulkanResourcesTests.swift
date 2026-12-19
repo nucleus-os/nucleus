@@ -93,8 +93,8 @@ import VulkanC
         final class Counter { var n = 0 }
         let destroyed = Counter()
         do {
-            _ = unsafe VkOwned<Int>(
-                adopting: 7,
+            _ = unsafe VkOwned<VK.Fence>(
+                adopting: VK.Fence(OpaquePointer(bitPattern: 7)!),
                 device: fakeDevice,
                 destroy: { _, _ in destroyed.n += 1 })
         }
@@ -104,12 +104,13 @@ import VulkanC
         // resource is destroyed exactly once when the final owner's scope ends.
         let movedOnce = Counter()
         do {
-            let a = unsafe VkOwned<Int>(
-                adopting: 9,
+            let a = unsafe VkOwned<VK.Fence>(
+                adopting: VK.Fence(OpaquePointer(bitPattern: 9)!),
                 device: fakeDevice,
                 destroy: { _, _ in movedOnce.n += 1 })
             let b = consume a
-            #expect(b.handle == 9, "owner-move-preserves-handle")
+            let preserved = unsafe b.handle.raw == OpaquePointer(bitPattern: 9)
+            #expect(preserved, "owner-move-preserves-handle")
         }
         #expect(movedOnce.n == 1, "owner-move-destroys-once")
     }
@@ -121,8 +122,8 @@ import VulkanC
             do {
                 var device: VulkanDeviceLifetime? = inertDeviceLifetime()
                 released = device
-                let child = unsafe VkOwned<Int>(
-                    adopting: 1, device: device!,
+                let child = unsafe VkOwned<VK.Fence>(
+                    adopting: VK.Fence(OpaquePointer(bitPattern: 1)!), device: device!,
                     destroy: { _, _ in destroyedBeforeDevice = released != nil })
                 device = nil
                 #expect(released != nil, "the child retains its device")
@@ -170,16 +171,16 @@ import VulkanC
         ) { device, context, recorder in
             // Each leaf owner is consumed by the binding and destroyed by its
             // deinit at block end (exactly once).
-            guard let fence = unsafe device.createFence() else {
+            guard let fence = device.createFence() else {
                 throw VulkanLaneTestFailure.requirement(
                     "could not create the required Vulkan fence")
             }
-            guard let semaphore = unsafe device.createSemaphore() else {
+            guard let semaphore = device.createSemaphore() else {
                 throw VulkanLaneTestFailure.requirement(
                     "could not create the required Vulkan semaphore")
             }
             guard
-                let pool = unsafe device.createCommandPool(queueFamily: device.graphicsQueueFamily)
+                let pool = device.createCommandPool(queueFamily: device.graphicsQueueFamily)
             else {
                 throw VulkanLaneTestFailure.requirement(
                     "could not create the required Vulkan command pool")
@@ -194,9 +195,9 @@ import VulkanC
             try requireTrue(
                 submissionCompleted,
                 "headless resource submission did not complete")
-            unsafe keepAlive(fence)
-            unsafe keepAlive(semaphore)
-            unsafe keepAlive(pool)
+            keepAlive(fence)
+            keepAlive(semaphore)
+            keepAlive(pool)
         }
     }
 }
@@ -211,7 +212,7 @@ private func inertDeviceLifetime() -> VulkanDeviceLifetime {
     return unsafe VulkanDeviceLifetime(
         adopting: OpaquePointer(bitPattern: 0xDEAD_BEEF)!,
         dispatch: VK.DeviceDispatch(nil, commands: [], loader: { _, _ in nil }),
-        waitIdle: { _ in VK_SUCCESS }, destroy: { _, _ in }, instance: instance,
+        destroy: { _, _ in }, instance: instance,
         physicalDevice: OpaquePointer(bitPattern: 0x2222)!,
         graphicsQueue: OpaquePointer(bitPattern: 0x4444)!, graphicsQueueFamily: 0)
 }

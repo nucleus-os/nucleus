@@ -34,8 +34,8 @@ package struct GbmPlaneLayout: Equatable, Sendable {
 /// A GBM buffer object and the Vulkan image imported from it.
 @safe final class ScanoutBuffer {
     let buffer: GbmBuffer
-    private let image: VkOwnedImageBox
-    let imageHandle: VkImage
+    let image: VkOwnedImageBox
+    var imageHandle: VkBorrowed<VK.Image> { image.borrowed }
     let width: UInt32
     let height: UInt32
     let drmFormat: UInt32
@@ -46,12 +46,11 @@ package struct GbmPlaneLayout: Equatable, Sendable {
     let keptDmaBufFd: Int32
 
     private init(
-        buffer: GbmBuffer, image: consuming VkOwned<VkImage>, width: UInt32, height: UInt32,
+        buffer: GbmBuffer, image: consuming VkOwned<VK.Image>, width: UInt32, height: UInt32,
         drmFormat: UInt32, modifier: UInt64, planes: [GbmPlaneLayout], keptDmaBufFd: Int32
     ) {
         self.buffer = buffer
-        unsafe self.imageHandle = image.handle
-        self.image = unsafe VkOwnedImageBox(consuming: image)
+        self.image = VkOwnedImageBox(consuming: image)
         self.width = width
         self.height = height
         self.drmFormat = drmFormat
@@ -204,7 +203,7 @@ package struct GbmPlaneLayout: Equatable, Sendable {
             use: .renderTarget)
 
         guard
-            let image = unsafe importDmaBufImage(device: device, descriptor: descriptor)
+            let image = importDmaBufImage(device: device, descriptor: descriptor)
         else {
             rendererDrmLog.error(
                 "Vulkan DMA-BUF import failed modifier=\(importModifier) planes=\(planeCount)")
@@ -213,7 +212,7 @@ package struct GbmPlaneLayout: Equatable, Sendable {
             return nil
         }
 
-        return unsafe ScanoutBuffer(
+        return ScanoutBuffer(
             buffer: buffer,
             image: image,
             width: width,

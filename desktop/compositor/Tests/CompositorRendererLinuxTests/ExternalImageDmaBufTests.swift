@@ -238,7 +238,7 @@ private final class ReleaseLog {
         guard case .success = core.store.ingest(transaction) else {
             throw VulkanLaneTestFailure.requirement("the tree was rejected")
         }
-        let target = unsafe VulkanFrameTarget(
+        let target = VulkanFrameTarget(
             image: outputBuffer.imageHandle, width: 64, height: 64,
             format: vulkanFormatForDrm(outputBuffer.drmFormat),
             tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
@@ -277,7 +277,7 @@ private final class ReleaseLog {
                     keepDmaBufFdForKms: true), "could not allocate scanout storage")
         }
         let target = try allocate()
-        let presenter = unsafe DmaBufTestPresenter(
+        let presenter = DmaBufTestPresenter(
             target: VulkanFrameTarget(
                 image: target.imageHandle, width: 64, height: 64,
                 format: vulkanFormatForDrm(target.drmFormat),
@@ -528,7 +528,7 @@ private final class ReleaseLog {
             throw VulkanLaneTestFailure.requirement("GBM allocation or DMA-BUF import failed")
         }
         defer { core.waitForGpuIdle() }
-        let target = unsafe VulkanFrameTarget(
+        let target = VulkanFrameTarget(
             image: outputBuffer.imageHandle, width: width, height: height,
             format: vulkanFormatForDrm(outputBuffer.drmFormat),
             tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
@@ -843,7 +843,7 @@ private final class ReleaseLog {
                 first.frame(acquireFence: firstReady.syncFd, log.handler("first")), on: surface)
         )
         #expect(!images.awaitingRelease, "a first frame retires nothing")
-        let target = unsafe VulkanFrameTarget(
+        let target = VulkanFrameTarget(
             image: outputBuffer.imageHandle, width: 64, height: 64,
             format: vulkanFormatForDrm(outputBuffer.drmFormat),
             tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
@@ -903,7 +903,7 @@ private final class ReleaseLog {
         let producerContext = unsafe core.gpu.graphiteContext
         let recorder = unsafe producerContext.makeRecorder()
         let producerParams = unsafe ScanoutImageParams(
-            image: buffer.imageHandle, memory: nil, allocSize: 0,
+            image: buffer.imageHandle.handle.raw, memory: nil, allocSize: 0,
             width: width, height: height, format: vulkanFormatForDrm(buffer.drmFormat),
             tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
             initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
@@ -926,7 +926,7 @@ private final class ReleaseLog {
             DrmRenderSync(device: core.gpu.device),
             "could not create an exportable producer semaphore")
         core.frameSerial += 1
-        let signal = unsafe UInt(bitPattern: UnsafeMutableRawPointer(ready.semaphore))
+        let signal = unsafe UInt(bitPattern: UnsafeMutableRawPointer(ready.semaphore.handle.raw))
         let waits: [UInt] = []
         let recording = unsafe recorder.snapRecording()
         let submission = unsafe producerContext.submitWithSemaphores(

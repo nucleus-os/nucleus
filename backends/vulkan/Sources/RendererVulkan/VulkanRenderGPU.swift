@@ -91,11 +91,11 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
     /// A device-local import can outlive one use, but must never hold a
     /// client buffer, its release authority or a previous frame's wait.
     @safe private final class ClientStorage {
-        let image: VkOwned<VkImage>
+        let image: VkOwned<VK.Image>
         weak var identity: AnyObject?
 
-        init(_ image: consuming VkOwned<VkImage>, identity: AnyObject?) {
-            unsafe self.image = image
+        init(_ image: consuming VkOwned<VK.Image>, identity: AnyObject?) {
+            self.image = image
             self.identity = identity
         }
     }
@@ -237,15 +237,16 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         for target: VulkanFrameTarget,
         recorder: nucleus.skia.Recorder
     ) -> nucleus.skia.Surface? {
+        guard target.belongs(to: device) else { return nil }
         // A DRM target without its required exportable signal semaphore is
         // invalid; it must never degrade into an ordinary submit.
         if target.kind == .drmScanout || target.kind == .drmScanoutCopySource,
-            unsafe target.signalSemaphore == nil
+            target.signalSemaphore == nil
         {
             return nil
         }
         let params = unsafe ScanoutImageParams(
-            image: target.image, memory: nil, allocSize: 0,
+            image: target.image.handle.raw, memory: nil, allocSize: 0,
             width: target.width, height: target.height, format: target.format,
             tiling: target.tiling, initialLayout: target.initialLayout,
             usageFlags: target.usageFlags, queueFamilyIndex: target.queueFamily,
@@ -267,6 +268,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         waitingOnClientSurfaces clientSurfaceIDs: [UInt64],
         submissionSerial: UInt64
     ) -> nucleus.skia.SubmissionResult {
+        guard target.belongs(to: device) else { return nucleus.skia.SubmissionResult() }
         #if os(Linux)
         var waits = clientAcquireWaits(clientSurfaceIDs)
         #else
@@ -275,37 +277,39 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         let result: nucleus.skia.SubmissionResult
         switch target.kind {
         case .swapchainColor:
-            if let wait = unsafe target.waitSemaphore {
-                unsafe waits.append(UInt(bitPattern: UnsafeMutableRawPointer(wait)))
+            if let wait = target.waitSemaphore {
+                unsafe waits.append(UInt(bitPattern: UnsafeMutableRawPointer(wait.handle.raw)))
             }
             let signal =
-                unsafe target.signalSemaphore.map {
-                    unsafe UInt(bitPattern: UnsafeMutableRawPointer($0))
+                target.signalSemaphore.map {
+                    unsafe UInt(bitPattern: UnsafeMutableRawPointer($0.handle.raw))
                 } ?? 0
             result = unsafe graphiteContext.submitTransitioningTarget(
                 surface, recording, waits.span, signal,
                 VK_IMAGE_LAYOUT_PRESENT_SRC_KHR.rawValue, target.queueFamily,
                 submissionSerial, true)
         case .drmScanoutCopySource:
-            guard let signalSemaphore = unsafe target.signalSemaphore else {
+            guard let signalSemaphore = target.signalSemaphore else {
                 return nucleus.skia.SubmissionResult()
             }
-            let signal = unsafe UInt(bitPattern: UnsafeMutableRawPointer(signalSemaphore))
+            let signal = unsafe UInt(
+                bitPattern: UnsafeMutableRawPointer(signalSemaphore.handle.raw))
             result = unsafe graphiteContext.submitTransitioningTarget(
                 surface, recording, waits.span, signal,
                 VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL.rawValue, target.queueFamily,
                 submissionSerial, true)
         case .drmScanout:
-            guard let signalSemaphore = unsafe target.signalSemaphore else {
+            guard let signalSemaphore = target.signalSemaphore else {
                 return nucleus.skia.SubmissionResult()
             }
-            let signal = unsafe UInt(bitPattern: UnsafeMutableRawPointer(signalSemaphore))
+            let signal = unsafe UInt(
+                bitPattern: UnsafeMutableRawPointer(signalSemaphore.handle.raw))
             result = unsafe graphiteContext.submitWithSemaphores(
                 recording, waits.span, signal, submissionSerial, true)
         case .clientBackingStore:
             let signal =
-                unsafe target.signalSemaphore.map {
-                    unsafe UInt(bitPattern: UnsafeMutableRawPointer($0))
+                target.signalSemaphore.map {
+                    unsafe UInt(bitPattern: UnsafeMutableRawPointer($0.handle.raw))
                 } ?? 0
             #if os(Linux)
             // The compositor can sample or scan out the exclusive DMA-BUF.
@@ -400,9 +404,9 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
             let descriptor = Self.duplicatedImportDescriptor(
                 fd: image.fd, width: image.width, height: image.height,
                 drmFormat: image.drmFormat, modifier: image.modifier, planes: image.planes),
-            let imported = unsafe importDmaBufImage(device: device, descriptor: descriptor)
+            let imported = importDmaBufImage(device: device, descriptor: descriptor)
         else { return nil }
-        return unsafe ClientStorage(imported, identity: commit.identity)
+        return ClientStorage(imported, identity: commit.identity)
     }
 
     package func importClientImage(
@@ -424,7 +428,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         }
 
         let params = unsafe ScanoutImageParams(
-            image: storage.image.handle, memory: nil, allocSize: 0,
+            image: storage.image.handle.raw, memory: nil, allocSize: 0,
             width: Int32(image.width), height: Int32(image.height),
             format: vulkanFormatForDrm(image.drmFormat),
             tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
@@ -462,7 +466,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
                 fd: fd, width: width, height: height, drmFormat: drmFormat,
                 modifier: modifier, planes: planes)
         else { return false }
-        return unsafe importDmaBufImage(device: device, descriptor: descriptor) != nil
+        return importDmaBufImage(device: device, descriptor: descriptor) != nil
     }
 
     /// A sampled-image import descriptor over duplicates of the caller's fds,
@@ -523,10 +527,10 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
                 modifier: modifier, planes: planes, use: .renderTarget)
         else { return nil }
         guard
-            let imported = unsafe importDmaBufImage(device: device, descriptor: descriptor)
+            let imported = importDmaBufImage(device: device, descriptor: descriptor)
         else { return nil }
-        let target = unsafe VulkanFrameTarget(
-            image: imported.handle,
+        let target = VulkanFrameTarget(
+            image: imported.borrowed,
             width: Int32(width),
             height: Int32(height),
             format: vulkanFormatForDrm(drmFormat),
@@ -536,7 +540,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
             queueFamily: device.graphicsQueueFamily,
             hasAlpha: false,
             kind: .clientBackingStore)
-        return unsafe (target, VkOwnedImageBox(consuming: imported))
+        return (target, VkOwnedImageBox(consuming: imported))
     }
 
     /// A context reset may have discarded the texture while a KMS
@@ -667,7 +671,8 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
     #endif
 
     package func waitForIdle() {
-        _ = unsafe waitQueue(device.graphicsQueue)
+        let result = unsafe waitQueue(device.graphicsQueue.raw)
+        precondition(result == VK_SUCCESS || result == VK_ERROR_DEVICE_LOST)
     }
 
     /// Waits for the queue before its stored properties release: client
@@ -700,7 +705,7 @@ extension VulkanDeviceLifetime {
             unsafe descriptor.instance = UnsafeMutableRawPointer(instance.handle)
             unsafe descriptor.physicalDevice = UnsafeMutableRawPointer(physicalDevice)
             unsafe descriptor.device = UnsafeMutableRawPointer(handle)
-            unsafe descriptor.queue = UnsafeMutableRawPointer(graphicsQueue)
+            unsafe descriptor.queue = UnsafeMutableRawPointer(graphicsQueue.raw)
             unsafe descriptor.graphicsQueueIndex = graphicsQueueFamily
             unsafe descriptor.maxApiVersion = contract.minimumApiVersion.raw
             unsafe descriptor.deviceExtensions = extPtr

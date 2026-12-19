@@ -80,8 +80,8 @@ package enum VkRequirements {
             presentationEntryPoints = []
         }
         let commonDeviceEntryPoints: [VK.DeviceDispatch.Command] = [
-            .vkDeviceWaitIdle, .vkBindBufferMemory, .vkGetBufferMemoryRequirements,
-            .vkCmdCopyBufferToImage, .vkFreeCommandBuffers,
+            .vkBindBufferMemory, .vkGetBufferMemoryRequirements,
+            .vkCmdCopyBufferToImage,
             .vkCreateQueryPool, .vkDestroyQueryPool, .vkGetQueryPoolResults,
             .vkCmdResetQueryPool, .vkCmdWriteTimestamp,
             .vkAllocateCommandBuffers, .vkAllocateMemory, .vkBeginCommandBuffer,
