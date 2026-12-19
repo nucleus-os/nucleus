@@ -743,8 +743,28 @@ needing x86-64-v3, so those programs are fit only for measurement.
 The static runtime replaces each `swift_retain` call through the
 procedure linkage table with a direct call and adds about 21 MB of code
 to the program. A process must then hold all its Swift in that image.
-These ratios describe layout, not a frame. Repeat them on the compositor
-and shell before choosing a policy.
+These ratios describe layout before its solver core was replaced.
+
+The same policy builds the compositor and the shell, each about 160 MB on
+disk with its own Skia and Swift runtime.
+`collider test static-session-kms.linux-x86_64` runs the session suite
+over that runtime, and `static-session-seat.linux-x86_64` runs it on the
+machine's own display. The toolchain has no static Testing library, so a
+test suite's own program cannot take the policy. On 2026-12-18 and 19:
+
+| Measurement | Static against Release |
+| --- | --- |
+| Session suite on virtual displays | 67 tests passed |
+| 30 headless workloads, geometric mean time | 0.740 (0.962 from test access alone) |
+| Seven Wayland protocol workloads, rate / p99 latency | 1.30 / 0.72, test access on in both |
+| Compositor CPU per frame, median, kitty tiling at 120 Hz | 0.75 to 0.88 |
+| Compositor and shell proportional memory | 141 against 143 MB, 146 against 144 MB |
+
+The frame times come from eight alternating rounds of each runtime on an
+RTX 4090 while a browser played video. A Release round skipped 45 refreshes
+while compilers ran. One earlier static round skipped three refreshes in a
+motion with no recorded cause; the nine static rounds after it skipped
+none. Record the processor's other load when repeating this.
 
 ### Linux compiler reproduction
 

@@ -44,6 +44,13 @@ func policies(release framework.Configuration, profile string) []framework.Confi
 	return []framework.Configuration{deploy, cross, static, runtime, thin, full, guided}
 }
 
+// Static is the policy a deployed program takes: one image that holds the
+// Swift runtime, optimized across its modules.
+func Static(release framework.Configuration) framework.Configuration {
+	all := policies(release, "")
+	return all[slices.IndexFunc(all, func(c framework.Configuration) bool { return c.Name == "layout-runtime" })]
+}
+
 // trainTasks record the profile that guides optimization. It comes from the
 // native view workloads, so no trace the policies are ranked on trains them.
 func trainTasks(build framework.Build, name string) []task.Task {
@@ -127,10 +134,8 @@ func PolicyTasks(build framework.Build) []task.Task {
 		}
 		product := variant.ProductTask(swift)
 		needs = append(needs, product)
-		if !configuration.Static {
-			for _, unit := range variant.RuntimeLibraries([]string{swift}) {
-				needs = append(needs, variant.LinkTask(unit))
-			}
+		for _, unit := range variant.RuntimeLibraries([]string{swift}) {
+			needs = append(needs, variant.LinkTask(unit))
 		}
 		name := "Retained-" + configuration.Name[len("layout-"):]
 		runners = append(runners, runner{name, product, "bin/" + swift, nil})

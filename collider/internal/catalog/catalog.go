@@ -118,6 +118,9 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 			webrender.Task(web), webapp.Task(web), webthreads.Probe(webthreads.Control, web),
 			webthreads.Probe(webthreads.Swift, web), webthreads.Probe(webthreads.Snapshot, web))
 	}
+	if test.Name == framework.Release.Name {
+		local = Merge(local, staticTasks(graph, skia.Prebuilt(skia.Linux).Name, patterns))
+	}
 	wanted := map[string]bool{}
 	for _, name := range patterns {
 		wanted[name] = true
@@ -132,7 +135,7 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 	}
 	for _, candidate := range local {
 		if wanted[candidate.Name] {
-			tasks = append(tasks, candidate)
+			tasks = Merge(tasks, []task.Task{candidate})
 		}
 	}
 	return tasks

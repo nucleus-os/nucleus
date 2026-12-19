@@ -424,8 +424,12 @@ func Consume(env *task.Env, consumed map[string]string, slot string, producers .
 // short is a digest without its algorithm.
 func short(digest string) string { return strings.TrimPrefix(digest, "sha256:") }
 
-// RuntimeLibraries returns the link units loaded by roots and the programs they launch.
+// RuntimeLibraries returns the link units loaded by roots and the programs they launch:
+// none for Static programs.
 func (build Build) RuntimeLibraries(roots []string) []string {
+	if build.Configuration.Static {
+		return nil
+	}
 	var units []string
 	add := func(name string) {
 		for _, unit := range build.units(build.linkDependencies(build.Graph.Module(name))) {
