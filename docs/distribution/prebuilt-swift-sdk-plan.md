@@ -59,7 +59,8 @@ a client with plain `swift run`: no compiler or linker arguments, no
 ## Evidence
 
 Trials on Swift 6.4.4 with stock SwiftPM and its default build system.
-The macOS static archive is untested.
+The macOS trial links the same published `shipping` objects both ways on an
+M2 Ultra with Xcode 27.3, on 2026-12-19.
 
 | Trial | Result |
 | --- | --- |
@@ -68,6 +69,11 @@ The macOS static archive is untested.
 | Linux, static Swift runtime | Passes with LLD and explicit flags. The default linker leaves Foundation symbols undefined. |
 | Linux, public API benchmark | 1.04 of the source build's time overall. Frame reads in a tight loop take 1.57. |
 | Linux, download | 54 MB for the archive, without Slang. |
+| macOS static, no linker settings | The GPU, Foundation and layout clients build and pass in debug and release. Xcode builds the windowed client, which was not launched. A hardened, ad hoc signed bundle of the layout client runs. LLDB prints Nucleus values and stops in NucleusUI with file and line. |
+| macOS static against dynamic, public API benchmark | 0.97 over 20 alternating rounds. Frame reads take 0.89, and the other four operations 0.98 to 1.00. |
+| macOS static against dynamic, launch of the layout client | 5.4 against 15.7 ms warm, and 98 against 1,107 ms for the first launch of a fresh copy. |
+| macOS static against dynamic, stripped size | 3.5 against 28.6 MB for the layout client. The windowed client's program is 23.4 MB. |
+| macOS static against dynamic, costs | A clean consumer build takes 8.7 against 7 s, and the download is 39 against 22 MB. |
 | Windows under Proton, no flags | The Windows toolchain builds a client of the portable stack, NucleusUI included, in debug and release. The client lays out views and exits cleanly in repeated runs, with one unexplained stall. |
 | Windows, static Swift runtime | Links, then stalls in a client that uses concurrency. |
 
@@ -127,13 +133,10 @@ dynamic framework layout, dSYM collection, the runpath instructions and the
 executable swap, which tests replacing a library no client loads any longer.
 Keep the public API and ABI reports, because `collider ci changes` reads breaks from them.
 
-Measure this before deleting the dynamic frameworks. Build both forms from
-the same objects and compare the public API benchmark, cold and warm launch,
-client size, link time and clean build time. Linux gained nothing from
-[one static image](../collider/collider-build-qualification.md#static-programs-and-the-swift-runtime)
-alone: its gain came from a static Swift runtime, which macOS clients do
-not link. Expect simpler clients here, not faster ones.
-Check that Xcode debugs into a client and symbolizes Nucleus frames.
+The [trial](#evidence) found no runtime or launch regression and large launch
+and size gains. Repeat it on the `sdk` configuration's objects with the windowed
+client on screen, whose launch is unmeasured. Find what enlarged the download and
+reduce it. Symbolize a release client's crash, which the trial could not.
 
 **Gate.** The static form shows no unexplained runtime or launch regression
 against the dynamic one. The consumer builds and runs from the command line and from Xcode
