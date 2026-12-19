@@ -177,15 +177,14 @@ final class LayoutStore {
             _modify { yield &pages[index / Self.width][index % Self.width] }
         }
 
+        // Only a live attachment supplies the token. Select fields on the
+        // page itself to avoid a heap coroutine per delivered view.
+        @inline(always)
         func committedFrame(_ token: LayoutToken) -> LayoutFrame? {
-            guard slots.indices.contains(token.slot) else { return nil }
             let index = token.slot < directCount ? token.slot : slots[token.slot]
-            guard index >= 0 else { return nil }
-            // Select the two fields on the page itself. Yielding a whole
-            // Record here materializes a heap coroutine per delivered view.
             let page = index / Self.width
             let offset = index % Self.width
-            guard pages[page][offset].token == token else { return nil }
+            assert(pages[page][offset].token == token)
             return pages[page][offset].state.committedFrame
         }
 
@@ -453,9 +452,14 @@ final class LayoutStore {
         return index >= 0 && records[index].token == token ? index : nil
     }
 
-    // Read only the committed rectangle. No page borrow crosses arrange(in:).
-    func committedFrame(_ token: LayoutToken) -> LayoutFrame? {
-        retiring ? nil : records.committedFrame(token)
+    // Re-read the attachment after any callback. No page borrow crosses
+    // arrange(in:), and a stale token cannot be supplied on its own.
+    @inline(always)
+    func committedFrame(of member: View) -> LayoutFrame? {
+        guard let current = member.layoutAttachment, current.store === self, !retiring else {
+            return nil
+        }
+        return records.committedFrame(current.token)
     }
 
     func rules(_ token: LayoutToken) -> LayoutRules {

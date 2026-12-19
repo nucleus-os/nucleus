@@ -572,6 +572,32 @@ import UITestSupport
         #expect(b.frame.origin.x == 0 && a.frame.origin.x == 20)
     }
 
+    @Test func invalidatedRunDoesNotShiftLaterFramesAcrossMixedSlots() {
+        let root = View(flow: .column, alignment: .start)
+        let first = View(flow: .row, alignment: .start)
+        let last = View(flow: .row, alignment: .start)
+        let a = Probe()
+        let b = Probe()
+        let c = Probe()
+        let d = Probe()
+        c.desired.width = 29
+        d.desired.width = 31
+        first.replaceArrangedSubviews(with: [a, b])
+        last.replaceArrangedSubviews(with: [c, d])
+        root.addArrangedSubview(first)
+        root.addSubview(View())
+        root.addArrangedSubview(last)
+        let changes = LayoutSolver.layout(root)
+        first.replaceArrangedSubviews(with: [b, a])
+        var order: [ViewID] = []
+        changes.forEach { node, _, frame in
+            #expect(frame == node.layoutResult?.frame)
+            order.append(node.id)
+        }
+        #expect(order == [first.id, c.id, d.id, last.id, root.id])
+        #expect(d.layoutResult?.frame.x == 29)
+    }
+
     @Test func unchangedFramesStillReceiveResultChangesAndExitsKeepTheirPosition() {
         let row = View(flow: .row, alignment: .start)
         let items = [Probe(), Probe(), Probe()]

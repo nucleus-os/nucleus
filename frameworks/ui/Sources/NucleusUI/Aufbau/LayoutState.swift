@@ -94,6 +94,9 @@ struct LayoutState: Sendable {
     }
 
     mutating func publish(_ box: LayoutResult, key: PlacementKey) -> Bool {
+        #if LAYOUT_DIAGNOSTICS
+        LayoutDiagnostics.record { $0.resultComparisons += 1 }
+        #endif
         offer = key.proposal
         finishAssignment()
         return install(box, inherited: key.inherited)

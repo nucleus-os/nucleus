@@ -1040,6 +1040,10 @@ extension LayoutSolver {
             overflow = state.assignedOverflow
             let visible = frame.key.visibility == .hidden ? .hidden : state.assignedVisibility
             offer = PlacementKey(proposal: entry.key, visibility: visible)
+            if case .plainLeaf = entry.reuse {
+                return state.placeAssignedLeaf(
+                    entry.metrics, offer, ordinal: index, singleProposal: true, x: x, y: y)
+            }
             if entry.reuse.independentAxis != nil || entry.reuse.isLeaf
                 || state.placement?.matches(offer) == true
             {
@@ -1363,11 +1367,13 @@ extension LayoutSolver {
                 $0.assignedVisibility = plan.visibility
                 $0.assignedOverflow = plan.overflow
                 if plan.measurement == .fixedLeaf {
-                    let size = plan.key.constrain(LayoutSize())
+                    let metrics = LayoutMetrics(size: plan.key.constrain(LayoutSize()))
                     $0.store(
-                        Sizing(
-                            key: plan.key, metrics: LayoutMetrics(size: size), reuse: .plainLeaf),
+                        Sizing(key: plan.key, metrics: metrics, reuse: .plainLeaf),
                         intent: .assignment)
+                    return $0.placeAssignedLeaf(
+                        metrics, key, ordinal: index, singleProposal: plan.singleProposal,
+                        x: plan.x, y: plan.y)
                 }
                 return $0.place(
                     key, ordinal: index, singleProposal: plan.singleProposal, x: plan.x, y: plan.y)
@@ -1520,6 +1526,24 @@ extension LayoutState {
         let moved = old.at(x: x, y: y)
         translateFrame(to: moved.frame)
         return (moved, true, assignedOverflow)
+    }
+
+    // The retained region or grid cell already proved the final assignment.
+    // Commit it in this slot without matching its own offer a second time.
+    fileprivate mutating func placeAssignedLeaf(
+        _ metrics: LayoutMetrics, _ key: PlacementKey, ordinal: Int,
+        singleProposal: Bool, x: Double, y: Double
+    ) -> ChildPlacement {
+        #if LAYOUT_DIAGNOSTICS
+        LayoutDiagnostics.record { $0.assignedLeaves += 1 }
+        #endif
+        self.ordinal = Int32(ordinal)
+        self.singleProposal = singleProposal
+        let box = LayoutResult(
+            visibility: key.visibility, frame: LayoutFrame(x: x, y: y, size: metrics.size),
+            contentInsets: LayoutInsets(), overflow: LayoutInsets(),
+            firstBaseline: metrics.firstBaseline, lastBaseline: metrics.lastBaseline)
+        return .placed(box, changed: publish(box, key: key))
     }
 
     // Resolve a translated child or measured leaf in one state access.

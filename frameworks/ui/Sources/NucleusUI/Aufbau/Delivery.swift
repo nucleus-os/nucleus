@@ -24,27 +24,33 @@ struct LayoutDelivery {
         visit { node, parent, _, frame in body(node, parent, frame) }
     }
 
-    fileprivate func visit(_ body: (View, View?, Int, LayoutFrame) -> Void) {
+    @inline(always)
+    fileprivate func visit(_ body: (borrowing View, View?, Int, LayoutFrame) -> Void) {
         guard let attachment = owner.layoutAttachment, attachment.token.generation == generation
         else { return }
         let store = attachment.store
         if start < 0 {
-            if let frame = store.committedFrame(attachment.token) {
+            if let frame = store.committedFrame(of: owner) {
+                #if LAYOUT_DIAGNOSTICS
+                LayoutDiagnostics.current.isolatedFrameReads += 1
+                #endif
                 body(owner, owner.parentView, -1, frame)
             }
             return
         }
-        guard owner.layoutRevision == revision else { return }
         let children = owner.childViews
         for index in Int(start)..<Int(end) {
             // Structural edits are deferred during delivery. A revision
             // change invalidates the remaining indices even on a reorder.
             guard owner.layoutRevision == revision else { return }
-            let child = children[index]
-            guard let current = child.layoutAttachment, current.store === store,
-                let frame = store.committedFrame(current.token)
-            else { continue }
-            body(child, owner, index, frame)
+            // A current native ordinal names a live member. Its attachment
+            // already holds the slot binding. Compaction only moves the
+            // record behind that slot. End the read before calling out.
+            guard let frame = store.committedFrame(of: children[index]) else { continue }
+            #if LAYOUT_DIAGNOSTICS
+            LayoutDiagnostics.current.memberFrameReads += 1
+            #endif
+            body(children[index], owner, index, frame)
         }
     }
 }
@@ -134,10 +140,11 @@ struct LayoutChanges: ~Copyable {
     func deliver(to root: View) {
         let context = root.uiContext
         func apply(_ entry: LayoutDelivery) {
+            if entry.start < 0 && entry.owner === root { return }
             if entry.start >= 0 { context.selectDeliveryParent(entry.owner) }
             var run = View.TranslationRun()
             entry.visit { node, parent, index, frame in
-                guard node !== root, parent?.isArrangedSubviewExiting(node) != true else {
+                guard parent?.isArrangedSubviewExiting(node) != true else {
                     entry.owner.finishTranslations(&run)
                     return
                 }

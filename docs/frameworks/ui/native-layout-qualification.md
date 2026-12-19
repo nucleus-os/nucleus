@@ -15,29 +15,29 @@ the [gap review](#competitive-gap-review) to qualify a change.
 ### Linux scorecard
 
 **Cost gate open.** Linux x86_64, Swift 6.4.4, CPU 6. The latest accepted
-pair covers [View storage and lifetime](#latest-accepted-results).
+pair covers [direct handoff](#latest-accepted-results).
 Each triple gives wins / losses / unresolved against all applicable
 controls. A repeated win requires the same operation to win twice.
 
 | Comparison | First | Repeat | Repeated wins |
 | --- | ---: | ---: | ---: |
 | Live common | 4 / 30 / 2 | 4 / 31 / 1 | 4/36 |
-| Live grid | 2 / 4 / 0 | 2 / 4 / 0 | 2/6 |
-| Same views common | 19 / 10 / 7 | 19 / 10 / 7 | 19/36 |
+| Live grid | 2 / 4 / 0 | 1 / 4 / 1 | 1/6 |
+| Same views common | 19 / 10 / 7 | 19 / 9 / 8 | 19/36 |
 | Same views grid | 4 / 0 / 2 | 4 / 0 / 2 | 4/6 |
 | Solver common | 12 / 21 / 0 | 12 / 21 / 0 | 12/33 |
-| Solver grid | 2 / 3 / 1 | 2 / 3 / 1 | 2/6 |
+| Solver grid | 3 / 3 / 0 | 3 / 3 / 0 | 3/6 |
 
 The median live p50 ratio to the fastest reference on each common
-operation fell from 2.505× / 2.473× to 2.409× / 2.386×. Live common wins
-against individual providers were 9 / 8 versus unrounded Taffy, 14 / 14
+operation changed from 2.409× / 2.386× to 2.346× / 2.390×. Live common wins
+against individual providers were 8 / 8 versus unrounded Taffy, 14 / 14
 versus Taffy 1×, 13 / 13 versus Starlight and 14 / 14 versus Yoga. A loss against any
 provider counts as a combined loss. Otherwise a single unresolved pair
 prevents a win. Exclude diagnostic rows. Grid compares both Taffy modes.
 Starlight and Yoga have no ranked grid support at these pins.
 
 The [frozen budgets](#swift-solver-targets) cover 38 operations.
-37 passed both percentiles twice. Resume macOS confirmation after
+36 passed both percentiles twice. Resume macOS confirmation after
 Linux leads all 36 common and six grid operations in the original live
 comparison. Closing the gate also requires all 38 budgets on each host.
 
@@ -128,79 +128,83 @@ arrangement. Keep [ordered callback and publication checks](#frame-delivery-attr
 The pair won 4/36 live common, 2/6 live grid, 18/36 same-view common
 and 12/33 solver common. Only cold first edit missed a frozen budget.
 
+### View lifetime baseline
+
+View storage and lifetime (`rd23a`, `rd23b`) reduced all six mount and
+removal medians twice. The 5,461-view cycle fell from 19.86 / 19.84 ms
+to 17.40 / 17.37 ms, the 341-view cycle from 1,039 / 1,040 to 906 / 908 µs
+and the feed cycle from 619 / 620 to 554 / 553 µs. Add mount, first edit
+and removal within each cycle before taking the median. Cold mount
+allocations fell from 17,639 to 14,902. Same-view wins rose to 19/36
+common and 4/6 grid. Keep [construction and retirement checks](#view-construction-and-retirement-on-linux).
+
 ### Latest accepted results
 
-View storage and lifetime on Linux x86_64, Swift 6.4.4, CPU 6. Compare
-`rd1a` and `rd1b` against `rd23a` and `rd23b`. Each cell gives p50 / p99
-in µs. Cycle rows sum mount, first edit and removal within a cycle before
-taking the median. Exclude the intervening batch or resize.
+[Direct handoff](#solver-handoff-on-linux) on Linux x86_64, Swift 6.4.4,
+CPU 6. Compare `rd23a` and `rd23b` with `rd32a` and `rd32b`. Each pair
+gives medians in µs from separate runs. The first two columns combine
+solve and delivery within each sample. The last two cover the entire
+operation in the independent live driver.
 
-| Live operation | Ordered delivery | Repeat | View lifetime | Repeat |
+| Operation | Prior combined | New combined | Prior live | New live |
 | --- | ---: | ---: | ---: | ---: |
-| Cold mount | 17,687 / 18,821 | 17,673 / 18,938 | 15,408 / 15,821 | 15,382 / 15,829 |
-| Cold first edit | 19.02 / 26.58 | 18.89 / 25.59 | 15.71 / 20.13 | 15.57 / 22.25 |
-| Cold removal | 2,145 / 2,346 | 2,147 / 2,314 | 1,966 / 2,020 | 1,967 / 2,035 |
-| Cold cycle p50 | 19,857 | 19,838 | 17,396 | 17,371 |
-| 341 mount | 899 / 927 | 901 / 937 | 778 / 819 | 781 / 857 |
-| 341 removal | 133 / 158 | 133 / 158 | 122 / 146 | 122 / 146 |
-| 341 cycle p50 | 1,039 | 1,040 | 906 | 908 |
-| Feed mount | 531 / 559 | 532 / 569 | 471 / 495 | 471 / 504 |
-| Feed removal | 77.46 / 89.92 | 77.52 / 91.06 | 72.23 / 84.59 | 72.00 / 89.68 |
-| Feed cycle p50 | 619 | 620 | 554 | 553 |
+| Track resize | 52.78 / 52.77 | 49.00 / 48.66 | 59.21 / 59.19 | 55.08 / 55.28 |
+| Track intrinsic | 69.08 / 69.17 | 66.13 / 65.61 | 77.87 / 77.82 | 74.01 / 74.26 |
+| Percentage resize | 4.394 / 4.392 | 4.169 / 4.180 | 4.994 / 4.987 | 4.783 / 4.776 |
+| Limits grow | 2.959 / 2.961 | 2.897 / 2.885 | 3.385 / 3.389 | 3.327 / 3.333 |
+| Full feed | 164.66 / 164.67 | 163.98 / 163.64 | 178.98 / 178.83 | 178.09 / 178.28 |
+| First of four | 2.689 / 2.688 | 2.674 / 2.673 | 2.912 / 2.913 | 2.907 / 2.916 |
+| First of 256 | 30.08 / 30.17 | 29.47 / 29.48 | 30.11 / 30.12 | 29.36 / 29.35 |
+| Wrap resize | 29.40 / 29.44 | 28.62 / 28.46 | 29.31 / 29.31 | 28.31 / 28.29 |
 
-All six lifetime rows still lost to the fastest live reference. Cold
-first edit missed both targets (7.41 / 8.94 µs) twice. Bar insertion
-improved from 3.15 / 3.14 to 2.93 / 2.92 µs. The 341-view resize fell
-from 78.67 / 78.77 to 74.80 / 75.05 µs.
+Treat sub-percent differences as small. Solver track resize moved from
+unresolved to a repeated lead at 25.75 / 25.39 µs against unrounded
+Taffy's 30.08 / 30.03 µs. Live track resize still lost. Sparse work
+was nearly flat. Last of 256 took 2.685 / 2.672 µs live, previously
+2.686 / 2.673 µs.
 
-The intrinsic edit on the spanning grid went from unresolved to a
-repeated solver lead (35.51 / 35.47 µs versus unrounded Taffy's
-38.54 / 38.53 µs). The live comparison still lost this operation.
-The solver's common median ratio fell from 1.70 / 1.64 to 1.54 / 1.53.
-The solver reads the same native children. Its algorithm did not change.
+With identical Views, cold mount led at 15.79 / 15.70 ms against
+Starlight at 16.98 / 16.87 ms, unrounded Taffy at 17.17 / 17.04 ms
+and Yoga at 17.48 / 17.38 ms. Work after placement exceeded the
+fastest complete live reference on 19/32 mounts and updates twice,
+down from 21/32. Four siblings showed no repeatable live gain.
 
-All 20 [additional workloads](#live-view-workloads) had lower median
-totals per launch and smaller mounted heap deltas twice. Inbox fell
-from 48.14 / 48.22 to 45.07 / 45.04 ms, drag wrap from 4.04 / 4.03
-to 3.64 / 3.66 ms and 64 nested stretch levels from 87.03 / 86.95
-to 83.89 / 83.12 ms. Keep these observations outside the ranked rows.
+The [20 supplemental workloads](#live-view-workloads) were mixed.
+Median totals per launch for local wrap fell from 8.05 / 8.09 ms to
+7.83 / 7.85 ms and percentage drag from 1.140 / 1.137 to 1.113 / 1.109 ms.
+Inbox took 44.99 / 45.35 ms, previously 45.07 / 45.04 ms. At 64 levels
+nested stretch rose from 83.89 / 83.12 to 84.20 / 84.18 ms.
 
-| Live memory | Mount allocations | Mounted heap delta, bytes | After removal, bytes |
-| --- | ---: | ---: | ---: |
-| Cold | 17,639 → 14,902 | 9,958,912 → 9,149,760 | 19,968 → 32,016 |
-| 341 | 1,161 → 991 | 724,432 → 673,328 | 22,464 → 35,184 |
-| Feed | 759 → 662 | 452,816 → 425,056 | 25,376 → 39,168 |
+Cold mount rose from 15.41 / 15.38 ms to 15.63 / 15.68 ms. First edit
+rose from 15.71 / 15.57 to 18.08 / 17.15 µs and its p99 from
+20.13 / 22.25 to 26.68 / 41.43 µs. The repeat also missed the 341-view
+leaf p99 target (11.45 versus 7.03 µs). Check both tails in Phase 4.
+Peak cold RSS reached 34.56 MB. Mounted heap and allocation counts held
+at 9,149,760 bytes and 14,902 allocations on cold mount, 673,328 and
+991 on the 341-view tree and 425,056 and 662 on the feed.
 
-The larger cold peak RSS fell from 35.43 to 34.52 MB. The allocator
-reported 12–14 KB more after removal. Check surviving objects with weak
-references and [store capacity](#view-construction-and-retirement-on-linux)
-independently. Removal still allocated 5,465 / 342 / 194 times respectively.
+Clean track access went from faster to unresolved on repeat. Its
+132 ns median beat unrounded Taffy's 162 ns by less than the 44 ns
+threshold. Clean calls bypass placement and delivery.
+An additional live check (`rd32c`) regained the clean track lead at
+130 ns and again missed both tail budgets. Cold first edit reached
+46.25 µs p99 and the 341-view leaf edit reached 9.95 µs. Of the
+23/480 leaf samples above 7.03 µs, 22 spent over 6 µs in the flush.
+Separate scheduling, solve, delivery and interruption in Phase 4.
+Keep the original pair for ranking.
 
-UI passed 885 tests in 83 suites. All 181 check keys matched replanning.
-All 931 replay steps preserved non-timing counters. The delivery, shaping,
-direct result and Chromium records matched the ordered delivery baseline
-byte for byte. After contraction from 4,097 views to two, the layout
-store retained 2,128 of 2,156,640 bytes. After repeated contraction,
-storage plus scratch stayed under 9 KB for four siblings, 256 siblings
-and a chain of depth 64.
+UI passed 886 tests in 83 suites. Both check runs matched all 181 keys
+after replanning. Shaping, delivery, direct geometry and Chromium records
+matched byte for byte. No retained field or scratch capacity changed.
+The headless publication controls passed all structural checks, including
+arranged first of 256, translation, deep dirty layout and View lifetime.
+Both opportunity reports matched 194 keys each. App, embedder, shell,
+text editing, umbrella, public source, browser and SDK checks passed
+with 206 matching keys. The pinned reference binaries stayed cached.
+Chrome, the desktop and terminal remained open during measurement.
 
-With the same views, cold mount became a repeated lead. Aufbau took
-15.30 / 15.30 ms against Starlight at 16.29 / 16.31 ms, unrounded
-Taffy at 16.40 / 16.44 ms and Yoga at 16.85 / 16.86 ms. Resizing the
-grid with fractional tracks also became a repeated lead. The live driver still spent
-9.28 / 9.26 ms constructing the cold hierarchy. Unrounded Taffy with
-retained frames finished the whole mount in 2.79 / 2.77 ms. Removing
-construction alone from each live sample would still leave a loss.
-Work after placement exceeded the fastest complete reference on 21/32
-mount and update operations in both runs.
-
-Both [opportunity reports](#collider-opportunity-report) matched all 194
-keys after replanning. The Linux app, embedder, shell, text editing,
-umbrella, public source, browser and SDK checks passed with 206 matching
-keys. Chrome, the desktop and terminal remained open during measurement.
-
-- `rd23a-cpu6` [opportunities](../../../integration-tests/layout/Reference/opportunities-rd23a-linux-x86_64.csv), [opportunity detail](../../../integration-tests/layout/Reference/opportunity-detail-rd23a-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-rd23a-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/scorecard-rd23a-linux-x86_64.csv), [solve](../../../integration-tests/layout/Reference/solve-rd23a-linux-x86_64.csv), [solve scorecard](../../../integration-tests/layout/Reference/solve-scorecard-rd23a-linux-x86_64.csv), [views](../../../integration-tests/layout/Reference/views-rd23a-linux-x86_64.csv), [views scorecard](../../../integration-tests/layout/Reference/views-scorecard-rd23a-linux-x86_64.csv), [views adapter](../../../integration-tests/layout/Reference/views-adapter-rd23a-linux-x86_64.csv).
-- `rd23b-cpu6` [opportunities](../../../integration-tests/layout/Reference/opportunities-rd23b-linux-x86_64.csv), [opportunity detail](../../../integration-tests/layout/Reference/opportunity-detail-rd23b-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-rd23b-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/scorecard-rd23b-linux-x86_64.csv), [solve](../../../integration-tests/layout/Reference/solve-rd23b-linux-x86_64.csv), [solve scorecard](../../../integration-tests/layout/Reference/solve-scorecard-rd23b-linux-x86_64.csv), [views](../../../integration-tests/layout/Reference/views-rd23b-linux-x86_64.csv), [views scorecard](../../../integration-tests/layout/Reference/views-scorecard-rd23b-linux-x86_64.csv), [views adapter](../../../integration-tests/layout/Reference/views-adapter-rd23b-linux-x86_64.csv).
+- `rd32a-cpu6` [opportunities](../../../integration-tests/layout/Reference/opportunities-rd32a-linux-x86_64.csv), [opportunity detail](../../../integration-tests/layout/Reference/opportunity-detail-rd32a-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-rd32a-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/scorecard-rd32a-linux-x86_64.csv), [solve](../../../integration-tests/layout/Reference/solve-rd32a-linux-x86_64.csv), [solve scorecard](../../../integration-tests/layout/Reference/solve-scorecard-rd32a-linux-x86_64.csv), [views](../../../integration-tests/layout/Reference/views-rd32a-linux-x86_64.csv), [views scorecard](../../../integration-tests/layout/Reference/views-scorecard-rd32a-linux-x86_64.csv), [views adapter](../../../integration-tests/layout/Reference/views-adapter-rd32a-linux-x86_64.csv).
+- `rd32b-cpu6` [opportunities](../../../integration-tests/layout/Reference/opportunities-rd32b-linux-x86_64.csv), [opportunity detail](../../../integration-tests/layout/Reference/opportunity-detail-rd32b-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-rd32b-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/scorecard-rd32b-linux-x86_64.csv), [solve](../../../integration-tests/layout/Reference/solve-rd32b-linux-x86_64.csv), [solve scorecard](../../../integration-tests/layout/Reference/solve-scorecard-rd32b-linux-x86_64.csv), [views](../../../integration-tests/layout/Reference/views-rd32b-linux-x86_64.csv), [views scorecard](../../../integration-tests/layout/Reference/views-scorecard-rd32b-linux-x86_64.csv), [views adapter](../../../integration-tests/layout/Reference/views-adapter-rd32b-linux-x86_64.csv).
 
 ### Aufbau redesign results on Linux
 
@@ -843,6 +847,46 @@ storage. Use uninstrumented live and same-view runs for ranking. Trace
 the path from delivery entry through scratch recycling, deferred edits
 and the final scheduler visit. Keep changed-list construction in solve
 and charge any work moved across that boundary to the full operation.
+
+### Solver handoff on Linux
+
+Pair non-warmup `RetainedSolve` samples by fixture, launch, step and
+operation. Add `solve` and `delivery` within each sample before taking
+the median. This charges mutation, assignment and ordered changes to
+the handoff. Check the independent live and same-view runs for the
+remaining flush, cleanup and impact on competitors.
+
+Use `resultComparisons` for full logical publication checks. A pure
+translation can compare just the origin. Count final assignments that
+skip a sizing lookup in `assignedLeaves`. Count frame reads through
+validated native ordinals and individual attachments in
+`memberFrameReads` and `isolatedFrameReads`. Each reads a 32-byte
+rectangle. Each isolated change or sibling range adds one 32-byte
+entry. These are logical payloads. Use `deliveryBytes` for allocated
+capacity, `recipientChanges` for arrangement calls and `directFrames`
+for plain translations. Check order against the replay after every
+membership change, including a failed range before a valid mixed slot.
+
+Across 931 steps, 29,074 changes needed 28,374 frame reads. The 700
+changed roots had no recipient. The remaining writes included 28,198
+arrangement calls and 176 direct translations. Final leaf assignments
+removed 1,100 sizing lookups on 204 steps, all previously hits. No other
+existing non-timing counter changed.
+
+| Operation | Full comparisons | Skipped lookups | Entries | Frame reads / callbacks |
+| --- | ---: | ---: | ---: | ---: |
+| Full feed | 97 | 0 | 96 | 96 |
+| Limits grow | 4 | 0 | 2 | 3 |
+| Percentage resize | 5 | 3 | 3 | 4 |
+| First of four | 2 | 0 | 1 | 4 |
+| Track resize | 65 | 64 | 33 | 64 |
+| Spanning grid resize | 33 | 0 | 33 | 32 |
+
+Carrying a parallel array of frames in `rd30a` preserved the replay
+but raised cold delivery capacity from 76,704 to 335,616 bytes and added
+an allocation to the first sparse edit. Live first of 256 rose from
+30.11 to 31.69 µs and cold mount from 15.41 to 15.74 ms. Revisit only
+if frame reads dominate and the destination can reuse existing storage.
 
 ### View construction and retirement on Linux
 

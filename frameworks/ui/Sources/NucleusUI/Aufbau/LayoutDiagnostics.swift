@@ -20,6 +20,10 @@ final class LayoutDiagnostics {
     var regionChecks = 0
     var regionLines = 0
     var placementVisits = 0
+    var resultComparisons = 0
+    var assignedLeaves = 0
+    var memberFrameReads = 0
+    var isolatedFrameReads = 0
     var recordPages = 0
     var slotLookups = 0
     var mixedChildReads = 0
@@ -139,6 +143,8 @@ final class LayoutDiagnostics {
             ("recordPages", recordPages), ("slotLookups", slotLookups),
             ("mixedChildReads", mixedChildReads),
             ("invalidationVisits", invalidationVisits), ("hits", lookups - misses),
+            ("resultComparisons", resultComparisons), ("assignedLeaves", assignedLeaves),
+            ("memberFrameReads", memberFrameReads), ("isolatedFrameReads", isolatedFrameReads),
             ("misses", misses), ("stores", stores), ("displacements", displacements),
             ("invalidatedEntries", invalidatedEntries), ("freezeRounds", freezeRounds),
             ("factorScans", factorScans), ("peakStackAndItemBytes", peak),

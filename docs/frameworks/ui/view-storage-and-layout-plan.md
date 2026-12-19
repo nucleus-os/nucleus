@@ -1,9 +1,9 @@
 # View storage and layout integration
 
-Status: active. Phases 1–3 passed the Linux lifetime checks. Phase 4 is next.
-Use [View lifetime results](native-layout-qualification.md#latest-accepted-results)
-for Phase 4. Run Phases 4–6 during [performance redesign](aufbau-performance-redesign-plan.md#execution-order)
-Phases 3–5 respectively on Linux x86_64.
+Status: active. Phases 1–4 passed on Linux. Phase 5 is next.
+Use [handoff results](native-layout-qualification.md#latest-accepted-results)
+for Phase 5. Run Phases 5–6 during [performance redesign](aufbau-performance-redesign-plan.md#execution-order)
+Phases 4–5 respectively on Linux x86_64.
 
 ## Invariant
 
@@ -52,42 +52,29 @@ reuses validated positions for fresh groups. Short consecutive groups
 need no dictionary during incremental construction. Preserve callback
 order and recheck ownership after adoption. Keep existing page retirement
 and independent attachment generations for surviving descendants.
-[All six lifetime medians](native-layout-qualification.md#latest-accepted-results)
+[All six lifetime medians](native-layout-qualification.md#view-lifetime-baseline)
 improved twice. Warm edits, group adoption, transfer, partial detachment,
 stale deliveries, paint and weak release passed the UI suite.
 
 ## Phase 4 — Connect retained layout directly to delivery
 
-Measure the remaining handoff in [placement](../../../frameworks/ui/Sources/NucleusUI/Aufbau/Placement.swift)
-and [delivery](../../../frameworks/ui/Sources/NucleusUI/Aufbau/Delivery.swift).
-Count destination lookups, committed-frame reloads, equality checks,
-temporary entries, bytes moved and callback boundaries. Distinguish
-solver arithmetic and rule invalidation from resolving a changed member.
-Start with full feed, limits, percentages, four siblings and grid resize.
+**Complete on Linux.** [Placement](../../../frameworks/ui/Sources/NucleusUI/Aufbau/Placement.swift)
+commits final leaf assignments from proven regions and fixed grid cells
+directly in the destination slot. Keep the complete logical comparison,
+including baselines, insets, visibility and overflow. Other offers keep
+the existing placement and descent checks.
 
-Bind eligible retained instructions to stable logical slots with store,
-attachment generation and membership revision checks. Reuse an existing
-token or ordinal before adding retained fields. Resolve the destination
-once at final evaluation. Compare the complete result, commit it and
-extend the ordered change entry together. Invalidate bindings on transfer,
-replacement or order change. Revalidate after compaction and callbacks.
-Never retain a raw address into movable storage or create an ownership
-cycle from a program back to its root.
+[Delivery](../../../frameworks/ui/Sources/NucleusUI/Aufbau/Delivery.swift)
+borrows the current recipient and reads the committed frame through its
+live attachment. Validate owner generation, membership revision and
+store identity. A mixed slot keeps its exact owner. End the page read
+before the callback. Keep delayed edits, interleaved descendants,
+custom frames, transfers, compaction and expired roots in the replay.
 
-Compare reloading the committed frame through a validated slot with
-carrying a value in transient scratch only where it saves work. Charge
-larger entries, binding repair and first use. Keep the existing isolated
-and consecutive cases. Preserve descendant interleaving, changed insets,
-visibility, baselines and overflow. A failed proof resumes ordinary
-evaluation before dependent writes, without duplicate measurement or
-delivery. The first callback must still see all logical results and
-only the accepted prefix of live frames.
-
-**Gate.** Match fresh evaluation and callback traces across reordering,
-mixed slots, custom frames, expired roots and edits queued from callbacks.
-Require lower combined solve and delivery time on affected operations.
-Recheck mount, sparse edits, rollback of failed eligibility, program
-bytes and publication. Route remaining purely numerical costs to review.
+[Handoff attribution](native-layout-qualification.md#solver-handoff-on-linux)
+found 1,100 fewer sizing lookups and 700 fewer root frame reads with
+unchanged scratch capacity. Carrying separate frames lost on mount
+and wide edits.
 
 ## Phase 5 — Minimize clean entry and scheduling costs
 
@@ -107,6 +94,11 @@ authoritative state for [layoutIfNeeded](../../../frameworks/ui/Sources/NucleusU
 Only introduce additional cached state if every invalidation, transfer
 and reentrant hook maintains it and dirty calls repay the bookkeeping.
 Reopen traversal only if [scheduler visits](native-layout-qualification.md#frame-delivery-attribution) exceed required hooks.
+
+Use [cold first edit and the 341-view leaf edit](native-layout-qualification.md#latest-accepted-results)
+as dirty controls. Match slow samples to their mutation and flush times.
+Separate scheduling and solver work from delivery and CPU interruptions
+before attributing a tail change to the entry path.
 
 **Gate.** Check all five common and two grid clean rows, a dirty sibling
 flushed through a clean member, manual hooks, nested flushes, queued

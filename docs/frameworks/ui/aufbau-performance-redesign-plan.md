@@ -1,6 +1,6 @@
 # Aufbau and NucleusUI performance redesign
 
-Status: active. Phases 0–2 are complete on Linux. Phase 3 is next.
+Status: active. Phases 0–3 are complete on Linux. Phase 4 is next.
 The [native layout Phase 4 cost gate](native-layout-plan.md#phase-4--move-nucleusui-and-its-consumers-together)
 remains open. Work on Linux x86_64 until the original live comparison
 leads on every ranked row. Then confirm on macOS.
@@ -50,7 +50,7 @@ Keep cold first edit open for Phase 2 and track publication separately.
 **Complete on Linux.** [View storage and layout integration](view-storage-and-layout-plan.md)
 steps 1–3 reduced inline state, reused native positions and avoided
 redundant checks during adoption and teardown. All six [lifetime
-medians](native-layout-qualification.md#latest-accepted-results) improved
+medians](native-layout-qualification.md#view-lifetime-baseline) improved
 twice. Cold mount allocations fell from 17,639 to 14,902. With all engines
 driving the same Views, leads rose from 18 to 19 of 36 common operations
 and from 3 to 4 of 6 grid operations. Keep first edit and post-removal
@@ -58,13 +58,11 @@ memory under review.
 
 ## Phase 3 — Connect layout directly to delivery
 
-Run [direct handoff](view-storage-and-layout-plan.md#phase-4--connect-retained-layout-directly-to-delivery)
-against the surviving storage and cursor. Resolve validated logical
-destinations during evaluation and prepare ordered changes once.
-
-**Gate.** Reduce combined solve and delivery cost after charging binding
-repair and scratch. Match fresh results and observation order across
-transfers, reorders and failed eligibility checks.
+**Complete on Linux.** [Direct handoff](view-storage-and-layout-plan.md#phase-4--connect-retained-layout-directly-to-delivery)
+reuses current slots and commits proven leaf assignments once. Combined
+solve and delivery improved twice on the [target operations](native-layout-qualification.md#latest-accepted-results).
+Track resize gained a third solver grid win. All replay traces matched.
+Keep cold first-edit tails and sparse edits as controls in Phase 4.
 
 ## Phase 4 — Reduce clean entry and scheduling costs
 
