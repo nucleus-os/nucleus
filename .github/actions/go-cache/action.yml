@@ -1,0 +1,19 @@
+name: Restore Collider's Go cache
+description: >-
+  Restore the Go toolchain, modules and build cache the products action
+  saves, so a job that only runs Collider does not compile it again.
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+      with:
+        # A restore matches only the exact path list the entry was saved with.
+        path: |
+          ~/.cache/nucleus/collider/toolchains
+          ~/Library/Caches/Nucleus/Collider/toolchains
+          ~/go/pkg/mod
+          ~/.cache/go-build
+          ~/Library/Caches/go-build
+        key: go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}
+        restore-keys: |
+          go-${{ runner.os }}-${{ runner.arch }}-

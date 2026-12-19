@@ -36,6 +36,10 @@ type Verifier struct {
 	// sweeper is the sweep workflow on protected main. It signs only the
 	// inventory of what it rebuilt, and nothing a build reuses.
 	sweeper verify.CertificateIdentity
+	// deliverer is the delivery workflow on protected main. It signs only
+	// what became of a package the verification workflow qualified: that it
+	// is public, that an application used it and that a version names it.
+	deliverer verify.CertificateIdentity
 }
 
 // workflowIdentity is a workflow of this repository running on protected main.
@@ -69,7 +73,11 @@ func NewVerifier(trustedRootPath string) (*Verifier, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Verifier{sigstore: verifier, identity: identity, sweeper: sweeper}, nil
+	deliverer, err := workflowIdentity("deliver.yml")
+	if err != nil {
+		return nil, err
+	}
+	return &Verifier{sigstore: verifier, identity: identity, sweeper: sweeper, deliverer: deliverer}, nil
 }
 
 // Resolve authenticates a product by its registry reference.
@@ -102,6 +110,24 @@ func (v *Verifier) checkBundle(data []byte, subject digest.Digest) error {
 // checkSweepBundle accepts the sweep workflow's proof of subject.
 func (v *Verifier) checkSweepBundle(data []byte, subject digest.Digest) error {
 	_, err := v.checkBundleOf(v.sweeper, data, subject)
+	return err
+}
+
+// checkDeliveryBundle accepts the delivery workflow's proof of subject.
+func (v *Verifier) checkDeliveryBundle(data []byte, subject digest.Digest) error {
+	_, err := v.checkBundleOf(v.deliverer, data, subject)
+	return err
+}
+
+// checkDelivered accepts the proof of a record of a delivery. The delivery
+// workflow signs them. The verification workflow signed those of the
+// versions it once published itself, and they stay the record of what
+// stands behind each.
+func (v *Verifier) checkDelivered(data []byte, subject digest.Digest) error {
+	err := v.checkDeliveryBundle(data, subject)
+	if err == nil || v.checkBundle(data, subject) == nil {
+		return nil
+	}
 	return err
 }
 

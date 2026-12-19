@@ -62,9 +62,9 @@ func TestTheCoverageReportNamesWhatIsOutstandingAndWhy(t *testing.T) {
 }
 
 // The workflow reads each output as a matrix or a list: the roles whose own
-// checks run, the suspended roles it only looks at, and the releases it may
-// publish, with nothing held among them.
-func TestThePlanOutputsNameChecksProbesAndPublishableReleases(t *testing.T) {
+// checks run, the suspended roles it only looks at, and the releases a sweep
+// fetches, with nothing held among them.
+func TestThePlanOutputsNameChecksProbesAndFetches(t *testing.T) {
 	decided := hostedPlan{
 		Jobs:      []cijobs.Job{{Name: "linux-x86_64", Role: "linux-x86_64", Runner: "ubuntu-26.04", Tasks: "library", RequestsPerMinute: 1800}},
 		Reproduce: []cijobs.Job{{Name: "reproduce-linux-x86_64", Role: "linux-x86_64", Runner: "ubuntu-26.04", Tasks: "library package"}},
@@ -89,11 +89,10 @@ func TestThePlanOutputsNameChecksProbesAndPublishableReleases(t *testing.T) {
 		outputs[name] = value
 	}
 	for name, want := range map[string]string{
-		"shares":   `{"linux-x86_64":1800}`,
-		"checks":   `[{"role":"linux-x86_64","runner":"ubuntu-26.04"}]`,
-		"probes":   `[{"role":"macos-arm64","runner":"xcode-27","owner":"an owner","reason":"a reason","resume":"a condition"}]`,
-		"releases": `["notes"]`,
-		"fetches":  `[{"role":"linux-x86_64","runner":"ubuntu-26.04","releases":"notes"}]`,
+		"shares":  `{"linux-x86_64":1800}`,
+		"checks":  `[{"role":"linux-x86_64","runner":"ubuntu-26.04"}]`,
+		"probes":  `[{"role":"macos-arm64","runner":"xcode-27","owner":"an owner","reason":"a reason","resume":"a condition"}]`,
+		"fetches": `[{"role":"linux-x86_64","runner":"ubuntu-26.04","releases":"notes"}]`,
 		// Each role's jobs are a matrix of their own, empty for a role
 		// with none.
 		"jobs-linux-x86_64": `[{"name":"linux-x86_64","role":"linux-x86_64","runner":"ubuntu-26.04","tasks":"library","shared":"","requestsPerMinute":1800}]`,
@@ -167,7 +166,7 @@ func TestHostedKeysFitOneEnvironmentVariable(t *testing.T) {
 	if err := writeOutputs(&output, hostedPlan{Keys: keys}); err != nil {
 		t.Fatal(err)
 	}
-	line, ok := strings.CutPrefix(output.String(), "shares={}\nsweep=[]\nchecks=[]\nprobes=[]\nreleases=[]\nfetches=[]\njobs-linux-x86_64=[]\njobs-macos-arm64=[]\nreproduce-linux-x86_64=\nreproduce-macos-arm64=\nkeys=")
+	line, ok := strings.CutPrefix(output.String(), "shares={}\nsweep=[]\nchecks=[]\nprobes=[]\nfetches=[]\njobs-linux-x86_64=[]\njobs-macos-arm64=[]\nreproduce-linux-x86_64=\nreproduce-macos-arm64=\nkeys=")
 	if !ok || strings.Count(line, "\n") != 1 || len("KEYS=")+len(line) > 128*1024 {
 		t.Fatalf("invalid job output or oversized environment entry (%d bytes)", output.Len())
 	}

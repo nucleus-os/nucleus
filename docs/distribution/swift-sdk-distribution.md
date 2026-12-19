@@ -94,8 +94,8 @@ use `@executable_path` for the frameworks SwiftPM places beside them.
 Collider builds a complete package for each platform, `sdk.package.linux`
 and `sdk.package.macos`. Protected main
 [qualifies each alone](../collider/ci-architecture.md#release-qualification)
-and publishes each as soon as it qualifies, whatever became of the other
-platform. One version covers every platform. It is promoted from those
+and [delivers](../collider/ci-architecture.md#delivery) each that qualified,
+whatever became of the other platform. One version covers every platform. It is promoted from those
 published packages and from nothing else, under the rules after these.
 
 A version requires Linux x86_64 and macOS arm64, whatever CI can host on a
@@ -128,8 +128,8 @@ on a native version.
 - Each asset is downloaded through its public URL and checked before the
   tag is pushed. A publication interrupted before the tag leaves nothing a
   consumer can resolve, and the next one completes it.
-- Publishers of one target take turns. The two targets share no tag and no
-  asset, so neither waits for the other.
+- Deliveries take turns. The two targets share no tag and no asset, so one
+  that fails leaves the other's package published.
 - A fresh external application on the platform's own role pins the public
   commit, checks that its lockfile holds that revision and no version,
   builds and runs. Protected main records the publication and then the
@@ -179,10 +179,13 @@ on a native version.
 - The version tag is pushed last, after each asset is downloaded through
   its public URL and its checksum matches, so no tag names an unreachable
   binary.
-- Only a verified push at main's tip publishes. Rerun the push workflow
-  to retry a failed publication. The publish job reads the tip after
-  taking the serialized publication slot. Publication runs in a job separate
-  from verification, so the verifying job never holds the credential. The credential is a GitHub App installed only on
+- Only a delivery publishes, and only the newest revision of `main` that
+  qualified. Deliveries take turns and no push cancels one, so a version
+  never goes back to an earlier tree. Dispatch the delivery workflow again
+  to retry a failed publication: it reads from the records what is missing,
+  and the publishers refuse a rerun of an old run. Publication runs in jobs
+  separate from every one that builds or runs the package, so none of those
+  holds the credential. The credential is a GitHub App installed only on
   `nucleus-os/nucleus-sdk` with contents write, whose token is minted per run
   from a private key available only through the main-only `nucleus-sdk`
   environment. The job receives the release as a run artifact, checked

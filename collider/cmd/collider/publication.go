@@ -145,16 +145,16 @@ func publishedCommand() *cobra.Command {
 	var trustedRoot, version string
 	var record bool
 	command := &cobra.Command{
-		Use:   "published RELEASE COMMIT",
+		Use:   "published RELEASE REVISION COMMIT",
 		Short: "Check a release's public reference and record its publication",
-		Long: "Read the qualification of a release at this job's revision, derive the " +
+		Long: "Read the qualification of a release at REVISION, derive the " +
 			"public reference that exposes its package, and require the public SDK " +
 			"repository to resolve that reference to COMMIT. A platform's package is " +
 			"exposed as platform/TARGET/DIGEST. The release for every platform is " +
 			"exposed as the version --version names, and only once each platform " +
 			"package it joins is qualified at this revision as the bytes it joins, is " +
 			"public and has run in an external application on its own role. With " +
-			"--record, protected main records the publication in the product store: " +
+			"--record, protected main's delivery records the publication in the product store: " +
 			"the reference and the commit, bound to the package digest, the " +
 			"qualification and, for a version, the platform packages it joins. The " +
 			"record is named by the release and the package, and the first one stands: " +
@@ -163,9 +163,9 @@ func publishedCommand() *cobra.Command {
 			"name, so the store can be asked what stands behind any public version. " +
 			"The publication is the last record of a version, which has no consumer " +
 			"of its own: with it the release is complete.",
-		Args: cobra.ExactArgs(2),
+		Args: cobra.ExactArgs(3),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			release, commit := args[0], args[1]
+			release, revision, commit := args[0], args[1], args[2]
 			if !commitName.MatchString(commit) {
 				return fmt.Errorf("invalid commit %q", commit)
 			}
@@ -173,7 +173,7 @@ func publishedCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			delivery, records, err := delivered(cmd.Context(), trustedRoot, release, attempt.revision)
+			delivery, records, err := delivered(cmd.Context(), trustedRoot, release, revision)
 			if err != nil {
 				return err
 			}
@@ -182,7 +182,7 @@ func publishedCommand() *cobra.Command {
 				return err
 			}
 			if !delivery.Ready {
-				return fmt.Errorf("%s joins packages that are not delivered at %s: %s", release, attempt.revision, strings.Join(delivery.Missing, "; "))
+				return fmt.Errorf("%s joins packages that are not delivered at %s: %s", release, revision, strings.Join(delivery.Missing, "; "))
 			}
 			public, err := publicCommit(cmd.Context(), tag)
 			if err != nil {
@@ -198,7 +198,7 @@ func publishedCommand() *cobra.Command {
 			if publication == nil {
 				publication = &cijobs.Publication{
 					Release: release, Package: delivery.Package, Repository: sdk.Repository, Tag: tag, Commit: commit,
-					Revision: attempt.revision, Run: attempt.run, Attempt: attempt.attempt, Qualification: delivery.Qualification,
+					Revision: revision, Run: attempt.run, Attempt: attempt.attempt, Qualification: delivery.Qualification,
 				}
 				if version == "" {
 					publication.Target = delivery.Targets[0]
@@ -210,7 +210,7 @@ func publishedCommand() *cobra.Command {
 				if err := recordPublication(cmd.Context(), records, publication, delivery.Publication == nil, version); err != nil {
 					return err
 				}
-				if delivery, _, err = delivered(cmd.Context(), trustedRoot, release, attempt.revision); err != nil {
+				if delivery, _, err = delivered(cmd.Context(), trustedRoot, release, revision); err != nil {
 					return err
 				}
 			}
@@ -227,12 +227,12 @@ func publishedCommand() *cobra.Command {
 // recordPublication writes for a version the promotion that names it, and
 // then a publication the store lacks. The publication completes a version's
 // delivery, so it is written last: a job that stops between the two leaves
-// the release incomplete, and the next attempt adds what is missing. A
+// the release incomplete, and the next delivery adds what is missing. A
 // version already promoted stands when it names the same commit: another
 // release whose package is the same tree shares the version and leaves its
 // first promotion in place.
 func recordPublication(ctx context.Context, records storeRecords, publication *cijobs.Publication, unrecorded bool, version string) error {
-	recorder, err := newRecorder(records.verifier, false)
+	recorder, err := newRecorder(records.verifier, product.NewDeliverySigner)
 	if err != nil {
 		return err
 	}
@@ -268,26 +268,26 @@ func consumedCommand() *cobra.Command {
 	var trustedRoot string
 	var record bool
 	command := &cobra.Command{
-		Use:   "consumed RELEASE COMMIT ROLE",
+		Use:   "consumed RELEASE REVISION COMMIT ROLE",
 		Short: "Record that an external application used a platform's public package on its role",
 		Long: "After a fresh external application on ROLE resolved COMMIT of the public " +
 			"SDK repository, held it in its lockfile, built and ran, read the " +
-			"publication of the release's package at this job's revision and require " +
-			"it to name COMMIT. With --record, protected main records the consumption " +
+			"publication of the release's package at REVISION and require " +
+			"it to name COMMIT. With --record, protected main's delivery records the consumption " +
 			"in the product store beside the publication. Only a success is recorded, " +
 			"and the first one for a package on a role stands, so a package whose " +
 			"public consumer failed has no such record until one passes. A platform's " +
 			"package is consumed on the role that hosts its target. The release for " +
 			"every platform records no consumer: it joins consumed packages, and its " +
 			"joined package runs on each role before a version names it.",
-		Args: cobra.ExactArgs(3),
+		Args: cobra.ExactArgs(4),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			release, commit, host := args[0], args[1], args[2]
+			release, revision, commit, host := args[0], args[1], args[2], args[3]
 			attempt, err := attemptOfJob("a consumption")
 			if err != nil {
 				return err
 			}
-			delivery, records, err := delivered(cmd.Context(), trustedRoot, release, attempt.revision)
+			delivery, records, err := delivered(cmd.Context(), trustedRoot, release, revision)
 			if err != nil {
 				return err
 			}
@@ -305,13 +305,13 @@ func consumedCommand() *cobra.Command {
 				return fmt.Errorf("%s is published at %s, not %s", delivery.Publication.Tag, delivery.Publication.Commit, commit)
 			}
 			if _, recorded := delivery.Consumed[host]; !recorded && record {
-				recorder, err := newRecorder(records.verifier, false)
+				recorder, err := newRecorder(records.verifier, product.NewDeliverySigner)
 				if err != nil {
 					return err
 				}
 				data, err := json.Marshal(cijobs.Consumption{
 					Release: release, Package: delivery.Package, Commit: commit, Role: host,
-					Revision: attempt.revision, Run: attempt.run, Attempt: attempt.attempt,
+					Revision: revision, Run: attempt.run, Attempt: attempt.attempt,
 				})
 				if err != nil {
 					return err
@@ -319,7 +319,7 @@ func consumedCommand() *cobra.Command {
 				if _, err := product.MarkConsumed(cmd.Context(), recorder.repository, release, delivery.Package, host, data, recorder.sign(cmd.Context())); err != nil {
 					return fmt.Errorf("record the consumption of %s on %s: %w", release, host, err)
 				}
-				if delivery, _, err = delivered(cmd.Context(), trustedRoot, release, attempt.revision); err != nil {
+				if delivery, _, err = delivered(cmd.Context(), trustedRoot, release, revision); err != nil {
 					return err
 				}
 			}
@@ -335,7 +335,6 @@ func consumedCommand() *cobra.Command {
 // publicationCommand reads what the store holds for a release at a revision.
 func publicationCommand() *cobra.Command {
 	var trustedRoot string
-	var githubOutput bool
 	command := &cobra.Command{
 		Use:   "publication RELEASE REVISION",
 		Short: "Print a release's qualification, publication and consumption at a revision",
@@ -350,8 +349,7 @@ func publicationCommand() *cobra.Command {
 			"joins, is public and was consumed. Print them, and fail naming each " +
 			"record the store lacks: a qualified release whose package was not " +
 			"published, or a platform's package whose public consumer did not pass, is " +
-			"not complete. With --github-output a release that lacks records is no " +
-			"failure: the step's outputs say what a publisher has left to do.",
+			"not complete.",
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			delivery, _, err := delivered(cmd.Context(), trustedRoot, args[0], args[1])
@@ -361,20 +359,13 @@ func publicationCommand() *cobra.Command {
 			if err := printJSON(cmd, delivery); err != nil {
 				return err
 			}
-			if githubOutput {
-				return stepOutputs(map[string]string{
-					"package": delivery.Package, "ready": strconv.FormatBool(delivery.Ready), "complete": strconv.FormatBool(delivery.Complete()),
-				})
-			}
 			if !delivery.Complete() {
 				return fmt.Errorf("%s at %s: %s", args[0], args[1], strings.Join(delivery.Missing, "; "))
 			}
 			return nil
 		},
 	}
-	flags := command.Flags()
-	flags.StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
-	flags.BoolVar(&githubOutput, "github-output", false, "Also write the package digest and whether the release is ready and complete as this step's package, ready and complete outputs, and succeed while records are missing")
+	command.Flags().StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
 	return command
 }
 

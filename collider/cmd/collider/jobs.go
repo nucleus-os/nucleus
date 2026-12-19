@@ -43,8 +43,8 @@ func jobsCommand() *cobra.Command {
 			"the closed list of what it requires, the gates, checks and inputs that " +
 			"follow from its targets, and why the run holds it, and fetches the " +
 			"releases each available role retrieves in a sweep. With --github-output, " +
-			"also write the step outputs shares, sweep, checks, probes, releases, " +
-			"fetches and keys, and for each role its jobs and the tasks its " +
+			"also write the step outputs shares, sweep, checks, probes, fetches and " +
+			"keys, and for each role its jobs and the tasks its " +
 			"reproduction job repeats. With --inventory, protected main records the " +
 			"plan in the product store as an inventory of the attempt: opened, by a " +
 			"push's plan before any job publishes, or swept, by a sweep whose jobs all " +
@@ -145,7 +145,11 @@ func jobsCommand() *cobra.Command {
 				// The record of what a push may publish precedes its first
 				// product: no job starts before this step ends, and a plan
 				// that cannot record it fails.
-				recorder, err := newRecorder(hosted.options.Verifier, stage == product.Swept)
+				signing := product.NewSigner
+				if stage == product.Swept {
+					signing = product.NewSweepSigner
+				}
+				recorder, err := newRecorder(hosted.options.Verifier, signing)
 				if err != nil {
 					return err
 				}
@@ -223,7 +227,7 @@ func (decided hostedPlan) partial() bool {
 		slices.ContainsFunc(decided.Releases, func(release cijobs.Release) bool { return release.Held != "" })
 }
 
-// publishable names the releases the run may publish.
+// publishable names the releases the run may qualify for publication.
 func (decided hostedPlan) publishable() []string {
 	names := []string{}
 	for _, release := range decided.Releases {
@@ -343,7 +347,7 @@ func listed(jobs []cijobs.Job) []cijobs.Job {
 // writeOutputs writes the plan as a step's outputs, each a matrix or a list
 // a workflow reads: each role's jobs, every job's registry share, the sweep
 // jobs, the roles whose own checks run, the suspended roles to probe, the
-// releases the run may publish, and the keys. What each role reproduces is
+// releases a sweep fetches, and the keys. What each role reproduces is
 // the task names its reproduction job resolves, separated by spaces and
 // empty for a role with nothing to repeat: that job starts beside the
 // role's product jobs, so it reads its share from the plan. The products
@@ -371,7 +375,7 @@ func writeOutputs(output io.Writer, decided hostedPlan) error {
 	}
 	entries := []entry{
 		{"shares", shares}, {"sweep", listed(decided.Sweep)},
-		{"checks", checks}, {"probes", probes}, {"releases", decided.publishable()}, {"fetches", fetches},
+		{"checks", checks}, {"probes", probes}, {"fetches", fetches},
 	}
 	// Each role's jobs are a matrix of their own, so what follows one role's
 	// jobs waits for no other role's. A role without jobs has an empty one.

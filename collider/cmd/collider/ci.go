@@ -46,7 +46,7 @@ func ciCommand() *cobra.Command {
 		},
 	}
 	check.Flags().StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
-	group.AddCommand(check, jobsCommand(), outcomeCommand(), qualifyCommand(), qualifiedCommand(), publishedCommand(), consumedCommand(), publicationCommand(), versionsCommand(), inventoryCommand(), fetchProductCommand(), inspectProductCommand())
+	group.AddCommand(check, jobsCommand(), outcomeCommand(), qualifyCommand(), qualifiedCommand(), undeliveredCommand(), publishedCommand(), consumedCommand(), publicationCommand(), versionsCommand(), inventoryCommand(), fetchProductCommand(), inspectProductCommand())
 	return group
 }
 
@@ -111,10 +111,12 @@ func productRepository(name string) (*remote.Repository, error) {
 }
 
 // witnessRepository writes records beside the products: reproductions,
-// qualifications and inventories. Reproduction follows a run's publishers,
-// one job to a role at most, and the plan and the qualification run when no
-// publisher does, so each takes an equal part of the registry's capacity and
-// none is divided as the publishers' is.
+// qualifications, inventories and a delivery's. Reproduction follows a run's
+// publishers, one job to a role at most, and the plan and the qualification
+// run when no publisher does, so each takes an equal part of the registry's
+// capacity and none is divided as the publishers' is. A delivery runs beside
+// a later run's publishers and writes a few small records, which the
+// headroom above the publishers' budget holds.
 func witnessRepository(name string) (*remote.Repository, error) {
 	reference, err := registry.ParseReference(name)
 	if err != nil {

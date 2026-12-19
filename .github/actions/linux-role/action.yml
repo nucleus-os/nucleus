@@ -3,19 +3,20 @@ description: >-
   Give a runner what the Linux role asks of its host, and share what the role
   fetches across runners. The role builds in roots of pinned trees, which
   Collider assembles from files it fetches by digest: one cache holds those
-  files for every job, and Collider uses a restored file only under the digest
-  that pins it. The host's own packages, bubblewrap and the ones the role
+  files for every job, a second the Swift tree's alone, and Collider uses a
+  restored file only under the digest that pins it. The host's own packages, bubblewrap and the ones the role
   declares for the programs it starts on the host itself, are resolved once
   for a runner image and installed offline.
 inputs:
   prepare-only:
     description: Fill the caches without downloading an existing entry
     default: 'false'
-  files:
+  trees:
     description: >-
-      Restore the files the trees are assembled from. A job that only derives
-      keys and fetches products reads no tree and leaves them out.
-    default: 'true'
+      The trees whose files to restore: all of them, or swift for a job that
+      only formats or runs stock SwiftPM and so reads no other, or none for a
+      job that derives keys and fetches products
+    default: all
 runs:
   using: composite
   steps:
@@ -25,9 +26,17 @@ runs:
         HOST: ${{ hashFiles('collider/roles.json', 'tools/install-linux-role-packages.sh', '.github/workflows/linux-role.yml', '.github/actions/linux-role/action.yml') }}
         # The lock pins every file a tree is assembled from.
         PINS: ${{ hashFiles('collider/toolchain/linux-environment.lock.json') }}
+        # The Swift tree is the toolchain archive these inputs pin.
+        SWIFT: ${{ hashFiles('collider/toolchain/toolchain-inputs.json') }}
+        TREES: ${{ inputs.trees }}
       run: |
+        case "$TREES" in
+          all | swift | none) ;;
+          *) echo "::error::trees is all, swift or none, not '$TREES'"; exit 1 ;;
+        esac
         echo "host=linux-host-$RUNNER_ARCH-${ImageVersion:?}-${HOST:?}" >> "$GITHUB_OUTPUT"
         echo "acquired=linux-acquired-${PINS:?}" >> "$GITHUB_OUTPUT"
+        echo "swift=linux-swift-${SWIFT:?}" >> "$GITHUB_OUTPUT"
     - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
       id: host
       with:
@@ -36,10 +45,17 @@ runs:
         lookup-only: ${{ inputs.prepare-only }}
     - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
       id: acquired
-      if: inputs.files == 'true'
+      if: inputs.trees == 'all'
       with:
         path: ~/.cache/nucleus/collider/downloads
         key: ${{ steps.role.outputs.acquired }}
+        lookup-only: ${{ inputs.prepare-only }}
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+      id: swift
+      if: inputs.trees == 'swift' || inputs.prepare-only == 'true'
+      with:
+        path: ~/.cache/nucleus/collider/downloads
+        key: ${{ steps.role.outputs.swift }}
         lookup-only: ${{ inputs.prepare-only }}
     - name: Resolve the host's packages for this runner image
       if: steps.host.outputs.cache-hit != 'true'
@@ -58,7 +74,18 @@ runs:
     # Only the preparing job fills the cache of fetched files. It assembles
     # every tree once and keeps none, so each reaches the digest the lock
     # declares on a runner before any job builds in it. A job that finds no
-    # entry fetches what it reads from the origins.
+    # entry fetches what it reads from the origins. The Swift tree comes
+    # first, so its entry holds that tree's files and no other's.
+    - name: Fetch the Swift tree's pinned files and verify what they assemble to
+      if: inputs.prepare-only == 'true' && steps.swift.outputs.cache-hit != 'true'
+      shell: bash
+      run: tools/collider environment verify environment.swift
+    - name: Save the Swift tree's fetched files
+      if: inputs.prepare-only == 'true' && steps.swift.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+      with:
+        path: ~/.cache/nucleus/collider/downloads
+        key: ${{ steps.role.outputs.swift }}
     - name: Fetch the environment's pinned files and verify what they assemble to
       if: inputs.prepare-only == 'true' && steps.acquired.outputs.cache-hit != 'true'
       shell: bash

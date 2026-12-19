@@ -17,9 +17,9 @@ import (
 // consumption says that a fresh external application resolved that public
 // reference on a role, built and ran. Both are named by the release and the
 // package digest and not by a revision: a later revision that assembles the
-// same bytes publishes nothing and finds both. Only protected main's jobs
-// write them, after the publisher, which holds no store credentials, has
-// exposed the reference.
+// same bytes publishes nothing and finds both. Only protected main's
+// delivery writes them, after the publisher, which holds no store
+// credentials, has exposed the reference.
 //
 // A promotion says that a version of the public repository is a release
 // for every platform. It is named by the version, so the store can be asked
@@ -135,7 +135,7 @@ func Published(ctx context.Context, target oras.ReadOnlyTarget, release, pkg str
 // Published returns the evidence of protected main's record that the package
 // pkg of release is public, with the manifest that holds it.
 func (v *Verifier) Published(ctx context.Context, target oras.ReadOnlyTarget, release, pkg string) ([]byte, oci.Descriptor, bool, error) {
-	return Published(ctx, target, release, pkg, v.checkBundle)
+	return Published(ctx, target, release, pkg, v.checkDelivered)
 }
 
 // MarkConsumed records evidence that an external application on consumer, a
@@ -169,7 +169,7 @@ func Consumed(ctx context.Context, target oras.ReadOnlyTarget, release, pkg, con
 // Consumed returns the evidence of protected main's record that consumer
 // used the public package pkg of release.
 func (v *Verifier) Consumed(ctx context.Context, target oras.ReadOnlyTarget, release, pkg, consumer string) ([]byte, oci.Descriptor, bool, error) {
-	return Consumed(ctx, target, release, pkg, consumer, v.checkBundle)
+	return Consumed(ctx, target, release, pkg, consumer, v.checkDelivered)
 }
 
 // MarkPromoted records evidence that version of the public repository is
@@ -198,5 +198,5 @@ func Promoted(ctx context.Context, target oras.ReadOnlyTarget, release, version 
 // Promoted returns the evidence of protected main's record that version of
 // the public repository is release, with the manifest that holds it.
 func (v *Verifier) Promoted(ctx context.Context, target oras.ReadOnlyTarget, release, version string) ([]byte, oci.Descriptor, bool, error) {
-	return Promoted(ctx, target, release, version, v.checkBundle)
+	return Promoted(ctx, target, release, version, v.checkDelivered)
 }

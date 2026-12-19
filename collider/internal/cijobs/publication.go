@@ -33,6 +33,17 @@ func (q Qualification) Package() string {
 	return q.joined(q.Release)
 }
 
+// PackageKey is the key the protected store holds the release's package
+// under: the one its qualified revision derives for the release's own task.
+func (q Qualification) PackageKey() string {
+	for _, input := range q.Inputs {
+		if input.Task == q.Release {
+			return input.Key
+		}
+	}
+	return ""
+}
+
 // Joins gives, for each of releases the qualified release is assembled
 // from, the digest of the package it reads: that release's one output, as
 // this qualification holds it. A version joins the platforms' packages, and

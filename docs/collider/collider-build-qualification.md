@@ -285,19 +285,21 @@ recorded inputs under that attempt's own gates.
 #### Platform publication
 
 Each qualified package is [published alone](../distribution/swift-sdk-distribution.md#publication-contract)
-by its platform's own [chain of jobs](ci-architecture.md#jobs). Exercise a
-change to those jobs, the publisher or the records on protected main, and
-read each row from the run and from the public repository:
+by a [delivery](ci-architecture.md#delivery). Exercise a change to its
+jobs, the publisher or the records on protected main, and read each row
+from the delivery's run and from the public repository:
 
 | Event | Required result |
 | --- | --- |
-| A Mac job fails and Linux passes | `package-linux`, `publish-linux` and `consumer-linux` succeed while the run fails on the Mac job. No macOS tag appears. |
-| `linux-x86_64` is suspended | The macOS chain qualifies its package and publishes it unless it is already public. `sdk.package.linux` and `sdk.release` are held. |
-| `plan`, `hygiene` or the Linux Collider check fails | Neither package job runs and nothing is published. |
-| A later revision assembles the same package | The package job qualifies the release at the later revision and finds the package public and consumed. The publisher and the consumer are skipped. The tag, its commit and both records are unchanged. |
-| The same package is published again without a record of its consumer | The publisher reports the tag already published, and the consumer runs and records its result. |
-| `main` advances before the publisher starts | The publisher publishes nothing and the consumer is skipped. |
-| The publisher stops before pushing the tag | No tag exists, and the next publication completes it. |
+| A Mac job fails and Linux passes | The verification run fails on the Mac job, qualifies `sdk.package.linux` and starts a delivery, which publishes and consumes that package alone. No macOS tag appears. |
+| `linux-x86_64` is suspended | `sdk.package.macos` qualifies and is delivered unless it is already public. `sdk.package.linux` and `sdk.release` are held. |
+| `plan`, `hygiene` or the Linux Collider check fails | No release qualifies, no delivery starts and nothing is published. |
+| A later revision assembles the same package | The release qualifies at the later revision and the delivery finds the package public and consumed. The publisher and the consumers are skipped. The tag, its commit and both records are unchanged. |
+| The same package is delivered again without a record of its consumer | The publisher reports the tag already published, and the consumer runs and records its result. |
+| `main` advances during a delivery | The push cancels its predecessor's verification and not the delivery, which finishes its own revision. |
+| Two revisions qualify during a delivery | One delivery waits. It takes the newer revision, and the older one is never delivered. |
+| A delivery's run is started again | The publishers refuse, name the dispatch that retries, and publish nothing. |
+| The publisher stops before pushing the tag | No tag exists, and the next delivery completes it. |
 | A release's asset answers 404 just after the release is published | The publisher asks for it again for up to a minute. Any other answer fails at once. |
 | The public consumer fails | The publication is recorded without a consumption, and `collider ci publication` fails naming it. |
 
@@ -339,15 +341,20 @@ ran. In [run 50226981673](https://github.com/nucleus-os/nucleus/actions/runs/502
 a release's asset answered 404 one second after the release was created,
 which is why the publisher waits for a missing asset.
 
+Those runs published from jobs of the verification run. No delivery by
+`deliver.yml` is recorded yet, so its rows stay [open](#open).
+
 No protected run has failed `plan`, `hygiene` or the Linux Collider check
-since the chains landed, and none has failed a Mac job while Linux
-published. `TestAReleaseQualifiesOnItsOwnEvidenceWhileAnotherTargetFails`
+since packages are published alone, and none has failed a Mac job while
+Linux published. `TestAReleaseQualifiesOnItsOwnEvidenceWhileAnotherTargetFails`
 in `collider/internal/cijobs` holds both rules: a gate that did not succeed
 blocks every release that requires it, and a package qualifies while
-another target's job fails. Each package job also waits for `plan`,
-`hygiene` and the Linux Collider check to succeed before it starts, and the
-runs above show the second row from the macOS side. Read both rows from the
-first protected run in which one occurs.
+another target's job fails. The runs above show the second row from the
+macOS side. Read both rows from the first protected run in which one occurs.
+`TestADeliveryCompletesTheNewestQualifiedRevision` beside it holds what a
+delivery selects: the newest revision that qualified a release and no older
+one, only the packages that lack a record, and a version only when each
+package it joins is qualified there as the bytes it joins.
 
 #### Unified promotion
 
@@ -355,22 +362,22 @@ first protected run in which one occurs.
 one version exposes it under the
 [publication contract](../distribution/swift-sdk-distribution.md#publication-contract).
 Exercise a change to the assembly, the delivery records, the publisher or
-the [unified jobs](ci-architecture.md#jobs) on protected main, and read
+the [delivery jobs](ci-architecture.md#delivery) on protected main, and read
 each row from the run, from `collider ci publication sdk.release REVISION`
 and from `collider ci versions`:
 
 | Event | Required result |
 | --- | --- |
-| Both packages are public and consumed at the revision and the release is new | `sdk-candidate` passes on both roles, on macOS after the preceding version's executables ran beside the candidate. `publish-sdk` pushes exactly one `0.N.0`. `sdk-publication` resolves the version at the publisher's commit, then records the promotion and the publication. |
-| A later revision assembles the same release | `sdk-bundle` finds it published. No candidate or publisher runs and no version appears. |
-| A native target is suspended | `sdk.release` is held and `sdk-bundle` is skipped. The last version stays while the other platform publishes its package. |
+| Both packages and the release qualify at the revision and the release is new | `candidate` passes on both roles beside the packages' consumers, on macOS after the preceding version's executables ran beside the candidate. `publish-sdk` starts after all of them and pushes exactly one `0.N.0`. `sdk-publication` resolves the version at the publisher's commit, then records the promotion and the publication. |
+| A later revision assembles the same release | `select` finds it published. No candidate or publisher runs and no version appears. |
+| A native target is suspended | `sdk.release` is held and no candidate runs. The last version stays while the other platform publishes its package. |
 | The suspension is removed | The first complete run promotes one version, which joins the package each platform publishes at that revision. |
-| A package is qualified and its publisher or consumer did not finish | `sdk-bundle` reports the release unready, names the missing record and publishes nothing. |
+| A package's publisher or consumer fails | `publish-sdk` is skipped. The next delivery takes up what lacks a record and promotes the version then. |
 | The candidate fails on either role | `publish-sdk` is skipped and no version appears. |
-| The preceding version's executables fail beside the macOS candidate, or do not build against that version | `sdk-candidate` fails on macOS, `publish-sdk` is skipped and no version appears. |
-| The run is repeated after the version's tag was pushed | The publisher names the same version, and the missing records are completed under it. |
-| The public version does not resolve at the publisher's commit | `sdk-publication` fails before it records. The release stays incomplete, and the next attempt reads the version back again. |
-| `sdk-publication` stops after the promotion and before the publication | The release stays incomplete. The next attempt finds the promotion at the same commit and records the publication. |
+| The preceding version's executables fail beside the macOS candidate, or do not build against that version | `candidate` fails on macOS, `publish-sdk` is skipped and no version appears. |
+| A delivery follows one that stopped after the version's tag was pushed | The publisher names the same version, and the missing records are completed under it. |
+| The public version does not resolve at the publisher's commit | `sdk-publication` fails before it records. The release stays incomplete, and the next delivery reads the version back again. |
+| `sdk-publication` stops after the promotion and before the publication | The release stays incomplete. The next delivery finds the promotion at the same commit and records the publication. |
 
 Export the release with `collider build --output sdk.release:release=FILE sdk.release`.
 From `collider/`, set `NUCLEUS_SDK_CANDIDATE` to that file and run
@@ -1210,9 +1217,9 @@ edit changes no key, so each run is as warm as the store.
 
 | Policy or event | Read from the run |
 | --- | --- |
-| Suspend the macOS role | No macOS job starts. Linux preparation, `hygiene`, `collider (ubuntu-26.04)` and every Linux product job with work run. `sdk-bundle` is skipped. The run succeeds with the partial coverage warning. |
+| Suspend the macOS role | No macOS job starts. Linux preparation, `hygiene`, `collider (ubuntu-26.04)` and every Linux product job with work run. `sdk.release` does not qualify. The run succeeds with the partial coverage warning. |
 | Suspend `android-arm64` | Both roles keep their checks and no job names an Android task except a host tool another target reads. |
-| Suspend `linux-x86_64` | Ubuntu still prepares the role and runs `hygiene`, `collider (ubuntu-26.04)`, Android, Wasm and the shared tasks. `sdk-bundle` is skipped. |
+| Suspend `linux-x86_64` | Ubuntu still prepares the role and runs `hygiene`, `collider (ubuntu-26.04)`, Android, Wasm and the shared tasks. `sdk.release` does not qualify. |
 | A product no available role produces | The plan lists each dependent task as blocked with the path to the producer, and the independent jobs finish. |
 | A check fails under a suspension | The run fails, and the outcome names the job beside the suspension. |
 | Remove the entry | The next plan selects every hosted task. Misses are scheduled, and the plan's `reproduce-ROLE` outputs name what the releases read without a reproduction record, even when no product job runs. |
@@ -1975,7 +1982,7 @@ payload, index, staging or lock file.
 Start a fresh hosted Linux runner and a fresh hosted Mac with the declared
 tools, empty product caches and only the checkout and submodules needed
 for planning. Use the same candidate revision and expected key map on both.
-Follow the [bundle job](../../.github/workflows/ci.yml) and request
+Follow the sweep's [fetch job](../../.github/workflows/reproduce.yml) and request
 `collider build --fetch-only --expect-keys KEYS --output sdk.release:release=FILE sdk.release`
 with the map and destination substituted. Compare the downloaded file's
 SHA-256 with the verified release output and across roles. Resolving
@@ -2189,13 +2196,19 @@ passed the lane on both.
   deferred until it shows material bytes that only expired roots name.
 - **Publication rows no protected run has shown.** Under
   [platform publication](#platform-publication): a shared gate that fails,
-  a Mac job that fails while Linux publishes, a tip that advances before a
-  publisher starts, a publisher that stops before its tag, and a public
-  consumer that fails. Under [unified promotion](#unified-promotion): a
-  candidate that fails and a package whose publisher or consumer did not
-  finish. Fixtures
-  hold each rule except the tip check, which is a step of the publisher
-  jobs. Read each row from the first protected run in which it occurs.
+  a Mac job that fails while Linux publishes, a publisher that stops before
+  its tag, and a public consumer that fails. Under
+  [unified promotion](#unified-promotion): a candidate that fails and a
+  package whose publisher or consumer fails. Fixtures hold each rule. Read
+  each row from the first protected run in which it occurs.
+- **A delivery by its own workflow.** `deliver.yml` runs only on protected
+  main, so nothing before its first run shows it. Read from that run that
+  the store accepts the records it signs, that `candidate` and `consumer`
+  overlap, and how long the delivery takes against the 14 m 26 s the same
+  steps took inside
+  [run 50518848490](https://github.com/nucleus-os/nucleus/actions/runs/50518848490).
+  Then read the rows only its scheduling shows: a push during a delivery, two
+  revisions that qualify during one, and a run started again.
 - **A version promoted without its public rebuild.**
   [Run 50424084972](https://github.com/nucleus-os/nucleus/actions/runs/50424084972)
   promoted `0.34.0`, the first version since `sdk-consumer` was removed.

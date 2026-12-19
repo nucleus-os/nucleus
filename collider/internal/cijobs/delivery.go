@@ -27,7 +27,10 @@ type Delivery struct {
 	Revision      string   `json:"revision"`
 	Targets       []string `json:"targets"`
 	Qualification string   `json:"qualification"`
-	Package       string   `json:"package"`
+	// Package is the digest of the release's package, and Key the one the
+	// protected store holds it under.
+	Package string `json:"package"`
+	Key     string `json:"key"`
 	// Members are the platform packages a version joins.
 	Members      []*Delivery       `json:"members,omitempty"`
 	Publication  *Publication      `json:"publication,omitempty"`
@@ -44,8 +47,10 @@ type Delivery struct {
 	// complete: a platform's package is public and consumed on its role,
 	// and the release for every platform is public.
 	Missing []string `json:"missing"`
-	// joins says the release is assembled from other releases' packages.
-	joins bool
+	// joins says the release is assembled from other releases' packages, and
+	// assembled that each is qualified at this revision as the bytes it
+	// joins: what it still lacks, a delivery can add.
+	joins, assembled bool
 }
 
 // Complete says the store holds every record of the release: nothing is
@@ -77,9 +82,10 @@ func Delivered(records Records, release, revision string, releases []string, hos
 		if err := stood.readConsumers(records, hosts); err != nil {
 			return nil, err
 		}
-		stood.Ready = true
+		stood.Ready, stood.assembled = true, true
 		return stood, nil
 	}
+	stood.assembled = true
 	var held []string
 	for _, member := range releases {
 		joined := joins[member]
@@ -89,6 +95,7 @@ func Delivered(records Records, release, revision string, releases []string, hos
 		part, _, err := deliveredAlone(records, member, revision)
 		if unqualified := (*Unqualified)(nil); errors.As(err, &unqualified) {
 			held = append(held, fmt.Sprintf("%s is not qualified at this revision", member))
+			stood.assembled = false
 			continue
 		}
 		if err != nil {
@@ -101,6 +108,7 @@ func Delivered(records Records, release, revision string, releases []string, hos
 		stood.Members = append(stood.Members, part)
 		if part.Package != joined {
 			held = append(held, fmt.Sprintf("%s joins %s as %s, and this revision qualifies it as %s", release, member, joined, part.Package))
+			stood.assembled = false
 		}
 		for _, missing := range part.Missing {
 			held = append(held, member+": "+missing)
@@ -124,7 +132,7 @@ func deliveredAlone(records Records, release, revision string) (*Delivery, *Qual
 	}
 	stood := &Delivery{
 		Release: release, Revision: revision, Targets: qualification.Targets, Qualification: record,
-		Package: qualification.Package(), Consumed: map[string]string{}, Missing: []string{},
+		Package: qualification.Package(), Key: qualification.PackageKey(), Consumed: map[string]string{}, Missing: []string{},
 	}
 	if stood.Package == "" {
 		return nil, nil, fmt.Errorf("the qualification of %s names no package", release)

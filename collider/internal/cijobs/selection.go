@@ -364,48 +364,6 @@ func (s *Selection) Reproduce(releases []string, proven map[string]bool) ([]Job,
 // ReproduceJob names the job that repeats what a role's releases read.
 func ReproduceJob(host string) string { return "reproduce-" + host }
 
-// Awaited names the jobs of a push whose end may still supply what a release
-// lacks: the job that runs a required task without a product, and the job
-// that repeats its role's inputs for an input without a reproduction. A
-// release waits for exactly these, so a job that holds nothing it requires
-// delays it by nothing. stored gives the evidence the store holds for a task.
-func (s *Selection) Awaited(release Release, stored func(task string) (Evidence, bool)) []string {
-	if release.Held != "" {
-		return nil
-	}
-	var names []string
-	await := func(name string) {
-		if name != "" && !slices.Contains(names, name) {
-			names = append(names, name)
-		}
-	}
-	for _, name := range release.Checks {
-		evidence, found := stored(name)
-		produced := found && evidence.Key != "" && evidence.Product != ""
-		if !produced {
-			await(s.Job(name))
-		}
-		if host := s.Host(name); host != "" && slices.Contains(release.Inputs, name) && !(produced && evidence.Reproduction != "") {
-			await(ReproduceJob(host))
-		}
-	}
-	return names
-}
-
-// Host is the role that runs a task under the availability policy: its own,
-// or for a portable task the role of the job that builds it. No role runs a
-// task whose role is suspended.
-func (s *Selection) Host(name string) string { return s.home(s.tasks[name]).Role }
-
-// Job names the job of a push that runs a task, as Divide names it.
-func (s *Selection) Job(name string) string {
-	owner := s.home(s.tasks[name])
-	if owner.Role == "" {
-		return ""
-	}
-	return jobName("", owner)
-}
-
 // home is the task whose role and group t runs with: t itself, or for a
 // portable task its first need that resolves to an available role. A
 // portable task that reads no such task runs on the Linux role, or on the

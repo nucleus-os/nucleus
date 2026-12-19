@@ -12,7 +12,7 @@ import (
 // succeeded or had nothing to do. A suspension never hides a failed job, and
 // a run with every job green is still partial while anything is suspended.
 func TestAnOutcomeKeepsSuspensionsAndFailuresApart(t *testing.T) {
-	green := []cirun.Conclusion{{Name: "plan", Result: "success"}, {Name: "linux-x86_64-tests", Result: "success"}, {Name: "sdk-bundle", Result: "skipped"}, {Name: "outcome", Result: "in_progress"}}
+	green := []cirun.Conclusion{{Name: "plan", Result: "success"}, {Name: "linux-x86_64-tests", Result: "success"}, {Name: "deliver", Result: "skipped"}, {Name: "outcome", Result: "in_progress"}}
 	full := Coverage{Selected: 9}
 	released := []Release{{Name: "sdk.release"}}
 
@@ -25,7 +25,7 @@ func TestAnOutcomeKeepsSuspensionsAndFailuresApart(t *testing.T) {
 	complete.Report(&report)
 	if !strings.Contains(report.String(), "## Hosted verification of aaaaaaaaaaaa, attempt 2") ||
 		!strings.Contains(report.String(), "Complete: all 9 hosted tasks were selected and every job succeeded.") ||
-		!strings.Contains(report.String(), "| sdk-bundle | skipped |") || strings.Contains(report.String(), "| outcome |") {
+		!strings.Contains(report.String(), "| deliver | skipped |") || strings.Contains(report.String(), "| outcome |") {
 		t.Fatalf("the complete report:\n%s", report.String())
 	}
 

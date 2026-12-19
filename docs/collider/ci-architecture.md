@@ -104,13 +104,23 @@ concurrency group, and a new push cancels the run in flight.
 
 A run is protected when it is a push to `refs/heads/main` of
 `nucleus-os/nucleus` running `ci.yml` from that ref. `plan` decides that
-once and every job that publishes, records or releases asks it. Only a
-protected run's `plan`, product, reproduction, package, consumer and
-`qualify` jobs get a token that writes the product store and an OIDC token
-that signs proofs; the proof binds each product and record to that workflow
-and ref, and every reader verifies it. The jobs stay in `ci.yml` itself: a
-reusable workflow signs under its own identity, which no reader accepts.
-The publisher jobs hold the SDK repository's credential and none of these.
+once and every job that publishes or records asks it. Only a protected
+run's `plan`, product, reproduction and `qualify` jobs get a token that
+writes the product store and an OIDC token that signs proofs; the proof
+binds each product and record to that workflow and ref, and every reader
+verifies it. The jobs stay in `ci.yml` itself: a reusable workflow signs
+under its own identity, which no reader accepts.
+
+A [delivery](#delivery) is `deliver.yml` dispatched on the same ref. Its
+jobs that read a publication back sign under that workflow's identity, and
+readers accept it for a publication, a consumption and a promotion alone.
+It grants no product and no qualification, so a delivery can only hand on
+what verification recorded. `ci.yml` signed those three kinds of record
+before deliveries had a workflow of their own, and they stay valid. The
+publisher jobs hold the SDK repository's credential and no store or
+signing credential. The one job that may start a workflow runs no code of
+the repository.
+
 The sweep signs only its [swept inventory](#release-qualification), under
 its own workflow's identity on the same ref, which no product, reproduction
 or qualification accepts. Jobs persist no checkout credentials and receive
@@ -148,11 +158,13 @@ run's artifacts in a pull request, and the jobs awaiting that task stop
 with its reason. A retried attempt waits afresh.
 
 Each role's work is a chain of jobs of its own: its Collider check, its
-product jobs, its reproduction and its platform's package, publisher and
-consumer. A job waits only for jobs of its own chain and for the shared
-gates, so a role that fails, queues or is suspended delays no other
-platform's package, and its failure stays visible in the run. A matrix of
-both roles would make everything after it wait for both.
+product jobs and its reproduction. A job waits only for jobs of its own
+chain and for the shared gates. `qualify` follows every chain and judges
+each release alone, so a role that fails or is suspended holds back no
+other platform's package, and its failure stays visible in the run. A role
+that queues or runs long does delay the verdict on both: one judgement of
+the whole attempt replaces a judge for each platform that waited, inside
+its job, for the other's.
 
 - `collider (ubuntu-26.04)` and `collider (xcode-27)` run the race suite and
   check the launcher, one job for each role the plan leaves running. Each
@@ -182,9 +194,9 @@ both roles would make everything after it wait for both.
   Unrelated hits in the same group need no further lookups. Each role's
   jobs are a matrix of their own, and an empty one skips that role's
   product jobs. The plan also names the roles whose own
-  checks run and the releases the run may publish, and every other job
-  follows it. A plan that fails names no roles, and the Collider checks and
-  `hygiene` then run for every role. Plan against declared toolchains even
+  checks run and the releases it holds, and every other job follows it. A
+  plan that fails names no roles, and the Collider checks and `hygiene`
+  then run for every role. Plan against declared toolchains even
   on a runner missing those tools. Pass the key map as gzip JSON encoded in
   base64 to fit the role job's environment. Each job decodes it before
   checking its own keys. The job keeps the whole plan as the run's
@@ -229,25 +241,6 @@ both roles would make everything after it wait for both.
   has no reproduction job. A release that reads a task needing hardware,
   a measurement among them, fails the plan: what ships follows its key
   all the way down.
-- `package-linux` and `package-macos` each qualify one platform's release
-  once that platform's gates, product jobs and reproduction have ended. The
-  job runs `collider ci qualify --release` for its own release, waits only
-  for another role's job that may still supply what the release
-  [lacks](#release-qualification), records the qualification, fetches the
-  package from the store and requires the digest the qualification names.
-  It is skipped once one of its own gates or jobs has failed. A package the
-  store already records as public and consumed is the same bytes an earlier
-  revision published: the job qualifies the release at this revision and
-  starts no publisher.
-- `publish-linux` and `publish-macos` expose a qualified package in the SDK
-  repository under the [tag its digest names](../distribution/swift-sdk-distribution.md#publication-contract).
-  Only these jobs and `publish-sdk` hold that repository's credential. They
-  hold no store credential, run no build, and publish nothing once the run
-  is no longer the tip of main. A publication that stopped before its
-  consumer recorded a result lacks a record, so the next run completes it.
-- `consumer-linux` and `consumer-macos` read the public tag back, record
-  the publication, pin the public commit in a fresh external application on
-  the platform's own role, and record the result once it builds and runs.
 - `qualify` runs `collider ci qualify` on protected main once every job
   above has ended, however it ended. It judges each release alone against
   its [closed requirements](#release-qualification), records each release
@@ -255,38 +248,9 @@ both roles would make everything after it wait for both.
   records the attempt's closed inventory. Its verdicts are the
   `hosted-qualification` artifact and the job's summary. It records and
   does not judge the run.
-- `sdk-bundle` decides whether the
-  [one version](../distribution/swift-sdk-distribution.md#publication-contract)
-  for every native target advances. Once `qualify` has qualified
-  `sdk.release` in this attempt, which needs every check of both targets,
-  the job asks `collider ci publication sdk.release` what the store holds
-  for the release and for each platform package it joins. The version
-  advances only when each such package is qualified at this revision as the
-  bytes the release joins, is public and ran in an external application on
-  its own role. The job then retrieves the release under this revision's
-  key and requires the digest its qualification names. A release the store
-  already records as published is the same bytes an earlier revision
-  promoted and starts no publisher. The plan
-  [holds](#hosted-availability) the release while the policy leaves any of
-  its checks out.
-- `sdk-candidate` resolves the release in a fresh external application on
-  each role before the version advances. The release's package stands in
-  for the public repository through a SwiftPM mirror, and every binary comes
-  from the public download its manifest names, which the platform's own
-  package already published. The application builds and runs, and on macOS
-  the executables linked with the newest public version then run unchanged
-  beside the candidate's frameworks. A failure on either role publishes no
-  version. This is the version's only build: the published tree and
-  downloads are the ones it ran.
-- `publish-sdk` advances the version from the archive the qualification
-  names, once the run is still the tip of main. A tree the latest version
-  already exposes publishes none and is reconciled with that version.
-- `sdk-publication` reads the public version back on one Linux runner. A
-  fresh external application selects the version from the public URL,
-  which downloads the binaries its manifest names for Linux, and must pin
-  the publisher's commit. Nothing is built. The job then records the
-  [promotion](#release-qualification) and the release's publication in the
-  store, which completes the release.
+- `deliver` starts a [delivery](#delivery) once a release qualified. It
+  hands the delivery nothing, because the recorded qualifications say what
+  there is to deliver.
 - `outcome` records the attempt once every other job has ended: what the
   plan left out and how each job ended, as the `hosted-outcome` artifact
   and the job's summary. It records and does not judge.
@@ -320,6 +284,75 @@ command's actions. Hosted
 jobs still build the benchmark programs, so that machine fetches them.
 The counts of work that hold on any machine are tests in the suites of the
 modules that do the work.
+
+### Delivery
+
+`.github/workflows/deliver.yml` publishes what `ci.yml` qualified. It runs
+apart from verification, so the verdict on a push waits for no publication
+and the next push cancels none. It starts by dispatch alone: from the
+`deliver` job of a protected run, or by hand to retry.
+
+A delivery holds no state. `collider ci undelivered` walks back from the
+tip of `main` to the newest revision that qualified a release and reads
+from the signed records what the store lacks of each release qualified
+there. A delivery that failed or stopped is therefore completed by the next
+one, whichever run starts it, and one that finds nothing missing ends there.
+An older revision is never delivered once a newer one qualified.
+
+Deliveries take turns in one concurrency group. One runs to its end, and
+GitHub keeps only the newest of those that wait, so the next delivery goes
+straight to the newest qualified revision. Turns and that choice together
+keep a version from going back to an earlier tree. The publishers therefore
+refuse a rerun of their run, whose selection may be older than what has been
+delivered since: retry with `gh workflow run deliver.yml --ref main`.
+
+- `select` runs that command and fetches each undelivered package under the
+  key its qualification holds, requiring the digest the qualification names.
+  It plans nothing and builds nothing.
+- `publish-packages` exposes each qualified platform package in the SDK
+  repository under the [tag its digest names](../distribution/swift-sdk-distribution.md#publication-contract).
+  Only this job and `publish-sdk` hold that repository's credential. They
+  hold no store credential and run no build. One platform's failure leaves
+  the other's package published.
+- `consumer (TARGET)` reads the public tag back, records the publication,
+  pins the public commit in a fresh external application on the platform's
+  own role, and records the result once it builds and runs.
+- `candidate (RUNNER)` runs beside the consumers and resolves `sdk.release`
+  in a fresh external application on each role before the
+  [one version](../distribution/swift-sdk-distribution.md#publication-contract)
+  for every native target advances. The release's package stands in
+  for the public repository through a SwiftPM mirror, and every binary comes
+  from the public download its manifest names, which `publish-packages` or
+  an earlier delivery already published. The application builds and runs,
+  and on macOS the executables linked with the newest public version then
+  run unchanged beside the candidate's frameworks. A failure on either role
+  publishes no version. This is the version's only build: the published tree
+  and downloads are the ones it ran. No candidate runs while a package the
+  release joins is not qualified at the same revision as the bytes it
+  joins, or once the store records the release as published.
+- `publish-sdk` waits for every candidate and every consumer, so each package
+  the version joins is public and ran in an external application on its own
+  role, and advances the version from the archive the qualification names. A
+  tree the latest version already exposes publishes none and is reconciled
+  with that version.
+- `sdk-publication` reads the public version back on one Linux runner. A
+  fresh external application selects the version from the public URL,
+  which downloads the binaries its manifest names for Linux, and must pin
+  the publisher's commit. Nothing is built. The job then records the
+  [promotion](#release-qualification) and the release's publication in the
+  store, which completes the release.
+
+The steps that need one machine and one credential share a job, and no
+others do. The publisher's credential stays out of every job that runs built
+code, and each platform's package runs on that platform. A delivery's jobs
+check out the revision they deliver, while the workflow itself comes from the
+tip of `main`.
+
+The version tag starts the public samples in the SDK repository, through the
+workflow the package carries. Their builds never delay a delivery or require
+publisher credentials. The
+[publication contract](../distribution/swift-sdk-distribution.md#publication-contract)
+owns retry and version semantics. Pull requests have no publication path.
 
 ### Hosted availability
 
@@ -392,8 +425,8 @@ every job follows it:
   the release [requires](#release-qualification), and nothing else holds
   it: a platform's package stands, and is published, while another
   platform is suspended. The version for every native target advances only
-  from an attempt that qualified `sdk.release` and from packages each
-  qualified, public and consumed at the same revision. While either native
+  from a revision that qualified `sdk.release` and from packages each
+  qualified at that revision, public and consumed. While either native
   target lacks a check the last version stays in place, and the first run
   after recovery promotes what both platforms then publish.
 - **Failures.** A suspension is no failure and a failure is no suspension.
@@ -470,16 +503,10 @@ reproduction record for every input. A failed, cancelled or suspended job
 leaves its tasks without products and blocks only the releases that require
 them. The verdict names every requirement that lacks evidence.
 
-A platform's package is judged by its own job as soon as that platform's
-gates, product jobs and reproduction have ended, and `qualify` judges every
-release once the attempt's jobs have ended. A package may require something
-another role runs, as a shared generator. Its job then waits for exactly
-the jobs that may still supply it: the one that runs a required task
-without a product, and the reproduction of the role that runs an input
-without a record. It waits for no other job, and judges again once they
-have ended. The first qualification of a release at a revision stands: a
-later judgement of the same attempt or of a rerun records nothing over it,
-so what a publication names never moves under it.
+`qualify` judges every release once the attempt's checks, products and
+reproductions have ended. The first qualification of a release at a
+revision stands: a rerun's judgement records nothing over it, so what a
+publication names never moves under it.
 
 A qualification is a signed record in the store, by release and revision.
 It ties the revision to each input's key, product, output digests and
@@ -537,7 +564,7 @@ its own publication is recorded.
   the same facts, and exists once: a version found at another commit than
   its promotion names fails. `collider ci published` writes it before the
   publication, so a job that stops between the two leaves the release
-  incomplete and the next attempt writes what is missing. It is the root a
+  incomplete and the next delivery writes what is missing. It is the root a
   version is followed from, to
   the release, the source revision, each platform's package, their
   qualifications and every product and reproduction those name.
@@ -669,22 +696,9 @@ from the stored digest each fail the job. The summary names the roles that
 sweep, the suspended roles, and each release as a candidate or as held with
 its reason, apart from the tasks the store holds no product for.
 
-After a protected push passes all verification jobs and its reproduction,
-including a plan that reuses all products, and both platform packages are
-public and consumed, the bundle job retrieves `sdk.release` in fetch-only
-mode against the plan's keys and checks it against the digest its
-qualification names. Fresh Linux and macOS jobs resolve, build and run that
-candidate before anything is published, and the macOS job also runs the
-preceding version's executables beside it. A separate serialized job in the
-`nucleus-sdk` environment then checks the main tip before minting an App
-token limited to the SDK repository. Only the publisher receives that
-token. It verifies each public download before tagging. Protected main
-resolves the published version once from the public URL, without building
-it, and records the promotion. The tag starts the public samples in the
-SDK repository, through the workflow the package carries.
-Their builds never delay this workflow or require publisher credentials.
-The [publication contract](../distribution/swift-sdk-distribution.md#publication-contract)
-owns retry and version semantics. Pull requests have no publication path.
+A [delivery](#delivery) can run beside a later push's publishers and takes no
+share of their budget. It writes one small record for each package published
+and consumed and two for a version, which the headroom holds.
 
 ## Sanitizer lanes
 
@@ -740,8 +754,12 @@ reproduces it, written to fail with the defect put back.
 The repository's Actions cache, 10 GB evicted least recently used, holds
 each OS's Go toolchain, module, and build cache, one entry per `go.sum`,
 since Go's build cache reuses what is unchanged within it, and the Linux
-role's two entries: the files its trees are assembled from, 3.2 GB under
-the lock's key, and the host's packages for one image. Each is an exact
+role's three entries: the files its trees are assembled from, 3.2 GB under
+the lock's key; the Swift tree's alone, 1.1 GB under the toolchain inputs'
+key; and the host's packages for one image. The second repeats part of the
+first because `hygiene` and a delivery's applications read only the Swift
+tree, and restoring every file took longer than anything else in their
+setup. Each is an exact
 entry without prefix restoration, so a changed lock fetches every file from
 its origin once and an entry never accumulates files no pin names. A
 missing or incompatible package entry fails activation. Gradle keeps no

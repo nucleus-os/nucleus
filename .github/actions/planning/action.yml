@@ -11,20 +11,7 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Restore the Go toolchain, modules, and build cache
-      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
-      with:
-        # The products action saves this entry; a restore matches only the
-        # exact path list it was saved with.
-        path: |
-          ~/.cache/nucleus/collider/toolchains
-          ~/Library/Caches/Nucleus/Collider/toolchains
-          ~/go/pkg/mod
-          ~/.cache/go-build
-          ~/Library/Caches/go-build
-        key: go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}
-        restore-keys: |
-          go-${{ runner.os }}-${{ runner.arch }}-
+    - uses: ./.github/actions/go-cache
     - name: Check out planning inputs
       shell: bash
       working-directory: ${{ inputs.directory }}

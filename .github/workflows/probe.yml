@@ -77,7 +77,7 @@ jobs:
         uses: ./.github/actions/linux-role
         with:
           # The probe compares the runner with the role and builds nothing.
-          files: 'false'
+          trees: none
       - name: Select the declared Xcode
         id: xcode
         if: runner.os == 'macOS'
