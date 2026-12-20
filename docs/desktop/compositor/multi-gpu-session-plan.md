@@ -38,11 +38,28 @@ pipelines and staging. A window shown on two GPUs costs both. Client
 content crosses between GPUs only as a client buffer both can read, or
 as the single image Phase 4 carries when a window moves.
 
-Measure on the physical displays each GPU drives, under the
+## Testing without a laptop
+
+Every phase checks its correctness without a laptop, from four kinds of
+evidence.
+
+| Evidence | Stands in for |
+| --- | --- |
+| Synthetic device lists | Every topology in the table, for discovery and its refusals |
+| vkms devices in the KMS tier | A display device without a GPU, such as a dock, and its connectors arriving and leaving |
+| Two Vulkan devices on one GPU in the `gpu-drm` lane, one narrowed to linear layouts | Two GPUs that share only buffers, one refusing the other's tiled layouts as a discrete GPU refuses an integrated GPU's |
+| A second GPU with a monitor or a display emulator plug | A discrete GPU and its port: real scanout, hotplug by pulling the plug and the session releasing that GPU |
+
+A virtual or emulated display judges correctness only. Measure on the
+physical displays each GPU drives, under the
 [measurement rules](../../graphics/render-benchmarking.md#acceptance-and-reporting).
-A phase closes on its fixture and KMS evidence when the hardware its
-physical cases need is unavailable. Keep those cases open under
-[GPU placement](compositor-hardware-qualification.md#gpu-placement).
+vkms connectors have no panel type to set, so fixtures stand in for the
+panel under a lid. Only a laptop shows a discrete GPU suspending and
+waking, a hotplug while it sleeps, the panel and its lid, and an
+integrated GPU of another vendor with games rendering on the discrete
+one. Only a DisplayLink dock shows its driver. Keep those cases open under
+[GPU placement](compositor-hardware-qualification.md#gpu-placement)
+until such hardware runs them. A phase closes on the rest of its gate.
 
 ## Phase 1 — Describe every display device the seat offers
 
@@ -87,8 +104,8 @@ Neither has a GPU, so both copy from the lane's GPU.
 
 **Gate.** In the KMS tier, start a session on two vkms devices. Present
 on each, hold one device's flips while the other's advance, unplug a
-connector of one, pause, resume and stop, leaving nothing behind. On
-hardware, drive the boot GPU's panel and a DisplayLink dock together.
+connector of one, pause, resume and stop, leaving nothing behind. Drive
+a monitor and a DisplayLink dock together where a dock is available.
 
 ## Phase 3 — Render on every GPU that drives a display
 
@@ -119,14 +136,15 @@ names each output's render and display devices.
 
 Build a fixture that needs no second GPU: two Vulkan devices on one
 physical GPU, each a render core that shares only DMA-BUFs with the
-other. Run it in the `gpu-drm` lane.
+other. Narrow one core's sampled layouts to linear, as a discrete GPU
+reads an integrated GPU of another vendor. Run it in the `gpu-drm` lane.
 
 **Gate.** On the fixture, move a surface between the two cores' outputs
-and span both. Use SHM, linear DMA-BUF and a layout one core refuses.
-Imports, uploads and releases match the outputs that showed each buffer,
-with one release per buffer. On a machine with a display on each of two
-GPUs, open, drag, span and close windows of each kind. Resource counts
-return to their baseline.
+and span both. Use SHM, linear DMA-BUF and a tiled layout the narrowed
+core refuses. Imports, uploads and releases match the outputs that
+showed each buffer, with one release per buffer. On a machine with a
+display on each of two GPUs, open, drag, span and close windows of each
+kind. Resource counts return to their baseline.
 
 ## Phase 4 — Allocate client buffers for the GPU that reads them
 
@@ -158,12 +176,16 @@ Xwayland's glamor and a game rendering on the discrete GPU. A client
 that ignores feedback shows its own buffers only where a GPU samples
 them and the carried image elsewhere. Diagnostics report it.
 
-**Gate.** On a machine with a display on each of two GPUs, drag,
-keyboard-move and workspace-move an idle and an animating window of each
-client stack between the GPUs' outputs. No window goes blank. A move
-carries at most one image, and steady state carries none and refuses no
-import. Measure the client's added copy and the carried image's delay
-on both displays.
+**Gate.** In fixtures, give two GPUs their own tiled layouts and a
+shared linear one. Check each placement's feedback, the spanning tranche,
+one resend per change and one carried image per jump, including for an
+idle client. On the two-core fixture, the carried image shows on the
+narrowed core until an importable commit replaces it. On a machine with a
+display on each of two GPUs, drag, keyboard-move and workspace-move an
+idle and an animating window of each client stack between the GPUs'
+outputs. No window goes blank. A move carries at most one image, and
+steady state carries none and refuses no import. Measure the client's
+added copy and the carried image's delay on both displays.
 
 ## Phase 5 — Follow GPUs and displays as they come and go
 
@@ -182,10 +204,23 @@ presenting. A GPU that arrives later joins without disturbing running
 outputs. Never poll a sleeping GPU for connectors. Where a driver cannot
 report a hotplug without staying awake, record the cost.
 
-**Gate.** On a hybrid laptop, the discrete GPU's `power/runtime_status`
-reaches `suspended` after its last display leaves, with no compositor
-descriptor open on it. Connecting a display wakes it and lights the
-display. Close and open the lid with an external monitor on each GPU.
-Unplug and replug an external GPU while every output animates. The
-other outputs miss no flip attributable to the removal, and resource
-counts return to their baseline.
+Handle the lid, which nothing does today. Read it from libinput's switch
+events. Closing it while another display is connected disables the
+internal panels, the eDP, LVDS and DSI connectors, and moves their
+windows. Opening it restores them. With no other display, leave the lid
+to logind. A panel that was its GPU's last display releases that GPU as
+above.
+
+**Gate.** In the KMS tier, a vkms device whose connectors start
+disconnected lights when one connects. When its last one leaves, the
+session closes the device's node, and the next connection reopens it.
+Fixtures close and open the lid with panels and external displays on
+each GPU, and inject the loss of one GPU while the other presents. With
+a display emulator plug on a second GPU, pulling it leaves no compositor
+descriptor on that GPU's nodes, and plugging it back lights the display,
+while every output animates. Resource counts return to their baseline.
+On a hybrid laptop, the discrete GPU's `power/runtime_status` reaches
+`suspended` after its last display leaves, and connecting a display wakes
+it. Closing the lid with an external monitor on either GPU disables the
+panel. Unplug and replug an external GPU while every output animates. The
+other outputs miss no flip attributable to the removal.

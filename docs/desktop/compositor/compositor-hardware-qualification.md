@@ -625,6 +625,20 @@ with an error naming the GPU that drives the display. For vkms, also
 record the host desktop's GPU and activity. Both workloads can compete
 for the same link even on separate seats.
 
+[Multi-GPU sessions](multi-gpu-session-plan.md#testing-without-a-laptop)
+check their correctness on vkms, fixtures and a second GPU with a monitor
+or display emulator plug. These cases stay open until hardware runs them:
+
+- On a hybrid laptop, the discrete GPU suspends once its last display
+  leaves and wakes for a hotplug on its port, which it hears while asleep.
+- An integrated GPU of another vendor renders the panel while the
+  discrete GPU drives an external monitor. Windows and games rendering
+  on either GPU move between them without going blank.
+- Closing the lid with an external monitor on either GPU disables the
+  panel, and opening it restores the panel.
+- A DisplayLink dock lights beside the panel.
+- An external GPU leaves and returns while the other outputs present.
+
 ## Evidence record
 
 Record runtime and test digests, scenario, tier, run identifier, kernel,
