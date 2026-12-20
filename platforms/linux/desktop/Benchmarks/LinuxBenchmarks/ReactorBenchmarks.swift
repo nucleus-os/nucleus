@@ -46,7 +46,7 @@ func reactorWakeCoalescingWorkload(
             }
             let metrics = reactor.metrics
             let resources = try BenchmarkResourceSnapshot.capture()
-            await phases.measure("teardown") {
+            phases.measure("teardown") {
                 reactor.shutdown()
             }
 
@@ -179,7 +179,7 @@ func reactorReadinessBacklogWorkload(
             }
             let metrics = reactor.metrics
             let resources = try BenchmarkResourceSnapshot.capture()
-            await phases.measure("teardown") {
+            phases.measure("teardown") {
                 reactor.shutdown()
             }
 
@@ -273,7 +273,7 @@ func reactorCancellationChurnWorkload(
             }
             let metrics = reactor.metrics
             let resources = try BenchmarkResourceSnapshot.capture()
-            await phases.measure("teardown") {
+            phases.measure("teardown") {
                 reactor.shutdown()
             }
 
