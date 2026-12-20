@@ -18,6 +18,7 @@
 internal import CompositorRenderRuntime
 internal import CompositorServer
 import Glibc
+import Tracy
 
 /// Keep only a consecutive run on one output. The ordinary cadence rule
 /// still covers interleaved outputs and devices without GPU timestamps.
@@ -127,10 +128,15 @@ package final class GPUPerformanceLease {
         var answer: UInt8 = 0
         let count = unsafe recv(connection, &answer, 1, Int32(MSG_DONTWAIT))
         if count == 1, answer == UInt8(ascii: "0") {
+            Trace.plot("gpu.lease.refused", nowNs)
             // Refused: the service floors no clock of this GPU.
             available = false
             release()
             return
+        }
+        if count == 1, answer == UInt8(ascii: "1") {
+            // The loop observed the grant. The GPU may have sped up earlier.
+            Trace.plot("gpu.lease.granted", nowNs)
         }
         if count == 0 {
             // The service ended; the next demand asks again.
@@ -177,6 +183,7 @@ package final class GPUPerformanceLease {
             return
         }
         connection = descriptor
+        Trace.plot("gpu.lease.requested", lastDemandNs)
     }
 
     private func release() {

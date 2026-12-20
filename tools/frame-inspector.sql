@@ -375,3 +375,53 @@ SELECT *, CASE WHEN boundary IN ('submit','render fence','ready by target') THEN
                             acquires,accepted_ns+acquire_after_submit_ns,gpu_ns)
     ELSE 'unresolved' END AS evidence
 FROM samples;
+
+-- One live connection per compositor. A new request ends the preceding
+-- search even if its reply was lost. These times mark a successful send
+-- and the loop reading the answer, not the GPU's actual clock change.
+CREATE PERFETTO VIEW nucleus_clock_requests AS
+WITH changes AS (
+  SELECT extract_arg(t.dimension_arg_set_id, 'upid') AS upid, c.ts, t.name
+  FROM counter c JOIN counter_track t ON c.track_id=t.id
+  WHERE t.name IN ('gpu.lease.requested','gpu.lease.granted','gpu.lease.refused')
+), answers AS (
+  SELECT *, lead(name) OVER sequence AS next_name, lead(ts) OVER sequence AS next_ts
+  FROM changes WINDOW sequence AS (PARTITION BY upid ORDER BY ts)
+)
+SELECT upid, ts AS requested_ns,
+       CASE WHEN next_name IN ('gpu.lease.granted','gpu.lease.refused') THEN next_ts END AS reply_ns,
+       CASE next_name WHEN 'gpu.lease.granted' THEN 'granted'
+                      WHEN 'gpu.lease.refused' THEN 'refused'
+                      ELSE 'unresolved' END AS outcome
+FROM answers WHERE name='gpu.lease.requested';
+
+-- Bound a single-output transition by exact observed flips. Require a
+-- unique output generation and a complete run of composed submissions.
+-- No rows means unresolved. Check every timestamp against the event log.
+CREATE PERFETTO FUNCTION nucleus_transition(
+    first_ns LONG, last_ns LONG, expected_frames LONG
+) RETURNS TABLE (
+    upid LONG, output LONG, generation LONG, submission LONG, flip_ns LONG,
+    interval_ns LONG, ready_margin_ns LONG, boundary STRING, gpu_ns LONG,
+    dispatch_ns LONG, blocked_ns LONG
+) AS
+WITH candidates AS (
+  SELECT upid,output,generation
+  FROM nucleus_frames
+  WHERE flip_ns BETWEEN $first_ns AND $last_ns
+  GROUP BY upid,output,generation
+  HAVING min(flip_ns)=$first_ns AND max(flip_ns)=$last_ns
+     AND count(*)=$expected_frames AND count(DISTINCT flip_ns)=$expected_frames
+     AND count(DISTINCT submission)=$expected_frames
+     AND max(submission)-min(submission)+1=$expected_frames
+     AND sum(CASE WHEN direct=0 THEN 1 ELSE 0 END)=$expected_frames
+)
+SELECT f.upid,f.output,f.generation,f.submission,f.flip_ns,
+       f.flip_ns-lag(f.flip_ns) OVER (ORDER BY f.flip_ns) AS interval_ns,
+       f.ready_margin_ns,d.boundary,d.gpu_ns,s.dispatch_ns,
+       CASE WHEN c.covered_ns=s.dispatch_ns THEN c.blocked_ns END AS blocked_ns
+FROM candidates JOIN nucleus_frames f USING(upid,output,generation)
+LEFT JOIN nucleus_deadlines d USING(upid,output,generation,submission)
+LEFT JOIN nucleus_stages s USING(upid,output,generation,submission)
+LEFT JOIN nucleus_dispatch_cost c USING(request_id)
+WHERE (SELECT count(*) FROM candidates)=1 AND f.flip_ns BETWEEN $first_ns AND $last_ns;

@@ -45,6 +45,7 @@ private final class DeliveryClient {
     private var wholeFrameNumber = 0
     private var band: Range<Int>?
     private(set) var lastPresentation: UInt64 = 0
+    private(set) var lastCommitStart: UInt64 = 0
     private(set) var lastInputStart: UInt64 = 0
     private(set) var lastKeyMilliseconds: UInt32 = 0
     private(set) var lastFeedbackReceipt: UInt64 = 0
@@ -204,12 +205,25 @@ private final class DeliveryClient {
 
     /// Repaint the image and commit it, or only `rows` of it, damaging no
     /// more than was repainted.
-    func present(rows: Range<Int>? = nil) throws -> UInt64 {
+    func present(rows: Range<Int>? = nil, progress: (step: Int, total: Int)? = nil) throws -> UInt64
+    {
         let image = try #require(image)
         frameNumber += 1
         let color = verifyPixels && frameNumber.isMultiple(of: 2) ? Self.evenColor : Self.oddColor
         let painted = rows ?? 0..<height
-        let pixels = [UInt32](repeating: color, count: painted.count * width)
+        var pixels = [UInt32](repeating: color, count: painted.count * width)
+        // Keep the progress strip outside the centered test window. Only
+        // one muted segment changes between idle intervals.
+        if let progress {
+            let segment = width / 2 / progress.total
+            for row in 0..<painted.count {
+                for step in 0..<progress.total {
+                    let start = row * width + width / 4 + segment * step
+                    let ink: UInt32 = step < progress.step ? 0xff_78_a5_9c : 0xff_50_50_50
+                    for x in 0..<(segment - 4) { pixels[start + x] = ink }
+                }
+            }
+        }
         let written = pixels.withUnsafeBytes {
             unsafe pwrite(
                 image.rawValue, $0.baseAddress, $0.count, off_t(painted.lowerBound * stride))
@@ -236,6 +250,7 @@ private final class DeliveryClient {
         commit.message(object: 10, opcode: 6) { _ in }
         let start = monotonicNS()
         try send(commit)
+        lastCommitStart = start
         let feedback = try event(feedbackId, 1)
         lastFeedbackReceipt = monotonicNS()
         let sec = UInt64(feedback.u32(0)) << 32 | UInt64(feedback.u32(4))
@@ -933,11 +948,93 @@ extension SessionTests {
         }
     }
 
-    /// The phased commits on the machine's own display, which the compositor
-    /// drives itself, in the display's own mode: alone, and after a key each
-    /// time.
+    /// Physical presentation in the display's own mode.
     @MainActor @Suite(.seatTier)
     struct WaylandSeatTimingTests {
+        /// A resident background keeps the output composed. The foreground
+        /// connects afresh for each pair and drops its socket to close.
+        @Test func windowTransitionsAfterIdle() async throws {
+            try await TestSession.run { session in
+                let background = try DeliveryClient(
+                    session, width: 3840, height: 2160, verifyPixels: false)
+                let window = try await session.awaitWindow {
+                    $0.title == DeliveryClient.title && $0.focused && !$0.animating
+                }
+                let output = try #require(window.output)
+                let mode = try #require(try session.outputs().first { $0.id == output }?.mode)
+                print("Transition output=\(output.rawValue) mode=\(mode)")
+                try await session.awaitQuiet(output)
+                let recorder = TestEventRecorder(session.client)
+                try await recorder.awaitWatching()
+                defer { _ = recorder.stop() }
+                let order = [false, true, true, false, false, true]
+                var foreground: DeliveryClient?
+                for step in 0..<(2 * order.count) {
+                    let opening = step.isMultiple(of: 2)
+                    let advance = order[step / 2]
+                    _ = try background.present(
+                        rows: 1400..<1424, progress: (step + 1, 2 * order.count))
+                    try await Task.sleep(for: .seconds(8))
+                    let before = try #require(try session.frames().first { $0.output == output })
+                    let trigger = monotonicNS()
+                    if advance {
+                        session.keyboard.strike(42)
+                        try await Task.sleep(for: .milliseconds(250))
+                    }
+                    let start = monotonicNS()
+                    if opening {
+                        foreground = try DeliveryClient(
+                            session, width: 480, height: 300, verifyPixels: false)
+                    } else {
+                        withExtendedLifetime(foreground) {}
+                        foreground = nil
+                    }
+                    // Keep queries out of the animation. Bound the observation
+                    // with the output's counters and check the event stream.
+                    try await Task.sleep(for: .seconds(1))
+                    let after = try #require(try session.frames().first { $0.output == output })
+                    let last = try #require(after.latest?.presentationNanoseconds)
+                    try #require(last >= start)
+                    _ = try await recorder.awaitEvent {
+                        $0.kind == .framePresented && $0.output == output
+                            && $0.presentation?.presentationNanoseconds == last
+                    }
+                    let frames = recorder.events.compactMap { event -> ControlPresentation? in
+                        guard event.kind == .framePresented, event.output == output,
+                            let frame = event.presentation,
+                            (start...last).contains(frame.presentationNanoseconds)
+                        else { return nil }
+                        return frame
+                    }
+                    let action = opening ? "open" : "close"
+                    let commit = foreground?.lastCommitStart ?? 0
+                    print(
+                        "Transition \(step) \(action) advance=\(advance) trigger=\(trigger) start=\(start) commit=\(commit) last=\(last) refresh=\(after.refreshNanoseconds) variable=\(after.variableRefresh)"
+                    )
+                    try #require(frames.count >= 2)
+                    #expect(UInt64(frames.count) == after.presentedFrames - before.presentedFrames)
+                    if let foreground {
+                        #expect(
+                            frames.first?.presentationNanoseconds == foreground.lastPresentation)
+                    }
+                    let others = try session.windows().filter {
+                        $0.id != window.id && $0.title == DeliveryClient.title
+                    }
+                    #expect(others.count == (opening ? 1 : 0))
+                    for frame in frames {
+                        let timing = try #require(frame.composition)
+                        let sample = [
+                            timing.startNanoseconds, timing.commitNanoseconds ?? 0,
+                            timing.readyNanoseconds ?? 0, timing.targetNanoseconds,
+                            frame.presentationNanoseconds,
+                        ]
+                        print("Transition frame \(step) ns=\(sample)")
+                    }
+                }
+                try reportCompositorUsage(session)
+            }
+        }
+
         @Test(arguments: [false, true])
         func commitPhasesOnTheOwnDisplay(keys: Bool) async throws {
             try await WaylandDeliveryTests.measure(

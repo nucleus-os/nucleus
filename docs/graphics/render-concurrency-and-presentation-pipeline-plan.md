@@ -174,6 +174,11 @@ and [display composition Phase 1](../desktop/compositor/display-composition-plan
 in these traces. Preserve the same scene and workload identities through
 the later encoder and display comparisons.
 
+The [physical open and disconnect fixture](render-benchmarking.md#physical-window-transition-control)
+matches the output watch to traced flips and clock requests. Keep the
+[remaining window controls](native-render-qualification.md#window-transitions-and-resource-churn),
+pixel references and same-build allowances open.
+
 Establish the [application and shell traces](render-benchmarking.md#application-and-shell-traces)
 with native fixtures. Freeze the workload inputs, image references and
 allowances before changing the renderer. Add React spans when the runtime

@@ -298,6 +298,83 @@ changes took 1.336 and 3.422 µs. Moving that child to a sibling took
 are a structural check. Repeat with more samples before attributing
 the difference to sibling-list traversal.
 
+### Physical window transition control
+
+Run the [seat fixture](../../integration-tests/session/Tests/SessionIntegrationTests/WaylandDeliveryTests.swift)
+on the display GPU. Keep the normal clock policy. Record the physical
+mode, GPU placement, driver, concurrent activity and clocks. Run once
+with tracing and once without it to check the measurement path before
+collecting [same-build pairs](#acceptance-and-reporting).
+
+```sh
+collider test session-seat.linux-x86_64 --trace --filter windowTransitionsAfterIdle
+collider test session-seat.linux-x86_64 --filter windowTransitionsAfterIdle
+```
+
+Follow the [open and disconnect order](native-render-qualification.md#window-texture-lifetime-during-clock-changes).
+The 4K background updates a progress strip before each eight-second
+idle interval. Each 480×300 foreground window uses a fresh connection.
+Both runs watch output events. The fixture checks the event count
+against the output counters, matches opening feedback to the first flip
+and checks window presence after each action. The observation ends
+one second after opening feedback or disconnect. No action waits for
+a clock reply.
+
+Each `Transition frame` row gives composition start, display commit,
+readiness, target and flip in monotonic ns. Zero means unavailable.
+Group by step within a session. Use `start` for connection setup or
+disconnect, `commit` for the client's first buffer send and `trigger`
+for the start of the optional input lead. Use the [inspector](#frame-inspector)
+with the first and last flip and the number of rows. For example, the
+first opening on December 20 at 015352 UTC had 50 frames.
+
+```sql
+SELECT * FROM nucleus_transition(452360886817000,452361295127000,50)
+ORDER BY flip_ns;
+SELECT * FROM nucleus_clock_requests ORDER BY requested_ns;
+```
+
+Require one output generation and compare every flip and ready margin
+with the log. Missing rows, different timestamps or incomplete
+dispatch coverage leave the corresponding measurement unresolved.
+Join the request by compositor process and the interval from trigger
+through the last flip. Reject ambiguous requests. The reply timestamp
+is when the loop read the grant or refusal. Check the service log
+separately. Use the GPU timestamps to judge acceleration.
+
+**Diagnostic.** The traced run and 015657 UTC untraced control used
+the RTX 4090 for rendering and native scanout at 3840×2160 fixed
+120 Hz on driver 620.73.04 with the installed shell. At 250 ms sampling
+the two seconds preceding each trigger showed 210/405 MHz, at most 1%
+GPU use and zero decoder use. All 646 traced flips and margins matched
+the watch, with GPU durations and full dispatch scheduler coverage.
+Perf skipped 12 samples with no reported trace loss. The control
+recorded 645 flips. Compositor lifetime CPU and peak RSS were 1.736 s
+and 416,052 KiB traced, 2.020 s and 414,524 KiB untraced.
+
+Each row covers three actions. Times are ranges in ms from action to
+flip. Count intervals over 12.5 ms within each action, excluding the
+interval into its first flip.
+
+| Run | Action | First flip | Second flip | Late ready / frames | Long intervals |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Traced | Cold open | 32.32–56.94 | 40.20–65.25 | 3/155 | 0/152 |
+| Traced | Cold close | 32.03–32.14 | 65.46–82.02 | 3/152 | 3/149 |
+| Traced | Advance open | 7.00–15.37 | 15.33–23.74 | 0/168 | 0/165 |
+| Traced | Advance close | 5.28–6.94 | 13.61–15.28 | 0/171 | 0/168 |
+| Untraced | Cold open | 24.56–63.25 | 41.00–71.71 | 7/154 | 3/151 |
+| Untraced | Cold close | 29.80–48.12 | 63.05–81.36 | 3/152 | 3/149 |
+| Untraced | Advance open | 4.23–13.01 | 12.56–21.33 | 0/168 | 0/165 |
+| Untraced | Advance close | 5.19–14.82 | 13.45–23.14 | 0/171 | 0/168 |
+
+Every cold first frame missed readiness. With advance input the
+service logged both floors set 209–216 ms before the action. The
+compositor read the reply 0.15–2.06 ms after the action began. Using
+the read as the wake time would hide the lead. Keep the two sessions
+as diagnostics. Neither establishes tracing cost or a noise allowance.
+Disconnect bounds the first output response. Verifying the departing
+snapshot's first changed pixels still requires a matched visual run.
+
 ### Leaf line sweep
 
 `publication/leaf-lines` varies fanout from 1 through 128, including

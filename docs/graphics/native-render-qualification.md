@@ -1107,6 +1107,11 @@ identities comparable across stages. Apply the [controlled comparison](#controll
 at each change. The short [texture lifetime runs](#window-texture-lifetime-during-clock-changes)
 identify costs to trace. They establish no acceptance allowances.
 
+Use the [physical window transition control](render-benchmarking.md#physical-window-transition-control)
+for open and disconnect timing. Keep its output watch identical across
+comparisons. Complete the matched visual checks, remaining workloads
+and independent pairs before freezing this baseline.
+
 Use the physical output driven by the GPU under test. Record mode,
 render and scanout devices, driver, clock policy and background load.
 Start with the [4K 120 Hz fixture](#window-texture-lifetime-during-clock-changes)
