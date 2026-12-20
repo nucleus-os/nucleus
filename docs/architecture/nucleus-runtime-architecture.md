@@ -1119,6 +1119,10 @@ The compositor's contracts to clients:
 - A commit is one content update: its buffer and surface state, role state,
   subsurface stack, and its synchronized children's cached updates, applied
   whole and in commit order.
+- The commit settles what it shows. A buffer the client destroys afterwards
+  keeps its contents, however long the update waits to apply, as it does
+  when a client recreates its swapchain. A buffer destroyed before its commit
+  shows nothing, like a null attach.
 - The commit that answers a layout transaction (a toplevel's acknowledging
   the configure the transaction sent, or an Xwayland window's buffer at the
   size the compositor asked of its X client) applies at the latch that

@@ -12,6 +12,9 @@ final class ClientSynchronizationSpy: ClientSynchronization {
         /// Every point's fence: each request gets a duplicate of it. Nil is a
         /// point no fence has reached.
         var fence: Int32?
+        /// What every point's readiness waits on: each request gets a
+        /// duplicate of it. Nil is rendering that has finished.
+        var readiness: Int32?
         private let onRelease: (Int) -> Void
 
         init(index: Int, onRelease: @escaping (Int) -> Void) {
@@ -25,8 +28,9 @@ final class ClientSynchronizationSpy: ClientSynchronization {
         func fence(at _: UInt64) -> RenderDescriptor? {
             fence.map { RenderDescriptor(adopting: dup($0)) }
         }
-        /// The client's rendering has always finished.
-        func readinessDescriptor(point _: UInt64, deadlineNs _: UInt64) -> Int32? { nil }
+        func readinessDescriptor(point _: UInt64, deadlineNs _: UInt64) -> Int32? {
+            readiness.map { dup($0) }
+        }
     }
 
     private(set) var imported: [Timeline] = []

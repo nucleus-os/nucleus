@@ -161,6 +161,19 @@ final class ClientBufferSession {
         try settle(commit)
     }
 
+    /// Attach `buffer`, destroy it and only then commit.
+    func commitAfterDestroying(_ buffer: UInt32) throws {
+        var commit = WireBuilder()
+        commit.request(object: surfaceObject, opcode: WlSurfaceRequestOpcode.attach) {
+            $0.object(buffer)
+            $0.int(0)
+            $0.int(0)
+        }
+        commit.request(object: buffer, opcode: WlBufferRequestOpcode.destroy) { _ in }
+        commit.request(object: surfaceObject, opcode: WlSurfaceRequestOpcode.commit) { _ in }
+        try settle(commit)
+    }
+
     func destroy(_ buffer: UInt32) throws {
         var destroy = WireBuilder()
         destroy.request(object: buffer, opcode: WlBufferRequestOpcode.destroy) { _ in }

@@ -95,6 +95,49 @@ struct DmabufImportTests {
         #expect(buffer == nil, "the planes close with the last request naming the buffer")
     }
 
+    /// A client that recreates its swapchain destroys the old buffers at
+    /// once, with commits that show them still waiting for their rendering.
+    @Test func aBufferDestroyedWhileItsCommitWaitsIsStillShown() throws {
+        let session = try ClientBufferSession()
+        let fence = try ClientBufferSession.fence()
+        let timeline = try session.timeline(holding: fence.rawValue)
+        try session.commit(ClientBufferSession.buffers[0], acquire: 5, release: 10)
+        let content = session.shownContent
+        #expect(content != 0)
+
+        // The buffer's rendering finishes when the pipe turns readable.
+        var rendering: [Int32] = [-1, -1]
+        try #require(unsafe pipe(&rendering) == 0)
+        defer { rendering.forEach { _ = close($0) } }
+        timeline.readiness = rendering[0]
+        try session.commit(ClientBufferSession.buffers[1], acquire: 6, release: 11)
+        try session.destroy(ClientBufferSession.buffers[1])
+        #expect(session.surface?.contentQueue.count == 1)
+        var done: UInt8 = 1
+        #expect(unsafe write(rendering[1], &done, 1) == 1)
+        session.compositor.serviceContentUpdates(nowNs: 0)
+
+        #expect(session.surface?.contentQueue.isEmpty == true)
+        #expect(session.surface?.hasCurrentBuffer == true)
+        #expect(session.renderer.dmabufImports.count == 2)
+        #expect(session.shownContent == content)
+        #expect(session.renderer.releasedClientSurfaceIDs.isEmpty)
+    }
+
+    /// What a commit shows is settled when it is made, so a buffer destroyed
+    /// before then shows nothing, to the scene and the surface's role alike.
+    @Test func aBufferDestroyedBeforeItsCommitShowsNothing() throws {
+        let session = try ClientBufferSession()
+        let fence = try ClientBufferSession.fence()
+        _ = try session.timeline(holding: fence.rawValue)
+        try session.commit(ClientBufferSession.buffers[0], acquire: 5, release: 10)
+        let content = session.shownContent
+        try session.commitAfterDestroying(ClientBufferSession.buffers[1])
+        #expect(session.surface?.hasCurrentBuffer == false)
+        #expect(session.shownContent == 0)
+        #expect(session.renderer.releasedClientSurfaceIDs == [content])
+    }
+
     /// `create` answers once the renderer has tried the buffer, and says
     /// nothing until then.
     @Test(arguments: [true, false])

@@ -57,20 +57,14 @@ import WaylandServerDispatch
         set { pending.constraints = newValue }
     }
 
-    /// The live wire resource for the committed buffer. Clients may destroy a
-    /// wl_buffer while its pixels remain current, so this is nil once the wire
-    /// object is gone even though `hasCurrentBuffer` remains true.
-    var currentBuffer: WaylandResourceReference<WlBufferServer>? {
-        current.buffer
-    }
-    /// Whether the surface logically has attached content, independent of the
-    /// lifetime of the client-side wl_buffer object used to supply those pixels.
-    var hasCurrentBuffer: Bool { current.buffer != nil }
-    private var currentBufferReference: WaylandResourceReference<WlBufferServer>?
-    {
+    /// The committed buffer. It keeps the contents the surface shows after
+    /// the client destroys the wl_buffer object, which then ends `isLive`.
+    private(set) var currentBuffer: WaylandResourceReference<WlBufferServer>? {
         get { current.buffer }
         set { current.buffer = newValue }
     }
+    /// Whether the surface has content.
+    var hasCurrentBuffer: Bool { currentBuffer != nil }
 
     private(set) var bufferScale: Int32 {
         get { current.bufferScale }
@@ -681,6 +675,10 @@ import WaylandServerDispatch
             compositor?.bufferUses.begin(
                 $0, callbacks: pending.releaseCallbacks, releasePoint: capturedAux.syncRelease)
         }
+        // What the commit shows is settled here. A buffer destroyed before it
+        // shows nothing; one destroyed after it, however long the update then
+        // waits to apply, keeps its contents.
+        if !attachedBufferIsNonNull { pending.buffer = nil }
         if Trace.enabled {
             let zone = Trace.beginZone("desktop.surface_commit")
             Trace.plot("frame.surface", UInt64(objectId))
@@ -772,10 +770,7 @@ import WaylandServerDispatch
             discardUnapplied(latch)
             return
         }
-        let willHaveBuffer =
-            latch.bufferAttached
-            ? latch.bufferUse?.read?.image != nil || latch.buffer?.isLive == true
-            : hasCurrentBuffer
+        let willHaveBuffer = latch.bufferAttached ? latch.buffer != nil : hasCurrentBuffer
         let roleBufferPixelSize =
             latch.bufferAttached
             ? bufferPixelSize(latch.buffer)
@@ -797,7 +792,7 @@ import WaylandServerDispatch
             committedBufferGeneration &+= 1
             if committedBufferGeneration == 0 { committedBufferGeneration = 1 }
             retireCurrentBuffer()
-            currentBufferReference = latch.buffer
+            currentBuffer = latch.buffer
             current.bufferPixelSize =
                 latch.buffer == nil
                 ? BufferPixelSize()
@@ -870,7 +865,7 @@ import WaylandServerDispatch
             commitID: latch.commitID,
             bufferAttached: latch.bufferAttached,
             bufferGeneration: committedBufferGeneration,
-            buffer: currentBufferReference,
+            buffer: currentBuffer,
             bufferPixelSize: pixels,
             logicalContentSize: logical,
             bufferScale: bufferScale, bufferTransform: bufferTransform,

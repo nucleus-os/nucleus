@@ -140,9 +140,7 @@ final class RouterSurfaceSceneDriver {
             answerXwaylandTransaction(surface)
             requestRedraw(for: surface)
         }
-        let snapshot = surface.currentShmSnapshot
-        guard let buffer = commit.buffer, snapshot != nil || buffer.isLive
-        else {
+        guard let buffer = commit.buffer else {
             // The scene departs over a snapshot taken before the renderer
             // texture is released. The role callback that follows this scene
             // commit flips `mapped` off and clears input.
@@ -167,7 +165,7 @@ final class RouterSurfaceSceneDriver {
             importFailed(surface)
             return
         }
-        if let snapshot {
+        if let snapshot = surface.currentShmSnapshot {
             let metadata = snapshot.metadata
             let receipt = ClientUploadReceipt()
             guard
