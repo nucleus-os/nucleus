@@ -2,7 +2,9 @@
 
 Status: active. Phase 2 is complete on the current executor. The [frame inspector](render-benchmarking.md#frame-inspector)
 connects native responses and 4K presentation to the current synchronous renderer.
-Keep the remaining Phase 1 workload and hardware controls open before changing ownership in Phase 3. [Desktop concurrency](../desktop/desktop-concurrency-plan.md)
+Phase 3 is active on the current executor. Land its request and outcome
+contract, then freeze the Phase 1 baseline before any owner leaves the
+main actor. [Desktop concurrency](../desktop/desktop-concurrency-plan.md)
 Phase 3 is complete. Recheck the [service budgets](../desktop/desktop-handoff-qualification.md#service-budgets)
 as each owner moves.
 Pause after Phase 3 for desktop input and cursor work. Resume through Phase 7
@@ -173,10 +175,24 @@ Use the [baseline audit](render-benchmarking.md#render-ownership-baseline) to di
 workload coverage from frozen acceptance limits. Keep the current executor
 and production rendering path through this gate.
 
-Complete [native execution Phase 1](native-render-execution-plan.md#phase-1--attribute-the-existing-frame)
+Freeze only what moving an owner can change:
+
+- Window transitions and turnover.
+- Input and Wayland response under render load.
+- Sustained commits in each clock state.
+
+Freeze them after the Phase 3 contract lands and immediately before the
+first owner leaves the main actor. The contract changes the dispatch path
+these runs measure. Run the window transition control once on each side
+of the contract so its own cost stays visible.
+
+Every other baseline freezes before the phase that changes it. Drawing,
+paint and shell workloads precede Phase 4. Client promotion, device
+crossing and idle power precede [display composition](../desktop/compositor/display-composition-plan.md)
+Phases 4, 5 and 6 in that order. [Native execution Phase 1](native-render-execution-plan.md#phase-1--attribute-the-existing-frame)
 and [display composition Phase 1](../desktop/compositor/display-composition-plan.md#phase-1--measure-the-work-behind-each-presentation)
-in these traces. Preserve the same scene and workload identities through
-the later encoder and display comparisons.
+own those controls. Preserve the same scene and workload identities
+through the later encoder and display comparisons.
 
 The [physical window controls](render-benchmarking.md#physical-window-transition-control)
 cover open, disconnect, client-driven resize and replacement. Virtual
@@ -193,13 +209,16 @@ per-frame pixel references and same-build allowances open.
 miss their refresh on the physical output once the driver lowers its
 clocks, with or without input. At the lowest link speed the upload alone
 outlasts a refresh, so Phase 3 cannot recover these frames by moving
-owners. Compare the same clock state before and after the move. Carry
-the failure into [display composition Phase 6](../desktop/compositor/display-composition-plan.md#phase-6--meet-deadlines-with-automatic-gpu-clocks).
+owners. Before the freeze, measure a DMA-BUF client and a client that
+changes a few rows in the lowest clock state. If both hold their refresh,
+the failure is limited to large SHM uploads. If the DMA-BUF client
+misses, resolve its deadline before moving owners. Compare the same
+clock state before and after the move. Carry the failure into [display composition Phase 6](../desktop/compositor/display-composition-plan.md#phase-6--meet-deadlines-with-automatic-gpu-clocks).
 It does not justify a clock floor.
 
 Establish the [application and shell traces](render-benchmarking.md#application-and-shell-traces)
 with native fixtures. Freeze the workload inputs, image references and
-allowances before changing the renderer. Add React spans when the runtime
+allowances before Phase 4 changes the renderer. Add React spans when the runtime
 exists. Keep the compositor baseline reproducible without a shell.
 Deliver the trace inspector here. Inject a long UI callback, a cold pipeline
 and a delayed buffer release independently. Require the trace to identify
@@ -241,14 +260,14 @@ as a simultaneous foreground probe. Measure input to handler, handler to
 snapshot, snapshot to submit and submit to presentation separately. Also
 trace the longest interval ready input waits for the compositor actor.
 Report p50, p95, p99 and worst case per output and workload. Pair ten or
-more same-build trials on fixed hardware to freeze the noise allowances
-before moving ownership. Retain raw samples, dropped frames, CPU time
+more same-build trials on fixed hardware to freeze each workload's noise
+allowance before the phase that changes it. Retain raw samples, dropped frames, CPU time
 and peak memory. Compare matched candidate pairs at Phases 3, 4, 6, 7, 8 and 9.
 
 Gate this phase with focused telemetry and benchmark tests plus the applicable
-`collider test 'gpu-headless.*' 'gpu-drm.*'` selections. Record the
-baseline evidence in the render benchmarking contract before changing executor
-ownership.
+`collider test 'gpu-headless.*' 'gpu-drm.*'` selections. Record the three
+ownership baselines in the render benchmarking contract before changing
+executor ownership.
 
 ## Phase 2 — Publish an immutable render snapshot
 
@@ -281,6 +300,11 @@ Track sampled surfaces separately from acquire waits, including SHM.
 Retire shared buffers after the last output, capture or submission use.
 
 ## Phase 3 — Separate rendering, GPU submission and display ownership
+
+Work in this order. Land the request and outcome contract on the existing
+executor. Finish the three ownership baselines in Phase 1 and freeze them.
+Move the render owner together with staging memory, then the display
+owner, then run the driver stall below.
 
 Begin on the existing executor. Replace the synchronous return from
 [desktop dispatch](../../desktop/compositor/Sources/RenderServerRuntime/Desktop.swift)

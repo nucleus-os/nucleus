@@ -64,19 +64,21 @@ timestamps or infer scanout latency from a callback.
 
 ## Render ownership baseline
 
-Freeze the synchronous Graphite workload before transferring ownership in
+Freeze each workload on the synchronous Graphite renderer before the
+change it judges. The first three rows gate the ownership transfer in
 [render Phase 3](render-concurrency-and-presentation-pipeline-plan.md#phase-3--separate-rendering-gpu-submission-and-display-ownership).
+Freeze them on the build that carries its request and outcome contract.
 Use the same inputs, rendering commands, clock policy and presentation
-path on both sides. The following evidence covers parts of Phase 1.
+path on both sides.
 
-| Control | Evidence on the current executor | Still required |
-| --- | --- | --- |
-| [Application and shell](#application-and-shell-traces) | The inspector joins native responses to flips. Sparse tree controls bound visits. | Trace the Swift shell's own mutations, distinguish cold compilation, blocked UI and delayed release, and match pixels across the fixture matrix. |
-| [Window transitions](#physical-window-transition-control) | Physical open, disconnect, resize and replacement have output watches. Virtual KMS checks settled pixels and a held recording slot. | Match changed pixels to the first two displayed responses, include scale and opacity on resident content, and force eviction with old readers through idle. |
-| [Frame attribution](native-render-qualification.md#frame-attribution-controls) | Virtual controls distinguish producer, damage, acquire and overload. Physical traces separate transfer and drawing. | Replay cold and warm retained, paint, text, path, image burst and backdrop workloads. Track cache misses, queue depth, memory peaks and simultaneous input service. |
-| [Display paths](../desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases) | Composed and virtual retirement controls cover only part of the matrix. | Qualify client promotion on eligible hardware, forced device crossing, mixed physical outputs, failure recovery, link depth and idle power. Keep unsupported configurations unmeasured. |
-| [Sustained commits](native-render-qualification.md#sustained-full-image-commits-on-automatic-clocks) | One traced physical run on automatic clocks attributes the misses to the upload at the lowest link speed. | Pair independent trials in matched clock states, add an untraced control and measure changed rows and a DMA-BUF client. |
-| [Noise and service limits](#frame-inspector) | The native response pairs still have unstable stage tails. | Pair at least ten independent same-build trials on fixed hardware per workload. Preserve input, dispatch and presentation distributions, trace loss, drops, CPU and peak memory. Reject unstable allowances. |
+| Control | Freeze before | Evidence on the current executor | Still required |
+| --- | --- | --- | --- |
+| [Window transitions](#physical-window-transition-control) | Ownership transfer | Physical open, disconnect, resize and replacement have output watches. Virtual KMS checks settled pixels and a held recording slot. | Run once on each side of the request contract. Match changed pixels to the first two displayed responses, include scale and opacity on resident content, and force eviction with old readers through idle. |
+| [Input and Wayland response](#wayland-session-delivery) | Ownership transfer | The inspector joins native responses to flips. The native response pairs still have [unstable stage tails](#frame-inspector). | Pair at least ten independent same-build trials on fixed hardware with rendering under load. Preserve input, dispatch and presentation distributions, trace loss, drops, CPU and peak memory. Reject unstable allowances. |
+| [Sustained commits](native-render-qualification.md#sustained-full-image-commits-on-automatic-clocks) | Ownership transfer | One traced physical run on automatic clocks attributes the misses to the upload at the lowest link speed. | Measure changed rows and a DMA-BUF client in the lowest clock state. Pair independent trials in matched clock states and add an untraced control. |
+| [Application and shell](#application-and-shell-traces) | Render Phase 4 | Sparse tree controls bound visits. | Trace the Swift shell's own mutations, distinguish cold compilation, blocked UI and delayed release, and match pixels across the fixture matrix. |
+| [Frame attribution](native-render-qualification.md#frame-attribution-controls) | Render Phase 4 | Virtual controls distinguish producer, damage, acquire and overload. Physical traces separate transfer and drawing. | Replay cold and warm retained, paint, text, path, image burst and backdrop workloads. Track cache misses, queue depth and memory peaks. |
+| [Display paths](../desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases) | [Display composition](../desktop/compositor/display-composition-plan.md) Phases 4 to 6 | Composed and virtual retirement controls cover only part of the matrix. | Qualify client promotion on eligible hardware before Phase 4, forced device crossing before Phase 5 and idle power before Phase 6. Keep unsupported configurations unmeasured. |
 
 Review each missing result against the [Phase 1 gate](render-concurrency-and-presentation-pipeline-plan.md#phase-1--establish-complete-frame-stage-evidence).
 Do not infer a passing baseline from a single clean run or substitute

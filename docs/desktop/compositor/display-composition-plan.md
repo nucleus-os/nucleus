@@ -1,9 +1,9 @@
 # Display composition
 
-Status: active. Measuring the current display paths in [render concurrency](../../graphics/render-concurrency-and-presentation-pipeline-plan.md)
-Phase 1. Output queries distinguish accepted and displayed paths.
-Finish the [hardware controls](compositor-hardware-qualification.md#presentation-failure-cases).
-Complete Phases 2 and 3 here at the end of render Phase 3.
+Status: active. Phase 1 is open. Output queries distinguish accepted and
+displayed paths. Finish each [hardware control](compositor-hardware-qualification.md#presentation-failure-cases)
+before the phase here that changes its path.
+Complete Phases 2 and 3 here at the end of Phase 3 of [render concurrency](../../graphics/render-concurrency-and-presentation-pipeline-plan.md).
 Use the execution graph built in render Phase 4. Complete Phases 4–6
 here in render Phase 6 and Phase 7 in desktop concurrency Phases 6 and 7.
 The [execution order](../../README.md#compositor-responsiveness-and-display-correctness)
@@ -53,7 +53,12 @@ cached import cannot override either decision.
 
 ## Phase 1 — Measure the work behind each presentation
 
-Extend render Phase 1 with the [display measurements](../../graphics/render-benchmarking.md#compare-display-paths).
+Moving the render and display owners does not wait for these [display measurements](../../graphics/render-benchmarking.md#compare-display-paths).
+Freeze each control before the phase that changes its path. The client
+pool and its imports precede Phase 2. Plane promotion, shared bandwidth
+and link depth precede Phase 4. Device crossing precedes Phase 5 and
+idle power precedes Phase 6.
+
 Trace a rotating client pool from buffer creation through attachment,
 acquire, display, capture and final release. Separate the cost of probing
 an import from repeating it. The [4K SHM comparison](../../graphics/render-benchmarking.md#resident-images-fresh-uploads-and-capture-at-4k)
@@ -97,8 +102,9 @@ output to answer a query. Extend the same snapshot as new paths land.
 submissions, copies and releases. Demonstrate that the trace distinguishes
 zero composition from zero setup work. Hold a flip, reject a promotion,
 show a brief popup and restore scanout between queries. Check the
-observed path, counters and events against the trace. Freeze timing,
-power, storage, recovery and image tolerances before changing behavior. Keep unavailable
+observed path, counters and events against the trace. Freeze the timing,
+power, storage, recovery and image tolerances of each path before the
+phase that changes it. Keep unavailable
 hardware cases open in [hardware qualification](compositor-hardware-qualification.md).
 
 ## Phase 2 — Keep imports for the lifetime of reusable storage
@@ -364,12 +370,13 @@ and a busy link can still run at full speed.
 
 Start from the [sustained full-image failure](../../graphics/native-render-qualification.md#sustained-full-image-commits-on-automatic-clocks).
 The driver lowers the link during continuous updates until the upload
-alone outlasts a 120 Hz refresh. Faster drawing cannot recover it. Test
-submitting the upload at commit, ahead of the latch, and selecting a
-target the measured cost can meet. Require a steady cadence and lower
-commit to flip in the lowest clock state. Measure changed rows and a
-DMA-BUF client separately. State the largest SHM update each link speed
-can sustain and report what exceeds it as a limit.
+alone outlasts a 120 Hz refresh. Faster drawing cannot recover it.
+Starting each recorded upload at its frame request would have flipped
+an estimated 32 of the 440 frames in the lowest clock state sooner.
+Test selecting a target the measured cost can meet first. Require a
+steady cadence and lower commit to flip in that state. Carry the changed
+row and DMA-BUF results from render Phase 1. State the largest SHM
+update each link speed can sustain and report what exceeds it as a limit.
 
 **Gate.** Reduce energy beyond noise against the existing policy on a
 supported device. Aim for idle render clocks during continuous hardware

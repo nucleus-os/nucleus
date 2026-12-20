@@ -9,8 +9,8 @@ The rest enters Phase 3. [Render concurrency](render-concurrency-and-presentatio
 Phase 1 now measures [transfer and drawing separately](render-benchmarking.md#frame-inspector).
 The [frame controls](native-render-qualification.md#frame-attribution-controls)
 distinguish producer work, excessive damage, delayed acquire and GPU
-overload on virtual KMS. Preserve them while freezing the wider render
-workloads and hardware baselines. Complete Phases 2 and 3 during render
+overload on virtual KMS. Preserve them and freeze the wider drawing
+workloads before Phase 2. Complete Phases 2 and 3 during render
 Phase 4, Phase 4 during render Phase 6 and Phase 5 during render Phase 8.
 Consolidate the result in render Phase 9.
 
@@ -68,7 +68,9 @@ specialized fast paths on their qualified devices.
 
 ## Phase 1 — Attribute the existing frame
 
-Land with render Phase 1. Follow a revision from
+Freeze the window transition baseline below with render Phase 1, before
+the render owner moves. Moving it changes no drawing, so finish the
+remaining workloads before Phase 2 here. Follow a revision from
 [frame preparation](../../backends/skia/Sources/Renderer/render/FrameDriver.swift)
 through resource resolution, recording, snap, submission, GPU completion
 and presentation. Identify the cost of the persistent

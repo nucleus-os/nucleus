@@ -118,13 +118,13 @@ verification below.
    Phase 3 still needs physical mixed-display checks. Phase 4
    needs separate render ownership and the Phase 6 overload policy below.
    Then qualify view ownership and compositor integration in order.
-   Phase 2 is complete on the existing executor. Before moving ownership,
-   use the [frame inspector](graphics/render-benchmarking.md#frame-inspector)
-   to finish [application and shell traces](graphics/render-benchmarking.md#application-and-shell-traces)
-   and complete Phase 1 of both [native render execution](graphics/native-render-execution-plan.md)
+   Phase 2 is complete on the existing executor. Land the Phase 3 request
+   and outcome contract there next. Then freeze the [ownership baselines](graphics/render-benchmarking.md#render-ownership-baseline)
+   for window transitions, input and Wayland response under load, and
+   sustained commits. Repeat them after the ownership move. The other
+   controls in Phase 1 of [native render execution](graphics/native-render-execution-plan.md)
    and [display composition](desktop/compositor/display-composition-plan.md)
-   with render Phase 1. Freeze the [window transition baseline](graphics/native-render-qualification.md#window-transitions-and-resource-churn)
-   on the current executor and repeat it after the ownership move.
+   freeze before the phase that changes them.
    [Incremental scene rendering](graphics/incremental-scene-rendering-plan.md)
    Phase 1 and [visual primitives and materials](graphics/visual-primitives-and-materials-plan.md)
    Phase 1 run on the existing executor. Use the
@@ -134,8 +134,8 @@ verification below.
    in render Phase 3 contracts.
    [Swift Vulkan Phase 4](graphics/swift-vulkan-bindings-plan.md#phase-4--separate-handle-ownership-from-in-flight-use)
    established ownership and retirement on the existing executor.
-   Finish the outstanding render Phase 1 controls before moving the
-   scene, GPU and display owners in render Phase 3. Repeat the
+   In render Phase 3 move the render owner with its staging memory, then
+   the display owner. Repeat the
    [retirement checks](graphics/swift-vulkan-qualification.md#ownership-and-retirement)
    on the new owner. Finish that phase with display
    composition Phases 2 and 3. Preserve display diagnostics, stabilize
