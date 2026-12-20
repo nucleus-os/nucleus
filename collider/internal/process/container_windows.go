@@ -75,6 +75,9 @@ func RunContained(arguments []string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	if err := declares(binds, command[0]); err != nil {
+		return 0, err
+	}
 	status, err := runContained(binds, command)
 	if err != nil || status == 0 {
 		return status, err
@@ -93,6 +96,29 @@ func RunContained(arguments []string) (int, error) {
 		}
 	}
 	return status, nil
+}
+
+// declares fails unless a bind or the system's own directory holds program.
+// The system opens a program for the process that starts it, which here is
+// outside the container, so no access list keeps an undeclared one from
+// starting.
+func declares(binds []Bind, program string) error {
+	system, err := windows.GetSystemWindowsDirectory()
+	if err != nil {
+		return err
+	}
+	holders := []string{system}
+	for _, bind := range binds {
+		holders = append(holders, bind.Source)
+	}
+	clean := filepath.Clean(program)
+	for _, holder := range holders {
+		// Windows tells no upper case from lower.
+		if below, err := filepath.Rel(holder, clean); err == nil && filepath.IsLocal(below) {
+			return nil
+		}
+	}
+	return fmt.Errorf("the action runs %s, which it does not declare", program)
 }
 
 // nameFlag has a contained Collider ask the system for the name of an open

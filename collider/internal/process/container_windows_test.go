@@ -92,12 +92,18 @@ func attempt(what string, arguments ...string) error {
 	return errors.New("no attempt " + what)
 }
 
-// inContainer runs an attempt inside root, which also shows this program.
-func inContainer(t *testing.T, root *Root, arguments ...string) (string, error) {
+// needsContainer skips a test where the system makes no AppContainer.
+func needsContainer(t *testing.T) {
 	t.Helper()
 	if windows.NewLazySystemDLL("ntdll.dll").NewProc("wine_get_version").Find() == nil {
 		t.Skip("Wine has no AppContainer")
 	}
+}
+
+// inContainer runs an attempt inside root, which also shows this program.
+func inContainer(t *testing.T, root *Root, arguments ...string) (string, error) {
+	t.Helper()
+	needsContainer(t)
 	program, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -157,6 +163,38 @@ func TestAContainerShowsWhatTheRootDeclares(t *testing.T) {
 	allowed("later", "read", held(t, declared, "later"))
 }
 
+// The system lets whoever starts a program read it, and that is Collider,
+// outside the container.
+func TestAContainerStartsOnlyADeclaredProgram(t *testing.T) {
+	program, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	system := filepath.Join(os.Getenv("SystemRoot"), "System32", "cmd.exe")
+	holder := []Bind{{Source: strings.ToUpper(filepath.Dir(program))}}
+	for _, c := range []struct {
+		binds    []Bind
+		program  string
+		declared bool
+	}{
+		{[]Bind{{Source: program}}, program, true},
+		{holder, program, true},
+		{nil, system, true},
+		{nil, program, false},
+		{holder, filepath.Dir(program) + "-other.exe", false},
+		{holder, filepath.Join(filepath.Dir(program), "..", "other.exe"), false},
+		{holder, filepath.Base(program), false},
+	} {
+		if err := declares(c.binds, c.program); (err == nil) != c.declared {
+			t.Errorf("%s with %v: %v", c.program, c.binds, err)
+		}
+	}
+	command := Command{Path: program, Args: []string{"contained", "variable", "TEMP"}, Dir: t.TempDir(), Isolated: true, Root: &Root{}, Env: os.Environ()}
+	if output, err := command.Exec().CombinedOutput(); err == nil || !strings.Contains(string(output), "does not declare") {
+		t.Errorf("an undeclared program: %q, %v", output, err)
+	}
+}
+
 func TestAContainerKeepsItsEnvironmentAndNamesItsFiles(t *testing.T) {
 	declared := t.TempDir()
 	source := held(t, declared, "source")
@@ -192,6 +230,7 @@ func TestAContainerReachesNoNetwork(t *testing.T) {
 // Windows keeps the names of the files on some drives from every container.
 // A command that fails there says so, and one that fails elsewhere does not.
 func TestAFailureSaysWhenItsDriveNamesNoFiles(t *testing.T) {
+	needsContainer(t)
 	directories := []string{t.TempDir()}
 	// A checkout can be on another drive than the account's files.
 	if workspace, err := os.Getwd(); err != nil {
