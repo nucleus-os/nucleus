@@ -108,13 +108,16 @@ final class DisplayBinding {
     /// The binding `generation` of `outputID` takes commits again.
     var onReady: ((_ outputID: UInt64, _ generation: UInt64) -> Void)?
 
-    init(device: DrmDeviceLifetime, gbm: GbmDeviceLifetime, caps: DrmCaps) {
+    init(
+        device: DrmDeviceLifetime, gbm: GbmDeviceLifetime, caps: DrmCaps,
+        gemHandles: GemHandleTable, driverPolicy: DisplayDriverPolicy
+    ) {
         self.device = device
         self.gbm = gbm
         self.caps = caps
+        self.gemHandles = gemHandles
+        self.driverPolicy = driverPolicy
         clock = DrmPresentationClock(kernelUsesMonotonic: caps.timestampMonotonic)
-        gemHandles = GemHandleTable(device: device)
-        driverPolicy = DisplayDriverPolicy(display: device)
         if !driverPolicy.allowsPlaneConversion {
             logScanout("primary plane conversion unqualified, using the final pass")
         }
@@ -401,7 +404,7 @@ final class DisplayBinding {
 
     /// Drain the device's page-flip events, and complete the captures the
     /// controllers finished writing.
-    func handleEvents() {
+    package func handleEvents() {
         _ = DrmEventPump.dispatchIfReady(fd: fd)
         writebacksBeingWritten = writebacksBeingWritten.filter { !$0.value.finishIfWritten() }
     }
@@ -473,8 +476,9 @@ final class DisplayBinding {
         return true
     }
 
-    /// The fences that signal once a controller wrote a flipped capture.
-    var awaitedFences: [Int32] {
+    /// The fences that signal once a controller wrote a flipped capture, for
+    /// the reactor: no page flip follows to wake it.
+    package var awaitedFences: [Int32] {
         writebacksBeingWritten.values.map { unsafe $0.outFence.pointee }.filter { $0 >= 0 }
     }
 

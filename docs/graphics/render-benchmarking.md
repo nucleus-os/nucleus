@@ -74,9 +74,10 @@ timestamps or infer scanout latency from a callback.
 Freeze each workload on the synchronous Graphite renderer before the
 change it judges. The first three rows gate the ownership transfer in
 [render Phase 3](render-concurrency-and-presentation-pipeline-plan.md#phase-3--separate-rendering-gpu-submission-and-display-ownership).
-Freeze them on the build that carries its request and outcome contract.
-Use the same inputs, rendering commands, clock policy and presentation
-path on both sides.
+Freeze them on `ac1bd41a1`, the last build whose renderer shares the
+desktop's thread. It draws, commits and answers through the same requests
+as the builds after it, so only the thread differs. Use the same inputs,
+rendering commands, clock policy and presentation path on both sides.
 
 | Control | Freeze before | Evidence on the current executor | Still required |
 | --- | --- | --- | --- |
@@ -186,8 +187,10 @@ response. Using the last flip would have reported 107.145 ms.
   on `request_id` only with full scheduler coverage. Separate blocked
   and runnable time. Use sampled stacks to identify a particular wait.
   Inspect `nucleus_request_spans` and producer counters without adding
-  nested intervals. This attribution relies on serialized requests and
-  must change when ownership moves.
+  nested intervals. The desktop, the display and the renderer record at the
+  same time, so a counter belongs to the interval open on the thread that
+  wrote it. Record with raw scheduler and mark events, which carry the
+  thread.
 - Check dropped events, unmatched submissions, discarded frames and
   signed margins before computing tails. `nucleus_deadlines` names
   the first observed boundary past the target, separately from flip

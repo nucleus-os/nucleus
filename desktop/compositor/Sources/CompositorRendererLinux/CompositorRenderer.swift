@@ -7,6 +7,10 @@ package import NucleusGraphics
 // `OffscreenPresenter` renders virtual outputs into offscreen targets, both
 // over this renderer's core.
 //
+// Whoever creates a renderer owns it and alone calls it: the session's
+// `RenderOwner` on a thread of its own, the virtual outputs' backend on the
+// main actor.
+//
 // LIFETIME: every GPU object retains the Vulkan device it was created on, and
 // every DRM object the DRM device, so each device ends after the last of them
 // whatever order they release in. The last reader of each client attachment
@@ -24,7 +28,6 @@ internal import Vulkan
 internal import VulkanC
 
 /// What the renderer asks of the presenter that puts its frames on outputs.
-@MainActor
 protocol RendererPresenter: AnyObject {
     /// Retain this explicitly synchronized attachment for potential
     /// scanout.
@@ -78,13 +81,25 @@ package struct ImportedClientBuffer {
     }
 }
 
-@MainActor
+/// What the desktop tells clients of a render device, fixed while the
+/// renderer lives.
+package struct RenderDeviceIdentity: Sendable {
+    /// The render node's `dev_t`, which names it to clients.
+    package let nodeID: UInt64
+    /// The client buffer layouts the renderer samples.
+    package let sampledFormats: [DmaBufFormatModifier]
+    /// The device and its driver, as session evidence.
+    package let description: String
+}
+
 @safe package final class CompositorRenderer {
     let core: RenderCore<VulkanRenderGPU>
     /// The render node of the renderer's GPU.
     let device: DrmDeviceLifetime
-    /// The render node's `dev_t`, which names it to clients.
-    package let renderNodeID: UInt64
+    package let identity: RenderDeviceIdentity
+    /// Hears once that the GPU stopped finishing copies and reads. The
+    /// renderer failed those waiting and refuses new ones from then on.
+    package var onCaptureStall: (() -> Void)?
     weak var presenter: (any RendererPresenter)?
 
     /// Adjust the colors `outputID` shows, from its next frame.
@@ -95,20 +110,17 @@ package struct ImportedClientBuffer {
     /// The acquire fences of the buffers the core shows next, for traces.
     private var pendingClientAcquires: [UInt64: SyncFile] = [:]
 
-    /// The render device and its driver, as session evidence.
-    package var deviceDescription: String { String(describing: core.gpu.deviceIdentity) }
     package var clientUploadStats: RenderCoreClientUploadStats { core.clientUploadStats }
 
     private init(
-        core: RenderCore<VulkanRenderGPU>, device: DrmDeviceLifetime, renderNodeID: UInt64
+        core: RenderCore<VulkanRenderGPU>, device: DrmDeviceLifetime, nodeID: UInt64
     ) {
         self.core = core
         self.device = device
-        self.renderNodeID = renderNodeID
+        identity = RenderDeviceIdentity(
+            nodeID: nodeID, sampledFormats: core.dmabufSupportedFormats(),
+            description: String(describing: core.gpu.deviceIdentity))
     }
-
-    /// The core belongs to this actor, so its release runs there.
-    isolated deinit {}
 
     /// Bring up the render device of the DRM render node at `path`, which the
     /// renderer opens and closes.
@@ -174,7 +186,7 @@ package struct ImportedClientBuffer {
             return nil
         }
         core.prepareBackdropScratch()
-        return CompositorRenderer(core: core, device: device, renderNodeID: deviceID)
+        return CompositorRenderer(core: core, device: device, nodeID: deviceID)
     }
 
     // MARK: Client buffers
@@ -274,10 +286,6 @@ package struct ImportedClientBuffer {
         surfaceIDs.compactMap { pendingClientAcquires.removeValue(forKey: $0) }
     }
 
-    package func dmabufSupportedFormats() -> [DmaBufFormatModifier] {
-        core.dmabufSupportedFormats()
-    }
-
     package func canImportSurfaceDmabuf(
         fd: Int32,
         width: UInt32,
@@ -296,7 +304,7 @@ package struct ImportedClientBuffer {
     /// Copy `request.outputID`'s next frame; see `RenderCore.requestFrameCopy`.
     package func requestFrameCopy(
         _ id: UInt64, _ request: FrameCopyRequest<VulkanFrameTarget>,
-        completion: @escaping @MainActor (FrameCopyOutcome) -> Void
+        completion: @escaping (FrameCopyOutcome) -> Void
     ) -> Bool {
         core.requestFrameCopy(id, request, completion: completion)
     }
@@ -309,7 +317,7 @@ package struct ImportedClientBuffer {
     package func copyLayers(
         _ id: UInt64, _ request: LayerCopyRequest<VulkanFrameTarget>,
         adopted publication: ScenePublication,
-        completion: @escaping @MainActor (FrameCopyOutcome) -> Void
+        completion: @escaping (FrameCopyOutcome) -> Void
     ) -> Bool {
         core.copyLayers(id, request, adopted: publication, completion: completion)
     }
@@ -323,7 +331,7 @@ package struct ImportedClientBuffer {
     /// Copy what `request.outputID` shows now; see `RenderCore.copyShownFrame`.
     package func copyShownFrame(
         _ id: UInt64, _ request: FrameCopyRequest<VulkanFrameTarget>,
-        completion: @escaping @MainActor (FrameCopyOutcome) -> Void
+        completion: @escaping (FrameCopyOutcome) -> Void
     ) -> Bool {
         core.copyShownFrame(id, request, completion: completion)
     }
@@ -343,7 +351,7 @@ package struct ImportedClientBuffer {
     /// `RenderCore.beginReadSurfaceTextureBGRA`.
     package func beginReadSurfaceTextureBGRA(
         _ id: UInt64, clientSurfaceID: UInt32,
-        completion: @escaping @MainActor (RenderCorePixelCapture?) -> Void
+        completion: @escaping (RenderCorePixelCapture?) -> Void
     ) -> Bool {
         core.beginReadSurfaceTextureBGRA(
             id, clientSurfaceID: UInt64(clientSurfaceID), completion: completion)
@@ -388,11 +396,8 @@ package struct ImportedClientBuffer {
         core.releaseRetiredSnapshots()
         core.pollCaptureWork()
         if core.gpu.hasRetiringClientImages { core.releaseRetiredGpuResources() }
+        if core.captureWorkStalled { onCaptureStall.take()?() }
     }
-
-    /// Whether the GPU stopped finishing copies and reads. The renderer failed
-    /// those waiting and refuses new ones from then on.
-    package var captureWorkStalled: Bool { core.captureWorkStalled }
 
     /// Wait for the device to finish every submission.
     package func waitForGpuIdle() { core.waitForGpuIdle() }

@@ -1,0 +1,196 @@
+import Glibc
+internal import NucleusSynchronization
+import Testing
+
+@testable import CompositorRendererLinux
+
+/// The thread a renderer lives on runs what it is given in one order, and the
+/// desktop hears its answers in turns of its own. Each wait here ends with
+/// what it waits for; the limits only keep a failure from hanging.
+@Suite struct RenderThreadTests {
+    /// Something that lives on the thread, as a renderer does.
+    private actor Resident {
+        private let thread: RenderThread
+        nonisolated var unownedExecutor: UnownedSerialExecutor {
+            unsafe thread.asUnownedSerialExecutor()
+        }
+        private let log: ReleaseLog
+
+        init(on thread: RenderThread, log: ReleaseLog) {
+            self.thread = thread
+            self.log = log
+        }
+
+        /// Returns the kernel's number of the thread it ran on.
+        func note(_ name: String) -> Int32 {
+            log.handler(name)()
+            return gettid()
+        }
+
+        nonisolated func post(_ name: String) {
+            thread.perform {
+                self.assumeIsolated { resident in _ = resident.note(name) }
+            }
+        }
+
+        isolated deinit { log.handler("resident")() }
+    }
+
+    /// Runs `released` once nothing holds it.
+    private final class Token: Sendable {
+        private let released: @Sendable () -> Void
+        init(_ released: @escaping @Sendable () -> Void) { self.released = released }
+        deinit { released() }
+    }
+
+    private static func wait(for done: () -> Bool) {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+        while !done(), ContinuousClock.now < deadline { usleep(1_000) }
+    }
+
+    /// Closures and an actor's jobs share the thread and their order.
+    @MainActor
+    @Test func callsAndJobsRunInTheOrderTheyWereGiven() async throws {
+        let log = ReleaseLog()
+        let thread = try #require(RenderThread(name: "nucleus-test"))
+        defer { thread.end() }
+        let resident = Resident(on: thread, log: log)
+        var expected: [String] = []
+        var threads: Set<Int32> = []
+        for round in 0..<100 {
+            resident.post("call \(round)")
+            threads.insert(await resident.note("job \(round)"))
+            expected += ["call \(round)", "job \(round)"]
+        }
+        #expect(log.released == expected)
+        #expect(threads.count == 1)
+        #expect(!threads.contains(gettid()))
+    }
+
+    /// Whoever awaits a job finds nothing left of what was given before it,
+    /// so an awaited end leaves nothing on the thread.
+    @MainActor
+    @Test func whatACallHeldIsGoneWhenTheNextJobRuns() async throws {
+        let log = ReleaseLog()
+        let thread = try #require(RenderThread(name: "nucleus-test"))
+        defer { thread.end() }
+        let resident = Resident(on: thread, log: log)
+        for round in 0..<100 {
+            let token = Token(log.handler("token \(round)"))
+            thread.perform { withExtendedLifetime(token) {} }
+            _ = consume token
+            _ = await resident.note("job \(round)")
+        }
+        #expect(log.released == (0..<100).flatMap { ["token \($0)", "job \($0)"] })
+    }
+
+    /// An idle thread takes a turn, then sleeps until new work or what the
+    /// turn named.
+    @Test func anIdleThreadTurnsWhenWhatItWaitsForIsReady() throws {
+        let thread = try #require(RenderThread(name: "nucleus-test"))
+        defer { thread.end() }
+        var ends: [Int32] = [-1, -1]
+        try #require(unsafe pipe2(&ends, O_CLOEXEC | O_NONBLOCK) == 0)
+        let (reader, writer) = (ends[0], ends[1])
+        defer {
+            close(reader)
+            close(writer)
+        }
+        let turns = Lock(0)
+        let received = Lock(0)
+        thread.turn = {
+            turns.withLock { $0 += 1 }
+            var byte: UInt8 = 0
+            while unsafe read(reader, &byte, 1) == 1 { received.withLock { $0 += 1 } }
+            return .init(descriptors: [reader])
+        }
+        // The first turn follows the first work.
+        thread.perform {}
+        Self.wait { turns.withLock { $0 } > 0 }
+        for count in 1...10 {
+            var byte: UInt8 = 1
+            #expect(unsafe write(writer, &byte, 1) == 1)
+            Self.wait { received.withLock { $0 } == count }
+            #expect(received.withLock { $0 } == count)
+        }
+
+        // A limit ends the sleep too, with nothing else to wait for.
+        turns.withLock { $0 = 0 }
+        thread.turn = {
+            turns.withLock { $0 += 1 }
+            return .init(timeoutNs: 1_000_000)
+        }
+        thread.perform {}
+        Self.wait { turns.withLock { $0 } >= 5 }
+        #expect(turns.withLock { $0 } >= 5)
+    }
+
+    /// The thread runs what it was given before it goes, also the release of
+    /// what lives on it, and takes nothing with it.
+    @Test func anEndedThreadFinishesAndGoes() throws {
+        let log = ReleaseLog()
+        weak var released: RenderThread?
+        do {
+            let thread = try #require(RenderThread(name: "nucleus-test"))
+            released = thread
+            let resident = Resident(on: thread, log: log)
+            for round in 0..<10 { resident.post("call \(round)") }
+            let token = Token(log.handler("turn"))
+            thread.turn = {
+                withExtendedLifetime(token) {}
+                return .init()
+            }
+            thread.perform { thread.end() }
+        }
+        Self.wait { released == nil && log.released.count == 12 }
+        #expect(released == nil)
+        #expect(log.released.prefix(10) == (0..<10).map { "call \($0)" }[...])
+        #expect(Set(log.released.suffix(2)) == ["resident", "turn"])
+    }
+
+    /// Answers wait for a turn, wake the desktop once for each, and come in
+    /// the order they were given.
+    @MainActor
+    @Test func answersWaitForATurnAndWakeTheDesktopOnce() async throws {
+        let wakes = Lock(0)
+        let answers = RenderAnswers { wakes.withLock { $0 += 1 } }
+        let log = ReleaseLog()
+        let thread = try #require(RenderThread(name: "nucleus-test"))
+        defer { thread.end() }
+        let resident = Resident(on: thread, log: log)
+        var heard: [Int] = []
+        let hear: @MainActor (Int) -> Void = { heard.append($0) }
+        thread.perform { [answers] in
+            for value in 0..<3 {
+                // One asked for during a turn waits for the next.
+                answers.add {
+                    hear(value)
+                    answers.add { hear(value + 10) }
+                }
+            }
+        }
+        _ = await resident.note("asked")
+        #expect(heard.isEmpty)
+        #expect(wakes.withLock { $0 } == 1)
+        answers.deliver()
+        #expect(heard == [0, 1, 2])
+        #expect(wakes.withLock { $0 } == 2)
+        answers.deliver()
+        #expect(heard == [0, 1, 2, 10, 11, 12])
+        answers.deliver()
+        #expect(heard.count == 6)
+        #expect(wakes.withLock { $0 } == 2)
+    }
+
+    /// The last answers are heard when no turn is left, wherever their last
+    /// holder lets go.
+    @MainActor
+    @Test func answersThatNoTurnHeardAreHeardWithTheLastHolder() async throws {
+        let thread = try #require(RenderThread(name: "nucleus-test"))
+        defer { thread.end() }
+        await withCheckedContinuation { heard in
+            let answers = RenderAnswers(wake: {})
+            thread.perform { answers.add { heard.resume() } }
+        }
+    }
+}

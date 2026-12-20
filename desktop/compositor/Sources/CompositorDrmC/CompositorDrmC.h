@@ -17,6 +17,8 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <unistd.h>
+/* The render thread's wake, which Swift's Glibc module leaves out. */
+#include <sys/eventfd.h>
 #include <sys/ioctl.h>
 
 /* Upstream libdrm: the generic helpers (device enumeration, caps, syncobj,

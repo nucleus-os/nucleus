@@ -15,10 +15,9 @@ struct RenderAnswerTests {
     @Test func gpuDRM_refusalsWaitForTheTurnAndCancelledRequestsGetNone() throws {
         let fixture = try makeFixture()
         let server = fixture.desktop.server
-        let turns = try #require(fixture.desktop.backend.renderService)
+        let backend = fixture.desktop.backend
         let service = try #require(server.renderService)
-        turns.takeTurn()
-        #expect(turns.nextTurnDelay == nil)
+        backend.takeTurn()
 
         var answers: [String] = []
         // Without planes nothing can be imported, and no output has this ID.
@@ -52,18 +51,17 @@ struct RenderAnswerTests {
         service.cancelFrameCopy(copies[0])
         service.cancelReadSurface(reads[1])
         #expect(answers.isEmpty)
-        #expect(turns.nextTurnDelay == 0)
 
-        turns.takeTurn()
+        backend.takeTurn()
         #expect(
             answers == [
-                "copy 1", "read 0: nothing", "probe: false", "retired", "refused", "no snapshot",
+                "copy 1", "read 0: nothing", "probe: false", "refused", "retired", "no snapshot",
             ])
-        #expect(turns.nextTurnDelay == 0)
         answers = []
-        turns.takeTurn()
+        backend.takeTurn()
         #expect(answers == ["probe in a turn"])
-        #expect(turns.nextTurnDelay == nil)
+        backend.takeTurn()
+        #expect(answers == ["probe in a turn"])
     }
 
     /// The reply to a frame names the copies the frame took. Their pixels
@@ -71,7 +69,6 @@ struct RenderAnswerTests {
     @Test func gpuDRM_aFramesReplyNamesTheCopiesItTook() throws {
         let fixture = try makeFixture()
         let desktop = fixture.desktop
-        let turns = try #require(desktop.backend.renderService)
         for _ in 0..<3 { fixture.presentFrame() }
 
         var reports: [String] = []
@@ -86,7 +83,7 @@ struct RenderAnswerTests {
         #expect(reports.first == "taken")
         let deadline = ContinuousClock.now + .seconds(10)
         while reports.count < 2, ContinuousClock.now < deadline {
-            turns.takeTurn()
+            desktop.backend.takeTurn()
             usleep(1_000)
         }
         #expect(reports == ["taken", "64 wide"])

@@ -254,11 +254,14 @@ extension DRMScanoutPresenter {
     ) async throws(OutputAttachFailure) -> PreparedOutput {
         let binding = try display.makeBinding(proposed, attachment)
         let planes = display.planeFacts(of: binding)
-        let buffers = try await frames.prepareBuffers(
-            ScanoutBufferRequest(
-                outputID: binding.outputID, generation: binding.generation, planes: planes,
-                width: binding.drm.width, height: binding.drm.height,
-                color: attachment.color, modifier: modifier))
+        let request = ScanoutBufferRequest(
+            outputID: binding.outputID, generation: binding.generation, planes: planes,
+            width: binding.drm.width, height: binding.drm.height,
+            color: attachment.color, modifier: modifier)
+        let buffers = try await renderer.run { frames throws(OutputAttachFailure) in
+            try frames.prepareBuffers(request)
+        }
+        guard let buffers else { throw .backendInactive }
         return PreparedOutput(
             binding: binding, planes: planes, buffers: buffers, attachment: attachment)
     }
@@ -285,7 +288,7 @@ extension DRMScanoutPresenter {
     package func attach(
         _ proposed: ConnectedOutput, _ attachment: OutputAttachment
     ) async throws(OutputAttachFailure) {
-        defer { frames.discardPrepared() }
+        defer { renderer.post { $0.discardPrepared() } }
         let prepared = try await prepare(proposed, attachment)
         try display.requireProposal(proposed.topologyGeneration)
         guard display.bindings[proposed.id] == nil else { throw .priorFlipPending }
@@ -300,7 +303,7 @@ extension DRMScanoutPresenter {
         _ changes: OutputDeviceChanges, testing: Bool
     ) async -> RendererRetirementResult {
         if let refusal = refusal(of: changes, testing: testing) { return refusal }
-        defer { frames.discardPrepared() }
+        defer { renderer.post { $0.discardPrepared() } }
         let retiring = changes.retiring.sorted().compactMap { display.bindings[$0] }
         if !retiring.isEmpty || !changes.replace.isEmpty {
             let disabling = retiring.filter { changes.disable.contains($0.outputID) }
@@ -315,9 +318,9 @@ extension DRMScanoutPresenter {
             // through GPU and PRIME completion, even on kernel rejection.
             var fences: [SyncFile] = []
             for output in selected {
-                guard let fence = await frames.drawBlack(into: output.buffers) else {
-                    return .failed
-                }
+                let buffers = output.buffers
+                guard let fence = await renderer.run({ $0.drawBlack(into: buffers) }) ?? nil
+                else { return .failed }
                 fences.append(fence)
             }
             if let refusal = refusal(of: changes, testing: false) { return refusal }
@@ -389,6 +392,7 @@ extension DRMScanoutPresenter {
                     output.binding.outputID, output.buffers.layouts.filter { $0 != chosen }
                 )
             })
+        let kept = Set(preferred.map(\.binding.generation))
         for layouts in DeviceLayoutSearch(modifiers: modifiers, overlays: []) {
             let outputs = await replacements(changes.replace, in: layouts, or: preferred)
             if let refusal = refusal(of: changes, testing: testing) {
@@ -399,7 +403,7 @@ extension DRMScanoutPresenter {
             {
                 return .success(outputs)
             }
-            frames.discardPrepared(keeping: preferred.map(\.buffers))
+            renderer.post { $0.discardPrepared(keeping: kept) }
         }
         return .failure(ChangeRefusal(result: .failed))
     }

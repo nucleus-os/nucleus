@@ -124,7 +124,16 @@ import Testing
             close(fds[0])
             close(fds[1])
         }
-        let ownedFence = dup(fds[0])
+        // Another thread can take a closed descriptor's number at once, so the
+        // pipe's other end tells when the fence closed.
+        var fence: [Int32] = [-1, -1]
+        #expect(unsafe pipe(&fence) == 0)
+        let (observer, ownedFence) = (fence[0], fence[1])
+        defer { close(observer) }
+        func isHeld() -> Bool {
+            var end = pollfd(fd: observer, events: 0, revents: 0)
+            return unsafe poll(&end, 1, 0) == 0
+        }
         let device = DrmDeviceLifetime(adopting: -1) { _ in }
         var buffer = ClientScanoutBuffer.retain(
             gemTable: GemHandleTable(device: device),
@@ -134,9 +143,9 @@ import Testing
             attachment: ClientAttachment(retired: {}),
             acquireFence: SyncFile(adopting: ownedFence))
         #expect(buffer?.acquireFence?.fileDescriptor == ownedFence)
-        #expect(fcntl(ownedFence, F_GETFD) != -1)
+        #expect(isHeld())
         buffer = nil
-        #expect(fcntl(ownedFence, F_GETFD) == -1)
+        #expect(!isHeld())
     }
 
     @Test(arguments: [true, false])

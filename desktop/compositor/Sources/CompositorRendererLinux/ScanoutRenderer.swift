@@ -21,8 +21,7 @@ internal import VulkanC
 /// LIFETIME: a buffer retains its framebuffer, GBM device and Vulkan device,
 /// and the display keeps the ones it scans out by their reservations, so this
 /// half and the display's release in any order.
-@MainActor
-@safe final class ScanoutRenderer: @MainActor DirectScanoutPresenter {
+@safe final class ScanoutRenderer: DirectScanoutPresenter {
     /// The render device whose frames the displays scan out.
     let renderer: CompositorRenderer
     var core: RenderCore<VulkanRenderGPU> { renderer.core }
@@ -66,7 +65,7 @@ internal import VulkanC
     }
 
     /// Submitted frames still draw into the buffers and signal their fences.
-    isolated deinit {
+    deinit {
         renderer.waitForGpuIdle()
         for outputID in swapchains.keys { core.detachOutputGeometry(outputID: outputID) }
         rendererDrmLog.info("released")
@@ -84,7 +83,7 @@ internal import VulkanC
     func draw(
         _ request: ScanoutFrameRequest, of publication: ScenePublication,
         colorAdjustment: OutputColorAdjustment
-    ) async -> ScanoutDrawing {
+    ) -> ScanoutDrawing {
         tracing(request) {
             renderer.adopt(publication)
             if swapchains[request.outputID]?.generation == request.generation {
@@ -99,7 +98,7 @@ internal import VulkanC
     /// is adopted.
     func compose(
         _ request: ScanoutFrameRequest, of publication: ScenePublication
-    ) async -> ScanoutDrawing {
+    ) -> ScanoutDrawing {
         tracing(request) { draw(request, adopted: publication, composing: true) }
     }
 
@@ -507,7 +506,7 @@ internal import VulkanC
     /// before they are attached.
     func prepareBuffers(
         _ request: ScanoutBufferRequest
-    ) async throws(OutputAttachFailure) -> PreparedScanoutBuffers {
+    ) throws(OutputAttachFailure) -> PreparedScanoutBuffers {
         let outputID = request.outputID
         let planes = request.planes
         let hdr = request.color.hdr != nil
@@ -645,7 +644,7 @@ internal import VulkanC
 
     /// Write black into the first of `buffers`, for a modeset that shows it
     /// before any frame. Returns the fence that signals the write.
-    func drawBlack(into buffers: PreparedScanoutBuffers) async -> SyncFile? {
+    func drawBlack(into buffers: PreparedScanoutBuffers) -> SyncFile? {
         guard let swapchain = prepared[buffers.generation] else { return nil }
         swapchain.finalPassHistory.invalidate()
         guard
@@ -666,9 +665,9 @@ internal import VulkanC
         attach(ready, attachment)
     }
 
-    /// Let go of the prepared buffers no display took, but those `kept`.
-    func discardPrepared(keeping kept: [PreparedScanoutBuffers] = []) {
-        let kept = Set(kept.map(\.generation))
+    /// Let go of the prepared buffers no display took, but those for the
+    /// bindings `kept`.
+    func discardPrepared(keeping kept: Set<UInt64> = []) {
         prepared = prepared.filter { kept.contains($0.key) }
     }
 

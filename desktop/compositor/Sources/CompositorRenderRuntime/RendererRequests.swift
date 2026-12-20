@@ -8,8 +8,9 @@ package import Renderer
 internal import RendererVulkan
 import Tracy
 
-// The desktop's requests in the renderer's terms. Each call says whether the
-// renderer took the request; one it refused is never heard of again.
+// The desktop's requests in the renderer's terms, as they run where the
+// renderer lives. Each call says whether the renderer took the request; one it
+// refused is never heard of again.
 
 extension FrameCopyPixels: RenderFrameCopyPixels {}
 
@@ -26,9 +27,7 @@ extension RenderDmabuf {
 }
 
 extension CompositorRenderer {
-    func importDmabuf(
-        _ request: RenderDmabufImport, retired: @escaping @Sendable () -> Void
-    ) -> Bool {
+    func importDmabuf(_ request: RenderDmabufImport, attachment: ClientAttachment) -> Bool {
         let zone = Trace.beginZone("renderer.buffer_import")
         defer { zone.end() }
         let buffer = request.buffer
@@ -44,7 +43,7 @@ extension CompositorRenderer {
                     fd: planes.first?.fd ?? -1, width: buffer.width, height: buffer.height,
                     drmFormat: buffer.drmFormat, modifier: buffer.modifier, planes: planes,
                     content: request.content),
-                attachment: ClientAttachment(retired: retired),
+                attachment: attachment,
                 acquireFence: request.acquireFence?.rawValue)
         }
     }
@@ -67,7 +66,7 @@ extension CompositorRenderer {
 
     func copyFrame(
         _ id: UInt64, _ copy: RenderFrameCopy,
-        completion: @escaping @MainActor (RenderFrameCopyOutcome) -> Void
+        completion: @escaping (RenderFrameCopyOutcome) -> Void
     ) -> Bool {
         guard let width = Int32(exactly: copy.width), let height = Int32(exactly: copy.height),
             width > 0, height > 0,
@@ -90,7 +89,7 @@ extension CompositorRenderer {
     /// them.
     func copyLayers(
         _ id: UInt64, _ copy: RenderLayerCopy, adopted publication: ScenePublication,
-        completion: @escaping @MainActor (RenderFrameCopyOutcome) -> Void
+        completion: @escaping (RenderFrameCopyOutcome) -> Void
     ) -> Bool {
         guard let width = Int32(exactly: copy.width), let height = Int32(exactly: copy.height),
             width > 0, height > 0,
@@ -136,7 +135,7 @@ extension CompositorRenderer {
 
     func readSurface(
         _ id: UInt64, clientSurfaceID: UInt32,
-        completion: @escaping @MainActor (RenderPixelCapture?) -> Void
+        completion: @escaping (RenderPixelCapture?) -> Void
     ) -> Bool {
         beginReadSurfaceTextureBGRA(id, clientSurfaceID: clientSurfaceID) { capture in
             completion(

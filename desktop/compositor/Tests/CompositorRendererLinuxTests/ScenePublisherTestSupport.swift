@@ -24,14 +24,23 @@ extension ScenePublisher {
 }
 
 extension DRMScanoutPresenter {
-    /// Publish `scene` as it is now and show it on `id` under `cursor`, as
-    /// the desktop's frame request does.
+    /// Run `work` with the renderer, on its thread and after everything asked
+    /// of it before.
+    func onRenderer<Answer: Sendable>(
+        _ work: @Sendable (ScanoutRenderer) throws -> Answer
+    ) async throws -> Answer {
+        let answer = try await renderer.run(work)
+        return try requireValue(answer, "the renderer ended")
+    }
+
+    /// Publish the scene in `store` as it is now and show it on `id` under
+    /// `cursor`, as the desktop's frame request does.
     func renderOutput(
-        _ id: UInt64, of scene: ScenePublisher<VulkanRenderGPU>, cursor: OutputCursor? = nil
+        _ id: UInt64, of store: RetainedTreeStore, cursor: OutputCursor? = nil
     ) async throws -> OutputRenderResult {
         let binding = try requireValue(display.bindings[id], "the output has no binding")
         let publication = try requireValue(
-            scene.publish(), "the store had no room for the scene")
+            store.publishScene(), "the store had no room for the scene")
         return await renderOutput(
             id, generation: binding.generation, requestID: 1, publication: publication,
             colorAdjustment: .init(), cursor: cursor, scanout: nil)

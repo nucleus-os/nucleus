@@ -1,10 +1,12 @@
 # Render concurrency and presentation pipeline
 
-Status: active. Phase 2 is complete on the current executor. The [frame inspector](render-benchmarking.md#frame-inspector)
-connects native responses and 4K presentation to the current synchronous renderer.
-Phase 3 is active on the current executor. Its [request and outcome contract](#frame-requests-and-replies)
-is in place. Freeze the Phase 1 baseline before any owner leaves the main
-actor. [Desktop concurrency](../desktop/desktop-concurrency-plan.md)
+Status: active. Phase 2 is complete. The [frame inspector](render-benchmarking.md#frame-inspector)
+connects native responses and 4K presentation to the renderer. Phase 3 is
+active. Its [request and outcome contract](#frame-requests-and-replies) is
+in place and the compositor's [renderer runs on its own thread](#the-render-owner).
+The display still shares the main actor. Measure the Phase 1 baselines from
+the [last build before that move](render-benchmarking.md#render-ownership-baseline).
+[Desktop concurrency](../desktop/desktop-concurrency-plan.md)
 Phase 3 is complete. Recheck the [service budgets](../desktop/desktop-handoff-qualification.md#service-budgets)
 as each owner moves.
 Pause after Phase 3 for desktop input and cursor work. Resume through Phase 7
@@ -45,15 +47,16 @@ separately from native display latency.
 
 ## Current constraint
 
-`RetainedTreeStore`, `DRMOutputBackend`, `RenderCore`, presentation backends, frame
-planning, Graphite recording, Vulkan submission, and DRM event handling all
-run on the main actor today. `RenderCore.planFrame` plans from an adopted
-publication before target acquisition. `FrameDriver.renderFrame` resolves producers
-before calculating damage, then performs ordered composition, recording
-snap and submission on the synchronous frame path. The GPU
-submission is asynchronous and image decoding already has a worker boundary,
-but a CPU-heavy frame delays the same compositor loop that dispatches Wayland,
-input, policy, and presentation events.
+On the Linux compositor's displays, planning, recording and submission run
+on the [render owner's thread](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation).
+`RetainedTreeStore`, `DRMOutputBackend` and the display device stay on the main
+actor, so atomic commits, flips and modesets still share the loop that
+dispatches Wayland, input and policy. `RenderCore.planFrame` plans from an
+adopted publication before target acquisition. `FrameDriver.renderFrame`
+resolves producers before calculating damage, then composes, snaps and
+submits one output's frame at a time, so a CPU-heavy frame delays the next
+output's. Applications, virtual outputs, macOS and Android still plan and
+record on their main actor.
 
 Preserve [structural resource lifetime](../architecture/nucleus-runtime-architecture.md#resource-lifetime)
 as ownership moves. A parent outlives its children and final native disposal
@@ -172,8 +175,8 @@ as a gate at each transition that changes shared rendering.
 ## Phase 1 — Establish complete frame-stage evidence
 
 Use the [baseline audit](render-benchmarking.md#render-ownership-baseline) to distinguish
-workload coverage from frozen acceptance limits. Keep the current executor
-and production rendering path through this gate.
+workload coverage from frozen acceptance limits. Measure each baseline on
+the executor and production rendering path that the change replaces.
 
 Freeze only what moving an owner can change:
 
@@ -181,10 +184,12 @@ Freeze only what moving an owner can change:
 - Input and Wayland response under render load.
 - Sustained commits in each clock state.
 
-Freeze them immediately before the first owner leaves the main actor. The
-[Phase 3 contract](#frame-requests-and-replies) changed the dispatch path
-these runs measure. The window transition control [cost the same](render-benchmarking.md#across-the-request-contract)
-on each side of it. Freeze on a build whose main run loop [waits for events itself](native-render-qualification.md#reactor-resume-after-idle).
+Freeze them on the [last build](render-benchmarking.md#render-ownership-baseline)
+whose owners all share the main actor. The renderer has moved since, so
+check that build out to measure it. It carries the [Phase 3 contract](#frame-requests-and-replies),
+which changed the dispatch path these runs measure. The window transition
+control [cost the same](render-benchmarking.md#across-the-request-contract)
+on each side of that contract. Its main run loop [waits for events itself](native-render-qualification.md#reactor-resume-after-idle).
 Earlier builds passed them through worker threads, which skipped
 refreshes at random.
 
@@ -267,8 +272,8 @@ and peak memory. Compare matched candidate pairs at Phases 3, 4, 6, 7, 8 and 9.
 
 Gate this phase with focused telemetry and benchmark tests plus the applicable
 `collider test 'gpu-headless.*' 'gpu-drm.*'` selections. Record the three
-ownership baselines in the render benchmarking contract before changing
-executor ownership.
+ownership baselines in the render benchmarking contract before judging
+what a moved owner costs.
 
 ## Phase 2 — Publish an immutable render snapshot
 
@@ -302,11 +307,12 @@ Retire shared buffers after the last output, capture or submission use.
 
 ## Phase 3 — Separate rendering, GPU submission and display ownership
 
-Work in this order. The request and outcome contract is in place on the
-existing executor. Finish the three ownership baselines in Phase 1 and
-freeze them. Move the render owner together with staging memory, then the
-display owner, then run the driver stall below. The display owner waits
+Work in this order. The request and outcome contract is in place and the
+renderer runs on [its own thread](#the-render-owner). Stall its recording as
+[below](#move-each-owner) and give it the release of staging memory. Then
+move the display owner and run the driver stall. The display owner waits
 on [its own ring](native-render-qualification.md#reactor-resume-after-idle).
+Finish the three ownership baselines in Phase 1 before comparing executors.
 
 ### Frame requests and replies
 
@@ -335,13 +341,12 @@ Attribute that demand before Phase 4 changes scheduling.
 
 The renderer holds no scene. The desktop [publishes](../architecture/nucleus-runtime-architecture.md#cursor-topology-and-publication)
 for each frame request and window copy and settles the tree from the
-replies. Keep publications in the order they were made across the render
-owner's handoff.
+replies. The render owner takes publications in the order they were made.
 
 Each request carries its cursor, its color adjustment and its scanout
 candidate. Client images reach the renderer in one order with the requests,
-so a frame shows every image sent before it and none sent after. Keep that
-single order across the handoff.
+so a frame shows every image sent before it and none sent after. The render
+owner's thread keeps that single order.
 
 The desktop calls the [display's planes](../../desktop/compositor/Sources/CompositorServer/DisplayPlanes.swift)
 directly for three things: to move a cursor without a frame, to ask whether
@@ -354,8 +359,7 @@ itself. It names client surfaces, snapshots and copies, and every request
 reaches the renderer without an answer. The renderer takes requests in the
 order made and [reports each outcome later](../architecture/nucleus-runtime-architecture.md#compositor-ownership),
 also one it knows at once. The [desktop's side of the service](../../desktop/compositor/Sources/CompositorRenderRuntime/DesktopRenderService.swift)
-keeps who asked and hears the answers in the desktop's turn. That turn also
-polls the GPU, which becomes the render owner's own work when it moves.
+keeps who asked and hears the answers in the desktop's turn.
 
 Staging for client copies follows the same contract. The Wayland display
 [asks for it](../desktop/wayland/swift-wayland-architecture.md#memory-for-a-snapshot)
@@ -368,10 +372,7 @@ The render core and its GPU backends name no actor.
 on any thread. A [GPU test](../../desktop/compositor/Tests/CompositorRendererLinuxTests/RenderOwnerTests.swift)
 blocks the main actor while another thread brings a renderer up, shows a
 client image that a third thread filled, takes a snapshot and releases
-everything. On December 20, 2026 it passed on the RTX 4090. Every host
-still creates its core on the main actor. The compositor's
-[render device](../../desktop/compositor/Sources/CompositorRendererLinux/CompositorRenderer.swift)
-and presenters are declared there and move with their owners.
+everything. On December 20, 2026 it passed on the RTX 4090.
 
 The core [settles a frame](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
 by its display's answer, which can come after the call that offered it. A
@@ -410,23 +411,33 @@ replace a binding while its frame is drawn and hold a copy until the
 display takes its frame. On December 20, 2026 the DRM lane passed on the
 RTX 4090.
 
-Four things rest on both halves and the desktop sharing a thread. Settle
-each with the move that ends it:
+### The render owner
 
-- A reply that arrives after `render` returned changes nothing the desktop
-  waits on. The render owner's answers go through one locked queue that
-  wakes the reactor.
-- A buffer that becomes ready while a blocked reply travels finds no request
-  waiting. Keep the readiness until the reply arrives.
-- Shutdown waits for frames still being drawn, so the display device's last
-  release stays with its owner.
-- The [frame inspector](render-benchmarking.md#frame-inspector) assigns
-  counters to the enclosing interval by time across the process. Assign them
-  by thread once two owners record.
+The compositor's renderer lives on [a thread of its own](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
+from bring-up to the release of its device. It draws, imports, uploads,
+copies and collects what the GPU finished there. Requests and publications
+share one order, and answers wake the desktop. The desktop runs until each
+answer, also during bring-up, an output change and shutdown. A trace of a
+virtual session on December 20, 2026 shows every drawing, import, upload
+and snapshot on that thread, and every commit, flip and client dispatch on
+the desktop's.
+
+The [thread's tests](../../desktop/compositor/Tests/CompositorRendererLinuxTests/RenderThreadTests.swift)
+check the order of posted and awaited work, that nothing a request held
+outlives it, how an idle thread wakes, that an ended thread finishes and
+goes, and that answers wait for a turn. The [readiness tests](../../desktop/compositor/Tests/CompositorRenderRuntimeTests/OutputReadinessTests.swift)
+let an output turn ready before the reply that says it could not take a
+frame. On December 20, 2026 the DRM lane and the virtual sessions passed on
+the RTX 4090 with the renderer on its thread.
+
+The display device stays on the main actor. Its owner's move ends three
+things that rest on that: the desktop asks its planes and gets the answer
+at once, the reactor waits for its flips and completion fences, and its
+last release runs on the main actor.
 
 ### Move each owner
 
-After the move, stall recording with input, a Wayland request and an
+Stall recording with input, a Wayland request and an
 accepted flip pending. Require the desktop to dispatch both requests and
 the display owner to service the flip before releasing the stall. Then
 hold one display's credit and require another eligible output to advance.
@@ -454,35 +465,31 @@ wait for a worker. Host assembly selects the runtime and executor.
 
 [Swift Vulkan Phase 4](swift-vulkan-bindings-plan.md#phase-4--separate-handle-ownership-from-in-flight-use)
 established typed ownership, device generations and independent submission
-lifetimes on the current executor. Repeat the
+lifetimes before any owner moved. Repeat the
 [retirement checks](swift-vulkan-qualification.md#ownership-and-retirement)
-after the move. Keep command selection constant across this comparison.
+on the render owner's thread. Keep command selection constant across this
+comparison.
 
-Move frame scheduling and GPU execution off the main actor. Use one GPU
-owner per render device for encoders, the Graphite context, imported
-images, cache registries, queue submission and GPU retirement. Give the
-owner one submission ledger independent of the recording API. Start
-with the scheduler and serial recording on the render executor. Keep scheduling decisions
-independent of mutable GPU state. Phase 4 hands pure preparation to bounded
-workers. Phase 8 decides where independent recording pays for itself.
+Use one GPU owner per render device for encoders, the Graphite context,
+imported images, cache registries, queue submission and GPU retirement.
+Give the owner one submission ledger independent of the recording API. The
+desktop still schedules each frame and the render owner records serially.
+Phase 6 moves scheduling. Keep its decisions independent of mutable GPU
+state. Phase 4 hands pure preparation to bounded workers. Phase 8 decides
+where independent recording pays for itself.
 
-Give the same owner the staging that client copiers fill. The Wayland
-owner already keeps the charges and requests each slot, bounds granted,
-idle and retiring storage by bytes and slots, and waits for none of it
-while the desktop runs. Two parts remain:
+The same owner allocates the staging that client copiers fill. The Wayland
+owner keeps the charges and requests each slot, bounds granted, idle and
+retiring storage by bytes and slots, and waits for none of it while the
+desktop runs. The release remains: the [snapshot cache](../../bindings/wayland/Sources/WaylandServer/WaylandShmSnapshot.swift)
+destroys memory on its own queue, once every output is idle or credit is
+short. The device owner orders destruction with allocation and upload.
+Retire in bounded batches that progress during continuous output work
+without delaying an urgent frame. Remove the idle-only batch.
 
-- The [render service](../../desktop/compositor/Sources/CompositorRenderRuntime/DesktopRenderService.swift)
-  still allocates the Vulkan memory on the main actor when the request
-  arrives. The device owner allocates it and answers.
-- The [snapshot cache](../../bindings/wayland/Sources/WaylandServer/WaylandShmSnapshot.swift)
-  destroys memory on its own queue, once every output is idle or credit
-  is short. The device owner orders destruction with allocation and
-  upload. Retire in bounded batches that progress during continuous
-  output work without delaying an urgent frame. Remove the idle-only batch.
-
-Move allocation and release with the owner. Keep copiers, image layout,
-reuse rules and idle-only retirement fixed until the executor comparison
-is frozen. Then change the retirement policy and measure it alone.
+Keep copiers, image layout, reuse rules and idle-only retirement fixed
+until the executor comparison is frozen. Then change the retirement policy
+and measure it alone.
 
 On Linux give each DRM display device a presentation owner with a dedicated
 reactor. Compare wakeup cost, cursor and input tails, CPU and idle power

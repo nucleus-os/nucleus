@@ -107,6 +107,15 @@ import VulkanC
         }
     }
 
+    /// The file `descriptor` names, where every DMA-BUF is one of its own.
+    /// Another thread can take a closed descriptor's number at once, so the
+    /// number alone never tells that it closed.
+    private static func file(_ descriptor: Int32) -> [UInt64]? {
+        var file = stat()
+        guard unsafe fstat(descriptor, &file) == 0 else { return nil }
+        return [UInt64(file.st_dev), UInt64(file.st_ino)]
+    }
+
     /// Keep three imports alive across each size transition.
     @Test func gpuDRM_retiringGbmTargetsReleaseTheirDescriptors() throws {
         let path = try requireProvisionedDrmRenderNode()
@@ -129,8 +138,10 @@ import VulkanC
                 let height = width * 9 / 16
                 for _ in 0..<3 {
                     if pool.count == 3 {
-                        let retired = pool.removeFirst().fileDescriptor
-                        #expect(fcntl(retired, F_GETFD) == -1 && errno == EBADF)
+                        let retired = pool[0].fileDescriptor
+                        let memory = try requireValue(Self.file(retired), "no open DMA-BUF")
+                        pool.removeFirst()
+                        #expect(Self.file(retired) != memory)
                     }
                     let image = try requireValue(
                         GbmRenderTarget(

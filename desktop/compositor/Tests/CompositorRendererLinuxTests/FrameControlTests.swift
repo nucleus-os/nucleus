@@ -16,9 +16,8 @@ extension VirtualDisplayTests {
     /// Keep the displayed color independent of overdraw. Move the expensive
     /// blends across the acquire boundary by recording on a second device.
     @Test func gpuDRM_frameControls() async throws {
-        let (presenter, scene, output) = try await virtualDisplay()
-        let renderer = presenter.renderer
-        let paints = scene.store.resourceHost.paintContents
+        let (presenter, store, output) = try await virtualDisplay()
+        let paints = store.resourceHost.paintContents
         let side: Float = 2048
         let client = try ExternalImageDmaBufTests.NodeCore(applicationName: "FrameControls")
         let images = WindowClientExternalImages(
@@ -34,17 +33,31 @@ extension VirtualDisplayTests {
             client.core.waitForGpuIdle()
             withExtendedLifetime((client, buffer)) {}
         }
-        let imported = ImportedClientBuffer(
-            identity: buffer, clientSurfaceID: 42, fd: buffer.keptDmaBufFd,
-            width: UInt32(side), height: UInt32(side), drmFormat: buffer.drmFormat,
-            modifier: buffer.modifier,
-            planes: buffer.planes.map {
-                DmaBufPlane(offset: UInt64($0.offset), rowPitch: UInt64($0.stride))
-            },
-            content: 1)
+        // Import the client's image, or what is left of it without its planes,
+        // and say which content the surface has then.
+        func register(
+            broken: Bool = false, attachment: ClientAttachment, acquireFence: SyncFile?
+        ) async throws -> (accepted: Bool, content: UInt64?) {
+            try await presenter.onRenderer { frames in
+                let planes = buffer.planes.map {
+                    DmaBufPlane(offset: UInt64($0.offset), rowPitch: UInt64($0.stride))
+                }
+                let accepted = frames.renderer.registerSurfaceDmabuf(
+                    ImportedClientBuffer(
+                        identity: buffer, clientSurfaceID: 42, fd: buffer.keptDmaBufFd,
+                        width: buffer.width, height: buffer.height, drmFormat: buffer.drmFormat,
+                        modifier: buffer.modifier, planes: broken ? [] : planes, content: 1),
+                    attachment: attachment, acquireFence: acquireFence?.fileDescriptor)
+                return (accepted, frames.renderer.core.clientContent(clientSurfaceID: 42))
+            }
+        }
         var flipped: (flip: ScanoutFlip, cost: CompositionCost?)?
-        presenter.display.onFlip = { [frames = presenter.frames] flip in
-            flipped = (flip, frames.noteFlipped(flip))
+        let report: @MainActor (ScanoutFlip, CompositionCost?) -> Void = { flipped = ($0, $1) }
+        presenter.display.onFlip = { [answers, renderer = presenter.renderer] flip in
+            renderer.post { frames in
+                let cost = frames.noteFlipped(flip)
+                answers.add { report(flip, cost) }
+            }
         }
         // The initial insertion is structural. Local damage requires both
         // snapshots to be free of structural changes.
@@ -69,12 +82,10 @@ extension VirtualDisplayTests {
                     buffer, width: Int32(side), height: Int32(side), color: fill,
                     blends: blends, core: client.core)
                 ready = signal
-                try requireTrue(
-                    renderer.registerSurfaceDmabuf(
-                        imported, attachment: ClientAttachment(retired: {}),
-                        acquireFence: signal.fence?.fileDescriptor),
-                    "client import failed")
-                #expect(renderer.core.clientContent(clientSurfaceID: 42) == 1)
+                let imported = try await register(
+                    attachment: ClientAttachment(retired: {}), acquireFence: signal.fence)
+                try requireTrue(imported.accepted, "client import failed")
+                #expect(imported.content == 1)
                 update.content = .external(ClientSurfaceID(raw: 42))
             } else {
                 let base = PaintCommand(
@@ -102,7 +113,7 @@ extension VirtualDisplayTests {
             } else {
                 transaction.propertyUpdates = [update]
             }
-            guard case .success = scene.store.ingest(transaction) else {
+            guard case .success = store.ingest(transaction) else {
                 throw VulkanLaneTestFailure.requirement("rejected \(control) scene")
             }
             var captured: WritebackFrame??
@@ -111,7 +122,7 @@ extension VirtualDisplayTests {
                 presenter.display.captureNextScannedOutFrame(outputID: output.id) {
                     captured = .some($0)
                 }, "no writeback")
-            let result = try await presenter.renderOutput(output.id, of: scene)
+            let result = try await presenter.renderOutput(output.id, of: store)
             #expect(result.outcome == .submitted)
             let frame = try requireValue(result.telemetry, "no composition for \(control)")
             let accepted = try requireValue(result.accepted, "no acceptance for \(control)")
@@ -119,11 +130,7 @@ extension VirtualDisplayTests {
             if control == .acquire {
                 #expect(accepted.contributions.map(\.content) == [1])
             }
-            let deadline = ContinuousClock.now.advanced(by: .seconds(5))
-            while (captured == nil || flipped == nil), ContinuousClock.now < deadline {
-                presenter.handleDrmEvents()
-                usleep(1_000)
-            }
+            serve(presenter) { captured != nil && flipped != nil }
             let (flip, sampled) = try requireValue(flipped, "no flip for \(control)")
             let cost = try requireValue(sampled, "no cost for \(control)")
             #expect(flip.frameSerial == accepted.frameSerial)
@@ -146,14 +153,12 @@ extension VirtualDisplayTests {
         // A buffer the renderer cannot import leaves the surface blank, not on
         // what it showed.
         let log = ReleaseLog()
-        var broken = imported
-        broken.planes = []
-        #expect(
-            !renderer.registerSurfaceDmabuf(
-                broken, attachment: ClientAttachment(retired: log.handler("broken")),
-                acquireFence: nil))
-        #expect(renderer.core.clientContent(clientSurfaceID: 42) == nil)
+        let refused = try await register(
+            broken: true, attachment: ClientAttachment(retired: log.handler("broken")),
+            acquireFence: nil)
+        #expect(!refused.accepted)
+        #expect(refused.content == nil)
         #expect(log.released == ["broken"])
-        #expect(presenter.prepareShutdown() == .complete)
+        await shutDown(presenter)
     }
 }

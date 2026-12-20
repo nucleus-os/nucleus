@@ -131,7 +131,9 @@ final class CompositorRuntime {
                 defaultScale: configuration.outputScale,
                 waylandDiagnostics: WaylandRuntimeDiagnostics(
                     traceProtocolEffects: configuration.traceProtocol),
-                makeBackend: { server in DRMOutputBackend(server: server) })
+                makeBackend: { server in
+                    DRMOutputBackend(server: server, wake: { reactor.wake() })
+                })
         else {
             close(exitSignalFD)
             return nil
@@ -442,9 +444,7 @@ final class CompositorRuntime {
                 let now = Self.monotonicNowNs()
                 timeout = now >= retry ? 0 : retry - now
             } else if paused {
-                // Nothing is shown, but clients still wait for the renderer's
-                // answers.
-                timeout = desktop.backend.renderService?.nextTurnDelay
+                timeout = nil
             } else {
                 timeout = earliestDeadlineNanoseconds()
             }
@@ -474,6 +474,16 @@ final class CompositorRuntime {
             if batch.wasExplicitlyWoken, renderWake.drain() {
                 desktop.frameDemand.requestFrame()
             }
+            // Before the clients, who may wait for a buffer or memory that an
+            // answer gives back.
+            if let renderService = desktop.backend.renderService {
+                renderService.deliverAnswers()
+                if renderService.hasStalled, !exitRequested {
+                    logRuntime(
+                        "capture: GPU completion made no progress; shutting down renderer safely")
+                    exitRequested = true
+                }
+            }
             let interactionEnd = interactionDeadline()
             if clientsReady && !exitRequested {
                 desktop.wayland.dispatch(until: interactionEnd)
@@ -496,14 +506,6 @@ final class CompositorRuntime {
                 refreshNightLight()
             }
             desktop.wayland.serviceContentUpdates(nowNs: desktop.server.layout.now())
-            if let renderService = desktop.backend.renderService {
-                renderService.takeTurn()
-                if renderService.hasStalled, !exitRequested {
-                    logRuntime(
-                        "capture: GPU completion made no progress; shutting down renderer safely")
-                    exitRequested = true
-                }
-            }
             desktop.wayland.flushClients(until: interactionEnd)
 
             // Post-drain: always dispatch libseat after the reactor batch.
@@ -561,8 +563,8 @@ final class CompositorRuntime {
     }
 
     /// The wait ceiling until the next frame is due: the earliest repaint deadline armed on any
-    /// output, the idle timer, or the renderer's next turn. Zero composes at once when a deadline has
-    /// passed. Idle and in-flight outputs contribute no timeout.
+    /// output or the idle timer. Zero composes at once when a deadline has passed. Idle and in-flight
+    /// outputs contribute no timeout, and neither does the renderer, whose answers wake the loop.
     private func earliestDeadlineNanoseconds() -> UInt64? {
         let now = Self.monotonicNowNs()
         var earliest: UInt64 = .max
@@ -574,9 +576,6 @@ final class CompositorRuntime {
         }
         if let clipboardDeadline = desktop.wayland.xwaylandClipboardDeadlineNs {
             earliest = min(earliest, clipboardDeadline)
-        }
-        if let renderDelay = desktop.backend.renderService?.nextTurnDelay {
-            earliest = min(earliest, now + renderDelay)
         }
         if let tick = desktop.nextTickNs() {
             earliest = min(earliest, tick)

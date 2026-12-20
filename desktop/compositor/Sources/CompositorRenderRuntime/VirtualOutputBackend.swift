@@ -148,11 +148,11 @@ package final class VirtualOutputBackend: OutputBackend {
     package weak var presentationSink: (any OutputPresentationSink)?
     private let server: NucleusCompositorServer
     /// The offscreen presenter frames composite through, once brought up on
-    /// a render node.
+    /// a render node. It and its renderer live on the main actor, so a frame
+    /// is composed by the time its request returns.
     package private(set) var presenter: OffscreenPresenter?
-    /// The server's render service, once brought up. Whoever drives the
-    /// desktop gives it a turn.
-    package private(set) var renderService: DesktopRenderService?
+    /// The server's render service, once brought up.
+    private var renderService: DesktopRenderService?
     private var declared: [UInt64: Output] = [:]
     private var attached: [UInt64: Attached] = [:]
     private var applied: Set<UInt64> = []
@@ -291,10 +291,20 @@ package final class VirtualOutputBackend: OutputBackend {
             return false
         }
         self.presenter = presenter
-        let service = DesktopRenderService(renderer: renderer)
+        // Whoever drives the desktop gives the backend its turns, so an answer
+        // has nothing to wake.
+        let service = DesktopRenderService(
+            requests: presenter, answers: RenderAnswers(wake: {}))
         renderService = service
-        server.install(service, over: renderer, synchronization: synchronization)
+        server.install(service, on: renderer.identity, synchronization: synchronization)
         return true
+    }
+
+    /// Let the renderer collect what the GPU finished, then give the desktop
+    /// every answer that waits.
+    package func takeTurn() {
+        presenter?.renderer.pollGpuWork()
+        renderService?.deliverAnswers()
     }
 
     /// What `outputID` shows now, as tightly packed BGRA rows the size of the

@@ -85,7 +85,7 @@ extension CompositorRuntime {
         // it after the last object using it is released. The seat takes calls
         // on the main actor alone, so the last release has to happen there.
         do {
-            try desktop.backend.bringUp(
+            try await desktop.backend.bringUp(
                 renderNode: drmDevice.renderPath,
                 displayNode: drmDevice.primaryPath,
                 displayFd: primaryFd,
@@ -174,12 +174,12 @@ extension CompositorRuntime {
 
     /// End the session's protocol relationships, in order: stop accepting
     /// clients and revoke the shell's session, disconnect every client, end
-    /// Xwayland, and tell every pending presentation callback it was
-    /// cancelled. The loop disabled the outputs before returning, or a failed
-    /// bring-up never presented. Releasing the runtime then frees
-    /// everything else: the renderer goes with the server that owns it, and
-    /// the seat closes the DRM device once its last user is released.
-    func teardown() {
+    /// Xwayland, tell every pending presentation callback it was cancelled,
+    /// and end the renderer. The loop disabled the outputs before returning,
+    /// or a failed bring-up never presented. The renderer's thread lets go of
+    /// the display first, so the seat closes the DRM device on the main actor
+    /// with its last user. Releasing the runtime then frees everything else.
+    func teardown() async {
         logRuntime("shutdown: stop accepting clients")
         stopReactor()
         revokeShellSession()
@@ -195,6 +195,8 @@ extension CompositorRuntime {
             // and closing the primary node ends the rest.
             logRuntime("shutdown: outputs still enabled; releasing the device ends them")
         }
+        logRuntime("shutdown: renderer")
+        await desktop.backend.end()
         logRuntime("shutdown: complete")
     }
 }

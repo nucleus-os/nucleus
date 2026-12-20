@@ -25,7 +25,7 @@ import Testing
             releasedRuntime = runtime
             releasedServer = runtime.desktop.server
             #expect(await !runtime.bringUp())
-            runtime.teardown()
+            await runtime.teardown()
         }
 
         #expect(releasedRuntime == nil)
@@ -36,7 +36,7 @@ import Testing
         #expect(unsafe recv(pair[1], &byte, 1, Int32(MSG_DONTWAIT)) == 0)
     }
 
-    @Test func aRuntimeReleasedBeforeBringUpReleasesItsGraph() throws {
+    @Test func aRuntimeReleasedBeforeBringUpReleasesItsGraph() async throws {
         let pair = try Self.socketPair()
         defer { close(pair[1]) }
 
@@ -48,7 +48,7 @@ import Testing
                     controlChannel: CompositorControlChannel(owning: pair[0])))
             releasedRuntime = runtime
             releasedServer = runtime.desktop.server
-            runtime.teardown()
+            await runtime.teardown()
         }
 
         #expect(releasedRuntime == nil)

@@ -116,7 +116,7 @@ package final class WaylandRouterTestFixture {
         var composed: Set<UInt64> = []
         var submitted = false
         while true {
-            desktop.backend.renderService?.takeTurn()
+            desktop.backend.takeTurn()
             desktop.armFrames()
             let eligible = candidates.subtracting(composed)
             if !composed.isEmpty, desktop.backend.nextFlipNs(outputIDs: composed) == nil {
@@ -170,14 +170,14 @@ package final class WaylandRouterTestFixture {
     /// needs memory from the renderer.
     package func dispatchClients() {
         runtime.dispatchClientsNonBlocking()
-        desktop.backend.renderService?.takeTurn()
+        desktop.backend.takeTurn()
     }
 
     /// Apply the content updates due at `nanoseconds` and hear the renderer's
     /// answers, as each turn of the session's loop does.
     private func serviceClients(nowNs nanoseconds: UInt64) {
         desktop.wayland.serviceContentUpdates(nowNs: nanoseconds)
-        desktop.backend.renderService?.takeTurn()
+        desktop.backend.takeTurn()
     }
 
     /// Follow real time for one pass: advance the backend's time to

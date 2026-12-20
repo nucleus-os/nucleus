@@ -440,7 +440,8 @@ owns duplication and close. A failed duplication creates no owner.
 ## Compositor ownership
 
 The compositor keeps its model, protocol dispatch and display coordination
-on the main actor. A protocol resource can disappear before a window or
+on the main actor, and its renderer on [a thread of its own](#rendering-and-presentation).
+A protocol resource can disappear before a window or
 its last presented image. A window ID identifies one managed lifetime.
 Transactions match the window and its configure serial or X11 content size.
 Destroying a window cancels its waiting transaction.
@@ -484,12 +485,13 @@ Destroying a window cancels its waiting transaction.
   content.
 - The desktop names every [request](../../desktop/compositor/Sources/CompositorServer/CompositorRenderService.swift)
   to the renderer and never waits for its outcome. The renderer takes
-  requests in the order made and answers each once. The answers wait for
-  the desktop's next turn, when its [side of the service](../../desktop/compositor/Sources/CompositorRenderRuntime/DesktopRenderService.swift)
-  gives them in the order the renderer knew them. The turns continue while
-  the session is paused, because clients still wait for answers then. A
-  cancelled request gets none. One for memory cannot be cancelled: the
-  Wayland display holds [credit](../desktop/wayland/swift-wayland-architecture.md#memory-for-a-snapshot)
+  requests in the order made and answers each once. The [answers](../../desktop/compositor/Sources/CompositorRendererLinux/RenderAnswers.swift)
+  wait in one queue, in the order the renderer knew them, and the first one
+  wakes the desktop. Its [side of the service](../../desktop/compositor/Sources/CompositorRenderRuntime/DesktopRenderService.swift)
+  gives them in a turn of its own, before it dispatches clients. The turns
+  continue while the session is paused, because clients still wait for
+  answers then. A cancelled request gets none. One for memory cannot be
+  cancelled: the Wayland display holds [credit](../desktop/wayland/swift-wayland-architecture.md#memory-for-a-snapshot)
   for it and reuses or frees what arrives. This covers the memory client
   images are copied into, frame and window copies, cursor reads, snapshots,
   returned client buffers and the trial import behind a
@@ -602,6 +604,25 @@ carries [requests, offers, answers and flips](../../desktop/compositor/Sources/C
 between them. When the display refuses a client buffer, the presenter asks
 for the same frame composed.
 
+The [render owner](../../desktop/compositor/Sources/CompositorRendererLinux/RenderOwner.swift)
+keeps the scanout renderer on [a thread of its own](../../desktop/compositor/Sources/CompositorRendererLinux/RenderThread.swift),
+from bring-up to the release of its device. Drawing, client imports,
+uploads, copies and their GPU completions all run there, so a slow frame
+delays no input, client or flip. The desktop and the display give it work
+in one order and never wait for it on the spot: they either post a request
+or suspend until its answer and run other work meanwhile. Nothing the
+thread runs holds a desktop object, so only answers come back. Between
+requests the thread collects what the GPU finished, then sleeps until new
+work, a completion fence or the next poll. A virtual output composes
+offscreen without a display to keep up with, so its renderer stays on the
+main actor behind the same [queue of requests](../../desktop/compositor/Sources/CompositorRendererLinux/RenderOwner.swift).
+
+An output that could not take a frame says when it can. That can happen
+while the reply that it could not is on its way. The [output backend](../../desktop/compositor/Sources/CompositorRenderRuntime/OutputReadiness.swift)
+keeps it until then and reports it once, after the reply. Shutdown ends the
+renderer after everything asked of it, waits until the display has answered
+each frame drawn before that, then releases the display.
+
 The display prepares one frame per output at a time and commits no cursor
 for that output meanwhile, because the frame was drawn for the cursor it
 carries. It holds the buffers of an accepted frame and reports the flip with
@@ -633,7 +654,8 @@ from the facts of both devices, without asking the renderer.
 
 Whoever creates a render core owns it, with its device and everything
 they hold. The renderer names no actor, so the compiler keeps a core
-inside its owner's isolation, and any thread can own one. Every host
+inside its owner's isolation, and any thread can own one. The Linux
+compositor's render owner creates one for its displays. Every other host
 creates its core on the main actor today. Releasing a core waits for the
 GPU and frees native objects, so a main-actor class that stores one, or
 its device or swapchain presenter, ends in an `isolated deinit`. A plain
@@ -778,7 +800,7 @@ pages in both directions, including removals. Shared pages end the search.
 The compiler holds one complete revision and no queue of old indices.
 The owner tracks active animations and modified records as it writes.
 A same-target evaluation with no intervening revision preserves the sample.
-The synchronous renderer keeps GPU handles and client obligations outside
+The renderer keeps GPU handles and client obligations outside
 the publication. A detached output or changed lock generation invalidates a
 prepared frame. Layer capture is unavailable while locked.
 

@@ -5,21 +5,22 @@ import Renderer
 import Testing
 
 @testable import CompositorRenderRuntime
+@testable import CompositorRendererLinux
 
 private struct LifecycleTestWakeSink: AsyncRenderWakeSink {
     nonisolated func signalRenderWork() {}
 }
 
 @MainActor
-@Test func failedRendererBringupClosesTheAdoptedNodeAndInstallsNothing() {
+@Test func failedRendererBringupClosesTheAdoptedNodeAndInstallsNothing() async {
     let server = NucleusCompositorServer()
-    let runtime = DRMOutputBackend(server: server)
+    let runtime = DRMOutputBackend(server: server, wake: {})
     #expect(server.renderService == nil)
     @MainActor final class Closed { var descriptors: [Int32] = [] }
     let closed = Closed()
 
-    #expect(throws: OutputBackendBringUpFailure.noRenderer(renderNode: "/nonexistent/renderD999")) {
-        try runtime.bringUp(
+    await #expect(throws: DisplayBringUpFailure.noRenderer(renderNode: "/nonexistent/renderD999")) {
+        try await runtime.bringUp(
             renderNode: "/nonexistent/renderD999",
             displayNode: "/nonexistent/card999",
             displayFd: -1,
@@ -34,4 +35,6 @@ private struct LifecycleTestWakeSink: AsyncRenderWakeSink {
     #expect(server.renderDevice == nil)
     #expect(server.clientSynchronization == nil)
     #expect(closed.descriptors == [-1], "the adopted node closes with the failed bring-up")
+    await runtime.end()
+    #expect(closed.descriptors == [-1], "a backend that never came up has nothing to end")
 }

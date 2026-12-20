@@ -20,8 +20,7 @@ package import RendererVulkan
 internal import Vulkan
 internal import VulkanC
 
-@MainActor
-@safe package final class OffscreenPresenter: @MainActor PresentationBackend {
+@safe package final class OffscreenPresenter: PresentationBackend {
 
     package var defersGpuResourceRetirement: Bool { true }
     /// The render device whose frames this presenter composites.
@@ -42,7 +41,7 @@ internal import VulkanC
     }
 
     /// Frames in flight still render into the targets.
-    isolated deinit {
+    deinit {
         core.waitForGpuIdle()
         for outputID in targets.keys { core.detachOutputGeometry(outputID: outputID) }
     }
@@ -84,7 +83,7 @@ internal import VulkanC
         outputID: UInt64, pixelWidth: UInt32, pixelHeight: UInt32,
         logicalX: Double, logicalY: Double, logicalWidth: Double, logicalHeight: Double,
         fractionalScale: Double, color: OutputColorState
-    ) -> (@MainActor () -> Void)? {
+    ) -> (() -> Void)? {
         let format = drmFormatXRGB8888
         let modifiers = core.gpu.renderTargetDmaBufFormats.filter { $0.format == format }
             .map(\.modifier)
@@ -228,4 +227,11 @@ extension OffscreenPresenter: RendererPresenter {
     ) {}
 
     func clientBufferReleased(_ clientSurfaceID: UInt64) {}
+}
+
+/// Virtual outputs draw where their backend runs, so a request runs at once.
+extension OffscreenPresenter: RendererRequestQueue {
+    package func post(_ request: @escaping @Sendable (CompositorRenderer) -> Void) {
+        request(renderer)
+    }
 }

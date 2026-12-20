@@ -1,11 +1,21 @@
 -- Load once in Trace Processor. All identities are local to the compositor process.
 -- Pair counters with their enclosing slice, never the nearest submission.
+-- The renderer, the display and the desktop record at the same time, each on
+-- its own thread. A counter track names only its process, so read the mark
+-- each thread wrote: C|process|name|value.
 CREATE PERFETTO TABLE nucleus_points AS
-SELECT c.ts, extract_arg(t.dimension_arg_set_id, 'upid') AS upid, t.name,
-       cast(c.value AS integer) AS value
-FROM counter c JOIN counter_track t ON c.track_id = t.id
-WHERE t.name GLOB 'frame.*' OR t.name GLOB 'swift.renderer.*'
-   OR t.name GLOB 'swift.producer.*';
+WITH marks AS (
+  SELECT ts, utid, extract_arg(arg_set_id, 'buf') AS mark
+  FROM ftrace_event WHERE name = 'print'
+), counters AS (
+  SELECT ts, utid, str_split(mark, '|', 2) AS name,
+         cast(str_split(mark, '|', 3) AS integer) AS value
+  FROM marks WHERE mark GLOB 'C|*'
+)
+SELECT c.ts, th.upid, c.utid, c.name, c.value
+FROM counters c JOIN thread th ON th.utid = c.utid
+WHERE c.name GLOB 'frame.*' OR c.name GLOB 'swift.renderer.*'
+   OR c.name GLOB 'swift.producer.*';
 
 CREATE PERFETTO TABLE nucleus_spans AS
 SELECT s.id, s.ts, s.dur, s.name, th.upid, tt.utid
@@ -16,14 +26,14 @@ WHERE s.dur >= 0
 
 CREATE PERFETTO TABLE nucleus_events AS
 WITH stream AS (
-  SELECT ts, upid, id, name, dur, NULL AS value FROM nucleus_spans
+  SELECT ts, upid, utid, id, name, dur, NULL AS value FROM nucleus_spans
   WHERE name IN ('desktop.accept','desktop.flip','desktop.discard','desktop.sample',
                  'desktop.surface_commit','desktop.apply','renderer.buffer_probe','renderer.buffer_import',
                  'display.commit')
   UNION ALL
-  SELECT ts, upid, NULL, name, NULL, value FROM nucleus_points WHERE name GLOB 'frame.*'
+  SELECT ts, upid, utid, NULL, name, NULL, value FROM nucleus_points WHERE name GLOB 'frame.*'
 ), marked AS (
-  SELECT *, max(id) OVER (PARTITION BY upid ORDER BY ts, id IS NULL) AS event
+  SELECT *, max(id) OVER (PARTITION BY utid ORDER BY ts, id IS NULL) AS event
   FROM stream
 )
 SELECT m.upid, s.id, s.ts, s.name, s.dur,
@@ -109,12 +119,12 @@ WHERE v.name='desktop.sample';
 -- that request, even when the next attempt is unchanged or fails.
 CREATE PERFETTO TABLE nucleus_request_points AS
 WITH stream AS (
-  SELECT ts, upid, id, name, NULL AS value FROM nucleus_spans WHERE name='renderer.output_request'
-  UNION ALL SELECT ts, upid, NULL, name, value FROM nucleus_points
+  SELECT ts, upid, utid, id, name, NULL AS value FROM nucleus_spans WHERE name='renderer.output_request'
+  UNION ALL SELECT ts, upid, utid, NULL, name, value FROM nucleus_points
 ), marked AS (
-  SELECT *, max(id) OVER (PARTITION BY upid ORDER BY ts,id IS NULL) AS req FROM stream
+  SELECT *, max(id) OVER (PARTITION BY utid ORDER BY ts,id IS NULL) AS req FROM stream
 )
-SELECT s.id AS request_id, m.upid, s.ts, s.dur, m.name, m.value
+SELECT s.id AS request_id, m.upid, m.utid, s.ts, s.dur, m.name, m.value
 FROM marked m JOIN slice s ON s.id=m.req
 WHERE m.ts>=s.ts AND m.ts<s.ts+s.dur;
 
@@ -129,7 +139,7 @@ WITH commits AS (
   FROM nucleus_events WHERE name='display.commit' AND submission IS NOT NULL
   GROUP BY upid, output, frame_request HAVING count(*)=1
 ), requests AS (
-  SELECT request_id, upid, ts, dur AS dispatch_ns,
+  SELECT request_id, upid, utid, ts, dur AS dispatch_ns,
        max(CASE WHEN name='frame.request_id' THEN value END) AS frame_request,
        max(CASE WHEN name='swift.renderer.request.output_id' THEN value END) AS output,
        max(CASE WHEN name GLOB 'frame.reason.*' THEN substr(name,14) END) AS reason,
@@ -220,7 +230,7 @@ FROM ranked GROUP BY upid,output,generation,name;
 CREATE PERFETTO TABLE nucleus_gpu AS
 WITH reports AS (
   SELECT *,sum(name='swift.renderer.pageflip.output_id')
-    OVER (PARTITION BY upid ORDER BY ts ROWS UNBOUNDED PRECEDING) AS report
+    OVER (PARTITION BY utid ORDER BY ts ROWS UNBOUNDED PRECEDING) AS report
   FROM nucleus_points WHERE name GLOB 'swift.renderer.pageflip.*'
     OR name IN ('swift.renderer.frame.gpu_execution_ns',
        'swift.renderer.frame.client_acquire_fences',
@@ -237,7 +247,7 @@ WITH reports AS (
     max(CASE WHEN name='swift.renderer.frame.gpu_queue_residual_ns' THEN value END) AS residual_ns,
     max(CASE WHEN name='swift.renderer.frame.client_acquire_ready_after_submit_ns' THEN value END) AS acquire_after_submit_ns,
     max(CASE WHEN name='swift.renderer.frame.submit_to_render_complete_ns' THEN value END) AS fence_after_submit_ns
-  FROM reports GROUP BY upid,report HAVING count(*)=count(DISTINCT name)
+  FROM reports GROUP BY utid,report HAVING count(*)=count(DISTINCT name)
 )
 SELECT g.*,f.submission,f.generation,f.ready_margin_ns FROM grouped g
 JOIN nucleus_frames f USING (upid,output,serial,flip_ns) WHERE direct=0 AND serial>0;
@@ -247,14 +257,14 @@ JOIN nucleus_frames f USING (upid,output,serial,flip_ns) WHERE direct=0 AND seri
 CREATE PERFETTO TABLE nucleus_transfers AS
 WITH facts AS (
   SELECT *,sum(name='swift.renderer.transfer.completed')
-       OVER (PARTITION BY upid ORDER BY ts ROWS UNBOUNDED PRECEDING) AS report
+       OVER (PARTITION BY utid ORDER BY ts ROWS UNBOUNDED PRECEDING) AS report
   FROM nucleus_points WHERE name IN
     ('swift.renderer.transfer.completed','swift.renderer.transfer.gpu_ns')
 ), retired AS (
   SELECT upid, min(ts) AS retired_ns,
     max(CASE WHEN name='swift.renderer.transfer.completed' THEN value END) AS batch,
     max(CASE WHEN name='swift.renderer.transfer.gpu_ns' THEN value END) AS transfer_ns
-  FROM facts GROUP BY upid,report HAVING count(*)=count(DISTINCT name)
+  FROM facts GROUP BY utid,report HAVING count(*)=count(DISTINCT name)
 ), issued AS (
   SELECT upid, request_id,
     max(CASE WHEN name='swift.renderer.transfer.batch' THEN value END) AS batch,
@@ -273,7 +283,7 @@ JOIN nucleus_stages s USING (upid,request_id);
 CREATE PERFETTO VIEW nucleus_request_spans AS
 SELECT r.upid,r.output,r.generation,r.submission,r.request_id,s.ts,s.dur,s.name
 FROM nucleus_stages r JOIN nucleus_spans s
-  ON s.upid=r.upid AND s.ts>=r.ts AND s.ts+s.dur<=r.ts+r.dispatch_ns
+  ON s.utid=r.utid AND s.ts>=r.ts AND s.ts+s.dur<=r.ts+r.dispatch_ns
 WHERE s.name IN ('renderer.client_upload_batch','renderer.runtime_effect_compile',
    'renderer.image_adoption','renderer.snapshot_capture');
 

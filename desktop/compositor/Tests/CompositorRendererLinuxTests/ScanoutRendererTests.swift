@@ -46,8 +46,8 @@ import Testing
         @MainActor
         func draw(
             _ candidate: ScanoutCandidate?, cursor: OutputCursor? = nil
-        ) async throws -> ScanoutDrawing {
-            await frames.draw(
+        ) throws -> ScanoutDrawing {
+            frames.draw(
                 Self.request(candidate, cursor: cursor),
                 of: try requireValue(scene.publish(), "no room for the scene"),
                 colorAdjustment: .init())
@@ -55,8 +55,8 @@ import Testing
 
         /// Draw it again after the display refused the client's buffer.
         @MainActor
-        func compose(_ candidate: ScanoutCandidate?) async throws -> ScanoutDrawing {
-            await frames.compose(
+        func compose(_ candidate: ScanoutCandidate?) throws -> ScanoutDrawing {
+            frames.compose(
                 Self.request(candidate),
                 of: try requireValue(scene.publish(), "no room for the scene"))
         }
@@ -98,7 +98,7 @@ import Testing
                 resourceHost: resourceHost, asyncRenderWakeSink: RendererTestWakeSink()),
             "no renderer")
         let gbm = try requireValue(GbmDeviceLifetime(drm: renderer.device), "no GBM device")
-        let sampled = renderer.dmabufSupportedFormats().filter { $0.format == DrmFourcc.argb8888 }
+        let sampled = renderer.identity.sampledFormats.filter { $0.format == DrmFourcc.argb8888 }
             .map(\.modifier)
         let modifiers = renderer.core.gpu.renderTargetDmaBufFormats
             .filter { $0.format == DrmFourcc.argb8888 && sampled.contains($0.modifier) }
@@ -196,25 +196,25 @@ import Testing
 
     /// A display that refuses a client's buffer gets the same frame composed,
     /// and one that takes it keeps the buffer until it lets go.
-    @Test func gpuDRM_aRefusedClientBufferIsComposedInstead() async throws {
+    @Test func gpuDRM_aRefusedClientBufferIsComposedInstead() throws {
         let lane = try makeLane()
         let frames = lane.frames
         let log = ReleaseLog()
         let candidate = try showClient(in: lane, retired: log.handler("client"))
 
         do {
-            let direct = try await lane.draw(candidate)
+            let direct = try lane.draw(candidate)
             #expect(direct.outcome == .offered)
             #expect(direct.scanoutReason == "direct")
             #expect(direct.telemetry == nil)
             let refused = try requireValue(direct.offer, "no client buffer offered")
             #expect(refused.isClientBuffer && refused.composedSerial == nil)
             // The output draws nothing else until its display answers.
-            #expect(try await lane.draw(candidate).outcome == .blocked)
+            #expect(try lane.draw(candidate).outcome == .blocked)
             frames.settle(refused, accepted: false)
         }
 
-        let drawing = try await lane.compose(candidate)
+        let drawing = try lane.compose(candidate)
         let composed = try requireValue(drawing.offer, "no composed frame")
         #expect(!composed.isClientBuffer, "the refused buffer was offered again")
         #expect(drawing.telemetry?.frameSerial == composed.composedSerial)
@@ -228,7 +228,7 @@ import Testing
         #expect(frames.noteFlipped(Self.flip(composed)) == nil)
 
         // The next frame may go to the plane again.
-        var onScreen = try await lane.draw(candidate).offer
+        var onScreen = try lane.draw(candidate).offer
         frames.settle(
             try requireValue(onScreen, "no client buffer offered"), accepted: true)
         #expect(onScreen?.contributions.map(\.path) == [.direct])
@@ -237,7 +237,7 @@ import Testing
         // The client goes away while its buffer is on the screen, where it
         // stays until the frame that replaces it flips.
         lane.renderer.releaseSurfaceTexture(clientSurfaceID: Self.surfaceID)
-        let replacement = try await lane.draw(nil)
+        let replacement = try lane.draw(nil)
         frames.settle(
             try requireValue(replacement.offer, "no frame without the client"), accepted: true)
         lane.renderer.waitForGpuIdle()
@@ -250,7 +250,7 @@ import Testing
 
     /// A copy waits through a client's buffer that the display refuses and is
     /// taken by the frame composed instead, or by the buffer it accepts.
-    @Test func gpuDRM_aCopyHoldsTheFrameItsDisplayTook() async throws {
+    @Test func gpuDRM_aCopyHoldsTheFrameItsDisplayTook() throws {
         let lane = try makeLane()
         let candidate = try showClient(in: lane) {}
         var finished: [UInt64] = []
@@ -274,7 +274,7 @@ import Testing
         }
 
         try copy(1)
-        let direct = try await lane.draw(candidate)
+        let direct = try lane.draw(candidate)
         #expect(direct.copies?.ids == [1])
         lane.frames.settle(
             try requireValue(direct.offer, "no client buffer offered"), accepted: false)
@@ -282,14 +282,14 @@ import Testing
         lane.renderer.core.pollCaptureWork()
         #expect(finished.isEmpty)
 
-        let composed = try await lane.compose(candidate)
+        let composed = try lane.compose(candidate)
         #expect(composed.copies?.ids == [1])
         #expect(composed.copies?.frame == 1)
         lane.frames.settle(try requireValue(composed.offer, "no composed frame"), accepted: true)
         wait(for: [1])
 
         try copy(2)
-        let shown = try await lane.draw(candidate)
+        let shown = try lane.draw(candidate)
         #expect(shown.copies?.ids == [2])
         #expect(shown.copies?.frame == 2)
         // What a client's buffer changed is not known.
@@ -301,19 +301,19 @@ import Testing
 
     /// A pointer no plane shows must be in the frame, so the client's buffer
     /// cannot go to the screen by itself.
-    @Test func gpuDRM_aComposedCursorKeepsTheClientOffThePlane() async throws {
+    @Test func gpuDRM_aComposedCursorKeepsTheClientOffThePlane() throws {
         let lane = try makeLane()
         let candidate = try showClient(in: lane) {}
         let cursor = OutputCursor(
             pixels: Array(repeating: 255, count: 8 * 8 * 4), width: 8, height: 8, x: 4, y: 4,
             generation: 1)
-        let pointed = try await lane.draw(candidate, cursor: cursor)
+        let pointed = try lane.draw(candidate, cursor: cursor)
         #expect(pointed.scanoutReason == "software-cursor")
         let composed = try requireValue(pointed.offer, "no frame with the pointer")
         #expect(!composed.isClientBuffer)
         lane.frames.settle(composed, accepted: true)
 
         // Without it, the buffer goes by itself.
-        #expect(try await lane.draw(candidate).offer?.isClientBuffer == true)
+        #expect(try lane.draw(candidate).offer?.isClientBuffer == true)
     }
 }

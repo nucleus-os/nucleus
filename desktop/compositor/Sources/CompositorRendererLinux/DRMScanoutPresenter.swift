@@ -80,25 +80,25 @@ struct ClientScanoutLayouts {
     }
 }
 
-/// Puts a `CompositorRenderer`'s frames on a display device's connectors. The
-/// `ScanoutRenderer` draws them and the `DRMDisplayDevice` commits them.
-/// Neither knows the other: this carries each frame across, and the answer,
-/// the flips and the topology changes back.
+/// Puts a renderer's frames on a display device's connectors. The
+/// `ScanoutRenderer` draws them on the renderer's thread and the
+/// `DRMDisplayDevice` commits them on the main actor. Neither knows the other:
+/// this carries each frame across, and the answer, the flips and the topology
+/// changes back.
 @MainActor
 @safe package final class DRMScanoutPresenter {
     package let display: DRMDisplayDevice
-    let frames: ScanoutRenderer
+    let renderer: RenderOwner
     /// The render device whose frames this presenter scans out.
-    package var renderer: CompositorRenderer { frames.renderer }
+    package let identity: RenderDeviceIdentity
     /// Whether each composed frame is copied to the display's device.
-    private let copiesFrames: Bool
-    /// The client layouts the renderer samples.
-    private let sampledFormats: [DmaBufFormatModifier]
+    let copiesFrames: Bool
     /// By attached output.
     private var clientLayouts: [UInt64: ClientScanoutLayouts] = [:]
 
     /// A flip completed or a slot's last writer finished: the output's
-    /// binding `generation` can take work it refused.
+    /// binding `generation` can take work it refused. The renderer can say so
+    /// before `renderOutput` returned with the refusal.
     package var onOutputReady: (@MainActor (_ outputID: UInt64, _ generation: UInt64) -> Void)?
     /// A frame `renderOutput` returned as accepted flipped. Without a time the
     /// frame counts as discarded.
@@ -106,19 +106,25 @@ struct ClientScanoutLayouts {
     /// A commit of the cursor plane alone flipped.
     package var onCursorFlipped: (@MainActor (_ outputID: UInt64, ScanoutFlip.Time) -> Void)?
 
-    init(display: DRMDisplayDevice, frames: ScanoutRenderer) {
+    init(
+        display: DRMDisplayDevice, renderer: RenderOwner, identity: RenderDeviceIdentity,
+        copiesFrames: Bool, answers: RenderAnswers
+    ) {
         self.display = display
-        self.frames = frames
-        copiesFrames = frames.allocation.crossesDevices
-        sampledFormats = frames.renderer.dmabufSupportedFormats()
+        self.renderer = renderer
+        self.identity = identity
+        self.copiesFrames = copiesFrames
         display.onFlip = { [weak self] flip in
-            guard let self else { return }
-            frames.noteFlipped(flip)
-            onOutputFlipped?(flip)
+            renderer.post { $0.noteFlipped(flip) }
+            self?.onOutputFlipped?(flip)
         }
         display.onCursorFlip = { [weak self] in self?.onCursorFlipped?($0, $1) }
         display.onReady = { [weak self] in self?.onOutputReady?($0, $1) }
-        frames.onBufferReady = { [weak self] in self?.onOutputReady?($0, $1) }
+        renderer.post { [weak self] frames in
+            frames.onBufferReady = { outputID, generation in
+                answers.add { self?.onOutputReady?(outputID, generation) }
+            }
+        }
     }
 
     // MARK: - Frames
@@ -137,7 +143,7 @@ struct ClientScanoutLayouts {
     ) async -> OutputRenderResult {
         var result = OutputRenderResult(outcome: .failed(.unavailable))
         guard let binding = display.bindings[id], binding.generation == generation else {
-            frames.adopt(publication)
+            renderer.post { $0.adopt(publication) }
             return result
         }
         var decision = ScanoutDecision()
@@ -149,19 +155,22 @@ struct ClientScanoutLayouts {
             let request = display.beginFrame(
                 outputID: id, requestID: requestID, cursor: cursor, candidate: scanout)
         else {
-            frames.adopt(publication)
+            renderer.post { $0.adopt(publication) }
             result.outcome = .blocked
             return result
         }
         defer { display.finishFrame(request) }
         clientLayouts[id]?.adjust(colorAdjustment)
-        var drawing = await frames.draw(
-            request, of: publication, colorAdjustment: colorAdjustment)
+        guard
+            var drawing = await renderer.run({
+                $0.draw(request, of: publication, colorAdjustment: colorAdjustment)
+            })
+        else { return result }
         result.decision?.reason = drawing.scanoutReason
         while let offer = drawing.offer {
             switch display.show(offer) {
             case .accepted(let accepted):
-                frames.settle(offer, accepted: true)
+                renderer.post { $0.settle(offer, accepted: true) }
                 result.outcome = .submitted
                 result.accepted = AcceptedOutputFrame(
                     submissionID: accepted.submissionID, frameSerial: offer.composedSerial,
@@ -173,14 +182,17 @@ struct ClientScanoutLayouts {
                 result.decision?.cursorPlane = accepted.showsCursorOnPlane
                 return result
             case .refused(let reason):
-                frames.settle(offer, accepted: false)
+                renderer.post { $0.settle(offer, accepted: false) }
                 guard offer.isClientBuffer else {
                     result.outcome = .rejected
                     return result
                 }
                 // The composed frame carries the same capture and cursor.
                 result.decision?.reason = reason
-                drawing = await frames.compose(request, of: publication)
+                guard
+                    let composed = await renderer.run({ $0.compose(request, of: publication) })
+                else { return result }
+                drawing = composed
             }
         }
         result.outcome = drawing.outcome
@@ -208,13 +220,13 @@ struct ClientScanoutLayouts {
         _ attachment: OutputAttachment
     ) {
         display.install(binding)
-        frames.attach(buffers, attachment)
+        renderer.post { $0.attach(buffers, attachment) }
         // Memory a client allocated reaches the screen only on a display that
         // shares the renderer's GPU and whose driver is known to take it.
         let scansOutClients = !copiesFrames && display.driverPolicy.storage == .supported
         clientLayouts[binding.outputID] = ClientScanoutLayouts(
             layouts: scansOutClients
-                ? sampledFormats.filter {
+                ? identity.sampledFormats.filter {
                     planes.formats.get($0.format)?.modifiers.contains($0.modifier) ?? false
                 } : [],
             planeConverts: planes.colorPipelines != nil,
@@ -231,24 +243,15 @@ struct ClientScanoutLayouts {
         else { return false }
         binding.drm.vrr.setAdaptiveSync(attachment.adaptiveSync)
         clientLayouts[outputID]?.setColor(attachment.color)
-        frames.reconfigure(outputID, attachment)
+        renderer.post { $0.reconfigure(outputID, attachment) }
         return true
     }
 
     func remove(_ binding: DisplayBinding) {
+        let outputID = binding.outputID
         display.remove(binding)
-        frames.detach(binding.outputID)
-        clientLayouts[binding.outputID] = nil
-    }
-
-    /// The fences of writes that free a buffer or complete a capture, for the
-    /// reactor: neither has a page flip to wake it.
-    package var pendingCompletionFences: [Int32] { frames.awaitedFences + display.awaitedFences }
-
-    /// Drain the display device's events, and release what the GPU finished.
-    package func handleDrmEvents() {
-        display.handleEvents()
-        frames.retireCompletedFrames()
+        renderer.post { $0.detach(outputID) }
+        clientLayouts[outputID] = nil
     }
 
     // MARK: - Session
@@ -309,9 +312,20 @@ struct ClientScanoutLayouts {
 
     /// Disable every live output without waiting. The compositor calls this while
     /// its reactor still owns DRM readiness; `.draining` means keep the loop alive
-    /// and retry while every scanout owner remains retained. Releasing the
-    /// presenter afterwards, or after giving up, ends the rest.
+    /// and retry while every scanout owner remains retained. `end` follows, also
+    /// after giving up.
     package func prepareShutdown() -> RendererRetirementResult {
         retireOutputs(Set(display.bindings.keys))
+    }
+
+    /// End the renderer once it did everything asked of it and the GPU is done.
+    /// It draws nothing from then on. Releasing the presenter afterwards ends
+    /// the display device.
+    package func end() async { await renderer.end() }
+}
+
+extension DRMScanoutPresenter: RendererRequestQueue {
+    package func post(_ request: @escaping @Sendable (CompositorRenderer) -> Void) {
+        renderer.post { request($0.renderer) }
     }
 }

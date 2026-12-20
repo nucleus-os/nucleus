@@ -3,7 +3,8 @@ import Glibc
 import NucleusDiagnostics
 import Drm
 import CompositorDrmC
-internal import RenderModel
+package import NucleusRendering
+package import RenderModel
 internal import Renderer
 internal import RendererVulkan
 internal import Vulkan
@@ -195,7 +196,7 @@ func logScanout(_ message: String) {
 }
 
 /// Where an output's scanout buffers come from.
-enum ScanoutAllocation {
+enum ScanoutAllocation: Sendable {
     /// The renderer's GPU drives the display: buffers are allocated for
     /// scanout on the display device, in any layout both take, and clients'
     /// buffers can be scanned out directly.
@@ -206,8 +207,10 @@ enum ScanoutAllocation {
     case prime(render: GbmDeviceLifetime)
 }
 
-/// Why KMS presentation could not come up on a display device.
+/// Why KMS presentation of a GPU's frames could not come up.
 package enum DisplayBringUpFailure: Error, Equatable, CustomStringConvertible {
+    /// No renderer came up on the render node.
+    case noRenderer(renderNode: String)
     /// GBM is unavailable on the named device.
     case noGBM(device: String)
     /// The display device is not the render GPU's and imports no DMA-BUFs.
@@ -218,6 +221,7 @@ package enum DisplayBringUpFailure: Error, Equatable, CustomStringConvertible {
 
     package var description: String {
         switch self {
+        case .noRenderer(let renderNode): "no renderer came up on \(renderNode)"
         case .noGBM(let device): "GBM is unavailable on \(device)"
         case .displayImportsNoBuffers(let display, let render):
             "\(display) imports no DMA-BUFs, so it cannot scan out frames rendered on \(render)"
@@ -229,54 +233,87 @@ package enum DisplayBringUpFailure: Error, Equatable, CustomStringConvertible {
 
 @MainActor
 extension DRMScanoutPresenter {
-    /// Bring up KMS presentation of `renderer`'s frames, rendered on the
-    /// render node `renderPath`, on the primary node `displayFd` at
-    /// `displayPath`, which the presenter adopts; `close` ends it after the
-    /// last object using it is released, including when bring-up fails. When
-    /// the renderer's GPU is not the display device's own, each frame is
-    /// copied into a linear DMA-BUF the display device imports.
+    /// Bring up a renderer on the render node `renderPath`, on a thread of its
+    /// own, and KMS presentation of its frames on the primary node `displayFd`
+    /// at `displayPath`, which the presenter adopts. `close` ends that node on
+    /// the main actor, after the last object using it is released: once `end`
+    /// returned and the presenter is gone, or when bring-up fails. When the
+    /// renderer's GPU is not the display device's own, each frame is copied
+    /// into a linear DMA-BUF the display device imports.
+    ///
+    /// `answers` carries what the renderer has to say without being asked.
     package static func create(
-        renderer: CompositorRenderer, renderPath: String, displayFd: Int32,
-        displayPath: String, close: @escaping @Sendable (Int32) -> Void
-    ) throws(DisplayBringUpFailure) -> DRMScanoutPresenter {
+        renderPath: String, enableValidation: Bool, resourceHost: SwiftResourceHost,
+        asyncRenderWakeSink: any AsyncRenderWakeSink, answers: RenderAnswers,
+        displayPath: String, displayFd: Int32, close: @escaping @Sendable (Int32) -> Void
+    ) async throws(DisplayBringUpFailure) -> DRMScanoutPresenter {
         let device = DrmDeviceLifetime(adopting: displayFd, close: close)
-        guard let gbm = GbmDeviceLifetime(drm: device) else {
-            throw .noGBM(device: displayPath)
-        }
-        let allocation: ScanoutAllocation
-        if device.rendersOn(renderer.device) {
-            allocation = .native(gbm)
-        } else {
-            var prime: UInt64 = 0
-            guard unsafe drmGetCap(displayFd, UInt64(DRM_CAP_PRIME), &prime) == 0,
-                prime & UInt64(DRM_PRIME_CAP_IMPORT) != 0
-            else { throw .displayImportsNoBuffers(display: displayPath, render: renderPath) }
+        // A renderer that fails to come up lets go of the device on its own
+        // thread.
+        defer { withExtendedLifetime(device) {} }
+        let displayGbm = GbmDeviceLifetime(drm: device)
+        let gemHandles = GemHandleTable(device: device)
+        let policy = DisplayDriverPolicy(display: device)
+        let owner = try await RenderOwner.start { () throws(DisplayBringUpFailure) in
             guard
-                renderer.core.gpu.copyDestinationDmaBufFormats.contains(where: {
-                    $0.modifier == drmFormatModLinear
-                })
-            else {
-                throw .renderCopiesIntoNoLinearBuffer(display: displayPath, render: renderPath)
-            }
-            guard let render = GbmDeviceLifetime(drm: renderer.device) else {
-                throw .noGBM(device: renderPath)
-            }
-            allocation = .prime(render: render)
+                let renderer = CompositorRenderer.create(
+                    renderNode: renderPath, enableValidation: enableValidation,
+                    resourceHost: resourceHost, asyncRenderWakeSink: asyncRenderWakeSink)
+            else { throw .noRenderer(renderNode: renderPath) }
+            guard let displayGbm else { throw .noGBM(device: displayPath) }
+            let frames = ScanoutRenderer(
+                renderer: renderer,
+                allocation: try ScanoutAllocation(
+                    from: renderer, at: renderPath, to: displayGbm, at: displayPath),
+                gemHandles: gemHandles, clientStorage: policy.storage)
+            renderer.presenter = frames
+            return frames
         }
+        guard let owner, let displayGbm,
+            let (identity, allocation) = await owner.run({
+                ($0.renderer.identity, $0.allocation)
+            })
+        else { throw .noRenderer(renderNode: renderPath) }
         let caps = DrmCapabilities.discover(fd: device.fileDescriptor)
         rendererDrmLog.info(
             "display device ready scanout=\(allocation.name) "
                 + "kernel_timestamp_monotonic=\(caps.timestampMonotonic)")
-        let display = DRMDisplayDevice(device: device, gbm: gbm, caps: caps)
-        let frames = ScanoutRenderer(
-            renderer: renderer, allocation: allocation, gemHandles: display.gemHandles,
-            clientStorage: display.driverPolicy.storage)
-        renderer.presenter = frames
-        return DRMScanoutPresenter(display: display, frames: frames)
+        return DRMScanoutPresenter(
+            display: DRMDisplayDevice(
+                device: device, gbm: displayGbm, caps: caps, gemHandles: gemHandles,
+                driverPolicy: policy),
+            renderer: owner, identity: identity,
+            copiesFrames: allocation.crossesDevices, answers: answers)
     }
 }
 
 extension ScanoutAllocation {
+    /// How `renderer`, on the render node `renderPath`, shares buffers with the
+    /// display device of `display` at `displayPath`.
+    init(
+        from renderer: CompositorRenderer, at renderPath: String,
+        to display: GbmDeviceLifetime, at displayPath: String
+    ) throws(DisplayBringUpFailure) {
+        if display.drm.rendersOn(renderer.device) {
+            self = .native(display)
+            return
+        }
+        var prime: UInt64 = 0
+        guard
+            unsafe drmGetCap(display.drm.fileDescriptor, UInt64(DRM_CAP_PRIME), &prime) == 0,
+            prime & UInt64(DRM_PRIME_CAP_IMPORT) != 0
+        else { throw .displayImportsNoBuffers(display: displayPath, render: renderPath) }
+        guard
+            renderer.core.gpu.copyDestinationDmaBufFormats.contains(where: {
+                $0.modifier == drmFormatModLinear
+            })
+        else { throw .renderCopiesIntoNoLinearBuffer(display: displayPath, render: renderPath) }
+        guard let render = GbmDeviceLifetime(drm: renderer.device) else {
+            throw .noGBM(device: renderPath)
+        }
+        self = .prime(render: render)
+    }
+
     /// Whether scanout buffers cross from the render GPU to the display.
     var crossesDevices: Bool {
         if case .prime = self { true } else { false }
