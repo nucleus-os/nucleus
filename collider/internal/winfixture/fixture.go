@@ -1,7 +1,9 @@
 // Package winfixture builds and runs a small program with everything the
 // Windows role's toolchains do for a product: C++ over the standard library,
 // Swift and C++ calling each other, Foundation, Swift concurrency and Swift
-// Testing, whose macros the compiler loads. It judges the role, not Nucleus.
+// Testing, whose macros the compiler loads. It judges the role, not Nucleus,
+// and runs under the checks the role's tests do: the C++ standard library's
+// own, in Swift and C++ alike.
 package winfixture
 
 import (
@@ -59,6 +61,7 @@ func run(ctx context.Context, env *task.Env, directory string) (map[string]strin
 	}
 	swift := func(module string, arguments ...string) []string {
 		flags := append(installation.SwiftFlags(), installation.SwiftReproducible(env.Workspace, directory)...)
+		flags = append(flags, installation.SwiftChecked()...)
 		flags = append(flags, "-swift-version", "6", "-O", "-wmo", "-parse-as-library", "-static", "-c",
 			"-cxx-interoperability-mode=default", "-module-name", module, "-o", module+".obj")
 		return append(flags, arguments...)
@@ -67,6 +70,7 @@ func run(ctx context.Context, env *task.Env, directory string) (map[string]strin
 		"-emit-module", "-emit-module-path", "Counting.swiftmodule", "-emit-clang-header-path", "Counting-Swift.h",
 		filepath.Join(source, "Counting.swift"))...)
 	clang := append(installation.ClangFlags(), installation.ClangReproducible(env.Workspace, directory)...)
+	clang = append(clang, installation.ClangChecked()...)
 	step("text", task.Compile, installation.Tool("clang++"), append(clang, "-c", "-std=c++20", "-O2", "-Wall", "-Werror",
 		"-isystem", installation.CxxHeaders(), "-I", directory, "-I", filepath.Join(source, "Text", "include"),
 		filepath.Join(source, "Text", "text.cpp"), "-o", "text.obj")...)

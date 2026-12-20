@@ -300,6 +300,23 @@ func (installation Installation) LinkReproducible() []string {
 	return []string{"-g", "-debug-info-format=codeview", "-Xlinker", "/Brepro", "-Xlinker", "/PDBALTPATH:%_PDB%"}
 }
 
+// checked is the C++ standard library's hardened preconditions, which hold
+// with the release C runtime Swift's runtime loads. Swift and Clang see one
+// standard library, or the linker refuses the objects.
+const checked = "-D_MSVC_STL_HARDENING=1"
+
+// SwiftChecked are swiftc's arguments that compile Swift under the checks a
+// test program runs under.
+func (installation Installation) SwiftChecked() []string {
+	return []string{"-Xcc", checked}
+}
+
+// ClangChecked are Clang's arguments that compile C++ under the checks a test
+// program runs under.
+func (installation Installation) ClangChecked() []string {
+	return []string{checked}
+}
+
 // CxxHeaders is the directory of what a C++ header generated for a Swift
 // module includes.
 func (installation Installation) CxxHeaders() string {

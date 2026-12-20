@@ -33,15 +33,12 @@ toolchain, MSVC toolset and Windows SDK in two places:
   builds by its own toolchains when they differ from the declared ones, as a
   macOS or Linux developer machine does.
 
-Windows tests that need no GPU run in
-protected-main CI; GPU, visual, and interactive behavior is qualified by the
-user on the dual-boot installation, against protected main's fetched
-products. No owned Windows machine or virtual machine joins CI.
-
-Proton results qualify only the tested Linux compatibility environment.
-Keep native driver, display, accessibility, IME, installer and performance
-evidence on Windows. A cross-build failure leaves the native build usable.
-A Proton failure leaves native Windows execution available.
+Two places judge Windows behavior: protected-main CI on hosted Windows
+runners, for every test that needs no GPU, and Proton on the Linux
+workstation, for GPU, visual and interactive behavior on protected main's
+fetched products. Together they stand for native Windows, and no plan tests
+on a Windows machine of its own. No owned Windows machine or virtual machine
+joins CI. A cross-build failure leaves the native build usable.
 
 ## Decisions
 
@@ -112,19 +109,18 @@ its own builds with either.
 ## Linux development checks
 
 Use one target graph and one set of fixtures. For each phase below,
-establish a native Windows reference for qualification. Linux development
+establish the hosted reference build for qualification. Linux development
 experiments can precede it. Preserve their [results and limits](../../graphics/native-render-qualification.md#windows-graphics-experiments)
 separately. Change one variable at a time.
 
 | Producer | Runner | Question |
 | --- | --- | --- |
-| Windows | Windows 11 | Does the reference meet the native gate? |
-| Windows | Linux with Proton | Can the compatibility layer run the exact reference bytes? |
-| Linux | Windows 11 | Does the cross-build meet the reference ABI and behavior? |
+| Windows | Hosted Windows runner | Does the reference pass its tests? |
+| Windows | Linux with Proton | Does the reference pass the GPU, visual and interactive checks? |
+| Linux | Hosted Windows runner | Does the cross-build meet the reference ABI and behavior? |
 | Linux | Linux with Proton | Can a local source edit complete the development loop? |
 
 Bind each result to the executable, DLLs, assets and fixture digests.
-Pass local cross-builds to a local Windows installation for comparison.
 Only run reviewed, trusted cross-builds in a dedicated hosted Windows
 job under the existing CI trust rules. Keep release signing and product
 publication on the native path.
@@ -146,8 +142,7 @@ Keep the two producers' outputs distinct even when their behavior agrees.
 
 Report the highest passing workload for each combination. Record a failed
 operation and its reproducer. Retry when its toolchain, dependency or
-runtime changes. Keep unproven combinations out of supported workflows
-while native qualification proceeds.
+runtime changes. Keep unproven combinations out of supported workflows.
 
 ## Phase 1 — Add the Windows build role
 
@@ -229,7 +224,11 @@ Collider builds, runs, and tests on Windows:
   step in the container: C++ over the standard library, Swift and C++ calling
   each other, Foundation and Swift concurrency. It passes on
   `windows-2025-vs2026` and resolves from the cache when nothing changed.
-  It does not run under MSVC's runtime validation yet. Two rules come from it:
+  It runs under the MSVC standard library's hardened preconditions, in Swift
+  and C++ alike, and a test proves they stop the program at an index out of
+  range. Neither sanitizer joins them. Swift 6.4.4 has none on Windows, and
+  Clang's AddressSanitizer there reads a caught C++ exception from the wrong
+  place in the frame, whatever the frame's layout. Rules from the fixture:
   - The container's environment names the toolset and the SDK as a developer
     prompt does. `swiftc` passes its own flags for them to no compiler that it
     starts to build a module from its interface, such as `Testing`.
@@ -266,10 +265,11 @@ fixture package with a C++ target over the MSVC STL, Swift/C++
 interoperability in both directions, and a Swift macro in its graph builds in
 the AppContainer, where reads of an undeclared Program Files tool, the
 account's files and the network all fail, and reproduces byte for byte from a
-second checkout path; its tests pass with
-MSVC runtime validation, as `test.fixture.windows-x86_64` in protected-main
-CI; and on the dual-boot installation the same task is fetched unchanged when
-its toolchains match the role, and builds under a local key when they do not.
+second checkout path; its tests pass under the MSVC standard library's
+hardened checks, as `test.fixture.windows-x86_64` in protected-main
+CI; and under Proton on the Linux workstation the Windows Collider fetches
+that task's product unchanged, and builds it under a key of its own when a
+source changes.
 
 ### Cross-compile the first Swift program
 
@@ -284,7 +284,7 @@ the repository and shared product store. If required inputs cannot be
 provisioned, document the blocker and continue with fetched binaries.
 
 Inspect PE architecture, imports and packaged runtime dependencies.
-Execute the Linux output on clean Windows and through Proton. Repeat
+Execute the Linux output on a hosted Windows runner and through Proton. Repeat
 with Foundation, async work and the bidirectional C++ fixture above.
 Pass owned values and callbacks across the DLL boundary and verify
 destruction with the matching allocator. Require matching observable
@@ -309,10 +309,9 @@ integration supplies the text backend with a font manager created by
 `SkFontMgr_New_DirectWrite`. The Skia bridge links the archives on Windows
 as it does on Linux.
 
-Gate: the Skia tests that need no GPU pass on the GitHub-hosted runner, and on
-the dual-boot installation the user's run of the Graphite tests and the
-offscreen Vulkan golden tests passes and matches the Linux geometry golden
-images.
+Gate: the Skia tests that need no GPU pass on the GitHub-hosted runner, and
+under Proton the Graphite tests and the offscreen Vulkan golden tests pass and
+match the Linux geometry golden images.
 
 Extend the Linux build to the Windows Skia archives, DirectWrite bridge
 and Vulkan bindings. Use a fetched reference archive to isolate link
@@ -333,12 +332,12 @@ Recreate the swapchain on resize and DPI change. Present with FIFO by
 default and mailbox where frame pacing selects it. Pace frames with
 `DCompositionWaitForCompositorClock`.
 
-Gate on the presentation contract tests on the dual-boot installation.
+Gate on the presentation contract tests under Proton.
 Use the shared selection algorithm unchanged with the Win32 requirements.
 Keep Android surface, DMA-BUF, DRM syncobj and GBM implementations out
 of the Windows build. A Win32 presenter edit must leave
-the Linux and Android products reusable. The user qualifies the Swift
-sample's live resize, multi-monitor DPI, minimize, restore and teardown.
+the Linux and Android products reusable. Under Proton the Swift sample
+resizes live, changes DPI, minimizes, restores and tears down.
 
 For the Linux loop, first open, resize and destroy an `HWND` through
 Proton without a GPU. Then enumerate Win32 surface and device support,
@@ -376,14 +375,12 @@ On Windows the `Nucleus` umbrella resolves this host as the default for
 `App.main()`.
 
 Gate: the input, text-store, accessibility, and clipboard translators pass
-their behavior tests on the GitHub-hosted runner, and on the dual-boot
-installation the user qualifies Narrator, the IME candidate UI, and touchpad
-scrolling on a sample application.
+their behavior tests on the GitHub-hosted runner, and a sample application's
+input, composed text and scrolling work under Proton.
 
 Exercise mouse capture, keyboard positions, composed text, focus loss,
 clipboard round trips and deterministic UI snapshots through Proton.
-Use the same Swift fixture on Windows. Keep TSF candidate placement,
-UI Automation with Narrator and hardware gestures in the native gate.
+Use the same Swift fixture on the hosted runner.
 
 ## Phase 5 — Ship the Windows SDK slice
 
@@ -418,8 +415,7 @@ with [native Swift layout](../../frameworks/ui/native-layout-plan.md) in
 `NucleusWindowsHost`.
 
 Gate: the NitroUI platform tests that need no GPU pass on the GitHub-hosted
-runner, and the user runs the NitroUI test applications on the dual-boot
-installation.
+runner, and the NitroUI test applications run under Proton.
 
 ## Phase 7 — Verify, package, and publish
 

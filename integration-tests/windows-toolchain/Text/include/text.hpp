@@ -14,3 +14,6 @@ using Numbers = std::vector<int>;
 
 /// The sum a Swift object reports after C++ adds each number to it.
 long long tallied(const Numbers &numbers);
+
+/// The element at index, which the standard library checks.
+int element(const Numbers &numbers, std::size_t index);

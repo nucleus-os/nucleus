@@ -19,6 +19,8 @@ std::string joined(const std::vector<std::string> &words) {
     }
 }
 
+int element(const Numbers &numbers, std::size_t index) { return numbers[index]; }
+
 long long tallied(const Numbers &numbers) {
     auto tally = Counting::Tally::init();
     std::for_each(numbers.begin(), numbers.end(), [&](int number) { tally.add(number); });
