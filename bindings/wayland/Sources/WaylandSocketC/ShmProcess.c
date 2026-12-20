@@ -11,6 +11,7 @@
 #include <sys/pidfd.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 enum { channel = 3 };
@@ -78,7 +79,7 @@ void wayland_shm_drop(int socket, uint64_t token) {
 }
 
 int wayland_shm_copy(int socket, WaylandShmRequest *job, const WaylandShmBand *bands,
-                     int source, int destination) {
+                     int source, int destination, WaylandShmReply *reply) {
     if (job->count > 32) return 0;
     if (job->count) memcpy(job->bands, bands, job->count * sizeof(*bands));
     int rights[] = {source, destination};
@@ -87,11 +88,10 @@ int wayland_shm_copy(int socket, WaylandShmRequest *job, const WaylandShmBand *b
     int ready;
     do { ready = poll(&event, 1, 5000); } while (ready < 0 && errno == EINTR);
     if (ready != 1) return 0;
-    uint64_t completed;
     ssize_t n;
-    do { n = recv(socket, &completed, sizeof(completed), MSG_TRUNC | MSG_DONTWAIT); }
+    do { n = recv(socket, reply, sizeof(*reply), MSG_TRUNC | MSG_DONTWAIT); }
     while (n < 0 && errno == EINTR);
-    return n == sizeof(completed) && completed == job->destination;
+    return n == sizeof(*reply) && reply->destination == job->destination;
 }
 
 // Only the dedicated copier receives SIGBUS. Never resume a faulting
@@ -107,7 +107,14 @@ int wayland_shm_prepare(void) {
     return !sigaction(SIGBUS, &action, NULL) && !sigprocmask(SIG_UNBLOCK, &mask, NULL);
 }
 
-int wayland_shm_take(WaylandShmRequest *job, int *source, int *destination) {
+uint64_t wayland_shm_now_ns(void) {
+    struct timespec now;
+    if (clock_gettime(CLOCK_MONOTONIC, &now)) return 0;
+    return (uint64_t)now.tv_sec * 1000000000 + now.tv_nsec;
+}
+
+int wayland_shm_take(WaylandShmRequest *job, int *source, int *destination,
+                     WaylandShmReply *reply) {
     struct pollfd event = {.fd = channel, .events = POLLIN};
     int rights[2], n;
     size_t count;
@@ -120,6 +127,10 @@ int wayland_shm_take(WaylandShmRequest *job, int *source, int *destination) {
     } while (1);
     if (n != sizeof(*job) || count != (job->destination ? 2 : 0) || job->count > 32) return 0;
     if (count) {
+        *reply = (WaylandShmReply){
+            .destination = job->destination,
+            .received_ns = job->measure ? wayland_shm_now_ns() : 0,
+        };
         *source = rights[0];
         *destination = rights[1];
     }
@@ -130,9 +141,10 @@ WaylandShmBand wayland_shm_band(const WaylandShmRequest *job, unsigned index) {
     return job->bands[index];
 }
 
-int wayland_shm_finish(uint64_t destination) {
+int wayland_shm_finish(WaylandShmReply reply) {
+    if (reply.received_ns) reply.finished_ns = wayland_shm_now_ns();
     ssize_t n;
-    do { n = send(channel, &destination, sizeof(destination), MSG_NOSIGNAL); }
+    do { n = send(channel, &reply, sizeof(reply), MSG_NOSIGNAL); }
     while (n < 0 && errno == EINTR);
-    return n == sizeof(destination);
+    return n == sizeof(reply);
 }

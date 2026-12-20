@@ -13,10 +13,13 @@ private final class ShmThread: Sendable {
 
     private let slot = Lock<(work: Work, post: Post)?>(nil)
     private let wake = DispatchSemaphore(value: 0)
+    private let index: Int
     @MainActor weak var lastClient: WaylandAccounts?
 
-    static func start() -> ShmThread? {
-        let worker = ShmThread()
+    private init(index: Int) { self.index = index }
+
+    static func start(index: Int) -> ShmThread? {
+        let worker = ShmThread(index: index)
         let retained = unsafe Unmanaged.passRetained(worker).toOpaque()
         var thread = pthread_t()
         let result = unsafe pthread_create(
@@ -47,7 +50,7 @@ private final class ShmThread: Sendable {
     func stop() { wake.signal() }
 
     private func run() {
-        let reader = ShmReader()
+        let reader = ShmReader(workerIndex: index)
         while let (post, result) = performNext(reader) {
             post(result)
         }
@@ -186,8 +189,8 @@ final class ShmWorkers: WaylandScheduler.Source {
     ) {
         mailbox = Mailbox(counter: counter)
         guard descriptor >= 0 else { return nil }
-        for _ in 0..<workerCount {
-            guard let worker = ShmThread.start() else {
+        for index in 0..<workerCount {
+            guard let worker = ShmThread.start(index: index) else {
                 for thread in idle { thread.stop() }
                 return nil
             }

@@ -1597,9 +1597,53 @@ started 1.23 ms after the trigger. Its first running interval lasted
 102.24 ms while the storage thread spent 102.31 ms in uninterruptible
 sleep. The corresponding copier ran for 1.74 ms in 043048. Neither of
 the two perf samples for the new copier during this delay had a stack.
-Measure process launch separately from the first copy and reply before
-changing worker selection or startup policy. This run establishes no
-end-to-end improvement for replacement.
+This run establishes no end-to-end improvement for replacement.
+
+##### SHM copier startup and first exchange
+
+Use the [reader's](../../bindings/wayland/Sources/WaylandServer/WaylandShmReader.swift)
+`Wayland SHM worker N` tracks. For each successful first transfer, measure
+`SHM launch` around socket setup and spawn. `SHM first request` runs
+from the parent's send attempt through descriptor receipt in the child,
+including remaining process initialization. `SHM first copy` includes
+mapping, copying, extent validation and closing the descriptors. `SHM reply`
+ends when the reader receives the acknowledgment. Subsequent transfers
+use `SHM request` and `SHM copy`. Match adjacent intervals on one track.
+Check the gap to `desktop.apply` separately.
+
+The December 20 run at 044523 UTC repeated the 043706 physical test
+on the RTX 4090 at fixed 4K 120 Hz, native AB30, shader conversion and
+automatic clocks. Both triggers followed samples at 210/405 MHz with
+zero GPU and decoder use. The service logged no floor changes. The
+trace matched all 67 flips and margins and reported no data loss or
+lease requests. Perf skipped 11 samples. All three first exchanges and
+ten subsequent exchanges had contiguous request, copy and reply intervals.
+
+| Replacement event | Start after trigger ms | Duration ms |
+| --- | ---: | ---: |
+| Snapshot allocation | 0.551 | 0.292 |
+| Copier launch | 0.867 | 0.295 |
+| First request | 1.163 | 0.832 |
+| First copy | 1.995 | 0.190 |
+| Reply | 2.185 | 0.009 |
+
+The compositor requested redraw at 2.28 ms and presented at 15.45 ms.
+All 59 replacement frames met readiness. The earlier 102 ms delay did
+not recur. The replacement copier's first uninterrupted run in the four
+traces preceding 043706 lasted 1.72–1.77 ms. A scheduling interval can
+end before the first copy even begins. Keep lazy startup and worker
+selection unchanged until a slow exchange identifies the affected phase.
+
+Resize had one late frame and two intervals over 12.5 ms. All eight
+copies on the reused worker took 0.13–0.93 ms each. At 26.245 ms,
+staging destruction started while the fourth copy was still running.
+Its reply ended at 26.276 ms. Destruction lasted 10.29 ms and overlapped
+the following 10.16 ms upload. Seven main-thread samples showed lock
+waits during texture creation. The lock owner remains unknown. Check
+pending and active SHM reads as well as output clocks before starting
+idle destruction. Preserve pressure and shutdown drains. The second
+release preceded the next request, so measure overlap with new work
+separately.
 
 Separate a direct composition trial from client direct scanout. The current
 [accumulator](../../backends/skia/Sources/Renderer/render/OutputAccumulator.swift)

@@ -1,5 +1,6 @@
 import Glibc
 import NucleusSynchronization
+import Tracy
 import WaylandSocketC
 
 /// The reader alone copies and stops. Mapping retirement may race stop.
@@ -49,6 +50,12 @@ final class ShmMapping: @unchecked Sendable {
 /// One reader per storage thread. No process creation, waits or retries
 /// on the display actor. Only the copier can map the untrusted file.
 final class ShmReader {
+    private let track: String
+
+    init(workerIndex: Int = 0) {
+        track = "Wayland SHM worker \(workerIndex)"
+    }
+
     private var channel: ShmChannel?
     private var pidfd: Int32 = -1
     private var sequence: UInt64 = 0
@@ -77,8 +84,14 @@ final class ShmReader {
                     WaylandShmBand(first: UInt32(row.lowerBound), end: UInt32(row.upperBound)))
             }
         }
-        if channel == nil {
+        let measure = Trace.enabled
+        let first = channel == nil
+        var launchStart: UInt64 = 0
+        var launchEnd: UInt64 = 0
+        if first {
+            if measure { launchStart = wayland_shm_now_ns() }
             let socket = unsafe wayland_shm_start(&pidfd)
+            if measure { launchEnd = wayland_shm_now_ns() }
             guard socket >= 0 else { throw .interruptedTransfer }
             channel = ShmChannel(socket)
         }
@@ -91,10 +104,31 @@ final class ShmReader {
         job.row_bytes = UInt32(layout.rowBytes)
         job.height = UInt32(layout.metadata.height)
         job.count = UInt32(bands.count)
-        guard unsafe wayland_shm_copy(fd, &job, bands, input, output) != 0 else {
+        var reply = WaylandShmReply()
+        job.measure = measure ? 1 : 0
+        let start = measure ? wayland_shm_now_ns() : 0
+        guard unsafe wayland_shm_copy(fd, &job, bands, input, output, &reply) != 0 else {
             // Do not recycle any part of the image while a writer may live.
             stop()
             throw .interruptedTransfer
+        }
+        if measure {
+            let end = wayland_shm_now_ns()
+            // Emit only after the reply so tracing cannot extend startup.
+            if launchStart > 0 {
+                Trace.interval(track: track, "SHM launch", start: launchStart, end: launchEnd)
+            }
+            // Invalid diagnostic times must never invalidate completed pixels.
+            guard start > 0, start <= reply.received_ns, reply.received_ns <= reply.finished_ns,
+                reply.finished_ns <= end
+            else { return }
+            Trace.interval(
+                track: track, first ? "SHM first request" : "SHM request",
+                start: start, end: reply.received_ns)
+            Trace.interval(
+                track: track, first ? "SHM first copy" : "SHM copy",
+                start: reply.received_ns, end: reply.finished_ns)
+            Trace.interval(track: track, "SHM reply", start: reply.finished_ns, end: end)
         }
     }
 }

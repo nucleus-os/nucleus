@@ -104,13 +104,14 @@ private enum Worker {
         guard wayland_shm_prepare() != 0 else { return }
         var copier = Copier()
         var job = WaylandShmRequest()
+        var reply = WaylandShmReply()
         var input: Int32 = -1
         var output: Int32 = -1
-        while unsafe wayland_shm_take(&job, &input, &output) != 0 {
+        while unsafe wayland_shm_take(&job, &input, &output, &reply) != 0 {
             if job.destination == 0 {
                 copier.drop(job.source)
             } else if !copier.copy(&job, from: input, to: output)
-                || wayland_shm_finish(job.destination) == 0
+                || wayland_shm_finish(reply) == 0
             {
                 return
             }

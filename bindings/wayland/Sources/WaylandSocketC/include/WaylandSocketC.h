@@ -30,19 +30,25 @@ int wayland_socket_send(int socket, const uint8_t *bytes, size_t size,
 typedef struct { uint32_t first, end; } WaylandShmBand;
 typedef struct {
     uint64_t source, destination;
-    uint32_t offset, stride, row_bytes, height, count;
+    uint32_t offset, stride, row_bytes, height, count, measure;
     WaylandShmBand bands[32];
 } WaylandShmRequest;
+// Both processes use CLOCK_MONOTONIC. Only destination acknowledges a copy.
+typedef struct {
+    uint64_t destination, received_ns, finished_ns;
+} WaylandShmReply;
+uint64_t wayland_shm_now_ns(void);
 int wayland_shm_start(int *pidfd);
 void wayland_shm_stop(int pidfd);
 int wayland_shm_storage(size_t size);
 int wayland_shm_copy(int socket, WaylandShmRequest *job, const WaylandShmBand *bands,
-                     int source, int destination);
+                     int source, int destination, WaylandShmReply *reply);
 void wayland_shm_drop(int socket, uint64_t token);
 int wayland_shm_prepare(void);
-int wayland_shm_take(WaylandShmRequest *job, int *source, int *destination);
+int wayland_shm_take(WaylandShmRequest *job, int *source, int *destination,
+                     WaylandShmReply *reply);
 WaylandShmBand wayland_shm_band(const WaylandShmRequest *job, unsigned index);
-int wayland_shm_finish(uint64_t destination);
+int wayland_shm_finish(WaylandShmReply reply);
 
 #ifdef __cplusplus
 }

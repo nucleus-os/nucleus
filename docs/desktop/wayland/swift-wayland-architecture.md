@@ -115,6 +115,14 @@ or timeout the [reader](../../../bindings/wayland/Sources/WaylandServer/WaylandS
 stops and reaps the copier before returning the failed transfer. The next
 read starts a fresh process. Never retry a partial image.
 
+The reply acknowledges the destination token. With tracing enabled it
+also reports the copier's monotonic timestamps after receiving the
+descriptors and before sending the reply. The reader combines these
+with its own launch and exchange times on a track per storage thread.
+Emit intervals only after a successful exchange. Missing or unordered
+timestamps suppress timing alone. The reader always checks the packet
+size and destination before publishing pixels.
+
 The actor lends read-only pixels. Client buffer release can precede the
 last reader of the snapshot. The worker reservation and every scene,
 cursor or renderer holding the snapshot keep its charge alive.
