@@ -189,15 +189,13 @@ the transfer separately from color conversion. The [resident drag](render-benchm
 isolates translation without new uploads. Keep [scale, opacity and eviction](native-render-qualification.md#window-transitions-and-resource-churn),
 per-frame pixel references and same-build allowances open.
 
-Rerun [sustained commits without input](../desktop/compositor/compositor-hardware-qualification.md#wayland-phase-sweep-at-120-hz)
-on the physical output with automatic clocks. The unkeyed 4K fixture
-[missed 270 of 500 refreshes](native-render-qualification.md#client-uploads-through-the-shared-texture)
-before the former lease covered sustained composition and one of 500
-afterward. Neither run describes the current clock policy or drawing
-cost. Keep the constant-color stimulus and the keyed control. Match each
-miss to its GPU time and clock state and freeze the result before Phase 3.
-Carry remaining misses into [display composition Phase 6](../desktop/compositor/display-composition-plan.md#phase-6--meet-deadlines-with-automatic-gpu-clocks).
-They do not justify a clock floor.
+[Sustained full-image commits](native-render-qualification.md#sustained-full-image-commits-on-automatic-clocks)
+miss their refresh on the physical output once the driver lowers its
+clocks, with or without input. At the lowest link speed the upload alone
+outlasts a refresh, so Phase 3 cannot recover these frames by moving
+owners. Compare the same clock state before and after the move. Carry
+the failure into [display composition Phase 6](../desktop/compositor/display-composition-plan.md#phase-6--meet-deadlines-with-automatic-gpu-clocks).
+It does not justify a clock floor.
 
 Establish the [application and shell traces](render-benchmarking.md#application-and-shell-traces)
 with native fixtures. Freeze the workload inputs, image references and

@@ -522,6 +522,8 @@ rapid dark gray and blue alternation consistent with the test colors.
 No desktop pixels were captured. The constant-color version passed the
 virtual full and partial redraw sweeps in run
 `20261217T033459.539Z-928091073` and has no physical visual sign-off.
+These timings predate automatic clocks. The [December 20 run](../../graphics/native-render-qualification.md#sustained-full-image-commits-on-automatic-clocks)
+missed 179 and 274 of 500 on the same output.
 
 | Elapsed time in ms | Median | p95 | p99 |
 |---|---:|---:|---:|

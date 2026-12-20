@@ -3678,9 +3678,64 @@ main-actor copy, transfers and redraws only changed rows, and adds one
 submission to a frame that carries a transfer. Graphite keeps
 composition.
 
-**Open.** Several busy clients, continuous resizing and scrolling, and
-a directly driven display with a sustained client. Worker-owned pools
-with row-only staging.
+**Open.** Several busy clients, continuous resizing and scrolling.
+Worker-owned pools with row-only staging. A directly driven display
+[fails with a sustained client](#sustained-full-image-commits-on-automatic-clocks).
+
+#### Sustained full-image commits on automatic clocks
+
+Does a client that keeps committing complete 4K images meet its refresh
+without a clock floor? Run the [phase sweep](../desktop/compositor/compositor-hardware-qualification.md#wayland-phase-sweep-at-120-hz)
+on the physical output. Sample clocks and link generation every 250 ms
+and group each frame by the nearest sample.
+
+```sh
+collider test session-seat.linux-x86_64 --trace --filter commitPhasesOnTheOwnDisplay
+```
+
+The December 20 run at 051917 UTC used the RTX 4090 for rendering and
+native AB30 scanout at fixed 3840×2160 120 Hz with driver 620.73.04,
+shader conversion and no clock service. The link has 16 lanes. All 1,000
+frames matched the trace with GPU and transfer timestamps. Each staged
+33,177,600 bytes and damaged 8,079,360 pixels in ten operations. Decoder
+use was zero and perf skipped 31 samples with no reported trace loss.
+
+The unkeyed session missed 179 of 500 refreshes and the keyed one 274.
+Both began at high clocks left by startup. The driver then lowered them
+while the client kept committing, reaching 405 MHz memory after 5.2 and
+4.7 seconds. Every late frame was ready after its target at the render
+fence. Times are medians in ms over both sessions' frames in each state,
+unkeyed / keyed.
+
+| Memory MHz, link | Frames | Late ready | Transfer | Graphite GPU | Start to ready | Commit to flip |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 10501, generation 4 | 145 / 130 | 1 / 1 | 1.52 / 1.53 | 0.13 / 0.13 | 1.90 / 1.91 | 8.41 / 8.25 |
+| 5001, generation 4 | 0 / 14 | — / 1 | — / 1.53 | — / 0.27 | — / 2.05 | — / 8.21 |
+| 810, generation 2 | 184 / 87 | 15 / 6 | 5.09 / 5.12 | 1.47 / 1.42 | 7.36 / 7.12 | 13.34 / 12.92 |
+| 405, generation 1 | 171 / 269 | 166 / 269 | 10.10 / 10.10 | 3.91 / 3.84 | 14.96 / 14.87 | 21.57 / 21.61 |
+
+In the lowest state the transfer alone exceeds the 8.33 ms period. It
+moves 3.3 GB/s there and 6.5 GB/s at generation 2, about 82% of each
+link's nominal rate. Halving the memory clock at generation 4 left it
+unchanged. This points to the link as the limit. Drawing takes 3.9 ms
+and fits. A different encoder or execution owner cannot recover these
+frames.
+
+The [clock](../../desktop/compositor/Sources/CompositorServer/PresentationClock.swift)
+caps its lead at one refresh, so a frame that costs 15 ms always selects
+a target it cannot meet. Read commit to flip for the visible cost and the
+miss count for the estimate. The share of misses depends on how long the
+run lasts, since startup clocks cover the first seconds. Compare states,
+never the totals. The keyed session missed more only because its clocks
+fell sooner. A key no longer changes the clocks.
+
+Board power averaged 70–72 W in the highest state and 23 W in the lowest.
+This is one traced run. It establishes the failure and its stage. Paired
+trials, an untraced control, changed rows and DMA-BUF clients remain
+unmeasured.
+
+**Decision.** Keep this result as the control for render Phase 3 and
+resolve it in [display composition Phase 6](../desktop/compositor/display-composition-plan.md#phase-6--meet-deadlines-with-automatic-gpu-clocks).
 
 ## Adoption record
 

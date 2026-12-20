@@ -362,6 +362,15 @@ on each placement through return to idle. Correlate readiness with link
 speed and clocks. A faster link can coincide with higher GPU clocks,
 and a busy link can still run at full speed.
 
+Start from the [sustained full-image failure](../../graphics/native-render-qualification.md#sustained-full-image-commits-on-automatic-clocks).
+The driver lowers the link during continuous updates until the upload
+alone outlasts a 120 Hz refresh. Faster drawing cannot recover it. Test
+submitting the upload at commit, ahead of the latch, and selecting a
+target the measured cost can meet. Require a steady cadence and lower
+commit to flip in the lowest clock state. Measure changed rows and a
+DMA-BUF client separately. State the largest SHM update each link speed
+can sustain and report what exceeds it as a limit.
+
 **Gate.** Reduce energy beyond noise against the existing policy on a
 supported device. Aim for idle render clocks during continuous hardware
 cursor motion over static content. Require no additional first-frame
