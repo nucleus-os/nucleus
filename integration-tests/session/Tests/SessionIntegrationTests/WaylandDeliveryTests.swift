@@ -386,6 +386,19 @@ final class DeliveryClient {
         return elapsed
     }
 
+    /// How long the compositor takes to answer a request. The answer uses the
+    /// feedback's ID, which is free between two presentations.
+    func request() throws -> UInt64 {
+        var sync = WireBuilder()
+        sync.message(object: 1, opcode: 0) { $0.newId(feedbackId) }
+        let start = monotonicNS()
+        try send(sync)
+        try deleted(feedbackId)
+        let elapsed = monotonicNS() - start
+        inbox.removeAll()
+        return elapsed
+    }
+
     private func prepareCapture(_ frame: ControlRect, fullOutput: Bool) throws
         -> (width: Int, height: Int, stride: Int, start: UInt64)
     {

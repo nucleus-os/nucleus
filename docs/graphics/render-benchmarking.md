@@ -619,6 +619,56 @@ free took 9.66 ms against 4.64 ms. Closes 446 and 552 reached acceptance
 on time. `nucleus_render_controls` attributed both to GPU execution
 at 16.72 and 16.97 ms against 8.20 and 8.23 ms.
 
+#### Driver stall
+
+The [driver stall fixture](../../integration-tests/session/Tests/SessionIntegrationTests/DriverStallTests.swift)
+keeps the renderer's thread in the GPU's driver while a small client
+strikes a key, asks for a reply and presents. Two other clients repaint
+4K images. Each image of one is a row taller than the last, so every
+commit needs new staging and an earlier one's is freed. The other reuses
+its staging. Both show one unchanging gray in a fixed panel.
+
+```sh
+collider test session-kms.linux-x86_64 --filter DriverStallTests
+collider test session-seat.linux-x86_64 --trace --filter DriverStallTests
+```
+
+The virtual run only checks that every key, request and frame is served.
+On the physical output each `Driver stall` row compares 25 samples with the
+load and 25 without it. A sample holds the key's delivery, the reply, commit
+to flip and key to flip in ns. Require the [service budgets](../desktop/desktop-handoff-qualification.md#service-budgets)
+in both. Load the fixture into the [ownership baseline](#render-ownership-baseline)
+to compare the same work on one thread.
+
+List what the desktop and the display waited for while the renderer
+allocated, freed or uploaded. The first two zones are the desktop's:
+
+```sql
+CREATE PERFETTO TABLE zones AS
+SELECT s.ts, s.dur, s.name, tt.utid
+FROM slice s JOIN thread_track tt ON s.track_id=tt.id JOIN thread t USING(utid)
+WHERE t.upid=(SELECT upid FROM thread WHERE name='nucleus-render') AND s.dur>0;
+CREATE PERFETTO TABLE driver AS
+SELECT ts, dur, name AS renderer FROM zones
+WHERE name IN ('Wayland snapshot allocation','Wayland staging destruction',
+               'renderer.client_upload_batch');
+CREATE PERFETTO TABLE served AS
+SELECT z.ts, z.dur, z.name AS zone, s.state, s.blocked_function, s.ts AS since, s.dur AS held
+FROM thread_state s JOIN zones z USING(utid)
+WHERE z.name IN ('runtime.completion_drain','runtime.render_turn','display.commit')
+  AND s.ts<z.ts+z.dur AND z.ts<s.ts+s.dur;
+SELECT zone, renderer, state, blocked_function, count(*) AS n, max(held) AS longest_ns
+FROM served w JOIN driver d
+  ON d.ts<min(w.ts+w.dur,since+held) AND max(w.ts,since)<d.ts+d.dur
+GROUP BY 1,2,3,4 ORDER BY longest_ns DESC;
+```
+
+Require `Running` rows for each zone, which show that the work overlapped
+at all. A sleep in a zone is a wait. Read its stack to name the driver's call
+and the thread that held it up. A virtual display's commits never enter the
+GPU's driver, so only the physical run can show one waiting. That run is
+outstanding.
+
 ### Leaf line sweep
 
 `publication/leaf-lines` varies fanout from 1 through 128, including

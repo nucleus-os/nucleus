@@ -311,9 +311,9 @@ Retire shared buffers after the last output, capture or submission use.
 
 The request and outcome contract is in place. The [renderer](#the-render-owner)
 and the [display](#the-display-owner) each run on their own thread, and each
-of them and the desktop goes on while another is stopped. Run the driver
-stall next. Finish the three ownership baselines in Phase 1 before comparing
-executors.
+of them and the desktop goes on while another is stopped. Run the
+[driver stall](render-benchmarking.md#driver-stall) on the display GPU next.
+Finish the three ownership baselines in Phase 1 before comparing executors.
 
 ### Frame requests and replies
 
@@ -482,10 +482,11 @@ workload separately.
 A renderer stopped between frames holds no driver lock, so those tests alone
 cannot prove independence. Destroying staging on a worker of its own
 [overlapped an upload](native-render-qualification.md#staging-destruction-at-output-idle)
-with lock waits on the main thread. Repeat the stall with the render
-owner churning image and staging allocation, upload and destruction on
-the display GPU. Include one client whose commit needs new staging and
-one that reuses a slot. Confirm from the trace that driver waits on the
+with lock waits on the main thread. The [driver stall](render-benchmarking.md#driver-stall)
+keeps the render owner allocating, filling and freeing staging and images,
+for one client whose commit needs new staging and one that reuses a slot.
+Virtual sessions serve every key, request and frame meanwhile. Measure it
+on the display GPU. Confirm from the trace that driver waits on the
 render owner overlap the pending input, Wayland requests and flip.
 Require desktop and display service within the [service budgets](../desktop/desktop-handoff-qualification.md#service-budgets)
 throughout. Attribute any blocked atomic commit to its driver call and
