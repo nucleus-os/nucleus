@@ -35,6 +35,9 @@ protocol RendererPresenter: AnyObject {
         _ buffer: ImportedClientBuffer, attachment: ClientAttachment, acquireFence: SyncFile)
     /// `clientSurfaceID`'s current buffer is replaced or the surface is gone.
     func clientBufferReleased(_ clientSurfaceID: UInt64)
+    /// The client destroyed the buffer `identity` and nothing reads it: drop
+    /// what was kept to scan it out.
+    func clientBufferDestroyed(_ identity: AnyObject)
 }
 
 /// One commit's release authority. Each independent reader holds this
@@ -307,6 +310,7 @@ package struct RenderDeviceIdentity: Sendable {
     /// client destroyed and nothing reads.
     package func releaseClientImports(of identity: AnyObject) {
         core.gpu.releaseClientImports(of: identity)
+        presenter?.clientBufferDestroyed(identity)
         traceClientImportResidency()
     }
 
@@ -348,14 +352,15 @@ package struct RenderDeviceIdentity: Sendable {
     }
 
     /// Import a client DMA-BUF as a frame copy's destination; nil when it
-    /// cannot be a render target.
+    /// cannot be a render target. The import of `identity`, charged to
+    /// `client`, stays for the buffer's next capture.
     package func frameCopyTarget(
         fd: Int32, width: UInt32, height: UInt32, drmFormat: UInt32, modifier: UInt64,
-        planes: [DmaBufPlane]
+        planes: [DmaBufPlane], identity: AnyObject, client: UInt64
     ) -> FrameCopyDestination<VulkanFrameTarget>? {
         core.frameCopyTarget(
             fd: fd, width: width, height: height, drmFormat: drmFormat, modifier: modifier,
-            planes: planes)
+            planes: planes, buffer: identity, client: client)
     }
 
     /// Read back what `clientSurfaceID` shows; see
@@ -424,8 +429,12 @@ package struct RenderDeviceIdentity: Sendable {
         guard Trace.enabled else { return }
         let after = core.gpu.clientImports
         Trace.plot(
-            "frame.created", (after.imports &- before.imports) &+ (after.probes &- before.probes))
-        Trace.plot("frame.reused", after.reuses &- before.reuses)
+            "frame.created",
+            (after.imports &- before.imports) &+ (after.probes &- before.probes)
+                &+ (after.captureImports &- before.captureImports))
+        Trace.plot(
+            "frame.reused",
+            (after.reuses &- before.reuses) &+ (after.captureReuses &- before.captureReuses))
         Trace.plot("frame.wrapped", after.wraps &- before.wraps)
         Trace.plot("frame.duplicates", after.duplicates &- before.duplicates)
         traceClientImportResidency()

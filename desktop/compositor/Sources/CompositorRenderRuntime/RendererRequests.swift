@@ -131,12 +131,15 @@ extension CompositorRenderer {
     ) -> FrameCopyDestination<VulkanFrameTarget>? {
         switch destination {
         case .dmabuf(let buffer):
+            let before = clientImports
+            defer { traceClientImports(since: before) }
             return withExtendedLifetime(buffer) {
                 let planes = buffer.borrowedPlanes
                 guard let first = planes.first else { return nil }
                 return frameCopyTarget(
                     fd: first.fd, width: width, height: height,
-                    drmFormat: buffer.drmFormat, modifier: buffer.modifier, planes: planes)
+                    drmFormat: buffer.drmFormat, modifier: buffer.modifier, planes: planes,
+                    identity: buffer, client: buffer.client)
             }
         case .memory(let file, let offset, let stride):
             return withExtendedLifetime(file) {

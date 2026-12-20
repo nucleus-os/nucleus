@@ -128,7 +128,7 @@ package struct WritebackFrame: Sendable, Equatable {
                     $0, width, height, WritebackConnector.format,
                     GBM_BO_USE_LINEAR.rawValue | GBM_BO_USE_RENDERING.rawValue)
             }),
-            let framebuffer = unsafe DrmFramebuffer(
+            let framebuffer = unsafe try? DrmFramebuffer(
                 device: gbm.drm, handleOwner: buffer, width: width, height: height,
                 pixelFormat: WritebackConnector.format,
                 handles: [gbm_bo_get_handle(buffer.handle).u32],

@@ -102,7 +102,7 @@ final class DrmCursorPlane {
             let handle = unsafe gbm_bo_get_handle_for_plane(bo.handle, 0).u32
             let stride = unsafe gbm_bo_get_stride(bo.handle)
             guard
-                let framebuffer = DrmFramebuffer(
+                let framebuffer = try? DrmFramebuffer(
                     device: gbm.drm, handleOwner: bo, width: width, height: height,
                     pixelFormat: drmFormatARGB8888,
                     handles: [handle], pitches: [stride], offsets: [0],

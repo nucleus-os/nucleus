@@ -127,6 +127,65 @@ private final class FrameCallbackScene {
         client.pump()
     }
 
+    private var wmBase: UInt32?
+
+    /// Opens an xdg popup over `parent`, whose xdg surface it becomes, and
+    /// returns the popup's wire id.
+    func openPopup(over parent: UInt32) throws -> UInt32 {
+        var request = WireBuilder()
+        let base: UInt32
+        if let wmBase {
+            base = wmBase
+        } else {
+            base = allocateObject()
+            try bind(&request, "xdg_wm_base", base)
+            wmBase = base
+        }
+        let parentRole = allocateObject()
+        request.message(object: base, opcode: 2) {  // get_xdg_surface
+            $0.newId(parentRole)
+            $0.object(parent)
+        }
+        let positioner = allocateObject()
+        request.message(object: base, opcode: 1) { $0.newId(positioner) }
+        request.message(object: positioner, opcode: 1) {  // set_size
+            $0.int(100)
+            $0.int(50)
+        }
+        request.message(object: positioner, opcode: 2) {  // set_anchor_rect
+            $0.int(0)
+            $0.int(0)
+            $0.int(10)
+            $0.int(10)
+        }
+        let child = allocateObject()
+        request.message(object: compositorObject, opcode: 0) { $0.newId(child) }
+        let childRole = allocateObject()
+        request.message(object: base, opcode: 2) {
+            $0.newId(childRole)
+            $0.object(child)
+        }
+        let popup = allocateObject()
+        request.message(object: childRole, opcode: 2) {  // get_popup
+            $0.newId(popup)
+            $0.object(parentRole)
+            $0.object(positioner)
+        }
+        client.send(request)
+        client.pump()
+        let error = WaylandProtocolConformanceTests.WireError.first(client.drainEvents())
+        #expect(error == nil, "the popup was refused: \(String(describing: error))")
+        return popup
+    }
+
+    /// Dismisses the popup `popup`.
+    func closePopup(_ popup: UInt32) {
+        var request = WireBuilder()
+        request.message(object: popup, opcode: 0) { _ in }
+        client.send(request)
+        client.pump()
+    }
+
     /// Commits a frame request on `surface`, without a buffer, and returns
     /// the callback's wire id.
     @discardableResult
@@ -499,6 +558,40 @@ struct FrameCallbackVisibilityTests {
         overlay.mapped = false
         fullscreen.activeFullscreen = false
         #expect(scene.graph.host.scanoutFacts()[output]?.layerShellActiveOnOutput == true)
+    }
+
+    /// A popup over a fullscreen window keeps it off its output's plane
+    /// while it is open, but leaves the window's allocation preference
+    /// alone: the client keeps the buffers it allocated to scan out. A
+    /// subsurface lasts, and takes the preference away.
+    @Test func aPopupLeavesAFullscreenWindowItsAllocationPreference() throws {
+        let scene = try FrameCallbackScene()
+        let output = FrameCallbackScene.leftOutput
+        let (wire, surface) = try scene.makeSurface()
+        let window = scene.mapWindow(surface, at: WindowRect(x: 0, y: 0, width: 640, height: 480))
+        window.specialOutputID = output
+        window.currentOutputID = output
+        window.activeFullscreen = true
+        /// The surface the output may scan out now, and the one offered its
+        /// layouts to allocate in.
+        func candidates() -> (plane: UInt32?, allocation: UInt32?) {
+            let facts = scene.graph.host.scanoutFacts()[output]
+            return (facts?.fullscreenRoot?.surfaceObjectID, facts?.allocationCandidate)
+        }
+        #expect(candidates().plane == surface.objectId)
+        #expect(candidates().allocation == surface.objectId)
+
+        let popup = try scene.openPopup(over: wire)
+        #expect(candidates().plane == nil, "the popup is drawn over the window")
+        #expect(candidates().allocation == surface.objectId)
+        scene.closePopup(popup)
+        #expect(candidates().plane == surface.objectId)
+
+        let (child, _) = try scene.makeSurface()
+        scene.attachSubsurface(child, to: wire)
+        scene.commit(wire)
+        #expect(candidates().plane == nil)
+        #expect(candidates().allocation == nil)
     }
 
     @Test func whileLockedOnlyLockSurfacesCompleteCallbacks() throws {

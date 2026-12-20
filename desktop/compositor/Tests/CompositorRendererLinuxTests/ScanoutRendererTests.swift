@@ -136,15 +136,17 @@ import Testing
     }
 
     /// Show a client's green buffer over the whole output, and return the
-    /// candidate it makes. `retired` runs once nothing reads it.
+    /// candidate it makes. `retired` runs once nothing reads it. Without
+    /// `fenced`, the client synchronizes implicitly.
     private func showClient(
-        in lane: Lane, retired: @escaping @Sendable () -> Void
+        in lane: Lane, fenced: Bool = true, retired: @escaping @Sendable () -> Void
     ) throws -> ScanoutCandidate {
         let side = Self.side
         let buffer = try lane.makeBuffer()
         let painted = try ExternalImageDmaBufTests().paint(
             buffer, width: Int32(side), height: Int32(side),
             color: nucleus.skia.Color(r: 0, g: 1, b: 0, a: 1), core: lane.renderer.core)
+        if !fenced { lane.renderer.waitForGpuIdle() }
         try requireTrue(
             lane.renderer.registerSurfaceDmabuf(
                 ImportedClientBuffer(
@@ -157,7 +159,7 @@ import Testing
                     },
                     content: 5),
                 attachment: ClientAttachment(retired: retired),
-                acquireFence: painted.fence?.fileDescriptor),
+                acquireFence: fenced ? painted.fence?.fileDescriptor : nil),
             "the client's buffer did not import")
         lane.renderer.waitForGpuIdle()
         withExtendedLifetime(painted) {}
@@ -197,7 +199,8 @@ import Testing
 
     /// The device imports a buffer once while it lives: its probe's import
     /// serves its first attachment, a later attachment takes the import back
-    /// once the earlier one retires, and the client's release closes it.
+    /// once the earlier one retires, every attachment shares one framebuffer,
+    /// and the client's release closes them.
     @Test func gpuDRM_aBufferImportsOnceWhileItLives() throws {
         let lane = try makeLane()
         let renderer = lane.renderer
@@ -209,6 +212,10 @@ import Testing
             }
         }
         func attach(_ buffer: ScanoutBuffer) throws {
+            // Drawn with a fence, so a display may also scan it out.
+            let painted = try ExternalImageDmaBufTests().paint(
+                buffer, width: Int32(Self.side), height: Int32(Self.side),
+                color: nucleus.skia.Color(r: 0, g: 1, b: 0, a: 1), core: renderer.core)
             try requireTrue(
                 renderer.registerSurfaceDmabuf(
                     ImportedClientBuffer(
@@ -216,8 +223,11 @@ import Testing
                         fd: buffer.keptDmaBufFd, width: Self.side, height: Self.side,
                         drmFormat: buffer.drmFormat, modifier: buffer.modifier,
                         planes: planes(buffer), content: 1),
-                    attachment: ClientAttachment(retired: {}), acquireFence: nil),
+                    attachment: ClientAttachment(retired: {}),
+                    acquireFence: painted.fence?.fileDescriptor),
                 "the buffer did not import")
+            renderer.waitForGpuIdle()
+            withExtendedLifetime(painted) {}
         }
         func retire() {
             renderer.waitForGpuIdle()
@@ -231,10 +241,14 @@ import Testing
                 identity: probed, client: 1),
             "the probe failed")
         try attach(probed)
+        let framebuffer = try #require(lane.frames.keptFramebuffer(probed))
         try attach(unprobed)
         retire()
         try attach(probed)
         retire()
+        #expect(
+            lane.frames.keptFramebuffer(probed) === framebuffer,
+            "every attachment scans out through the buffer's one framebuffer")
 
         let counts = renderer.clientImports
         #expect(counts.probes - start.probes == 1)
@@ -246,7 +260,25 @@ import Testing
         renderer.releaseClientImports(of: unprobed)
         let residency = renderer.core.gpu.clientImportResidency
         #expect(residency.idle == 0 && residency.held == 1)
+        #expect(lane.frames.keptFramebuffer(unprobed) == nil)
+        #expect(lane.frames.keptFramebuffer(probed) === framebuffer)
+        let validation = try #require(renderer.core.gpu.device.instance.validation)
+        #expect(validation.errorCount == 0)
         withExtendedLifetime((probed, unprobed)) {}
+    }
+
+    /// A buffer its client synchronizes implicitly gives a display no fence
+    /// to wait for, so the renderer composes it, reading it after the GPU
+    /// work its client queued.
+    @Test func gpuDRM_anImplicitlySynchronizedBufferIsComposed() throws {
+        let lane = try makeLane()
+        let candidate = try showClient(in: lane, fenced: false, retired: {})
+        let drawing = try lane.draw(candidate)
+        #expect(drawing.scanoutReason == "framebuffer-unavailable")
+        let composed = try requireValue(drawing.offer, "no composed frame")
+        #expect(!composed.isClientBuffer)
+        #expect(composed.contributions.map(\.path) == [.sampled])
+        lane.frames.settle(composed, accepted: true)
     }
 
     /// A display that refuses a client's buffer gets the same frame composed,

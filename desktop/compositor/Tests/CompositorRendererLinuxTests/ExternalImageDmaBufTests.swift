@@ -113,16 +113,17 @@ private final class CopyLog {
 
         // A capture target in a layout the device cannot render into is refused
         // before any import. The client's buffer keeps its descriptor.
+        let log = ReleaseLog()
         let captureFd = unsafe memfd_create("nucleus-capture-target", 0)
         try requireTrue(
             captureFd >= 0 && ftruncate(captureFd, 64 * 64 * 4) == 0, "capture memfd")
         let refused = core.gpu.importCaptureTarget(
             fd: captureFd, width: 64, height: 64, drmFormat: DrmFourcc.argb8888,
-            modifier: drmFormatModInvalid, planes: [DmaBufPlane(offset: 0, rowPitch: 256)])
+            modifier: drmFormatModInvalid, planes: [DmaBufPlane(offset: 0, rowPitch: 256)],
+            buffer: log, client: 1)
         #expect(refused == nil, "an implicit layout is no render target")
         #expect(fcntl(captureFd, F_GETFD) != -1, "a refused target leaves the client's fd open")
         close(captureFd)
-        let log = ReleaseLog()
         do {
             guard
                 let firstBuffer = ScanoutBuffer.allocate(
@@ -150,7 +151,8 @@ private final class CopyLog {
                     modifier: firstBuffer.modifier,
                     planes: firstBuffer.planes.map {
                         DmaBufPlane(offset: UInt64($0.offset), rowPitch: UInt64($0.stride))
-                    })
+                    },
+                    buffer: firstBuffer, client: 1)
                 #expect(target != nil, "a render-target layout imports as a capture target")
                 #expect(fcntl(clientFd, F_GETFD) != -1, "a capture target borrows the client's fd")
             }
@@ -716,6 +718,115 @@ private final class CopyLog {
         core.releaseRetiredGpuResources()
         #expect(log.released == ["shown", "successor"])
         #expect(!core.gpu.hasRetiringClientImages)
+    }
+
+    /// A client that captures into one buffer again and again has it
+    /// imported once, and each capture leaves the frame it copied there,
+    /// whatever the buffer held before. A reader of the buffer imports it
+    /// once too, and the client's release closes both imports.
+    @Test func gpuDRM_aCaptureDestinationImportsOnceWhileItLives() throws {
+        let node = try NodeCore(applicationName: "CaptureReuseTests", enableValidation: true)
+        let scene = node.scene
+        let core = node.core
+        defer { withExtendedLifetime(node) {} }
+        let validation = try #require(core.gpu.device.instance.validation)
+        let images = WindowClientExternalImages(core: core, renderDevice: node.renderDevice)
+        core.onSurfaceReleaseSync = { [weak images] in images?.surfaceReleased($0) }
+        let modifiers = node.renderableAdvertisedModifiers(images)
+        guard
+            let outputBuffer = ScanoutBuffer.allocate(
+                gbm: node.gbm, drmFormat: DrmFourcc.argb8888, width: 64, height: 64,
+                modifiers: modifiers, usage: .renderableOnly, device: core.gpu.device,
+                keepDmaBufFdForKms: false),
+            let destination = ScanoutBuffer.allocate(
+                gbm: node.gbm, drmFormat: DrmFourcc.argb8888, width: 64, height: 64,
+                modifiers: modifiers, usage: .renderableOnly, device: core.gpu.device,
+                keepDmaBufFdForKms: true)
+        else {
+            throw VulkanLaneTestFailure.requirement("GBM allocation or DMA-BUF import failed")
+        }
+        defer { core.waitForGpuIdle() }
+        let presenter = DmaBufTestPresenter(
+            target: VulkanFrameTarget(
+                image: outputBuffer.imageHandle, width: 64, height: 64,
+                format: vulkanFormatForDrm(outputBuffer.drmFormat),
+                tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
+                initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
+                usageFlags: DmaBufImageUse.renderTarget.usage,
+                queueFamily: core.gpu.device.graphicsQueueFamily, hasAlpha: true,
+                kind: .clientBackingStore))
+        core.attachOutputGeometry(
+            outputID: 1, logicalX: 0, logicalY: 0, logicalWidth: 64, logicalHeight: 64,
+            pixelWidth: 64, pixelHeight: 64, fractionalScale: 1)
+        var background = LayerCreated(
+            nodeId: 1, kind: .container, position: Point2D(x: 0, y: 0),
+            anchorPoint: Point2D(x: 0, y: 0), bounds: Bounds(w: 64, h: 64))
+        background.visualStyle = VisualStyle(backgroundColor: Color(0, 0, 0, 1))
+        var create = Transaction(contextId: compositorContextId)
+        create.created = [background]
+        create.inserted = [LayerInserted(nodeId: 1, parentId: 0, index: 0)]
+        try scene.store.ingest(create).get()
+        let planes = destination.planes.map {
+            DmaBufPlane(offset: UInt64($0.offset), rowPitch: UInt64($0.stride))
+        }
+        let surface: UInt64 = 9
+        let start = core.gpu.clientImports
+        for (copy, color) in zip(
+            UInt64(1)...,
+            [Color(1, 0, 0, 1), Color(0, 1, 0, 1), Color(0, 0, 1, 1)])
+        {
+            var update = LayerPropertyUpdate(nodeId: 1)
+            update.visualStyle = .set(VisualStyle(backgroundColor: color))
+            var change = Transaction(contextId: compositorContextId)
+            change.propertyUpdates = [update]
+            try scene.store.ingest(change).get()
+            let into = try requireValue(
+                core.frameCopyTarget(
+                    fd: destination.keptDmaBufFd, width: 64, height: 64,
+                    drmFormat: destination.drmFormat, modifier: destination.modifier,
+                    planes: planes, buffer: destination, client: 1),
+                "the client's buffer is no capture target")
+            let copied = CopyLog()
+            try requireTrue(
+                core.requestFrameCopy(
+                    copy, FrameCopyRequest(outputID: 1, width: 64, height: 64, destination: into),
+                    completion: copied.receive),
+                "could not ask for a frame copy")
+            try requireTrue(scene.renderWithScanout(backend: presenter), "the frame did not submit")
+            try waitForCopy(core: core) { copied.isDone }
+            #expect(copied.outcomes == ["copied"])
+            core.waitForGpuIdle()
+
+            // The client reads its buffer back, as a surface would show it.
+            try requireTrue(
+                core.registerSurfaceTexture(
+                    clientSurfaceID: surface, fd: destination.keptDmaBufFd, width: 64, height: 64,
+                    drmFormat: destination.drmFormat, modifier: destination.modifier,
+                    planes: planes, contentGeneration: core.freshContentGeneration(),
+                    retaining: ClientAttachment(retired: {}), bufferIdentity: destination,
+                    client: 1),
+                "the captured buffer did not import")
+            var read: RenderCorePixelCapture?
+            try requireTrue(
+                core.beginReadSurfaceTextureBGRA(copy, clientSurfaceID: surface) { read = $0 },
+                "could not read the captured buffer")
+            try waitForCopy(core: core) { !core.hasPendingCaptureWork }
+            let captured = try requireValue(read, "the captured buffer has no pixels")
+            #expect(Array(captured.pixels.prefix(4)) == Self.bgra(color))
+            core.releaseSurfaceTexture(clientSurfaceID: surface)
+            core.waitForGpuIdle()
+            core.releaseRetiredGpuResources()
+        }
+
+        let counts = core.gpu.clientImports
+        #expect(counts.captureImports - start.captureImports == 1)
+        #expect(counts.captureReuses - start.captureReuses == 2)
+        #expect(counts.imports - start.imports == 1)
+        #expect(counts.reuses - start.reuses == 2)
+        #expect(core.gpu.clientImportResidency.idle == 2)
+        core.gpu.releaseClientImports(of: destination)
+        #expect(core.gpu.clientImportResidency.idle == 0)
+        #expect(validation.errorCount == 0)
     }
 
     /// A 4K copy holds the pixels of the frame that took it, including

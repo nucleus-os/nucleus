@@ -41,6 +41,22 @@ internal import VulkanC
     /// By client surface, the buffer a display may scan out: the one the
     /// renderer imported last, where its client synchronizes explicitly.
     private var clientBuffers: [UInt64: ClientScanoutBuffer] = [:]
+    /// By buffer, what scans it out, kept while the buffer lives so every
+    /// attachment shares one framebuffer.
+    private var framebuffers = ClientImportCache<KeptFramebuffer>()
+
+    /// A buffer's framebuffer as the renderer's thread keeps it.
+    private final class KeptFramebuffer: ClientImport {
+        weak var buffer: AnyObject?
+        let client: UInt64
+        let framebuffer: ClientFramebuffer
+
+        init(_ framebuffer: ClientFramebuffer, buffer: AnyObject, client: UInt64) {
+            self.framebuffer = framebuffer
+            self.buffer = buffer
+            self.client = client
+        }
+    }
 
     /// The frame being drawn, until `draw` returns.
     private var request: ScanoutFrameRequest?
@@ -719,19 +735,42 @@ extension ScanoutRenderer: RendererPresenter {
     ) {
         clientBuffers[buffer.clientSurfaceID] = nil
         guard clientStorage == .supported, !allocation.crossesDevices,
-            let format = opaqueScanoutFormat(buffer.drmFormat)
+            let format = opaqueScanoutFormat(buffer.drmFormat),
+            let framebuffer = framebuffer(for: buffer, format: format)
         else { return }
-        clientBuffers[buffer.clientSurfaceID] = ClientScanoutBuffer.retain(
-            gemTable: gemHandles,
-            fd: buffer.fd,
-            width: buffer.width,
-            height: buffer.height,
-            format: format,
-            modifier: buffer.modifier,
-            planes: buffer.planes,
-            attachment: attachment,
-            acquireFence: acquireFence)
+        clientBuffers[buffer.clientSurfaceID] = ClientScanoutBuffer(
+            framebuffer, attachment: attachment, acquireFence: acquireFence)
+    }
+
+    /// What scans out `buffer`: the framebuffer an earlier attachment of the
+    /// buffer kept, or a new one.
+    private func framebuffer(
+        for buffer: ImportedClientBuffer, format: UInt32
+    ) -> ClientFramebuffer? {
+        framebuffers.dropReleased()
+        if let kept = framebuffers.take(buffer.identity) {
+            _ = framebuffers.keep(kept)
+            return kept.framebuffer
+        }
+        guard
+            let made = ClientFramebuffer.retain(
+                gemTable: gemHandles, fd: buffer.fd, width: buffer.width,
+                height: buffer.height, format: format, modifier: buffer.modifier,
+                planes: buffer.planes)
+        else { return nil }
+        _ = framebuffers.keep(
+            KeptFramebuffer(made, buffer: buffer.identity, client: buffer.client))
+        return made
+    }
+
+    /// The framebuffer kept for the buffer `identity`, if any.
+    func keptFramebuffer(_ identity: AnyObject) -> ClientFramebuffer? {
+        framebuffers.imports.first { $0.buffer === identity }?.framebuffer
     }
 
     func clientBufferReleased(_ clientSurfaceID: UInt64) { clientBuffers[clientSurfaceID] = nil }
+
+    /// Displays still showing the buffer keep its framebuffer until they
+    /// replace it.
+    func clientBufferDestroyed(_ identity: AnyObject) { framebuffers.release(identity) }
 }

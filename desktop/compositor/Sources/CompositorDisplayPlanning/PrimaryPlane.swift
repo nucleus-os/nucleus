@@ -86,6 +86,12 @@ package struct OutputScanoutFacts: Sendable, Equatable {
     package var toplevelAnimationActiveOnOutput = false
     package var isShellOutput = false
     package var fullscreenRoot: FullscreenRootFacts?
+    /// The surface offered the output's scanout layouts to allocate in: the
+    /// root of its topmost fullscreen window, while that root has no
+    /// subsurface. Unlike `fullscreenRoot` it stays while a popup or
+    /// anything else covers the window for a while, since no other
+    /// allocation would scan out then either.
+    package var allocationCandidate: UInt32?
 
     package init() {}
 }

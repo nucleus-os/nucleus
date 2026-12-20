@@ -509,8 +509,33 @@ struct GraphiteContext::Impl {
     std::unique_ptr<skgpu::graphite::Context> context;
     std::shared_ptr<SubmissionCompletionState> submissionCompletion =
         std::make_shared<SubmissionCompletionState>();
-
+#if !defined(__APPLE__)
+    // Images the foreign queue family lends, each returned by every
+    // submission whose recording acquired it. Only the thread that records
+    // and submits reaches it.
+    std::vector<std::weak_ptr<Image::Impl>> lentImages;
+#endif
 };
+
+#if !defined(__APPLE__)
+namespace {
+
+/// Return every lent image to the foreign queue family in GENERAL layout,
+/// after the commands just inserted and before they are submitted. Graphite
+/// records a barrier only for an image the recording acquired.
+void returnLentImages(GraphiteContext::Impl &impl) {
+    const auto returned = skgpu::MutableTextureStates::MakeVulkan(
+        VK_IMAGE_LAYOUT_GENERAL, VK_QUEUE_FAMILY_FOREIGN_EXT);
+    std::erase_if(impl.lentImages, [&](const std::weak_ptr<Image::Impl> &lent) {
+        const auto image = lent.lock();
+        if (!image) return true;
+        impl.context->setMutableState(image->lentTexture, returned);
+        return false;
+    });
+}
+
+}  // namespace
+#endif
 
 namespace {
 
@@ -1444,9 +1469,17 @@ Image Recorder::wrapBackendImage(const VulkanImageDescriptor &desc) const noexce
     const SkAlphaType alphaType = desc.alphaUndefined
         ? kUnknown_SkAlphaType
         : desc.hasAlpha ? kPremul_SkAlphaType : kOpaque_SkAlphaType;
-    return wrapImage(
+    Image wrapped = wrapImage(
         SkImages::WrapTexture(impl_->recorder.get(), backend, alphaType, workingColorSpace()),
         impl_);
+    // A recording that samples a lent image acquires it; the submission that
+    // carries the recording returns it. Both read the backend texture's
+    // state, which the wrapped image shares.
+    if (wrapped.isValid() && desc.queueFamilyIndex == VK_QUEUE_FAMILY_FOREIGN_EXT) {
+        GraphiteInternalAccess::get(wrapped)->lentTexture = backend;
+        impl_->context->lentImages.push_back(GraphiteInternalAccess::shared(wrapped));
+    }
+    return wrapped;
     });
 }
 
@@ -1602,6 +1635,9 @@ SubmissionResult GraphiteContext::submitAsync(
         info, impl_->submissionCompletion, submissionSerial, false);
     auto result = insertionResult(impl_->context->insertRecording(info));
     if (!result.isOk()) return result;
+#if !defined(__APPLE__)
+    returnLentImages(*impl_);
+#endif
     if (!impl_->context->submit(skgpu::graphite::SyncToCpu::kNo)) {
         return invalidSubmission(
             Status::submitFailed,
@@ -1651,6 +1687,9 @@ SubmissionResult GraphiteContext::submitAsyncSimulatingInsertStatus(
         info, impl_->submissionCompletion, submissionSerial, false);
     auto result = insertionResult(impl_->context->insertRecording(info));
     if (!result.isOk()) return result;
+#if !defined(__APPLE__)
+    returnLentImages(*impl_);
+#endif
     if (!impl_->context->submit(skgpu::graphite::SyncToCpu::kNo)) {
         return invalidSubmission(
             Status::submitFailed,
@@ -1750,6 +1789,7 @@ SubmissionResult GraphiteContext::submitWithSemaphores(
         info, impl_->submissionCompletion, submissionSerial, requestGpuTiming);
     auto result = insertionResult(impl_->context->insertRecording(info));
     if (!result.isOk()) return result;
+    returnLentImages(*impl_);
     if (!impl_->context->submit(skgpu::graphite::SyncToCpu::kNo)) {
         return invalidSubmission(
             Status::submitFailed,
@@ -1820,6 +1860,7 @@ SubmissionResult GraphiteContext::submitTransitioningTarget(
 
     auto result = insertionResult(impl_->context->insertRecording(info));
     if (!result.isOk()) return result;
+    returnLentImages(*impl_);
     // Async: do NOT sync to CPU — the image's consumer orders against the
     // signal semaphore, so a CPU stall here would only hurt frame pacing.
     if (!impl_->context->submit(skgpu::graphite::SyncToCpu::kNo)) {

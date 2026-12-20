@@ -5,6 +5,17 @@
 
 import Drm
 import CompositorDrmC
+import Glibc
+
+/// Why the display device refused a buffer handle or framebuffer.
+struct DrmRefusal: Error, Equatable {
+    /// The errno the ioctl failed with.
+    let code: Int32
+
+    /// Whether the buffer can never become this device's framebuffer, as
+    /// opposed to the device lacking room for it now.
+    var isIncompatible: Bool { code == EINVAL || code == ERANGE || code == EOPNOTSUPP }
+}
 
 /// Owns a KMS framebuffer id, removing it when released, on any thread.
 @safe final class DrmFramebuffer: Sendable {
@@ -21,8 +32,8 @@ import CompositorDrmC
 
     /// Create a framebuffer with explicit per-plane modifiers
     /// (`drmModeAddFB2WithModifiers` with `DRM_MODE_FB_MODIFIERS`). Up to 4
-    /// planes. Returns nil on failure.
-    init?(
+    /// planes.
+    init(
         device: DrmDeviceLifetime,
         handleOwner: any Sendable,
         width: UInt32,
@@ -32,16 +43,17 @@ import CompositorDrmC
         pitches: [UInt32],
         offsets: [UInt32],
         modifiers: [UInt64]
-    ) {
+    ) throws(DrmRefusal) {
         let h = Self.fourPlane(handles)
         let p = Self.fourPlane(pitches)
         let o = Self.fourPlane(offsets)
         let m = Self.fourPlane64(modifiers)
         var id: UInt32 = 0
+        // libdrm returns the negated errno.
         let rc = unsafe drmModeAddFB2WithModifiers(
             device.fileDescriptor, width, height, pixelFormat, h, p, o, m, &id,
             Self.explicitModifierFlags)
-        guard rc == 0, id != 0 else { return nil }
+        guard rc == 0, id != 0 else { throw DrmRefusal(code: rc < 0 ? -rc : EINVAL) }
         self.device = device
         self.handleOwner = handleOwner
         self.id = id

@@ -56,6 +56,10 @@ package struct ClientImportCounts: Equatable, Sendable {
     package var probes: UInt64 = 0
     /// Images wrapped for the recorder, one per attachment shown.
     package var wraps: UInt64 = 0
+    /// Allocations imported as capture destinations.
+    package var captureImports: UInt64 = 0
+    /// Captures that took an idle import of their destination instead.
+    package var captureReuses: UInt64 = 0
     /// Descriptors duplicated for imports.
     package var duplicates: UInt64 = 0
     /// Idle imports dropped to keep the idle set bounded.
@@ -129,6 +133,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         let image: VkOwned<VK.Image>
         weak var buffer: AnyObject?
         let client: UInt64
+        /// The size of the allocation the image is bound to.
         let bytes: Int
 
         init(
@@ -141,11 +146,56 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         }
     }
 
-    /// Only completed imports and successful probes enter the cache. A native
-    /// window's pool reuses three buffers, so sixteen covers a client's five
-    /// windows; sixty-four covers a desktop of such clients.
-    private var idleImports = ClientImportCache<ClientStorage>(clientLimit: 16, deviceLimit: 64)
+    /// Only completed imports and successful probes enter the cache.
+    private var idleImports = ClientImportCache<ClientStorage>()
     package private(set) var clientImports = ClientImportCounts()
+
+    /// A client allocation imported as a capture destination. It keeps no
+    /// pixels of ours between captures: each one overwrites the whole image.
+    @safe private final class CaptureStorage: ClientImport {
+        let image: VkOwned<VK.Image>
+        weak var buffer: AnyObject?
+        let client: UInt64
+        let bytes: Int
+        /// The import's size and layout, which a capture must match.
+        let layout: DmaBufFormatModifier
+        let width: UInt32
+        let height: UInt32
+
+        init(
+            _ image: consuming VkOwned<VK.Image>, buffer: AnyObject, client: UInt64, bytes: Int,
+            layout: DmaBufFormatModifier, width: UInt32, height: UInt32
+        ) {
+            self.image = image
+            self.buffer = buffer
+            self.client = client
+            self.bytes = bytes
+            self.layout = layout
+            self.width = width
+            self.height = height
+        }
+    }
+
+    /// One capture's hold on its destination's import. The copy keeps it
+    /// until the GPU finished writing, or until the capture failed without
+    /// writing; then the import waits for the buffer's next capture. It is
+    /// released on the device's thread, where the copy lets go of it.
+    private final class CaptureLease {
+        let storage: CaptureStorage
+        weak var gpu: VulkanRenderGPU?
+
+        init(_ storage: CaptureStorage, gpu: VulkanRenderGPU) {
+            self.storage = storage
+            self.gpu = gpu
+        }
+
+        deinit { gpu?.keepIdleCaptureTarget(storage) }
+    }
+
+    /// Capture destinations idle between captures, apart from sampling
+    /// imports: a buffer a client both shows and captures into is imported
+    /// once for each use.
+    private var idleCaptureTargets = ClientImportCache<CaptureStorage>()
 
     /// The client imports the device holds now, counted on each call.
     package var clientImportResidency: ClientImportResidency {
@@ -153,10 +203,13 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         let held =
             importedSurfaceImages.values.map(\.storage) + retiredSurfaceImages.map(\.image.storage)
         let idle = idleImports.imports
+        let idleTargets = idleCaptureTargets.imports
         residency.held = held.count
-        residency.idle = idle.count
-        residency.orphaned = idle.count { $0.buffer == nil }
-        residency.bytes = (held + idle).reduce(0) { $0 + $1.bytes }
+        residency.idle = idle.count + idleTargets.count
+        let orphanedTargets = idleTargets.count { $0.buffer == nil }
+        residency.orphaned = idle.count { $0.buffer == nil } + orphanedTargets
+        let targetBytes = idleTargets.reduce(0) { $0 + $1.bytes }
+        residency.bytes = (held + idle).reduce(0) { $0 + $1.bytes } + targetBytes
         return residency
     }
 
@@ -479,11 +532,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
                 fd: fd, width: width, height: height, drmFormat: drmFormat,
                 modifier: modifier, planes: planes)
         else { return nil }
-        // A DMA-BUF seeks to its end at its size. The import consumes the
-        // duplicates, so measure them first.
-        let bytes = Set(descriptor.planes.map(\.fd)).reduce(0) {
-            $0 + max(0, Int(lseek($1, 0, SEEK_END)))
-        }
+        let bytes = Self.measuredBytes(of: descriptor)
         guard let imported = importDmaBufImage(device: device, descriptor: descriptor)
         else { return nil }
         return ClientStorage(imported, buffer: buffer, client: client, bytes: bytes)
@@ -494,10 +543,12 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         clientImports.evictions &+= UInt64(idleImports.keep(storage))
     }
 
-    /// Close the import the device keeps for `buffer`, which its client
-    /// destroyed. Attachments still reading it keep theirs until they retire.
+    /// Close the imports the device keeps for `buffer`, which its client
+    /// destroyed. Attachments still reading it and captures still writing it
+    /// keep theirs until they retire.
     package func releaseClientImports(of buffer: AnyObject) {
         idleImports.release(buffer)
+        idleCaptureTargets.release(buffer)
     }
 
     package func importClientImage(
@@ -518,13 +569,17 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
             return nil
         }
 
+        // The client lends its pixels for each submission that samples them:
+        // the recording acquires the image from the foreign queue family and
+        // its submission returns it in GENERAL, the layout the client's
+        // writer released it in. Reusing the import keeps no layout of ours.
         let params = unsafe ScanoutImageParams(
             image: storage.image.handle.raw, memory: nil, allocSize: 0,
             width: Int32(image.width), height: Int32(image.height),
             format: vulkanFormatForDrm(image.drmFormat),
             tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
-            initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
-            usageFlags: DmaBufImageUse.sampled.usage, queueFamilyIndex: device.graphicsQueueFamily,
+            initialLayout: VK_IMAGE_LAYOUT_GENERAL,
+            usageFlags: DmaBufImageUse.sampled.usage, queueFamilyIndex: VK_QUEUE_FAMILY_FOREIGN_EXT,
             hasAlpha: DrmFourcc.hasAlpha(image.drmFormat))
         var sampling = unsafe ScanoutSurface.descriptor(params)
         // A format without alpha leaves those bits to the client, so the
@@ -605,30 +660,45 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
     /// Import a client DMA-BUF as a render target for a capture blit, or nil
     /// when its format and modifier are outside the render-target table. The
     /// caller keeps its fds: the client's `wl_buffer` still owns them, so the
-    /// import consumes duplicates.
+    /// import consumes duplicates. The import of `buffer`, charged to
+    /// `client`, stays for the buffer's next capture once `backing`, which
+    /// the copy holds, is released.
     func importCaptureTarget(
         fd: Int32, width: UInt32, height: UInt32, drmFormat: UInt32, modifier: UInt64,
-        planes: [DmaBufPlane]
-    ) -> (target: VulkanFrameTarget, backing: VkOwnedImageBox)? {
-        guard
-            renderTargetDmaBufFormats.contains(
-                DmaBufFormatModifier(format: drmFormat, modifier: modifier))
-        else {
+        planes: [DmaBufPlane], buffer: AnyObject, client: UInt64
+    ) -> (target: VulkanFrameTarget, backing: AnyObject)? {
+        let layout = DmaBufFormatModifier(format: drmFormat, modifier: modifier)
+        guard renderTargetDmaBufFormats.contains(layout) else {
             NucleusLogger(subsystem: "dmabuf-import").error(
                 "capture target refused: format=\(drmFormat) modifier=\(modifier) "
                     + "is not a render-target layout on this device")
             return nil
         }
-        guard
-            let descriptor = duplicatedImportDescriptor(
-                fd: fd, width: width, height: height, drmFormat: drmFormat,
-                modifier: modifier, planes: planes, use: .renderTarget)
-        else { return nil }
-        guard
-            let imported = importDmaBufImage(device: device, descriptor: descriptor)
-        else { return nil }
+        let storage: CaptureStorage
+        if let kept = idleCaptureTargets.take(buffer), kept.layout == layout,
+            kept.width == width, kept.height == height
+        {
+            clientImports.captureReuses &+= 1
+            storage = kept
+        } else {
+            guard
+                let descriptor = duplicatedImportDescriptor(
+                    fd: fd, width: width, height: height, drmFormat: drmFormat,
+                    modifier: modifier, planes: planes, use: .renderTarget)
+            else { return nil }
+            let bytes = Self.measuredBytes(of: descriptor)
+            guard
+                let imported = importDmaBufImage(device: device, descriptor: descriptor)
+            else { return nil }
+            clientImports.captureImports &+= 1
+            storage = CaptureStorage(
+                imported, buffer: buffer, client: client, bytes: bytes, layout: layout,
+                width: width, height: height)
+        }
+        // Each capture overwrites the whole image, so it starts from
+        // UNDEFINED and needs nothing back from the client's last read.
         let target = VulkanFrameTarget(
-            image: imported.borrowed,
+            image: storage.image.borrowed,
             width: Int32(width),
             height: Int32(height),
             format: vulkanFormatForDrm(drmFormat),
@@ -638,7 +708,19 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
             queueFamily: device.graphicsQueueFamily,
             hasAlpha: false,
             kind: .clientBackingStore)
-        return (target, VkOwnedImageBox(consuming: imported))
+        return (target, CaptureLease(storage, gpu: self))
+    }
+
+    /// Keep a capture destination's import for its buffer's next capture.
+    private func keepIdleCaptureTarget(_ storage: CaptureStorage) {
+        clientImports.evictions &+= UInt64(idleCaptureTargets.keep(storage))
+    }
+
+    /// The bytes behind an import descriptor's planes. A DMA-BUF seeks to
+    /// its end at its size; the import consumes the descriptors, so this
+    /// measures them first.
+    private static func measuredBytes(of descriptor: DmaBufImageDescriptor) -> Int {
+        Set(descriptor.planes.map(\.fd)).reduce(0) { $0 + max(0, Int(lseek($1, 0, SEEK_END))) }
     }
 
     /// A context reset may have discarded the texture while a KMS
@@ -732,6 +814,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
             return true
         }
         idleImports.dropReleased()
+        idleCaptureTargets.dropReleased()
         for retired in completed { keepIdle(retired.image.storage) }
         let releasedIDs = completed.map(\.releaseID)
         submittedBackings.removeAll { $0.serial <= completedSerial }
@@ -750,6 +833,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         retiredClientAcquireSemaphores.removeAll()
         importedSurfaceImages.removeAll()
         idleImports.removeAll()
+        idleCaptureTargets.removeAll()
         var releasedIDs: [UInt64] = []
         for index in retiredSurfaceImages.indices {
             releasedIDs.append(retiredSurfaceImages[index].releaseID)

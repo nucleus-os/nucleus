@@ -159,11 +159,15 @@ implementation and qualification records.
 - Commit and push on the current branch, `main` included; branch only when
   asked or for a parallel track. Rebase unpublished commits onto an advanced
   upstream.
+- Local checks never hold back a push to `main`: hosted CI judges every pushed
+  revision. Push once the change is ready, let checks still running finish
+  afterward, and fix what they or CI report in a follow-up commit. The
+  pre-push hook still runs on every push.
 - Parallel tracks each take a Git worktree on their own branch, since `main` is
   checked out once. Run `collider setup --install` in a new worktree for its
   submodules. Land a track through the local `main`: in the main checkout run
   `git pull`, rebasing any unpublished commits it holds, rebase the track onto
-  `main` and rerun the checks the rebase affects, then in the main checkout run
+  `main` and start the checks the rebase affects, then in the main checkout run
   `git merge --ff-only <track>` and `git push`. The push publishes those
   commits too. Stop and say so only if uncommitted changes there block a step.
   Then remove the worktree and its branch. Git refuses to remove a worktree

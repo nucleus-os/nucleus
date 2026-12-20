@@ -227,6 +227,8 @@ extension OffscreenPresenter: RendererPresenter {
     ) {}
 
     func clientBufferReleased(_ clientSurfaceID: UInt64) {}
+
+    func clientBufferDestroyed(_ identity: AnyObject) {}
 }
 
 /// Virtual outputs draw where their backend runs, so a request runs at once.

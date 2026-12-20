@@ -5,15 +5,17 @@ import struct NucleusGraphics.BufferPixelSize
 import WaylandServer
 
 extension WaylandRuntime {
-    /// Hand linux-dmabuf this frame's direct-scanout candidates — each output's
+    /// Hand linux-dmabuf this frame's allocation candidates — each output's
     /// fullscreen root — so surface feedback offers those surfaces their
-    /// output's scanout tranche, and drops it once they stop being one.
+    /// output's scanout tranche, and drops it once they stop being one. The
+    /// candidates follow lasting facts alone, so a brief popup changes no
+    /// feedback and costs the client no pool.
     package func refreshDmabufScanoutCandidates(_ facts: [UInt64: OutputScanoutFacts]) {
         let runtime = host.runtime
         var candidates: [UInt32: UInt64] = [:]
         for (outputID, output) in facts {
-            if let root = output.fullscreenRoot {
-                candidates[root.surfaceObjectID] = outputID
+            if let surface = output.allocationCandidate {
+                candidates[surface] = outputID
             }
         }
         runtime.dmabuf.refreshScanoutCandidates(candidates)
@@ -62,15 +64,19 @@ extension RouterHost {
 
             // A candidate only when the fullscreen root is a single childless surface
             // (no live popup, no subsurface) — single-surface scanout shows exactly one
-            // surface, so any child would be dropped.
+            // surface, so any child would be dropped. A popup closes again, so
+            // the root keeps its allocation preference meanwhile; a client
+            // that composes its window from subsurfaces keeps them.
             if let window = fullscreenWindow,
                 let surface = compositor.surface(id: window.surfaceObjectId),
-                compositor.popupCount(forParentSurfaceId: window.surfaceObjectId) == 0,
                 surface.subsurfaceChildren.isEmpty
             {
-                let presented = runtime.feeder.presentedFrame(of: window)
-                facts.fullscreenRoot = Self.fullscreenRootFacts(
-                    window: window, surface: surface, presented: presented)
+                facts.allocationCandidate = surface.objectId
+                if compositor.popupCount(forParentSurfaceId: window.surfaceObjectId) == 0 {
+                    let presented = runtime.feeder.presentedFrame(of: window)
+                    facts.fullscreenRoot = Self.fullscreenRootFacts(
+                        window: window, surface: surface, presented: presented)
+                }
             }
             result[outputID] = facts
         }

@@ -7,12 +7,10 @@ private final class Buffer {}
 private final class Import: ClientImport {
     weak var buffer: AnyObject?
     let client: UInt64
-    let bytes: Int
 
-    init(_ buffer: Buffer, client: UInt64, bytes: Int = 1) {
+    init(_ buffer: Buffer, client: UInt64) {
         self.buffer = buffer
         self.client = client
-        self.bytes = bytes
     }
 }
 
@@ -29,6 +27,18 @@ private final class Import: ClientImport {
         #expect(cache.take(first) === kept)
         // An attachment holds the import until it retires.
         #expect(cache.take(first) == nil)
+    }
+
+    /// Two surfaces can show one buffer at once, each with an import of its
+    /// own; the buffer keeps one of them.
+    @Test func aBufferKeepsOneImport() {
+        var cache = ClientImportCache<Import>(clientLimit: 4, deviceLimit: 8)
+        let buffer = Buffer()
+        let first = Import(buffer, client: 1)
+        #expect(cache.keep(first) == 0)
+        #expect(cache.keep(Import(buffer, client: 1)) == 0)
+        #expect(cache.imports.count == 1)
+        #expect(cache.take(buffer) === first)
     }
 
     @Test func aClientOverItsLimitLosesItsOwnLeastRecentlyUsedImport() throws {

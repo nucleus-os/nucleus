@@ -5,16 +5,19 @@ internal import DmaBufLayout
 // core dups the client fds for that import, so the originals stay owned by the
 // client's DmabufBuffer. To scan the same buffer out on the primary plane it must
 // also become a KMS framebuffer, which is a *separate* import: dup the client fds
-// again at commit time (they are only borrowed later), and lazily turn them into a
-// GEM handle (`drmPrimeFDToHandle`) + a `DrmFramebuffer` on first scanout need.
+// when the buffer first attaches (they are only borrowed later), and lazily turn
+// them into a GEM handle (`drmPrimeFDToHandle`) + a `DrmFramebuffer` on first
+// scanout need.
 //
-// LIFETIME: the dup'd fds are held for the buffer's life. `drmPrimeFDToHandle`
-// returns the same GEM handle for the same buffer, so the device's handle table
-// counts references and closes a handle with its last `GemHandle`. The
-// framebuffer retains the handles it references, and the table retains the DRM
-// device. A `ClientScanoutBuffer` is replaced when the surface commits a new
-// buffer and dropped at surface teardown; a pending flip retains its buffer
-// until KMS reports that the replacement latched.
+// LIFETIME: a `ClientFramebuffer` holds the dup'd fds and the framebuffer for
+// the buffer's life, which the scanout renderer bounds per client.
+// `drmPrimeFDToHandle` returns the same GEM handle for the same buffer, so the
+// device's handle table counts references and closes a handle with its last
+// `GemHandle`. The framebuffer retains the handles it references, and the
+// table retains the DRM device. A `ClientScanoutBuffer`, one attachment of the
+// buffer, is replaced when the surface commits a new buffer and dropped at
+// surface teardown; a pending flip retains its attachment until KMS reports
+// that the replacement latched.
 
 #if canImport(Glibc)
 import Drm
@@ -89,17 +92,17 @@ final class GemHandleTable: Sendable {
 
     init(device: DrmDeviceLifetime) { self.device = device }
 
-    /// Import a dmabuf fd to a (possibly shared) GEM handle, or nil on failure.
-    func importHandle(fd: Int32) -> GemHandle? {
-        let imported: UInt32? = references.withLock { references in
+    /// Import a dmabuf fd to a (possibly shared) GEM handle.
+    func importHandle(fd: Int32) throws(DrmRefusal) -> GemHandle {
+        let imported: Result<UInt32, DrmRefusal> = references.withLock { references in
             var handle: UInt32 = 0
             guard unsafe drmPrimeFDToHandle(device.fileDescriptor, fd, &handle) == 0,
                 handle != 0
-            else { return nil }
+            else { return .failure(DrmRefusal(code: errno == 0 ? EINVAL : errno)) }
             references[handle, default: 0] += 1
-            return handle
+            return .success(handle)
         }
-        return imported.map { GemHandle(table: self, value: $0) }
+        return GemHandle(table: self, value: try imported.get())
     }
 
     /// Drop one reference to `handle`, closing it only at zero.
@@ -129,9 +132,10 @@ final class GemHandle: Sendable {
     deinit { table.release(value) }
 }
 
-/// A client's buffer as a display may scan it out. The renderer makes it when
-/// it imports the buffer, and each display that shows it keeps it.
-final class ClientScanoutBuffer: Sendable {
+/// One client buffer as the display device can scan it out, shared by every
+/// attachment of the buffer. The scanout renderer keeps it while the buffer
+/// lives, so the buffer becomes a framebuffer once.
+final class ClientFramebuffer: Sendable {
     private let gemTable: GemHandleTable
     let width: UInt32
     let height: UInt32
@@ -142,25 +146,26 @@ final class ClientScanoutBuffer: Sendable {
     private let dupedFds: [Int32]
     /// Per-plane layout referencing the dup'd fds: (fd, offset, stride).
     private let planes: [(fd: Int32, offset: UInt32, stride: UInt32)]
-    /// KMS borrows the descriptor during each ioctl. A failed promotion
-    /// or another output must be able to wait on the very same acquire.
-    let acquireFence: SyncFile?
 
     /// The one import into the display device, attempted when a display first
-    /// needs it. A buffer that fails is not retried every frame.
+    /// needs it. A refusal the buffer itself causes is final; a device short
+    /// of room is asked again at the next need.
     private enum Import {
         case untried
-        case tried(DrmFramebuffer?)
+        case made(DrmFramebuffer)
+        case incompatible
     }
-    private let imported = Lock(Import.untried)
-
-    let attachment: ClientAttachment
+    private struct State {
+        var imported = Import.untried
+        /// Each time the display device was asked for the framebuffer.
+        var attempts = 0
+    }
+    private let state = Lock(State())
 
     private init(
         gemTable: GemHandleTable,
         width: UInt32, height: UInt32, format: UInt32, modifier: UInt64,
-        dupedFds: [Int32], planes: [(fd: Int32, offset: UInt32, stride: UInt32)],
-        attachment: ClientAttachment, acquireFence: SyncFile?
+        dupedFds: [Int32], planes: [(fd: Int32, offset: UInt32, stride: UInt32)]
     ) {
         self.gemTable = gemTable
         self.width = width
@@ -169,8 +174,6 @@ final class ClientScanoutBuffer: Sendable {
         self.modifier = modifier
         self.dupedFds = dupedFds
         self.planes = planes
-        self.attachment = attachment
-        self.acquireFence = acquireFence
     }
 
     /// Dup the client's dmabuf fds and retain the layout for a later KMS import.
@@ -180,9 +183,8 @@ final class ClientScanoutBuffer: Sendable {
     static func retain(
         gemTable: GemHandleTable, fd: Int32, width: UInt32,
         height: UInt32,
-        format: UInt32, modifier: UInt64, planes sourcePlanes: [DmaBufPlane],
-        attachment: ClientAttachment, acquireFence: SyncFile? = nil
-    ) -> ClientScanoutBuffer? {
+        format: UInt32, modifier: UInt64, planes sourcePlanes: [DmaBufPlane]
+    ) -> ClientFramebuffer? {
         guard !sourcePlanes.isEmpty else { return nil }
         var dupBySource: [Int32: Int32] = [:]
         var duped: [Int32] = []
@@ -209,29 +211,38 @@ final class ClientScanoutBuffer: Sendable {
                     stride: UInt32(truncatingIfNeeded: plane.rowPitch)
                 ))
         }
-        return ClientScanoutBuffer(
+        return ClientFramebuffer(
             gemTable: gemTable,
             width: width, height: height, format: format, modifier: modifier,
-            dupedFds: duped, planes: layout, attachment: attachment,
-            acquireFence: acquireFence)
+            dupedFds: duped, planes: layout)
     }
 
-    /// The KMS framebuffer id for this client buffer, importing it once on first call
-    /// (`drmPrimeFDToHandle` per unique fd → `DrmFramebuffer`). Returns 0 if the import
-    /// failed. The fb is retained as long as this.
+    /// The KMS framebuffer id for this client buffer, made on the first call
+    /// (`drmPrimeFDToHandle` per unique fd → `DrmFramebuffer`); 0 while the
+    /// device refuses it. The framebuffer lives as long as this.
     func framebufferId() -> UInt32 {
-        imported.withLock { imported in
-            switch imported {
-            case .tried(let framebuffer): return framebuffer?.id ?? 0
+        state.withLock { state in
+            switch state.imported {
+            case .made(let framebuffer): return framebuffer.id
+            case .incompatible: return 0
             case .untried:
-                let framebuffer = makeFramebuffer()
-                imported = .tried(framebuffer)
-                return framebuffer?.id ?? 0
+                state.attempts += 1
+                do throws(DrmRefusal) {
+                    let framebuffer = try makeFramebuffer()
+                    state.imported = .made(framebuffer)
+                    return framebuffer.id
+                } catch {
+                    if error.isIncompatible { state.imported = .incompatible }
+                    return 0
+                }
             }
         }
     }
 
-    private func makeFramebuffer() -> DrmFramebuffer? {
+    /// How many times a display asked the device for the framebuffer.
+    var framebufferAttempts: Int { state.withLock(\.attempts) }
+
+    private func makeFramebuffer() throws(DrmRefusal) -> DrmFramebuffer {
         let zone = Trace.beginZone("display.client_framebuffer")
         defer { zone.end() }
         var handleBySource: [Int32: GemHandle] = [:]
@@ -241,12 +252,12 @@ final class ClientScanoutBuffer: Sendable {
                 handles.append(existing)
                 continue
             }
-            guard let handle = gemTable.importHandle(fd: plane.fd) else { return nil }
+            let handle = try gemTable.importHandle(fd: plane.fd)
             handleBySource[plane.fd] = handle
             handles.append(handle)
         }
         // Client buffers carry an explicit modifier; creation rejects implicit ones.
-        return DrmFramebuffer(
+        return try DrmFramebuffer(
             device: gemTable.device, handleOwner: handles, width: width,
             height: height, pixelFormat: format, handles: handles.map(\.value),
             pitches: planes.map(\.stride), offsets: planes.map(\.offset),
@@ -255,4 +266,30 @@ final class ClientScanoutBuffer: Sendable {
 
     /// The framebuffer holds the buffer by its handles, not by these.
     deinit { for fd in dupedFds { close(fd) } }
+}
+
+/// One attachment of a client buffer as a display may scan it out. The
+/// renderer makes it when it imports the attachment, and each display that
+/// shows it keeps it.
+final class ClientScanoutBuffer: Sendable {
+    let framebuffer: ClientFramebuffer
+    /// KMS borrows the descriptor during each ioctl. A failed promotion
+    /// or another output must be able to wait on the very same acquire.
+    let acquireFence: SyncFile?
+    let attachment: ClientAttachment
+
+    init(
+        _ framebuffer: ClientFramebuffer, attachment: ClientAttachment,
+        acquireFence: SyncFile? = nil
+    ) {
+        self.framebuffer = framebuffer
+        self.attachment = attachment
+        self.acquireFence = acquireFence
+    }
+
+    var width: UInt32 { framebuffer.width }
+    var height: UInt32 { framebuffer.height }
+    var format: UInt32 { framebuffer.format }
+    var modifier: UInt64 { framebuffer.modifier }
+    func framebufferId() -> UInt32 { framebuffer.framebufferId() }
 }

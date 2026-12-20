@@ -66,7 +66,7 @@ package struct GbmPlaneLayout: Equatable, Sendable {
     /// A KMS framebuffer on the device that allocated this buffer, over its
     /// planes, retaining it.
     func makeFramebuffer(device: DrmDeviceLifetime) -> DrmFramebuffer? {
-        DrmFramebuffer(
+        try? DrmFramebuffer(
             device: device, handleOwner: buffer, width: width, height: height,
             pixelFormat: drmFormat, handles: planes.map(\.handle),
             pitches: planes.map(\.stride), offsets: planes.map(\.offset),
@@ -230,12 +230,12 @@ extension ExportedDmaBufImage {
     /// into that device's handle table. The framebuffer retains the image and
     /// the imported handle.
     func makeFramebuffer(importingInto handles: GemHandleTable) -> DrmFramebuffer? {
-        guard let handle = handles.importHandle(fd: fileDescriptor),
+        guard let handle = try? handles.importHandle(fd: fileDescriptor),
             let planeOffsets = planes.map({ UInt32(exactly: $0.offset) }) as [UInt32?]?,
             let pitches = planes.map({ UInt32(exactly: $0.rowPitch) }) as [UInt32?]?,
             !planeOffsets.contains(nil), !pitches.contains(nil)
         else { return nil }
-        return DrmFramebuffer(
+        return try? DrmFramebuffer(
             device: handles.device, handleOwner: [self, handle] as [any Sendable],
             width: width, height: height, pixelFormat: drmFormat,
             handles: planes.map { _ in handle.value },
