@@ -1,6 +1,7 @@
 package cache
 
 import (
+	"errors"
 	"io/fs"
 	"os"
 	"unsafe"
@@ -31,4 +32,12 @@ func allocatedSize(path string, _ fs.FileInfo) (int64, error) {
 		return 0, &fs.PathError{Op: "GetCompressedFileSize", Path: path, Err: err}
 	}
 	return int64(high)<<32 | int64(uint32(low)), nil
+}
+
+// busy reports whether err says that a file was open elsewhere. Windows
+// renames or removes no file that a program opened without sharing that, and
+// no directory that holds one.
+func busy(err error) bool {
+	return errors.Is(err, windows.ERROR_SHARING_VIOLATION) || errors.Is(err, windows.ERROR_ACCESS_DENIED) ||
+		errors.Is(err, windows.ERROR_DIR_NOT_EMPTY)
 }

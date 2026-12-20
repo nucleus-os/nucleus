@@ -194,10 +194,7 @@ func (s Store) Discard(name string) (bool, error) {
 		return false, err
 	}
 	defer file.Close()
-	if err := os.RemoveAll(path); err != nil {
-		return false, err
-	}
-	return true, discard(path)
+	return remove(path)
 }
 
 // entry is the path of the entry name.
@@ -309,12 +306,11 @@ func installer(ctx context.Context, file *os.File) (bool, error) {
 // holds the entry exclusively, so its staging path is its own; an installer
 // that died left it behind, and the next installer or prune removes it.
 func (s Store) install(path string, install func(string) error) error {
-	if err := os.RemoveAll(path); err != nil {
-		return err
-	}
 	staging := stagingPath(path)
-	if err := os.RemoveAll(staging); err != nil {
-		return err
+	for _, left := range []string{path, staging} {
+		if err := settle(func() error { return os.RemoveAll(left) }); err != nil {
+			return err
+		}
 	}
 	if err := os.Mkdir(staging, 0700); err != nil {
 		return err
@@ -324,7 +320,21 @@ func (s Store) install(path string, install func(string) error) error {
 	if err := install(entry); err != nil {
 		return err
 	}
-	return os.Rename(entry, path)
+	return settle(func() error { return os.Rename(entry, path) })
+}
+
+// settle retries what another program keeps from happening by having a file
+// open for a moment, as Windows lets one that measures or scans it do.
+func settle(act func() error) error {
+	const patience, pause = 10 * time.Second, 10 * time.Millisecond
+	deadline := time.Now().Add(patience)
+	for {
+		err := act()
+		if !busy(err) || time.Now().After(deadline) {
+			return err
+		}
+		time.Sleep(pause)
+	}
 }
 
 // Entry is one cached entry, as prune sees it.
@@ -441,10 +451,29 @@ func evict(entry Entry) (bool, error) {
 	if !info.ModTime().Equal(entry.Used) {
 		return false, nil
 	}
-	if err := os.RemoveAll(entry.Path); err != nil {
+	return remove(entry.Path)
+}
+
+// remove takes the entry at path away with its lock file and reports whether
+// it is gone. The caller holds the entry alone. The entry leaves its name
+// whole before its files go, so nobody finds half of one, however the removal
+// ends: what it leaves behind is staging, which the next prune removes.
+func remove(path string) (bool, error) {
+	staging := stagingPath(path)
+	err := os.RemoveAll(staging)
+	if err == nil {
+		err = os.Rename(path, staging)
+	}
+	if busy(err) {
+		return false, nil
+	}
+	if err != nil {
 		return false, err
 	}
-	return true, discard(entry.Path)
+	if err := discard(path); err != nil && !busy(err) {
+		return true, err
+	}
+	return true, nil
 }
 
 // alone takes the lock file of the entry at path for the caller alone,
@@ -568,7 +597,8 @@ func (s Store) reclaimAbandoned() error {
 			err = os.RemoveAll(stagingPath(path))
 		}
 		file.Close()
-		if err != nil {
+		// What another program has open stays for the next prune.
+		if err != nil && !busy(err) {
 			return err
 		}
 	}

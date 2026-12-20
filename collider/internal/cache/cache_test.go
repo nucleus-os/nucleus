@@ -3,6 +3,7 @@ package cache
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -706,5 +707,62 @@ func TestSparseFilesCountTheirAllocatedBlocks(t *testing.T) {
 	}
 	if size == 0 || size >= 1<<20 {
 		t.Fatalf("an 8 GiB sparse file holding 4 bytes occupies %d bytes", size)
+	}
+}
+
+// An eviction that stops halfway leaves nothing under the entry's name, and
+// the next prune removes what it left.
+func TestAnInterruptedEvictionLeavesNoHalfOfAnEntry(t *testing.T) {
+	store := At(t.TempDir())
+	lease, err := store.Use(t.Context(), "entry", exists, func(staging string) error {
+		return errors.Join(os.Mkdir(staging, 0700), os.WriteFile(filepath.Join(staging, "file"), []byte("held"), 0600))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease.Release()
+	// What a removal does first, and then its process dies.
+	if err := os.Rename(lease.Path, stagingPath(lease.Path)); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, err := store.Find(t.Context(), "entry", exists); found || err != nil {
+		t.Fatalf("found half an entry: %v", err)
+	}
+	if _, err := Prune(1<<30, store); err != nil {
+		t.Fatal(err)
+	}
+	if left, err := os.ReadDir(store.root); err != nil || len(left) != 0 {
+		t.Fatalf("the store still holds %v, %v", left, err)
+	}
+}
+
+// An entry another program has open leaves whole or stays whole.
+func TestAnEntryAnotherProgramReadsIsNeverHalfEvicted(t *testing.T) {
+	store := At(t.TempDir())
+	names := []string{"a", "b", "c"}
+	lease, err := store.Use(t.Context(), "entry", exists, func(staging string) error {
+		err := os.Mkdir(staging, 0700)
+		for _, name := range names {
+			err = errors.Join(err, os.WriteFile(filepath.Join(staging, name), []byte(name), 0600))
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease.Release()
+	reading, err := os.Open(filepath.Join(lease.Path, "b"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Prune(0, store); err != nil {
+		t.Fatal(err)
+	}
+	if held, err := os.ReadDir(lease.Path); err == nil && len(held) != len(names) {
+		t.Errorf("the entry holds %v", held)
+	}
+	reading.Close()
+	if total, err := Prune(0, store); err != nil || total != 0 || exists(lease.Path) {
+		t.Fatalf("once nothing reads it: %d bytes, %v", total, err)
 	}
 }

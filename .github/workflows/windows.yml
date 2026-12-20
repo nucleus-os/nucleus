@@ -8,8 +8,8 @@ permissions:
 
 jobs:
   collider-windows:
-    name: collider (windows-2022)
-    runs-on: windows-2022
+    name: collider (windows-2025-vs2026)
+    runs-on: windows-2025-vs2026
     timeout-minutes: 30
     steps:
       - name: Check out the revision
@@ -29,3 +29,27 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           go test -timeout 10m ./...
           exit $LASTEXITCODE
+
+  # Temporary: shows that Swift uses the 14.44 toolset beside a newer one.
+  toolset:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 20
+    steps:
+      - name: Compile C++ interoperability with the 14.44 toolset
+        shell: cmd
+        run: |
+          curl.exe -fsSL -o swift.exe https://download.swift.org/swift-6.4.4-release/windows10/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE-windows10.exe || exit /b 1
+          certutil -hashfile swift.exe SHA256 | findstr /i EAD2FD8269437D2FBB993F076F05D04824A93B685F0D290D0CEDF4C35A51A525 || exit /b 1
+          start /wait swift.exe /quiet /norestart
+          set "S=%LOCALAPPDATA%\Programs\Swift"
+          set "PATH=%S%\Toolchains\6.4.4+Asserts\usr\bin;%S%\Runtimes\6.4.4\usr\bin;%PATH%"
+          set "SDKROOT=%S%\Platforms\6.4.4\Windows.platform\Developer\SDKs\Windows.sdk"
+          dir /b "%S%\Toolchains"
+          dir /b "%ProgramFiles%\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC"
+          call "%ProgramFiles%\Microsoft Visual Studio\18\Enterprise\VC\Auxiliary\Build\vcvarsall.bat" x64 -vcvars_ver=14.44 || exit /b 1
+          echo toolset %VCToolsVersion%
+          where swiftc || exit /b 1
+          echo import CxxStdlib> a.swift
+          echo print(String(std.string("cxx ok")))>> a.swift
+          swiftc -cxx-interoperability-mode=default a.swift -o a.exe || exit /b 1
+          a.exe

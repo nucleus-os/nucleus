@@ -246,8 +246,8 @@ func endCommand(p *planner) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	_ = p.record.close()
-	// A planner the test concluded has closed its own, and only reports that.
-	if p.session != nil {
+	// A planner the test concluded has closed its own.
+	if p.session != nil && p.session.Context().Err() == nil {
 		_ = p.session.Close()
 	}
 	p.session = nil

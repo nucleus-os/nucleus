@@ -26,3 +26,7 @@ func allocatedSize(_ string, info fs.FileInfo) (int64, error) {
 	// Stat_t counts 512-byte blocks on Darwin and Linux alike.
 	return int64(stat.Blocks) * 512, nil
 }
+
+// busy reports whether err says that a file was open elsewhere, which keeps
+// nothing from happening to it here.
+func busy(error) bool { return false }
