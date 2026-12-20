@@ -126,7 +126,7 @@ func categorized(owner Owner, m framework.Module) error {
 // excludes reports whether outer leaves directory out of its sources on
 // every platform.
 func excludes(outer framework.Module, directory string) bool {
-	for _, platform := range []framework.Platform{framework.Linux, framework.MacOS, framework.Android} {
+	for _, platform := range framework.Platforms {
 		if !slices.ContainsFunc(outer.Exclude, func(setting framework.Setting) bool {
 			return (len(setting.Platforms) == 0 || slices.Contains(setting.Platforms, platform)) &&
 				slices.ContainsFunc(setting.Values, func(excluded string) bool { return within(directory, path.Join(outer.Path, excluded)) })

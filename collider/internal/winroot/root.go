@@ -252,24 +252,65 @@ func (installation Installation) Tool(name string) string {
 	return filepath.Join(installation.toolchain(), "bin", name+".exe")
 }
 
+// Layout is where a compiler finds what it builds for Windows with: the
+// Swift SDK, the C++ toolset and the Windows SDK, each by its directory and
+// version, as Visual Studio and its installer lay them out. A Windows host
+// holds them where the role installs them, and a Linux host that builds for
+// Windows where it unpacked them.
+type Layout struct {
+	// SDK is the Swift SDK. Resources is its Swift resource directory, for a
+	// compiler whose own is another platform's.
+	SDK, Resources string
+	// Toolset is the C++ toolset's versioned directory, which holds include
+	// and lib.
+	Toolset, ToolsetVersion string
+	// Kit holds the Windows SDK's Include and Lib, under KitVersion.
+	Kit, KitVersion string
+}
+
+// Layout is where the host holds the role's trees.
+func (installation Installation) Layout() Layout {
+	return Layout{
+		SDK: installation.SDK(), Toolset: installation.Toolset, ToolsetVersion: installation.versions[Toolset],
+		Kit: installation.Kit, KitVersion: installation.versions[WindowsSDK],
+	}
+}
+
 // SwiftFlags name the target and the trees to swiftc, which finds the C
 // runtime's modules only in a toolset and an SDK it is told of.
-func (installation Installation) SwiftFlags() []string {
-	return []string{
-		"-target", Target, "-sdk", installation.SDK(), "-use-ld=lld",
-		"-visualc-tools-root", installation.Toolset, "-visualc-tools-version", installation.versions[Toolset],
-		"-windows-sdk-root", installation.Kit, "-windows-sdk-version", installation.versions[WindowsSDK],
+func (layout Layout) SwiftFlags() []string {
+	flags := []string{"-target", Target, "-sdk", layout.SDK}
+	if layout.Resources != "" {
+		flags = append(flags, "-resource-dir", layout.Resources)
 	}
+	return append(flags, "-use-ld=lld",
+		"-visualc-tools-root", layout.Toolset, "-visualc-tools-version", layout.ToolsetVersion,
+		"-windows-sdk-root", layout.Kit, "-windows-sdk-version", layout.KitVersion)
 }
 
 // ClangFlags name the target and the trees to clang, and the C runtime
 // Swift's own objects load, which every object of a program shares.
-func (installation Installation) ClangFlags() []string {
+func (layout Layout) ClangFlags() []string {
 	return []string{
 		"--target=" + Target, "-fuse-ld=lld", "-fms-runtime-lib=dll",
-		"-Xmicrosoft-visualc-tools-root", installation.Toolset, "-Xmicrosoft-visualc-tools-version", installation.versions[Toolset],
-		"-Xmicrosoft-windows-sdk-root", installation.Kit, "-Xmicrosoft-windows-sdk-version", installation.versions[WindowsSDK],
+		"-Xmicrosoft-visualc-tools-root", layout.Toolset, "-Xmicrosoft-visualc-tools-version", layout.ToolsetVersion,
+		"-Xmicrosoft-windows-sdk-root", layout.Kit, "-Xmicrosoft-windows-sdk-version", layout.KitVersion,
 	}
+}
+
+// Headers are the directories a C compiler includes from, in the order a
+// developer prompt names them.
+func (layout Layout) Headers() []string {
+	include := filepath.Join(layout.Kit, "Include", layout.KitVersion)
+	return []string{filepath.Join(layout.Toolset, "include"),
+		filepath.Join(include, "ucrt"), filepath.Join(include, "shared"), filepath.Join(include, "um"), filepath.Join(include, "winrt")}
+}
+
+// Libraries are the directories a link searches, which swiftc names to no
+// linker: a developer prompt names them in LIB.
+func (layout Layout) Libraries() []string {
+	lib := filepath.Join(layout.Kit, "Lib", layout.KitVersion)
+	return []string{filepath.Join(layout.Toolset, "lib", "x64"), filepath.Join(lib, "ucrt", "x64"), filepath.Join(lib, "um", "x64")}
 }
 
 // SwiftReproducible are the flags that keep a compile's bytes the same
@@ -380,22 +421,12 @@ func (installation Installation) Action(directory string) (*process.Root, []stri
 	root.Write(directory)
 	system := os.Getenv("SystemRoot")
 	runtimes := filepath.Join(installation.Swift, "Runtimes", installation.versions[Swift], "usr", "bin")
-	var headers, libraries []string
-	for _, tool := range []string{Toolset, WindowsSDK} {
-		base, parts := installation.parts(tool)
-		for _, part := range parts {
-			if filepath.Base(part) == "x64" {
-				libraries = append(libraries, filepath.Join(base, part))
-			} else {
-				headers = append(headers, filepath.Join(base, part))
-			}
-		}
-	}
+	layout := installation.Layout()
 	return root, []string{
 		// swiftc tells its linker of the SDK and not of the toolset, and a
 		// compiler it starts to build a module from its interface of
 		// neither. Both read what a developer prompt would set.
-		"INCLUDE=" + strings.Join(headers, ";"),
+		"INCLUDE=" + strings.Join(layout.Headers(), ";"),
 		"UCRTVersion=" + installation.versions[WindowsSDK],
 		"UniversalCRTSdkDir=" + installation.Kit + `\`,
 		"VCToolsInstallDir=" + installation.Toolset + `\`,
@@ -403,7 +434,7 @@ func (installation Installation) Action(directory string) (*process.Root, []stri
 		"VSCMD_ARG_TGT_ARCH=x64",
 		"WindowsSdkDir=" + installation.Kit + `\`,
 		"WindowsSDKVersion=" + installation.versions[WindowsSDK] + `\`,
-		"LIB=" + strings.Join(libraries, ";"),
+		"LIB=" + strings.Join(layout.Libraries(), ";"),
 		// The container's temporary directory is under LOCALAPPDATA.
 		"LOCALAPPDATA=" + local,
 		"USERPROFILE=" + home,

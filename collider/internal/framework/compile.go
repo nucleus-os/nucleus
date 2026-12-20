@@ -285,7 +285,7 @@ func (build Build) objects(module Module) task.Task {
 
 // run compiles the module as described.
 func (c compilation) run(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
-	chain, err := newToolchain(ctx, env, c.Role, directory)
+	chain, err := newToolchain(ctx, env, c.variant, directory)
 	if err != nil {
 		return nil, err
 	}
@@ -550,6 +550,7 @@ func (c compilation) compileSwift(ctx context.Context, env *task.Env, chain tool
 			"-emit-package-module-interface-path", stem+".package.swiftinterface")
 	}
 	args = append(args, chain.swiftTarget...)
+	args = append(args, chain.swiftLibrary...)
 	args = append(args, c.swiftFlags(env.Workspace)...)
 	args = append(args, chain.swiftMap...)
 	args = append(args, chain.swiftCodegen...)
@@ -681,7 +682,12 @@ func (c compilation) compileCSources(ctx context.Context, env *task.Env, chain t
 
 // cFlags are the flags a C or C++ module's sources compile with.
 func (c compilation) cFlags(ctx context.Context, env *task.Env, chain toolchain, root string, paths []string) ([]string, error) {
-	flags := append(slices.Clone(chain.clangTarget), "-fPIC", "-g", "-ffile-prefix-map="+env.Workspace+"=.")
+	flags := slices.Clone(chain.clangTarget)
+	if chain.platform != Windows {
+		// A COFF image relocates without position-independent code.
+		flags = append(flags, "-fPIC")
+	}
+	flags = append(flags, "-g", "-ffile-prefix-map="+env.Workspace+"=.")
 	flags = append(flags, chain.clangMap...)
 	if c.Package == "" {
 		flags = append(flags, "-Werror")

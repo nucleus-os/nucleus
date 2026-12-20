@@ -210,7 +210,7 @@ func Validate(g framework.Graph) error {
 			}
 		}
 	}
-	for _, platform := range []framework.Platform{framework.Linux, framework.MacOS, framework.Android} {
+	for _, platform := range framework.Platforms {
 		for _, root := range Roots(g, platform) {
 			if domain(g.Module(root)) == validation {
 				continue

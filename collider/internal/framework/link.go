@@ -149,7 +149,7 @@ func objectOrder(path string) string {
 }
 
 func (l linkage) run(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
-	chain, err := newToolchain(ctx, env, l.Role, directory)
+	chain, err := newToolchain(ctx, env, l.variant, directory)
 	if err != nil {
 		return nil, err
 	}
@@ -286,7 +286,17 @@ func linkFlags(ctx context.Context, env *task.Env, chain toolchain, v variant, u
 	if chain.platform == MacOS {
 		origin = "@loader_path"
 	}
-	flags := []string{"-Xlinker", "-rpath", "-Xlinker", origin, "-Xlinker", "-rpath", "-Xlinker", origin + "/../lib"}
+	var flags []string
+	switch chain.platform {
+	case Windows:
+		// Windows has no run paths: a program loads its DLLs from its own
+		// directory, and links its frameworks statically.
+		if len(units) > 0 {
+			return nil, fmt.Errorf("a Windows program links its frameworks statically, not %s", strings.Join(units, ", "))
+		}
+	default:
+		flags = []string{"-Xlinker", "-rpath", "-Xlinker", origin, "-Xlinker", "-rpath", "-Xlinker", origin + "/../lib"}
+	}
 	if chain.platform == Linux {
 		// Every library and executable binds its symbols at load and maps
 		// its relocations read-only.
@@ -436,7 +446,7 @@ func (build Build) product(module Module) task.Task {
 }
 
 func (p program) run(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
-	chain, err := newToolchain(ctx, env, p.Role, directory)
+	chain, err := newToolchain(ctx, env, p.variant, directory)
 	if err != nil {
 		return nil, err
 	}
@@ -533,7 +543,7 @@ func (p program) run(ctx context.Context, env *task.Env, directory string) (map[
 		}
 	}
 	// The driver's dSYM records the program's path as given.
-	args = append(args, "-o", filepath.Join("tree", "bin", p.Product))
+	args = append(args, "-o", filepath.Join("tree", "bin", programName(p.Product, chain.platform)))
 	args = append(args, linked...)
 	args = append(args, objects...)
 	if facts.Testing && chain.testingArchive != "" {
@@ -556,6 +566,7 @@ func (p program) run(ctx context.Context, env *task.Env, directory string) (map[
 		}
 	}
 	args = append(args, debugMap(chain.platform, directory)...)
+	args = append(args, chain.link...)
 	args = append(args, p.Static...)
 	if p.LTO != "" {
 		args = append(args, "-lto="+p.LTO, "-use-ld=lld")

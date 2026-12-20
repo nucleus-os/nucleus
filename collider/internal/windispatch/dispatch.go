@@ -4,12 +4,10 @@ package windispatch
 
 import (
 	"context"
-	"crypto/sha256"
 	"fmt"
-	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/acquire"
@@ -19,6 +17,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/nucleus-os/nucleus/collider/internal/wincross"
 )
 
 const (
@@ -33,42 +32,7 @@ const (
 	url    = "https://codeload.github.com/swiftlang/swift-corelibs-libdispatch/tar.gz/refs/tags/" + tag
 	sum    = "77cb9236fcd365f4c9c36d774e03dc0e1c4de08cb151533d4bdce93dadf6fea9"
 	base   = "collider/internal/windispatch/"
-	vc     = "ms/VC/Tools/MSVC/14.44.17.14/"
-	kit    = "ms/Windows Kits/10/"
-	um     = kit + "Lib/10.0.26100/um/x64"
 )
-
-var includes = []string{vc + "include", "crt/Include/10.0.26100.0/ucrt",
-	kit + "Include/10.0.26100/shared", kit + "Include/10.0.26100/um", kit + "Include/10.0.26100/winrt"}
-var libraries = []string{vc + "lib/x64", "crt/Lib/10.0.26100.0/ucrt/x64", um}
-
-// Hash the installed search paths including the contents behind case aliases.
-// A local SDK repair changes the key even if its version strings stay fixed.
-func sdkDigest(root string) (string, error) {
-	sdk, err := os.OpenRoot(root)
-	if err != nil {
-		return "", fmt.Errorf("provision the Windows SDK with TestWindowsProvision: %w", err)
-	}
-	defer sdk.Close()
-	hash := sha256.New()
-	for _, dir := range slices.Concat(includes, libraries) {
-		err := fs.WalkDir(sdk.FS(), dir, func(name string, entry fs.DirEntry, err error) error {
-			if err != nil || entry.IsDir() {
-				return err
-			}
-			data, err := sdk.ReadFile(name)
-			if err != nil {
-				return err
-			}
-			fmt.Fprintf(hash, "%q %x\n", name, sha256.Sum256(data))
-			return nil
-		})
-		if err != nil {
-			return "", err
-		}
-	}
-	return fmt.Sprintf("%x", hash.Sum(nil)), nil
-}
 
 func Tasks() []task.Task {
 	return []task.Task{product(Games), product(Desktop)}
@@ -92,7 +56,7 @@ func product(name string) task.Task {
 			if len(sources) != len(patches) {
 				return identity.Inputs{}, fmt.Errorf("missing Dispatch patch for %s", name)
 			}
-			sdk, err := sdkDigest(filepath.Join(env.Workspace, ".nucleus/windows-cross"))
+			sdk, err := wincross.Digest(env.Workspace, env.Baseline)
 			if err != nil {
 				return identity.Inputs{}, err
 			}
@@ -130,7 +94,7 @@ func buildProduct(ctx context.Context, env *task.Env, dir, name string, patches 
 	}
 	binds := []process.Bind{
 		{Source: dir, Target: "/work", Writable: true},
-		{Source: filepath.Join(env.Workspace, ".nucleus/windows-cross"), Target: "/windows"},
+		wincross.Bind(env.Workspace),
 		{Source: lease.Path, Target: "/source.tar.gz"},
 	}
 	for _, patch := range patches {
@@ -152,12 +116,13 @@ func buildProduct(ctx context.Context, env *task.Env, dir, name string, patches 
 	for _, patch := range patches {
 		step(filepath.Base(patch), task.Generate, "/usr/bin/patch", "--batch", "--fuzz=0", "-p1", "-i", "/"+filepath.Base(patch))
 	}
+	layout := wincross.Layout(env.Baseline)
 	flags, ld := "/Brepro", "/manifest:no /Brepro"
-	for _, dir := range includes {
-		flags += " -imsvc \"/windows/" + dir + "\""
+	for _, dir := range layout.Headers() {
+		flags += " -imsvc \"" + dir + "\""
 	}
-	for _, dir := range libraries {
-		ld += " \"/libpath:/windows/" + dir + "\""
+	for _, dir := range layout.Libraries() {
+		ld += " \"/libpath:" + dir + "\""
 	}
 	shared := "OFF"
 	if name == Games {
@@ -166,7 +131,7 @@ func buildProduct(ctx context.Context, env *task.Env, dir, name string, patches 
 		shared = "ON"
 		// The upstream DLL link uses mixed-case library names.
 		for _, file := range []string{"AdvAPI32.lib", "ShLwApi.lib", "WinMM.lib"} {
-			if err := os.Symlink("/windows/"+um+"/"+strings.ToLower(file), filepath.Join(build, file)); err != nil {
+			if err := os.Symlink(path.Join(layout.Libraries()[2], strings.ToLower(file)), filepath.Join(build, file)); err != nil {
 				return nil, err
 			}
 		}

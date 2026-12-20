@@ -61,7 +61,7 @@ func node(g framework.Graph, p framework.Platform, m framework.Module) Node {
 // Validation roots denote declared reach, independent of runnable lanes.
 func Describe(g framework.Graph, p framework.Platform, root string) (Report, error) {
 	r := Report{Platform: p, Root: root}
-	if p != framework.Linux && p != framework.MacOS && p != framework.Android {
+	if !slices.Contains(framework.Platforms, p) {
 		return r, fmt.Errorf("unsupported target %q", p)
 	}
 	for _, candidate := range Roots(g, p) {

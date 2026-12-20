@@ -89,7 +89,7 @@ func (build Build) public(module Module) task.Task {
 			if err != nil {
 				return nil, err
 			}
-			chain, err := newToolchain(ctx, env, e.Role, directory)
+			chain, err := newToolchain(ctx, env, e.variant, directory)
 			if err != nil {
 				return nil, err
 			}

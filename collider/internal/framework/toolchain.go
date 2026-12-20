@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/nucleus-os/nucleus/collider/internal/wincross"
 )
 
 // toolchain is the role's compilers and the flags every compile and link
@@ -42,6 +44,10 @@ type toolchain struct {
 	testingArchive string
 	// runtime is the Swift runtime's library directory on Linux.
 	runtime string
+	// swiftLibrary are the flags of a Swift library's compile alone.
+	swiftLibrary []string
+	// link are the flags of every program's link.
+	link []string
 	// isolated runs the role's commands in the sandbox.
 	isolated bool
 	// root is the filesystem the role's commands run in on Linux, made of
@@ -54,9 +60,12 @@ type toolchain struct {
 // Swift toolchain tree at its one path inside a root of the environment's
 // trees, where the checkout is read-only and each of writable, a directory
 // the run writes, is not.
-func newToolchain(ctx context.Context, env *task.Env, owner string, writable ...string) (toolchain, error) {
-	if owner == role.MacOS {
+func newToolchain(ctx context.Context, env *task.Env, v variant, writable ...string) (toolchain, error) {
+	if v.Role == role.MacOS {
 		return macToolchain(env, writable...)
+	}
+	if v.Target == Windows {
+		return windowsToolchain(ctx, env, writable...)
 	}
 	root, err := linuxroot.Compile.Root(ctx, env)
 	if err != nil {
@@ -85,6 +94,67 @@ func newToolchain(ctx context.Context, env *task.Env, owner string, writable ...
 		root:             root,
 		platform:         Linux,
 	}, nil
+}
+
+// windowsToolchain builds for Windows on a Linux host: the Swift toolchain's
+// compilers and LLD in the same root as a Linux build, beside the trees
+// wincross holds. Windows programs hold the Swift runtime, so modules import
+// the SDK's static modules and compile as static libraries, whose symbols no
+// DLL exports.
+func windowsToolchain(ctx context.Context, env *task.Env, writable ...string) (toolchain, error) {
+	root, err := linuxroot.Compile.Root(ctx, env)
+	if err != nil {
+		return toolchain{}, err
+	}
+	root.Read(env.Workspace).Write(writable...)
+	root.Binds = append(root.Binds, wincross.Bind(env.Workspace))
+	layout := wincross.Layout(env.Baseline)
+	static := layout.SDK + "/usr/lib/swift_static/windows"
+	link, err := windowsStatic(filepath.Join(env.Workspace, wincross.Directory, strings.TrimPrefix(layout.SDK, wincross.Mount+"/")))
+	if err != nil {
+		return toolchain{}, err
+	}
+	swiftc := linuxroot.SwiftBin + "/swiftc"
+	return toolchain{
+		swiftc: swiftc, clang: linuxroot.SwiftBin + "/clang",
+		variables: []string{
+			"HOME=" + process.Home,
+			"PATH=" + linuxroot.SwiftBin + ":/usr/bin",
+			// swiftc names no library directory to its linker, and a compiler
+			// it starts for a module's interface no header directory: both
+			// read what a developer prompt would set.
+			"INCLUDE=" + strings.Join(layout.Headers(), ";"),
+			"LIB=" + strings.Join(layout.Libraries(), ";"),
+		},
+		swiftTarget:  append(layout.SwiftFlags(), "-I", static, "-debug-info-format=codeview"),
+		clangTarget:  append(layout.ClangFlags(), "-gcodeview"),
+		swiftLibrary: []string{"-static"},
+		link:         append(link, "-Xlinker", "/Brepro", "-Xlinker", "/PDBALTPATH:%_PDB%", "-Xlinker", "/noimplib"),
+		include:      linuxroot.SwiftRoot + "/usr/include",
+		testing:      []string{"-plugin-path", plugins(swiftc)},
+		isolated:     true,
+		root:         root,
+		platform:     Windows,
+	}, nil
+}
+
+// windowsStatic are the link flags that take the Swift SDK's static
+// libraries where its import libraries share their names. The driver
+// searches the import libraries first, so it would load the DLLs of
+// Dispatch, BlocksRuntime and ICU beside a program's static runtime.
+func windowsStatic(sdk string) ([]string, error) {
+	shared, err := os.ReadDir(filepath.Join(sdk, "usr", "lib", "swift", "windows", "x86_64"))
+	if err != nil {
+		return nil, err
+	}
+	const static = "usr/lib/swift_static/windows/x86_64"
+	var flags []string
+	for _, entry := range shared {
+		if filepath.Ext(entry.Name()) == ".lib" && exists(filepath.Join(sdk, static, entry.Name())) {
+			flags = append(flags, "-Xlinker", "/nodefaultlib:"+entry.Name(), "-Xlinker", path.Join(wincross.Mount, "sdk", static, entry.Name()))
+		}
+	}
+	return flags, nil
 }
 
 // macToolchain is Xcode's toolchain for a task that owns the first of
@@ -251,10 +321,21 @@ func (chain toolchain) pkgConfig(module, query string) ([]string, error) {
 
 // libraryName is a unit's shared library file on platform.
 func libraryName(name string, platform Platform) string {
-	if platform == MacOS {
+	switch platform {
+	case MacOS:
 		return "lib" + name + ".dylib"
+	case Windows:
+		return name + ".dll"
 	}
 	return "lib" + name + ".so"
+}
+
+// programName is an executable's file on platform.
+func programName(name string, platform Platform) string {
+	if platform == Windows {
+		return name + ".exe"
+	}
+	return name
 }
 
 // sourceFiles lists the files under the module's directory with one of

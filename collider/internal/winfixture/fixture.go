@@ -60,7 +60,7 @@ func run(ctx context.Context, env *task.Env, directory string) (map[string]strin
 		actions = append(actions, action)
 	}
 	swift := func(module string, arguments ...string) []string {
-		flags := append(installation.SwiftFlags(), installation.SwiftReproducible(env.Workspace, directory)...)
+		flags := append(installation.Layout().SwiftFlags(), installation.SwiftReproducible(env.Workspace, directory)...)
 		flags = append(flags, installation.SwiftChecked()...)
 		flags = append(flags, "-swift-version", "6", "-O", "-wmo", "-parse-as-library", "-static", "-c",
 			"-cxx-interoperability-mode=default", "-module-name", module, "-o", module+".obj")
@@ -69,14 +69,14 @@ func run(ctx context.Context, env *task.Env, directory string) (map[string]strin
 	step("counting", task.Compile, installation.Tool("swiftc"), swift("Counting",
 		"-emit-module", "-emit-module-path", "Counting.swiftmodule", "-emit-clang-header-path", "Counting-Swift.h",
 		filepath.Join(source, "Counting.swift"))...)
-	clang := append(installation.ClangFlags(), installation.ClangReproducible(env.Workspace, directory)...)
+	clang := append(installation.Layout().ClangFlags(), installation.ClangReproducible(env.Workspace, directory)...)
 	clang = append(clang, installation.ClangChecked()...)
 	step("text", task.Compile, installation.Tool("clang++"), append(clang, "-c", "-std=c++20", "-O2", "-Wall", "-Werror",
 		"-isystem", installation.CxxHeaders(), "-I", directory, "-I", filepath.Join(source, "Text", "include"),
 		filepath.Join(source, "Text", "text.cpp"), "-o", "text.obj")...)
 	step("tests", task.Compile, installation.Tool("swiftc"), swift("ToolchainTests",
 		append(testing.Compile, "-I", filepath.Join(source, "Text", "include"), filepath.Join(source, "ToolchainTests.swift"))...)...)
-	link := append(installation.SwiftFlags(), testing.Link...)
+	link := append(installation.Layout().SwiftFlags(), testing.Link...)
 	link = append(link, installation.LinkReproducible()...)
 	step("link", task.Link, installation.Tool("swiftc"), append(link, "Counting.obj", "text.obj", "ToolchainTests.obj", "-o", "ToolchainTests.exe")...)
 	// The program finds Swift Testing's library as it finds the runtime's.

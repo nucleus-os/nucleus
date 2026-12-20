@@ -90,6 +90,7 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 	graph := Graph()
 	tasks := From(graph, test)
 	local := append(windispatch.Tasks(), swifttesting.Task())
+	local = Merge(local, Windows(graph).Tasks(graph.Roots(framework.Windows)))
 	if test.Name == framework.Release.Name {
 		applemodule.Attach(tasks, framework.Build{Graph: graph, Role: role.MacOS, Configuration: test})
 		for _, owner := range []string{role.Linux, role.MacOS} {
@@ -148,6 +149,13 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 		}
 	}
 	return tasks
+}
+
+// Windows builds the Windows roots on the Linux host from the trees wincross
+// holds. They are the user's own under Microsoft's license, so the builds
+// are local experiments that only a host holding them plans.
+func Windows(graph framework.Graph) framework.Build {
+	return framework.Build{Graph: graph, Role: role.Linux, Target: framework.Windows, Configuration: framework.Deployed}
 }
 
 // From returns the catalog of graph. The catalog is where declarations are

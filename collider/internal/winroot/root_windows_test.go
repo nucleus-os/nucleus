@@ -121,12 +121,12 @@ func build(t *testing.T, installation Installation, directory string) (map[strin
 		}
 		return strings.TrimSpace(string(output))
 	}
-	clang := append(installation.ClangFlags(), installation.ClangReproducible(directory, directory)...)
+	clang := append(installation.Layout().ClangFlags(), installation.ClangReproducible(directory, directory)...)
 	run(installation.Tool("clang++"), append(clang, "-c", "-std=c++20", "-O2", "-I", "Text/include", "Text/text.cpp", "-o", "text.obj")...)
-	swift := append(installation.SwiftFlags(), installation.SwiftReproducible(directory, directory)...)
+	swift := append(installation.Layout().SwiftFlags(), installation.SwiftReproducible(directory, directory)...)
 	run(installation.Tool("swiftc"), append(swift, "-c", "-O", "-wmo", "-cxx-interoperability-mode=default",
 		"-I", "Text/include", "-module-name", "main", "main.swift", "-o", "main.obj")...)
-	link := append(installation.SwiftFlags(), installation.LinkReproducible()...)
+	link := append(installation.Layout().SwiftFlags(), installation.LinkReproducible()...)
 	run(installation.Tool("swiftc"), append(link, "main.obj", "text.obj", "-o", "main.exe")...)
 	products := map[string][]byte{}
 	for _, name := range []string{"text.obj", "main.obj", "main.exe"} {

@@ -66,7 +66,7 @@ func graphCommand() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&platform, "platform", "linux", "Target platform (linux, macos, android)")
+	cmd.Flags().StringVar(&platform, "platform", "linux", "Target platform (linux, macos, android, windows)")
 	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Emit the closure, direct edges and paths as JSON")
 	return cmd
 }

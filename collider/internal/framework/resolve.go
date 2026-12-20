@@ -13,6 +13,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/nucleus-os/nucleus/collider/internal/wincross"
 )
 
 const recipe = identity.Module + "/internal/framework"
@@ -120,10 +121,19 @@ type Build struct {
 	Role          string
 	// Skia is the Skia prebuilt's producer on the role.
 	Skia string
+	// Target is the platform the build compiles for, when it is not the
+	// role's own: Windows, which the Linux role builds from the trees
+	// wincross holds.
+	Target Platform
 }
 
 // Platform is the target platform of this build.
-func (build Build) Platform() Platform { return platformOf(build.Role) }
+func (build Build) Platform() Platform {
+	if build.Target != "" {
+		return build.Target
+	}
+	return platformOf(build.Role)
+}
 
 // platformOf is the platform a role builds for itself.
 func platformOf(owner string) Platform {
@@ -135,15 +145,21 @@ func platformOf(owner string) Platform {
 
 // variant names a configuration's tasks on a role.
 type variant struct {
-	Configuration string `json:"configuration"`
-	Role          string `json:"role"`
+	Configuration string   `json:"configuration"`
+	Role          string   `json:"role"`
+	Target        Platform `json:"target,omitempty"`
 }
 
 func (build Build) variant() variant {
-	return variant{Configuration: build.Configuration.Name, Role: build.Role}
+	return variant{Configuration: build.Configuration.Name, Role: build.Role, Target: build.Target}
 }
 
-func (v variant) suffix() string { return "." + v.Configuration + "." + v.Role }
+func (v variant) suffix() string {
+	if v.Target != "" {
+		return "." + v.Configuration + "." + string(v.Target) + "." + v.Role
+	}
+	return "." + v.Configuration + "." + v.Role
+}
 
 // compileTask names a module's compile.
 func (v variant) compileTask(module string) string { return "framework." + module + v.suffix() }
@@ -336,6 +352,26 @@ func (build Build) built(t task.Task) task.Task {
 	if build.Role == role.MacOS {
 		t.Tools = []string{"xcode"}
 		return t
+	}
+	if build.Target == Windows {
+		// The Windows trees are this host's own, and their digest a fact
+		// of it.
+		inputs := t.Inputs
+		t.Inputs = func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
+			in, err := inputs(ctx, env)
+			if err != nil {
+				return in, err
+			}
+			digest, err := wincross.Digest(env.Workspace, env.Baseline)
+			if err != nil {
+				return in, err
+			}
+			if in.Tools == nil {
+				in.Tools = map[string]string{}
+			}
+			in.Tools["windows-sdk"] = digest
+			return in, nil
+		}
 	}
 	return linuxroot.Compile.Reads(t)
 }

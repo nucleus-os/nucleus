@@ -308,7 +308,7 @@ Usage: `collider graph MODULE [DEPENDENCY] [flags]`
 Flags:
 
 - `--json`: Emit the closure, direct edges and paths as JSON
-- `--platform` `<string>`: Target platform (linux, macos, android) (default `linux`)
+- `--platform` `<string>`: Target platform (linux, macos, android, windows) (default `linux`)
 
 ## `collider locks`
 

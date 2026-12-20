@@ -5,11 +5,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"testing"
 
 	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
+	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/nucleus-os/nucleus/collider/internal/wincross"
 )
 
 // Exercise the actual task inputs without needing an installed Windows SDK.
@@ -28,8 +29,9 @@ func TestDispatchInvalidation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	const sdk = ".nucleus/windows-cross/"
-	for _, dir := range slices.Concat(includes, libraries) {
+	const sdk = wincross.Directory + "/"
+	read := wincross.Read(role.Baseline{})
+	for _, dir := range read {
 		write(sdk+dir+"/input", "original")
 	}
 	write(base+"main.patch", "main queue")
@@ -74,8 +76,8 @@ func TestDispatchInvalidation(t *testing.T) {
 	}
 	check(base+"games.patch", true, false)
 	check(base+"main.patch", true, true)
-	check(sdk+includes[0]+"/input", true, true)
-	check(sdk+libraries[2]+"/input", true, true)
+	check(sdk+read[0]+"/input", true, true)
+	check(sdk+read[len(read)-1]+"/input", true, true)
 	check(sdk+"runtime/dispatch.dll", false, false)
 	check("collider/internal/fixture/testdata/windows/games-runtime.patch", false, false)
 	// The compilers and build tools are the environment's trees.

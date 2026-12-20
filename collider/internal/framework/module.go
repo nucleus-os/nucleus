@@ -12,7 +12,11 @@ const (
 	MacOS   Platform = "macos"
 	Linux   Platform = "linux"
 	Android Platform = "android"
+	Windows Platform = "windows"
 )
+
+// Platforms are every platform a module builds for.
+var Platforms = []Platform{Linux, MacOS, Android, Windows}
 
 // Kind is what a module builds into.
 type Kind int

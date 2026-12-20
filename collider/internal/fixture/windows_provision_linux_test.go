@@ -238,6 +238,19 @@ func TestWindowsProvision(t *testing.T) {
 	for _, alias := range []string{inc + "um/OCIdl.h", inc + "um/LZExpand.h", kit + "Lib/10.0.26100/um/x64/Imm32.lib"} {
 		link(filepath.Join(filepath.Dir(alias), strings.ToLower(filepath.Base(alias))), alias)
 	}
+	// The toolset and the Windows SDK as their installers lay them out, the
+	// SDK holding the whole Universal CRT, which xwin's lacks parts of.
+	// Collider's Windows tasks read these two.
+	link("ms/VC/Tools/MSVC/14.44.17.14", "toolset")
+	const layout = "kit/Include/10.0.26100.0/"
+	must(os.MkdirAll(dir+"/"+layout, 0755))
+	must(os.MkdirAll(dir+"/kit/Lib/10.0.26100.0", 0755))
+	link(crt+"/Include/10.0.26100.0/ucrt", layout+"ucrt")
+	for _, name := range []string{"shared", "um", "winrt", "cppwinrt"} {
+		link(inc+name, layout+name)
+	}
+	link(crt+"/Lib/10.0.26100.0/ucrt", "kit/Lib/10.0.26100.0/ucrt")
+	link(kit+"Lib/10.0.26100/um", "kit/Lib/10.0.26100.0/um")
 	fetch("https://codeload.github.com/swiftlang/swift/tar.gz/refs/tags/"+windowsSwiftTag, "610eac504e85cb2d4c1137ba27354f17c61178d8769d2aa37d7e6ef2f3d8a788", "swift.tar.gz")
 	run("tar", "xf", "swift.tar.gz")
 	patch, err := filepath.Abs("testdata/windows/games-runtime.patch")
