@@ -26,6 +26,18 @@ import Testing
         #expect(target == .immediate(100_000_000_000))
     }
 
+    /// A screen's link raises an exception, which ends the program, for a
+    /// minimum below one. A link without a screen accepts anything, so no
+    /// headless test can observe the exception itself.
+    @Test func everyScreensRangeIsOneItsLinkAccepts() {
+        #expect(CAFrameRateRange(upTo: 0) == .default)
+        for maximum in [1, 24, 60, 120, 240] {
+            let range = CAFrameRateRange(upTo: maximum)
+            #expect(range.minimum >= 1 && range.minimum <= range.maximum)
+            #expect(range.maximum == Float(maximum) && range.preferred == Float(maximum))
+        }
+    }
+
     @Test func targetsShareTheMediaTimeBase() {
         let now = CACurrentMediaTime()
         let target = FrameTarget(displayLinkTimestamp: now, targetTimestamp: now + 1.0 / 60.0)

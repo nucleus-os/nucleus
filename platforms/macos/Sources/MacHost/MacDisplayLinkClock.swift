@@ -46,10 +46,8 @@ final class MacDisplayLinkClock: NSObject, PresentationClock {
     private func updatePreference(_ link: CADisplayLink) {
         // AppKit's window reference is unowned. Read it synchronously on
         // the main actor while the view is attached, without retaining it.
-        let maximum = unsafe Float(view?.window?.screen?.maximumFramesPerSecond ?? 0)
-        let range: CAFrameRateRange =
-            maximum > 0
-            ? CAFrameRateRange(minimum: 0, maximum: maximum, preferred: maximum) : .default
+        let maximum = unsafe view?.window?.screen?.maximumFramesPerSecond ?? 0
+        let range = CAFrameRateRange(upTo: maximum)
         if link.preferredFrameRateRange != range { link.preferredFrameRateRange = range }
     }
 
@@ -65,6 +63,18 @@ final class MacDisplayLinkClock: NSObject, PresentationClock {
         onTick?(
             FrameTarget(
                 displayLinkTimestamp: link.timestamp, targetTimestamp: link.targetTimestamp))
+    }
+}
+
+extension CAFrameRateRange {
+    /// Every rate up to a screen's maximum, which it prefers, or the default
+    /// for a screen that states none. A display link raises an exception for
+    /// a minimum below one beside any other rate.
+    package init(upTo maximum: Int) {
+        self =
+            maximum > 0
+            ? CAFrameRateRange(minimum: 1, maximum: Float(maximum), preferred: Float(maximum))
+            : .default
     }
 }
 
