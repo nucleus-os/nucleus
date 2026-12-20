@@ -2,7 +2,9 @@
 
 Status: active. Phase 2 is complete. The [frame inspector](render-benchmarking.md#frame-inspector)
 connects native responses and 4K presentation to the renderer. Phase 3 is
-active. Its [request and outcome contract](#frame-requests-and-replies) is
+active. Application text replay is isolated. Application clocks and the
+Linux connection still run on the UI actor. The
+[request and outcome contract](#frame-requests-and-replies) is
 in place, and the compositor's [renderer](#the-render-owner) and
 [display](#the-display-owner) each run on a thread of their own. The
 [runs on each side of both moves](render-benchmarking.md#across-the-ownership-move)
@@ -633,7 +635,9 @@ while its main actor is busy:
 - The [text registry](../../backends/skia/Sources/TextBackendNative/TextRegistry.cpp)
   records an immutable picture before publishing a layout. Only the UI
   queries the paragraph. Recording fills its mutable glyph caches before
-  any renderer can borrow the picture.
+  any renderer can borrow the picture. Linux and macOS UI tests verify
+  that a borrow survives handle release and that a foreground override
+  matches the pixels of an independently colored paragraph.
 
 Exercise the shipped hosts at their current level of support. Use the
 existing Android Vulkan presenter and deterministic scenes before NitroUI
