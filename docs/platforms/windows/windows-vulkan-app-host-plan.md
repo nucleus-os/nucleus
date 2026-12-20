@@ -153,25 +153,22 @@ while native qualification proceeds.
 
 Collider builds, runs, and tests on Windows:
 
-- **Role.** `collider/roles.json` declares `windows-x86_64`: the swift.org
-  Windows toolchain installer's version and SHA-256, the Visual Studio Build
-  Tools version, the MSVC toolset version (`VCToolsVersion`), and the Windows
-  SDK version. Each becomes part of the keys of the role's tasks, as Xcode's
-  build and Linux's package versions do.
-- **Host check.** The role reads the installed Build Tools, toolset, and SDK
-  through `vswhere` and the toolset's environment script, and the Swift
-  toolchain's version from `swift --version`. A machine that matches is a
-  producer; one that differs keys what it builds by what it has and keeps the
-  results local, and a machine without the Build Tools or the toolchain fails
-  with what it lacks.
-- **Toolchain trees.** The role keys on content. `roles.json` declares the
-  SHA-256 digest of each tree an action reads: the Swift toolchain and
-  Windows SDK that Collider unpacks from swift.org's pinned installer, the
-  MSVC toolset, and the Windows SDK's headers and libraries. Collider hashes
-  the two Microsoft trees where the machine holds them and never copies them
-  to a store. A toolset serviced under an unchanged version then changes the
-  digest and is caught. The system's own DLLs stay the host's, and the role
-  declares the Windows build, as the macOS role does.
+- **Role.** `collider/roles.json` declares `windows-x86_64`: the Windows
+  build, and the version and SHA-256 digest of the Swift toolchain, the C++
+  toolset and the Windows SDK. Each is part of the keys of the tasks that name
+  it, as Xcode's build and Linux's package versions are. The swift.org
+  installer is pinned beside the other upstream archives.
+- **Toolchain trees.** A digest covers what an action reads: the Swift
+  toolchain, runtime and SDK, the toolset's headers and x64 libraries, and the
+  Windows SDK's. Clang and LLD build every product, so no program of
+  Microsoft's is among them. The trees stay where the host's license put them
+  and nothing copies them to a store. A toolset serviced under an unchanged
+  version changes its digest and is caught. The account keeps each digest
+  until a file's size or time changes.
+- **Host check.** Collider finds the toolset by its version in any edition of
+  Visual Studio. A machine that matches is a producer; one that differs keys
+  what it builds by what it has and keeps the results local, and a machine
+  without a tree fails with what it lacks.
 - **Environment.** An action's environment is exactly what its recipe
   declares. `INCLUDE`, `LIB` and `PATH` name the declared trees, and nothing
   comes from a developer prompt, the registry or the account.
@@ -184,27 +181,38 @@ Collider builds, runs, and tests on Windows:
   with Foundation, and Swift's C++ interoperability. It needs the following:
   - Permission to list the drive root and each directory above a declared
     tree. LLVM's tools expand their own path at startup and stop without it.
-  - Read access to the mount manager device, without which Windows gives no
-    drive path for an open file. Only an administrator can grant it.
+  - Access to the mount manager device, without which Windows gives no drive
+    path for an open file, and to the null device. Only an administrator can
+    grant either, and Windows forgets both when it restarts.
   - The Windows SDK and toolset passed to `swiftc` by root and version.
     Without them it does not find the C runtime's modules in a declared tree.
   - Debug information in the objects, with `/Z7`. `cl /Zi` writes it through a
     server process that the container does not reach.
-  - No package access to Program Files. Its permissions let every AppContainer
-    read it, a less-privileged one included, so an undeclared tool there would
-    go unnoticed. Removing that from Visual Studio's directory closes it. The
-    rest of Program Files is still to be closed and tested.
+  - A `LOCALAPPDATA` of the action's own. Windows puts the container's
+    temporary directory under it, whatever `TEMP` says.
+
+  A path's access list names a capability derived from the path, and an action
+  holds the capabilities of the paths it declares. A tree is therefore opened
+  once, not for each action.
+
+  Every AppContainer reads Program Files, a less-privileged one included, so
+  nothing yet catches a recipe that reads an undeclared tool there by its full
+  path. Removing that access from Visual Studio's directory closes it. Do that
+  on CI's machines and never on a developer's, whose installed applications
+  rely on it. It is still to be done for all of Program Files.
 
   A less-privileged AppContainer adds nothing here: the driver of `swiftc`
   opens a local socket pair to run several jobs, which that container allows
   only with a network capability.
 - **Reproduction.** Outputs hold no clock, checkout path or account name:
   deterministic COFF and PE timestamps, mapped source prefixes and relative
-  PDB names. CI's reproduction job builds the role's products twice from
-  different checkout paths and compares the bytes.
+  PDB names. A program of Swift with Foundation and C++ over the standard
+  library comes out the same, objects and executable, from two directories.
+  CI's reproduction job is still to compare the role's products from two
+  checkout paths.
 - **Setup.** `collider setup` reports what differs from the role, and
-  `--install` installs the pinned Swift toolchain after verifying its
-  installer and the Build Tools workload through the Visual Studio installer.
+  `--install` runs the pinned Swift installer after verifying it. The Visual
+  Studio installer adds the other two trees, under the host's license.
 - **Launcher.** `tools/collider.ps1` does what the shell launcher
   does: verifies the pinned Go, builds Collider into its cache, and runs it.
   The `collider` command resolves to it on Windows.

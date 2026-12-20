@@ -95,6 +95,9 @@ func attempt(what string, arguments ...string) error {
 // inContainer runs an attempt inside root, which also shows this program.
 func inContainer(t *testing.T, root *Root, arguments ...string) (string, error) {
 	t.Helper()
+	if windows.NewLazySystemDLL("ntdll.dll").NewProc("wine_get_version").Find() == nil {
+		t.Skip("Wine has no AppContainer")
+	}
 	program, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)

@@ -1,0 +1,59 @@
+package plan
+
+import (
+	"context"
+	"errors"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/task"
+)
+
+// A toolset serviced under the version it has is another toolset: the host
+// builds under keys of its own.
+func TestAWindowsHostIsJudgedByWhatItsTreesHold(t *testing.T) {
+	var baseline role.Baseline
+	baseline.Go = runtime.Version()
+	baseline.Windows.System = "windows-1"
+	baseline.Windows.Swift = role.Pinned{Version: "6", Digest: "sha256:a"}
+	baseline.Windows.Toolset = role.Pinned{Version: "14", Digest: "sha256:b"}
+	baseline.Windows.SDK = role.Pinned{Version: "10", Digest: "sha256:c"}
+	system, held := "windows-1", map[string]string{"swift": "6 sha256:a", "msvc": "14 sha256:b", "windows-sdk": "10 sha256:c"}
+	previous := windowsHost
+	t.Cleanup(func() { windowsHost = previous })
+	windowsHost = windows{system: func() string { return system }, tree: func(_ role.Baseline, name string) (string, error) {
+		if fact, ok := held[name]; ok {
+			return fact, nil
+		}
+		return "", errors.New("not installed")
+	}}
+	observed := func() (map[string]string, []string, error) {
+		declared := map[string]string{"system": baseline.Windows.System, "swift": baseline.Windows.Swift.Fact(), "msvc": baseline.Windows.Toolset.Fact()}
+		return observe(context.Background(), baseline, task.Task{Role: role.Windows, Tools: []string{"swift", "msvc"}}, declared, nil, nil)
+	}
+	if _, differences, err := observed(); err != nil || len(differences) != 0 {
+		t.Fatalf("a host that holds the role differs: %v, %v", differences, err)
+	}
+	for _, fact := range windowsSurvey(baseline) {
+		if !fact.Matches {
+			t.Errorf("%s does not match: %+v", fact.Name, fact)
+		}
+	}
+	held["msvc"], system = "14 sha256:serviced", "windows-2"
+	facts, differences, err := observed()
+	if err != nil || facts["msvc"] != held["msvc"] || facts["system"] != system || facts["swift"] != held["swift"] || len(differences) != 2 {
+		t.Fatalf("%v, %v, %v", facts, differences, err)
+	}
+	delete(held, "msvc")
+	if _, _, err := observed(); err == nil || !strings.Contains(err.Error(), "not installed") {
+		t.Errorf("a host without the toolset: %v", err)
+	}
+	if facts := windowsSurvey(baseline); !slices.ContainsFunc(facts, func(fact Fact) bool {
+		return fact.Name == "msvc" && fact.Observed == "" && !fact.Matches
+	}) {
+		t.Errorf("setup does not report the missing toolset: %+v", facts)
+	}
+}

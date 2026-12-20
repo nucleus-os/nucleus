@@ -1472,6 +1472,8 @@ func (p *planner) inputs(ctx context.Context, t task.Task, env *task.Env) (ident
 		// by digest, and no system: the tools it names are host packages.
 	case role.MacOS:
 		tools["system"] = baseline.MacOS.System
+	case role.Windows:
+		tools["system"] = baseline.Windows.System
 	case "":
 		// A portable task is Go over its inputs: it reads no system.
 		if len(t.Tools) > 0 {
@@ -1486,6 +1488,8 @@ func (p *planner) inputs(ctx context.Context, t task.Task, env *task.Env) (ident
 			tools[name] = baseline.MacOS.Xcode
 		case t.Role == role.Linux:
 			tools[name], err = baseline.Package(name)
+		case t.Role == role.Windows:
+			tools[name], err = baseline.Tool(name)
 		default:
 			err = fmt.Errorf("%s does not declare tool %s", t.Role, name)
 		}

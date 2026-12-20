@@ -5,6 +5,10 @@
     "sha256": "4d585ff0964a88f96e9fce4bda9a749b5256533d3353510f6246707099d2db57",
     "url": "https://download.swift.org/swift-6.4.4-release/ubuntu2604/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE-ubuntu26.04.tar.gz"
   },
+  "windowsToolchain": {
+    "sha256": "ead2fd8269437d2fbb993f076f05d04824a93b685f0d290d0cedf4c35a51a525",
+    "url": "https://download.swift.org/swift-6.4.4-release/windows10/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE-windows10.exe"
+  },
   "androidSDK": {
     "maximumResponseSize": 419430400,
     "sha256": "02cbb6152920de71709c135d21e4b6797ee136825f834ed68396246f4a20f770",

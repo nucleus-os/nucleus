@@ -1,0 +1,310 @@
+// Package winroot describes what a Windows action runs in: the role's Swift
+// toolchain, Microsoft's C++ library and the Windows SDK where the host holds
+// them, the system's own programs, and a directory of the action's own.
+// Collider finds the three trees once, outside any container, and an action
+// names them by path: none asks the registry, the Visual Studio installer or
+// a developer prompt. Microsoft's trees stay where the host's license put
+// them. Nothing copies them to a store.
+package winroot
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/nucleus-os/nucleus/collider/internal/process"
+	"github.com/nucleus-os/nucleus/collider/internal/role"
+)
+
+// Target is what every Windows product is compiled for.
+const Target = "x86_64-unknown-windows-msvc"
+
+// The names a task reads the role's trees by.
+const (
+	Swift      = "swift"
+	Toolset    = "msvc"
+	WindowsSDK = "windows-sdk"
+)
+
+// Tools are the trees every compile and link reads.
+var Tools = []string{Swift, Toolset, WindowsSDK}
+
+// Installation is the role's trees on one host.
+type Installation struct {
+	// Swift is the directory the swift.org installer fills, Toolset one
+	// version of the C++ toolset, and Kit the directory that holds the
+	// Windows SDKs of every version.
+	Swift, Toolset, Kit string
+	versions            map[string]string
+}
+
+// parts are the directories an action reads of each tree, which its digest
+// covers. Clang and LLD build every product, so no program of the toolset is
+// among them.
+func (installation Installation) parts(tool string) (string, []string) {
+	version := installation.versions[tool]
+	switch tool {
+	case Swift:
+		return installation.Swift, []string{
+			filepath.Join("Platforms", version, "Windows.platform"),
+			filepath.Join("Runtimes", version),
+			filepath.Join("Toolchains", version+"+Asserts"),
+		}
+	case Toolset:
+		return installation.Toolset, []string{"include", filepath.Join("lib", "x64")}
+	}
+	headers, libraries := filepath.Join("Include", version), filepath.Join("Lib", version)
+	return installation.Kit, []string{
+		filepath.Join(headers, "shared"), filepath.Join(headers, "ucrt"), filepath.Join(headers, "um"), filepath.Join(headers, "winrt"),
+		filepath.Join(libraries, "ucrt", "x64"), filepath.Join(libraries, "um", "x64"),
+	}
+}
+
+// Locate finds the trees the baseline declares: any edition of Visual Studio
+// that holds the toolset's version serves. Held says which of them the host
+// holds.
+func Locate(baseline role.Baseline) (Installation, error) {
+	declared := baseline.Windows
+	installation := Installation{
+		Swift: filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "Swift"),
+		Kit:   filepath.Join(os.Getenv("ProgramFiles(x86)"), "Windows Kits", "10"),
+		versions: map[string]string{
+			Swift: declared.Swift.Version, Toolset: declared.Toolset.Version, WindowsSDK: declared.SDK.Version,
+		},
+	}
+	for _, programs := range []string{os.Getenv("ProgramFiles"), os.Getenv("ProgramFiles(x86)")} {
+		found, err := filepath.Glob(filepath.Join(programs, "Microsoft Visual Studio", "*", "*", "VC", "Tools", "MSVC", declared.Toolset.Version))
+		if err != nil {
+			return Installation{}, err
+		}
+		if len(found) > 0 && installation.Toolset == "" {
+			installation.Toolset = found[0]
+		}
+	}
+	return installation, nil
+}
+
+// Held reports what the host lacks of a tree.
+func (installation Installation) Held(tool string) error {
+	root, parts := installation.parts(tool)
+	if root == "" {
+		return fmt.Errorf("no Visual Studio here holds the C++ toolset %s", installation.versions[tool])
+	}
+	for _, part := range parts {
+		if info, err := os.Stat(filepath.Join(root, part)); err != nil || !info.IsDir() {
+			return fmt.Errorf("%s %s is not installed: %s holds no %s", tool, installation.versions[tool], root, part)
+		}
+	}
+	return nil
+}
+
+// Observe returns a tree's version and the digest of what it holds here, in
+// the form the baseline declares them. records is a directory that keeps each
+// digest for as long as the tree's files keep their sizes and times.
+func (installation Installation) Observe(tool, records string) (string, error) {
+	if err := installation.Held(tool); err != nil {
+		return "", err
+	}
+	root, parts := installation.parts(tool)
+	digest, err := recorded(root, parts, records)
+	if err != nil {
+		return "", fmt.Errorf("read %s: %w", tool, err)
+	}
+	return role.Pinned{Version: installation.versions[tool], Digest: digest}.Fact(), nil
+}
+
+// recorded is Digest, read from records while no file of the tree changed.
+func recorded(root string, parts []string, records string) (string, error) {
+	stamp := sha256.New()
+	fmt.Fprintf(stamp, "%q\n", root)
+	err := files(root, parts, func(path string, entry fs.DirEntry) error {
+		info, err := entry.Info()
+		if err == nil {
+			fmt.Fprintf(stamp, "%q %d %d\n", path, info.Size(), info.ModTime().UnixNano())
+		}
+		return err
+	})
+	if err != nil {
+		return "", err
+	}
+	record := filepath.Join(records, hex.EncodeToString(stamp.Sum(nil)))
+	if digest, err := os.ReadFile(record); err == nil {
+		return string(digest), nil
+	}
+	digest, err := Digest(root, parts)
+	if err != nil {
+		return "", err
+	}
+	// Another command may write the same record: each is whole when named.
+	if err := os.MkdirAll(records, 0755); err != nil {
+		return "", err
+	}
+	staging, err := os.CreateTemp(records, "staging")
+	if err != nil {
+		return "", err
+	}
+	_, err = staging.WriteString(digest)
+	if err := errors.Join(err, staging.Close()); err != nil {
+		return "", errors.Join(err, os.Remove(staging.Name()))
+	}
+	return digest, os.Rename(staging.Name(), record)
+}
+
+// files visits every file in parts of root.
+func files(root string, parts []string, visit func(path string, entry fs.DirEntry) error) error {
+	for _, part := range parts {
+		err := filepath.WalkDir(filepath.Join(root, part), func(path string, entry fs.DirEntry, err error) error {
+			if err != nil || entry.IsDir() {
+				return err
+			}
+			return visit(path, entry)
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Digest returns the digest of the files in parts of root: each one's path,
+// the case it is spelled in included, and its bytes.
+func Digest(root string, parts []string) (string, error) {
+	var paths []string
+	err := files(root, parts, func(path string, _ fs.DirEntry) error {
+		paths = append(paths, path)
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	slices.Sort(paths)
+	sums, errs := make([][sha256.Size]byte, len(paths)), make([]error, len(paths))
+	var readers sync.WaitGroup
+	work := make(chan int)
+	for range runtime.GOMAXPROCS(0) {
+		readers.Go(func() {
+			for index := range work {
+				sums[index], errs[index] = sum(paths[index])
+			}
+		})
+	}
+	for index := range paths {
+		work <- index
+	}
+	close(work)
+	readers.Wait()
+	if err := errors.Join(errs...); err != nil {
+		return "", err
+	}
+	whole := sha256.New()
+	for index, path := range paths {
+		relative, err := filepath.Rel(root, path)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(whole, "%q %x\n", filepath.ToSlash(relative), sums[index])
+	}
+	return "sha256:" + hex.EncodeToString(whole.Sum(nil)), nil
+}
+
+func sum(path string) (digest [sha256.Size]byte, err error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return digest, err
+	}
+	defer file.Close()
+	hash := sha256.New()
+	if _, err := io.Copy(hash, file); err != nil {
+		return digest, err
+	}
+	return [sha256.Size]byte(hash.Sum(nil)), nil
+}
+
+// toolchain is the directory of the Swift toolchain's own usr.
+func (installation Installation) toolchain() string {
+	return filepath.Join(installation.Swift, "Toolchains", installation.versions[Swift]+"+Asserts", "usr")
+}
+
+// SDK is the Swift SDK for Windows.
+func (installation Installation) SDK() string {
+	return filepath.Join(installation.Swift, "Platforms", installation.versions[Swift], "Windows.platform", "Developer", "SDKs", "Windows.sdk")
+}
+
+// Tool returns the path of one of the Swift toolchain's programs, which are
+// also the role's Clang and LLD.
+func (installation Installation) Tool(name string) string {
+	return filepath.Join(installation.toolchain(), "bin", name+".exe")
+}
+
+// SwiftFlags name the target and the trees to swiftc, which finds the C
+// runtime's modules only in a toolset and an SDK it is told of.
+func (installation Installation) SwiftFlags() []string {
+	return []string{
+		"-target", Target, "-sdk", installation.SDK(), "-use-ld=lld",
+		"-visualc-tools-root", installation.Toolset, "-visualc-tools-version", installation.versions[Toolset],
+		"-windows-sdk-root", installation.Kit, "-windows-sdk-version", installation.versions[WindowsSDK],
+	}
+}
+
+// ClangFlags name the target and the trees to clang, and the C runtime
+// Swift's own objects load, which every object of a program shares.
+func (installation Installation) ClangFlags() []string {
+	return []string{
+		"--target=" + Target, "-fuse-ld=lld", "-fms-runtime-lib=dll",
+		"-Xmicrosoft-visualc-tools-root", installation.Toolset, "-Xmicrosoft-visualc-tools-version", installation.versions[Toolset],
+		"-Xmicrosoft-windows-sdk-root", installation.Kit, "-Xmicrosoft-windows-sdk-version", installation.versions[WindowsSDK],
+	}
+}
+
+// Action returns the root and the environment of an action that owns
+// directory. The root shows the role's trees to read and the directory to
+// write. The environment is fixed, and nothing of the caller's reaches the
+// action but where the system is.
+func (installation Installation) Action(directory string) (*process.Root, []string, error) {
+	home, local := filepath.Join(directory, "home"), filepath.Join(directory, "local")
+	for _, path := range []string{home, local} {
+		if err := os.MkdirAll(path, 0755); err != nil {
+			return nil, nil, err
+		}
+	}
+	root := &process.Root{}
+	for _, tool := range Tools {
+		base, parts := installation.parts(tool)
+		for _, part := range parts {
+			root.Read(filepath.Join(base, part))
+		}
+	}
+	root.Write(directory)
+	system := os.Getenv("SystemRoot")
+	runtimes := filepath.Join(installation.Swift, "Runtimes", installation.versions[Swift], "usr", "bin")
+	var libraries []string
+	for _, tool := range []string{Toolset, WindowsSDK} {
+		base, parts := installation.parts(tool)
+		for _, part := range parts {
+			if filepath.Base(part) == "x64" {
+				libraries = append(libraries, filepath.Join(base, part))
+			}
+		}
+	}
+	return root, []string{
+		// swiftc tells its linker of the SDK and not of the toolset.
+		"LIB=" + strings.Join(libraries, ";"),
+		// The container's temporary directory is under LOCALAPPDATA.
+		"LOCALAPPDATA=" + local,
+		"USERPROFILE=" + home,
+		"PATH=" + strings.Join([]string{filepath.Join(installation.toolchain(), "bin"), runtimes, filepath.Join(system, "System32")}, ";"),
+		"SDKROOT=" + installation.SDK(),
+		"SystemDrive=" + filepath.VolumeName(system),
+		"SystemRoot=" + system,
+		"TZ=UTC",
+	}, nil
+}

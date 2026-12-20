@@ -432,6 +432,10 @@ root, which holds the system volume to its system build, and the shell
 /bin/sh starts. A Mac without the declared
 Xcode, or with an unsealed system volume, builds under keys of its own.
 The SDK's consumer check alone builds with the Xcode the host selects.
+The Windows role builds in an AppContainer that shows the Swift toolchain,
+the C++ toolset and the Windows SDK. Setup compares what each holds with
+the role and, with --install, runs the pinned Swift installer. Visual
+Studio's own installer adds the other two, under the host's license.
 
 Usage: `collider setup [flags]`
 

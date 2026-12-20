@@ -20,7 +20,8 @@ import (
 // matches its declaration keeps the declared value, so a conforming host
 // derives the declared key. A macOS task reads the role's Xcode where this
 // host holds it, and the system volume, which sealed reports as the one
-// the system build ships. A Linux task that builds reads its environment's
+// the system build ships. A Windows task reads the role's trees where this
+// host holds them, by what they hold. A Linux task that builds reads its environment's
 // trees and names no tool: the ones a Linux task names are the host
 // packages a program it starts on the host itself loads, and installed
 // reads such a package's version.
@@ -44,8 +45,17 @@ func observe(ctx context.Context, baseline role.Baseline, t task.Task, declared 
 		// what an action reads of it here is this host's own.
 		differ("system", declared["system"]+" (system volume not sealed)")
 	}
+	if t.Role == role.Windows {
+		differ("system", windowsHost.system())
+	}
 	for _, name := range t.Tools {
 		switch {
+		case t.Role == role.Windows:
+			held, err := windowsHost.tree(baseline, name)
+			if err != nil {
+				return nil, nil, err
+			}
+			differ(name, held)
 		case t.Role == role.MacOS:
 			xcode, err := macroot.Role(baseline.MacOS.Xcode)
 			if err != nil {
@@ -147,11 +157,14 @@ type Fact struct {
 
 // Survey compares every declared fact of the host's role with this host:
 // on macOS the role's Xcode, the Xcode the host selects and the role's
-// capabilities, and on Linux the role's capabilities and then the packages
+// capabilities, on Windows the system and the role's trees, and on Linux the role's capabilities and then the packages
 // its host-run tasks name.
 func Survey(ctx context.Context, baseline role.Baseline, host string) ([]Fact, error) {
 	if host == role.MacOS {
 		return macSurvey(ctx, baseline.MacOS.Xcode)
+	}
+	if host == role.Windows {
+		return windowsSurvey(baseline), nil
 	}
 	facts := Capabilities(ctx)
 	for _, name := range slices.Sorted(maps.Keys(baseline.Linux.Packages)) {

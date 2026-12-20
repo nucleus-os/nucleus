@@ -30,7 +30,7 @@ const (
 	PkgConfig       = "collider/toolchain/pkgconfig"
 )
 
-// Baseline holds the declared tool facts of both roles.
+// Baseline holds the declared tool facts of the roles.
 type Baseline struct {
 	// The Linux role builds in roots of its environment's trees, whose
 	// digests the environment's lock declares. Packages are the host's
@@ -43,8 +43,40 @@ type Baseline struct {
 		System string `json:"system"`
 		Xcode  string `json:"xcode"`
 	} `json:"macos-arm64"`
+	// The Windows role builds with the three trees where the host holds
+	// them, beside the system's own libraries. Each is declared by what it
+	// holds: Microsoft services a toolset under the version it has.
+	Windows struct {
+		System  string `json:"system"`
+		Swift   Pinned `json:"swift"`
+		Toolset Pinned `json:"msvc"`
+		SDK     Pinned `json:"windows-sdk"`
+	} `json:"windows-x86_64"`
 	// Go is the exact Go toolchain that builds Collider.
 	Go string `json:"-"`
+}
+
+// Pinned is a tree of the host's that a role declares by its version and the
+// digest of what it holds.
+type Pinned struct {
+	Version string `json:"version"`
+	Digest  string `json:"digest"`
+}
+
+// Fact is the tree as a key names it.
+func (pinned Pinned) Fact() string { return pinned.Version + " " + pinned.Digest }
+
+// Tool returns the declared fact of a tree a Windows task reads.
+func (baseline Baseline) Tool(name string) (string, error) {
+	switch name {
+	case "swift":
+		return baseline.Windows.Swift.Fact(), nil
+	case "msvc":
+		return baseline.Windows.Toolset.Fact(), nil
+	case "windows-sdk":
+		return baseline.Windows.SDK.Fact(), nil
+	}
+	return "", fmt.Errorf("the windows-x86_64 baseline does not declare tool %s", name)
 }
 
 // Load reads collider/roles.json and the Go toolchain recorded in the
@@ -62,6 +94,12 @@ func Load(workspace string) (Baseline, error) {
 	}
 	if baseline.MacOS.System == "" || baseline.MacOS.Xcode == "" {
 		return baseline, fmt.Errorf("the role baseline must declare the macOS system and Xcode")
+	}
+	windows := baseline.Windows
+	for _, pinned := range []Pinned{windows.Swift, windows.Toolset, windows.SDK} {
+		if windows.System == "" || pinned.Version == "" || !strings.HasPrefix(pinned.Digest, "sha256:") {
+			return baseline, fmt.Errorf("the role baseline must declare the Windows system and the version and digest of its Swift toolchain, C++ toolset and SDK")
+		}
 	}
 
 	module, err := os.Open(filepath.Join(workspace, "collider", "go.mod"))

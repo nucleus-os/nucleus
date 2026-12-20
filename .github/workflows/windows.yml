@@ -25,6 +25,9 @@ jobs:
           $env:GOWORK = 'off'
           $env:CGO_ENABLED = '0'
           go version
+          $env:NUCLEUS_WORKSPACE_ROOT = Split-Path (Get-Location)
+          go run ./cmd/collider setup --install
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           go vet ./...
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           go test -timeout 10m ./...

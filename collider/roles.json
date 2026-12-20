@@ -34,5 +34,20 @@
   "macos-arm64": {
     "system": "macos-27",
     "xcode": "Xcode 27.3 (27C47)"
+  },
+  "windows-x86_64": {
+    "system": "windows-26100",
+    "swift": {
+      "version": "6.4.4",
+      "digest": "sha256:f80061e234579981cc8433392c98ed699b9b8e917edb8ca3e5bfb3e793040209"
+    },
+    "msvc": {
+      "version": "14.44.35207",
+      "digest": "sha256:3845e34f60eebd9e688f8e5bdaa85591e942ad8ab9fbdba07172cf1929a0d76d"
+    },
+    "windows-sdk": {
+      "version": "10.0.26100.0",
+      "digest": "sha256:87fac218608050b88b013cffa1d65ebbc375e9b63a67d3fbbef7e1bdd5cc554a"
+    }
   }
 }

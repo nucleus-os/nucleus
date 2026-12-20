@@ -290,25 +290,37 @@ func permitDevice(path string, rights windows.ACCESS_MASK) error {
 	return nil
 }
 
-// extended returns held's access list with rights for sid, or nil when it
-// gives them already.
+// extended returns held's access list with rights for sid, or nil when the
+// list gives them already, to sid or to every container, as the system's own
+// directories and Program Files do.
 func extended(held *windows.SECURITY_DESCRIPTOR, sid *windows.SID, rights windows.ACCESS_MASK, inheritance uint32) (*windows.ACL, error) {
 	list, _, err := held.DACL()
 	if err != nil {
 		return nil, err
 	}
+	every, err := windows.StringToSid("S-1-15-2-1") // ALL APPLICATION PACKAGES
+	if err != nil {
+		return nil, err
+	}
+	// A directory's own rights and those it gives to inherit can be two
+	// entries.
+	var own, below bool
 	if list != nil {
 		for index := range uint32(list.AceCount) {
 			var entry *windows.ACCESS_ALLOWED_ACE
 			if err := windows.GetAce(list, index, &entry); err != nil {
 				return nil, err
 			}
-			if entry.Header.AceType == windows.ACCESS_ALLOWED_ACE_TYPE && entry.Mask&rights == rights &&
-				uint32(entry.Header.AceFlags)&inheritance == inheritance && entry.Header.AceFlags&windows.INHERIT_ONLY_ACE == 0 &&
-				(*windows.SID)(unsafe.Pointer(&entry.SidStart)).Equals(sid) {
-				return nil, nil
+			named := (*windows.SID)(unsafe.Pointer(&entry.SidStart))
+			if entry.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE || specific(entry.Mask)&rights != rights || !named.Equals(sid) && !named.Equals(every) {
+				continue
 			}
+			own = own || entry.Header.AceFlags&windows.INHERIT_ONLY_ACE == 0
+			below = below || uint32(entry.Header.AceFlags)&inheritance == inheritance
 		}
+	}
+	if own && below {
+		return nil, nil
 	}
 	list, err = windows.ACLFromEntries([]windows.EXPLICIT_ACCESS{{
 		AccessPermissions: rights, AccessMode: windows.GRANT_ACCESS, Inheritance: inheritance,
@@ -316,6 +328,19 @@ func extended(held *windows.SECURITY_DESCRIPTOR, sid *windows.SID, rights window
 	}}, list)
 	runtime.KeepAlive(held)
 	return list, err
+}
+
+// specific spells a file's generic rights out.
+func specific(mask windows.ACCESS_MASK) windows.ACCESS_MASK {
+	for generic, rights := range map[windows.ACCESS_MASK]windows.ACCESS_MASK{
+		windows.GENERIC_READ: windows.FILE_GENERIC_READ, windows.GENERIC_WRITE: windows.FILE_GENERIC_WRITE,
+		windows.GENERIC_EXECUTE: windows.FILE_GENERIC_EXECUTE, windows.GENERIC_ALL: 0x1f01ff, // FILE_ALL_ACCESS
+	} {
+		if mask&generic != 0 {
+			mask |= rights
+		}
+	}
+	return mask
 }
 
 // profile returns the container's identifier, registering its profile where

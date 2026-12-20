@@ -76,7 +76,11 @@ func setupCommand() *cobra.Command {
 			"root, which holds the system volume to its system build, and the shell\n" +
 			"/bin/sh starts. A Mac without the declared\n" +
 			"Xcode, or with an unsealed system volume, builds under keys of its own.\n" +
-			"The SDK's consumer check alone builds with the Xcode the host selects.",
+			"The SDK's consumer check alone builds with the Xcode the host selects.\n" +
+			"The Windows role builds in an AppContainer that shows the Swift toolchain,\n" +
+			"the C++ toolset and the Windows SDK. Setup compares what each holds with\n" +
+			"the role and, with --install, runs the pinned Swift installer. Visual\n" +
+			"Studio's own installer adds the other two, under the host's license.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			workspace := os.Getenv("NUCLEUS_WORKSPACE_ROOT")
@@ -91,6 +95,9 @@ func setupCommand() *cobra.Command {
 			facts, err := plan.Survey(cmd.Context(), baseline, host)
 			if err != nil {
 				return err
+			}
+			if host == role.Windows {
+				return setupWindows(cmd, workspace, facts, install)
 			}
 			if host == role.Linux {
 				development, err := developmentPackages(cmd.Context(), workspace, baseline)

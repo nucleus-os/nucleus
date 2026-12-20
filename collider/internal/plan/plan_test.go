@@ -24,7 +24,8 @@ func TestKeysFollowRecipeImportsAndDeclaredTools(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("collider/roles.json", `{"linux-x86_64":{"packages":{"kitty":"21"}},"macos-arm64":{"system":"macos","xcode":"Xcode 1 (1A)"}}`)
+	write("collider/roles.json", `{"linux-x86_64":{"packages":{"kitty":"21"}},"macos-arm64":{"system":"macos","xcode":"Xcode 1 (1A)"},
+		"windows-x86_64":{"system":"windows-1","swift":{"version":"1","digest":"sha256:a"},"msvc":{"version":"2","digest":"sha256:b"},"windows-sdk":{"version":"3","digest":"sha256:c"}}}`)
 	write("collider/go.mod", "module "+identity.Module+"\n\ngo 1.27.0\n\ntoolchain go1.27.5\n")
 	write("collider/internal/recipe/recipe.go", "package recipe\nimport _ \""+identity.Module+"/internal/helper\"\n")
 	write("collider/internal/helper/helper.go", "package helper\n")
