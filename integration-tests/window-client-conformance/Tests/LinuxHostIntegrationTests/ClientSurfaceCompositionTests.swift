@@ -69,7 +69,7 @@ struct ClientSurfaceCompositionTests {
             surface: client.window.surface,
             presentation: presentation,
             now: { 0 })
-        clock.willPresent(aimingAt: nil)
+        client.clock = clock
         let pixelWidth = Int32((Double(logicalWidth) * preferred).rounded())
         let pixelHeight = Int32((Double(logicalHeight) * preferred).rounded())
         try client.present(

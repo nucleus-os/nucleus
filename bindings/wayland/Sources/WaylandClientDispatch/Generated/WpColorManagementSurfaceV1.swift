@@ -30,6 +30,7 @@ package extension WaylandProxy where Interface == WpColorManagementSurfaceV1Clie
     }
     func setImageDescription(image_description: WaylandProxy<WpImageDescriptionV1Client>, render_intent: WpColorManagerV1RenderIntent) throws(WaylandProxyError) {
         let _key = try checkedID(in: session)
+        try requireSurfaceBatch()
         let _image_descriptionKey = try image_description.checkedID(in: session)
         try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
             let _proxy = try unsafe native.proxy(_key)
@@ -40,6 +41,7 @@ package extension WaylandProxy where Interface == WpColorManagementSurfaceV1Clie
     }
     func unsetImageDescription() throws(WaylandProxyError) {
         let _key = try checkedID(in: session)
+        try requireSurfaceBatch()
         try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
             let _proxy = try unsafe native.proxy(_key)
             unsafe swift_wayland_client_request_wp_color_management_surface_v1_unset_image_description(_proxy)

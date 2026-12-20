@@ -110,7 +110,7 @@ package struct NucleusDesktopLayerSurfaceConfiguration {
     /// Fired when the compositor destroys the surface (output removed, session end).
     package var onClosed: (() -> Void)?
 
-    private var acked = false
+    private var configured = false
 
     package init?(
         client: NucleusDesktopConnection, config: NucleusDesktopLayerSurfaceConfiguration,
@@ -135,38 +135,43 @@ package struct NucleusDesktopLayerSurfaceConfiguration {
             return nil
         }
         self.layerSurface = layerSurface
+        surface.requireConfigure(from: layerSurface)
 
         do {
             scale = try NucleusDesktopSurfaceScale(
                 client: client, surface: surface,
                 integerScale: { [weak output] in output?.scale ?? 1 })
-            try layerSurface.setAnchor(anchor: config.anchor.protocolValue)
-            try layerSurface.setSize(
-                width: config.width,
-                height: config.height)
-            try layerSurface.setExclusiveZone(
-                zone: config.exclusiveZone)
-            try layerSurface.setMargin(
-                top: config.marginTop,
-                right: config.marginRight,
-                bottom: config.marginBottom,
-                left: config.marginLeft)
-            try layerSurface.setKeyboardInteractivity(
-                keyboard_interactivity: config.keyboard.protocolValue)
+            try surface.stage(.metadata) { () throws(WaylandProxyError) in
+                try layerSurface.setAnchor(anchor: config.anchor.protocolValue)
+                try layerSurface.setSize(
+                    width: config.width,
+                    height: config.height)
+                try layerSurface.setExclusiveZone(
+                    zone: config.exclusiveZone)
+                try layerSurface.setMargin(
+                    top: config.marginTop,
+                    right: config.marginRight,
+                    bottom: config.marginBottom,
+                    left: config.marginLeft)
+                try layerSurface.setKeyboardInteractivity(
+                    keyboard_interactivity: config.keyboard.protocolValue)
+            }
             try layerSurface.installListener(self)
             try surface.commit()
         } catch {
             return nil
         }
         scale.onChange = { [weak self] _ in
-            guard let self, acked else { return }
+            guard let self, configured else { return }
             onConfigure?(configuredWidth, configuredHeight)
         }
     }
 
     /// Update the reserved work area (e.g. when the bar height changes).
     package func setExclusiveZone(_ zone: Int32) {
-        try? layerSurface.setExclusiveZone(zone: zone)
+        try? wlSurface.stage(.layer) { () throws(WaylandProxyError) in
+            try layerSurface.setExclusiveZone(zone: zone)
+        }
         try? wlSurface.commit()
     }
 
@@ -174,6 +179,7 @@ package struct NucleusDesktopLayerSurfaceConfiguration {
     /// while something still holds it. Releasing the layer surface does the
     /// same; the Wayland surface is destroyed with its last owner.
     package func destroy() {
+        wlSurface.revokeSurface()
         scale.destroy()
         try? layerSurface.destroy()
     }
@@ -216,13 +222,20 @@ extension NucleusDesktopLayerSurface: ZwlrLayerSurfaceV1Events {
         _ proxy: WaylandBorrowedProxy<ZwlrLayerSurfaceV1Client>, serial: UInt32, width: UInt32,
         height: UInt32
     ) {
-        try? layerSurface.ackConfigure(serial: serial)
-        acked = true
+        guard
+            wlSurface.decide(
+                layerSurface, serial: serial,
+                acknowledge: { () throws(WaylandProxyError) in
+                    try layerSurface.ackConfigure(serial: serial)
+                })
+        else { return }
+        configured = true
         configuredWidth = width
         configuredHeight = height
         onConfigure?(width, height)
     }
     package func closed(_ proxy: WaylandBorrowedProxy<ZwlrLayerSurfaceV1Client>) {
+        wlSurface.revokeSurface()
         onClosed?()
     }
 }

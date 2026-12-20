@@ -1162,8 +1162,10 @@ destroyed handle cannot receive a queued event or be confused with a
 reused wire ID. A nested drain cannot deliver another callback.
 
 Each direction admits 4096 messages, 4 MiB of variable payload and 128
-transferred descriptors, including the snapshot being serviced. Exhaustion
-fails the connection with `ENOBUFS` and wakes both ends. The last handle
+transferred descriptors, including the snapshot being serviced. A whole
+surface transaction can refuse admission at capacity. Exhaustion for an
+ordered message that cannot be deferred fails the connection with
+`ENOBUFS` and wakes both ends. The last handle
 signals shutdown without joining the owner. The owner cancels its read
 and disposes native proxies before disconnecting.
 
@@ -1172,6 +1174,33 @@ publishing bindings and queueing dependent requests. Both share a
 five-second deadline. Cancellation, timeout and peer loss prevent renderer
 creation. Dropping a sync stops observation independently of socket service.
 Frame and presentation events still reach UI-owned rendering.
+
+The [surface transaction](../../bindings/wayland/Sources/WaylandClientDispatch/Support/SurfaceTransaction.swift)
+binds one generation, clock attachment and configure decision. Receipt
+of a configure on the connection thread replaces authority immediately,
+even before UI delivery. A serial can wrap, so the decision also identifies
+that particular event. The UI accepts a decision for its own role. A
+buffer takes its permit before recording. The owner checks it again at
+the start of the batch. A superseded batch emits nothing. Other surfaces
+can continue submitting.
+
+The first accepted commit answering a decision carries its acknowledgement
+once, followed by pending state and the frame's requests through commit.
+Setters replace pending values. Relative restacks keep their order.
+Synchronized children commit their own content before the parent latches
+it with the position and stacking requests. The owner consumes staged
+state only when it applies the batch. Each of the pending state, decision
+and frame packets is limited to 64 requests and 64 KiB of variable payload
+with no transferred descriptors.
+
+Reserve one submission result before admission, up to eight per surface
+and 128 per connection. The result slot survives saturation of UI events.
+Marshalling a commit, receiving a frame callback, presenting or discarding
+feedback, and signalling a release point are separate outcomes. A clock
+keeps one callback and up to eight feedback requests. Each buffer use
+identifies the buffer and its timeline point. Superseded work waits only
+for producer completion. Detaching a clock cancels its feedback observation
+without granting buffer reuse.
 
 Before a layout crosses to a presentation owner, the text backend records
 its paint operations once into an immutable Skia picture. The UI queries

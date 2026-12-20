@@ -93,6 +93,8 @@ package final class ClientSession {
     private let channel = ClientChannel()
     private let route = ClientRoute(version: 1)
     private var delivering = false
+    var encoding: SurfacePacket?
+    var receipts: [SurfaceReceipt] = []
 
     package init?(socket: String? = nil, fd: Int32? = nil) {
         let right = fd.map(ClientRight.init)
@@ -108,30 +110,44 @@ package final class ClientSession {
     }
 
     package var eventFD: Int32 { channel.events.fd }
+    var notification: ClientInbox<Delivery> { channel.events }
     package var error: Int32 { channel.error.withLock { $0 } }
 
-    func send(bytes: Int = 0, rights: Int = 0, _ request: @escaping Request)
+    func send(
+        bytes: Int = 0, rights: Int = 0, deferrable: Bool = false, _ request: @escaping Request
+    )
         throws(WaylandProxyError)
     {
         guard error == 0 else { throw .destroyed }
+        if encoding != nil {
+            guard rights == 0, encoding!.commands.count < 64,
+                bytes <= 65536 - encoding!.bytes
+            else { throw .queueFull }
+            encoding!.commands.append(request)
+            encoding!.bytes += bytes
+            return
+        }
         guard channel.requests.append(request, bytes: bytes, rights: rights) else {
-            channel.fail(ENOBUFS)
+            if !deferrable { channel.fail(ENOBUFS) }
             throw .queueFull
         }
     }
 
     package func dispatchEvents() -> Int32 {
         MainActor.preconditionIsolated()
-        guard !delivering else { return 0 }
+        guard !delivering, encoding == nil else { return 0 }
         delivering = true
         defer { delivering = false }
         return channel.events.drain { events in
+            settleReceipts()
             for event in events { event(self) }
+            if error != 0 { settleReceipts() }
             return error == 0 ? Int32(events.count) : -1
         }
     }
 
-    deinit {
+    isolated deinit {
+        for receipt in receipts { receipt.deliver(receipt.result.withLock { $0 } ?? .disconnected) }
         channel.closing.withLock { $0 = true }
         channel.requests.signal()
     }

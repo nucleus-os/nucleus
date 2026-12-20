@@ -26,7 +26,7 @@ public final class NucleusDesktopWindow {
     private var closed = false
 
     /// Receives configures, close requests, and preferred-scale changes from the
-    /// compositor. A configure is acknowledged before it is delivered.
+    /// compositor. The next commit acknowledges the latest configure.
     public var onEvent: ((NucleusDesktopWindowEvent) -> Void)?
 
     init(
@@ -53,10 +53,13 @@ public final class NucleusDesktopWindow {
             // preferred scale with the initial configure.
             let surfaceScale = try NucleusDesktopSurfaceScale(client: client, surface: surface)
             self.surfaceScale = surfaceScale
+            surface.requireConfigure(from: xdgSurface)
             try xdgSurface.installListener(self)
             try toplevel.installListener(self)
-            try toplevel.setTitle(title: configuration.title)
-            try toplevel.setAppId(app_id: configuration.applicationID)
+            try surface.stage(.metadata) { () throws(WaylandProxyError) in
+                try toplevel.setTitle(title: configuration.title)
+                try toplevel.setAppId(app_id: configuration.applicationID)
+            }
             try surface.commit()
         } catch {
             throw .protocolFailure
@@ -74,6 +77,7 @@ public final class NucleusDesktopWindow {
     public func close() {
         guard !closed else { return }
         closed = true
+        surface.revokeSurface()
         if let alpha {
             try? alpha.destroy()
             self.alpha = nil
@@ -104,11 +108,13 @@ public final class NucleusDesktopWindow {
             throw .protocolFailure
         }
         do {
-            try xdgSurface.setWindowGeometry(
-                x: 0,
-                y: 0,
-                width: width,
-                height: height)
+            try surface.stage(.geometry) { () throws(WaylandProxyError) in
+                try xdgSurface.setWindowGeometry(
+                    x: 0,
+                    y: 0,
+                    width: width,
+                    height: height)
+            }
             try surface.commit()
         } catch {
             throw .protocolFailure
@@ -152,16 +158,20 @@ public final class NucleusDesktopWindow {
             let compositor = connection?.compositor
         else {
             if declaredOpaqueSize != nil {
-                try surface.setOpaqueRegion(region: nil)
+                try surface.stage(.coverage) { () throws(WaylandProxyError) in
+                    try surface.setOpaqueRegion(region: nil)
+                }
                 declaredOpaqueSize = nil
             }
             return
         }
         if let previous = declaredOpaqueSize, previous == destination { return }
-        let region = try compositor.createRegion()
-        defer { try? region.destroy() }
-        try region.add(x: 0, y: 0, width: destination.width, height: destination.height)
-        try surface.setOpaqueRegion(region: region)
+        try surface.stage(.coverage) { () throws(WaylandProxyError) in
+            let region = try compositor.createRegion()
+            defer { try? region.destroy() }
+            try region.add(x: 0, y: 0, width: destination.width, height: destination.height)
+            try surface.setOpaqueRegion(region: region)
+        }
         declaredOpaqueSize = destination
     }
 
@@ -182,7 +192,9 @@ public final class NucleusDesktopWindow {
             : UInt32(
                 (value * Double(UInt32.max)).rounded())
         do {
-            try alpha.setMultiplier(factor: factor)
+            try surface.stage(.opacity) { () throws(WaylandProxyError) in
+                try alpha.setMultiplier(factor: factor)
+            }
             fullOpacity = factor == UInt32.max
             try updateOpaqueRegion()
         } catch {
@@ -204,7 +216,13 @@ public final class NucleusDesktopWindow {
         _ proxy: WaylandBorrowedProxy<XdgSurfaceClient>,
         serial: UInt32
     ) {
-        try? xdgSurface.ackConfigure(serial: serial)
+        guard
+            surface.decide(
+                xdgSurface, serial: serial,
+                acknowledge: { () throws(WaylandProxyError) in
+                    try xdgSurface.ackConfigure(serial: serial)
+                })
+        else { return }
         isFullScreen = pendingFullScreen
         onEvent?(
             .configured(
@@ -258,7 +276,7 @@ public final class NucleusDesktopPopup {
     private var closed = false
 
     /// Receives the compositor's placement configures and the popup's dismissal. A
-    /// configure is acknowledged before it is delivered.
+    /// configure is acknowledged by the next commit.
     public var onEvent: ((NucleusDesktopPopupEvent) -> Void)?
 
     init(
@@ -289,6 +307,7 @@ public final class NucleusDesktopPopup {
             self.surface = surface
             self.xdgSurface = xdgSurface
             self.popup = popup
+            surface.requireConfigure(from: xdgSurface)
             try xdgSurface.installListener(self)
             try popup.installListener(self)
             try surface.commit()
@@ -304,6 +323,7 @@ public final class NucleusDesktopPopup {
     public func close() {
         guard !closed else { return }
         closed = true
+        surface.revokeSurface()
         try? popup.destroy()
         try? xdgSurface.destroy()
     }
@@ -312,7 +332,13 @@ public final class NucleusDesktopPopup {
         _ proxy: WaylandBorrowedProxy<XdgSurfaceClient>,
         serial: UInt32
     ) {
-        try? xdgSurface.ackConfigure(serial: serial)
+        guard
+            surface.decide(
+                xdgSurface, serial: serial,
+                acknowledge: { () throws(WaylandProxyError) in
+                    try xdgSurface.ackConfigure(serial: serial)
+                })
+        else { return }
         onEvent?(
             .configured(
                 x: pendingGeometry.x,

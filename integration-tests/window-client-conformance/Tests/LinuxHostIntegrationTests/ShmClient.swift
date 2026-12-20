@@ -15,6 +15,7 @@ enum ShmClientFailure: Error { case mapping }
 @safe final class ShmClient {
     let connection: NucleusDesktopConnection
     let window: NucleusDesktopWindow
+    var clock: NucleusSurfaceFrameClock?
     /// Each surface's last pool and buffer, kept alive while it shows them.
     private var buffers:
         [ObjectIdentifier: (WaylandProxy<WlShmPoolClient>, WaylandProxy<WlBufferClient>)] = [:]
@@ -97,9 +98,18 @@ enum ShmClientFailure: Error { case mapping }
             offset: 0, width: width, height: height, stride: stride, format: format)
         buffers[ObjectIdentifier(surface)] = (pool, buffer)
         try showAtLogicalSize()
-        try surface.attach(buffer: buffer, x: 0, y: 0)
-        try surface.damageBuffer(x: 0, y: 0, width: width, height: height)
-        try surface.commit()
+        let permit = try #require(surface.presentationPermit)
+        func encode() throws(WaylandProxyError) {
+            try surface.attach(buffer: buffer, x: 0, y: 0)
+            try surface.damageBuffer(x: 0, y: 0, width: width, height: height)
+        }
+        if let clock, surface === window.surface {
+            let use = NucleusSurfaceUse(bufferID: buffer.identity, releasePoint: 0)
+            try clock.commitFrame(
+                permit, use: use, aimingAt: nil, completion: { _ in }, encode: encode)
+        } else {
+            try surface.submit(permit, completion: { _ in }, encode)
+        }
     }
 
     func pump(_ fixture: WaylandRouterTestFixture, until done: () -> Bool = { false }) {

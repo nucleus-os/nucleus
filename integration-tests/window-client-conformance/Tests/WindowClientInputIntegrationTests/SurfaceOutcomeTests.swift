@@ -1,0 +1,153 @@
+#if os(Linux)
+import Glibc
+import NucleusWindowClientWayland
+import Testing
+import WaylandClient
+import WaylandClientDispatch
+
+@MainActor
+private final class BufferReceiver: WlBufferEvents {
+    let use: NucleusSurfaceUse
+    var releases = 0
+
+    init(_ use: NucleusSurfaceUse) { self.use = use }
+
+    func release(_ proxy: WaylandBorrowedProxy<WlBufferClient>) {
+        if use.receiveRelease(bufferID: proxy.identity, point: use.releasePoint) {
+            releases += 1
+            use.finishRelease(.signalled)
+        }
+    }
+}
+
+@MainActor
+@Suite struct SurfaceOutcomeTests {
+    @Test(arguments: [false, true])
+    func feedbackAndReleaseSettleOnlyTheirOwnAttachment(releaseFirst: Bool) throws {
+        var sockets: [Int32] = [-1, -1]
+        try #require(unsafe socketpair(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0, &sockets) == 0)
+        defer { close(sockets[0]) }
+        let client = try #require(WaylandConnection(fd: sockets[1]))
+        let registry = try client.getRegistry()
+        let presentation = try registry.bind(name: 1, version: 1, as: WpPresentationClient.self)
+        let compositor = try registry.bind(name: 2, version: 5, as: WlCompositorClient.self)
+
+        func readWords(_ count: Int) throws -> [UInt32] {
+            var words = [UInt32](repeating: 0, count: count)
+            var offset = 0
+            while offset < count * 4 {
+                var interest = pollfd(fd: sockets[0], events: Int16(POLLIN), revents: 0)
+                try #require(unsafe poll(&interest, 1, 5000) > 0)
+                let received = words.withUnsafeMutableBytes { buffer in
+                    unsafe recv(
+                        sockets[0], buffer.baseAddress!.advanced(by: offset), buffer.count - offset,
+                        Int32(MSG_DONTWAIT))
+                }
+                try #require(received > 0)
+                offset += received
+            }
+            return words
+        }
+
+        // Feed real libwayland events. The trailing sync proves delivery
+        // without depending on how the socket split or combined reads.
+        func exchange(_ events: [UInt32]) throws -> [[UInt32]] {
+            let barrier = try client.synchronize()
+            var requests: [[UInt32]] = []
+            for _ in 0..<64 {
+                let header = try readWords(2)
+                let count = Int(header[1] >> 16) / 4
+                try #require(count >= 2)
+                let body = try readWords(count - 2)
+                if header[0] == 1 && header[1] & 65535 == 0 {
+                    let replies = events + [body[0], 12 << 16, 0]
+                    let sent = replies.withUnsafeBytes {
+                        unsafe write(sockets[0], $0.baseAddress, $0.count)
+                    }
+                    try #require(sent == replies.count * 4)
+                    while barrier.result == .pending {
+                        var interest = pollfd(fd: client.eventFD, events: Int16(POLLIN), revents: 0)
+                        try #require(unsafe poll(&interest, 1, 5000) > 0)
+                        try #require(client.dispatchEvents() >= 0)
+                    }
+                    try #require(barrier.result == .completed)
+                    return requests
+                }
+                requests.append([header[0], header[1] & 65535] + body)
+            }
+            throw WaylandProxyError.queueFull
+        }
+
+        let surface = try compositor.createSurface()
+        let buffer = try registry.bind(name: 3, version: 1, as: WlBufferClient.self)
+        let clock = NucleusSurfaceFrameClock(
+            surface: surface, presentation: presentation, now: { 0 })
+        let use = NucleusSurfaceUse(bufferID: buffer.identity, releasePoint: 2)
+        let receiver = BufferReceiver(use)
+        try buffer.installListener(receiver)
+        var results: [WaylandCommitOutcome] = []
+        try clock.commitFrame(
+            try #require(surface.presentationPermit), use: use, aimingAt: nil,
+            completion: { results.append($0) }
+        ) { () throws(WaylandProxyError) in
+            try surface.attach(buffer: buffer, x: 0, y: 0)
+        }
+        let wire = try exchange([])
+        let surfaceID = try #require(surface.wireID)
+        let bufferID = try #require(buffer.wireID)
+        let presentationID = try #require(presentation.wireID)
+        let callback = try #require(wire.first { $0[0] == surfaceID && $0[1] == 3 }?.last)
+        let feedback = try #require(wire.first { $0[0] == presentationID && $0[1] == 1 }?.last)
+        #expect(results == [.committed])
+        #expect(!clock.isDue)
+        _ = try exchange([callback, 12 << 16, 1])
+        #expect(clock.isDue)
+        #expect(use.feedback == nil && use.release == nil)
+        let released: [UInt32] = [bufferID, 8 << 16]
+        let discarded: [UInt32] = [feedback, 8 << 16 | 2]
+        let presented: [UInt32] = [feedback, 36 << 16 | 1, 0, 1, 0, 16_666_667, 0, 1, 1]
+        _ = try exchange(releaseFirst ? released : discarded)
+        #expect((use.release != nil) == releaseFirst)
+        #expect((use.feedback != nil) != releaseFirst)
+
+        // Replace the surface while the old use still has one obligation.
+        surface.revokeSurface()
+        let replacement = try compositor.createSurface()
+        let next = NucleusSurfaceFrameClock(
+            surface: replacement, presentation: presentation, now: { 0 })
+        let nextBuffer = try registry.bind(name: 4, version: 1, as: WlBufferClient.self)
+        let nextUse = NucleusSurfaceUse(bufferID: nextBuffer.identity, releasePoint: 4)
+        let nextReceiver = BufferReceiver(nextUse)
+        try nextBuffer.installListener(nextReceiver)
+        var nextResults: [WaylandCommitOutcome] = []
+        try next.commitFrame(
+            try #require(replacement.presentationPermit), use: nextUse, aimingAt: nil,
+            completion: { nextResults.append($0) }
+        ) { () throws(WaylandProxyError) in
+            try replacement.attach(buffer: nextBuffer, x: 0, y: 0)
+        }
+        _ = try exchange([])
+        #expect(nextResults == [.committed])
+        #expect(!nextUse.receiveRelease(bufferID: nextBuffer.identity, point: 2))
+        #expect(!nextUse.receiveRelease(bufferID: buffer.identity, point: 4))
+        _ = try exchange(releaseFirst ? presented : released)
+        #expect(use.feedback == (releaseFirst ? .presented : .discarded))
+        #expect(use.release == .signalled)
+        #expect(receiver.releases == 1)
+        #expect(next.grid.lastPresentation == nil)
+        #expect(nextUse.feedback == nil && nextUse.release == nil)
+        #expect(results == [.committed])
+        clock.disarm()
+        #expect(use.feedback == (releaseFirst ? .presented : .discarded))
+        next.disarm()
+        #expect(nextUse.feedback == .cancelled)
+        #expect(nextUse.release == nil)
+        let nextID = try #require(nextBuffer.wireID)
+        _ = try exchange([nextID, 8 << 16])
+        #expect(nextUse.release == .signalled)
+        #expect(nextReceiver.releases == 1)
+        #expect(!nextUse.receiveRelease(bufferID: nextBuffer.identity, point: 4))
+        #expect(nextResults == [.committed])
+    }
+}
+#endif

@@ -57,6 +57,7 @@ import WaylandProtocolTypes
         /// The point the compositor signals once it no longer reads the
         /// buffer; nil until the buffer is first committed.
         var releasePoint: DrmSyncPoint?
+        var use: NucleusSurfaceUse?
         private var lastPoint: UInt64 = 0
 
         init(
@@ -76,7 +77,9 @@ import WaylandProtocolTypes
         // A Wayland release ends the compositor's ownership. Include all
         // submitted reads and writes in the fence before granting reuse.
         func release(_ proxy: WaylandBorrowedProxy<WlBufferClient>) {
-            guard timelineProxy == nil, let releasePoint, let presenter else { return }
+            guard timelineProxy == nil, let releasePoint, let presenter, let use,
+                use.receiveRelease(bufferID: proxy.identity, point: releasePoint.point)
+            else { return }
             guard
                 let fence = DmaBufSync.exportSyncFile(
                     dmabufFd: image.fileDescriptor, flags: DmaBufSync.write),
@@ -89,7 +92,12 @@ import WaylandProtocolTypes
             }
         }
 
-        var isReleased: Bool { releasePoint?.isSignaled ?? true }
+        var isReleased: Bool {
+            guard releasePoint?.isSignaled ?? true else { return false }
+            use?.finishRelease(.signalled)
+            use = nil
+            return true
+        }
 
         /// The next point on the buffer's timeline.
         func nextPoint() -> DrmSyncPoint {
@@ -98,6 +106,7 @@ import WaylandProtocolTypes
         }
 
         isolated deinit {
+            use?.finishRelease(.detached)
             try? buffer.destroy()
             try? timelineProxy?.destroy()
         }
@@ -107,6 +116,7 @@ import WaylandProtocolTypes
     @MainActor
     private struct Frame {
         let buffer: PoolBuffer
+        let permit: WaylandSurfacePermit
         /// The description the frame renders in; nil for sRGB.
         let description: NucleusDesktopImageDescriptionObject?
         var acquirePoint: DrmSyncPoint?
@@ -284,7 +294,9 @@ import WaylandProtocolTypes
     }
 
     func acquireTarget(_ outputID: UInt64) -> VulkanFrameTarget? {
-        guard outputID == self.outputID, !failed, frame == nil else { return nil }
+        guard outputID == self.outputID, !failed, frame == nil,
+            let permit = surface.presentationPermit
+        else { return nil }
         retiring.removeAll { $0.isReleased }
         guard let layout = currentLayout() else { return nil }
         if layout != self.layout { replacePool(with: layout) }
@@ -301,7 +313,7 @@ import WaylandProtocolTypes
         }
         for watch in releaseWatches { watch.cancel() }
         releaseWatches = []
-        frame = Frame(buffer: buffer, description: targetDescription)
+        frame = Frame(buffer: buffer, permit: permit, description: targetDescription)
         return buffer.image.frameTarget(signaling: buffer.completion)
     }
 
@@ -345,39 +357,56 @@ import WaylandProtocolTypes
         targetPresentationNanoseconds = nil
         let release = frame.buffer.nextPoint()
         let image = frame.buffer.image
+        let use = NucleusSurfaceUse(
+            bufferID: frame.buffer.buffer.identity, releasePoint: release.point)
         do {
+            guard let frameClock else { throw WaylandProxyError.staleSurface }
             try window?.setOpaqueBacking(opaqueBacking)
-            try surface.attach(buffer: frame.buffer.buffer, x: 0, y: 0)
-            try surface.damageBuffer(
-                x: 0, y: 0, width: Int32(image.width), height: Int32(image.height))
-            if let syncobjSurface, let timeline = frame.buffer.timelineProxy {
-                try syncobjSurface.setAcquirePoint(
-                    timeline: timeline, point_hi: UInt32(acquire.point >> 32),
-                    point_lo: UInt32(truncatingIfNeeded: acquire.point))
-                try syncobjSurface.setReleasePoint(
-                    timeline: timeline, point_hi: UInt32(release.point >> 32),
-                    point_lo: UInt32(truncatingIfNeeded: release.point))
+            try frameClock.commitFrame(
+                frame.permit, use: use, aimingAt: target,
+                completion: {
+                    [weak self, weak buffer = frame.buffer] outcome in
+                    guard outcome != .committed, let buffer, buffer.use === use else { return }
+                    buffer.releasePoint = acquire
+                    buffer.use = nil
+                    self?.releaseWake.signalRenderWork()
+                }
+            ) { () throws(WaylandProxyError) in
+                if let syncobjSurface, let timeline = frame.buffer.timelineProxy {
+                    try syncobjSurface.setAcquirePoint(
+                        timeline: timeline, point_hi: UInt32(acquire.point >> 32),
+                        point_lo: UInt32(truncatingIfNeeded: acquire.point))
+                    try syncobjSurface.setReleasePoint(
+                        timeline: timeline, point_hi: UInt32(release.point >> 32),
+                        point_lo: UInt32(truncatingIfNeeded: release.point))
+                }
+                if let target, let commitTimer {
+                    let seconds = target / 1_000_000_000
+                    try commitTimer.setTimestamp(
+                        tv_sec_hi: UInt32(seconds >> 32),
+                        tv_sec_lo: UInt32(truncatingIfNeeded: seconds),
+                        tv_nsec: UInt32(target % 1_000_000_000))
+                }
+                if let surfaceColor, let description = frame.description ?? surfaceColor.sRGB {
+                    try surfaceColor.declare(description)
+                }
+                try surface.attach(buffer: frame.buffer.buffer, x: 0, y: 0)
+                try surface.damageBuffer(
+                    x: 0, y: 0, width: Int32(image.width), height: Int32(image.height))
             }
-            if let target, let commitTimer {
-                let seconds = target / 1_000_000_000
-                try commitTimer.setTimestamp(
-                    tv_sec_hi: UInt32(seconds >> 32),
-                    tv_sec_lo: UInt32(truncatingIfNeeded: seconds),
-                    tv_nsec: UInt32(target % 1_000_000_000))
-            }
-            if let surfaceColor, let description = frame.description ?? surfaceColor.sRGB {
-                surfaceColor.declare(description)
-            }
-            frameClock?.willPresent(aimingAt: target)
-            try surface.commit()
         } catch {
-            log.error("output \(outputID): commit failed: \(error)")
-            frameClock?.presentFailed()
-            // Uncommitted work only needs the producer's completion point.
             frame.buffer.releasePoint = acquire
+            if let reason = error as? WaylandProxyError,
+                reason == .staleSurface || reason == .queueFull
+            {
+                releaseWake.signalRenderWork()
+                return .refused
+            }
+            log.error("output \(outputID): commit failed: \(error)")
             failed = true
             return .refused
         }
+        frame.buffer.use = use
         frame.buffer.releasePoint = release
         return .accepted
     }

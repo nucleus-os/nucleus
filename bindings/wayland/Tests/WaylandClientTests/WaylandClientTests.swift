@@ -77,7 +77,204 @@ private func receive(_ fd: Int32, count: Int) throws -> [UInt32] {
 }
 
 @MainActor
+private final class ConfigureReceiver: XdgSurfaceEvents {
+    var serials: [UInt32] = []
+    func configure(_ proxy: WaylandBorrowedProxy<XdgSurfaceClient>, serial: UInt32) {
+        serials.append(serial)
+    }
+}
+
+@MainActor
 @Suite struct WaylandClientTests {
+    @Test func surfaceTransactionsOrderAuthorityAndKeepOtherWindowsLive() throws {
+        var sockets: [Int32] = [-1, -1]
+        try #require(unsafe socketpair(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0, &sockets) == 0)
+        defer { close(sockets[0]) }
+        let connection = try #require(WaylandConnection(fd: sockets[1]))
+        let registry = try connection.getRegistry()
+        let compositor = try registry.bind(name: 1, version: 5, as: WlCompositorClient.self)
+        let wm = try registry.bind(name: 2, version: 1, as: XdgWmBaseClient.self)
+        let presentation = try registry.bind(name: 3, version: 1, as: WpPresentationClient.self)
+        let buffer = try registry.bind(name: 4, version: 1, as: WlBufferClient.self)
+        let sync = try registry.bind(name: 5, version: 1, as: WpLinuxDrmSyncobjSurfaceV1Client.self)
+        let timeline = try registry.bind(
+            name: 6, version: 1, as: WpLinuxDrmSyncobjTimelineV1Client.self)
+        let a = try compositor.createSurface()
+        let b = try compositor.createSurface()
+        let first = try wm.getXdgSurface(surface: a)
+        let second = try wm.getXdgSurface(surface: b)
+        a.requireConfigure(from: first)
+        b.requireConfigure(from: second)
+        let receiver = ConfigureReceiver()
+        try first.installListener(receiver)
+        try second.installListener(receiver)
+        // A display sync delimits each request sequence on the independent peer.
+        func requests() throws -> [[UInt32]] {
+            let barrier = try connection.synchronize()
+            var result: [[UInt32]] = []
+            for _ in 0..<256 {
+                let header = try receive(sockets[0], count: 2)
+                let count = Int(header[1] >> 16) / 4
+                try #require(count >= 2)
+                let words = try receive(sockets[0], count: count - 2)
+                if header[0] == 1 && header[1] & 65535 == 0 {
+                    let done: [UInt32] = [words[0], 12 << 16, 0]
+                    let sent = done.withUnsafeBytes {
+                        unsafe write(sockets[0], $0.baseAddress, $0.count)
+                    }
+                    try #require(sent == 12)
+                    while barrier.result == .pending {
+                        try readable(connection.eventFD)
+                        try #require(connection.dispatchEvents() >= 0)
+                    }
+                    try #require(barrier.result == .completed)
+                    return result
+                }
+                result.append([header[0], header[1] & 65535] + words)
+            }
+            throw ClientFixtureError.connection
+        }
+        _ = try requests()
+        let x = try #require(first.wireID)
+        let y = try #require(second.wireID)
+        let aID = try #require(a.wireID)
+        let bID = try #require(b.wireID)
+        let wmID = try #require(wm.wireID)
+        let initial: [UInt32] = [x, 12 << 16, 71, y, 12 << 16, 72]
+        let written = initial.withUnsafeBytes { unsafe write(sockets[0], $0.baseAddress, $0.count) }
+        try #require(written == 24)
+        #expect(try requests().isEmpty)
+        #expect(receiver.serials == [71, 72])
+        #expect(a.presentationPermit == nil)
+        try #require(
+            b.decide(
+                second, serial: 72,
+                acknowledge: { () throws(WaylandProxyError) in
+                    try second.ackConfigure(serial: 72)
+                }))
+        try b.commit()
+        #expect(try requests() == [[y, 4, 72], [bID, 6]])
+        try #require(
+            a.decide(
+                first, serial: 71,
+                acknowledge: { () throws(WaylandProxyError) in
+                    try first.ackConfigure(serial: 71)
+                }))
+        try a.stage(.geometry) { () throws(WaylandProxyError) in
+            try first.setWindowGeometry(x: 0, y: 0, width: 200, height: 100)
+        }
+        let old = try #require(a.presentationPermit)
+        var outcomes: [WaylandCommitOutcome] = []
+        try a.submit(old, completion: { outcomes.append($0) }) { () throws(WaylandProxyError) in
+            try a.attach(buffer: buffer, x: 0, y: 0)
+            // The pong proves the owner observed the replacement while the
+            // UI was preparing the previous submission.
+            let events: [UInt32] = [x, 12 << 16, 73, wmID, 12 << 16, 74]
+            let sent = events.withUnsafeBytes { unsafe write(sockets[0], $0.baseAddress, $0.count) }
+            guard sent == 24, (try? receive(sockets[0], count: 3)) == [wmID, 12 << 16 | 3, 74]
+            else { throw .destroyed }
+        }
+        #expect(try requests().isEmpty)
+        #expect(outcomes == [.superseded])
+        try #require(
+            a.decide(
+                first, serial: 73,
+                acknowledge: { () throws(WaylandProxyError) in
+                    try first.ackConfigure(serial: 73)
+                }))
+        #expect(throws: WaylandProxyError.staleSurface) {
+            try a.submit(old, completion: { _ in Issue.record("unadmitted result") }) {}
+        }
+        let current = try #require(a.presentationPermit)
+        #expect(throws: WaylandProxyError.staleSurface) {
+            try a.submit(current, completion: { _ in Issue.record("crossed surfaces") }) {
+                () throws(WaylandProxyError) in
+                try b.attach(buffer: buffer, x: 0, y: 0)
+            }
+        }
+        #expect(try requests().isEmpty)
+        var callback: WaylandProxy<WlCallbackClient>?
+        var feedback: WaylandProxy<WpPresentationFeedbackClient>?
+        try a.submit(current, completion: { outcomes.append($0) }) { () throws(WaylandProxyError) in
+            callback = try a.frame()
+            feedback = try presentation.feedback(surface: a)
+            try sync.setAcquirePoint(timeline: timeline, point_hi: 0, point_lo: 9)
+            try sync.setReleasePoint(timeline: timeline, point_hi: 0, point_lo: 10)
+            try a.attach(buffer: buffer, x: 0, y: 0)
+            try a.damageBuffer(x: 0, y: 0, width: 200, height: 100)
+        }
+        let wire = try requests()
+        let syncID = try #require(sync.wireID)
+        let timelineID = try #require(timeline.wireID)
+        let feedbackID = try #require(feedback?.wireID)
+        let presentationID = try #require(presentation.wireID)
+        let frameID = try #require(callback?.wireID)
+        let bufferID = try #require(buffer.wireID)
+        let expected: [[UInt32]] = [
+            [x, 4, 73], [x, 3, 0, 0, 200, 100], [aID, 3, frameID],
+            [presentationID, 1, aID, feedbackID],
+            [syncID, 1, timelineID, 0, 9], [syncID, 2, timelineID, 0, 10],
+            [aID, 1, bufferID, 0, 0], [aID, 9, 0, 0, 200, 100], [aID, 6],
+        ]
+        #expect(wire == expected)
+        try a.commit()
+        #expect(try requests() == [[aID, 6]])
+        #expect(outcomes == [.superseded, .committed])
+        for _ in 0..<8 {
+            try a.submit(current, completion: { outcomes.append($0) }) {}
+        }
+        #expect(throws: WaylandProxyError.queueFull) {
+            try a.submit(current, completion: { _ in Issue.record("unreserved result") }) {}
+        }
+        try b.commit()
+        #expect(try requests() == Array(repeating: [aID, 6], count: 8) + [[bID, 6]])
+        #expect(outcomes == [.superseded] + Array(repeating: .committed, count: 9))
+        #expect(throws: WaylandProxyError.nestedTransaction) {
+            try a.submit(current, completion: { _ in Issue.record("nested result") }) {
+                () throws(WaylandProxyError) in
+                try a.damageBuffer(x: 0, y: 0, width: 1, height: 1)
+                try b.commit()
+            }
+        }
+        #expect(try requests().isEmpty)
+        let attachment = WaylandSurfaceAttachment()
+        try a.submit(current.forAttachment(attachment), completion: { outcomes.append($0) }) {
+            () throws(WaylandProxyError) in
+            try a.attach(buffer: buffer, x: 0, y: 0)
+            attachment.detach()
+        }
+        #expect(try requests().isEmpty)
+        #expect(outcomes.last == .superseded)
+        // The child commits its own state first. Synchronized offset and
+        // stacking belong to the parent, in the order requested.
+        let sub = try registry.bind(name: 7, version: 1, as: WlSubcompositorClient.self)
+        let child = try compositor.createSurface()
+        let role = try sub.getSubsurface(surface: child, parent: a)
+        _ = try requests()
+        try a.stage(.position(role.identity)) { () throws(WaylandProxyError) in
+            try role.setPosition(x: 2, y: 3)
+        }
+        try a.stage(.stacking(role.identity, a.identity)) { () throws(WaylandProxyError) in
+            try role.placeAbove(sibling: a)
+        }
+        try child.stage(.viewport) { () throws(WaylandProxyError) in
+            try child.setBufferScale(scale: 2)
+        }
+        try child.commit()
+        try a.commit()
+        let childID = try #require(child.wireID)
+        let roleID = try #require(role.wireID)
+        let subtree: [[UInt32]] = [
+            [childID, 8, 2], [childID, 6], [roleID, 1, 2, 3],
+            [roleID, 2, aID], [aID, 6],
+        ]
+        #expect(try requests() == subtree)
+        a.revokeSurface()
+        #expect(throws: WaylandProxyError.staleSurface) {
+            try a.submit(current, completion: { _ in Issue.record("retired generation") }) {}
+        }
+    }
+
     @Test func inboxIncludesInFlightMessagesInEveryBound() {
         let inbox = ClientInbox<Int>()
         #expect(inbox.append(0, bytes: 4194304, rights: 128))

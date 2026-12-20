@@ -38,10 +38,7 @@ struct DataControlClientServerTests {
             client = try #require(
                 NucleusDesktopConnection(
                     connectedFileDescriptor: sockets[1]))
-            for _ in 0..<16 {
-                _ = pumpWaylandFixtureClient(client)
-                runtime.dispatchClientsNonBlocking()
-            }
+            try synchronizeFixture(client, runtime)
             seat = try #require(NucleusDesktopSeat(client: client))
             pasteboard = try #require(
                 NucleusDesktopPasteboardAdapter(

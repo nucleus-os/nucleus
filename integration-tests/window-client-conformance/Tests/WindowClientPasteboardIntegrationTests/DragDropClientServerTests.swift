@@ -12,23 +12,6 @@ import WaylandClientDispatch
 @testable import WindowClientPasteboard
 
 @MainActor
-private func pumpDragFixtureSetup(
-    _ runtime: WaylandRouterRuntime,
-    clients: [NucleusDesktopConnection],
-    cycles: Int = 32
-) {
-    for _ in 0..<cycles {
-        for client in clients {
-            _ = pumpWaylandFixtureClient(client)
-        }
-        runtime.dispatchClientsNonBlocking()
-        for client in clients {
-            _ = pumpWaylandFixtureClient(client)
-        }
-    }
-}
-
-@MainActor
 @Suite(.serialized, .uiContext)
 struct DragDropClientServerTests {
     @MainActor
@@ -65,11 +48,11 @@ struct DragDropClientServerTests {
             client = try #require(
                 NucleusDesktopConnection(
                     connectedFileDescriptor: sockets[1]))
-            pumpDragFixtureSetup(runtime, clients: [client])
+            try synchronizeFixture(client, runtime)
             seat = try #require(NucleusDesktopSeat(client: client))
             let priorSurfaceIDs = runtime.compositor.liveSurfaceIDs
             surface = try client.createSurface()
-            pumpDragFixtureSetup(runtime, clients: [client])
+            try synchronizeFixture(client, runtime)
             serverSurfaceID = try #require(
                 runtime.compositor.liveSurfaceIDs
                     .subtracting(priorSurfaceIDs)
@@ -115,7 +98,7 @@ struct DragDropClientServerTests {
                 NucleusDesktopPasteboardAdapter(
                     client: client,
                     seat: seat))
-            pumpDragFixtureSetup(runtime, clients: [client])
+            try synchronizeFixture(client, runtime)
         }
 
         isolated deinit {

@@ -30,6 +30,9 @@ package extension WaylandProxy where Interface == WpPresentationClient {
     func feedback(surface: WaylandProxy<WlSurfaceClient>) throws(WaylandProxyError) -> WaylandProxy<WpPresentationFeedbackClient> {
         let _key = try checkedID(in: session)
         let _surfaceKey = try surface.checkedID(in: session)
+        guard session.encoding?.surface == _surfaceKey else {
+            throw .staleSurface
+        }
         let _route = ClientRoute(version: self.version)
         try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
             let _proxy = try unsafe native.proxy(_key)

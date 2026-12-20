@@ -1028,7 +1028,10 @@ private func drainWaylandMessages(
         let lockSurface = try lock.getLockSurface(
             surface: lockBacking,
             output: output)
-        try lockSurface.ackConfigure(serial: 17)
+        try lockBacking.submit(try #require(lockBacking.presentationPermit), completion: { _ in }) {
+            () throws(WaylandProxyError) in
+            try lockSurface.ackConfigure(serial: 17)
+        }
 
         let textInput = try textManager.getTextInput(seat: seat)
         try textInput.enable()
@@ -1066,16 +1069,19 @@ private func drainWaylandMessages(
         let timeline = try syncManager.importTimeline(
             fd: WaylandClientOwnedFileDescriptor(timelineFD))
         let syncSurface = try syncManager.getSurface(surface: surface)
-        try syncSurface.setAcquirePoint(
-            timeline: timeline,
-            point_hi: 0,
-            point_lo: 5)
-        try syncSurface.setReleasePoint(
-            timeline: timeline,
-            point_hi: 0,
-            point_lo: 9)
+        try surface.submit(try #require(surface.presentationPermit), completion: { _ in }) {
+            () throws(WaylandProxyError) in
+            try syncSurface.setAcquirePoint(
+                timeline: timeline,
+                point_hi: 0,
+                point_lo: 5)
+            try syncSurface.setReleasePoint(
+                timeline: timeline,
+                point_hi: 0,
+                point_lo: 9)
 
-        _ = try presentation.feedback(surface: surface)
+            _ = try presentation.feedback(surface: surface)
+        }
         let marker = try client.synchronize()
         defer { withExtendedLifetime(marker) {} }
         let messages = drainWaylandMessages(from: observer)
@@ -1227,7 +1233,11 @@ private func drainWaylandMessages(
             #expect(tracker.compositorReleaseCount == 1)
             return
         }
-        let perCommit = try surface.getRelease()
+        var perCommit: WaylandProxy<WlCallbackClient>?
+        try surface.submit(try #require(surface.presentationPermit), completion: { _ in }) {
+            () throws(WaylandProxyError) in
+            perCommit = try surface.getRelease()
+        }
         try liveCompositor.release()
         #expect(liveCompositor.isLive == false)
         #expect(throws: WaylandProxyError.destroyed) {
@@ -1240,7 +1250,7 @@ private func drainWaylandMessages(
             server.flushClients()
         }
         #expect(tracker.compositorReleaseCount == 2)
-        try perCommit.destroyLocally()
+        try #require(perCommit).destroyLocally()
     }
 
     @Test

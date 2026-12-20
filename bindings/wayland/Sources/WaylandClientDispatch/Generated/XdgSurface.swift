@@ -59,6 +59,7 @@ package extension WaylandProxy where Interface == XdgSurfaceClient {
     }
     func setWindowGeometry(x: Int32, y: Int32, width: Int32, height: Int32) throws(WaylandProxyError) {
         let _key = try checkedID(in: session)
+        try requireSurfaceBatch()
         try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
             let _proxy = try unsafe native.proxy(_key)
             unsafe swift_wayland_client_request_xdg_surface_set_window_geometry(_proxy, x, y, width, height)
@@ -67,6 +68,7 @@ package extension WaylandProxy where Interface == XdgSurfaceClient {
     }
     func ackConfigure(serial: UInt32) throws(WaylandProxyError) {
         let _key = try checkedID(in: session)
+        try requireSurfaceBatch()
         try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
             let _proxy = try unsafe native.proxy(_key)
             unsafe swift_wayland_client_request_xdg_surface_ack_configure(_proxy, serial)
@@ -91,8 +93,10 @@ package extension XdgSurfaceClient {
     private static let configure_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, serial in
         let _context = unsafe WaylandClientListenerContext.recover(data!)
         let _v_serial: UInt32 = serial
+        let decision = _context.target.observeConfigure(serial)
         let target = _context.target
         _context.native.post(bytes: 0, rights: 0) { session in
+            target.deliveredConfigure = decision
             guard let h = target.owner as? any XdgSurfaceEvents else {
                 return
             }

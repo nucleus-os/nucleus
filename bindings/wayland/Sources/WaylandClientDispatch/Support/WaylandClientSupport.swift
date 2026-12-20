@@ -59,6 +59,8 @@ package protocol WaylandClientInterface: SendableMetatype {
 package enum WaylandProxyError: Error, Equatable {
     case destroyed
     case queueFull
+    case staleSurface
+    case nestedTransaction
     case listenerAlreadyInstalled
     case listenerInstallationFailed(Int32)
     case unsupportedVersion(required: UInt32, actual: UInt32)
@@ -83,6 +85,8 @@ final class ClientRoute: Sendable {
     let version: UInt32
     let wireID = Lock<UInt32?>(nil)
     @MainActor weak var owner: AnyObject?
+    let latestConfigure = Lock<SurfaceConfigure?>(nil)
+    @MainActor var deliveredConfigure: SurfaceConfigure?
 
     init(version: UInt32) { self.version = version }
 }
@@ -104,7 +108,8 @@ final class ClientRight: Sendable {
 @MainActor
 package final class WaylandProxy<Interface: WaylandClientInterface> {
     let session: ClientSession
-    private let route: ClientRoute
+    let route: ClientRoute
+    var surfaceState: SurfaceState?
     private let parents: [AnyObject]
     private var installed = false
     package private(set) var isLive = true
@@ -124,6 +129,14 @@ package final class WaylandProxy<Interface: WaylandClientInterface> {
         return identity
     }
 
+    func requireSurfaceBatch() throws(WaylandProxyError) {
+        guard let packet = session.encoding else { throw .staleSurface }
+        for case let surface as WaylandProxy<WlSurfaceClient> in parents
+        where surface.identity != packet.surface {
+            throw .staleSurface
+        }
+    }
+
     func installListener(owner: AnyObject) throws(WaylandProxyError) {
         guard isLive else { throw .destroyed }
         guard !installed else { throw .listenerAlreadyInstalled }
@@ -133,6 +146,7 @@ package final class WaylandProxy<Interface: WaylandClientInterface> {
 
     func invalidate() {
         isLive = false
+        surfaceState?.revoke()
         route.owner = nil
     }
 
@@ -151,6 +165,8 @@ package final class WaylandProxy<Interface: WaylandClientInterface> {
             let key = identity
             let bound = version
             try? session.send { (native: NativeClient) throws(WaylandProxyError) in
+                // A rejected batch never constructed its callback or feedback.
+                guard native.contains(key) else { return }
                 let proxy = try unsafe native.proxy(key)
                 if let since = Interface.releaseDestructorSince, bound >= since {
                     unsafe Interface.sendReleaseDestructor(proxy)

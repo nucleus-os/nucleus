@@ -4,7 +4,7 @@ Status: active. Phase 2 is complete. The [frame inspector](render-benchmarking.m
 connects native responses and 4K presentation to the renderer. Phase 3 is
 active. [Application stage 3A](#3a--freeze-text-replay) is complete.
 [Stage 3B](#3b--move-linux-connection-ownership) is complete. [Stage 3C](#3c--order-surface-transactions-and-outcomes)
-is next. The
+is complete. [Stage 3D](#3d--move-linux-application-rendering) is next. The
 [request and outcome contract](#frame-requests-and-replies) is
 in place, and the compositor's [renderer](#the-render-owner) and
 [display](#the-display-owner) each run on a thread of their own. The
@@ -638,17 +638,19 @@ versions for loopback, and on virtual displays for the application and shell.
 
 #### 3C — Order surface transactions and outcomes
 
-Finish the per-surface admission and completion rules before moving
-submission. Bind configure decisions, role and surface state, explicit
-synchronization, callback and feedback requests, attachment, damage and
-commit to one ordered transaction. Validate generation and configure
-authority before emitting requests. Preserve synchronized child ordering.
-Route protocol feedback and release identities separately. Reuse these
-semantics in the [native client](../desktop/wayland/swift-native-wayland-client-plan.md).
+Complete. The connection checks the surface generation and configure
+authority before emitting any request in a batch. The matching commit
+orders acknowledgement, pending state, callback and feedback requests,
+explicit synchronization, attachment and damage. Synchronized children
+retain their ordering. Each use tracks submission, feedback and release
+independently. The [native client](../desktop/wayland/swift-native-wayland-client-plan.md)
+preserves these semantics.
 
-**Gate.** Block one window on a UI configure decision while another
-commits. Verify wire order, bounded admission, stale submission rejection
-and exactly one terminal outcome for each obligation across replacement.
+**Gate passed.** The [scripted peer and outcome tests](application-render-qualification.md#linux-connection-and-transactions)
+verified wire order, rejection without partial requests and independent
+terminal outcomes across replacement. A second window committed while
+the first awaited a configure decision and again while its result queue
+was full.
 
 #### 3D — Move Linux application rendering
 

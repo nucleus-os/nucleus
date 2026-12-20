@@ -163,6 +163,11 @@ actor ClientOwner {
 
     func rejectRegistry() { channel.fail(EPROTO) }
 
+    func contains(_ key: UInt) -> Bool {
+        checkOwner()
+        return proxies[key] != nil
+    }
+
     func forget(_ key: UInt) {
         checkOwner()
         if let context = proxies.removeValue(forKey: key) { unsafe routes[context.pointer] = nil }

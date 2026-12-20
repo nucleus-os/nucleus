@@ -1,6 +1,5 @@
 #if os(Linux)
 package import NucleusPresentation
-import NucleusDiagnostics
 package import WaylandClientDispatch
 package import WaylandProtocolTypes
 
@@ -18,7 +17,11 @@ package import WaylandProtocolTypes
 package final class NucleusSurfaceFrameClock: PresentationClock {
     package var onTick: ((FrameTarget) -> Void)?
     /// Whether the surface has a tick it has not presented for.
-    package private(set) var isDue = true
+    private var due = true
+    private var attachment = WaylandSurfaceAttachment()
+    package var isDue: Bool {
+        due && feedbacks.count < 8 && surface.presentationPermit != nil
+    }
     /// Frames whose presentation came later than their target.
     package private(set) var missedFrames: UInt64 = 0
     package private(set) var grid = PresentationGrid()
@@ -34,12 +37,11 @@ package final class NucleusSurfaceFrameClock: PresentationClock {
     private let now: () -> UInt64
     private var callback: WaylandProxy<WlCallbackClient>?
     private var earlyCallback: UInt64?
-    /// Whether the present in progress queued a feedback request.
-    private var presentingFeedback = false
+    private var callbackUse: NucleusSurfaceUse?
     private var feedbacks:
         [(
             proxy: WaylandProxy<WpPresentationFeedbackClient>, target: FrameTarget,
-            input: [UInt64]
+            input: [UInt64], use: NucleusSurfaceUse
         )] = []
 
     package init(
@@ -52,7 +54,7 @@ package final class NucleusSurfaceFrameClock: PresentationClock {
         self.now = now
     }
 
-    isolated deinit {}
+    isolated deinit { disarm() }
 
     /// The frame target of a due surface.
     package var target: FrameTarget? {
@@ -71,93 +73,115 @@ package final class NucleusSurfaceFrameClock: PresentationClock {
     /// Request the next tick. A due surface has its tick already, and an
     /// armed one has its request outstanding.
     package func arm() {
-        guard !isDue, callback == nil else { return }
-        requestFrame()
+        guard !due, callback == nil else { return }
         commitRequest()
     }
 
-    /// Spend the current tick without presenting and ask for the next: a
-    /// frame request and a commit that attaches nothing. The compositor
-    /// completes it at the next repaint opportunity for the surface.
     package func requestTick() {
         guard isDue else { return }
-        isDue = false
         pendingInput.removeAll()
-        requestFrame()
         commitRequest()
     }
 
-    /// The present about to commit takes the tick: queue a frame request and
-    /// a presentation feedback request on the surface's pending state, so the
-    /// present's own commit carries both. The feedback measures the frame
-    /// against `targetNanoseconds`, the presentation it was rendered for.
-    package func willPresent(aimingAt targetNanoseconds: UInt64?) {
-        var presentingTarget = nextTarget()
-        if let targetNanoseconds { presentingTarget.presentationNanoseconds = targetNanoseconds }
-        let input = pendingInput
-        pendingInput.removeAll()
-        isDue = false
-        presentingFeedback = false
-        requestFrame()
-        guard let presentation else { return }
+    /// The frame callback and feedback are part of the same request as the
+    /// attachment. A refused batch cannot leave a request on a later commit.
+    package func commitFrame(
+        _ permit: WaylandSurfacePermit, use: NucleusSurfaceUse, aimingAt targetNanoseconds: UInt64?,
+        completion: @escaping @MainActor (WaylandCommitOutcome) -> Void,
+        encode: () throws(WaylandProxyError) -> Void
+    ) throws(WaylandProxyError) {
+        guard isDue, callback == nil else { throw .staleSurface }
+        var target = nextTarget()
+        if let targetNanoseconds { target.presentationNanoseconds = targetNanoseconds }
         do {
-            let feedback = try presentation.feedback(surface: surface)
-            try feedback.installListener(self)
-            feedbacks.append((feedback, presentingTarget, input))
-            presentingFeedback = true
+            try surface.submit(
+                permit.forAttachment(attachment),
+                completion: { [weak self] outcome in
+                    use.submitted(outcome)
+                    if outcome != .committed { self?.refused(use) }
+                    completion(outcome)
+                }
+            ) { () throws(WaylandProxyError) in
+                try requestFrame()
+                callbackUse = use
+                if let presentation {
+                    let feedback = try presentation.feedback(surface: surface)
+                    try feedback.installListener(self)
+                    feedbacks.append((feedback, target, pendingInput, use))
+                } else {
+                    use.finishFeedback(.cancelled)
+                }
+                try encode()
+            }
+            pendingInput.removeAll()
+            due = false
         } catch {
-            NucleusLogger(subsystem: "window-client-frame-clock").error(
-                "presentation feedback request failed: \(error)")
+            use.submitted(.superseded)
+            refused(use)
+            throw error
         }
     }
 
-    /// The present never reached the compositor: the surface is due again.
-    /// A later commit may still carry the abandoned requests; their events
-    /// then arrive on destroyed proxies and are ignored.
-    package func presentFailed() {
+    private func refused(_ use: NucleusSurfaceUse) {
+        guard callbackUse === use else { return }
+        callbackUse = nil
         callback = nil
-        if presentingFeedback {
-            pendingInput.insert(contentsOf: feedbacks.removeLast().input, at: 0)
+        if let index = feedbacks.firstIndex(where: { $0.use === use }) {
+            let feedback = feedbacks.remove(at: index)
+            if !due { pendingInput.insert(contentsOf: feedback.input, at: 0) }
         }
-        presentingFeedback = false
-        isDue = true
+        due = true
     }
 
-    /// Forget every outstanding request: the surface is going away.
     package func disarm() {
+        attachment.detach()
+        attachment = WaylandSurfaceAttachment()
         callback = nil
+        callbackUse = nil
+        for feedback in feedbacks { feedback.use.finishFeedback(.cancelled) }
         feedbacks.removeAll()
         pendingInput.removeAll()
-        isDue = false
+        due = false
     }
 
-    private func requestFrame() {
-        guard callback == nil else { return }
-        do {
-            let callback = try surface.frame()
-            try callback.installListener(self)
-            self.callback = callback
-        } catch {
-            NucleusLogger(subsystem: "window-client-frame-clock").error(
-                "frame request failed: \(error)")
-        }
+    private func requestFrame() throws(WaylandProxyError) {
+        let callback = try surface.frame()
+        try callback.installListener(self)
+        self.callback = callback
     }
 
     private func commitRequest() {
+        guard let permit = surface.presentationPermit else { return }
         do {
-            try surface.commit()
+            weak var request: WaylandProxy<WlCallbackClient>?
+            try surface.submit(
+                permit.forAttachment(attachment),
+                completion: { [weak self] outcome in
+                    guard outcome != .committed, let self, let request, callback === request else {
+                        return
+                    }
+                    callback = nil
+                    due = true
+                }
+            ) { () throws(WaylandProxyError) in
+                try requestFrame()
+                request = callback
+            }
+            due = false
         } catch {
             callback = nil
-            isDue = true
+            due = true
         }
     }
 
     private func takeFeedback(
-        _ proxy: WaylandBorrowedProxy<WpPresentationFeedbackClient>
+        _ proxy: WaylandBorrowedProxy<WpPresentationFeedbackClient>,
+        outcome: NucleusSurfaceUse.Feedback
     ) -> (target: FrameTarget, input: [UInt64])? {
         guard let index = feedbacks.firstIndex(where: { $0.proxy.identity == proxy.identity })
         else { return nil }
         let feedback = feedbacks.remove(at: index)
+        feedback.use.finishFeedback(outcome)
         if feedbacks.isEmpty { earlyCallback = nil }
         return (feedback.target, feedback.input)
     }
@@ -171,9 +195,9 @@ extension NucleusSurfaceFrameClock: WlCallbackEvents {
     ) {
         guard let callback, callback.identity == proxy.identity else { return }
         self.callback = nil
-        presentingFeedback = false
+        callbackUse = nil
         earlyCallback = feedbacks.isEmpty ? nil : now()
-        isDue = true
+        due = true
         onTick?(nextTarget())
     }
 }
@@ -190,7 +214,7 @@ extension NucleusSurfaceFrameClock: WpPresentationFeedbackEvents {
         tv_sec_hi: UInt32, tv_sec_lo: UInt32, tv_nsec: UInt32, refresh: UInt32,
         seq_hi: UInt32, seq_lo: UInt32, flags: WpPresentationFeedbackKind
     ) {
-        guard let (target, input) = takeFeedback(proxy) else { return }
+        guard let (target, input) = takeFeedback(proxy, outcome: .presented) else { return }
         let seconds = UInt64(tv_sec_hi) << 32 | UInt64(tv_sec_lo)
         let presented = seconds &* 1_000_000_000 &+ UInt64(tv_nsec)
         // Version 3 can advertise a nominal interval without promising
@@ -209,7 +233,7 @@ extension NucleusSurfaceFrameClock: WpPresentationFeedbackEvents {
     /// A discarded frame never reached the display, so the grid keeps the
     /// frames that did.
     package func discarded(_ proxy: WaylandBorrowedProxy<WpPresentationFeedbackClient>) {
-        _ = takeFeedback(proxy)
+        _ = takeFeedback(proxy, outcome: .discarded)
     }
 }
 #endif

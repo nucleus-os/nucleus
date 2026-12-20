@@ -29,6 +29,7 @@ package extension WaylandProxy where Interface == WpAlphaModifierSurfaceV1Client
     }
     func setMultiplier(factor: UInt32) throws(WaylandProxyError) {
         let _key = try checkedID(in: session)
+        try requireSurfaceBatch()
         try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
             let _proxy = try unsafe native.proxy(_key)
             unsafe swift_wayland_client_request_wp_alpha_modifier_surface_v1_set_multiplier(_proxy, factor)

@@ -163,11 +163,15 @@ func map(
     let buffer = try pool.createBuffer(
         offset: 0, width: width, height: height, stride: width * 4, format: .xrgb8888)
     let presented = FrameDone()
-    let callback = try surface.frame()
-    try callback.installListener(presented)
-    try surface.attach(buffer: buffer, x: 0, y: 0)
-    try surface.damageBuffer(x: 0, y: 0, width: width, height: height)
-    try surface.commit()
+    guard let permit = surface.presentationPermit else { fail("mapping without configure") }
+    var callback: WaylandProxy<WlCallbackClient>?
+    try surface.submit(permit, completion: { _ in }) { () throws(WaylandProxyError) in
+        callback = try surface.frame()
+        try callback?.installListener(presented)
+        try surface.attach(buffer: buffer, x: 0, y: 0)
+        try surface.damageBuffer(x: 0, y: 0, width: width, height: height)
+    }
+    defer { withExtendedLifetime(callback) {} }
     // The compositor maps the surface when it presents it.
     for _ in 0..<2_000 where !presented.fired {
         guard roundtrip(connection) == 0 else { fail("the compositor rejected the mapping") }

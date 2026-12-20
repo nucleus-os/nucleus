@@ -171,6 +171,8 @@ struct NucleusDesktopTextInputWireTests {
             configuration: .init(
                 title: "Surface Tree",
                 applicationID: "org.nucleus.surface-tree"))
+        Peer.pump(fixture.runtime, client: peer.client)
+        try #require(window.surface.presentationPermit != nil)
         let first = try peer.client.createSubsurface(
             parent: window,
             configuration: .init(x: 8, y: 13))

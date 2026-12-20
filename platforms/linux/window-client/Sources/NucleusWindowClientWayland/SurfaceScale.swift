@@ -52,10 +52,12 @@ package final class NucleusDesktopSurfaceScale {
     /// Without a viewport, the buffer scale is the integer scale instead.
     package func setLogicalSize(width: Int32, height: Int32) throws(WaylandProxyError) {
         guard width > 0, height > 0 else { return }
-        if let viewport {
-            try viewport.setDestination(width: width, height: height)
-        } else {
-            try surface.setBufferScale(scale: Int32(scale))
+        try surface.stage(.viewport) { () throws(WaylandProxyError) in
+            if let viewport {
+                try viewport.setDestination(width: width, height: height)
+            } else {
+                try surface.setBufferScale(scale: Int32(scale))
+            }
         }
     }
 

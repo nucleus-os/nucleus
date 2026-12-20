@@ -212,6 +212,11 @@ continuous traffic. Preserve configure/ack ordering, surface roles,
 fractional scale, damage, feedback and synchronized subsurface commits.
 Keep frame callbacks, presentation feedback and buffer release distinct.
 Disconnect cancels protocol waits without authorizing premature GPU reuse.
+Preserve the [surface transaction rules](../../architecture/nucleus-runtime-architecture.md#presentation-clocks).
+Observe configure authority before UI delivery, including across serial
+reuse. Exercise replacement between recording and owner admission, check
+that it emits no requests, and deliver old feedback and release in both
+orders while a replacement surface is live.
 
 Migrate every consumer from Phase 1, including window-client conformance,
 session tools and the release fixture. Preserve the fixture's typed sync

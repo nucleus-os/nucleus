@@ -68,6 +68,7 @@ package extension WaylandProxy where Interface == ZwlrLayerSurfaceV1Client {
     }
     func ackConfigure(serial: UInt32) throws(WaylandProxyError) {
         let _key = try checkedID(in: session)
+        try requireSurfaceBatch()
         try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
             let _proxy = try unsafe native.proxy(_key)
             unsafe swift_wayland_client_request_zwlr_layer_surface_v1_ack_configure(_proxy, serial)
@@ -132,8 +133,10 @@ package extension ZwlrLayerSurfaceV1Client {
         let _v_serial: UInt32 = serial
         let _v_width: UInt32 = width
         let _v_height: UInt32 = height
+        let decision = _context.target.observeConfigure(serial)
         let target = _context.target
         _context.native.post(bytes: 0, rights: 0) { session in
+            target.deliveredConfigure = decision
             guard let h = target.owner as? any ZwlrLayerSurfaceV1Events else {
                 return
             }

@@ -67,6 +67,7 @@ package extension WaylandProxy where Interface == ZxdgSurfaceV6Client {
     }
     func ackConfigure(serial: UInt32) throws(WaylandProxyError) {
         let _key = try checkedID(in: session)
+        try requireSurfaceBatch()
         try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
             let _proxy = try unsafe native.proxy(_key)
             unsafe swift_wayland_client_request_zxdg_surface_v6_ack_configure(_proxy, serial)

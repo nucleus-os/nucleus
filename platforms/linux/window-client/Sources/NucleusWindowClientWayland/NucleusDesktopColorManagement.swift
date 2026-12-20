@@ -286,7 +286,6 @@ package final class NucleusDesktopSurfaceColor: WpColorManagementSurfaceFeedback
         (object: NucleusDesktopImageDescriptionObject, description: NucleusDesktopImageDescription)?
     private var resolving: NucleusDesktopImageDescriptionObject?
     private var information: ImageDescriptionInformation?
-    private var declared: ObjectIdentifier?
     /// Called when the preferred description changes.
     package var onPreferredChanged: (() -> Void)?
 
@@ -313,14 +312,12 @@ package final class NucleusDesktopSurfaceColor: WpColorManagementSurfaceFeedback
     }
 
     /// Declare `description` for the buffer the next commit attaches.
-    package func declare(_ description: NucleusDesktopImageDescriptionObject) {
-        let id = ObjectIdentifier(description)
-        guard id != declared, description.identity != nil else { return }
-        do {
-            try surface.setImageDescription(
-                image_description: description.proxy, render_intent: .perceptual)
-            declared = id
-        } catch {}
+    package func declare(_ description: NucleusDesktopImageDescriptionObject)
+        throws(WaylandProxyError)
+    {
+        guard description.identity != nil else { return }
+        try surface.setImageDescription(
+            image_description: description.proxy, render_intent: .perceptual)
     }
 
     private func makeSRGB() -> NucleusDesktopImageDescriptionObject? {

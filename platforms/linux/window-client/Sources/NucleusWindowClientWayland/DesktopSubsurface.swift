@@ -10,6 +10,7 @@ package import WaylandClientDispatch
 @MainActor
 public final class NucleusDesktopSubsurface {
     package let surface: WaylandProxy<WlSurfaceClient>
+    private let parent: WaylandProxy<WlSurfaceClient>
     private let role: WaylandProxy<WlSubsurfaceClient>
     private var alpha: WaylandProxy<WpAlphaModifierSurfaceV1Client>?
     private var closed = false
@@ -29,9 +30,12 @@ public final class NucleusDesktopSubsurface {
                 parent: parentSurface)
             self.surface = surface
             self.role = role
-            try role.setPosition(
-                x: configuration.x,
-                y: configuration.y)
+            parent = parentSurface
+            try parent.stage(.position(role.identity)) { () throws(WaylandProxyError) in
+                try role.setPosition(
+                    x: configuration.x,
+                    y: configuration.y)
+            }
             if let alphaModifier = client.alphaModifier {
                 alpha = try alphaModifier.getSurface(surface: surface)
             }
@@ -49,7 +53,9 @@ public final class NucleusDesktopSubsurface {
         y: Int32
     ) throws(NucleusDesktopWindowError) {
         do {
-            try role.setPosition(x: x, y: y)
+            try parent.stage(.position(role.identity)) { () throws(WaylandProxyError) in
+                try role.setPosition(x: x, y: y)
+            }
         } catch {
             throw .protocolFailure
         }
@@ -61,7 +67,10 @@ public final class NucleusDesktopSubsurface {
         _ sibling: NucleusDesktopSubsurface
     ) throws(NucleusDesktopWindowError) {
         do {
-            try role.placeAbove(sibling: sibling.surface)
+            try parent.stage(.stacking(role.identity, sibling.role.identity)) {
+                () throws(WaylandProxyError) in
+                try role.placeAbove(sibling: sibling.surface)
+            }
         } catch {
             throw .protocolFailure
         }
@@ -73,7 +82,10 @@ public final class NucleusDesktopSubsurface {
         _ sibling: NucleusDesktopSubsurface
     ) throws(NucleusDesktopWindowError) {
         do {
-            try role.placeBelow(sibling: sibling.surface)
+            try parent.stage(.stacking(role.identity, sibling.role.identity)) {
+                () throws(WaylandProxyError) in
+                try role.placeBelow(sibling: sibling.surface)
+            }
         } catch {
             throw .protocolFailure
         }
@@ -96,7 +108,9 @@ public final class NucleusDesktopSubsurface {
             : UInt32(
                 (value * Double(UInt32.max)).rounded())
         do {
-            try alpha.setMultiplier(factor: factor)
+            try surface.stage(.opacity) { () throws(WaylandProxyError) in
+                try alpha.setMultiplier(factor: factor)
+            }
         } catch {
             throw .protocolFailure
         }
@@ -119,6 +133,7 @@ public final class NucleusDesktopSubsurface {
     public func close() {
         guard !closed else { return }
         closed = true
+        surface.revokeSurface()
         if let alpha {
             try? alpha.destroy()
             self.alpha = nil

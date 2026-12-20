@@ -128,5 +128,16 @@ lookup during virtual display shutdown. The client now resolves object
 arguments against live routes. A scripted late enter left the following
 sync intact. The virtual DRM suite passed, including clean application
 exit, and virtual session checks passed for shell startup and relaunch
-with applications connected. Independent recording, surface transactions
-and platform presentation stalls remain open.
+with applications connected.
+
+The [scripted peer](../../bindings/wayland/Tests/WaylandClientTests/WaylandClientTests.swift)
+held one decision while another surface committed. A pong established
+that a replacement configure reached the connection during encoding.
+The old batch emitted nothing. The peer checked the next acknowledgement,
+geometry, callback, feedback, synchronization points, attachment, damage
+and commit, followed by a commit without a repeated acknowledgement.
+Filling one surface's eight results left another surface able to commit.
+The peer also checked child commit order, parent placement and stacking,
+and detachment during submission. The [outcome tests](../../integration-tests/window-client-conformance/Tests/WindowClientInputIntegrationTests/SurfaceOutcomeTests.swift)
+delivered feedback and release in either order across replacement.
+Independent recording and platform presentation stalls remain open.

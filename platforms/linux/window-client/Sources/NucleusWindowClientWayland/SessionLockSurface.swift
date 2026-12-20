@@ -2,7 +2,7 @@
 // per output for the duration of the lock.
 //
 // The configure handshake is mandatory and stricter than layer-shell's: the
-// protocol requires the client to ack every configure and to attach a buffer of
+// client must acknowledge the configure it answers and attach a buffer of
 // exactly the configured size. Committing a wrongly-sized buffer is a protocol
 // error that kills the client — and a killed locker leaves the compositor
 // holding a blank fail-closed session, so getting this wrong is not a cosmetic
@@ -49,6 +49,7 @@ package import WaylandClientDispatch
         }
         wlSurface = surface
         self.lockSurface = lockSurface
+        surface.requireConfigure(from: lockSurface)
         self.output = output
         do {
             scale = try NucleusDesktopSurfaceScale(
@@ -70,6 +71,7 @@ package import WaylandClientDispatch
     /// Destroy the lock role now. Releasing the lock surface does the same;
     /// the Wayland surface is destroyed with its last owner.
     package func destroy() {
+        wlSurface.revokeSurface()
         scale.destroy()
         try? lockSurface.destroy()
     }
@@ -80,7 +82,13 @@ extension NucleusDesktopSessionLockSurface: ExtSessionLockSurfaceV1Events {
         _ proxy: WaylandBorrowedProxy<ExtSessionLockSurfaceV1Client>, serial: UInt32, width: UInt32,
         height: UInt32
     ) {
-        try? lockSurface.ackConfigure(serial: serial)
+        guard
+            wlSurface.decide(
+                lockSurface, serial: serial,
+                acknowledge: { () throws(WaylandProxyError) in
+                    try lockSurface.ackConfigure(serial: serial)
+                })
+        else { return }
         hasConfigure = true
         configuredWidth = width
         configuredHeight = height

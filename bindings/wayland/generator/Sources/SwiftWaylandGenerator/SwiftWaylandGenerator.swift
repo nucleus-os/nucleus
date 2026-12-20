@@ -1184,6 +1184,17 @@ package enum SwiftWaylandGenerator {
             _ request: WMsg,
             in interface: Iface
         ) -> [String] {
+            if interface.name == "wl_surface", request.name == "commit" {
+                // Surface admission supplies the only commit entry point.
+                return [
+                    "internal func encodeCommit() throws(WaylandProxyError) {",
+                    "    let key = try checkedID(in: session)",
+                    "    try session.send { (native: NativeClient) throws(WaylandProxyError) in",
+                    "        unsafe swift_wayland_client_request_wl_surface_commit(try native.proxy(key))",
+                    "    }",
+                    "}",
+                ]
+            }
             if interface.name == "wl_registry", request.name == "bind" {
                 return [
                     "func bind<Bound: WaylandClientInterface>(",
@@ -1231,6 +1242,20 @@ package enum SwiftWaylandGenerator {
                 ]
             }
             lines.append("    let _key = try checkedID(in: session)")
+            if interface.name == "wl_surface", !request.isDestructor {
+                lines.append(
+                    "    guard session.encoding?.surface == _key else { throw .staleSurface }")
+            }
+            if !request.isDestructor,
+                [
+                    "wp_linux_drm_syncobj_surface_v1", "wp_commit_timer_v1", "wp_viewport",
+                    "wp_alpha_modifier_surface_v1", "wp_color_management_surface_v1",
+                ].contains(interface.name)
+                    || (interface.name == "xdg_surface" && request.name == "set_window_geometry")
+                    || request.name == "ack_configure"
+            {
+                lines.append("    try requireSurfaceBatch()")
+            }
             var body = ["        let _proxy = try unsafe native.proxy(_key)"]
             for argument in arguments where argument.type == "object" {
                 let name = esc(argument.name)
@@ -1238,6 +1263,11 @@ package enum SwiftWaylandGenerator {
                     "    let _\(name)Key = try \(name)\(argument.allowNull ? "?" : "").checkedID(in: session)"
                 )
                 body.append("        let _\(name)Proxy = try unsafe native.proxy(_\(name)Key)")
+            }
+            if interface.name == "wp_presentation", request.name == "feedback" {
+                lines.append(
+                    "    guard session.encoding?.surface == _surfaceKey else { throw .staleSurface }"
+                )
             }
             for argument in arguments where argument.type == "fd" {
                 let name = esc(argument.name)
@@ -1540,6 +1570,16 @@ package enum SwiftWaylandGenerator {
                                     "        return",
                                     "    }",
                                 ]
+                            }
+                            if e.name == "configure",
+                                [
+                                    "xdg_surface", "zwlr_layer_surface_v1",
+                                    "ext_session_lock_surface_v1",
+                                ].contains(iface.name)
+                            {
+                                descriptors.append(
+                                    "    let decision = _context.target.observeConfigure(serial)")
+                                children.append("        target.deliveredConfigure = decision")
                             }
                             callback +=
                                 descriptors + [

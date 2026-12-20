@@ -30,6 +30,9 @@ package extension WaylandProxy where Interface == WlSurfaceClient {
     }
     func attach(buffer: WaylandProxy<WlBufferClient>?, x: Int32, y: Int32) throws(WaylandProxyError) {
         let _key = try checkedID(in: session)
+        guard session.encoding?.surface == _key else {
+            throw .staleSurface
+        }
         let _bufferKey = try buffer?.checkedID(in: session)
         try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
             let _proxy = try unsafe native.proxy(_key)
@@ -40,6 +43,9 @@ package extension WaylandProxy where Interface == WlSurfaceClient {
     }
     func damage(x: Int32, y: Int32, width: Int32, height: Int32) throws(WaylandProxyError) {
         let _key = try checkedID(in: session)
+        guard session.encoding?.surface == _key else {
+            throw .staleSurface
+        }
         try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
             let _proxy = try unsafe native.proxy(_key)
             unsafe swift_wayland_client_request_wl_surface_damage(_proxy, x, y, width, height)
@@ -48,6 +54,9 @@ package extension WaylandProxy where Interface == WlSurfaceClient {
     }
     func frame() throws(WaylandProxyError) -> WaylandProxy<WlCallbackClient> {
         let _key = try checkedID(in: session)
+        guard session.encoding?.surface == _key else {
+            throw .staleSurface
+        }
         let _route = ClientRoute(version: self.version)
         try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
             let _proxy = try unsafe native.proxy(_key)
@@ -60,6 +69,9 @@ package extension WaylandProxy where Interface == WlSurfaceClient {
     }
     func setOpaqueRegion(region: WaylandProxy<WlRegionClient>?) throws(WaylandProxyError) {
         let _key = try checkedID(in: session)
+        guard session.encoding?.surface == _key else {
+            throw .staleSurface
+        }
         let _regionKey = try region?.checkedID(in: session)
         try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
             let _proxy = try unsafe native.proxy(_key)
@@ -70,6 +82,9 @@ package extension WaylandProxy where Interface == WlSurfaceClient {
     }
     func setInputRegion(region: WaylandProxy<WlRegionClient>?) throws(WaylandProxyError) {
         let _key = try checkedID(in: session)
+        guard session.encoding?.surface == _key else {
+            throw .staleSurface
+        }
         let _regionKey = try region?.checkedID(in: session)
         try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
             let _proxy = try unsafe native.proxy(_key)
@@ -78,12 +93,10 @@ package extension WaylandProxy where Interface == WlSurfaceClient {
             return
         }
     }
-    func commit() throws(WaylandProxyError) {
-        let _key = try checkedID(in: session)
-        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
-            let _proxy = try unsafe native.proxy(_key)
-            unsafe swift_wayland_client_request_wl_surface_commit(_proxy)
-            return
+    internal func encodeCommit() throws(WaylandProxyError) {
+        let key = try checkedID(in: session)
+        try session.send { (native: NativeClient) throws(WaylandProxyError) in
+            unsafe swift_wayland_client_request_wl_surface_commit(try native.proxy(key))
         }
     }
     func setBufferTransform(transform: WlOutputTransform) throws(WaylandProxyError) {
@@ -92,6 +105,9 @@ package extension WaylandProxy where Interface == WlSurfaceClient {
                 required: 2, actual: version)
         }
         let _key = try checkedID(in: session)
+        guard session.encoding?.surface == _key else {
+            throw .staleSurface
+        }
         try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
             let _proxy = try unsafe native.proxy(_key)
             unsafe swift_wayland_client_request_wl_surface_set_buffer_transform(_proxy, Int32(bitPattern: transform.rawValue))
@@ -104,6 +120,9 @@ package extension WaylandProxy where Interface == WlSurfaceClient {
                 required: 3, actual: version)
         }
         let _key = try checkedID(in: session)
+        guard session.encoding?.surface == _key else {
+            throw .staleSurface
+        }
         try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
             let _proxy = try unsafe native.proxy(_key)
             unsafe swift_wayland_client_request_wl_surface_set_buffer_scale(_proxy, scale)
@@ -116,6 +135,9 @@ package extension WaylandProxy where Interface == WlSurfaceClient {
                 required: 4, actual: version)
         }
         let _key = try checkedID(in: session)
+        guard session.encoding?.surface == _key else {
+            throw .staleSurface
+        }
         try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
             let _proxy = try unsafe native.proxy(_key)
             unsafe swift_wayland_client_request_wl_surface_damage_buffer(_proxy, x, y, width, height)
@@ -128,6 +150,9 @@ package extension WaylandProxy where Interface == WlSurfaceClient {
                 required: 5, actual: version)
         }
         let _key = try checkedID(in: session)
+        guard session.encoding?.surface == _key else {
+            throw .staleSurface
+        }
         try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
             let _proxy = try unsafe native.proxy(_key)
             unsafe swift_wayland_client_request_wl_surface_offset(_proxy, x, y)
@@ -140,6 +165,9 @@ package extension WaylandProxy where Interface == WlSurfaceClient {
                 required: 7, actual: version)
         }
         let _key = try checkedID(in: session)
+        guard session.encoding?.surface == _key else {
+            throw .staleSurface
+        }
         let _route = ClientRoute(version: self.version)
         try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
             let _proxy = try unsafe native.proxy(_key)
