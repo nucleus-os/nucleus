@@ -46,13 +46,10 @@ extension VirtualDisplayTests {
             DrmSyncobjTimeline(creatingOn: client.drm), "no client timeline")
         var flipped: UInt64?
         var fences: CompositeFenceTelemetry?
-        var flip: UInt64 = 0
-        presenter.onOutputPresented = { _, _, _, frame, timestamp, _, _, sample in
+        presenter.onOutputPresented = { _, _, _, frame, _, _, _, sample in
             flipped = frame
             fences = sample
-            flip = timestamp
         }
-        print("frame controls mode=\(output.preferredMode)")
         // The initial insertion is structural. Local damage requires both
         // snapshots to be free of structural changes.
         enum Control: CaseIterable {
@@ -117,7 +114,6 @@ extension VirtualDisplayTests {
             try requireTrue(
                 presenter.captureNextScannedOutFrame(outputID: output.id) { captured = .some($0) },
                 "no writeback")
-            let start = rendererMonotonicNowNs()
             let result = presenter.renderOutput(output.id)
             #expect(result.outcome == .submitted)
             let frame = try requireValue(result.telemetry, "no composition for \(control)")
@@ -146,14 +142,6 @@ extension VirtualDisplayTests {
             {
                 #expect(acquire <= ready)
             }
-            print(
-                "control=\(control) serial=\(frame.frameSerial) start=\(start)"
-                    + " accepted=\(accepted.acceptedNs)"
-                    + " flip=\(flip) damage=\(frame.damagePixelCount)"
-                    + " resolve=\(frame.timings.resolveNs) pipelines=\(frame.compiledPipelines)"
-                    + " acquire=\(sample.latestClientAcquireSignalNs.map(String.init) ?? "NULL")"
-                    + " gpu=\(sample.gpuElapsedNs.map(String.init) ?? "NULL")"
-                    + " ready=\(sample.renderCompleteNs.map(String.init) ?? "NULL")")
         }
         renderer.releaseSurfaceTexture(clientSurfaceID: 42)
         #expect(presenter.prepareShutdown() == .complete)

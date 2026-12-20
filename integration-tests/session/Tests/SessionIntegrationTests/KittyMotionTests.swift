@@ -6,12 +6,12 @@ import SessionTestSupport
 import Testing
 
 extension SessionTests {
-    /// Window motion with kitty in the shipped session on the test seat's vkms
-    /// display: through tiles that move it at its size and tiles that resize it,
-    /// its output presents at every refresh but at most one a motion, compiles
-    /// no pipeline, and kitty's
-    /// content travels with its frame, its tab bar on the content's bottom edge,
-    /// instead of jumping to where the motion ends.
+    /// Window motion with kitty in the shipped session: through tiles that
+    /// move it at its size and tiles that resize it, no frame waits on a
+    /// pipeline compile, and kitty's content travels with its frame, its tab
+    /// bar on the content's bottom edge, instead of jumping to where the
+    /// motion ends. The machine's own display also judges that the output
+    /// presents at every refresh but at most one a motion.
     @MainActor
     @Suite
     struct KittyMotionTests {
@@ -21,10 +21,10 @@ extension SessionTests {
         /// that also move it, a move at its size, and a return.
         private static let tiles: [TileDirection] = [.left, .right, .top, .left, .bottom, .top]
 
-        /// Both tiers: on the machine's own seat it paces to the display's
-        /// real refresh. It reads frame reports only, so measuring it costs
-        /// the compositor nothing.
-        @Test func theOutputPresentsAtEveryRefreshThroughMovesAndResizes() async throws {
+        /// It reads frame reports only, so measuring it costs the compositor
+        /// nothing.
+        @Test(.seatTier)
+        func theOutputPresentsAtEveryRefreshThroughMovesAndResizes() async throws {
             try await TestSession.run { session in
                 var window = try await Self.openKitty(in: session)
                 let output = try #require(window.output)
@@ -35,10 +35,10 @@ extension SessionTests {
             }
         }
 
-        /// Both tiers: blurring what is behind a translucent kitty costs no
-        /// frames as it tiles, at the machine's own resolution and refresh
-        /// on the seat tier.
-        @Test func aBlurredKittyPresentsAtEveryRefreshThroughMovesAndResizes() async throws {
+        /// Both tiers: blurring what is behind a translucent kitty compiles
+        /// nothing as it tiles, and costs no frames at the machine's own
+        /// resolution and refresh.
+        @Test func aBlurredKittyMovesAndResizesWithoutCompiling() async throws {
             try await TestSession.run { session in
                 var window = try await Self.openKitty(
                     in: session, options: ["background_opacity=0.5", "background_blur=1"])
@@ -83,8 +83,8 @@ extension SessionTests {
         }
 
         /// Both tiers: a recording of the output holds every frame it shows
-        /// while kitty tiles, and costs the output no refresh: at 4K and
-        /// 120 Hz on the seat tier.
+        /// while kitty tiles. On the seat tier it also costs the output no
+        /// refresh, at 4K and 120 Hz.
         @Test func aRecordingHoldsEveryFrameKittyTilesThrough() async throws {
             try await TestSession.run { session in
                 var window = try await Self.openKitty(in: session)
@@ -203,14 +203,16 @@ extension SessionTests {
             )
         }
 
-        @Test(.kmsTier) func minimizeAndRestorePresentAtEveryRefresh() async throws {
+        /// Both tiers, like the two after it: the virtual display shows where
+        /// the motion ends, and the machine's own also how smoothly it runs.
+        @Test func minimizeHidesKittyAndRestoreBringsItBack() async throws {
             try await TestSession.run { session in
                 let window = try await Self.openKitty(in: session)
                 let output = try #require(window.output)
                 let shown = try contentRect(
                     try session.capture(output, source: .composited), label: "before minimize")
 
-                try await session.expectPacing(output: output, label: "minimize") {
+                try await session.expectAnimation(output: output, label: "minimize") {
                     try session.perform(.minimizeWindow)
                 }
                 let minimized = try await session.awaitWindow { $0.id == window.id }
@@ -219,7 +221,7 @@ extension SessionTests {
                     try session.capture(output, source: .composited), label: "minimized")
                 #expect(hidden == nil, "kitty still shows at \(hidden.map { "\($0)" } ?? "")")
 
-                try await session.expectPacing(output: output, label: "restore") {
+                try await session.expectAnimation(output: output, label: "restore") {
                     guard case .completed = try session.client.send(.activateWindow(window.id))
                     else { throw TestSessionFailure("activating kitty was refused") }
                 }
@@ -232,11 +234,11 @@ extension SessionTests {
             }
         }
 
-        @Test(.kmsTier) func closingFadesAtEveryRefresh() async throws {
+        @Test func closingFadesKittyAway() async throws {
             try await TestSession.run { session in
                 let window = try await Self.openKitty(in: session)
                 let output = try #require(window.output)
-                try await session.expectPacing(output: output, label: "close") {
+                try await session.expectAnimation(output: output, label: "close") {
                     try session.perform(.closeWindow)
                 }
                 #expect(try session.windows().allSatisfy { $0.id != window.id })
@@ -246,7 +248,7 @@ extension SessionTests {
             }
         }
 
-        @Test(.kmsTier) func draggingMidSlideStopsTheSlideAndFollowsThePointer() async throws {
+        @Test func draggingMidSlideStopsTheSlideAndFollowsThePointer() async throws {
             // The pointer moves one logical pixel per device unit.
             let flatPointer = """
                 {"config_version": 1, "input": {"mouse": {"accel_profile": "flat", "accel_speed": 0}}}
@@ -264,7 +266,7 @@ extension SessionTests {
                 try await Task.sleep(for: .milliseconds(50))
 
                 let dx: Int32 = 60
-                try await session.expectPacing(output: output, label: "drag mid-slide") {
+                try await session.expectAnimation(output: output, label: "drag mid-slide") {
                     let recorder = TestEventRecorder(session.client)
                     try await recorder.awaitWatching()
                     try session.perform(.tile(.bottom))
@@ -309,9 +311,8 @@ extension SessionTests {
         }
 
         /// Tile kitty to `direction`, calling `during` until the motion
-        /// settles, and check that the output presented at every refresh of
-        /// the motion but at most one, and waited on no pipeline compile; the
-        /// window at rest after it.
+        /// settles, and judge the motion's frames; the window at rest after
+        /// it.
         private func tile(
             _ session: TestSession, window: ControlWindow, output: OutputID,
             to direction: TileDirection, judgesPacing: Bool = true,
@@ -354,34 +355,10 @@ extension SessionTests {
                 else { return nil }
                 return presentation
             }
-            let presented = presentationsDuringMotion.map(\.presentationNanoseconds).sorted()
-            let timeline = SessionTests.timeline(events, from: startedAt)
-            #expect(
-                presented.count >= 2,
-                "\(label): frames during the motion: \(presented.count); \(timeline)")
-            // The clock leads each vblank by the slowest composition of the
-            // last second; a frame whose CPU and GPU time both spike past it
-            // misses one vblank, which no reactive schedule prevents on a GPU
-            // whose completion varies by milliseconds between frames. Stutter
-            // is what the motion must not show: two refreshes skipped at
-            // once, or more than one skip in a motion.
-            let gaps = zip(presented.dropFirst(), presented).map { $0 - $1 }
-            let longest = gaps.max() ?? 0
-            let skips = gaps.filter { $0 > refresh * 3 / 2 }.count
-            if judgesPacing {
-                #expect(
-                    longest <= refresh * 5 / 2 && skips <= 1,
-                    "\(label): the output skipped refreshes \(skips) times, longest gap \(longest / 1_000) µs at a \(refresh / 1_000) µs refresh over \(presented.count) frames; motion started at \(String(format: "%.1f", Double(startedAt) / 1e6)) ms; \(timeline)"
-                )
-                let missed = try session.missedDeadlines(output) - missedBefore
-                #expect(missed <= 1, "\(label): \(missed) missed deadlines; \(timeline)")
-            }
-            let compiled = presentationsDuringMotion.reduce(0) {
-                $0 + ($1.composition?.compiledPipelines ?? 0)
-            }
-            #expect(
-                compiled == 0,
-                "\(label): frames waited on \(compiled) pipeline compiles; \(timeline)")
+            session.judge(
+                presentationsDuringMotion, refresh: refresh,
+                missed: try session.missedDeadlines(output) - missedBefore, label: label,
+                timeline: SessionTests.timeline(events, from: startedAt), pacing: judgesPacing)
             return try await session.awaitWindow { $0.id == window.id && !$0.animating }
         }
 

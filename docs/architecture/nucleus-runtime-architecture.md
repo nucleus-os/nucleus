@@ -1364,8 +1364,8 @@ no test-only build, protocol, or hook inside the compositor.
 | Tier | Runs | Proves |
 |---|---|---|
 | Fixture | The desktop in-process over the virtual output backend, in virtual time | Protocol, scene, transaction, and motion behavior, deterministically |
-| KMS | `nucomp session` on vkms connectors, rendering on the GPU, with uinput devices on a test seat | The executables, supervision, DRM atomic commits and flip timing, PRIME, libinput, and the pixels the display controller scans out |
-| Seat | `nucomp session` on the machine's own connectors and `seat0`, from a VT | Real scanout and planes, VRR, HDR links, hotplug, VT switching, and pacing at the display's own resolution and refresh |
+| KMS | `nucomp session` on vkms connectors, rendering on the GPU, with uinput devices on a test seat | The executables, supervision, DRM atomic commits and the order of their flips, PRIME, libinput, and the pixels the display controller scans out |
+| Seat | `nucomp session` on the machine's own connectors and `seat0`, from a VT | Real scanout and planes, VRR, HDR links, hotplug, VT switching, and every measurement: latency, GPU work and pacing at the display's own resolution and refresh |
 
 [CI architecture](../collider/ci-architecture.md#session-testing) says which tier a test
 belongs in and where each runs.

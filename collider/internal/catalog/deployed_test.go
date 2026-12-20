@@ -9,12 +9,11 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
-// The deployed suites, the timing lane and the Tracy runtimes resolve by exact name with every
+// The deployed suites and the Tracy runtimes resolve by exact name with every
 // producer before its reader, and a hosted plan holds neither.
 func TestLocalLanesResolveOnlyByName(t *testing.T) {
 	for name, needs := range map[string]string{
 		"test.deployed-CompositorServerTests.linux-x86_64": swifttesting.Static,
-		"test.session-timing.linux-x86_64":                 "",
 		"runtime.tracy.linux-x86_64":                       "",
 		"shell.runtime.tracy.linux-x86_64":                 "",
 	} {

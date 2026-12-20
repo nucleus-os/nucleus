@@ -8,68 +8,10 @@ import Testing
 extension SessionTests {
     /// What a session is made of and what it gives the programs it launches:
     /// its process tree, the environment the session contract requires, and
-    /// a shell that idles once settled and animates at the display's rate.
+    /// a shell that idles once settled.
     @MainActor
     @Suite(.kmsTier)
     struct SessionEnvironmentTests {
-        @Test(arguments: [false, true])
-        func nativeFrameResponse(installedShell: Bool) async throws {
-            let products = URL(fileURLWithPath: CommandLine.arguments[0])
-                .deletingLastPathComponent()
-            let shell =
-                installedShell ? nil : products.appendingPathComponent("SessionFixture").path
-            let config = """
-                {"config_version": 1, "input": {"mouse": {"accel_profile": "flat", "accel_speed": 0}}}
-                """
-            try await TestSession.run(configuration: config, shell: shell) { session in
-                let app = try session.launch(
-                    products.appendingPathComponent("LinuxHostFixtureApp").path,
-                    arguments: ["--frame-response"])
-                let window = try await session.awaitWindow {
-                    $0.processId == app.processID && $0.focused && !$0.animating
-                }
-                let output = try #require(window.output)
-                let x = Int(window.frame.x + window.frame.width / 2)
-                let y = Int(window.frame.y + window.frame.height / 2)
-                session.pointer.move(dx: -10_000, dy: -10_000)
-                session.pointer.move(dx: Int32(x), dy: Int32(y))
-                try await session.awaitQuiet(output)
-                print("Response target \(window.frame) at \(x),\(y)")
-                for sequence in 1...(TestSession.measures ? 23 : 6) {
-                    // Hold the displayed attachment without replacing it. The previous
-                    // frame has already presented, so this cannot delay its response.
-                    if sequence == 5 { try await Task.sleep(for: .milliseconds(500)) }
-                    let injected = DispatchTime.now().uptimeNanoseconds
-                    session.pointer.strike(TestSeatInputDevice.Code.buttonLeft)
-                    let prefix = "response \(sequence) "
-                    let deadline = ContinuousClock.now + .seconds(5)
-                    while !app.log.contains(prefix), ContinuousClock.now < deadline {
-                        try await Task.sleep(for: .milliseconds(10))
-                    }
-                    let line = try #require(
-                        app.log.split(separator: "\n").first { $0.hasPrefix(prefix) })
-                    let times = line.split(separator: " ").compactMap { UInt64($0) }
-                    try #require(times.count == 3 && times[1] >= injected && times[2] >= times[1])
-                    if sequence == 2 { #expect(times[2] - times[1] >= 500_000_000) }
-                    try await session.awaitQuiet(output, quiet: 0.1)
-                    let shown = try #require(
-                        try session.frames().first { $0.output == output }?.latest)
-                    try #require(shown.presentationNanoseconds >= times[2])
-                    let image = try session.capture(output, source: .composited)
-                    try #require(x >= 0 && y >= 0 && x < image.width && y < image.height)
-                    let color = image.color(x: x, y: y)
-                    let expected =
-                        sequence.isMultiple(of: 2)
-                        ? TestColor(red: 31, green: 54, blue: 107)
-                        : TestColor(red: 107, green: 54, blue: 31)
-                    try #require(color.isNear(expected, tolerance: 1), "\(color)")
-                    print(
-                        "Native response shell=\(installedShell) seq=\(sequence) input=\(injected) handler=\(times[1]) handlerEnd=\(times[2]) latest=\(shown.presentationNanoseconds) pixel=\(color)"
-                    )
-                }
-            }
-        }
-
         /// The fixture acknowledges its configuration and readiness but draws
         /// no surfaces. An ordinary client still gets a working desktop.
         @Test func aSelectedShellReplacesTheNativeUI() async throws {
@@ -183,10 +125,8 @@ extension SessionTests {
             }
         }
 
-        /// Settled, the shell uses no CPU and the output presents nothing; the
-        /// hotkey overlay it is asked for is on screen within 100 ms, which
-        /// reads as at once.
-        @Test func theShellIdlesOnceSettledAndAnswersAtOnce() async throws {
+        /// Settled, the shell uses no CPU and the output presents nothing.
+        @Test func theShellIdlesOnceSettled() async throws {
             try await TestSession.run { session in
                 let output = try #require(try session.outputs().first(where: \.enabled)?.id)
                 let shell = try #require(session.processID(of: "NucleusShell"))
@@ -209,26 +149,6 @@ extension SessionTests {
                     presented.isEmpty,
                     "a settled session presented \(presented.count) frames in 3 s")
                 #expect(used <= 2, "the settled shell used \(used * 10) ms of CPU in 3 s")
-
-                let overlay = TestEventRecorder(session.client)
-                try await overlay.awaitWatching()
-                let asked = Date()
-                try session.perform(.toggleHotkeyOverlay)
-                _ = try await overlay.awaitEvent(timeoutSeconds: 1) {
-                    $0.kind == .framePresented && $0.output == output
-                        && $0.presentation?.composition != nil
-                }
-                let answered = Date().timeIntervalSince(asked)
-                _ = overlay.stop()
-                // The overlay maps a new surface: the shell asks for it, the
-                // compositor configures it, the shell draws its first frame,
-                // and the compositor's next frame shows it, three refreshes
-                // at 60 Hz. 100 ms is the bound under which a response reads
-                // as instantaneous.
-                #expect(
-                    answered <= 0.1,
-                    "the hotkey overlay took \(Int(answered * 1000)) ms to show")
-                try session.perform(.dismissHotkeyOverlay)
             }
         }
 

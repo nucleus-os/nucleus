@@ -55,9 +55,10 @@ image, the screencopy wait for a later submission, and the main-thread memfd
 copy are deleted.
 
 Gate evidence: `gpuDRM_frameCopiesMatchPresentedPixelsAt4K` on the RTX 4070 Ti
-rendered 3840×2160 frames with and without a shared-memory copy. Each copy
-held the frame's pixels and added less than one 120 Hz refresh of main-thread
-time in that [measurement](../graphics/render-benchmarking.md#frame-copies-and-live-scheduling). The same test copies a directly scanned-out client buffer and
+rendered 3840×2160 frames with a shared-memory copy, and each copy held the
+frame's pixels. What a copy costs is
+[measured on the physical display](../graphics/render-benchmarking.md#frame-copies-and-live-scheduling).
+The same test copies a directly scanned-out client buffer and
 matches its color, and copies an unchanged frame without presenting one.
 `FrameCopySchedulerTests` covers the pairing in both report orders, a late
 submission report, unchanged and discarded frames, cancellation, and output

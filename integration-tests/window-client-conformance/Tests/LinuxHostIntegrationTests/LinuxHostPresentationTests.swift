@@ -266,7 +266,6 @@ struct LinuxHostPresentationTests {
         app.run(until: { frameLines(app.transcript).count >= firstOnGrid + 11 }) {
             app.serve()
         }
-        let end = app.fixture.nowNs
         app.terminate()
         app.run(until: { app.exitStatus != nil }) {}
         let transcript = app.finish()
@@ -277,10 +276,6 @@ struct LinuxHostPresentationTests {
         #expect(samples.count >= 10, "\(transcript)")
         let offGrid = samples.filter { $0 < grid || ($0 - grid) % refresh != 0 }
         #expect(offGrid.isEmpty, "samples off the grid \(offGrid):\n\(transcript)")
-        // The client targets real time while the fixture advances only
-        // when served. A delayed poll can leave its clock behind the client.
-        let latest = samples.max() ?? 0
-        print("feedback grid refresh_ns \(refresh) lead_ns \(latest > end ? latest - end : 0)")
         try expectCleanExit(app, transcript)
     }
 
@@ -312,7 +307,7 @@ struct LinuxHostPresentationTests {
             let first = frameLines(app.transcript).count
             var flips: [UInt64] = []
             // The usual 2 ms polling sleep can skip the repaint deadline
-            // at 120 Hz. Sample more finely during this measurement only.
+            // at 120 Hz. Poll more finely here only.
             app.run(
                 until: { flips.count >= 10 && frameLines(app.transcript).count >= first + 13 },
                 pollMicroseconds: 250
@@ -321,15 +316,6 @@ struct LinuxHostPresentationTests {
                 if let flip = display.clock.lastFlipNs, flips.last != flip { flips.append(flip) }
             }
             let frames = frameLines(app.transcript).dropFirst(first + 3)
-            func median(_ times: [UInt64]) -> UInt64 {
-                guard times.count > 1 else { return 0 }
-                let values = zip(times, times.dropFirst()).map { $1 >= $0 ? $1 - $0 : 0 }.sorted()
-                return values[values.count / 2]
-            }
-            print(
-                "\(hz) Hz VRR \(variable) median intervals (ns)"
-                    + " target \(median(frames.map(\.time))) callback \(median(frames.map(\.callback)))"
-                    + " flip \(median(Array(flips.dropFirst(3))))")
             #expect(frames.count >= 10)
             #expect(flips.count >= 10)
             #expect(app.fixture.backend.adaptiveSyncEnabled(outputID: 7) == variable)

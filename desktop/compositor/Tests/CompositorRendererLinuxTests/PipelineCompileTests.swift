@@ -116,12 +116,10 @@ import Testing
             presentation: .headless,
             applicationName: "PipelineCompileTests"
         ) { _, context, _ in
-            let started = ContinuousClock.now
             let warmup = try requireValue(
                 unsafe PipelineWarmup(context: context), "could not start the warm-up")
             warmup.wait()
             let warmed = unsafe context.warmedPipelineCount()
-            print("warming compiled \(warmed) pipelines in \(ContinuousClock.now - started)")
             // Graphite's pipeline cache holds 512; the warm set leaves half of
             // it for whatever else a process draws, so nothing warmed is
             // evicted before a frame uses it.

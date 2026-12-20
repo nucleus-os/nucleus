@@ -35,9 +35,8 @@ private struct IgnoredWakeSink: AsyncRenderWakeSink {
         let cache = VulkanPipelineCache(directory: directory + "/pipelines")
 
         /// A render core on the provisioned GPU over `cache`, its warm-up
-        /// finished and stored; with the warm-up's duration.
-        func warmedCore() throws -> (RenderCore<VulkanRenderGPU>, Duration) {
-            let started = ContinuousClock.now
+        /// finished and stored.
+        func warmedCore() throws -> RenderCore<VulkanRenderGPU> {
             let bootstrap = try requireValue(
                 VulkanBootstrap.create(
                     applicationName: "PipelineCacheTests", pipelineCache: cache,
@@ -58,14 +57,12 @@ private struct IgnoredWakeSink: AsyncRenderWakeSink {
                     asyncRenderWakeSink: IgnoredWakeSink()),
                 "no Vulkan render core on the provisioned render node")
             core.finishPipelineWarmup()
-            return (core, ContinuousClock.now - started)
+            return core
         }
 
         var stored: Int = 0
-        var cold: Duration = .zero
         do {
-            let (first, duration) = try warmedCore()
-            cold = duration
+            let first = try warmedCore()
             #expect(unsafe first.gpu.graphiteContext.loadedPipelineCacheBytes() == 0)
             let path = try requireValue(
                 cache.path(for: first.gpu.deviceIdentity), "no cache path")
@@ -74,9 +71,8 @@ private struct IgnoredWakeSink: AsyncRenderWakeSink {
             stored = Int(info.st_size)
             #expect(stored > 0, "the stored cache is empty")
         }
-        let (second, warm) = try warmedCore()
+        let second = try warmedCore()
         let loaded = unsafe second.gpu.graphiteContext.loadedPipelineCacheBytes()
-        print("stored \(stored) bytes; cold warm-up \(cold), cached warm-up \(warm)")
         #expect(loaded == UInt64(stored), "loaded \(loaded) of \(stored) stored bytes")
     }
 }

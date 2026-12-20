@@ -66,13 +66,8 @@ extension SessionTests {
                 let presented = try await Self.presentations(in: session, seconds: 1.5)
                 for output in [slow, fast] {
                     let refresh = 1e12 / Double(output.mode.refreshMillihertz)
-                    let times = presented[output.id] ?? []
-                    Self.expectPacing(times, refreshNs: refresh, name: output.name)
-                    // A window redrawing at every callback keeps its output
-                    // presenting at nearly every refresh.
-                    #expect(
-                        Double(times.count) >= 1.5e9 / refresh * 0.8,
-                        "\(output.name) presented \(times.count) frames in 1.5 s")
+                    Self.expectOwnRefresh(
+                        presented[output.id] ?? [], refreshNs: refresh, name: output.name)
                 }
             }
         }
@@ -93,9 +88,9 @@ extension SessionTests {
                 // Callbacks at 60 Hz: the fast output, showing nothing new,
                 // stays still.
                 #expect((before[fast.id] ?? []).count <= 3)
-                let slowTimes = before[slow.id] ?? []
-                #expect(
-                    slowTimes.count >= 45, "the slow output presented \(Self.summary(slowTimes))")
+                Self.expectOwnRefresh(
+                    before[slow.id] ?? [],
+                    refreshNs: 1e12 / Double(slow.mode.refreshMillihertz), name: slow.name)
 
                 try await Self.drag(window, onto: fast, in: session)
                 let moved = try await session.awaitWindow {
@@ -107,13 +102,11 @@ extension SessionTests {
                 #expect(moved.preferredScale == 2)
                 _ = try await Self.awaitDrawn(window, at: 2, in: session)
 
-                // Now its callbacks come at 75 Hz: more frames than the slow
-                // output could pace it to, and the slow output stays still.
+                // Now its callbacks come at 75 Hz: frames closer together than
+                // the slow output could pace it to, which stays still.
                 let after = try await Self.presentations(in: session, seconds: 1)
-                let fastTimes = after[fast.id] ?? []
-                #expect(
-                    fastTimes.count >= 66, "the fast output presented \(Self.summary(fastTimes))")
-                Self.expectPacing(fastTimes, refreshNs: 1e12 / 74_900, name: fast.name)
+                Self.expectOwnRefresh(
+                    after[fast.id] ?? [], refreshNs: 1e12 / 74_900, name: fast.name)
                 #expect((after[slow.id] ?? []).count <= 3)
             }
         }
@@ -173,10 +166,9 @@ extension SessionTests {
 
                 // It presents there at the slow output's pace.
                 let presented = try await Self.presentations(in: session, seconds: 1)
-                let times = presented[slow.id] ?? []
-                #expect(times.count >= 45, "\(slow.name) presented \(times.count) frames")
-                Self.expectPacing(
-                    times, refreshNs: 1e12 / Double(slow.mode.refreshMillihertz), name: slow.name)
+                Self.expectOwnRefresh(
+                    presented[slow.id] ?? [],
+                    refreshNs: 1e12 / Double(slow.mode.refreshMillihertz), name: slow.name)
 
                 try await session.plug(connector: Self.connectorIndex(of: fast, in: session))
                 let deadline = Date().addingTimeInterval(10)
@@ -280,29 +272,20 @@ extension SessionTests {
             return times.mapValues { $0.sorted() }
         }
 
-        /// How many frames `times` holds and where its longest pause is, for a
-        /// failure to say whether frames were slow throughout or stopped once.
-        private static func summary(_ times: [UInt64]) -> String {
-            guard let first = times.first,
-                let pause = zip(times, times.dropFirst()).max(by: { $0.1 - $0.0 < $1.1 - $1.0 })
-            else { return "\(times.count) frames" }
-            let length = Double(pause.1 - pause.0) / 1e6
-            let start = Double(pause.0 - first) / 1e6
-            return String(
-                format: "%d frames, the longest pause %.1f ms, %.0f ms after the first",
-                times.count, length, start)
-        }
-
         /// Expect every interval between `times` to be a whole number of
-        /// `refreshNs` periods: the output flipped only on its own vblanks.
-        private static func expectPacing(_ times: [UInt64], refreshNs: Double, name: String) {
-            for (earlier, later) in zip(times, times.dropFirst()) {
-                let periods = Double(later - earlier) / refreshNs
+        /// `refreshNs` periods, and one of them a single period: the output
+        /// flipped only on its own vblanks, and can flip on each. How many
+        /// it reached is a measurement, which a virtual display cannot give.
+        private static func expectOwnRefresh(_ times: [UInt64], refreshNs: Double, name: String) {
+            let intervals = zip(times, times.dropFirst()).map { Double($1 - $0) / refreshNs }
+            for periods in intervals {
                 #expect(
                     periods >= 0.99 && abs(periods - periods.rounded()) < 0.05,
-                    "\(name) flipped \(later - earlier) ns apart: \(periods) refreshes of \(refreshNs) ns"
-                )
+                    "\(name) flipped \(periods) refreshes of \(refreshNs) ns apart")
             }
+            #expect(
+                intervals.contains { $0.rounded() == 1 },
+                "\(name) never flipped on consecutive refreshes over \(times.count) frames")
         }
     }
 }

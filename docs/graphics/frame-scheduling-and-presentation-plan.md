@@ -51,19 +51,11 @@ keeps one app running across virtual mode changes on a real GPU. Run
 `gpuDRM_liveWindowChangesCadenceWithoutRestarting` in the GPU DRM lane.
 The fixture records callbacks, targets and virtual flips independently.
 Allow three settling frames per mode. Check the grid and forward progress
-even under load. The observed medians in milliseconds on an RTX 4090 were
-
-| Virtual mode | Target | Callback | Flip |
-| --- | ---: | ---: | ---: |
-| 60 Hz | 16.67 | 16.65 | 16.67 |
-| 120 Hz | 8.33 | 8.36 | 8.33 |
-| Adaptive up to 120 Hz | 8.35 | 8.35 | 8.33 |
-| 60 Hz again | 16.67 | 16.62 | 16.67 |
-
-The fixture's 2 ms polling delay gave 16.67 ms median flips at 120 Hz.
-Reducing it to 250 µs during measurement avoided skipping repaint
-deadlines. The adaptive run verified that the client stopped reporting
-a fixed period. A virtual flip supplies no evidence of physical scanout.
+even under load: every flip and target falls on the selected mode's grid,
+and the adaptive mode stops the client from reporting a fixed period. The
+fixture polls every 250 µs, because its usual 2 ms delay skips repaint
+deadlines at 120 Hz. A virtual flip supplies no evidence of physical
+scanout or pacing.
 The [runtime](../architecture/nucleus-runtime-architecture.md) records
 how older compositors limit rate detection.
 

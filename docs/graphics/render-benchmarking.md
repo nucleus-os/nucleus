@@ -1,12 +1,19 @@
 # Render benchmarking
 
-For performance decisions that depend on GPU behavior, measure with the
-physical display active on the GPU driving it. Record the output mode,
-render and scanout devices, clock policy and background load. Use the
-physical seat for presentation timing. Headless and virtual runs can
-check correctness, stress a path or isolate a cost. Confirm the effect
-on [physical output](native-render-qualification.md#physical-output-clock-comparison)
-before using it to choose a policy.
+Measure anything the GPU influences with the physical display active on
+the GPU driving it: benchmarks, profiles, traces, frame pacing and
+latency. Record the output mode, render and scanout devices, clock policy
+and background load. `collider test session-seat.linux-x86_64` runs the
+session's measurements there. It takes over the display, so it asks first.
+Report a measurement as outstanding while that display is unavailable.
+
+Headless and virtual runs judge correctness only. They may use a timeout,
+step a fake clock or check order. They never pass, fail or report on how
+long GPU work took or how smoothly frames arrived. A virtual display takes
+[another path](../architecture/nucleus-runtime-architecture.md#devices-and-seats):
+every frame is copied to a second device, and a timer stands in for its
+refresh. The dated virtual timings below are records of past experiments. Never use
+one to choose a policy or accept a change.
 
 The display clock paces KMS page flips. Keep other builds and
 competing measurements off the host during a benchmark. From the
@@ -74,7 +81,7 @@ path on both sides.
 | Control | Freeze before | Evidence on the current executor | Still required |
 | --- | --- | --- | --- |
 | [Window transitions](#physical-window-transition-control) | Ownership transfer | Physical open, disconnect, resize and replacement have output watches. Virtual KMS checks settled pixels and a held recording slot. One run on each side of the [request contract](#across-the-request-contract) costs the same. | Match changed pixels to the first two displayed responses, include scale and opacity on resident content, and force eviction with old readers through idle. |
-| [Input and Wayland response](#wayland-session-delivery) | Ownership transfer | The inspector joins native responses to flips. The native response pairs still have [unstable stage tails](#frame-inspector). | Pair at least ten independent same-build trials on fixed hardware with rendering under load. Preserve input, dispatch and presentation distributions, trace loss, drops, CPU and peak memory. Reject unstable allowances. |
+| [Input and Wayland response](#wayland-session-delivery) | Ownership transfer | The inspector joins native responses to flips. The native response pairs still have [unstable stage tails](#frame-inspector). | Pair at least ten independent same-build trials on fixed hardware with rendering under load. Measure them on the physical display. The trials so far ran on a virtual one. Preserve input, dispatch and presentation distributions, trace loss, drops, CPU and peak memory. Reject unstable allowances. |
 | [Sustained commits](native-render-qualification.md#sustained-full-image-commits-on-automatic-clocks) | Ownership transfer | Traced physical runs on automatic clocks attribute the misses to the upload at the lowest link speed. [Changed rows and GPU images](native-render-qualification.md#changed-rows-and-images-the-gpu-drew) miss none. | Pair independent trials in matched clock states and add an untraced control. |
 | [Application and shell](#application-and-shell-traces) | Render Phase 4 | Sparse tree controls bound visits. | Trace the Swift shell's own mutations, distinguish cold compilation, blocked UI and delayed release, and match pixels across the fixture matrix. |
 | [Frame attribution](native-render-qualification.md#frame-attribution-controls) | Render Phase 4 | Virtual controls distinguish producer, damage, acquire and overload. Physical traces separate transfer and drawing. | Replay cold and warm retained, paint, text, path, image burst and backdrop workloads. Track cache misses, queue depth and memory peaks. |
@@ -136,9 +143,9 @@ toolchain and driver. Load [the inspector](../../tools/frame-inspector.sql)
 once per Perfetto Trace Processor session.
 
 ```sh
-collider test session-timing.linux-x86_64 --trace --filter nativeFrameResponse
-collider test session-timing.linux-x86_64 --trace --filter fullImageComposition
-collider test session-timing.linux-x86_64 --trace --repeat 3 --filter residentAndFresh4K
+collider test session-seat.linux-x86_64 --trace --filter nativeFrameResponse
+collider test session-seat.linux-x86_64 --trace --filter commitPhasesOnTheOwnDisplay
+collider test session-seat.linux-x86_64 --trace --repeat 3 --filter residentAndFresh4K
 trace_processor server unix --name frames --daemonize "$trace"
 trace_processor query --remote frames -f tools/frame-inspector.sql
 trace_processor query --remote frames 'SELECT * FROM nucleus_stage_distributions'
@@ -200,9 +207,10 @@ physical scanout, isolated power or a regression budget.
 
 **Native response.** In trace 072942 UTC, the native app alternated red
 and blue under the silent Swift fixture and the installed shell. Each
-had 23 correct center samples and 23 unique first responses.
-Require RGB 6b361f and 1f366b in alternation, within one code value
-per channel including the shader draw. All 107
+had 23 correct center samples and 23 unique first responses. The fixture
+now alternates RGB 3d3633 and 33363d, which do not flash on a physical
+display. Require each within one code value per channel, including the
+shader draw. All 107
 accepted frames flipped. No trace data loss was reported. Perf skipped
 18 samples. Values below are milliseconds, fixture then installed.
 
@@ -285,12 +293,13 @@ including untraced controls before moving ownership. Preserve the
 and memory. Use the native client query for snapshot timing. A SHM wire client has
 no window-scene publication.
 
-**Replaying the foreground pairs.** Repeat `fullImageComposition`
-three times with `--repeat 3`, then again without `--trace`. Keep
-three warmups per iteration and compare side 1 to side 0 of the same
-numbered pair. Take each side's median p99 across iterations, then
-the nonnegative nearest-rank p95 of the ten relative increases.
-At 25 samples per side p99 still equals the largest sample.
+**Replaying the foreground pairs.** Repeat the keyed whole-image case of
+`commitPhasesOnTheOwnDisplay` three times with `--repeat 3`, then again
+without `--trace`. Keep three warmups per iteration and compare side 1 to
+side 0 of the same numbered pair. Take each side's median p99 across
+iterations, then the nonnegative nearest-rank p95 of the relative
+increases. At 25 samples per side p99 still equals the largest sample.
+The records below come from ten pairs on a virtual display.
 
 The 074604 UTC trace on December 17 had 1,500 responses. Sample 620
 in injection order took 42.844 ms. Its handler received input in
@@ -793,29 +802,14 @@ ordering, exact pixels and clock rules. A busy host can pause a process
 between any two timestamps. Test exact target selection and skipped
 refreshes with injected times in `PresentationGridTests`.
 
-Use the same GPU fixtures for focused measurements. Run each separately
-on the same device and display configuration for both builds. Confirm the
-test actually executed and retain the task logs from the Collider run.
+The GPU DRM lane checks a 4K copy's pixels, delivery order and memory
+release, and that every target lies on the selected output's grid. Measure
+what copies cost on the physical display, where a recording of every frame
+must cost the output no refresh and captures report their latency.
 
 ```sh
-collider test gpu-drm.linux-x86_64 --filter frameCopiesMatchPresentedPixelsAt4K
-collider test gpu-drm.linux-x86_64 --filter framesSampleAtPresentationsOnTheFeedbackGrid
+collider test session-seat.linux-x86_64 --trace --filter 'aRecordingHoldsEveryFrameKittyTilesThrough|inputPresentationAndCapture'
 ```
-
-For `4K frame copy host durations`, compare each of five copied frames
-with the median of the five plain frames after warmup. Report the first
-copy separately, the median and the maximum added time. Investigate added
-cost above one 120 Hz refresh (8.33 ms) with matched repetitions and a
-trace. Preserve outliers. Verify pixels, delivery order and memory release
-on every run regardless of speed.
-
-For `feedback grid`, record the latest target's lead over the last virtual
-clock reading in refresh intervals. Investigate leads beyond two intervals
-against polling gaps and callback timestamps. The client runs on real time
-and the virtual compositor stops advancing when the fixture stops serving.
-Each target must still lie on the selected output's grid. Compare visible
-frame counts with presentations and inspect the separate target, callback
-and flip medians across mode changes.
 
 ## Display work
 
@@ -1715,14 +1709,19 @@ The same directory holds `verification.tar.gz` (SHA-256
 ## Wayland session delivery
 
 Run the [external peer](../../integration-tests/session/Tests/SessionIntegrationTests/WaylandDeliveryTests.swift)
-against the shipped session on the virtual KMS seat. Keep unrelated builds
+against the shipped session on the physical display. Keep unrelated builds
 and other benchmarks idle.
 
 ```sh
-collider test session-timing.linux-x86_64 --filter WaylandDeliveryTests --repeat 3
+collider test session-seat.linux-x86_64 --filter 'WaylandDeliveryTests|commitPhasesOnTheOwnDisplay' --repeat 3
 ```
 
-For client file isolation run `collider test session-timing.linux-x86_64 --trace --filter aProfileReaderCannotHoldForegroundDelivery`.
+The same tests check pixels and protocol behavior in the virtual KMS lane,
+which reports no times. The tables in this section are dated records of
+virtual runs. Collect them again on the physical display before freezing
+the [baseline](#render-ownership-baseline).
+
+For client file isolation run `collider test session-seat.linux-x86_64 --trace --filter aProfileReaderCannotHoldForegroundDelivery`.
 A second connection sends a sparse 32 MiB ICC file before each loaded
 key strike. Read the full extent, reject the invalid header and check
 the image-description failure before reuse. Verify every foreground
@@ -1762,7 +1761,7 @@ SELECT name, value FROM stats WHERE severity = 'data_loss' AND value > 0;
 ```
 
 Run the controls and the combined case in one invocation with
-`collider test session-timing.linux-x86_64 --trace --filter 'Xwayland|inputPresentationAndCapture|aProfileReaderCannotHoldForegroundDelivery'`.
+`collider test session-seat.linux-x86_64 --trace --filter 'XwaylandStalls|inputPresentationAndCapture|aProfileReaderCannotHoldForegroundDelivery'`.
 The combined case stops the session's X server during each loaded
 half, resumes it afterward and applies the same blocked-reader,
 connection churn and request bursts as the protocol pressure control.
@@ -2012,9 +2011,10 @@ The `WaylandDeliveryTests/fullImage` cases use the same warmup, pairs and
 aggregation. Each requests a scale-one virtual output with a custom 60 Hz
 mode and verifies the actual dimensions. The client commits a full-size
 XRGB8888 image, waits for presentation and release, requests the entire
-output and checks the returned extent and alternating center color. These
-are end-to-end measurements of the library-backed server. They include
-renderer work and virtual display pacing.
+output and checks the returned extent and alternating center color. They
+now check pixels only. The records below are end-to-end times of the
+library-backed server from when the lane reported them, including renderer
+work and virtual display pacing.
 
 | Source and output | Refresh ns | Keyboard median ms | Presentation median / p99 ms | Capture median / p99 ms | Missed deadlines by session |
 | --- | ---: | ---: | ---: | ---: | --- |
@@ -2324,7 +2324,7 @@ observation timestamp and checks the pixel inside the delivery client.
 
 ### Diagnosing full-output misses
 
-Run `collider test session-timing.linux-x86_64 --filter WaylandFrameTimingTests`
+Run `collider test session-seat.linux-x86_64 --filter commitPhasesOnTheOwnDisplay`
 separately. Control event recording adds work. Match each presentation
 feedback timestamp to the same output and timestamp in the compositor's
 frame events. Keep the eight values from each `Wayland composition ns=`
@@ -2345,7 +2345,8 @@ work would have to arrive. Count a previous refresh as a candidate
 only if the measured start-to-ready duration and commit margin also
 fit. Confirm any improvement with actual flips.
 
-At 3840 × 2160 the [clock](../../desktop/compositor/Sources/CompositorServer/PresentationClock.swift)
+The records below come from a virtual 60 Hz display. At 3840 × 2160 the
+[clock](../../desktop/compositor/Sources/CompositorServer/PresentationClock.swift)
 scheduled all 500 compositions at its maximum lead of 15.672 ms. All
 committed before target and none compiled pipelines. Of 209 misses, 204
 became ready after target. Of 291 hits, one became ready after target.
@@ -2361,10 +2362,8 @@ recorded zero misses in 500 presentations each at idle and under pressure,
 one in 500 at 800 × 600 and 191 in 501 at 3840 × 2160. Its separate
 [diagnostic session](../../integration-tests/session/Reference/wayland-composition-verification.csv)
 recorded 79 misses in 500 presentations. All 79 were late at readiness.
-Keep the measurements from `WaylandDeliveryTests` separate from
-`WaylandFrameTimingTests` when both suites appear in the same log. Both
-print the 4K workload label. The verification CSV calls the latter
-`timing`. Never pool the diagnostic samples with the reference.
+The verification CSV calls its samples `timing`. Never pool them with the
+reference, which ran without event recording.
 
 ## Desktop responsiveness
 

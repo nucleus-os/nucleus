@@ -565,30 +565,18 @@ private final class ReleaseLog {
             }
             return color
         }
-        func pass() throws -> Duration {
-            let started = ContinuousClock.now
+        func pass() throws {
             try requireTrue(core.renderWithScanout(backend: presenter), "the frame did not present")
-            let elapsed = ContinuousClock.now - started
             core.waitForGpuIdle()
-            return elapsed
         }
-        // Warm the pipelines, then time frames without copies.
-        for _ in 0..<3 {
-            _ = try repaint()
-            _ = try pass()
-        }
-        var plain: [Duration] = []
-        for _ in 0..<5 {
-            _ = try repaint()
-            plain.append(try pass())
-        }
+        _ = try repaint()
+        try pass()
 
         let stride = Int(width) * 4
         let memfd = unsafe memfd_create(
             "nucleus-frame-copy", UInt32(MFD_CLOEXEC | MFD_ALLOW_SEALING))
         try requireTrue(memfd >= 0 && ftruncate(memfd, off_t(stride * Int(height))) == 0, "memfd")
         defer { close(memfd) }
-        var copied: [Duration] = []
         for _ in 0..<5 {
             let color = try repaint()
             let memory = try requireValue(
@@ -602,7 +590,7 @@ private final class ReleaseLog {
                         destination: .memory(memory))
                 ) { event in events.append(Self.name(event)) },
                 "could not ask for a frame copy")
-            copied.append(try pass())
+            try pass()
             try waitForCopy(core: core) { events.last == "copied" || events.last == "failed" }
             #expect(events == ["presented", "copied"])
             #expect(
@@ -614,9 +602,6 @@ private final class ReleaseLog {
         #expect(
             fcntl(memfd, F_ADD_SEALS, Int32(0x8)) == 0,
             "a finished copy still maps its memory: errno \(errno)")
-        // Preserve the cold first copy and all subsequent observations.
-        // Evaluate the refresh budget across matched runs off the test path.
-        print("4K frame copy host durations plain \(plain) copied \(copied)")
 
         // A small layer, whose changes damage only itself.
         var badge = LayerCreated(
@@ -629,7 +614,7 @@ private final class ReleaseLog {
         guard case .success = core.store.ingest(addBadge) else {
             throw VulkanLaneTestFailure.requirement("the badge was rejected")
         }
-        _ = try pass()
+        try pass()
 
         // Nothing changes: the copy holds what the output shows.
         var unchangedEvents: [String] = []
@@ -677,7 +662,7 @@ private final class ReleaseLog {
         guard case .success = core.store.ingest(change) else {
             throw VulkanLaneTestFailure.requirement("the badge's recolor was rejected")
         }
-        _ = try pass()
+        try pass()
         try waitForCopy(core: core) {
             waitingEvents.last == "copied" || waitingEvents.last == "failed"
         }

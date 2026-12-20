@@ -114,7 +114,6 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 	}
 	if test.Name == framework.Release.Name {
 		local = Merge(local, deployedTests(graph, patterns))
-		local = append(local, sessionTiming(graph, patterns)...)
 		// collider run --profile builds these runtimes.
 		traced, err := devruntime.Tasks(graph, devruntime.Selection{Tracy: true}, skia.Prebuilt(skia.Linux).Name)
 		if err != nil {
@@ -374,28 +373,9 @@ var metalTests = []string{"SkiaGraphiteTests"}
 
 // sessionTests run the shipped session: on the test seat in the session-kms
 // lane, on the machine's own seat in the session-seat lane. Each test
-// declares the tiers it runs on, so both lanes run the whole suite.
+// declares the tiers it runs on, so both lanes run the whole suite. Only the
+// machine's own seat measures: there the GPU works for a display it drives.
 var sessionTests = []string{"SessionIntegrationTests"}
-
-// sessionTiming is the session-kms lane's timing tests with enough samples
-// for a distribution. The lane itself runs each with the few its checks
-// need, so this one runs only by exact name.
-func sessionTiming(graph framework.Graph, patterns []string) []task.Task {
-	const name = "test.session-timing." + role.Linux
-	if !slices.Contains(patterns, name) {
-		return nil
-	}
-	var tasks []task.Task
-	for _, lane := range Lanes(graph, framework.Release, skia.Prebuilt(skia.Linux).Name, "") {
-		if lane.Name != "test.session-kms."+role.Linux {
-			continue
-		}
-		lane.Name, lane.FullSamples = name, true
-		lane.Selection = task.TestSelection{Filters: []string{"WaylandDeliveryTests", "WaylandFrameTimingTests", "nativeFrameResponse"}}
-		tasks = append(tasks, lane.Task())
-	}
-	return tasks
-}
 
 // sessionPackages are what a session starts and reads on the host itself:
 // the bus daemon behind its session bus and its accessibility bus, and
@@ -513,7 +493,7 @@ func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOS
 		// display, so it runs only when named and confirmed.
 		testlane.Lane{
 			Name: "test.session-seat." + role.Linux, Build: linux(test),
-			Suites: sessionTests, RenderNode: true, OwnSeat: true, FullSamples: true,
+			Suites: sessionTests, RenderNode: true, OwnSeat: true,
 			Runtime:  devruntime.Selection{Debug: test.Name == framework.Debug.Name}.Name(),
 			Shell:    devruntime.Selection{Debug: test.Name == framework.Debug.Name}.ShellName(),
 			Hardware: "this machine's own GPU, connectors, and seat",

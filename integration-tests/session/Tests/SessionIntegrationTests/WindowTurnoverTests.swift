@@ -46,7 +46,7 @@ struct WindowTransition {
         let after = try #require(try session.frames().first { $0.output == output })
         let last = try #require(after.latest?.presentationNanoseconds)
         try #require(last >= start)
-        print(
+        TestSession.report(
             "Transition \(step) \(action) advance=\(advance) trigger=\(trigger) start=\(start) commit=\(commit) last=\(last) refresh=\(after.refreshNanoseconds) variable=\(after.variableRefresh)"
         )
         _ = try await recorder.awaitEvent {
@@ -61,7 +61,7 @@ struct WindowTransition {
             return frame
         }
         let frames = events.filter { $0.composition != nil }
-        print("Transition events \(events.count) composed=\(frames.count)")
+        TestSession.report("Transition events \(events.count) composed=\(frames.count)")
         try #require(events.last?.presentationNanoseconds == last)
         try #require(UInt64(events.count) == after.presentedFrames - before.presentedFrames)
         try #require(!frames.isEmpty)
@@ -82,7 +82,7 @@ struct WindowTransition {
                 timing.readyNanoseconds ?? 0, timing.targetNanoseconds,
                 frame.presentationNanoseconds,
             ]
-            print("Transition frame \(step) ns=\(sample)")
+            TestSession.report("Transition frame \(step) ns=\(sample)")
         }
         return frames
     }
@@ -122,7 +122,7 @@ extension SessionTests {
                 }
                 let output = try #require(base.output)
                 let mode = try #require(try session.outputs().first { $0.id == output }?.mode)
-                print("Transition output=\(output.rawValue) mode=\(mode)")
+                TestSession.report("Transition output=\(output.rawValue) mode=\(mode)")
                 try await session.awaitQuiet(output)
                 let reference = checkPixels ? try session.capture(output, source: .composited) : nil
                 let ink: UInt32 = checkPixels ? Self.colors[0] : 0xff_34_34_34
@@ -158,7 +158,7 @@ extension SessionTests {
                             try await Task.sleep(for: .milliseconds(16))
                         }
                     }
-                    print("Resident drag \(step) dx=\(dx) moves=\(moves)")
+                    TestSession.report("Resident drag \(step) dx=\(dx) moves=\(moves)")
                     let frames = try await transition.report(
                         "drag", commit: 0, session: session, recorder: recorder)
                     #expect(frames.count >= 2)

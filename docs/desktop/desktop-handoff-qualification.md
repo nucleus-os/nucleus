@@ -215,9 +215,11 @@ for process-wide limits and prolonged stalls.
 
 ## Virtual KMS measurements
 
-Run `inputPresentationAndCapture` and
+These are records of virtual runs. Measure a change on the
+[physical display](../graphics/render-benchmarking.md#wayland-session-delivery)
+with `inputPresentationAndCapture`. Check limits with
 `connectionsPastTheDisplaysLimitAreClosedWhileOthersAreServed` in
-`session-timing.linux-x86_64`. Before changing the wake path, run
+`session-kms.linux-x86_64`. Before changing the wake path, run
 `20261217T023449.311Z-2395219255` on the shared RTX 4090 at virtual
 60 Hz produced the following median / nearest-rank p99 in milliseconds.
 Each row contains 500 samples. Input ends at client receipt. Presentation
@@ -271,13 +273,6 @@ and Wayland lifetime lanes, and UBSan layout, release and accessibility
 numeric lanes. The resource test (`07834047a4ac`) schedules twice inside
 service, attempts nested dispatch, removes its own registration and
 reuses the same socket. The stale token cannot schedule its successor.
-
-One 4K copy in GPU run `20261217T025508.355Z-3986685874` added
-18.063 ms over the plain frame median, exceeding the 8.333 ms limit.
-The same check passed unchanged in `20261217T025934.571Z-10719570`.
-Its timer includes host scheduling and ends before the GPU idle wait.
-If it recurs, trace the slow frame and concurrent work before assigning
-the delay to copying or changing the budget.
 
 ## Service budgets
 
@@ -422,13 +417,14 @@ group by 1,2 order by 1,2;
 
 ### Matching an input to GPU work
 
-Run `collider test session-timing.linux-x86_64 --trace --filter fullImageComposition`.
+To repeat this on the physical display, trace the keyed cases of
+[`commitPhasesOnTheOwnDisplay`](../desktop/compositor/compositor-hardware-qualification.md#wayland-phase-sweep-at-120-hz).
 In `20261217T044004.567Z/test.session-kms.linux-x86_64.pftrace`, which
 work missed a target? This 3840×2160 virtual 60 Hz run with capture
-checks every response and includes client pixel preparation. Keep it
+checked every response and includes client pixel preparation. Keep it
 separate from the physical phase sweep and unloaded latency series.
 
-Use the `Wayland input` rows in run `20261217T044004.618Z-2830616962`.
+Run `20261217T044004.618Z-2830616962` holds its `Wayland input` rows.
 Each reports flip, injection, event milliseconds, press receipt, client
 commit start and feedback receipt. All except the event use monotonic
 nanoseconds. Unwrap the event milliseconds to the epoch nearest injection.

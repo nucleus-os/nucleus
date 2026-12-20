@@ -21,7 +21,10 @@ on the display GPU with virtual KMS. Keep the Collider log and trace
 together. Load the [frame inspector](render-benchmarking.md#frame-inspector).
 The [test](../../desktop/compositor/Tests/CompositorRendererLinuxTests/FrameControlTests.swift)
 drives the presenter directly. Pair its accepted and presented serials
-with the corresponding paint miss in this single-output recording.
+with the corresponding paint miss in this single-output recording. This
+checks that the inspector names the stage each input overloads. Its
+durations say nothing about the desktop's own cost, which only the
+physical display measures.
 
 ```sql
 SELECT ts,upid,name,value FROM nucleus_points
@@ -149,9 +152,8 @@ during scaling. They do not bound allocation latency during a resize.
 ### Allocation cost at window opening
 
 Do Vulkan allocations explain the remaining misses? Load the frame
-inspector on each December 19 `test.session-timing.linux-x86_64.pftrace`
-above. Count completed Skia allocator calls on the dispatch thread
-inside each output request. These intervals can overlap producer and
+inspector on each December 19 trace above. Count completed Skia
+allocator calls on the dispatch thread inside each output request. These intervals can overlap producer and
 submission stages. Never add them to those stage totals. Check frees
 against the last valid flip in each compositor process separately.
 
@@ -2554,9 +2556,10 @@ capture writes, GPU upload and target selection unchanged. Remove
 the test-only reader after measurement. Ordinary clients can supply
 unsealed files and shrink them while a read is in progress.
 
-Set `NUCLEUS_TEST_DRM_RENDER_NODE` explicitly to the RTX 4090 render
-node. Run `collider test session-timing.linux-x86_64 --filter WaylandFrameTimingTests`
-with the same arm and snapshot probes as the
+These runs rendered on the RTX 4090 for a virtual display. Repeat them
+on the physical one with
+`collider test session-seat.linux-x86_64 --filter commitPhasesOnTheOwnDisplay`
+and the same arm and snapshot probes as the
 [full-image comparison](#full-image-delivery-on-the-rtx-4090). Verify
 fresh execution, GPU selection and PRIME in the logs. Match one
 snapshot in the send-to-presentation interval and one arm for the
@@ -2577,9 +2580,9 @@ between sessions. In this run the clock covered the slowest of the last
 flip in the comparison. Snapshot duration alone cannot predict which
 refresh a commit reaches.
 
-Remove timing probes and run `WaylandDeliveryTests/fullImage` with the
-same sealed fixture. Use two control runs around two mapped repetitions.
-Verify the renderer in each session log. Each row covers 500 cycles
+Without the timing probes, `WaylandDeliveryTests/fullImage` ran the same
+sealed fixture, two control runs around two mapped repetitions. The
+renderer was verified in each session log. Each row covers 500 cycles
 per size. Misses count flips late relative to the selected target.
 Count presentation within one refresh from send independently.
 
@@ -2611,10 +2614,10 @@ retains the two timing fixtures, seven Collider run records and all
 
 ### Isolated reads with unsealed clients
 
-Keep Niri and the monitor on the RTX 4090. Set the test render node
-to that device. Run `collider test session-timing.linux-x86_64 --filter WaylandDeliveryTests --skip WaylandFrameTimingTests --repeat 2`
-with the original unsealed client and the integrated Swift server.
-All eight session logs confirmed RTX 4090 rendering and PRIME scanout.
+Niri and the monitor stayed on the RTX 4090, which also rendered the
+sessions for a virtual display. The [delivery cases](render-benchmarking.md#wayland-session-delivery)
+ran twice with the original unsealed client and the integrated Swift
+server. All eight session logs confirmed RTX 4090 rendering and PRIME scanout.
 Use the [same refresh accounting](#full-image-delivery-on-the-rtx-4090).
 Each row reports median and nearest-rank p99 in ms for 500 cycles.
 
@@ -2644,8 +2647,8 @@ The local archive `.nucleus/wayland-reference/isolated-1/sessions.tar.gz`
 (SHA-256 `124d8eb01ac36a79cda94f1744cef710348f9b6abf0e89071f535d8c1ba3b645`)
 retains the Collider inputs, timings, session logs and memory samples.
 
-Move CPU and memory sampling out of the copier into the benchmark.
-Repeat the same four sessions once without `--repeat`. The final worker
+With CPU and memory sampling moved out of the copier into the benchmark,
+the same four sessions ran once more. The final worker
 acknowledges only the destination token. All four sessions used the RTX
 4090 and PRIME and missed zero targets. At 4K, 448 of 500 cycles reached
 the first refresh. Presentation took 13.15 / 28.20 ms and capture took
@@ -2658,10 +2661,11 @@ retains the final run and session logs.
 
 ### Scheduling in the unpinned session
 
-Use Perfetto for cross-process attribution. Set the same RTX 4090 test
-render node and run `collider test session-timing.linux-x86_64 --trace --filter WaylandDeliveryTests/fullImage --skip WaylandFrameTimingTests`.
-Read the Tracy bridge's Wayland counters beside the kernel scheduler,
-fence and vblank events. The copier appears in scheduler slices without
+Use Perfetto for cross-process attribution. Run
+`collider test session-seat.linux-x86_64 --trace --filter commitPhasesOnTheOwnDisplay`.
+The figures below come from a virtual 4K session on the RTX 4090. Read
+the Tracy bridge's Wayland counters beside the kernel scheduler, fence
+and vblank events. The copier appears in scheduler slices without
 opening a second profiler connection. Keep these runs separate from
 untraced timing and throughput comparisons.
 
@@ -2816,9 +2820,8 @@ retain the temporary probes and logs. The copy, lease and monitor swap
 archives include link samples. Restore the matching probe sources only
 in an isolated replay of the integrated candidate. Select
 `residentVersusUpload` with `--repeat 3` for the staging, lease and
-monitor swap runs. Select it together with
-`WaylandFrameTimingTests` once for the copy run. Keep the two clients'
-results separate.
+monitor swap runs. The copy run also held the archive's own timing client.
+Keep the two clients' results separate.
 
 | Archive | SHA-256 |
 | --- | --- |

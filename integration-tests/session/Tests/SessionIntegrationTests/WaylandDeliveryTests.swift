@@ -10,6 +10,7 @@ import WaylandTestSupport
 /// exclude the shell and helper processes, and keep GPU allocations separate.
 @MainActor
 func reportCompositorUsage(_ session: TestSession) throws {
+    guard TestSession.measures else { return }
     let pid = try #require(session.processID(of: "NucleusCompositor"))
     let status = try String(contentsOfFile: "/proc/\(pid)/status", encoding: .utf8)
     let peak = try #require(status.split(separator: "\n").first { $0.hasPrefix("VmHWM:") })
@@ -19,7 +20,7 @@ func reportCompositorUsage(_ session: TestSession) throws {
     try #require(found == 0)
     let read = unsafe clock_gettime(clock, &time)
     try #require(read == 0)
-    print("Compositor cpu_ns=\(time.tv_sec * 1_000_000_000 + time.tv_nsec) \(peak)")
+    TestSession.report("Compositor cpu_ns=\(time.tv_sec * 1_000_000_000 + time.tv_nsec) \(peak)")
 }
 
 func monotonicNS() -> UInt64 {
@@ -51,8 +52,6 @@ final class DeliveryClient {
     private(set) var lastPresentation: UInt64 = 0
     private(set) var lastCommitStart: UInt64 = 0
     private(set) var lastInputStart: UInt64 = 0
-    private(set) var lastKeyMilliseconds: UInt32 = 0
-    private(set) var lastFeedbackReceipt: UInt64 = 0
     private var width: Int
     private var height: Int
     private var stride: Int { width * 4 }
@@ -281,8 +280,11 @@ final class DeliveryClient {
     private let verifyPixels: Bool
     static let evenColor: UInt32 = 0xff_30_30_50
     static let oddColor: UInt32 = 0xff_30_30_30
-    /// The blue above which a captured pixel shows an even frame.
+    /// The blue above which a captured pixel shows `evenColor`.
     static let evenBlueThreshold: UInt32 = 0x40
+
+    /// Whether `frame` paints `evenColor`.
+    private func isEven(_ frame: Int) -> Bool { verifyPixels && frame.isMultiple(of: 2) }
 
     /// Repaint the image and commit it, or only `rows` of it, damaging no
     /// more than was repainted.
@@ -291,8 +293,7 @@ final class DeliveryClient {
         chart: [[UInt32]]? = nil
     ) throws -> UInt64 {
         frameNumber += 1
-        let color =
-            fill ?? (verifyPixels && frameNumber.isMultiple(of: 2) ? Self.evenColor : Self.oddColor)
+        let color = fill ?? (isEven(frameNumber) ? Self.evenColor : Self.oddColor)
         let painted = rows ?? 0..<height
         // The compositor releases a shared memory image once it has copied
         // it, and a GPU image once the next one replaces it.
@@ -330,7 +331,6 @@ final class DeliveryClient {
         try send(commit)
         lastCommitStart = start
         let feedback = try event(feedbackId, 1)
-        lastFeedbackReceipt = monotonicNS()
         let sec = UInt64(feedback.u32(0)) << 32 | UInt64(feedback.u32(4))
         let presented = sec * 1_000_000_000 + UInt64(feedback.u32(8))
         if let released { _ = try event(released, 0) }
@@ -380,9 +380,8 @@ final class DeliveryClient {
         let start = monotonicNS()
         lastInputStart = start
         session.keyboard.strike(30)
-        let press = try event(13, 3) { $0.u32(8) == 30 && $0.u32(12) == 1 }
+        _ = try event(13, 3) { $0.u32(8) == 30 && $0.u32(12) == 1 }
         let elapsed = monotonicNS() - start
-        lastKeyMilliseconds = press.u32(4)
         _ = try event(13, 3) { $0.u32(8) == 30 && $0.u32(12) == 0 }
         return elapsed
     }
@@ -443,9 +442,9 @@ final class DeliveryClient {
             // painted, in one run, and none when it painted the same color.
             let rows =
                 max(0, Int(frame.y + 48))..<min(height, Int(frame.y + frame.height - 48))
-            let whole = wholeFrameNumber.isMultiple(of: 2)
+            let whole = isEven(wholeFrameNumber)
             let changed = try rows.filter { try even(row: $0) != whole }
-            if frameNumber.isMultiple(of: 2) == whole {
+            if isEven(frameNumber) == whole {
                 try #require(changed.isEmpty, "stale from row \(changed.first ?? 0)")
             } else {
                 let first = try #require(changed.first)
@@ -456,7 +455,7 @@ final class DeliveryClient {
                     "\(changed.count) rows changed for a band of \(band.count)")
             }
         } else {
-            try #require(try even(row: height / 2) == frameNumber.isMultiple(of: 2))
+            try #require(try even(row: height / 2) == isEven(frameNumber))
         }
         try destroyCapture()
         return elapsed
@@ -472,13 +471,16 @@ final class DeliveryClient {
         inbox.removeAll()
     }
 
-    /// The pixels stay constant. Only opacity, reuse and capture vary.
+    /// The pixels stay constant. Only opacity, reuse and capture vary. The
+    /// opacity alternates by enough for a capture to tell only on virtual
+    /// displays: on a real one no pixel changes by more than one level.
     func opacityFrame(_ frame: ControlRect, fresh: Bool, captureFrame: Bool, high: Bool)
         async throws -> UInt32?
     {
         let layout = captureFrame ? try prepareCapture(frame, fullOutput: true) : nil
         var batch = WireBuilder()
-        batch.message(object: 15, opcode: 1) { $0.uint(high ? 0xf0000000 : 0xb0000000) }
+        let low: UInt32 = TestSession.tier == .kms ? 0xb0000000 : 0xef000000
+        batch.message(object: 15, opcode: 1) { $0.uint(high ? 0xf0000000 : low) }
         if fresh {
             batch.message(object: 10, opcode: 1) {
                 $0.object(imageId)
@@ -621,11 +623,15 @@ private final class DeliveryPressure {
 }
 
 extension SessionTests {
-    @MainActor @Suite(.kmsTier)
+    /// A virtual display shows that each commit and key arrives and that
+    /// captures hold the newest image. The machine's own display measures
+    /// how long they take, with content that does not visibly change.
+    @MainActor @Suite
     struct WaylandDeliveryTests {
         /// Keep this connection across each protocol failure. A restarted
         /// server cannot answer the same client's sync and presentation.
-        @Test func aRejectedPeerLeavesTheForegroundClientResponsive() async throws {
+        @Test(.kmsTier)
+        func aRejectedPeerLeavesTheForegroundClientResponsive() async throws {
             try await TestSession.run { session in
                 let client = try DeliveryClient(
                     session, width: 640, height: 360, verifyPixels: true)
@@ -652,20 +658,20 @@ extension SessionTests {
 
         @Test(arguments: [false, true])
         func inputPresentationAndCapture(loaded: Bool) async throws {
-            try await Self.measure(loaded: loaded, width: 640, height: 360, fullOutput: false)
+            try await Self.deliver(loaded: loaded, width: 640, height: 360)
         }
 
         /// A sparse, maximum-size file forces the full read before the invalid
         /// header is rejected. Reuse IDs only after the peer's sync completes.
         @Test func aProfileReaderCannotHoldForegroundDelivery() async throws {
-            try await measureProfiles(combined: false)
+            try await deliverBesideProfiles(combined: false)
         }
 
         @Test func combinedClientPressureDuringXwaylandStalls() async throws {
-            try await measureProfiles(combined: true)
+            try await deliverBesideProfiles(combined: true)
         }
 
-        private func measureProfiles(combined: Bool) async throws {
+        private func deliverBesideProfiles(combined: Bool) async throws {
             try await TestSession.run { session in
                 if combined {
                     _ = try Kitty.launch(
@@ -748,26 +754,27 @@ extension SessionTests {
                         let missed = after.missedDeadlines - before.missedDeadlines
                         if combined { try #require(session.processID(of: "Xwayland") == server) }
                         let label = combined ? "Combined" : "Profile"
-                        print(
+                        TestSession.report(
                             "Response \(label) pair=\(pair) loaded=\(loaded) start=\(start) end=\(monotonicNS()) ns=\(responses)"
                         )
-                        print(
+                        TestSession.report(
                             "\(label) pair=\(pair) loaded=\(loaded) missed=\(missed) ns=\(inputs)")
                     }
                 }
             }
         }
 
-        @Test(arguments: [800, 3840])
+        @Test(.kmsTier, arguments: [800, 3840])
         func fullImage(width: Int) async throws {
-            try await Self.measure(
-                loaded: false, width: width, height: width == 800 ? 600 : 2160, fullOutput: true)
+            try await Self.deliver(
+                width: width, height: width == 800 ? 600 : 2160, fullOutput: true)
         }
 
         /// The display serves 256 connections. It closes each one past that
         /// at once, the clients it serves keep their input meanwhile, and it
         /// admits a connection again once the others have left.
-        @Test func connectionsPastTheDisplaysLimitAreClosedWhileOthersAreServed() async throws {
+        @Test(.kmsTier)
+        func connectionsPastTheDisplaysLimitAreClosedWhileOthersAreServed() async throws {
             let file = FileManager.default.temporaryDirectory
                 .appendingPathComponent("nucleus-limit-\(UUID().uuidString)")
             defer { try? FileManager.default.removeItem(at: file) }
@@ -825,26 +832,23 @@ extension SessionTests {
 
         /// A client that repaints 64 rows of a 3840×2160 image and damages
         /// only those shows them, and nothing else changes.
-        @Test func changedRows() async throws {
-            try await Self.measure(
-                loaded: false, width: 3840, height: 2160, fullOutput: true,
-                content: .rows(1000..<1064))
+        @Test(.kmsTier) func changedRows() async throws {
+            try await Self.deliver(
+                width: 3840, height: 2160, fullOutput: true, content: .rows(1000..<1064))
         }
 
         /// A client whose images the GPU draws shows each of them.
-        @Test func gpuImages() async throws {
-            try await Self.measure(
-                loaded: false, width: 3840, height: 2160, fullOutput: true, content: .gpu)
+        @Test(.kmsTier) func gpuImages() async throws {
+            try await Self.deliver(width: 3840, height: 2160, fullOutput: true, content: .gpu)
         }
 
-        /// `phases` commits each a further step of the refresh after the last
-        /// presentation, so the samples cover every point a client can
-        /// commit at. With `keys`, precede each commit with a key alone.
-        /// Otherwise precede it with a key and a capture.
-        fileprivate static func measure(
-            loaded: Bool, width: Int, height: Int, fullOutput: Bool,
-            recordTiming: Bool = false, content: DeliveryContent = .image, phases: Bool = false,
-            keys: Bool = false
+        /// Present one image at a time, each after a key and before a
+        /// capture. `phases` instead commits each a further step of the
+        /// refresh after the last presentation, so the samples cover every
+        /// point a client can commit at, after a key when `keys` is set.
+        fileprivate static func deliver(
+            loaded: Bool = false, width: Int, height: Int, fullOutput: Bool = false,
+            content: DeliveryContent = .image, phases: Bool = false, keys: Bool = false
         )
             async throws
         {
@@ -869,31 +873,26 @@ extension SessionTests {
                 try await session.awaitQuiet(output)
                 let pressure = loaded ? try DeliveryPressure(session) : nil
                 let label =
-                    (phases ? (keys ? "keyed-phases-" : "phases-") : "")
-                    + (band != nil
-                        ? "rows-\(width)x\(height)"
-                        : gpu
-                            ? "gpu-\(width)x\(height)"
-                            : fullOutput
-                                ? "full-\(width)x\(height)" : (loaded ? "pressure" : "delivery"))
+                    (phases ? (keys ? "keyed-phases-" : "phases-") : loaded ? "pressure-" : "")
+                    + (band != nil ? "rows" : gpu ? "gpu" : "image") + "-\(width)x\(height)"
                 for _ in 0..<3 {
                     try pressure?.begin()
                     _ = try client.input(session)
                     _ = try client.present(rows: band)
-                    // Phased commits read no pixels, so they also run where
-                    // a capture of the display is not taken.
                     if !phases { _ = try client.capture(window.frame, fullOutput: fullOutput) }
                     try pressure?.finish()
                 }
-                let recorder = recordTiming ? TestEventRecorder(session.client) : nil
+                // Event delivery adds work, so measure key, presentation and
+                // capture without it.
+                let recorder =
+                    phases || !TestSession.measures ? TestEventRecorder(session.client) : nil
                 try await recorder?.awaitWatching()
                 var presentations: [UInt64] = []
-                var inputs: [[UInt64]] = []
                 let before = try #require(try session.frames().first { $0.output == output })
                 // Starting a session raises the GPU's clocks for the first
-                // seconds. On the machine's own display keep committing long
-                // enough to sample the clocks the driver settles at.
-                let pairs = TestSession.measures ? (TestSession.tier == .seat ? 20 : 10) : 1
+                // seconds. Keep committing long enough to sample the clocks
+                // the driver settles at.
+                let pairs = TestSession.measures ? 20 : 1
                 let perSide = 25
                 for pair in 0..<pairs {
                     for side in 0..<2 {
@@ -918,43 +917,34 @@ extension SessionTests {
                                         client.lastPresentation - client.lastInputStart)
                                     phaseWaits.append(delay)
                                 }
-                                if recordTiming { presentations.append(client.lastPresentation) }
+                                presentations.append(client.lastPresentation)
                                 continue
                             }
                             try pressure?.begin()
                             let key = try client.input(session)
                             let present = try client.present(rows: band)
                             // Only one input is outstanding. Its matching
-                            // feedback and alternating pixels must both pass
+                            // feedback and captured pixels must both pass
                             // before the next sample can start.
                             responses.append(client.lastPresentation - client.lastInputStart)
                             let capture = try client.capture(window.frame, fullOutput: fullOutput)
                             try pressure?.finish()
                             samples.append([key, present, capture])
-                            if recordTiming {
-                                let stamp = client.lastPresentation
-                                presentations.append(stamp)
-                                // The wire carries the low 32 bits of monotonic
-                                // milliseconds. Keep that precision explicit.
-                                inputs.append([
-                                    stamp, client.lastInputStart,
-                                    UInt64(client.lastKeyMilliseconds),
-                                    client.lastInputStart + key, stamp - present,
-                                    client.lastFeedbackReceipt,
-                                ])
-                            }
+                            presentations.append(client.lastPresentation)
                         }
-                        print("Wayland \(label) pair=\(pair) side=\(side) ns=\(samples)")
+                        TestSession.report(
+                            "Wayland \(label) pair=\(pair) side=\(side) ns=\(samples)")
                         if !responses.isEmpty {
-                            print("Wayland response \(label) input-to-presentation ns=\(responses)")
+                            TestSession.report(
+                                "Wayland response \(label) input-to-presentation ns=\(responses)")
                         }
                         if !phaseWaits.isEmpty {
-                            print("Wayland phase wait \(label) ns=\(phaseWaits)")
+                            TestSession.report("Wayland phase wait \(label) ns=\(phaseWaits)")
                         }
                     }
                 }
+                try reportCompositorUsage(session)
                 if let recorder {
-                    try reportCompositorUsage(session)
                     let last = try #require(presentations.last)
                     _ = try await recorder.awaitEvent {
                         $0.kind == .framePresented && $0.output == output
@@ -966,9 +956,6 @@ extension SessionTests {
                         if let shown = event.presentation, let composition = shown.composition {
                             timings[shown.presentationNanoseconds] = composition
                         }
-                    }
-                    for input in inputs {
-                        print("Wayland input flip-inject-keyMs-receipt-commit-feedback=\(input)")
                     }
                     for stamp in presentations {
                         let frame = try #require(timings[stamp])
@@ -982,42 +969,39 @@ extension SessionTests {
                             stamp, frame.requestedNanoseconds ?? 0, frame.armedNanoseconds,
                             frame.earliestNanoseconds, frame.previousCutoffNanoseconds ?? 0,
                         ]
-                        print("Wayland selection ns=\(selection)")
+                        TestSession.report("Wayland selection ns=\(selection)")
                         let timeline = [
                             frame.scheduledNanoseconds, frame.startNanoseconds,
                             frame.sceneNanoseconds ?? 0, frame.commitNanoseconds ?? 0,
                             frame.readyNanoseconds ?? 0, frame.targetNanoseconds, stamp,
                             frame.compiledPipelines,
                         ]
-                        print("Wayland composition ns=\(timeline)")
+                        TestSession.report("Wayland composition ns=\(timeline)")
                     }
                 }
-                if let pressure {
-                    print("Wayland blocked reader replacements=\(pressure.blockedReplacements)")
-                    #expect(pressure.blockedReplacements > 0)
-                }
+                if let pressure { #expect(pressure.blockedReplacements > 0) }
                 let after = try #require(try session.frames().first { $0.output == output })
                 #expect(
                     after.presentedFrames >= before.presentedFrames + UInt64(pairs * 2 * perSide))
-                print(
+                TestSession.report(
                     "Wayland \(label) refresh_ns=\(after.refreshNanoseconds) presented=\(after.presentedFrames - before.presentedFrames) missed=\(after.missedDeadlines - before.missedDeadlines)"
                 )
             }
         }
-    }
-}
 
-extension SessionTests {
-    /// Observe composition in a separate session so control event delivery
-    /// does not change the latency reference. Match by output and timestamp.
-    @MainActor @Suite(.kmsTier)
-    struct WaylandFrameTimingTests {
+        /// A translucent 4K window blends to the same pixel whether the
+        /// compositor holds its image or copies it afresh, and whether the
+        /// frame is captured.
         @Test func residentAndFresh4K() async throws {
             let configuration = """
                 {"config_version": 1, "outputs": [{"name": "@CONNECTOR-1@",
                  "scale": 1, "mode": {"width": 3840, "height": 2160, "refresh": 60, "custom": true}}]}
                 """
-            try await TestSession.run(configuration: configuration) { session in
+            // The machine's own display keeps its mode.
+            let virtual = TestSession.tier == .kms
+            try await TestSession.run(configuration: virtual ? configuration : nil) { session in
+                let mode = try #require(try session.outputs().first?.mode)
+                try #require(mode.width == 3840 && mode.height == 2160)
                 let client = try DeliveryClient(
                     session, width: 3840, height: 2160, verifyPixels: false, alpha: true)
                 let window = try await session.awaitWindow {
@@ -1043,35 +1027,13 @@ extension SessionTests {
                             }
                             stamps.append(client.lastPresentation)
                         }
-                        print("Opacity block=\(block) case=\(mode) flip_ns=\(stamps)")
+                        TestSession.report("Opacity block=\(block) case=\(mode) flip_ns=\(stamps)")
                     }
                 }
-                #expect(references.count == 2 && references[true] != references[false])
+                #expect(references.count == 2)
+                if virtual { #expect(references[true] != references[false]) }
                 try reportCompositorUsage(session)
-                print("Opacity RGB \(references)")
             }
-        }
-
-        @Test func fullImageComposition() async throws {
-            try await WaylandDeliveryTests.measure(
-                loaded: false, width: 3840,
-                height: 2160, fullOutput: true, recordTiming: true)
-        }
-
-        @Test func changedRowsComposition() async throws {
-            try await WaylandDeliveryTests.measure(
-                loaded: false, width: 3840,
-                height: 2160, fullOutput: true, recordTiming: true, content: .rows(1000..<1064))
-        }
-
-        /// A client that commits at every point of the refresh, with nothing
-        /// else asking for frames: alone, and after a key each time.
-        @Test(arguments: DeliveryContent.phased, [false, true])
-        func commitPhases(content: DeliveryContent, keys: Bool) async throws {
-            try await WaylandDeliveryTests.measure(
-                loaded: false, width: 3840,
-                height: 2160, fullOutput: true, recordTiming: true, content: content, phases: true,
-                keys: keys)
         }
     }
 
@@ -1126,12 +1088,13 @@ extension SessionTests {
             }
         }
 
-        /// The window stays one muted color. Nothing visible changes.
+        /// A client that commits at every point of the refresh, with nothing
+        /// else asking for frames: alone, and after a key each time. The
+        /// window stays one muted color. Nothing visible changes.
         @Test(arguments: DeliveryContent.phased, [false, true])
         func commitPhasesOnTheOwnDisplay(content: DeliveryContent, keys: Bool) async throws {
-            try await WaylandDeliveryTests.measure(
-                loaded: false, width: 3840, height: 2160, fullOutput: false,
-                recordTiming: true, content: content, phases: true, keys: keys)
+            try await WaylandDeliveryTests.deliver(
+                width: 3840, height: 2160, content: content, phases: true, keys: keys)
         }
     }
 }

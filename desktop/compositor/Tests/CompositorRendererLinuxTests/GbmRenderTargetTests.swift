@@ -1,4 +1,3 @@
-import Dispatch
 import Drm
 import Gbm
 internal import DmaBufLayout
@@ -108,8 +107,7 @@ import VulkanC
         }
     }
 
-    /// Compare allocation only. The Vulkan-export control must never reach
-    /// a display. Keep three imports alive across each size transition.
+    /// Keep three imports alive across each size transition.
     @Test func gpuDRM_retiringGbmTargetsReleaseTheirDescriptors() throws {
         let path = try requireProvisionedDrmRenderNode()
         let node = try requireValue(DrmDeviceLifetime(openingNode: path), "no render node")
@@ -134,26 +132,14 @@ import VulkanC
                         let retired = pool.removeFirst().fileDescriptor
                         #expect(fcntl(retired, F_GETFD) == -1 && errno == EBADF)
                     }
-                    let start = DispatchTime.now().uptimeNanoseconds
                     let image = try requireValue(
                         GbmRenderTarget(
                             device: device, gbm: gbm, width: width, height: height,
                             drmFormat: format, modifiers: modifiers), "GBM allocation failed")
-                    let imported = DispatchTime.now().uptimeNanoseconds
                     pool.append(image)
                     let bytes = lseek(image.fileDescriptor, 0, SEEK_END)
                     #expect(bytes >= Int(width * height * 4))
                     #expect(lseek(image.fileDescriptor, 0, SEEK_SET) == 0)
-                    let before = DispatchTime.now().uptimeNanoseconds
-                    let control = VulkanDmaBuf.allocate(
-                        device: device, width: width, height: height,
-                        format: vulkanFormatForDrm(format),
-                        usage: DmaBufImageUse.renderTarget.usage.rawValue,
-                        modifiers: [image.modifier], report: { print($0) })
-                    let after = DispatchTime.now().uptimeNanoseconds
-                    print(
-                        "width=\(width) bytes=\(bytes) import_ns=\(imported - start) export_ns=\(control == nil ? 0 : after - before)"
-                    )
                 }
             }
         }

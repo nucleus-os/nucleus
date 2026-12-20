@@ -210,13 +210,14 @@ implementation and qualification records.
   mechanical, regenerating the skill. Never bypass the hook with `--no-verify`
   to push a failure. Keep repository-wide reformatting out of functional
   changes.
-- Run [GPU-influenced benchmarks](docs/graphics/render-benchmarking.md) with
-  an active physical display on the GPU driving it. Measure presentation
-  on that physical output. Record the display mode, render and scanout
-  devices, clock policy and background load. Use headless or virtual runs
-  for correctness, stress tests or diagnosis. Confirm performance findings
-  on physical output before acting on them. If unavailable, report the
-  physical measurement as outstanding.
+- [Measure anything the GPU influences](docs/graphics/render-benchmarking.md)
+  (benchmarks, profiles, traces, frame pacing, latency) on the physical
+  display that GPU drives. Record the display mode, render and scanout
+  devices, clock policy and background load. If that display is unavailable,
+  report the measurement as outstanding.
+- Headless and virtual runs judge correctness only. A test there may use a
+  timeout, step a fake clock or check order, but it never passes, fails or
+  reports on how long GPU work took or how smoothly frames arrived.
 - Never check in the records a benchmark or profile exports. Write them below
   `.nucleus/` and record the findings in the owning document. Git ignores
   `*.csv`: only a file that a build or check reads earns an exception in

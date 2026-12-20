@@ -325,13 +325,11 @@ reports late:
 
 Each callback and feedback resolves once. Deliberately settling with the
 current lock, the current revision or any reply fails these tests. On
-December 19, 2026 the virtual KMS lanes passed on the RTX 4090. In one
-traced `fullImageComposition` run on each side of the change, desktop
-dispatch took 0.583 ms at the median on both. [Physical transitions](render-benchmarking.md#across-the-request-contract)
-cost the same too.
+December 19, 2026 the virtual KMS lanes passed on the RTX 4090. [Physical transitions](render-benchmarking.md#across-the-request-contract)
+cost the same on each side of the change.
 
-That trace shows 503 of 1,042 requests finding nothing new, and 504 of
-1,045 before the contract. Each is the first request after a flip.
+A virtual 4K trace shows 503 of 1,042 requests finding nothing new, and 504
+of 1,045 before the contract. Each is the first request after a flip.
 Attribute that demand before Phase 4 changes scheduling.
 
 The cursor image, scanout candidates and client imports still reach the

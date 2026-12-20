@@ -30,8 +30,10 @@ struct LinuxHostFixtureApp: App {
     }
 }
 
-/// Virtual-session probe. Only one input is outstanding. The second
-/// handler delays publication and the third publishes a new SkSL effect.
+/// Session probe. Only one input is outstanding. The second handler delays
+/// publication and the third publishes a new SkSL effect. The two colors are
+/// muted and nearly equal in brightness, so nothing flashes on a display
+/// someone watches.
 @MainActor
 private final class FrameResponseView: View {
     private var sequence = 0
@@ -49,7 +51,7 @@ private final class FrameResponseView: View {
 
     override func draw(in context: GraphicsContext) {
         let color =
-            sequence.isMultiple(of: 2) ? Color(0.12, 0.21, 0.42, 1) : Color(0.42, 0.21, 0.12, 1)
+            sequence.isMultiple(of: 2) ? Color(0.20, 0.21, 0.24, 1) : Color(0.24, 0.21, 0.20, 1)
         if sequence == 3 {
             let shader = Shader(
                 sksl: "uniform float4 tint; half4 main(float2 p) { return half4(tint); }",

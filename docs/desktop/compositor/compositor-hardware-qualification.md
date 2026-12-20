@@ -390,16 +390,17 @@ range changes and teardown. The application and shell graphs reach
 the system GBM binding. Android Vulkan and standalone NucleusGPU
 do not. The Linux SDK release and consumer checks passed.
 
-Run `GbmRenderTargetTests` in the DRM lane for the offscreen comparison.
-On the shared desktop, run `20261217T004956.076Z-1094107791` measured
+Run `GbmRenderTargetTests` in the DRM lane to check that replaced targets
+release their descriptors. It reports no times. On the shared desktop,
+run `20261217T004956.076Z-1094107791` of an earlier version measured
 33,423,360 bytes per 4K ARGB8888 allocation and 8,847,360 at 1080p.
 Three 4K slots account for 100,270,080 bytes of DMA-BUF storage.
 Count imported memory once. This excludes intermediate images and
 storage retained by GPU submissions or other processes. The first
 three 4K allocations including import took 488–594 µs each, then
 329–335 µs after cycling through 1080p. The matching offscreen Vulkan
-exports took 179–259 µs and 65–73 µs respectively. The fixture checks
-descriptor closure on replacement. These are creation costs only.
+exports took 179–259 µs and 65–73 µs respectively. These are offscreen
+creation costs, not a cost on the physical display.
 
 The physical terminal checks passed at 1× and 1.75×. With an independent
 application built from the Linux SDK slice, the Nucleus compositor

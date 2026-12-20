@@ -51,11 +51,16 @@ package final class TestSession {
             ?? .kms
     }
 
-    /// Whether the lane measures: a test that takes timings then collects
-    /// enough samples for a distribution. Otherwise it takes the few that
-    /// its own checks need.
-    nonisolated package static var measures: Bool {
-        ProcessInfo.processInfo.environment["NUCLEUS_TEST_SESSION_MEASURE"] == "1"
+    /// Whether the run's timings are measurements, which only the machine's
+    /// own display gives: there the GPU works for a display it drives. A
+    /// test then collects enough samples for a distribution and judges how
+    /// smoothly frames arrive. On virtual displays it judges behavior alone,
+    /// from the few samples its checks need.
+    nonisolated package static var measures: Bool { tier == .seat }
+
+    /// Print a measurement where the run takes any.
+    nonisolated package static func report(_ measurement: @autoclosure () -> String) {
+        if measures { print(measurement()) }
     }
 
     /// Whether the user confirmed the run at the machine and can act on a
