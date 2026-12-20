@@ -17,7 +17,7 @@ class sk_sp;
 namespace nucleus::text {
 
 using ParagraphPtr = std::shared_ptr<::skia::textlayout::Paragraph>;
-using ParagraphBorrowBody = void (*)(uintptr_t paragraph, void *bodyContext);
+using ParagraphBorrowBody = void (*)(uintptr_t picture, float width, void *bodyContext);
 
 uint64_t registerParagraph(ParagraphPtr paragraph, float layoutWidth) noexcept;
 uint64_t registerParagraph(

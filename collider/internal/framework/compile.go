@@ -706,6 +706,7 @@ func (c compilation) cFlags(ctx context.Context, env *task.Env, chain toolchain,
 	for _, path := range paths {
 		flags = append(flags, "-I", path)
 	}
+	flags = append(flags, c.Flags...)
 	for _, define := range c.Defines {
 		flags = append(flags, "-D"+define)
 	}

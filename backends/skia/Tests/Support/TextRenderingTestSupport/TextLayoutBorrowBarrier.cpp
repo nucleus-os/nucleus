@@ -7,7 +7,7 @@
 namespace {
 
 using TextLayoutBorrowBody =
-    void (*)(uintptr_t paragraph, void *bodyContext);
+    void (*)(uintptr_t picture, float width, void *bodyContext);
 
 extern "C" bool nucleus_skia_borrow_text_layout(
     uint64_t handle,
@@ -45,11 +45,11 @@ struct TextLayoutBorrowBarrier::Impl final {
 namespace {
 
 void blockingBorrowBody(
-    uintptr_t paragraph,
+    uintptr_t picture, float,
     void *rawImpl) {
   auto *impl =
       static_cast<TextLayoutBorrowBarrier::Impl *>(rawImpl);
-  if (paragraph == 0 || impl == nullptr) {
+  if (picture == 0 || impl == nullptr) {
     return;
   }
   std::unique_lock lock(impl->mutex);
@@ -62,9 +62,9 @@ void blockingBorrowBody(
 }
 
 void markBorrowBody(
-    uintptr_t paragraph,
+    uintptr_t picture, float,
     void *rawInvoked) {
-  if (paragraph != 0 && rawInvoked != nullptr) {
+  if (picture != 0 && rawInvoked != nullptr) {
     *static_cast<bool *>(rawInvoked) = true;
   }
 }

@@ -1,6 +1,8 @@
 #include <nucleus/text/TextRegistry.hpp>
 
 #include <include/core/SkFontMgr.h>
+#include <include/core/SkPicture.h>
+#include <include/core/SkPictureRecorder.h>
 #if defined(__APPLE__)
 #include <include/ports/SkFontMgr_mac_ct.h>
 #elif defined(_WIN32)
@@ -29,6 +31,7 @@ namespace {
 
 struct ParagraphRecord final {
   ParagraphPtr paragraph;
+  sk_sp<SkPicture> picture;
   float layoutWidth{0.0f};
   uint32_t refCount{1};
 };
@@ -86,12 +89,20 @@ uint64_t registerParagraph(ParagraphPtr paragraph, float layoutWidth) noexcept {
       handle = g_next_handle.fetch_add(1, std::memory_order_relaxed);
     }
 
-    std::lock_guard<std::mutex> lock(g_paragraph_mutex);
-    g_paragraphs.emplace(handle, ParagraphRecord{
+    // Include overhangs and shadows outside the layout box.
+    SkPictureRecorder recorder;
+    constexpr float extent = 2147483647.0f;
+    const auto bounds = SkRect::MakeLTRB(-extent, -extent, extent, extent);
+    paragraph->paint(recorder.beginRecording(bounds), 0, 0);
+    ParagraphRecord record{
         .paragraph = std::move(paragraph),
+        .picture = recorder.finishRecordingAsPicture(),
         .layoutWidth = layoutWidth,
         .refCount = 1,
-    });
+    };
+    if (!record.picture) return 0;
+    std::lock_guard<std::mutex> lock(g_paragraph_mutex);
+    g_paragraphs.emplace(handle, std::move(record));
     return handle;
   } catch (...) {
     return 0;
@@ -124,6 +135,7 @@ void retainParagraph(uint64_t handle) noexcept {
 
 void releaseParagraph(uint64_t handle) noexcept {
   try {
+    decltype(g_paragraphs)::node_type retired;
     if (handle == 0) {
       return;
     }
@@ -133,7 +145,7 @@ void releaseParagraph(uint64_t handle) noexcept {
       return;
     }
     if (it->second.refCount <= 1) {
-      g_paragraphs.erase(it);
+      retired = g_paragraphs.extract(it);
     } else {
       it->second.refCount -= 1;
     }
@@ -162,11 +174,16 @@ bool borrowParagraph(
     if (handle == 0 || body == nullptr) {
       return false;
     }
-    ParagraphPtr paragraph = lookupParagraph(handle);
-    if (!paragraph) {
-      return false;
+    sk_sp<SkPicture> picture;
+    float width;
+    {
+      std::lock_guard<std::mutex> lock(g_paragraph_mutex);
+      auto it = g_paragraphs.find(handle);
+      if (it == g_paragraphs.end()) return false;
+      picture = it->second.picture;
+      width = it->second.layoutWidth;
     }
-    body(reinterpret_cast<uintptr_t>(paragraph.get()), bodyContext);
+    body(reinterpret_cast<uintptr_t>(picture.get()), width, bodyContext);
     return true;
   } catch (...) {
     return false;

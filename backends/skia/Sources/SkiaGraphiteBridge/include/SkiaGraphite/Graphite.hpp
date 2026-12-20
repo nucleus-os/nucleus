@@ -531,7 +531,7 @@ Shader makeRuntimeShaderWithImage(
     std::span<const float> uniforms [[clang::noescape]], const Image &child) noexcept;
 
 using TextLayoutBorrowBody =
-    void (*)(uintptr_t paragraph, void *bodyContext);
+    void (*)(uintptr_t picture, float width, void *bodyContext);
 using TextLayoutBorrow =
     bool (*)(
         uint64_t handle,

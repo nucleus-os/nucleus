@@ -61,8 +61,7 @@ type Module struct {
 	Cxx bool
 	// SwiftDefines are Swift compilation conditions for its own sources.
 	SwiftDefines []Setting
-	// Flags are further swiftc arguments a third-party module's own
-	// package compiles it with.
+	// Flags are additional arguments to the module's compiler (swiftc or Clang).
 	Flags []string
 	// Defines are C and C++ preprocessor definitions for its own sources.
 	Defines []Setting

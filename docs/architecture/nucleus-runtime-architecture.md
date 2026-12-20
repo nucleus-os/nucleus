@@ -1139,6 +1139,12 @@ Recheck these observations when the draw vocabulary or driver changes.
 
 ### Presentation clocks
 
+Before a layout crosses to a presentation owner, the text backend records
+its paint operations once into an immutable Skia picture. The UI queries
+the original paragraph. Recorders borrow only the picture and layout width.
+The registry lock protects table access and never spans replay or final
+resource destruction.
+
 Every frame Nucleus produces aims at a presentation the platform names, and
 everything in the frame is sampled at that presentation's time.
 

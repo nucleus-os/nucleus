@@ -598,6 +598,13 @@ resources, then destroys the Graphite context and Vulkan owners.
 
 ### Platform clocks and application connections
 
+First freeze text drawing at layout creation so no recorder mutates the
+paragraph queried by the UI. Then establish bounded delivery of frame
+targets with the Linux connection migration. Configure ordering must be
+settled before submission can run independently of window policy. Apply
+that frame contract to the macOS run loop next, then to Android together
+with device ownership so detach drains work on the submitting looper.
+
 Presentation clocks move with render authority, so a surface keeps presenting
 while its main actor is busy:
 
@@ -623,12 +630,10 @@ while its main actor is busy:
   the main actor as a message carrying its `FrameTarget`. Android stops
   treating the JNI frame-callback thread as `MainActor`. Its host uses the
   same render-device owner and typed handoff as the compositor.
-- A text layout is one Skia paragraph that the UI actor queries and the
-  recorder paints. Painting fills a glyph cache in each of its lines, and
-  the [text registry](../../backends/skia/Sources/TextBackendNative/TextRegistry.cpp)
-  locks only its table. Give the recorder text nothing else changes before
-  an application's renderer leaves the UI actor. The compositor draws no
-  text layouts.
+- The [text registry](../../backends/skia/Sources/TextBackendNative/TextRegistry.cpp)
+  records an immutable picture before publishing a layout. Only the UI
+  queries the paragraph. Recording fills its mutable glyph caches before
+  any renderer can borrow the picture.
 
 Exercise the shipped hosts at their current level of support. Use the
 existing Android Vulkan presenter and deterministic scenes before NitroUI

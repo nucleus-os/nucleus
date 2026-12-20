@@ -10,8 +10,8 @@
 #include <cstring>
 #include <limits>
 
-#include "modules/skparagraph/include/Paragraph.h"
-#include "modules/skparagraph/include/ParagraphPainter.h"
+#include "include/core/SkPicture.h"
+#include "include/utils/SkPaintFilterCanvas.h"
 #include "include/core/SkColorFilter.h"
 #include "include/core/SkData.h"
 #include "include/core/SkMatrix.h"
@@ -874,35 +874,18 @@ extern "C" bool nucleus_skia_borrow_text_layout(
 }
 
 namespace {
-// Only plain, single-foreground runs use this painter. SkParagraph retains
-// the glyph blobs, positioning and line clips. Change a local paint copy.
-class ForegroundPainter final : public ::skia::textlayout::ParagraphPainter {
+// Only plain, single-foreground runs use this filter.
+class ForegroundPainter final : public SkPaintFilterCanvas {
 public:
     ForegroundPainter(SkCanvas *canvas, Color color)
-        : canvas_(canvas), color_{color.r, color.g, color.b, 1} {}
+        : SkPaintFilterCanvas(canvas), color_{color.r, color.g, color.b, 1} {}
 
-    void drawTextBlob(const sk_sp<SkTextBlob>& blob, SkScalar x, SkScalar y,
-                      const SkPaintOrID& source) override {
-        const auto *original = std::get_if<SkPaint>(&source);
-        SkPaint paint = original ? *original : SkPaint{};
+    bool onFilter(SkPaint& paint) const override {
         paint.setColor(color_, nullptr);
-        canvas_->drawTextBlob(blob, x, y, paint);
+        return true;
     }
 
-    void save() override { canvas_->save(); }
-    void restore() override { canvas_->restore(); }
-    void translate(SkScalar x, SkScalar y) override { canvas_->translate(x, y); }
-    void clipRect(const SkRect& rect) override { canvas_->clipRect(rect); }
-
-    // Rich text always goes through Skia's standard painter.
-    void drawTextShadow(const sk_sp<SkTextBlob>&, SkScalar, SkScalar, SkColor, SkScalar) override {}
-    void drawRect(const SkRect&, const SkPaintOrID&) override {}
-    void drawFilledRect(const SkRect&, const DecorationStyle&) override {}
-    void drawPath(const SkPath&, const DecorationStyle&) override {}
-    void drawLine(SkScalar, SkScalar, SkScalar, SkScalar, const DecorationStyle&) override {}
-
 private:
-    SkCanvas *canvas_;
     SkColor4f color_;
 };
 
@@ -914,19 +897,17 @@ struct TextLayoutPaintContext final {
 };
 
 void paintBorrowedTextLayout(
-    uintptr_t borrowedParagraph,
+    uintptr_t borrowedPicture,
+    float layoutWidth,
     void *rawContext) noexcept {
     interopVoid([&] {
-    auto *paragraph =
-        reinterpret_cast<::skia::textlayout::Paragraph *>(
-            borrowedParagraph);
+    auto *picture = reinterpret_cast<const SkPicture *>(borrowedPicture);
     auto *context =
         static_cast<TextLayoutPaintContext *>(rawContext);
-    if (paragraph == nullptr || context == nullptr) {
+    if (picture == nullptr || context == nullptr) {
         return;
     }
 
-    const float layoutWidth = paragraph->getMaxWidth();
     const float scale =
         (layoutWidth > 0.0f && context->dst.width > 0.0f)
         ? context->dst.width / layoutWidth
@@ -944,9 +925,9 @@ void paintBorrowedTextLayout(
     }
     if (context->overrideForeground) {
         ForegroundPainter filtered(context->canvas, context->color);
-        paragraph->paint(&filtered, 0.0f, 0.0f);
+        picture->playback(&filtered);
     } else {
-        paragraph->paint(context->canvas, 0.0f, 0.0f);
+        picture->playback(context->canvas);
     }
     if (context->color.a < 1.0f) {
         context->canvas->restore();

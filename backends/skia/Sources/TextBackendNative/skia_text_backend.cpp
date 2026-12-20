@@ -8,6 +8,7 @@
 
 #include "include/core/SkColor.h"
 #include "include/core/SkCanvas.h"
+#include "include/core/SkPicture.h"
 #include "include/core/SkFont.h"
 #include "include/core/SkFontTypes.h"
 #include "include/core/SkString.h"
@@ -853,12 +854,14 @@ void TextLayoutService::invalidateFontCollection() const noexcept
 bool TextLayoutService::paint(uint64_t handle, SkCanvas *canvas, float x, float y) const noexcept
 {
     return interopOr(false, [&] {
-        auto paragraph = lookupParagraph(handle);
-        if (!paragraph || !canvas) {
-            return false;
-        }
-        paragraph->paint(canvas, x, y);
-        return true;
+        if (!canvas) return false;
+        struct Destination { SkCanvas *canvas; float x, y; } dst{canvas, x, y};
+        return borrowParagraph(handle, &dst, [](uintptr_t picture, float, void *raw) {
+            auto &target = *static_cast<Destination *>(raw);
+            SkAutoCanvasRestore restore(target.canvas, true);
+            target.canvas->translate(target.x, target.y);
+            reinterpret_cast<const SkPicture *>(picture)->playback(target.canvas);
+        });
     });
 }
 
