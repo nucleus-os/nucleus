@@ -25,27 +25,27 @@ internal import VulkanC
 
 /// What the renderer asks of the presenter that puts its frames on outputs.
 @MainActor
-package protocol RendererPresenter: AnyObject {
+protocol RendererPresenter: AnyObject {
     /// Retain this explicitly synchronized attachment for potential
-    /// scanout. The presenter takes ownership of the acquire descriptor.
+    /// scanout.
     func clientBufferImported(
-        _ buffer: ImportedClientBuffer, attachment: ClientAttachment, acquireFenceFD: Int32)
+        _ buffer: ImportedClientBuffer, attachment: ClientAttachment, acquireFence: SyncFile)
     /// `clientSurfaceID`'s current buffer is replaced or the surface is gone.
     func clientBufferReleased(_ clientSurfaceID: UInt64)
 }
 
 /// One commit's release authority. Each independent reader holds this
 /// object from admission through retirement. Losing a surface or cancelling
-/// delivery cannot manufacture a completion.
-@MainActor
-package final class ClientAttachment {
-    private let retired: @MainActor () -> Void
+/// delivery cannot manufacture a completion. The renderer and a display can
+/// each be the last reader, so `retired` runs on either's thread.
+package final class ClientAttachment: Sendable {
+    private let retired: @Sendable () -> Void
 
-    package init(retired: @escaping @MainActor () -> Void) {
+    package init(retired: @escaping @Sendable () -> Void) {
         self.retired = retired
     }
 
-    isolated deinit { retired() }
+    deinit { retired() }
 }
 
 /// A client dma-buf as the renderer imported it.
@@ -85,15 +85,15 @@ package struct ImportedClientBuffer {
     let device: DrmDeviceLifetime
     /// The render node's `dev_t`, which names it to clients.
     package let renderNodeID: UInt64
-    package weak var presenter: (any RendererPresenter)?
+    weak var presenter: (any RendererPresenter)?
 
     /// Adjust the colors `outputID` shows, from its next frame.
     package func setColorAdjustment(_ adjustment: OutputColorAdjustment, outputID: UInt64) {
         core.setColorAdjustment(outputID: outputID, adjustment)
     }
 
-    /// Diagnostic duplicates of the acquire sync_files installed in the core.
-    private var pendingClientAcquireFenceDiagnostics: [UInt64: DiagnosticSyncFile] = [:]
+    /// The acquire fences of the buffers the core shows next, for traces.
+    private var pendingClientAcquires: [UInt64: SyncFile] = [:]
 
     /// The render device and its driver, as session evidence.
     package var deviceDescription: String { String(describing: core.gpu.deviceIdentity) }
@@ -197,35 +197,32 @@ package struct ImportedClientBuffer {
         _ buffer: ImportedClientBuffer, attachment: ClientAttachment, acquireFence: Int32?
     ) -> Bool {
         let id = buffer.clientSurfaceID
-        let acquireFenceFD: Int32
+        var acquire: SyncFile?
+        // The core consumes the descriptor it waits on.
+        var consumed: Int32 = -1
         if let acquireFence {
-            acquireFenceFD = fcntl(acquireFence, F_DUPFD_CLOEXEC, 0)
+            acquire = SyncFile(duplicating: acquireFence)
+            consumed = fcntl(acquireFence, F_DUPFD_CLOEXEC, 0)
             // Read without its fence, the buffer could show half drawn.
-            guard acquireFenceFD >= 0 else { return false }
-        } else {
-            acquireFenceFD = -1
+            guard acquire != nil, consumed >= 0 else {
+                if consumed >= 0 { close(consumed) }
+                return false
+            }
         }
-        let diagnostic = DiagnosticSyncFile(duplicating: acquireFenceFD)
-        let presenterFence =
-            acquireFenceFD >= 0 ? fcntl(acquireFenceFD, F_DUPFD_CLOEXEC, 0) : -1
         guard
             core.registerSurfaceTexture(
                 clientSurfaceID: id, fd: buffer.fd, width: buffer.width, height: buffer.height,
                 drmFormat: buffer.drmFormat, modifier: buffer.modifier, planes: buffer.planes,
-                contentGeneration: core.freshContentGeneration(), acquireFenceFd: acquireFenceFD,
+                contentGeneration: core.freshContentGeneration(), acquireFenceFd: consumed,
                 retaining: attachment, bufferIdentity: buffer.identity, content: buffer.content)
-        else {
-            if presenterFence >= 0 { close(presenterFence) }
-            return false
-        }
-        pendingClientAcquireFenceDiagnostics[id] = diagnostic
-        if let presenter, presenterFence >= 0 {
-            presenter.clientBufferImported(
-                buffer, attachment: attachment, acquireFenceFD: presenterFence)
+        else { return false }
+        pendingClientAcquires[id] = acquire
+        if let acquire {
+            presenter?.clientBufferImported(
+                buffer, attachment: attachment, acquireFence: acquire)
         } else {
-            // An implicit attachment or an unavailable acquire duplicate
-            // can only be composed. Discard the previous plane candidate.
-            if presenterFence >= 0 { close(presenterFence) }
+            // An implicit attachment can only be composed. Discard the
+            // previous plane candidate.
             presenter?.clientBufferReleased(id)
         }
         return true
@@ -243,7 +240,7 @@ package struct ImportedClientBuffer {
     package func registerClientUpload(
         clientSurfaceID: UInt64, upload: ClientUpload, content: UInt64
     ) {
-        pendingClientAcquireFenceDiagnostics[clientSurfaceID] = nil
+        pendingClientAcquires[clientSurfaceID] = nil
         presenter?.clientBufferReleased(clientSurfaceID)
         core.registerClientUpload(
             clientSurfaceID: clientSurfaceID, upload: upload, content: content)
@@ -261,7 +258,7 @@ package struct ImportedClientBuffer {
     }
 
     package func releaseSurfaceTexture(clientSurfaceID: UInt64) {
-        pendingClientAcquireFenceDiagnostics[clientSurfaceID] = nil
+        pendingClientAcquires[clientSurfaceID] = nil
         presenter?.clientBufferReleased(clientSurfaceID)
         core.releaseSurfaceTexture(clientSurfaceID: clientSurfaceID)
     }
@@ -269,14 +266,12 @@ package struct ImportedClientBuffer {
     /// The display uses its own acquire. A future GPU reader can still
     /// require the import's wait after scanout.
     func noteScannedOutDirectly(_ clientSurfaceID: UInt64) {
-        pendingClientAcquireFenceDiagnostics[clientSurfaceID] = nil
+        pendingClientAcquires[clientSurfaceID] = nil
     }
 
-    /// The acquire diagnostics of the surfaces the last frame waited on.
-    func takeAcquireFenceDiagnostics(
-        for surfaceIDs: [UInt64]
-    ) -> [DiagnosticSyncFile] {
-        surfaceIDs.compactMap { pendingClientAcquireFenceDiagnostics.removeValue(forKey: $0) }
+    /// The acquire fences of the surfaces the last frame waited on.
+    func takeClientAcquires(for surfaceIDs: [UInt64]) -> [SyncFile] {
+        surfaceIDs.compactMap { pendingClientAcquires.removeValue(forKey: $0) }
     }
 
     package func dmabufSupportedFormats() -> [DmaBufFormatModifier] {

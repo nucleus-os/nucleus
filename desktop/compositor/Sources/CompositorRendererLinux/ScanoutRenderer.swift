@@ -33,14 +33,9 @@ internal import VulkanC
     private let clientStorage: ClientScanoutPolicy
 
     private(set) var swapchains: [UInt64: ScanoutSwapchain] = [:]
-    /// Buffers of a binding that shows nothing yet, with the fence of the
-    /// black its modeset shows.
-    private struct PreparedSwapchain {
-        let swapchain: ScanoutSwapchain
-        var blank: DrmRenderSync?
-    }
-    /// By the binding, until the display took the buffers or did without.
-    private var prepared: [UInt64: PreparedSwapchain] = [:]
+    /// The buffers of bindings that show nothing yet, by the binding, until
+    /// the display took them or did without.
+    private var prepared: [UInt64: ScanoutSwapchain] = [:]
     /// Every frame submitted to the GPU and not yet completed. Even a retired
     /// output can have a rejected frame still in flight.
     private var framesAwaitingGpuCompletion: [CompositeFrame] = []
@@ -167,7 +162,7 @@ internal import VulkanC
         else { return }
         swapchain.undecided = nil
         guard accepted else { return }
-        undecided.sync?.closeSyncFd()
+        undecided.sync?.dropFence()
         swapchain.accepted = undecided
         if case .client(let buffer, let clientSurfaceID) = offer.image {
             // The plane can replace a composed cursor without recording its
@@ -217,8 +212,7 @@ internal import VulkanC
             if let swapchain = frame.swapchain, swapchain.waitingForSlot {
                 // Consume a readable fence once. Graphite and the copy
                 // fence still independently gate actual reuse.
-                var poll = pollfd(fd: frame.sync.syncFd, events: Int16(POLLIN), revents: 0)
-                if unsafe done || (poll.fd >= 0 && Glibc.poll(&poll, 1, 0) == 1) {
+                if done || frame.sync.fence?.hasSignaled == true {
                     swapchain.waitingForSlot = false
                     ready.append(swapchain)
                 }
@@ -236,10 +230,7 @@ internal import VulkanC
     /// refused frame has no flip to wake that output.
     var awaitedFences: [Int32] {
         framesAwaitingGpuCompletion.compactMap { frame in
-            guard frame.swapchain?.waitingForSlot == true, frame.sync.syncFd >= 0 else {
-                return nil
-            }
-            return frame.sync.syncFd
+            frame.swapchain?.waitingForSlot == true ? frame.sync.fence?.fileDescriptor : nil
         }
     }
 
@@ -350,22 +341,6 @@ internal import VulkanC
         return solution
     }
 
-    /// The client layouts `outputID`'s planes scan out that the renderer also
-    /// samples; nil when the output cannot scan out a client buffer.
-    func clientScanoutFormats(outputID: UInt64) -> [DmaBufFormatModifier]? {
-        // An output offers its planes' layouts when a buffer can go to its
-        // screen: it shows some client space as it is, or its primary plane
-        // converts.
-        guard let planes = swapchains[outputID]?.planes, !allocation.crossesDevices,
-            clientStorage == .supported,
-            core.outputScanoutSpace(outputID) != nil || planes.colorPipelines != nil
-        else { return nil }
-        let formats = renderer.dmabufSupportedFormats().filter {
-            planes.formats.get($0.format)?.modifiers.contains($0.modifier) ?? false
-        }
-        return formats.isEmpty ? nil : formats
-    }
-
     // MARK: - Composition
 
     var defersGpuResourceRetirement: Bool { true }
@@ -412,12 +387,11 @@ internal import VulkanC
             // for bounded recovery instead of parking with no wake source.
             swapchain.waitingForSlot = framesAwaitingGpuCompletion.contains { frame in
                 guard frame.swapchain === swapchain else { return false }
-                if frame.sync.syncFd < 0 {
+                if frame.sync.fence == nil {
                     let signal = frame.sync.copy == nil ? frame.copyWait : nil
-                    guard frame.sync.exportSyncFd(from: signal) else { return false }
+                    guard frame.sync.exportFence(from: signal) else { return false }
                 }
-                var poll = pollfd(fd: frame.sync.syncFd, events: Int16(POLLIN), revents: 0)
-                return unsafe Glibc.poll(&poll, 1, 0) == 0
+                return frame.sync.fence?.hasSignaled == false
             }
             return nil
         }
@@ -436,7 +410,7 @@ internal import VulkanC
 
     func finalPassTarget(_ outputID: UInt64) -> FinalPassHistory.Target? {
         guard let swapchain = swapchains[outputID],
-            let slot = swapchain.recording?.reservation.buffer, slot.crossDevice == nil
+            let slot = swapchain.recording?.reservation.buffer, slot.destination == nil
         else { return nil }
         return swapchain.finalPassHistory.target(for: slot)
     }
@@ -453,11 +427,12 @@ internal import VulkanC
             format: swapchain.format,
             tiling:
                 VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
-            initialLayout: slot.hasSubmitted ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_UNDEFINED,
+            initialLayout: frame.drawing.hasSubmitted
+                ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_UNDEFINED,
             usageFlags: DmaBufImageUse.renderTarget.usage,
             queueFamily: swapchain.queueFamily,
             hasAlpha: false,
-            kind: slot.crossDevice == nil ? .drmScanout : .drmScanoutCopySource,
+            kind: slot.destination == nil ? .drmScanout : .drmScanoutCopySource,
             signalSemaphore: frame.copyWait?.semaphore ?? frame.sync.semaphore)
     }
 
@@ -479,29 +454,31 @@ internal import VulkanC
         let slot = frame.reservation.buffer
         precondition(sync.submissionSerial == 0 && serial != 0)
         sync.submissionSerial = serial
-        slot.hasSubmitted = slot.crossDevice == nil
+        frame.drawing.hasSubmitted = slot.destination == nil
         framesAwaitingGpuCompletion.append(frame)
         plotFramesAwaitingGpu()
         var copied = true
-        if let crossDevice = slot.crossDevice, let wait = frame.copyWait {
-            let submission = crossDevice.copy.submit(
-                source: slot.buffer.image, destination: crossDevice.destination.owner,
+        if let destination = slot.destination, let copy = frame.drawing.copy,
+            let wait = frame.copyWait
+        {
+            let submission = copy.submit(
+                source: slot.buffer.image, destination: destination.owner,
                 width: UInt32(swapchain.width), height: UInt32(swapchain.height),
                 waitingOn: wait, signal: sync.completion)
-            sync.copy = submission.map { (crossDevice.copy, $0) }
+            sync.copy = submission.map { (copy, $0) }
             copied = submission != nil
             // The render signaled a binary semaphore that no copy waited on.
             // Keep it in this frame, never signal it on the next one.
-            if !copied { slot.copyWait = nil }
+            if !copied { frame.drawing.copyWait = nil }
         }
-        let diagnostics = renderer.takeAcquireFenceDiagnostics(for: clientSurfaces)
-        guard copied, sync.exportSyncFd() else {
+        let clientAcquires = renderer.takeClientAcquires(for: clientSurfaces)
+        guard copied, sync.exportFence() else {
             logScanout(
                 "output \(swapchain.outputID): "
                     + (copied ? "vkGetSemaphoreFdKHR failed" : "the frame's copy was refused"))
             return false
         }
-        sync.clientAcquires = diagnostics
+        sync.clientAcquires = clientAcquires
         return true
     }
 
@@ -510,14 +487,14 @@ internal import VulkanC
     /// Offer the recorded frame. Its display answers once `draw` returned it.
     func present(_ recorded: RecordedFrame) -> PresentationAnswer {
         guard let request, let swapchain = swapchains[recorded.outputID],
-            let frame = swapchain.recording
+            let frame = swapchain.recording, let fence = frame.sync.fence
         else { return .refused }
         swapchain.recording = nil
         swapchain.undecided = .init(
             frame: recorded.offer, sync: frame.sync, offeredNs: rendererMonotonicNowNs())
         offer = ScanoutOffer(
             frame: recorded.offer, generation: request.generation, requestID: request.requestID,
-            image: .composed(frame.reservation, fence: frame.sync.syncFd),
+            image: .composed(frame.reservation, fence: fence),
             planeColor: swapchain.compositionColor, contributions: recorded.contributions)
         return .pending
     }
@@ -560,7 +537,7 @@ internal import VulkanC
             format.modifiers = [modifier]
         }
         // One on screen and one to draw the next frame into.
-        var slots: [ScanoutSlot] = []
+        var slots: [SlotDrawing] = []
         for index in 0..<2 {
             guard
                 let slot = makeSlot(width: request.width, height: request.height, format: format)
@@ -579,17 +556,18 @@ internal import VulkanC
         guard let first = swapchain.slots.reserve() else {
             preconditionFailure("new buffers are already taken")
         }
-        prepared[request.generation] = PreparedSwapchain(swapchain: swapchain)
+        prepared[request.generation] = swapchain
         let preservesSRGB =
             OutputColorPipeline(color: request.color, targetBits: swapchain.bitsPerComponent)
             .preservesSRGB
         return PreparedScanoutBuffers(
             outputID: outputID, generation: request.generation, first: first, layouts: layouts,
+            bitsPerComponent: swapchain.bitsPerComponent,
             description: "preserves_srgb=\(preservesSRGB) "
                 + "scanout=\(drmFourccName(format.format)) "
-                + "modifiers=\(slots.map { "0x" + String($0.modifier, radix: 16) })"
+                + "modifiers=\(slots.map { "0x" + String($0.slot.modifier, radix: 16) })"
                 + (format.copySourceModifiers.isEmpty
-                    ? "" : " copied_from=0x\(String(slots[0].buffer.modifier, radix: 16))")
+                    ? "" : " copied_from=0x\(String(slots[0].slot.buffer.modifier, radix: 16))")
                 + passedOver(format.format, planes: planes, hdr: hdr))
     }
 
@@ -617,7 +595,7 @@ internal import VulkanC
         return skipped.isEmpty ? "" : " passed_over=\(skipped.joined(separator: ","))"
     }
 
-    private func makeSlot(width: UInt32, height: UInt32, format: ScanoutFormat) -> ScanoutSlot? {
+    private func makeSlot(width: UInt32, height: UInt32, format: ScanoutFormat) -> SlotDrawing? {
         switch allocation {
         case .native(let display):
             guard
@@ -634,7 +612,7 @@ internal import VulkanC
                         + "modifier=\(buffer.modifier)")
                 return nil
             }
-            return ScanoutSlot(buffer: buffer, framebuffer: framebuffer)
+            return SlotDrawing(ScanoutSlot(buffer: buffer, framebuffer: framebuffer))
         case .prime(let render):
             // The GPU renders in its own memory and layout, then copies the
             // frame into linear system memory the display device reads.
@@ -659,17 +637,16 @@ internal import VulkanC
                         + "errno=\(rendererErrno())")
                 return nil
             }
-            return ScanoutSlot(
-                buffer: buffer, framebuffer: framebuffer,
-                crossDevice: (destination, copy))
+            return SlotDrawing(
+                ScanoutSlot(buffer: buffer, framebuffer: framebuffer, destination: destination),
+                copy: copy)
         }
     }
 
     /// Write black into the first of `buffers`, for a modeset that shows it
-    /// before any frame. Returns the fence that signals the write, which this
-    /// keeps open until the buffers are attached or discarded.
-    func drawBlack(into buffers: PreparedScanoutBuffers) async -> Int32? {
-        guard let swapchain = prepared[buffers.generation]?.swapchain else { return nil }
+    /// before any frame. Returns the fence that signals the write.
+    func drawBlack(into buffers: PreparedScanoutBuffers) async -> SyncFile? {
+        guard let swapchain = prepared[buffers.generation] else { return nil }
         swapchain.finalPassHistory.invalidate()
         guard
             let frame = CompositeFrame(
@@ -677,8 +654,7 @@ internal import VulkanC
             let serial = core.clearForModeset(target(for: swapchain, frame: frame)),
             finalize(swapchain, frame: frame, serial: serial, clientSurfaces: [])
         else { return nil }
-        prepared[buffers.generation]?.blank = frame.sync
-        return frame.sync.syncFd
+        return frame.sync.fence
     }
 
     /// Draw the output of `buffers` into them from the next frame, placed as
@@ -687,17 +663,13 @@ internal import VulkanC
         guard let ready = prepared.removeValue(forKey: buffers.generation) else {
             preconditionFailure("output \(buffers.outputID): its buffers were discarded")
         }
-        ready.blank?.closeSyncFd()
-        attach(ready.swapchain, attachment)
+        attach(ready, attachment)
     }
 
     /// Let go of the prepared buffers no display took, but those `kept`.
     func discardPrepared(keeping kept: [PreparedScanoutBuffers] = []) {
         let kept = Set(kept.map(\.generation))
-        for (generation, unused) in prepared where !kept.contains(generation) {
-            unused.blank?.closeSyncFd()
-            prepared[generation] = nil
-        }
+        prepared = prepared.filter { kept.contains($0.key) }
     }
 
     /// Draw `swapchain`'s output into it from the next frame, placed as
@@ -736,26 +708,22 @@ internal import VulkanC
 
 extension ScanoutRenderer: RendererPresenter {
     func clientBufferImported(
-        _ buffer: ImportedClientBuffer, attachment: ClientAttachment, acquireFenceFD: Int32
+        _ buffer: ImportedClientBuffer, attachment: ClientAttachment, acquireFence: SyncFile
     ) {
         clientBuffers[buffer.clientSurfaceID] = nil
-        var retained: ClientScanoutBuffer?
-        if clientStorage == .supported, !allocation.crossesDevices,
+        guard clientStorage == .supported, !allocation.crossesDevices,
             let format = opaqueScanoutFormat(buffer.drmFormat)
-        {
-            retained = ClientScanoutBuffer.retain(
-                gemTable: gemHandles,
-                fd: buffer.fd,
-                width: buffer.width,
-                height: buffer.height,
-                format: format,
-                modifier: buffer.modifier,
-                planes: buffer.planes,
-                attachment: attachment,
-                acquireFenceFd: acquireFenceFD)
-        }
-        clientBuffers[buffer.clientSurfaceID] = retained
-        if retained == nil, acquireFenceFD >= 0 { close(acquireFenceFD) }
+        else { return }
+        clientBuffers[buffer.clientSurfaceID] = ClientScanoutBuffer.retain(
+            gemTable: gemHandles,
+            fd: buffer.fd,
+            width: buffer.width,
+            height: buffer.height,
+            format: format,
+            modifier: buffer.modifier,
+            planes: buffer.planes,
+            attachment: attachment,
+            acquireFence: acquireFence)
     }
 
     func clientBufferReleased(_ clientSurfaceID: UInt64) { clientBuffers[clientSurfaceID] = nil }

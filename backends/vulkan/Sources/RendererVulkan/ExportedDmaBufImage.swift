@@ -7,7 +7,7 @@ internal import VulkanC
 
 /// A Vulkan image exported as a DMA-BUF in a modifier chosen from an explicit
 /// list.
-@safe package final class ExportedDmaBufImage {
+@safe package final class ExportedDmaBufImage: Sendable {
     private let image: VulkanDmaBuf
     /// The copy retains the image independently of the exported descriptor.
     package var owner: VkOwnedImageBox { image.owner }

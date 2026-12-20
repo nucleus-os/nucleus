@@ -175,7 +175,11 @@ package struct VkBorrowed<Handle: VulkanDeviceChild>: Equatable {
 
 /// Shared retention for users of one image. No reference can destroy
 /// another user's image early.
-@safe package final class VkOwnedImageBox {
+///
+/// `@unchecked Sendable`: the handle never changes, and whoever submits work
+/// on the image keeps a reference until that work completes. So the last
+/// release, on any thread, is the only use of the image left.
+@safe package final class VkOwnedImageBox: @unchecked Sendable {
     private let image: VkOwned<VK.Image>
     package var borrowed: VkBorrowed<VK.Image> { image.borrowed }
     package init(consuming image: consuming VkOwned<VK.Image>) {

@@ -201,7 +201,7 @@ internal import VulkanC
         forced.remove(outputID)
         displayedCursors[outputID] = requestedCursor
         contributions = frame.contributions
-        _ = renderer.takeAcquireFenceDiagnostics(for: frame.acquiredClientSurfaceIDs)
+        _ = renderer.takeClientAcquires(for: frame.acquiredClientSurfaceIDs)
         return .accepted
     }
 
@@ -223,11 +223,9 @@ internal import VulkanC
 }
 
 extension OffscreenPresenter: RendererPresenter {
-    package func clientBufferImported(
-        _ buffer: ImportedClientBuffer, attachment: ClientAttachment, acquireFenceFD: Int32
-    ) {
-        if acquireFenceFD >= 0 { close(acquireFenceFD) }
-    }
+    func clientBufferImported(
+        _ buffer: ImportedClientBuffer, attachment: ClientAttachment, acquireFence: SyncFile
+    ) {}
 
-    package func clientBufferReleased(_ clientSurfaceID: UInt64) {}
+    func clientBufferReleased(_ clientSurfaceID: UInt64) {}
 }

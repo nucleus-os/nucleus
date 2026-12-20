@@ -114,7 +114,7 @@ import Testing
             gbm: gbm, modifiers: modifiers)
         renderer.presenter = lane.frames
         let slots = try (0..<2).map { _ in
-            ScanoutSlot(buffer: try lane.makeBuffer(), framebuffer: nil)
+            SlotDrawing(ScanoutSlot(buffer: try lane.makeBuffer(), framebuffer: nil))
         }
         lane.frames.attach(
             ScanoutSwapchain(
@@ -138,7 +138,7 @@ import Testing
     /// Show a client's green buffer over the whole output, and return the
     /// candidate it makes. `retired` runs once nothing reads it.
     private func showClient(
-        in lane: Lane, retired: @escaping @MainActor () -> Void
+        in lane: Lane, retired: @escaping @Sendable () -> Void
     ) throws -> ScanoutCandidate {
         let side = Self.side
         let buffer = try lane.makeBuffer()
@@ -155,7 +155,8 @@ import Testing
                         DmaBufPlane(offset: UInt64($0.offset), rowPitch: UInt64($0.stride))
                     },
                     content: 5),
-                attachment: ClientAttachment(retired: retired), acquireFence: painted.syncFd),
+                attachment: ClientAttachment(retired: retired),
+                acquireFence: painted.fence?.fileDescriptor),
             "the client's buffer did not import")
         lane.renderer.waitForGpuIdle()
         withExtendedLifetime(painted) {}
@@ -198,8 +199,8 @@ import Testing
     @Test func gpuDRM_aRefusedClientBufferIsComposedInstead() async throws {
         let lane = try makeLane()
         let frames = lane.frames
-        var retirements = 0
-        let candidate = try showClient(in: lane) { retirements += 1 }
+        let log = ReleaseLog()
+        let candidate = try showClient(in: lane, retired: log.handler("client"))
 
         do {
             let direct = try await lane.draw(candidate)
@@ -215,10 +216,7 @@ import Testing
 
         let drawing = try await lane.compose(candidate)
         let composed = try requireValue(drawing.offer, "no composed frame")
-        guard case .composed(_, let fence) = composed.image else {
-            throw VulkanLaneTestFailure.requirement("the refused buffer was offered again")
-        }
-        #expect(fence >= 0)
+        #expect(!composed.isClientBuffer, "the refused buffer was offered again")
         #expect(drawing.telemetry?.frameSerial == composed.composedSerial)
         #expect(composed.contributions.map(\.content) == [5])
         #expect(composed.contributions.map(\.path) == [.sampled])
@@ -244,10 +242,10 @@ import Testing
             try requireValue(replacement.offer, "no frame without the client"), accepted: true)
         lane.renderer.waitForGpuIdle()
         lane.renderer.pollGpuWork()
-        #expect(retirements == 0)
+        #expect(log.released.isEmpty)
         withExtendedLifetime(onScreen) {}
         onScreen = nil
-        #expect(retirements == 1)
+        #expect(log.released == ["client"])
     }
 
     /// A copy waits through a client's buffer that the display refuses and is

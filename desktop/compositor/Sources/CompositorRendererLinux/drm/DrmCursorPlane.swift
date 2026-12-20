@@ -89,16 +89,16 @@ final class DrmCursorPlane {
         for _ in 0..<2 {
             var linear = drmFormatModLinear
             guard
-                let created = unsafe gbm_bo_create_with_modifiers2(
-                    gbm.handle, width, height, drmFormatARGB8888, &linear, 1,
-                    GBM_BO_USE_CURSOR.rawValue | GBM_BO_USE_WRITE.rawValue
-                )
+                let bo = unsafe gbm.makeBuffer({
+                    unsafe gbm_bo_create_with_modifiers2(
+                        $0, width, height, drmFormatARGB8888, &linear, 1,
+                        GBM_BO_USE_CURSOR.rawValue | GBM_BO_USE_WRITE.rawValue)
+                })
             else {
                 rendererDrmLog.error(
                     "cursor plane \(planeId): linear BO allocation failed errno=\(rendererErrno())")
                 return nil
             }
-            let bo = unsafe GbmBuffer(adopting: created, device: gbm)
             let handle = unsafe gbm_bo_get_handle_for_plane(bo.handle, 0).u32
             let stride = unsafe gbm_bo_get_stride(bo.handle)
             guard

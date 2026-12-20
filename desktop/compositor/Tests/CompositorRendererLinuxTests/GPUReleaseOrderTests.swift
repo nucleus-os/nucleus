@@ -159,9 +159,10 @@ import VulkanC
             }
             defer { gpu.waitForIdle() }
             try requireTrue(submitted, "could not signal the render semaphore")
-            try requireTrue(renderSync.exportSyncFd(), "could not export the render sync_file")
+            try requireTrue(renderSync.exportFence(), "could not export the render sync_file")
             let acquire = try requireValue(
-                gpu.importClientAcquire(consumingSyncFd: dup(renderSync.syncFd)),
+                gpu.importClientAcquire(
+                    consumingSyncFd: dup(renderSync.fence?.fileDescriptor ?? -1)),
                 "could not import the acquire semaphore")
             syncObjects = (renderSync, acquire)
         }

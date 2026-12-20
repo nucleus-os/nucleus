@@ -622,6 +622,15 @@ The display device's [handles](../../desktop/compositor/Sources/CompositorRender
 for buffers from another device are counted in one table. The renderer
 imports into it and the display releases from it, each on any thread.
 
+Everything drawing and display exchange is an immutable value or an object
+that either side can release last: buffers, framebuffers and
+[fences](../../desktop/compositor/Sources/CompositorRendererLinux/ScanoutSwapchain.swift).
+Each fence closes its descriptor with its last holder. The renderer alone
+keeps what its next frame needs of a buffer, such as whether one was
+submitted to it. GBM allocation and release on one device take turns behind
+a lock. The presenter works out which client layouts an output scans out
+from the facts of both devices, without asking the renderer.
+
 Whoever creates a render core owns it, with its device and everything
 they hold. The renderer names no actor, so the compiler keeps a core
 inside its owner's isolation, and any thread can own one. Every host

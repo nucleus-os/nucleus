@@ -72,7 +72,7 @@ extension VirtualDisplayTests {
                 try requireTrue(
                     renderer.registerSurfaceDmabuf(
                         imported, attachment: ClientAttachment(retired: {}),
-                        acquireFence: signal.syncFd),
+                        acquireFence: signal.fence?.fileDescriptor),
                     "client import failed")
                 #expect(renderer.core.clientContent(clientSurfaceID: 42) == 1)
                 update.content = .external(ClientSurfaceID(raw: 42))
@@ -145,15 +145,15 @@ extension VirtualDisplayTests {
         }
         // A buffer the renderer cannot import leaves the surface blank, not on
         // what it showed.
-        var retirements = 0
+        let log = ReleaseLog()
         var broken = imported
         broken.planes = []
         #expect(
             !renderer.registerSurfaceDmabuf(
-                broken, attachment: ClientAttachment(retired: { retirements += 1 }),
+                broken, attachment: ClientAttachment(retired: log.handler("broken")),
                 acquireFence: nil))
         #expect(renderer.core.clientContent(clientSurfaceID: 42) == nil)
-        #expect(retirements == 1)
+        #expect(log.released == ["broken"])
         #expect(presenter.prepareShutdown() == .complete)
     }
 }

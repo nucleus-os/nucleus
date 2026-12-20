@@ -2,6 +2,7 @@ package import CompositorRendererLinux
 package import CompositorServer
 package import NucleusGraphics
 package import NucleusRendering
+internal import NucleusSynchronization
 package import RenderModel
 internal import Renderer
 import Tracy
@@ -169,21 +170,26 @@ extension NucleusCompositorServer {
     }
 }
 
-/// The renderer's answers on their way to the desktop, oldest first. Whoever
-/// still owes one keeps this alive.
+/// The renderer's answers on their way to the desktop, oldest first. Any
+/// thread adds one, and the desktop's delivers them. Whoever still owes one
+/// keeps this alive.
 @MainActor
 private final class RenderAnswers {
-    private var waiting: [@MainActor () -> Void] = []
+    private let waiting = Lock<[@MainActor () -> Void]>([])
 
-    var isEmpty: Bool { waiting.isEmpty }
+    var isEmpty: Bool { waiting.withLock { $0.isEmpty } }
 
-    func add(_ answer: @escaping @MainActor () -> Void) { waiting.append(answer) }
+    nonisolated func add(_ answer: @escaping @MainActor () -> Void) {
+        waiting.withLock { $0.append(answer) }
+    }
 
     /// Give every answer that waits now. One can ask the renderer for more,
     /// whose answers wait for the next delivery.
     func deliver() {
-        let due = waiting
-        waiting = []
+        let due = waiting.withLock { waiting in
+            defer { waiting = [] }
+            return waiting
+        }
         for answer in due { answer() }
     }
 

@@ -27,7 +27,7 @@ extension RenderDmabuf {
 
 extension CompositorRenderer {
     func importDmabuf(
-        _ request: RenderDmabufImport, retired: @escaping @MainActor () -> Void
+        _ request: RenderDmabufImport, retired: @escaping @Sendable () -> Void
     ) -> Bool {
         let zone = Trace.beginZone("renderer.buffer_import")
         defer { zone.end() }

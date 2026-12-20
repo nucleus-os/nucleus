@@ -11,20 +11,39 @@
 import Glibc
 import CompositorDrmC
 import NucleusDiagnostics
+internal import NucleusSynchronization
 import Drm
 
 // MARK: - Resource owners
 
 /// Owns a `gbm_device` over a DRM descriptor it retains. Every buffer object
 /// retains this, so the GBM device ends after the last of them.
-@safe final class GbmDeviceLifetime {
-    let handle: OpaquePointer
+///
+/// The renderer allocates its buffers here while the display allocates cursors
+/// and either lets buffers go. GBM promises nothing about calls from several
+/// threads, so each that allocates or frees on the device goes by itself.
+@safe final class GbmDeviceLifetime: Sendable {
+    private nonisolated(unsafe) let handle: OpaquePointer
+    private let allocator = Lock<Void>(())
     let drm: DrmDeviceLifetime
 
     init?(drm: DrmDeviceLifetime) {
         guard let device = unsafe gbm_create_device(drm.fileDescriptor) else { return nil }
         unsafe self.handle = device
         self.drm = drm
+    }
+
+    /// The buffer object `allocate` makes on this device, or nil when it
+    /// makes none.
+    func makeBuffer(_ allocate: (OpaquePointer) -> OpaquePointer?) -> GbmBuffer? {
+        nonisolated(unsafe) var created: OpaquePointer?
+        allocator.withLock { _ in unsafe created = allocate(handle) }
+        return unsafe created.map { unsafe GbmBuffer(adopting: $0, device: self) }
+    }
+
+    fileprivate func destroy(_ bo: OpaquePointer) {
+        nonisolated(unsafe) let bo = unsafe bo
+        allocator.withLock { _ in unsafe gbm_bo_destroy(bo) }
     }
 
     /// Backend name (e.g. "drm") for diagnostics, or nil if unavailable.
@@ -37,17 +56,20 @@ import Drm
 }
 
 /// Owns a `gbm_bo` and retains the GBM device it was allocated on.
-@safe final class GbmBuffer {
-    let handle: OpaquePointer
+///
+/// The handle never changes, and any thread can release the buffer. Writing
+/// or mapping its memory is up to the one owner that does.
+@safe final class GbmBuffer: Sendable {
+    nonisolated(unsafe) let handle: OpaquePointer
     let device: GbmDeviceLifetime
 
     /// Adopt `bo`, which `device` allocated.
-    init(adopting bo: OpaquePointer, device: GbmDeviceLifetime) {
+    fileprivate init(adopting bo: OpaquePointer, device: GbmDeviceLifetime) {
         unsafe self.handle = bo
         self.device = device
     }
 
-    deinit { unsafe gbm_bo_destroy(handle) }
+    deinit { unsafe device.destroy(handle) }
 }
 
 // MARK: - Enumeration + selection policy (pure, hardware-independent)

@@ -37,15 +37,6 @@ private final class CopyLog {
     }
 }
 
-/// Records which frames were released, in order.
-@MainActor
-private final class ReleaseLog {
-    private(set) var released: [String] = []
-    func handler(_ name: String) -> @MainActor () -> Void {
-        { [self] in released.append(name) }
-    }
-}
-
 /// The Linux window client's external-image service on a real Vulkan render
 /// core: GBM buffers on the provisioned render node import through
 /// `registerSurfaceTexture`, a replaced frame is released once the core
@@ -220,7 +211,7 @@ private final class ReleaseLog {
                     fd: clientBuffer.keptDmaBufFd, format: format,
                     planes: clientBuffer.planes.map { ($0.offset, $0.stride) },
                     width: 48, height: 48
-                ).frame(acquireFence: ready.syncFd) {},
+                ).frame(acquireFence: ready.fence?.fileDescriptor) {},
                 on: surface),
             "the XRGB frame was not accepted")
 
@@ -324,7 +315,8 @@ private final class ReleaseLog {
                     planes: buffer.planes.map {
                         DmaBufPlane(offset: UInt64($0.offset), rowPitch: UInt64($0.stride))
                     }, contentGeneration: core.freshContentGeneration(),
-                    acquireFenceFd: dup(ready.syncFd), bufferIdentity: buffer),
+                    acquireFenceFd: dup(ready.fence?.fileDescriptor ?? -1),
+                    bufferIdentity: buffer),
                 "could not replace the client image")
             var transaction = Transaction(contextId: compositorContextId)
             if let changedX {
@@ -661,7 +653,7 @@ private final class ReleaseLog {
                         DmaBufPlane(offset: UInt64($0.offset), rowPitch: UInt64($0.stride))
                     },
                     contentGeneration: core.freshContentGeneration(),
-                    acquireFenceFd: dup(ready.syncFd),
+                    acquireFenceFd: dup(ready.fence?.fileDescriptor ?? -1),
                     retaining: ClientAttachment(retired: log.handler(name))), "client import failed"
             )
         }
@@ -935,7 +927,7 @@ private final class ReleaseLog {
                         fourcc: clientBuffer.drmFormat, modifier: clientBuffer.modifier),
                     planes: clientBuffer.planes.map { ($0.offset, $0.stride) },
                     width: Int(width), height: Int(height)
-                ).frame(acquireFence: ready.syncFd, log.handler("client")),
+                ).frame(acquireFence: ready.fence?.fileDescriptor, log.handler("client")),
                 on: surface),
             "the client frame was not accepted")
         presenter.scannedOut = surface
@@ -1035,7 +1027,9 @@ private final class ReleaseLog {
         let surface = images.makeSurface()
         #expect(
             images.present(
-                first.frame(acquireFence: firstReady.syncFd, log.handler("first")), on: surface)
+                first.frame(
+                    acquireFence: firstReady.fence?.fileDescriptor, log.handler("first")),
+                on: surface)
         )
         #expect(!images.awaitingRelease, "a first frame retires nothing")
         let target = VulkanFrameTarget(
@@ -1051,7 +1045,8 @@ private final class ReleaseLog {
         #expect(!core.gpu.hasPendingAcquire(forClientSurface: surface))
         #expect(
             images.present(
-                second.frame(acquireFence: secondReady.syncFd, log.handler("second")),
+                second.frame(
+                    acquireFence: secondReady.fence?.fileDescriptor, log.handler("second")),
                 on: surface))
         #expect(images.awaitingRelease)
         var resize = Transaction(contextId: compositorContextId)
@@ -1137,7 +1132,7 @@ private final class ReleaseLog {
         let submission = unsafe producerContext.submitWithSemaphores(
             recording, waits.span, signal, core.frameSerial, false)
         try requireTrue(submission.isOk(), "GBM producer submission failed")
-        try requireTrue(ready.exportSyncFd(), "GBM producer did not export a sync_file")
+        try requireTrue(ready.exportFence(), "GBM producer did not export a sync_file")
         return ready
     }
 

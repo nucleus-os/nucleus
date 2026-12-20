@@ -28,6 +28,15 @@ package struct OutputColorPipeline: Sendable, Hashable {
     package var preservesSRGB: Bool {
         FinalPassParameters(self).isIdentity
     }
+
+    /// The color space whose client buffers the display shows as they are,
+    /// but for dithering: what a buffer must be in to go to the screen without
+    /// composition. Night light and a gamma ramp adjust every color, and leave
+    /// none.
+    package var scanoutSpace: SurfaceColorSpace? {
+        if preservesSRGB { return .sRGB }
+        return nightLightKelvin == nil && gammaRamp == nil ? color.encoding : nil
+    }
 }
 
 /// The values the final-pass shader runs on, derived from an

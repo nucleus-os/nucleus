@@ -121,24 +121,14 @@ extension RenderCore {
             gammaRamp: adjustment?.gammaRamp, targetBits: output.targetBits)
     }
 
-    /// The color space whose client buffers `outputID` shows as they are,
-    /// but for dithering: what a buffer must be in to go to its screen
-    /// without composition. An output without a final pass shows sRGB; one
-    /// whose night light or gamma ramp adjusts its colors shows none.
+    /// `outputID`'s `OutputColorPipeline.scanoutSpace`; sRGB for an output
+    /// without a final pass.
     package func outputScanoutSpace(_ outputID: UInt64) -> SurfaceColorSpace? {
         if let known = outputScanoutSpaces[outputID] { return known }
-        let space: SurfaceColorSpace?
-        if let pipeline = colorPipeline(outputID: outputID) {
-            if pipeline.preservesSRGB {
-                space = .sRGB
-            } else if pipeline.nightLightKelvin == nil, pipeline.gammaRamp == nil {
-                space = pipeline.color.encoding
-            } else {
-                space = nil
-            }
-        } else {
-            space = .sRGB
-        }
+        let space: SurfaceColorSpace? =
+            if let pipeline = colorPipeline(outputID: outputID) {
+                pipeline.scanoutSpace
+            } else { .sRGB }
         outputScanoutSpaces[outputID] = .some(space)
         return space
     }

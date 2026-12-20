@@ -4,8 +4,8 @@
 internal import Glibc
 package import VulkanC
 
-@safe package final class VulkanDmaBuf {
-    package struct Plane {
+@safe package final class VulkanDmaBuf: Sendable {
+    package struct Plane: Sendable {
         package let offset: UInt64
         package let rowPitch: UInt64
     }

@@ -244,6 +244,7 @@ extension DRMScanoutPresenter {
     /// renderer's geometry are untouched.
     private struct PreparedOutput {
         let binding: DisplayBinding
+        let planes: DisplayPlaneFacts
         let buffers: PreparedScanoutBuffers
         let attachment: OutputAttachment
     }
@@ -252,21 +253,22 @@ extension DRMScanoutPresenter {
         _ proposed: ConnectedOutput, _ attachment: OutputAttachment, modifier: UInt64? = nil
     ) async throws(OutputAttachFailure) -> PreparedOutput {
         let binding = try display.makeBinding(proposed, attachment)
+        let planes = display.planeFacts(of: binding)
         let buffers = try await frames.prepareBuffers(
             ScanoutBufferRequest(
-                outputID: binding.outputID, generation: binding.generation,
-                planes: display.planeFacts(of: binding),
+                outputID: binding.outputID, generation: binding.generation, planes: planes,
                 width: binding.drm.width, height: binding.drm.height,
                 color: attachment.color, modifier: modifier))
-        return PreparedOutput(binding: binding, buffers: buffers, attachment: attachment)
+        return PreparedOutput(
+            binding: binding, planes: planes, buffers: buffers, attachment: attachment)
     }
 
     private func install(_ prepared: PreparedOutput) {
         let binding = prepared.binding
         let drm = binding.drm
         let color = prepared.attachment.color
-        display.install(binding)
-        frames.attach(prepared.buffers, prepared.attachment)
+        install(
+            binding, planes: prepared.planes, buffers: prepared.buffers, prepared.attachment)
         rendererDrmLog.info(
             "connector \(drm.connectorId): attached \(drm.width)x\(drm.height) "
                 + "crtc=\(drm.crtcId) "
@@ -311,7 +313,7 @@ extension DRMScanoutPresenter {
             // Only the real modeset initializes the selected buffers. Each
             // reservation is held through the blocking ioctl and separately
             // through GPU and PRIME completion, even on kernel rejection.
-            var fences: [Int32] = []
+            var fences: [SyncFile] = []
             for output in selected {
                 guard let fence = await frames.drawBlack(into: output.buffers) else {
                     return .failed
@@ -425,7 +427,7 @@ extension DRMScanoutPresenter {
     /// The commit that disables `disabling` and shows the first buffer of
     /// each of `outputs`, once its fence signals where it has one.
     private func modeset(
-        showing outputs: [PreparedOutput], after fences: [Int32] = [],
+        showing outputs: [PreparedOutput], after fences: [SyncFile] = [],
         disabling: [DisplayBinding]
     ) -> AtomicRequestBuilder? {
         guard var builder = AtomicRequestBuilder() else { return nil }
@@ -435,24 +437,13 @@ extension DRMScanoutPresenter {
         for (index, output) in outputs.enumerated() {
             let shown = DrmAtomicOutputState.Active(
                 framebufferID: output.buffers.first.buffer.fbId,
-                inFenceFD: fences.isEmpty ? -1 : fences[index], vrrEnabled: false, cursor: nil)
+                inFenceFD: fences.isEmpty ? -1 : fences[index].fileDescriptor,
+                vrrEnabled: false, cursor: nil)
             guard output.binding.drm.addAtomicState(.active(shown), into: &builder) else {
                 return nil
             }
         }
         return builder
-    }
-
-    /// Move or rescale an attached output, or change its variable-refresh
-    /// preference, without a modeset: the scanout binding and its mode are
-    /// kept, and the next frame composes the new placement in full.
-    /// Returns false when the output is not attached.
-    package func reconfigure(_ outputID: UInt64, _ attachment: OutputAttachment) -> Bool {
-        guard let binding = display.bindings[outputID], !display.staleBindings.contains(outputID)
-        else { return false }
-        binding.drm.vrr.setAdaptiveSync(attachment.adaptiveSync)
-        frames.reconfigure(outputID, attachment)
-        return true
     }
 
     /// Retire a topology change set, all or none, without waiting. A draining
@@ -463,10 +454,5 @@ extension DRMScanoutPresenter {
         let result = display.disable(retiring)
         if result == .complete { for binding in retiring { remove(binding) } }
         return result
-    }
-
-    private func remove(_ binding: DisplayBinding) {
-        display.remove(binding)
-        frames.detach(binding.outputID)
     }
 }

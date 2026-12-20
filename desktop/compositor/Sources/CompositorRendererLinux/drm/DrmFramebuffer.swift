@@ -6,8 +6,8 @@
 import Drm
 import CompositorDrmC
 
-/// Owns a KMS framebuffer id, removing it when released.
-@safe final class DrmFramebuffer {
+/// Owns a KMS framebuffer id, removing it when released, on any thread.
+@safe final class DrmFramebuffer: Sendable {
     static let explicitModifierFlags = UInt32(DRM_MODE_FB_MODIFIERS)
 
     let device: DrmDeviceLifetime
@@ -17,14 +17,14 @@ import CompositorDrmC
     let pixelFormat: UInt32
     /// What owns the GEM handles the framebuffer references: a GBM buffer or
     /// a client buffer's imported handles.
-    private let handleOwner: Any
+    private let handleOwner: any Sendable
 
     /// Create a framebuffer with explicit per-plane modifiers
     /// (`drmModeAddFB2WithModifiers` with `DRM_MODE_FB_MODIFIERS`). Up to 4
     /// planes. Returns nil on failure.
     init?(
         device: DrmDeviceLifetime,
-        handleOwner: Any,
+        handleOwner: any Sendable,
         width: UInt32,
         height: UInt32,
         pixelFormat: UInt32,

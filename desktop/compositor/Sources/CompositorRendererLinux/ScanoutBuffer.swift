@@ -32,7 +32,7 @@ package struct GbmPlaneLayout: Equatable, Sendable {
 }
 
 /// A GBM buffer object and the Vulkan image imported from it.
-@safe final class ScanoutBuffer {
+@safe final class ScanoutBuffer: Sendable {
     let buffer: GbmBuffer
     let image: VkOwnedImageBox
     var imageHandle: VkBorrowed<VK.Image> { image.borrowed }
@@ -122,23 +122,24 @@ package struct GbmPlaneLayout: Equatable, Sendable {
             let modifierCount = UInt32(exactly: modifiers.count)
         else { return nil }
         // a. Allocate the BO in one of the negotiated modifiers.
-        let created =
-            modifiers == [drmFormatModLinear]
-            ? unsafe gbm_bo_create(
-                gbm.handle, width, height, drmFormat,
-                usage.gbmFlags | GBM_BO_USE_LINEAR.rawValue)
-            : modifiers.withUnsafeBufferPointer { mods in
+        let allocated = unsafe gbm.makeBuffer { device in
+            guard modifiers != [drmFormatModLinear] else {
+                return unsafe gbm_bo_create(
+                    device, width, height, drmFormat,
+                    usage.gbmFlags | GBM_BO_USE_LINEAR.rawValue)
+            }
+            return modifiers.withUnsafeBufferPointer { mods in
                 unsafe gbm_bo_create_with_modifiers2(
-                    gbm.handle, width, height, drmFormat,
+                    device, width, height, drmFormat,
                     mods.baseAddress, modifierCount, usage.gbmFlags)
             }
-        guard let created = unsafe created else {
+        }
+        guard let buffer = allocated else {
             rendererDrmLog.error(
                 "GBM allocation failed errno=\(rendererErrno()) "
                     + "format=\(drmFourccName(drmFormat)) modifiers=\(modifiers.count)")
             return nil
         }
-        let buffer = unsafe GbmBuffer(adopting: created, device: gbm)
         let bo = unsafe buffer.handle
 
         // b. Read the plane layout + modifier, then export the dmabuf fd.
@@ -228,7 +229,6 @@ extension ExportedDmaBufImage {
     /// A KMS framebuffer on another device, over this image's DMA-BUF imported
     /// into that device's handle table. The framebuffer retains the image and
     /// the imported handle.
-    @MainActor
     func makeFramebuffer(importingInto handles: GemHandleTable) -> DrmFramebuffer? {
         guard let handle = handles.importHandle(fd: fileDescriptor),
             let planeOffsets = planes.map({ UInt32(exactly: $0.offset) }) as [UInt32?]?,
@@ -236,7 +236,7 @@ extension ExportedDmaBufImage {
             !planeOffsets.contains(nil), !pitches.contains(nil)
         else { return nil }
         return DrmFramebuffer(
-            device: handles.device, handleOwner: [self, handle] as [AnyObject],
+            device: handles.device, handleOwner: [self, handle] as [any Sendable],
             width: width, height: height, pixelFormat: drmFormat,
             handles: planes.map { _ in handle.value },
             pitches: pitches.compactMap { $0 }, offsets: planeOffsets.compactMap { $0 },

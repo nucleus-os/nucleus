@@ -119,12 +119,11 @@ package struct WritebackFrame: Sendable, Equatable {
         completion: @escaping @MainActor (WritebackFrame?) -> Void
     ) -> WritebackCapture? {
         guard
-            let created = unsafe gbm_bo_create(
-                gbm.handle, width, height, WritebackConnector.format,
-                GBM_BO_USE_LINEAR.rawValue | GBM_BO_USE_RENDERING.rawValue)
-        else { return nil }
-        let buffer = unsafe GbmBuffer(adopting: created, device: gbm)
-        guard
+            let buffer = unsafe gbm.makeBuffer({
+                unsafe gbm_bo_create(
+                    $0, width, height, WritebackConnector.format,
+                    GBM_BO_USE_LINEAR.rawValue | GBM_BO_USE_RENDERING.rawValue)
+            }),
             let framebuffer = unsafe DrmFramebuffer(
                 device: device, handleOwner: buffer, width: width, height: height,
                 pixelFormat: WritebackConnector.format,

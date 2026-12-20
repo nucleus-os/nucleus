@@ -26,7 +26,7 @@ final class DisplayBinding {
         /// The composed frame's serial, and the fence that signals it drawn.
         /// Nil for a client's buffer.
         let composedSerial: UInt64?
-        let drawn: DiagnosticSyncFile?
+        let drawn: SyncFile?
     }
 
     let outputID: UInt64
@@ -300,7 +300,7 @@ final class DisplayBinding {
         }
         let buffer: AnyObject
         let framebufferID: UInt32
-        let fence: Int32
+        let fence: SyncFile?
         switch offer.image {
         case .composed(let reservation, let rendered):
             buffer = reservation
@@ -309,7 +309,7 @@ final class DisplayBinding {
         case .client(let client, _):
             buffer = client
             framebufferID = client.framebufferId()
-            fence = client.acquireFenceFd
+            fence = client.acquireFence
             guard framebufferID != 0 else { return .refused("framebuffer-unavailable") }
         }
         let cursor = frame.cursorPlan.plane
@@ -324,7 +324,7 @@ final class DisplayBinding {
             modeset: needsModeset,
             requiresTest: offer.isClientBuffer
                 || (binding.cursor.composed != nil && cursor.reservation != nil),
-            inFenceFd: fence,
+            inFenceFd: fence?.fileDescriptor ?? -1,
             cursor: cursor,
             writeback: writebackRequest(outputID),
             planeColor: offer.planeColor
@@ -361,7 +361,7 @@ final class DisplayBinding {
         binding.pending = .init(
             submissionID: accepted.submissionID, acceptedNs: accepted.acceptedNs,
             composedSerial: offer.composedSerial,
-            drawn: offer.isClientBuffer ? nil : DiagnosticSyncFile(duplicating: fence))
+            drawn: offer.isClientBuffer ? nil : fence)
         return .accepted(accepted)
     }
 

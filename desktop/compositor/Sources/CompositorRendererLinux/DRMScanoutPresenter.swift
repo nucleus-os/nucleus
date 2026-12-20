@@ -36,6 +36,50 @@ package struct OutputRenderResult {
     package var decision: ScanoutDecision?
 }
 
+/// The client buffers one output can show without composition, worked out from
+/// what the desktop's side asked for.
+struct ClientScanoutLayouts {
+    /// The layouts its primary plane scans out that the renderer also samples.
+    private let layouts: [DmaBufFormatModifier]
+    /// Its primary plane converts colors, whatever space the output shows.
+    private let planeConverts: Bool
+    /// What its next composition is converted with.
+    private var color: OutputColorPipeline
+    /// Whether some client's colors can reach the screen unconverted or
+    /// through the plane.
+    private var showsClients = false
+
+    init(layouts: [DmaBufFormatModifier], planeConverts: Bool, color: OutputColorPipeline) {
+        self.layouts = layouts
+        self.planeConverts = planeConverts
+        self.color = color
+        update()
+    }
+
+    /// Nil when the output can show no client's buffer.
+    var offered: [DmaBufFormatModifier]? { showsClients && !layouts.isEmpty ? layouts : nil }
+
+    mutating func adjust(_ adjustment: OutputColorAdjustment) {
+        guard
+            color.nightLightKelvin != adjustment.nightLightKelvin
+                || color.gammaRamp != adjustment.gammaRamp
+        else { return }
+        color.nightLightKelvin = adjustment.nightLightKelvin
+        color.gammaRamp = adjustment.gammaRamp
+        update()
+    }
+
+    mutating func setColor(_ state: OutputColorState) {
+        guard color.color != state else { return }
+        color.color = state
+        update()
+    }
+
+    private mutating func update() {
+        showsClients = planeConverts || color.scanoutSpace != nil
+    }
+}
+
 /// Puts a `CompositorRenderer`'s frames on a display device's connectors. The
 /// `ScanoutRenderer` draws them and the `DRMDisplayDevice` commits them.
 /// Neither knows the other: this carries each frame across, and the answer,
@@ -48,6 +92,10 @@ package struct OutputRenderResult {
     package var renderer: CompositorRenderer { frames.renderer }
     /// Whether each composed frame is copied to the display's device.
     private let copiesFrames: Bool
+    /// The client layouts the renderer samples.
+    private let sampledFormats: [DmaBufFormatModifier]
+    /// By attached output.
+    private var clientLayouts: [UInt64: ClientScanoutLayouts] = [:]
 
     /// A flip completed or a slot's last writer finished: the output's
     /// binding `generation` can take work it refused.
@@ -62,6 +110,7 @@ package struct OutputRenderResult {
         self.display = display
         self.frames = frames
         copiesFrames = frames.allocation.crossesDevices
+        sampledFormats = frames.renderer.dmabufSupportedFormats()
         display.onFlip = { [weak self] flip in
             guard let self else { return }
             frames.noteFlipped(flip)
@@ -105,6 +154,7 @@ package struct OutputRenderResult {
             return result
         }
         defer { display.finishFrame(request) }
+        clientLayouts[id]?.adjust(colorAdjustment)
         var drawing = await frames.draw(
             request, of: publication, colorAdjustment: colorAdjustment)
         result.decision?.reason = drawing.scanoutReason
@@ -144,10 +194,51 @@ package struct OutputRenderResult {
     package func scanoutFormats(
         outputID: UInt64
     ) -> (device: UInt64, formats: [DmaBufFormatModifier])? {
-        guard let formats = frames.clientScanoutFormats(outputID: outputID),
-            let device = display.deviceID
+        guard let formats = clientLayouts[outputID]?.offered, let device = display.deviceID
         else { return nil }
         return (device, formats)
+    }
+
+    // MARK: - Outputs
+
+    /// Show `binding`'s output through it and `buffers` from the next frame,
+    /// placed as `attachment` says.
+    func install(
+        _ binding: DisplayBinding, planes: DisplayPlaneFacts, buffers: PreparedScanoutBuffers,
+        _ attachment: OutputAttachment
+    ) {
+        display.install(binding)
+        frames.attach(buffers, attachment)
+        // Memory a client allocated reaches the screen only on a display that
+        // shares the renderer's GPU and whose driver is known to take it.
+        let scansOutClients = !copiesFrames && display.driverPolicy.storage == .supported
+        clientLayouts[binding.outputID] = ClientScanoutLayouts(
+            layouts: scansOutClients
+                ? sampledFormats.filter {
+                    planes.formats.get($0.format)?.modifiers.contains($0.modifier) ?? false
+                } : [],
+            planeConverts: planes.colorPipelines != nil,
+            color: OutputColorPipeline(
+                color: attachment.color, targetBits: buffers.bitsPerComponent))
+    }
+
+    /// Move or rescale an attached output, or change its variable-refresh
+    /// preference, without a modeset: the scanout binding and its mode are
+    /// kept, and the next frame composes the new placement in full.
+    /// Returns false when the output is not attached.
+    package func reconfigure(_ outputID: UInt64, _ attachment: OutputAttachment) -> Bool {
+        guard let binding = display.bindings[outputID], !display.staleBindings.contains(outputID)
+        else { return false }
+        binding.drm.vrr.setAdaptiveSync(attachment.adaptiveSync)
+        clientLayouts[outputID]?.setColor(attachment.color)
+        frames.reconfigure(outputID, attachment)
+        return true
+    }
+
+    func remove(_ binding: DisplayBinding) {
+        display.remove(binding)
+        frames.detach(binding.outputID)
+        clientLayouts[binding.outputID] = nil
     }
 
     /// The fences of writes that free a buffer or complete a capture, for the

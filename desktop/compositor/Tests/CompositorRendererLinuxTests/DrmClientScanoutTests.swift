@@ -23,10 +23,11 @@ import Testing
         let gbm = try requireValue(
             DrmDeviceLifetime(openingNode: renderNode).flatMap(GbmDeviceLifetime.init),
             "GBM rejected \(renderNode)")
-        let allocated = unsafe gbm_bo_create(
-            gbm.handle, 64, 64, DrmFourcc.argb8888, GBM_BO_USE_RENDERING.rawValue)
-        let buffer = unsafe GbmBuffer(
-            adopting: try requireValue(allocated, "could not allocate a buffer"), device: gbm)
+        let allocated = unsafe gbm.makeBuffer {
+            unsafe gbm_bo_create(
+                $0, 64, 64, DrmFourcc.argb8888, GBM_BO_USE_RENDERING.rawValue)
+        }
+        let buffer = try requireValue(allocated, "could not allocate a buffer")
         let descriptor = unsafe gbm_bo_get_fd(buffer.handle)
         try #require(descriptor >= 0)
         defer { close(descriptor) }
@@ -73,7 +74,7 @@ import Testing
         }
 
         let device = DrmDeviceLifetime(adopting: -1) { _ in }
-        let buffer = ClientScanoutBuffer.retain(
+        var buffer = ClientScanoutBuffer.retain(
             gemTable: GemHandleTable(device: device),
             fd: clientFd, width: 1920, height: 1080,
             format: drmFormatXRGB8888, modifier: drmFormatModLinear,
@@ -84,11 +85,8 @@ import Testing
         // No real DRM device: the import fails gracefully and returns 0 (not a crash).
         #expect(buffer?.framebufferId() == 0)
 
-        // destroy() is idempotent (deinit also calls it) and must never close the
-        // client's fd — only the dup retain made.
-        buffer?.destroy()
-        buffer?.destroy()
-        #expect(fcntl(clientFd, F_GETFD) != -1, "retain/destroy must not close the client's fd")
+        buffer = nil
+        #expect(fcntl(clientFd, F_GETFD) != -1, "only the duplicates close")
     }
 
     @Test func retainSharesOneDupAcrossPlanesWithSameFd() {
@@ -103,9 +101,9 @@ import Testing
         }
 
         // Two planes sharing the descriptor's primary fd (fd == -1 → primary). Retain
-        // must succeed and, on destroy, leave the client's fd open.
+        // must succeed and, once released, leave the client's fd open.
         let device = DrmDeviceLifetime(adopting: -1) { _ in }
-        let buffer = ClientScanoutBuffer.retain(
+        var buffer = ClientScanoutBuffer.retain(
             gemTable: GemHandleTable(device: device),
             fd: clientFd, width: 64, height: 64,
             format: drmFormatXRGB8888, modifier: 0,
@@ -114,7 +112,7 @@ import Testing
                 DmaBufPlane(fd: -1, offset: 4096, rowPitch: 256),
             ], attachment: ClientAttachment(retired: {}))
         #expect(buffer != nil)
-        buffer?.destroy()
+        buffer = nil
         #expect(fcntl(clientFd, F_GETFD) != -1)
     }
 
@@ -128,24 +126,25 @@ import Testing
         }
         let ownedFence = dup(fds[0])
         let device = DrmDeviceLifetime(adopting: -1) { _ in }
-        let buffer = ClientScanoutBuffer.retain(
+        var buffer = ClientScanoutBuffer.retain(
             gemTable: GemHandleTable(device: device),
             fd: fds[0], width: 16, height: 16,
             format: drmFormatXRGB8888, modifier: drmFormatModLinear,
             planes: [DmaBufPlane(fd: -1, offset: 0, rowPitch: 64)],
-            attachment: ClientAttachment(retired: {}), acquireFenceFd: ownedFence)
-        #expect(buffer?.acquireFenceFd == ownedFence)
-        #expect(fcntl(buffer?.acquireFenceFd ?? -1, F_GETFD) != -1)
-        buffer?.destroy()
+            attachment: ClientAttachment(retired: {}),
+            acquireFence: SyncFile(adopting: ownedFence))
+        #expect(buffer?.acquireFence?.fileDescriptor == ownedFence)
+        #expect(fcntl(ownedFence, F_GETFD) != -1)
+        buffer = nil
         #expect(fcntl(ownedFence, F_GETFD) == -1)
     }
 
     @Test(arguments: [true, false])
     func attachmentRetiresAfterBothOutputsAndCopy(copyFirst: Bool) throws {
-        var retirements: [Int] = []
+        let log = ReleaseLog()
         let first = DrmOutputTests.makeOutput()
         let second = DrmOutputTests.makeOutput()
-        var copy: ClientAttachment? = ClientAttachment { retirements.append(1) }
+        var copy: ClientAttachment? = ClientAttachment(retired: log.handler("copied"))
         // open borrows the literal for the duration of the call.
         let fd = unsafe open("/dev/null", O_RDONLY)
         defer { close(fd) }
@@ -162,19 +161,20 @@ import Testing
         try submit(try #require(copy))
         if copyFirst { copy = nil }
         _ = first.notePageFlipComplete()
-        first.noteScanoutCommitAccepted(retaining: ClientAttachment { retirements.append(2) })
+        first.noteScanoutCommitAccepted(
+            retaining: ClientAttachment(retired: log.handler("next")))
         _ = first.notePageFlipComplete()
-        #expect(retirements.isEmpty)
+        #expect(log.released.isEmpty)
         #expect(first.beginRetirement())
         first.noteScanoutDisabled()
-        #expect(retirements == [2])
+        #expect(log.released == ["next"])
         _ = second.notePageFlipComplete()
         #expect(second.beginRetirement())
         second.noteScanoutDisabled()
         withExtendedLifetime(copy) {
-            #expect(retirements == (copyFirst ? [2, 1] : [2]))
+            #expect(log.released == (copyFirst ? ["next", "copied"] : ["next"]))
         }
         copy = nil
-        #expect(retirements == [2, 1])
+        #expect(log.released == ["next", "copied"])
     }
 }

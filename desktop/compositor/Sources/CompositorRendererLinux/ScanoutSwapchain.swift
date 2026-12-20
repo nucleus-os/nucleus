@@ -9,75 +9,95 @@ internal import RendererVulkan
 internal import Vulkan
 internal import VulkanC
 
-/// Owns a diagnostic duplicate of a sync_file. The live synchronization fd is
-/// consumed by Vulkan or KMS; this duplicate exists only for telemetry.
-final class DiagnosticSyncFile {
-    private var fd: Int32
+/// A sync_file, which signals once and never again. Vulkan and KMS each take
+/// a duplicate when they wait on it, so whoever holds this can wait on it too
+/// or read when it signaled. It closes with its last holder.
+final class SyncFile: Sendable {
+    let fileDescriptor: Int32
 
-    init?(duplicating sourceFd: Int32) {
-        guard sourceFd >= 0 else { return nil }
-        let copied = dup(sourceFd)
+    /// Take ownership of `fileDescriptor`.
+    init(adopting fileDescriptor: Int32) { self.fileDescriptor = fileDescriptor }
+
+    init?(duplicating source: Int32) {
+        guard source >= 0 else { return nil }
+        let copied = fcntl(source, F_DUPFD_CLOEXEC, 0)
         guard copied >= 0 else { return nil }
-        fd = copied
+        fileDescriptor = copied
     }
 
+    var hasSignaled: Bool {
+        var poll = pollfd(fd: fileDescriptor, events: Int16(POLLIN), revents: 0)
+        return unsafe Glibc.poll(&poll, 1, 0) == 1
+    }
+
+    /// When it signaled, on `CLOCK_MONOTONIC`; nil before then.
     func signalTimestampNs() -> UInt64? {
         var snapshot = nucleus_drm_sync_file_snapshot()
-        guard unsafe nucleus_drm_get_sync_file_snapshot(fd, &snapshot) == 0,
+        guard unsafe nucleus_drm_get_sync_file_snapshot(fileDescriptor, &snapshot) == 0,
             snapshot.status > 0, snapshot.latest_timestamp_ns > 0
         else { return nil }
         return snapshot.latest_timestamp_ns
     }
 
-    deinit {
-        if fd >= 0 {
-            close(fd)
-            fd = -1
-        }
-    }
+    deinit { close(fileDescriptor) }
 }
 
-/// One render target: a buffer the renderer draws into and, on a KMS
-/// output, the framebuffer that scans it out.
-@safe final class ScanoutSlot {
+/// One buffer of an output: what the renderer draws into and, on a KMS
+/// output, the framebuffer that scans it out. Nothing in it changes, so the
+/// display keeps it on the screen while the renderer goes on.
+@safe final class ScanoutSlot: Sendable {
     /// The buffer the renderer draws the frame into.
     let buffer: ScanoutBuffer
-    /// Same-device submits leave this image in GENERAL before signaling KMS.
-    var hasSubmitted = false
     /// The framebuffer the plane scans out.
     let framebuffer: DrmFramebuffer?
     /// For a display on another device, the linear image in system memory
-    /// that device scans out and the copy that carries each frame from
-    /// `buffer` into it; nil when the plane scans `buffer` out.
-    let crossDevice: (destination: ExportedDmaBufImage, copy: DmaBufImageCopy)?
-    /// Reusable only after a copy accepted the wait on this signal and
-    /// the slot became writable again. A refused copy consumes no signal.
-    var copyWait: RenderCompletionSemaphore?
+    /// that device scans out; nil when the plane scans `buffer` out.
+    let destination: ExportedDmaBufImage?
 
     init(
         buffer: ScanoutBuffer, framebuffer: DrmFramebuffer?,
-        crossDevice: (destination: ExportedDmaBufImage, copy: DmaBufImageCopy)? = nil
+        destination: ExportedDmaBufImage? = nil
     ) {
         self.buffer = buffer
         self.framebuffer = framebuffer
-        self.crossDevice = crossDevice
+        self.destination = destination
     }
 
     var imageHandle: VkBorrowed<VK.Image> { buffer.imageHandle }
     var fbId: UInt32 { framebuffer?.id ?? 0 }
     /// The layout the plane scans out.
-    var modifier: UInt64 { crossDevice?.destination.modifier ?? buffer.modifier }
+    var modifier: UInt64 { destination?.modifier ?? buffer.modifier }
+}
+
+/// What drawing the next frame into a slot needs to know of the last one
+/// there. It stays with the renderer.
+final class SlotDrawing {
+    let slot: ScanoutSlot
+    /// Carries each frame into the slot's `destination`; nil without one.
+    let copy: DmaBufImageCopy?
+    /// Same-device submits leave the image in GENERAL before signaling KMS.
+    var hasSubmitted = false
+    /// Reusable only after a copy accepted the wait on this signal and
+    /// the slot became writable again. A refused copy consumes no signal.
+    var copyWait: RenderCompletionSemaphore?
+
+    init(_ slot: ScanoutSlot, copy: DmaBufImageCopy? = nil) {
+        precondition((slot.destination == nil) == (copy == nil), "a destination needs its copy")
+        self.slot = slot
+        self.copy = copy
+    }
 }
 
 /// The exportable completion semaphore of one composited frame, retained
 /// through its KMS presentation.
 @safe final class DrmRenderSync {
     let completion: RenderCompletionSemaphore
-    private(set) var syncFd: Int32 = -1
+    /// Signals the finished frame, until `dropFence`.
+    private(set) var fence: SyncFile?
     private var exported = false
     var submissionSerial: UInt64 = 0
     /// The acquire fences of the client buffers the frame waited on.
-    var clientAcquires: [DiagnosticSyncFile] = []
+    var clientAcquires: [SyncFile] = []
 
     /// The copy that signals the semaphore, for a frame copied into another
     /// device's buffer, and its number: the semaphore stays alive until it
@@ -94,22 +114,17 @@ final class DiagnosticSyncFile {
 
     var semaphore: VkBorrowed<VK.Semaphore> { completion.semaphore }
 
-    func exportSyncFd(from signal: RenderCompletionSemaphore? = nil) -> Bool {
+    func exportFence(from signal: RenderCompletionSemaphore? = nil) -> Bool {
         guard !exported, let fd = (signal ?? completion).exportSyncFile() else { return false }
         exported = true
-        syncFd = fd
+        fence = SyncFile(adopting: fd)
         return true
     }
 
-    func closeSyncFd() {
-        if syncFd >= 0 {
-            close(syncFd)
-            syncFd = -1
-        }
-    }
+    /// Nothing here waits for the frame any more.
+    func dropFence() { fence = nil }
 
     deinit {
-        closeSyncFd()
         if let copy, !copy.0.hasCompleted(copy.submission) { copy.0.waitForLastCopy() }
     }
 }
@@ -119,6 +134,8 @@ final class DiagnosticSyncFile {
 @safe final class CompositeFrame {
     weak var swapchain: ScanoutSwapchain?
     let reservation: OutputBufferPool<ScanoutSlot>.Reservation
+    /// The renderer's side of the reserved slot.
+    let drawing: SlotDrawing
     let sync: DrmRenderSync
     let copyWait: RenderCompletionSemaphore?
 
@@ -130,12 +147,12 @@ final class DiagnosticSyncFile {
         self.swapchain = swapchain
         self.reservation = reservation
         self.sync = sync
-        let slot = reservation.buffer
-        if slot.crossDevice != nil {
-            guard let wait = slot.copyWait ?? RenderCompletionSemaphore(device: device) else {
+        drawing = swapchain.drawing(into: reservation.buffer)
+        if drawing.copy != nil {
+            guard let wait = drawing.copyWait ?? RenderCompletionSemaphore(device: device) else {
                 return nil
             }
-            slot.copyWait = wait
+            drawing.copyWait = wait
             copyWait = wait
         } else {
             copyWait = nil
@@ -163,6 +180,7 @@ final class DiagnosticSyncFile {
     let generation: UInt64
     let planes: DisplayPlaneFacts
     let slots: OutputBufferPool<ScanoutSlot>
+    private let drawings: [SlotDrawing]
     let finalPassHistory = FinalPassHistory()
     let format: VkFormat
     /// The bits per component of its buffers.
@@ -201,16 +219,24 @@ final class DiagnosticSyncFile {
     var loggedEligibility: String?
 
     init(
-        outputID: UInt64, generation: UInt64, planes: DisplayPlaneFacts, slots: [ScanoutSlot],
+        outputID: UInt64, generation: UInt64, planes: DisplayPlaneFacts, slots: [SlotDrawing],
         format: VkFormat, queueFamily: UInt32, width: Int32, height: Int32
     ) {
         self.outputID = outputID
         self.generation = generation
         self.planes = planes
-        self.slots = OutputBufferPool(slots)
+        self.slots = OutputBufferPool(slots.map(\.slot))
+        drawings = slots
         self.format = format
         self.queueFamily = queueFamily
         self.width = width
         self.height = height
+    }
+
+    func drawing(into slot: ScanoutSlot) -> SlotDrawing {
+        guard let drawing = drawings.first(where: { $0.slot === slot }) else {
+            preconditionFailure("the slot belongs to another binding")
+        }
+        return drawing
     }
 }

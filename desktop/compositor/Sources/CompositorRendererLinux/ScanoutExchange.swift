@@ -7,10 +7,11 @@ internal import Renderer
 // Everything that passes between the two halves of DRM presentation. The
 // `ScanoutRenderer` draws the frames an output shows, and the
 // `DRMDisplayDevice` puts them on its planes. Neither calls the other: the
-// `DRMScanoutPresenter` carries these values between them.
+// `DRMScanoutPresenter` carries these values between them, each a fact that
+// no longer changes or a shared owner of something that does not.
 
 /// What an output's display can show, fixed while its binding lasts.
-struct DisplayPlaneFacts {
+struct DisplayPlaneFacts: Sendable {
     /// The layouts its primary plane scans out.
     let formats: FormatSet
     /// The color pipelines its primary plane converts with, where its driver
@@ -21,7 +22,7 @@ struct DisplayPlaneFacts {
 }
 
 /// The buffers a new binding of an output needs.
-struct ScanoutBufferRequest {
+struct ScanoutBufferRequest: Sendable {
     let outputID: UInt64
     /// The binding they are for.
     let generation: UInt64
@@ -35,7 +36,7 @@ struct ScanoutBufferRequest {
 
 /// Buffers the renderer made for a binding that shows nothing yet. It keeps
 /// them until they are attached or discarded.
-struct PreparedScanoutBuffers {
+struct PreparedScanoutBuffers: Sendable {
     let outputID: UInt64
     let generation: UInt64
     /// The buffer a modeset shows before the first frame. The display keeps
@@ -43,13 +44,15 @@ struct PreparedScanoutBuffers {
     let first: OutputBufferPool<ScanoutSlot>.Reservation
     /// Every layout the buffers could have been made in.
     let layouts: [UInt64]
+    /// The bits per component of the buffers.
+    let bitsPerComponent: Int
     /// The chosen format and layouts, for the log.
     let description: String
 }
 
 /// A frame to draw for one output, with what its display settled before the
 /// drawing starts.
-struct ScanoutFrameRequest {
+struct ScanoutFrameRequest: Sendable {
     let outputID: UInt64
     /// The binding that shows it.
     let generation: UInt64
@@ -66,13 +69,12 @@ struct ScanoutFrameRequest {
 
 /// A frame for an output's primary plane, with all its display needs to show
 /// it and say what it showed.
-struct ScanoutOffer {
-    enum Image {
-        /// A composed frame in the renderer's buffer. The display keeps the
-        /// reservation as long as it may scan the buffer out. The renderer
-        /// keeps the fence, which signals the finished frame, open until it
-        /// hears the answer.
-        case composed(OutputBufferPool<ScanoutSlot>.Reservation, fence: Int32)
+struct ScanoutOffer: Sendable {
+    enum Image: Sendable {
+        /// A composed frame in the renderer's buffer, which `fence` signals
+        /// finished. The display keeps the reservation as long as it may scan
+        /// the buffer out.
+        case composed(OutputBufferPool<ScanoutSlot>.Reservation, fence: SyncFile)
         /// A client's own buffer.
         case client(ClientScanoutBuffer, clientSurfaceID: UInt64)
     }
@@ -97,7 +99,7 @@ struct ScanoutOffer {
 }
 
 /// What asking for a frame came to before its display saw anything.
-struct ScanoutDrawing {
+struct ScanoutDrawing: Sendable {
     var outcome: OutputRenderOutcome
     /// The frame to show, where `outcome` is `.offered`.
     var offer: ScanoutOffer?
@@ -111,14 +113,14 @@ struct ScanoutDrawing {
 }
 
 /// The display's answer to an offer.
-enum ScanoutAnswer {
+enum ScanoutAnswer: Sendable {
     case accepted(AcceptedScanout)
     /// Nothing about the output changed, for the reason given.
     case refused(String)
 }
 
 /// A commit the kernel accepted.
-struct AcceptedScanout {
+struct AcceptedScanout: Sendable {
     let submissionID: UInt64
     /// When the commit returned, on `CLOCK_MONOTONIC`.
     let acceptedNs: UInt64
