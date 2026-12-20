@@ -337,6 +337,47 @@ representable transform, independent panel evidence including saturated
 primaries and verified restoration across handoff. Keep client buffer
 storage eligibility independent.
 
+#### Split plane and CRTC conversion
+
+The December 20 check rejected a linear-light split for the gamma
+2.2 output before programming hardware. The proposed Lite plane
+decodes sRGB with its input RGB table and applies the linear matrix.
+The [CRTC output table](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.73.04/kernel-open/nvidia-drm/nvidia-drm-crtc.c#L1102-L1110)
+would then encode the result. Read-only DRM enumeration on the active
+RTX 4090 CRTC reported 1,024 entries each for `GAMMA_LUT_SIZE` and
+`DEGAMMA_LUT_SIZE`. The desktop had a nonzero gamma blob. Property
+availability does not establish that the combined commit would work.
+
+For each ten-bit gray and an 18³ RGB grid, compare the following model
+with [the final pass](../../../backends/skia/Sources/Renderer/presentation/OutputColorPipeline.swift)
+before dithering. Decode each input code to FP16, truncate matrix
+coefficients toward zero to 16 fractional bits, clamp channels to the
+unit interval and interpolate linearly between uniformly spaced
+16-bit output table entries. Use half a ten-bit code as the limit.
+These are modeled errors, not panel measurements.
+
+| Primaries and transfer | Peak gray error | Grays over limit | Peak grid error |
+| --- | ---: | ---: | ---: |
+| Connected panel EDID, gamma 2.2 | 12.39 | 19 | 12.39 |
+| sRGB, gamma 2.2 | 12.39 | 19 | 0.13 |
+| Display P3, gamma 2.2 | 12.39 | 19 | 12.39 |
+| sRGB, sRGB transfer | 0.26 | 0 | 0.12 |
+
+Even with exact arithmetic and identity primaries, sRGB codes 0, 3
+and 12 decode into the first table interval. A linear segment passing
+within half a code of the correct outputs at 0 and 12 (0 and 42.38)
+can reach at most 11.10 at 3. The required value is 22.57. Changing
+the endpoints cannot fix this. Test the whole near-black ramp even
+when the coarse grid passes. The EDID matrix also has a negative
+blue-to-green coefficient (−0.00682), outside the existing unit-cube
+eligibility rule.
+
+Reopen with a representable transfer or a different sampling domain
+that meets the reference. Verify the combined atomic state, hardware
+cursor and every blended plane upstream of the output table, capture
+semantics, and restoration of the previous desktop's gamma state.
+Keep the CRTC tables at identity in Nucleus until then.
+
 ### Linux qualification on 2026-12-16
 
 On the same RTX 4090, the DRM lane at `f415a334` passed 17 renderer
