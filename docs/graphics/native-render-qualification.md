@@ -1221,6 +1221,44 @@ the GPU before attributing the cold cost to it. Any partial conversion
 must repair each rotating target since its own last valid contents
 and preserve color, dithering, cursor and capture correctness.
 
+#### Full-output copy without the color shader
+
+The December 20 runs at 025511 and 025614 UTC repeated only the sweep
+and replacement above without Shift, one physical session per draw.
+Keep the same installed shell, FP16 accumulator, damage, AB30 scanout,
+automatic clocks and NVIDIA plane bypass. For the second diagnostic
+only, replace the final shader draw in the frame driver with
+`FramePlanRenderer.present` of the same input over the entire target.
+This skips conversion and dithering. The plan still reports conversion.
+The diagnostic cannot certify colors or measure actual plane conversion.
+
+| Sweep | GPU ms range | Median GPU ms | First / last flip ms | Late ready | Long intervals |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Shader | 14.23–15.57 | 14.47 | 23.69 / 199.22 | 8/8 | 7/7 |
+| Copy | 12.96–17.00 | 14.03 | 16.63 / 197.41 | 8/8 | 7/7 |
+
+Both traces matched all flips and margins (47 and 54 with replacement),
+16 operations per resize, the same repair areas and no lease requests.
+Perf skipped 13 and 23 samples with no reported trace loss. Pre-trigger
+samples showed 210/405 MHz, at most 1% GPU and zero decoder activity.
+The second run had substantial concurrent Git and Wine CPU activity.
+Its first replacement included a 110 ms reactor wait. Discard the
+replacement comparison and draw no conclusion about the shader's
+isolated duration from the difference in medians. Even the fastest
+copy-path frame exceeded the 8.33 ms budget.
+
+Measure the full-target transfer next. Compare per-slot damage repair
+against the full draw with identical conversion. Separate a direct
+composition trial from client direct scanout. The current
+[accumulator](../../backends/skia/Sources/Renderer/render/OutputAccumulator.swift)
+supplies cursor-free snapshots for captures and for sampling earlier
+layers under backdrop effects. A rotating scanout slot cannot replace
+that image without valid history, equivalent working-space precision
+and sampling support. Include slot reuse, missed presentations, color
+changes and cursor movement. Use full repair on unknown history.
+Keep [NVIDIA plane conversion](../desktop/compositor/compositor-hardware-qualification.md#nvidia-plane-color-qualification)
+disabled.
+
 ## Production matrix
 
 | Workload | Required observation |

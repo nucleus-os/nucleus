@@ -180,7 +180,18 @@ enum DrmColorPipelineDiscovery {
             while next != 0, colorops.count < 64 {
                 let entries = colorop(next)
                 guard !entries.isEmpty else { break }
-                colorops.append(Self.colorop(id: next, entries))
+                var op = Self.colorop(id: next, entries)
+                // NVIDIA 620 exposes its single-channel tone mapper as a
+                // 1D LUT between the fixed PQ curves. Only G is used
+                // (nvidia-drm-color-pipeline.h, tmo_lut). Keep it in the
+                // chain for explicit bypass, never for RGB encoding.
+                if choice.name == "NVIDIA Full" || choice.name == "NVIDIA FP Full",
+                    case .lut = op.kind,
+                    colorops.last(where: { $0.fixedCurve != nil })?.fixedCurve == .pq125InverseEOTF
+                {
+                    op.kind = .other
+                }
+                colorops.append(op)
                 next = UInt32(
                     truncatingIfNeeded: entries.first { $0.name == "NEXT" }?.value ?? 0)
             }

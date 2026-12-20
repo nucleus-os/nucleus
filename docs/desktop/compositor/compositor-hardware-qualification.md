@@ -306,6 +306,37 @@ scanout with a reliable kernel guarantee or verifiable per-object check
 and the physical controls above. Reopen plane conversion with verified
 neutral ramps and primaries across the same profile and transitions.
 
+### NVIDIA plane color qualification
+
+Keep NVIDIA plane conversion disabled. December 20 on the RTX 4090
+with 620.73.04, 3840×2160 fixed 120 Hz HDMI, AB30 and the sRGB
+gamma 2.2 test ICC profile reproduced the green cast with the original
+NVIDIA Full solution. The observer also saw a red/pink tint on returning
+to the previous desktop. A normal shader session with explicit plane
+bypass restored normal desktop color. The cause of the persistent tint
+is unresolved. Do not repeat the Full program on a shared display.
+
+The [driver's tone-mapping table](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.73.04/kernel-open/nvidia-drm/nvidia-drm-color-pipeline.h#L143)
+uses only green and [requires identical channel entries](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.73.04/kernel-open/nvidia-drm/nvidia-drm-crtc.c#L885-L899).
+The solver had used that table between the fixed PQ curves as an RGB
+encoder. Its reference made the same assumption. Discovery now keeps
+that operation available only for bypass. The positive reference test
+uses a synthetic chain with a genuine RGB table.
+
+An isolated NVIDIA Lite diagnostic folded the diagonal of the matrix
+and both transfer functions into the input RGB table. The observer
+saw neutral grays and matching patches. This discarded cross-channel
+terms. The test profile's green-to-red coefficient of 0.000188 alone
+contributes about 21 ten-bit red codes at pure green after gamma
+encoding. A neutral ramp cannot qualify that approximation. The normal
+shell's tagged buffers also returned the scene to shader conversion.
+
+Use the [chart procedure](drm-color-debugging.md#physical-color-chart)
+with the installed policy. Reopen hardware conversion only with a
+representable transform, independent panel evidence including saturated
+primaries and verified restoration across handoff. Keep client buffer
+storage eligibility independent.
+
 ### Linux qualification on 2026-12-16
 
 On the same RTX 4090, the DRM lane at `f415a334` passed 17 renderer
@@ -756,7 +787,9 @@ the actual revision and hardware before making product claims.
   A killed holder released its floor. Repeat lease and deadline-only
   checks separately.
 - Color pipeline reference evaluation on an 18³ grid agreed within half
-  a ten-bit code for the NVIDIA and vkms chains. vkms writeback matched
+  a ten-bit code for the synthetic RGB and vkms chains. The
+  [NVIDIA tone mapper](#nvidia-plane-color-qualification) invalidated
+  the earlier RGB assumption. vkms writeback matched
   within one code. The RTX 4070 Ti seat run exercised fullscreen kitty
   with night light and the primary plane's conversion of AB30 composition.
   Neither result proves native Nucleus application scanout.

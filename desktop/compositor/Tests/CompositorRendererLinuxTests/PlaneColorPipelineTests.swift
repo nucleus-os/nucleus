@@ -5,11 +5,9 @@ import Testing
 @testable import Renderer
 
 /// A plane's color pipeline converts a client buffer as composing it would.
-/// The pipelines are the kernel's colorop chains as the RTX 4070 Ti's driver
-/// (620) and vkms's default device report them, discovered from properties
-/// shaped as the kernel enumerates them; each solved pipeline is evaluated as
-/// the kernel defines its colorops, at its blobs' precision, against the
-/// renderer's composition of the same buffer.
+/// Exercise the reported NVIDIA and vkms chains separately from a
+/// synthetic chain with two independent RGB tables. Compare solutions
+/// at blob precision with the renderer's composition of the same buffer.
 @Suite struct PlaneColorPipelineTests {
     /// Half a ten-bit code.
     private static let tolerance = 0.5 / 1023
@@ -25,7 +23,7 @@ import Testing
 
     /// A plane whose one pipeline is `ops`, numbered from `first`, with each
     /// object's properties as the kernel enumerates them.
-    private static func plane(_ ops: [Op], first: UInt32 = 100)
+    private static func plane(_ ops: [Op], name: String, first: UInt32 = 100)
         -> (plane: [DrmPropertyEntry], colorops: [UInt32: [DrmPropertyEntry]])
     {
         let types = [
@@ -78,24 +76,26 @@ import Testing
                 id: 11, value: 0, name: "COLOR_PIPELINE",
                 enums: [
                     DrmEnumValue(name: "Bypass", value: 0),
-                    DrmEnumValue(name: "Pipeline \(first)", value: UInt64(first)),
+                    DrmEnumValue(name: name, value: UInt64(first)),
                 ]),
         ]
         return (plane, colorops)
     }
 
-    private static func discover(_ ops: [Op]) -> DrmPlaneColorPipelines {
-        let (plane, colorops) = plane(ops)
+    private static func discover(_ ops: [Op], name: String = "Pipeline") -> DrmPlaneColorPipelines {
+        let (plane, colorops) = plane(ops, name: name)
         return DrmColorPipelineDiscovery.discover(plane: plane) { colorops[$0] ?? [] }!
     }
 
     /// NVIDIA's "NVIDIA Full" chain on the RTX 4070 Ti's primary plane.
-    private static let nvidia = discover([
+    private static let full: [Op] = [
         .matrix, .curve(["PQ 125 EOTF"], current: "PQ 125 EOTF"), .lut(1024), .multiplier,
         .matrix, .curve(["PQ 125 Inverse EOTF"], current: "PQ 125 Inverse EOTF", fixed: true),
         .matrix, .lut(1024), .matrix, .curve(["PQ 125 EOTF"], current: "PQ 125 EOTF", fixed: true),
         .matrix,
-    ])
+    ]
+    private static let nvidia = discover(full, name: "NVIDIA Full")
+    private static let rgbTables = discover(full)
 
     /// vkms's chain on each plane of its default device.
     private static let vkms = discover([
@@ -184,10 +184,21 @@ import Testing
         #expect(Self.vkms.pipelines[0].colorops.allSatisfy { $0.isBypassable })
     }
 
-    @Test func nightLightOnAnSRGBDisplayRunsOnBothChains() throws {
+    @Test func theToneMapperCannotEncodeThreeChannels() throws {
+        let output = OutputColorPipeline(
+            color: OutputColorState(
+                source: .edid, primaries: .sRGB, transfer: .gamma(2.2),
+                luminance: .sRGBReference, lut: nil),
+            targetBits: 10)
+        let conversion = try #require(PlaneColorConversion(from: .sRGB, to: output))
+        #expect(DrmColorSolver.solve(conversion, on: Self.nvidia) == nil)
+        try Self.expectAgreement(.sRGB, output, on: Self.rgbTables)
+    }
+
+    @Test func nightLightOnAnSRGBDisplayRunsOnRGBChains() throws {
         let output = Self.output(.sRGB, nightLight: 3400)
         try Self.expectAgreement(.sRGB, output, on: Self.vkms)
-        try Self.expectAgreement(.sRGB, output, on: Self.nvidia)
+        try Self.expectAgreement(.sRGB, output, on: Self.rgbTables)
         // vkms takes it through its named curves alone.
         let conversion = try #require(PlaneColorConversion(from: .sRGB, to: output))
         let solution = try #require(DrmColorSolver.solve(conversion, on: Self.vkms))
@@ -198,17 +209,16 @@ import Testing
             })
     }
 
-    @Test func sRGBOnAWideGamutDisplayRunsOnBothChains() throws {
+    @Test func sRGBOnAWideGamutDisplayRunsOnRGBChains() throws {
         try Self.expectAgreement(.sRGB, Self.output(.displayP3), on: Self.vkms)
-        try Self.expectAgreement(.sRGB, Self.output(.displayP3), on: Self.nvidia)
-        try Self.expectAgreement(.sRGB, Self.output(.bt2020, nightLight: 4500), on: Self.nvidia)
+        try Self.expectAgreement(.sRGB, Self.output(.displayP3), on: Self.rgbTables)
+        try Self.expectAgreement(.sRGB, Self.output(.bt2020, nightLight: 4500), on: Self.rgbTables)
     }
 
-    /// HDR10's PQ encoding and a gamma ramp need a LUT: NVIDIA's chain has
-    /// one between its fixed PQ curves, and vkms's has none.
+    /// HDR10's PQ encoding and a gamma ramp need an RGB LUT.
     @Test func encodingsBeyondTheNamedCurvesNeedALUT() throws {
-        try Self.expectAgreement(.sRGB, Self.hdr10, on: Self.nvidia)
-        try Self.expectAgreement(.sRGB, Self.output(.sRGB, ramp: Self.ramp), on: Self.nvidia)
+        try Self.expectAgreement(.sRGB, Self.hdr10, on: Self.rgbTables)
+        try Self.expectAgreement(.sRGB, Self.output(.sRGB, ramp: Self.ramp), on: Self.rgbTables)
         let hdr = try #require(PlaneColorConversion(from: .sRGB, to: Self.hdr10))
         #expect(DrmColorSolver.solve(hdr, on: Self.vkms) == nil)
     }

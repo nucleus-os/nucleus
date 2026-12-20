@@ -178,8 +178,10 @@ The [physical window controls](render-benchmarking.md#physical-window-transition
 cover open, disconnect, client-driven resize and replacement. Virtual
 KMS checks settled resize pixels and a held recording slot across
 replacement. The [automatic clock control](native-render-qualification.md#automatic-clocks-during-resize-and-replacement)
-isolates cold GPU execution from clock service waits. Measure final
-output conversion separately. Keep [resident motion and eviction](native-render-qualification.md#window-transitions-and-resource-churn),
+isolates cold GPU execution from clock service waits. A
+[full-output copy](native-render-qualification.md#full-output-copy-without-the-color-shader)
+still missed every cold resize deadline. Measure per-slot repair and
+the transfer separately from color conversion. Keep [resident motion and eviction](native-render-qualification.md#window-transitions-and-resource-churn),
 per-frame pixel references and same-build allowances open.
 
 Establish the [application and shell traces](render-benchmarking.md#application-and-shell-traces)

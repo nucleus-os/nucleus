@@ -809,7 +809,10 @@ sRGB carries wide-gamut and EDR values.
   leaves the buffer composed. The same plane converts the composition
   itself when the frame is all sRGB and the scanout carries ten bits or
   more, and the final pass then writes sRGB values. Only the upstream
-  interface is used, never a vendor property.
+  interface is used, never a vendor property. Keep
+  [NVIDIA plane conversion disabled](../desktop/compositor/compositor-hardware-qualification.md#nvidia-plane-color-qualification).
+  The single-channel tone mapper between its fixed PQ curves cannot
+  encode RGB. Explicitly bypass the pipeline on every commit.
 - **Clients describe their buffers.** `wp_color_manager_v1` version 3 and
   `wp_color_representation_v1` tag each surface's buffers, latched with its
   commit; an untagged surface is sRGB. Parametric descriptions decode with

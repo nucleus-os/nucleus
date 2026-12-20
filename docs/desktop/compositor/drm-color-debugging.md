@@ -77,3 +77,22 @@ into the compositor's GBM buffer remains available. Check the
 [physical controls](compositor-hardware-qualification.md#scanout-allocation-and-color)
 before enabling a pipeline. Acceptance of a LUT or matrix only
 establishes that the driver took the program.
+
+## Physical color chart
+
+Compare the same neutral ramp and six patches on virtual writeback
+and the physical display. Coordinate the physical run with an observer.
+
+```sh
+collider test session-kms.linux-x86_64 --filter theNeutralRampAndPrimariesReachWriteback
+collider test session-seat.linux-x86_64 --filter neutralRampAndPrimariesOnThePhysicalOutput
+```
+
+The fixture shell leaves the untagged chart alone on the output.
+Check the reported ICC profile, displayed plane conversion and direct
+scanout state after settling. A startup log can describe an earlier
+frame. The physical test holds the chart for seven seconds. Record
+neutrality, patch order and the previous desktop's color on return.
+Virtual writeback checks the profile against an independent gamma
+calculation. It cannot qualify the physical display engine. Follow
+the [NVIDIA restrictions](compositor-hardware-qualification.md#nvidia-plane-color-qualification).
