@@ -268,9 +268,13 @@ final class RouterXwaylandDriver {
     }
 
     /// EWMH activation uses the same family raise, model focus, and wl_keyboard
-    /// focus transition as native click-to-focus.
+    /// focus transition as native click-to-focus. Any X client can ask, with
+    /// nothing to show that its user did, so a window that does not show stays
+    /// where it is and the request switches no workspace.
     func activateWindow(windowID: UInt64) {
-        guard let window = server.window(id: windowID), window.source == .xwayland else { return }
+        guard let window = server.window(id: windowID), window.source == .xwayland,
+            window.eligibleForInput()
+        else { return }
         windowDriver.activate(surfaceId: window.surfaceObjectId)
         RenderBridge.requestFrame(
             server: server,
@@ -313,12 +317,6 @@ final class RouterXwaylandDriver {
         else { return }
         window.currentOutputID = outputID
         window.preferredOutputID = outputID
-        if windowManager.xwaylandClientListIncludes(
-            windowID: window.id)
-        {
-            server.spaces.assignToActiveSpace(
-                window: window.id, outputID: outputID)
-        }
     }
 }
 

@@ -30,8 +30,7 @@ protocol CaptureSources: DesktopEvents {
 
 extension NucleusCompositorServer: ToplevelInventory, CaptureSources {
     func listedWindow(id: WindowID) -> ListedWindow? {
-        guard let window = window(id: id), window.mapped, window.isManagedAppWindow(),
-            window.layerHost == nil
+        guard let window = window(id: id), window.mapped, window.isManagedAppWindow()
         else { return nil }
         return ListedWindow(
             title: window.title, appId: window.appId,

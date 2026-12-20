@@ -175,6 +175,9 @@ package final class WaylandRouterRuntime {
             seatDriver: seatDriver, compositor: compositor, feeder: feeder,
             model: model)
         seatDriver.windowDriver = windowDriver
+        server.onShownWorkspaceChange = { [weak windowDriver] in
+            windowDriver?.shownWorkspaceChanged(on: $0)
+        }
         let xwaylandDriver = RouterXwaylandDriver(
             seatDriver: seatDriver, compositor: compositor, feeder: feeder,
             sceneDriver: windowDriver.sceneDriver, windowDriver: windowDriver,

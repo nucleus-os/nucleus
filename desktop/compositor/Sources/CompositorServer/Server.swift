@@ -548,13 +548,29 @@ package final class NucleusCompositorServer {
         self.snapshots = snapshots
         windows.onChange = { [weak self] change in self?.recordChange(change) }
         spaces.onChange = { [weak self] change in
+            guard let self else { return }
             // A workspace state change (assignment / active-space switch) can hide or
             // reveal windows, so refresh the per-window spaceHidden mirror the scene +
             // input read before recording the change for observers.
-            self?.refreshSpaceHiddenMirror()
-            self?.recordChange(change)
+            refreshSpaceHiddenMirror()
+            recordChange(change)
+            switch change {
+            case .spaceActivated(let outputID, _):
+                onShownWorkspaceChange?(outputID)
+            case .windowSpaceChanged(let windowID, _)
+            where windows.focusedWindow?.id == windowID && spaces.isSpaceHidden(window: windowID):
+                if let space = spaces.space(ofWindow: windowID) {
+                    onShownWorkspaceChange?(space.outputID)
+                }
+            default: break
+            }
         }
     }
+
+    /// Called with an output that shows another workspace, or whose focused
+    /// window went to one it does not show, once the windows know whether
+    /// they show. The keyboard and the pointer follow.
+    package var onShownWorkspaceChange: ((DisplayID) -> Void)?
 
     @discardableResult
     package func transitionOutputAvailability(
@@ -565,16 +581,18 @@ package final class NucleusCompositorServer {
         return true
     }
 
-    /// Pin a mapped managed app window to its output's active workspace once both its
-    /// mapped state and output membership are known (either arrives first — this is
-    /// called from `windowNoteSurfaceOutput` after the output resolves). No-op for
-    /// layer-shell / unmapped / outputless windows; `assignToActiveSpace` self-guards
-    /// a deliberate same-output assignment, so re-calls are idempotent.
-    package func assignWorkspaceIfReady(id: WindowID) {
-        guard let window = windows.window(id: id), window.mapped, window.isManagedAppWindow(),
-            window.layerHost == nil, let outputID = window.currentOutputID
-        else { return }
-        spaces.assignToActiveSpace(window: id, outputID: outputID)
+    /// Keep a window's workspace in step with the window. A mapped application
+    /// window is on a workspace of its output, and no other window is on any:
+    /// shell panels belong to the output itself. A window that maps or arrives
+    /// from another output joins the workspace that shows there. One that
+    /// covers no output for now keeps its own.
+    private func updateWorkspace(of window: Window) {
+        guard window.mapped, window.isManagedAppWindow() else {
+            spaces.unassign(window: window.id)
+            return
+        }
+        guard let outputID = window.currentOutputID else { return }
+        spaces.assignToActiveSpace(window: window.id, outputID: outputID)
     }
 
     /// Mirror the authoritative `Spaces.isSpaceHidden` onto each window's cached
@@ -649,6 +667,7 @@ package final class NucleusCompositorServer {
         if let existing = windows.window(id: id) { return existing }
         let window = Window(id: id, source: source)
         window.changeRecorder = { [weak self] change in self?.recordChange(change) }
+        window.onPlacementChange = { [weak self] window in self?.updateWorkspace(of: window) }
         // Windows start borderless; server chrome is applied only once a client
         // negotiates it through xdg-decoration (DecorationPolicy forces server-side
         // for any client that binds the protocol). A client that never binds it
@@ -663,6 +682,8 @@ package final class NucleusCompositorServer {
     package func destroyWindow(id: WindowID) -> Bool {
         guard let window = windows.remove(id: id) else { return false }
         window.changeRecorder = nil
+        window.onPlacementChange = nil
+        spaces.unassign(window: id)
         return true
     }
 
@@ -671,7 +692,10 @@ package final class NucleusCompositorServer {
     }
 
     package func reset() {
-        for window in windows.windows { window.changeRecorder = nil }
+        for window in windows.windows {
+            window.changeRecorder = nil
+            window.onPlacementChange = nil
+        }
         windows.reset()
         nextWindowID = 1
         while let display = layout.displays.first {
@@ -697,7 +721,7 @@ extension NucleusCompositorServer {
     package func fullscreenOwner(onOutput output: DisplayID) -> Window? {
         for window in windows.windowsFrontToBack {
             guard window.isManagedAppWindow(), window.activeFullscreen,
-                window.mapped, !window.minimized,
+                window.visibleInScene(),
                 spaces.policyOutputID(for: window, layout: layout) == output
             else { continue }
             return window
@@ -748,7 +772,7 @@ extension NucleusCompositorServer {
         var owners: [DisplayID: Window] = [:]
         for window in windows.windowsFrontToBack {
             guard window.isManagedAppWindow(), window.activeFullscreen,
-                window.mapped, !window.minimized
+                window.visibleInScene()
             else { continue }
             guard
                 let output = spaces.policyOutputID(

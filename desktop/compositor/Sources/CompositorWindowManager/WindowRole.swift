@@ -135,8 +135,10 @@ extension WindowManager {
         return true
     }
 
+    /// Whether a window can be raised and given the keyboard. One on a
+    /// workspace that is not shown can: activating it shows the workspace.
     package func canActivate(windowID: UInt64) -> Bool {
-        guard let window = server.window(id: windowID), window.eligibleForInput(),
+        guard let window = server.window(id: windowID), window.mapped, !window.minimized,
             window.wantsKeyboardFocus, window.surfaceObjectId != 0
         else { return false }
         switch window.source {

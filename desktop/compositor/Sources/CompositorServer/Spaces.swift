@@ -35,6 +35,9 @@ package final class Spaces {
     private var spaceByWindow: [WindowID: SpaceID] = [:]
     private var windowsBySpace: [SpaceID: Set<WindowID>] = [:]
     private var nextSpaceID: SpaceID = 1
+    /// The display whose workspace was chosen last. With no window focused,
+    /// as on an empty workspace, the next choice is for it too.
+    package private(set) var lastSwitchedDisplayID: DisplayID?
     /// Records space changes for the observation stream. Set by the owning
     /// `NucleusCompositorServer`; nil leaves the model silent.
     package var onChange: ((DesktopChange) -> Void)?
@@ -95,8 +98,9 @@ package final class Spaces {
         if overlayDisplayID == displayID {
             overlayDisplayID = layout.primaryOutputID ?? layout.displays.first?.id
         }
-        // Drop this output's workspaces; any windows still on them are reassigned to
-        // their new output's active space when they next map (windowSetMapped path).
+        if lastSwitchedDisplayID == displayID { lastSwitchedDisplayID = nil }
+        // Drop this output's workspaces. A window that found no other output to
+        // go to is on none until it reaches one.
         let removed = spaces.filter { $0.outputID == displayID }
         guard !removed.isEmpty else { return }
         spaces.removeAll { $0.outputID == displayID }
@@ -107,17 +111,27 @@ package final class Spaces {
         }
     }
 
-    /// Switch an output's active workspace. Emits `spaceActivated`; the scene
-    /// visibility refresh and focus move are driven by the caller
-    /// (`activateSpace`).
+    /// Switch an output's active workspace. Emits `spaceActivated`, on which
+    /// the server hides and shows windows and the keyboard moves to one that
+    /// shows. The caller asks for the frame.
     @discardableResult
     package func setActiveSpace(_ spaceID: SpaceID, forDisplay displayID: DisplayID) -> Bool {
         guard let space = spaces.first(where: { $0.id == spaceID }), space.outputID == displayID
         else { return false }
+        lastSwitchedDisplayID = displayID
         guard activeSpaceByDisplay[displayID] != spaceID else { return true }
         activeSpaceByDisplay[displayID] = spaceID
         onChange?(.spaceActivated(output: displayID, space: spaceID))
         return true
+    }
+
+    /// Switch to the workspace a window is on. Returns the output that shows
+    /// it now, or nil when nothing had to change.
+    package func activateSpace(ofWindow windowID: WindowID) -> DisplayID? {
+        guard isSpaceHidden(window: windowID), let space = space(ofWindow: windowID),
+            setActiveSpace(space.id, forDisplay: space.outputID)
+        else { return nil }
+        return space.outputID
     }
 
     /// Rename a workspace. Emits `spaceChanged`.
@@ -165,39 +179,38 @@ package final class Spaces {
         return true
     }
 
+    /// Take a window off its workspace. Emits `windowSpaceChanged` when it was
+    /// on one.
+    package func unassign(window windowID: WindowID) {
+        guard let spaceID = spaceByWindow.removeValue(forKey: windowID) else { return }
+        windowsBySpace[spaceID]?.remove(windowID)
+        onChange?(.windowSpaceChanged(window: windowID, space: nil))
+    }
+
     package func assignedSpace(forWindow windowID: WindowID) -> SpaceID? {
         spaceByWindow[windowID]
     }
 
-    /// Whether a window is hidden by workspace state: it is assigned to a
-    /// workspace that is not its output's active one. A window with no assignment
-    /// (layer-shell, never-mapped, unmanaged) is never space-hidden. This is the
-    /// single source of truth the scene author mirrors into `Window.space_hidden`.
-    package func isSpaceHidden(window windowID: WindowID) -> Bool {
-        guard let spaceID = spaceByWindow[windowID],
-            let space = spaces.first(where: { $0.id == spaceID })
-        else { return false }
-        return activeSpaceByDisplay[space.outputID] != spaceID
+    /// The workspace a window is on.
+    package func space(ofWindow windowID: WindowID) -> Space? {
+        spaceByWindow[windowID].flatMap { id in spaces.first { $0.id == id } }
     }
 
-    /// Assign a window to its output's active workspace when it maps. Keeps an
-    /// existing explicit assignment on the *same* output (so a deliberate
-    /// move-to-workspace sticks across remaps), but a window that has moved to a
-    /// new output joins that output's active workspace.
+    /// Whether a window is hidden by workspace state: it is assigned to a
+    /// workspace that is not its output's active one. A window with no assignment
+    /// (layer-shell, unmapped, unmanaged) is never space-hidden. The server
+    /// mirrors this into `Window.spaceHidden`.
+    package func isSpaceHidden(window windowID: WindowID) -> Bool {
+        guard let space = space(ofWindow: windowID) else { return false }
+        return activeSpaceByDisplay[space.outputID] != space.id
+    }
+
+    /// Put a window on the active workspace of its output. One already on a
+    /// workspace there stays on it, whichever that output shows.
     package func assignToActiveSpace(window windowID: WindowID, outputID: DisplayID) {
-        let activeID: SpaceID
-        if let id = activeSpaceByDisplay[outputID] {
-            activeID = id
-        } else {
-            activeID = createSpace(name: "1", outputID: outputID)
-            activeSpaceByDisplay[outputID] = activeID
-        }
-        if let current = spaceByWindow[windowID],
-            let currentSpace = spaces.first(where: { $0.id == current }),
-            currentSpace.outputID == outputID
-        {
-            return
-        }
+        guard let activeID = activeSpaceByDisplay[outputID],
+            space(ofWindow: windowID)?.outputID != outputID
+        else { return }
         _ = assign(window: windowID, toSpace: activeID)
     }
 
@@ -425,6 +438,7 @@ package final class Spaces {
         spaces.removeAll(keepingCapacity: true)
         activeSpaceByDisplay.removeAll(keepingCapacity: true)
         overlayDisplayID = nil
+        lastSwitchedDisplayID = nil
         spaceByWindow.removeAll(keepingCapacity: true)
         windowsBySpace.removeAll(keepingCapacity: true)
         nextSpaceID = 1

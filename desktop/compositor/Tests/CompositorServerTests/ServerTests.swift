@@ -91,8 +91,8 @@ import Testing
     #expect(window.consumeAckedConfigure(serial: 44) != nil)
     #expect(server.windowPendingConfigureCount(id: windowID) == 0)
 
-    server.windowSetMapped(id: windowID, mapped: true)
-    server.windowNoteSurfaceOutput(id: windowID, outputID: 7)
+    window.mapped = true
+    window.currentOutputID = 7
     window.requestedFullscreen = true
     window.specialOutputID = 7
     window.level = 100
@@ -232,9 +232,10 @@ import Testing
 
     // A mapped managed window (output set before map) joins the output's active
     // workspace and is therefore visible, not space-hidden.
-    let windowID = try server.windowCreate(source: .xdg)
-    server.windowNoteSurfaceOutput(id: windowID, outputID: 1)
-    server.windowSetMapped(id: windowID, mapped: true)
+    let window = server.createWindow(source: .xdg)
+    let windowID = window.id
+    window.currentOutputID = 1
+    window.mapped = true
     #expect(server.windowGetSpaceHidden(id: windowID) == false)
 
     // A second workspace on the same output; switching to it hides the window
@@ -277,11 +278,11 @@ import Testing
     server.applyDisplay(OutputState(id: 1, name: "Test", mode: mode), primary: true)
 
     let active = server.spacesActiveForDisplay(displayID: 1)
-    let windowID = try server.windowCreate(source: .xdg)
-    server.windowNoteSurfaceOutput(id: windowID, outputID: 1)
-    server.windowSetMapped(id: windowID, mapped: true)
+    let window = server.createWindow(source: .xdg)
+    let windowID = window.id
+    window.currentOutputID = 1
+    window.mapped = true
 
-    let window = try #require(server.windows.window(id: windowID))
     // Visible on its active workspace: mirror false, scene + input eligible.
     #expect(window.spaceHidden == false)
     #expect(window.visibleInScene())
@@ -300,6 +301,99 @@ import Testing
     #expect(window.visibleInScene())
 
     try server.windowDestroy(id: windowID)
+}
+
+/// Two outputs side by side, each 1920×1080 with its own workspaces.
+@MainActor
+private func serverWithTwoOutputs() -> NucleusCompositorServer {
+    let server = NucleusCompositorServer()
+    var mode = WireDisplayMode()
+    mode.pixelWidth = 1920
+    mode.pixelHeight = 1080
+    mode.refreshMhz = 60000
+    server.applyDisplay(OutputState(id: 1, name: "Left", mode: mode), primary: true)
+    server.applyDisplay(OutputState(id: 2, name: "Right", mode: mode, logicalX: 1920, logicalY: 0))
+    return server
+}
+
+@MainActor
+@Test func anApplicationWindowIsOnAWorkspaceOfItsOutputWhileItIsMapped() throws {
+    let server = serverWithTwoOutputs()
+    let window = server.createWindow(source: .xdg)
+    let left = server.spaces.activeSpace(forDisplay: 1)
+    let right = server.spaces.activeSpace(forDisplay: 2)
+
+    // It joins once it is mapped and on an output, whichever comes last.
+    window.mapped = true
+    #expect(server.spaces.assignedSpace(forWindow: window.id) == nil)
+    window.currentOutputID = 1
+    #expect(server.spaces.assignedSpace(forWindow: window.id) == left)
+
+    window.currentOutputID = 2
+    #expect(server.spaces.assignedSpace(forWindow: window.id) == right)
+
+    // A window moved to another workspace of its output stays there.
+    let second = server.spaces.appendWorkspace(onOutput: 2)
+    #expect(server.spaces.assign(window: window.id, toSpace: second))
+    #expect(window.spaceHidden)
+    #expect(!server.spaces.removeSpace(second), "a workspace with a window stays")
+
+    // Unmapping leaves the workspace, and mapping again joins the one shown.
+    window.mapped = false
+    #expect(server.spaces.assignedSpace(forWindow: window.id) == nil)
+    #expect(!window.spaceHidden)
+    window.mapped = true
+    #expect(server.spaces.assignedSpace(forWindow: window.id) == right)
+
+    // A window that turns out not to be an application's leaves too.
+    window.managedAppWindow = false
+    #expect(server.spaces.assignedSpace(forWindow: window.id) == nil)
+}
+
+@MainActor
+@Test func aClosedWindowLeavesItsWorkspaceEmpty() throws {
+    let server = serverWithTwoOutputs()
+    let window = server.createWindow(source: .xdg)
+    window.currentOutputID = 1
+    window.mapped = true
+    let second = server.spaces.appendWorkspace(onOutput: 1)
+    #expect(server.spaces.assign(window: window.id, toSpace: second))
+
+    #expect(server.destroyWindow(id: window.id))
+
+    #expect(server.spaces.windowIDs(inSpace: second).isEmpty)
+    #expect(server.spaces.removeSpace(second))
+}
+
+/// A window on a workspace that does not show, whose output goes away, is
+/// visible on the output it goes to, or on the next one when none is left.
+@MainActor
+@Test func aHiddenWindowShowsWhenItsOutputGoesAway() {
+    let server = serverWithTwoOutputs()
+    let window = server.createWindow(source: .xdg)
+    window.currentOutputID = 2
+    window.mapped = true
+    let second = server.spaces.appendWorkspace(onOutput: 2)
+    #expect(server.spaces.assign(window: window.id, toSpace: second))
+    #expect(window.spaceHidden)
+
+    window.currentOutputID = 1
+    server.removeDisplay(2)
+    #expect(!window.spaceHidden)
+    #expect(
+        server.spaces.assignedSpace(forWindow: window.id)
+            == server.spaces.activeSpace(forDisplay: 1))
+
+    window.currentOutputID = nil
+    server.removeDisplay(1)
+    #expect(server.spaces.assignedSpace(forWindow: window.id) == nil)
+    #expect(!window.spaceHidden)
+
+    server.applyDisplay(OutputState(id: 3, name: "Next", mode: WireDisplayMode()), primary: true)
+    window.currentOutputID = 3
+    #expect(
+        server.spaces.assignedSpace(forWindow: window.id)
+            == server.spaces.activeSpace(forDisplay: 3))
 }
 
 @MainActor
@@ -505,26 +599,18 @@ final class RecordingSelectionObserver: DataSelectionObserver {
 
     // Created back-to-front: `back` (farthest back), the fullscreen `owner`, then
     // `front` (front-most). Same level, so insertion order is the z-order.
-    let backID = try server.windowCreate(source: .xdg)
-    server.windowSetMapped(id: backID, mapped: true)
-    server.windowNoteSurfaceOutput(id: backID, outputID: 1)
-
-    let ownerID = try server.windowCreate(source: .xdg)
-    server.windowSetMapped(id: ownerID, mapped: true)
-    server.windowNoteSurfaceOutput(id: ownerID, outputID: 1)
-    let owner = server.window(id: ownerID)!
+    let back = server.createWindow(source: .xdg)
+    let owner = server.createWindow(source: .xdg)
+    let front = server.createWindow(source: .xdg)
+    for window in [back, owner, front] {
+        window.mapped = true
+        window.currentOutputID = 1
+    }
     owner.specialOutputID = 1
     owner.activeFullscreen = true
 
-    let frontID = try server.windowCreate(source: .xdg)
-    server.windowSetMapped(id: frontID, mapped: true)
-    server.windowNoteSurfaceOutput(id: frontID, outputID: 1)
-
-    let back = server.window(id: backID)!
-    let front = server.window(id: frontID)!
-
     // The front-most fullscreen window is the owner.
-    #expect(server.fullscreenOwner(onOutput: 1)?.id == ownerID)
+    #expect(server.fullscreenOwner(onOutput: 1)?.id == owner.id)
 
     // Same level: behind the owner is occluded, in front is not, and the owner
     // does not occlude itself.
@@ -542,15 +628,26 @@ final class RecordingSelectionObserver: DataSelectionObserver {
     // Shell panels on the output are covered in every layer below the
     // overlay, though they stack above application windows; the overlay
     // stays above the fullscreen window.
-    let panelID = try server.windowCreate(source: .layerShell)
-    server.windowSetMapped(id: panelID, mapped: true)
-    server.windowNoteSurfaceOutput(id: panelID, outputID: 1)
-    let panel = server.window(id: panelID)!
+    let panel = server.createWindow(source: .layerShell)
+    panel.managedAppWindow = false
+    panel.mapped = true
+    panel.currentOutputID = 1
     panel.level = 100
     #expect(server.isOccludedByFullscreen(panel))
-    #expect(server.fullscreenOccludedWindowIDs().contains(panelID))
+    #expect(server.fullscreenOccludedWindowIDs().contains(panel.id))
     panel.level = Window.layerShellOverlayLevel
     #expect(!server.isOccludedByFullscreen(panel))
+
+    // A fullscreen window on a workspace that does not show covers nothing on
+    // the one that does.
+    panel.level = 100
+    let second = server.spaces.appendWorkspace(onOutput: 1)
+    #expect(server.spaces.assign(window: owner.id, toSpace: second))
+    #expect(server.fullscreenOwner(onOutput: 1) == nil)
+    #expect(server.fullscreenOccludedWindowIDs().isEmpty)
+    #expect(server.spaces.setActiveSpace(second, forDisplay: 1))
+    #expect(server.fullscreenOwner(onOutput: 1)?.id == owner.id)
+    #expect(server.isOccludedByFullscreen(panel))
 
     // A minimized fullscreen window is not an owner; nothing is occluded.
     owner.minimized = true

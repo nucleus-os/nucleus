@@ -36,8 +36,6 @@ package protocol ServerHost: AnyObject {
     func windowGetCurrentOutput(id: UInt64) -> UInt64
     func windowGetLevel(id: UInt64) -> Int32
     func windowGetTileEdges(id: UInt64) throws(HostCallError) -> WireResizeEdges
-    func windowSetMapped(id: UInt64, mapped: Bool)
-    func windowNoteSurfaceOutput(id: UInt64, outputID: UInt64)
     func windowClearRequestedSpecial(id: UInt64)
     func windowPendingConfigureCount(id: UInt64) -> UInt32
     func windowListRaise(id: UInt64) -> Bool
@@ -259,31 +257,6 @@ extension NucleusCompositorServer: ServerHost {
         edges.top = window.tileEdges.top
         edges.bottom = window.tileEdges.bottom
         return edges
-    }
-
-    package func windowSetMapped(id: UInt64, mapped: Bool) {
-        guard let window = window(id: id) else { return }
-        window.mapped = mapped
-        // On map, bind the window to its output's active workspace so it appears on
-        // the current workspace and stays there (per-output, niri-like). Layer-shell
-        // surfaces are not workspace-scoped — they belong to the output itself.
-        if mapped, window.isManagedAppWindow(), window.layerHost == nil,
-            let outputID = window.currentOutputID
-        {
-            spaces.assignToActiveSpace(window: id, outputID: outputID)
-        }
-    }
-
-    package func windowNoteSurfaceOutput(id: UInt64, outputID: UInt64) {
-        guard let window = window(id: id) else { return }
-        let output = outputID == 0 ? nil : outputID
-        window.currentOutputID = output
-        if output != nil && !window.activeFullscreen && !window.activeMaximized {
-            window.preferredOutputID = output
-        }
-        // Now that the window's output is known, pin it to that output's active
-        // workspace (idempotent; no-op until it is also mapped).
-        assignWorkspaceIfReady(id: id)
     }
 
     package func windowClearRequestedSpecial(id: UInt64) {

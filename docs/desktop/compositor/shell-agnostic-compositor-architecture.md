@@ -247,6 +247,20 @@ owns the per-window relay and its first consumer.
   from any of them. The X server routes keys by its own input
   focus, which follows the seat's: to the X window that took keyboard focus, and to no
   window when another client's surface did.
+- **A mapped application window is on one workspace of its output.** The model keeps it so
+  from the window's own state, whichever protocol or action changed it. A window that maps
+  or arrives from another output joins the workspace that shows there, and one that unmaps
+  or closes leaves its workspace. Shell panels and lock surfaces are on none. A window on a
+  workspace that does not show is out of the scene and of input, and a fullscreen one covers
+  nothing.
+- **The keyboard follows the workspace.** When an output shows another workspace, or the
+  focused window moves to one that does not show, the frontmost window that shows there and
+  can take the keyboard gets it. With none, a window on another output keeps the keyboard
+  and a window that no longer shows gives it up. Activating a window from a taskbar, or with
+  an activation token, shows its workspace first. An X client's own request to be active
+  proves nothing about its user and switches no workspace. A workspace key acts on the
+  focused window's output, and with no window focused on the output whose workspace was
+  switched last, so it leads back from an empty one.
 - **A lock's surfaces are all a locked session shows.** Each lock surface is a window
   covering its output above every other window, and a locked output without one is blank.
   The lock's first surface takes the keyboard as it maps; when that surface shows no longer,

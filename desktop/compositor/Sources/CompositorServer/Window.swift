@@ -1,5 +1,3 @@
-package import Layers
-
 internal import struct CompositorServerTypes.WireChromeInsets
 
 #if canImport(Glibc)
@@ -189,6 +187,10 @@ package final class Window {
     /// projected-relevant field changes. Installed by the model at creation; nil
     /// for a detached window. The model coalesces and dispatches per iteration.
     package var changeRecorder: ((DesktopChange) -> Void)?
+    /// Called when the window maps or unmaps, reaches another output or
+    /// changes whether it is an application's: everything that decides its
+    /// workspace. Installed by the model at creation, nil for a detached window.
+    package var onPlacementChange: ((Window) -> Void)?
     /// Human-readable title and application identity, normalized across sources:
     /// an xdg toplevel's `set_title`/`set_app_id`, or an Xwayland window's
     /// `_NET_WM_NAME` / `WM_CLASS` class. The single home for window metadata —
@@ -201,7 +203,11 @@ package final class Window {
         didSet { if appId != oldValue { changeRecorder?(.windowChanged(id)) } }
     }
     package var mapped: Bool = false {
-        didSet { if mapped != oldValue { changeRecorder?(.windowChanged(id)) } }
+        didSet {
+            guard mapped != oldValue else { return }
+            changeRecorder?(.windowChanged(id))
+            onPlacementChange?(self)
+        }
     }
     package var protocolState: WindowProtocolState = .init()
     /// The window's frame: the outer rectangle, chrome included. Its origin
@@ -217,7 +223,11 @@ package final class Window {
     package var fullscreenTarget: FullscreenTarget = .automatic
     package var preferredOutputID: DisplayID?
     package var currentOutputID: DisplayID? {
-        didSet { if currentOutputID != oldValue { changeRecorder?(.windowChanged(id)) } }
+        didSet {
+            guard currentOutputID != oldValue else { return }
+            changeRecorder?(.windowChanged(id))
+            onPlacementChange?(self)
+        }
     }
     package var specialOutputID: DisplayID?
     package var activeMaximized: Bool = false {
@@ -226,7 +236,9 @@ package final class Window {
     package var activeFullscreen: Bool = false {
         didSet { if activeFullscreen != oldValue { changeRecorder?(.windowChanged(id)) } }
     }
-    package var managedAppWindow: Bool = true
+    package var managedAppWindow: Bool = true {
+        didSet { if managedAppWindow != oldValue { onPlacementChange?(self) } }
+    }
     // Window visibility. `minimized` is driven by an explicit minimize request;
     // `spaceHidden` by workspace (space) activation. Both default to visible.
     package var minimized: Bool = false {
@@ -256,7 +268,6 @@ package final class Window {
     package var minimizeRectangle: WindowIconRectangle?
     package var restoreRect: WindowRect?
     package var restoreOutputID: DisplayID?
-    package var layerHost: LayerHost?
     /// Stacking band (0 normal, +1 above, -1 below). `WindowList.items` is kept
     /// level-sorted by `insertionIndex`, so a level change must re-position the
     /// window into its new band — the list wires `onLevelChange` to do that.

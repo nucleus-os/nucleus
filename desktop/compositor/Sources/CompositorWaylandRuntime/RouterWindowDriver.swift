@@ -455,12 +455,17 @@ final class RouterWindowDriver {
         wm.server.destroyWindow(id: entry.windowID)
     }
 
+    /// Raise the window owning `surfaceId` and give it the keyboard, showing
+    /// the workspace it is on.
     func activateSurfaceImpl(surfaceId: UInt32) {
         guard let windowID = windowID(forSurfaceId: surfaceId),
             !model.sessionLockGate.blocksSurface(surfaceID: UInt64(surfaceId)),
             windowManager.canActivate(windowID: windowID)
         else { return }
         server.windows.raise(id: windowID)
+        if let outputID = server.spaces.activateSpace(ofWindow: windowID) {
+            RenderBridge.requestFrame(server: server, outputId: outputID)
+        }
         seatDriver.setKeyboardFocus(toSurfaceId: surfaceId)
     }
 
@@ -680,13 +685,31 @@ final class RouterWindowDriver {
         return true
     }
 
+    /// Move the keyboard and the pointer to what `outputID` shows, after it
+    /// switched workspaces or its focused window went to a hidden one. The
+    /// frontmost window there that can take the keyboard gets it. With none, a
+    /// window on another output keeps it, and a window that no longer shows
+    /// never does.
+    func shownWorkspaceChanged(on outputID: DisplayID) {
+        guard let shown = server.spaces.activeSpace(forDisplay: outputID) else { return }
+        let focused = server.windows.window(bySurfaceObjectId: seatDriver.focusedSurfaceId)
+        if focused.flatMap({ server.spaces.assignedSpace(forWindow: $0.id) }) != shown {
+            let next = nextFocusSurface(on: shown)
+            if next != 0 || focused?.spaceHidden == true {
+                seatDriver.setKeyboardFocus(toSurfaceId: next)
+            }
+        }
+        input?.retargetPointer()
+    }
+
     /// The root surface of the frontmost application window that can take
-    /// keyboard focus, or 0.
-    func nextFocusSurface() -> UInt32 {
+    /// keyboard focus, on the workspace `space` when it names one, or 0.
+    func nextFocusSurface(on space: SpaceID? = nil) -> UInt32 {
         for window in server.windows.windowsFrontToBack
         where (window.source == .xdg || window.source == .xwayland)
             && window.eligibleForInput() && window.wantsKeyboardFocus
             && window.surfaceObjectId != 0
+            && (space == nil || server.spaces.assignedSpace(forWindow: window.id) == space)
         {
             return window.surfaceObjectId
         }

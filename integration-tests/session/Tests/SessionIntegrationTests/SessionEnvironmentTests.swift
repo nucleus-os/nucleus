@@ -153,7 +153,8 @@ extension SessionTests {
         }
 
         /// Switching one output's workspace redraws that output only: the
-        /// other presents nothing new, and its window stays.
+        /// other presents nothing new. The window that goes gives up the
+        /// keyboard and takes it back with its workspace.
         @Test func aWorkspaceSwitchOnOneOutputLeavesTheOther() async throws {
             try await TestSession.run(connectors: 2) { session in
                 let outputs = try session.outputs().filter(\.enabled)
@@ -180,8 +181,11 @@ extension SessionTests {
                 #expect(
                     composedOnOther.isEmpty,
                     "the other output composed \(composedOnOther.count) frames for the switch")
+                _ = try await session.awaitWindow { $0.id == window.id && !$0.focused }
                 try session.perform(.activateWorkspace(1))
-                _ = try await session.awaitWindow { $0.id == window.id && $0.output == switched }
+                _ = try await session.awaitWindow {
+                    $0.id == window.id && $0.output == switched && $0.focused
+                }
             }
         }
 
