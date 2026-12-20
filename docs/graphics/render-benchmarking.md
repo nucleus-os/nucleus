@@ -215,6 +215,14 @@ The controlled hold postpones the replacement after presentation.
 It measures retained use independently of the UI stall. It does not
 simulate an unsignaled acquire fence or a pool exhausted by the GPU.
 
+The December 20 020121 UTC virtual KMS replay matched all 46 center
+samples to unique first flips with `nucleus_response` and visual zero.
+`nucleus_client` resolved one publication for each. The 500 ms callback,
+the first pipeline lookup or compile inside client recording and the
+late release of the displayed fourth buffer remained distinguishable
+under both shells. Perf skipped 18 samples with no reported trace loss.
+Use this as a correlation check only.
+
 **Native storage.** The 074959 UTC replay traced the two rotating
 application buffers per session. Join the application's visual to
 `nucleus_imports` through its use. The fixture session probed them
@@ -374,6 +382,34 @@ the read as the wake time would hide the lead. Keep the two sessions
 as diagnostics. Neither establishes tracing cost or a noise allowance.
 Disconnect bounds the first output response. Verifying the departing
 snapshot's first changed pixels still requires a matched visual run.
+
+For a late submission, find the dispatch operation spanning the target.
+Require the interval to fit between scene publication and acceptance
+and exceed the whole budget. A nested producer may also exceed the
+budget later. Keep those costs separate.
+
+```sql
+SELECT s.submission,z.name,z.dur,c.budget_ns
+FROM nucleus_stages s JOIN nucleus_dispatch_windows w USING(request_id)
+JOIN nucleus_frames f USING(upid,output,generation,submission)
+JOIN nucleus_render_controls c USING(upid,output,generation,submission)
+JOIN thread_track t ON t.utid=w.utid
+JOIN slice z ON z.track_id=t.id AND z.ts>=w.ts AND z.ts+z.dur<=w.ts+w.dur
+WHERE c.boundary='submit' AND c.budget_ns>0 AND z.dur>c.budget_ns
+  AND z.ts>=f.scene AND z.ts+z.dur<=f.scene+c.accepted_ns
+  AND z.ts<=f.target AND z.ts+z.dur>f.target
+  AND (z.name='renderer.client_upload_batch' OR z.name GLOB '*VulkanAMDMemoryAllocator::*')
+ORDER BY z.ts;
+```
+
+In the traced session, exclude background setup on submission 6.
+On cold opens 60, 392 and 499 the upload batch crossed the target,
+taking 11.88, 20.49 and 30.48 ms against 4.39, 3.51 and 8.22 ms.
+On 60 the later producer work also exceeded the budget. The batch
+alone cannot identify a driver call. On cold close 111 a Skia memory
+free took 9.66 ms against 4.64 ms. Closes 446 and 552 reached acceptance
+on time. `nucleus_render_controls` attributed both to GPU execution
+at 16.72 and 16.97 ms against 8.20 and 8.23 ms.
 
 ### Leaf line sweep
 
