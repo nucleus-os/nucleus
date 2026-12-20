@@ -140,33 +140,37 @@ verification below.
    composition Phases 2 and 3. Preserve display diagnostics, stabilize
    allocation feedback, reuse client imports and restore idle windows
    across renderer replacement.
-8. Complete desktop concurrency Phases 4 and 5. Bound input acquisition,
+8. Complete [multi-GPU sessions](desktop/compositor/multi-gpu-session-plan.md).
+   Every display on the seat lights, each GPU renders its own displays,
+   and a GPU without one sleeps. Keep physical cases open where the
+   hardware is unavailable.
+9. Complete desktop concurrency Phases 4 and 5. Bound input acquisition,
    qualify the cursor plane independently of frame recording and repeat
    the software fallback checks.
-9. Complete render concurrency Phases 4 through 7 in order.
-   - Open Phase 4 with Swift Vulkan Phase 5 on the copy into a display
-     without a GPU.
-     Complete incremental rendering Phases 2 and 3, native render execution
-     Phase 2 and visual primitives Phase 2. Represent display planes and
-     authorized copies in the same graph. Qualify draw encoding in
-     Swift Vulkan Phase 6, then run the native compositor experiment
-     in native execution Phase 3 against Graphite on the same graph,
-     including window transitions and resource turnover.
-   - Evaluate presentation relationships per target in Phase 5.
-   - In Phase 6 complete incremental rendering Phase 4 and visual primitives
-     Phase 3. Select GPU operations in native execution Phase 4. Complete
-     display composition Phase 4 for hardware planes. Calibrate
-     scheduling, complete display composition Phase 5
-     for power and close native execution Phase 4 on the integrated paths.
-   - Qualify delegated continuous interaction and late sampling in Phase 7.
-10. Complete desktop concurrency Phases 6 and 7. Prove shutdown, secure
+10. Complete render concurrency Phases 4 through 7 in order.
+    - Open Phase 4 with Swift Vulkan Phase 5 on the copy into a display
+      without a GPU.
+      Complete incremental rendering Phases 2 and 3, native render execution
+      Phase 2 and visual primitives Phase 2. Represent display planes and
+      authorized copies in the same graph. Qualify draw encoding in
+      Swift Vulkan Phase 6, then run the native compositor experiment
+      in native execution Phase 3 against Graphite on the same graph,
+      including window transitions and resource turnover.
+    - Evaluate presentation relationships per target in Phase 5.
+    - In Phase 6 complete incremental rendering Phase 4 and visual primitives
+      Phase 3. Select GPU operations in native execution Phase 4. Complete
+      display composition Phase 4 for hardware planes. Calibrate
+      scheduling, complete display composition Phase 5
+      for power and close native execution Phase 4 on the integrated paths.
+    - Qualify delegated continuous interaction and late sampling in Phase 7.
+11. Complete desktop concurrency Phases 6 and 7. Prove shutdown, secure
     revocation and [responsiveness under contention](graphics/render-benchmarking.md#desktop-responsiveness).
     Complete desktop memory safety Phase 3 with desktop concurrency Phase 6.
     Run display composition Phase 6 across these two desktop phases.
-11. Resume [view pixel alignment](frameworks/ui/view-pixel-alignment-plan.md) at Phase 5.
+12. Resume [view pixel alignment](frameworks/ui/view-pixel-alignment-plan.md) at Phase 5.
     Complete painted layers, Xwayland, cursors, capture and view alignment.
     Complete visual primitives Phase 4 with pixel alignment Phase 9.
-12. Complete [Wayland compositor residual qualification](desktop/wayland/wayland-compositor-residual-qualification-plan.md).
+13. Complete [Wayland compositor residual qualification](desktop/wayland/wayland-compositor-residual-qualification-plan.md).
     Retain the physical scenarios as repeatable acceptance tests for later
     changes to presentation, input, capture and session ownership.
 

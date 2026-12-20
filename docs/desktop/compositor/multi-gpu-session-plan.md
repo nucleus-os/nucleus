@@ -1,0 +1,191 @@
+# Multi-GPU sessions
+
+Status: active. Start after [display composition](display-composition-plan.md)
+Phases 2 and 3 close Phase 3 of [render concurrency](../../graphics/render-concurrency-and-presentation-pipeline-plan.md).
+Finish before [render concurrency Phase 4](../../graphics/render-concurrency-and-presentation-pipeline-plan.md#phase-4--schedule-outputs-independently-and-split-frame-stages)
+builds the execution graph, so the graph starts with one owner per GPU.
+The [execution order](../../README.md#compositor-responsiveness-and-display-correctness)
+owns the sequence across plans.
+
+## Invariant
+
+One session drives every display connected to its seat. The GPU that
+drives a display renders for it, and a composed frame never crosses from
+one GPU to another. A display device with no GPU of its own, such as a
+DisplayLink dock or vkms, takes a copy from one GPU. A GPU that drives no
+display holds no compositor state, so it can sleep. Clients choose their
+own GPU. The compositor tells each surface which GPU reads its buffers.
+
+Today a session drives one GPU's displays. [Device discovery](../../../desktop/compositor/Sources/CompositorRendererLinux/drm/DrmDevice.swift)
+takes the GPU with a connected display, or the boot GPU when several
+have one, and [bring-up](../../../desktop/compositor/Sources/RenderServerRuntime/CompositorBringup.swift)
+opens one display device and one render node. On a laptop whose panel
+hangs off the integrated GPU and whose HDMI port hangs off the discrete
+GPU, a monitor on that port stays dark. A DisplayLink dock works only as
+the session's only display.
+
+| Topology | Session |
+| --- | --- |
+| The integrated GPU drives the panel and every port | One GPU renders everything. |
+| Panel on the integrated GPU, HDMI on the discrete GPU | Each GPU renders its own displays. The discrete GPU sleeps while its port is empty. |
+| A switch moves the panel between GPUs | The panel leaves one GPU and arrives on the other, as a moved cable does. |
+| An external GPU with its own monitor | It renders that monitor and leaves with its cable. |
+| A DisplayLink dock beside the panel | The dock copies frames from the boot GPU, or from the GPU named with `--render-device`. |
+| A GPU named to render for another GPU's display | Refused at startup, as today. |
+
+Each GPU keeps what it shows: imports, uploads, snapshots, glyphs,
+pipelines and staging. A window shown on two GPUs costs both. Client
+content crosses between GPUs only as a client buffer both can read, or
+as the single image Phase 4 carries when a window moves.
+
+Measure on the physical displays each GPU drives, under the
+[measurement rules](../../graphics/render-benchmarking.md#acceptance-and-reporting).
+A phase closes on its fixture and KMS evidence when the hardware its
+physical cases need is unavailable. Keep those cases open under
+[GPU placement](compositor-hardware-qualification.md#gpu-placement).
+
+## Phase 1 — Describe every display device the seat offers
+
+Replace the one display and render pair with a device topology computed
+before the seat is taken. It lists each GPU with a primary node and its
+connected displays, each display device without a GPU and the GPU that
+copies for it. It lists a GPU that drives no display without opening it
+beyond counting its connectors. Keep the refusals the
+[device rule](../../architecture/nucleus-runtime-architecture.md#devices-and-seats)
+makes and their messages.
+
+Redefine the device flags around the topology. `--display-device` may
+repeat and limits the session to the named display devices.
+`--render-device` names the GPU that renders for displays without a GPU
+of their own, and a session with none of those refuses it. Otherwise the
+boot GPU among those driving displays takes that role. Remove the
+ambiguity error, since every GPU with a display will render.
+
+Until Phase 3, bring-up drives the GPU the current policy takes. It logs
+each connected display it leaves dark, naming the connector and its GPU.
+
+**Gate.** Resolve each row of the topology table from synthetic
+candidates, with an unreadable primary node, a display device outside the
+seat and repeated or conflicting flags. A KMS session resolves the same
+devices as before. On a machine with a display on each of two GPUs, the
+log names the dark one.
+
+## Phase 2 — Drive several display devices from one GPU
+
+Give each display device its own [display owner](../../../desktop/compositor/Sources/CompositorRendererLinux/DRMDisplayDevice.swift)
+on its own thread, with its planes, cursor, commits, flips and modesets.
+One render owner serves the outputs of its GPU and of the display
+devices it copies for. An output's identity includes its display device,
+because a connector name is unique only within one. The seat opens each
+primary node. A pause disables every device's outputs together and a
+resume restores them in one pass. Shutdown waits for each display
+owner's last flip within the existing bound.
+
+Extend the [session harness](../../../integration-tests/session/Sources/SessionTestSupport/TestSession.swift)
+and `tools/session-testing` to build two vkms devices for one session.
+Neither has a GPU, so both copy from the lane's GPU.
+
+**Gate.** In the KMS tier, start a session on two vkms devices. Present
+on each, hold one device's flips while the other's advance, unplug a
+connector of one, pause, resume and stop, leaving nothing behind. On
+hardware, drive the boot GPU's panel and a DisplayLink dock together.
+
+## Phase 3 — Render on every GPU that drives a display
+
+Run one render owner per GPU with displays. Each has its own device,
+Graphite context, staging, imports and pipeline cache. The
+[pipeline cache](../../../backends/vulkan/Sources/RendererVulkan/VulkanPipelineCache.swift)
+is keyed by vendor and device, so two identical GPUs would write one
+file. Give each owner its own. Publish every scene revision to each render
+owner. Revisions are immutable and their leases outlive any one reader.
+A render owner reads only what its outputs show.
+
+Keep the server's device facts per GPU: main device, sampled layouts and
+client color spaces. Admit a client buffer for the GPUs that show its
+surface. A GPU imports a DMA-BUF only in a layout it samples, under the
+per-device identity of [display composition Phase 2](display-composition-plan.md#phase-2--keep-imports-for-the-lifetime-of-reusable-storage).
+Upload SHM content on each GPU that shows it, from the one
+[snapshot](../wayland/swift-wayland-architecture.md#shm-snapshot-ownership)
+the Wayland display owns. Release a client buffer after its last reader
+on every GPU. [Client synchronization](../../../desktop/compositor/Sources/CompositorServer/ClientSynchronization.swift)
+waits for acquire points on the CPU and hands each GPU a sync file, so it
+needs no particular GPU. Keep its node on a GPU that stays in the session.
+
+A surface on outputs of two GPUs gets damage, snapshots and copies from
+each. A screen capture reads the output's own GPU. A window capture reads
+the GPU of the surface's main output, or the boot GPU when nothing shows
+it. [Desktop observation](../../../desktop/compositor/Sources/RenderServerRuntime/DesktopObservation.swift)
+names each output's render and display devices.
+
+Build a fixture that needs no second GPU: two Vulkan devices on one
+physical GPU, each a render core that shares only DMA-BUFs with the
+other. Run it in the `gpu-drm` lane.
+
+**Gate.** On the fixture, move a surface between the two cores' outputs
+and span both. Use SHM, linear DMA-BUF and a layout one core refuses.
+Imports, uploads and releases match the outputs that showed each buffer,
+with one release per buffer. On a machine with a display on each of two
+GPUs, open, drag, span and close windows of each kind. Resource counts
+return to their baseline.
+
+## Phase 4 — Allocate client buffers for the GPU that reads them
+
+[Surface feedback](../../../desktop/compositor/Sources/CompositorWaylandRuntime/Dmabuf.swift)
+names as main device the GPU of the output that shows most of the
+surface. Its first general tranche lists the layouts that GPU samples,
+after any scanout tranche. A surface on outputs of several GPUs gets a
+first tranche of the layouts all of them sample. The default feedback
+names the GPU of the primary output, so a new client renders there.
+Resend feedback when a surface's set of GPUs changes, under the
+stability rules of display composition Phase 2, so a brief overlap does
+not replace a client's pool.
+
+A dragged window passes through the spanning state, so its client
+switches layouts before the window leaves. A window that jumps to
+another GPU's output, or an idle client that never commits again, would
+leave the destination without a buffer it reads. Carry the surface's
+current image once: the GPU that imported it copies it into linear
+memory the destination samples. The destination shows that image until
+an importable commit arrives. This copies one client image per move,
+never a composed frame. If no GPU that imported the buffer still
+renders, the surface shows nothing until its client commits.
+
+Nucleus's own [client stack](../../../platforms/linux/window-client/Sources/WindowClientRender/WaylandBufferPresenter.swift)
+renders on its device and hands over a layout the feedback's main device
+samples, as Mesa's Vulkan WSI does when the compositor's device differs
+from its own. Qualify Mesa Vulkan and EGL, NVIDIA, Chromium, Firefox,
+Xwayland's glamor and a game rendering on the discrete GPU. A client
+that ignores feedback shows its own buffers only where a GPU samples
+them and the carried image elsewhere. Diagnostics report it.
+
+**Gate.** On a machine with a display on each of two GPUs, drag,
+keyboard-move and workspace-move an idle and an animating window of each
+client stack between the GPUs' outputs. No window goes blank. A move
+carries at most one image, and steady state carries none and refuses no
+import. Measure the client's added copy and the carried image's delay
+on both displays.
+
+## Phase 5 — Follow GPUs and displays as they come and go
+
+Watch udev for DRM devices and connectors on every GPU in the seat. Open
+a GPU's render and display owners when its first display connects.
+Release them, with every import, cache and descriptor, when its last
+display leaves, so the GPU can suspend. A switch or a cable moved
+between GPUs is a display leaving one GPU and arriving on another. Move
+windows under the existing output removal rules and resend feedback.
+
+Removing an external GPU loses that device, under
+[display composition Phase 3](display-composition-plan.md#phase-3--restore-idle-windows-after-renderer-loss).
+Its outputs go and its imports are dropped without waiting for a device
+that is gone. Clients' releases complete and the other GPUs keep
+presenting. A GPU that arrives later joins without disturbing running
+outputs. Never poll a sleeping GPU for connectors. Where a driver cannot
+report a hotplug without staying awake, record the cost.
+
+**Gate.** On a hybrid laptop, the discrete GPU's `power/runtime_status`
+reaches `suspended` after its last display leaves, with no compositor
+descriptor open on it. Connecting a display wakes it and lights the
+display. Close and open the lid with an external monitor on each GPU.
+Unplug and replug an external GPU while every output animates. The
+other outputs miss no flip attributable to the removal, and resource
+counts return to their baseline.

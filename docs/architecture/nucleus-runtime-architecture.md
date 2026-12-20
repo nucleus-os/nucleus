@@ -1566,14 +1566,19 @@ copies from the GPU named to render for it.
 
 A session names its display device, render device, and seat
 (`--display-device`, `--render-device`, `--seat`), or discovers them: the
-GPU driving a connected display, which renders too, and `seat0`. The
-renderer always opens the GPU's render node; the presenter owns the display
-device's primary node. For a display device with no GPU, each output's frame
-renders in the GPU's own tiled image and is copied once into a linear
-DMA-BUF in host-cached system memory, which the display device imports and
-commits behind the copy's sync file. A display device that cannot import it
-fails bring-up naming both devices. Off `seat0`, devices open through
-libseat's `noop` backend and libinput binds the named seat.
+GPU driving a connected display, which renders too, and `seat0`. A
+session drives one GPU's displays. When several GPUs drive one, discovery
+takes the boot GPU's, or refuses to choose when none of them is the boot
+GPU. The other displays stay dark until
+[multi-GPU sessions](../desktop/compositor/multi-gpu-session-plan.md)
+land. The renderer always opens the GPU's render node; the presenter owns
+the display device's primary node. For a display device with no GPU, each
+output's frame renders in the GPU's own tiled image and is copied once
+into a linear DMA-BUF in host-cached system memory, which the display
+device imports and commits behind the copy's sync file. A display device
+that cannot import it fails bring-up naming both devices. Off `seat0`,
+devices open through libseat's `noop` backend and libinput binds the named
+seat.
 
 `tools/session-testing/install` sets a machine up once, as root, and
 `collider setup --install` runs it:

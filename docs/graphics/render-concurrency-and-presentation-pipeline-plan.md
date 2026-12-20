@@ -669,6 +669,10 @@ new baseline before desktop concurrency Phases 4 and 5.
 
 ## Phase 4 — Schedule outputs independently and split frame stages
 
+The [multi-GPU session](../desktop/compositor/multi-gpu-session-plan.md)
+gives each GPU with displays its own render and display owners first.
+The graph schedules each GPU's outputs on that GPU's owner.
+
 First complete [Swift Vulkan Phase 5](swift-vulkan-bindings-plan.md#phase-5--prove-command-encoding-on-a-real-copy)
 on the existing copy into a display without a GPU and refresh the
 measurement control.
