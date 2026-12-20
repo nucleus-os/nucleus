@@ -19,10 +19,9 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
-	"golang.org/x/sys/unix"
+	"github.com/nucleus-os/nucleus/collider/internal/filelock"
 )
 
 // Budget is the account cache's byte budget: 32 GiB for what commands fetch
@@ -108,8 +107,7 @@ func (l Lease) Release() { l.file.Close() }
 // descriptor stays open across exec, so the lease ends when that program
 // exits. A command that becomes a program the entry holds calls it first.
 func (l Lease) Bequeath() error {
-	_, err := unix.FcntlInt(l.file.Fd(), unix.F_SETFD, 0)
-	return err
+	return bequeath(l.file)
 }
 
 // Use leases the entry name, installing it first when valid reports it
@@ -125,7 +123,7 @@ func (s Store) Use(ctx context.Context, name string, valid func(path string) boo
 		return Lease{}, err
 	}
 	for {
-		file, err := os.OpenFile(path+lockSuffix, os.O_CREATE|os.O_RDWR, 0600)
+		file, err := filelock.Open(path + lockSuffix)
 		if err != nil {
 			return Lease{}, err
 		}
@@ -153,11 +151,11 @@ func (s Store) Find(ctx context.Context, name string, valid func(path string) bo
 		} else if err != nil {
 			return Lease{}, false, err
 		}
-		file, err := os.OpenFile(path+lockSuffix, os.O_CREATE|os.O_RDWR, 0600)
+		file, err := filelock.Open(path + lockSuffix)
 		if err != nil {
 			return Lease{}, false, err
 		}
-		if err := flock(ctx, file, syscall.LOCK_SH); err != nil {
+		if err := filelock.Lock(ctx, file, filelock.Shared); err != nil {
 			file.Close()
 			return Lease{}, false, err
 		}
@@ -218,7 +216,7 @@ func (s Store) entry(name string) (string, error) {
 func (s Store) use(ctx context.Context, file *os.File, path string, valid func(path string) bool, install func(staging string) error) (Lease, bool, error) {
 	for {
 		// A shared lease suffices to use a valid entry.
-		if err := flock(ctx, file, syscall.LOCK_SH); err != nil {
+		if err := filelock.Lock(ctx, file, filelock.Shared); err != nil {
 			file.Close()
 			return Lease{}, false, err
 		}
@@ -235,7 +233,7 @@ func (s Store) use(ctx context.Context, file *os.File, path string, valid func(p
 		// it invalid would deadlock converting their shared locks, so the
 		// shared lock goes first, and the entry is checked again once held
 		// exclusively: another user may have installed it meanwhile.
-		if err := syscall.Flock(int(file.Fd()), syscall.LOCK_UN); err != nil {
+		if err := filelock.Unlock(file); err != nil {
 			file.Close()
 			return Lease{}, false, err
 		}
@@ -282,11 +280,11 @@ func installer(ctx context.Context, file *os.File) (bool, error) {
 	ticker := time.NewTicker(50 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		err := filelock.Try(file, filelock.Exclusive)
 		if err == nil {
 			return true, nil
 		}
-		if !errors.Is(err, syscall.EWOULDBLOCK) {
+		if !errors.Is(err, filelock.ErrHeld) {
 			return false, err
 		}
 		// Whoever holds the entry is installing it or using it. The wait
@@ -297,11 +295,11 @@ func installer(ctx context.Context, file *os.File) (bool, error) {
 			return false, ctx.Err()
 		case <-ticker.C:
 		}
-		err = syscall.Flock(int(file.Fd()), syscall.LOCK_SH|syscall.LOCK_NB)
+		err = filelock.Try(file, filelock.Shared)
 		if err == nil {
 			return false, nil
 		}
-		if !errors.Is(err, syscall.EWOULDBLOCK) {
+		if !errors.Is(err, filelock.ErrHeld) {
 			return false, err
 		}
 	}
@@ -327,24 +325,6 @@ func (s Store) install(path string, install func(string) error) error {
 		return err
 	}
 	return os.Rename(entry, path)
-}
-
-// flock takes how on file, waiting without blocking a signal or the
-// context's cancellation.
-func flock(ctx context.Context, file *os.File, how int) error {
-	ticker := time.NewTicker(50 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		err := syscall.Flock(int(file.Fd()), how|syscall.LOCK_NB)
-		if !errors.Is(err, syscall.EWOULDBLOCK) {
-			return err
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-ticker.C:
-		}
-	}
 }
 
 // Entry is one cached entry, as prune sees it.
@@ -471,7 +451,7 @@ func evict(entry Entry) (bool, error) {
 // without waiting, and reports whether it did: not while a command installs
 // or uses the entry. The caller closes the file it is given.
 func alone(path string) (*os.File, bool, error) {
-	file, err := os.OpenFile(path+lockSuffix, os.O_CREATE|os.O_RDWR, 0600)
+	file, err := filelock.Open(path + lockSuffix)
 	if err != nil {
 		return nil, false, err
 	}
@@ -488,8 +468,8 @@ func alone(path string) (*os.File, bool, error) {
 // file another prune removed since locks nothing, however alone its holder
 // is: the entry's users coordinate on its new one.
 func claim(file *os.File, path string) (bool, error) {
-	err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-	if errors.Is(err, syscall.EWOULDBLOCK) {
+	err := filelock.Try(file, filelock.Exclusive)
+	if errors.Is(err, filelock.ErrHeld) {
 		return false, nil
 	}
 	return err == nil && names(path, file), err
@@ -529,12 +509,14 @@ func diskSize(path string) (int64, error) {
 			if err != nil {
 				return err
 			}
-			stat, ok := info.Sys().(*syscall.Stat_t)
-			if !ok {
-				return fmt.Errorf("%s: no block count", entry.Name())
+			allocated, err := allocatedSize(file, info)
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
 			}
-			// Stat_t counts 512-byte blocks on Darwin and Linux alike.
-			size += int64(stat.Blocks) * 512
+			if err != nil {
+				return err
+			}
+			size += allocated
 		}
 		return nil
 	})

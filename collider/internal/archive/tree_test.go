@@ -11,6 +11,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -53,10 +54,10 @@ func TestWriteIsDeterministicAndRoundTrips(t *testing.T) {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(filepath.Join(restored, "a", "tool"))
-	if err != nil || info.Mode().Perm() != 0755 {
+	if err != nil || (info.Mode().Perm() != 0755 && runtime.GOOS != "windows") {
 		t.Fatalf("executable bit not restored: %v %v", info, err)
 	}
-	if target, err := os.Readlink(filepath.Join(restored, "a", "link")); err != nil || target != "b/data.txt" {
+	if target, err := os.Readlink(filepath.Join(restored, "a", "link")); err != nil || filepath.ToSlash(target) != "b/data.txt" {
 		t.Fatalf("symlink not restored: %q %v", target, err)
 	}
 }
@@ -320,7 +321,7 @@ func TestWriteZipIsDeterministic(t *testing.T) {
 	for _, file := range reader.File {
 		modes[file.Name] = file.Mode()
 	}
-	if modes["Bundle.xcframework/lib/tool"] != 0755 || modes["Bundle.xcframework/Current"]&fs.ModeSymlink == 0 || !modes["Bundle.xcframework/"].IsDir() {
+	if modes["Bundle.xcframework/lib/tool"] != 0755 && runtime.GOOS != "windows" || modes["Bundle.xcframework/Current"]&fs.ModeSymlink == 0 || !modes["Bundle.xcframework/"].IsDir() {
 		t.Fatalf("unexpected entries %v", modes)
 	}
 }

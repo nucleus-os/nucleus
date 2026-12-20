@@ -18,8 +18,6 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-
-	"golang.org/x/sys/unix"
 )
 
 // Write archives a directory with only the facts Git records: sorted
@@ -84,9 +82,11 @@ func write(root string, output io.Writer, recorded func(path string, held fs.Fil
 		switch {
 		case info.Mode()&fs.ModeSymlink != 0:
 			header.Typeflag, header.Mode = tar.TypeSymlink, 0777
-			if header.Linkname, err = os.Readlink(path); err != nil {
+			target, err := os.Readlink(path)
+			if err != nil {
 				return err
 			}
+			header.Linkname = filepath.ToSlash(target)
 		case info.IsDir():
 			header.Typeflag, header.Mode, header.Name = tar.TypeDir, 0755, header.Name+"/"
 		case info.Mode().IsRegular():
@@ -177,15 +177,11 @@ func modified(digest []byte) time.Time {
 // stamp gives every entry below root the modification time at, links
 // included and root not.
 func stamp(root string, at time.Time) error {
-	times := []unix.Timespec{unix.NsecToTimespec(at.UnixNano()), unix.NsecToTimespec(at.UnixNano())}
 	return filepath.WalkDir(root, func(path string, _ fs.DirEntry, err error) error {
 		if err != nil || path == root {
 			return err
 		}
-		if err := unix.UtimesNanoAt(unix.AT_FDCWD, path, times, unix.AT_SYMLINK_NOFOLLOW); err != nil {
-			return &fs.PathError{Op: "utimensat", Path: path, Err: err}
-		}
-		return nil
+		return stampEntry(path, at)
 	})
 }
 
@@ -220,7 +216,7 @@ func restore(reader *tar.Reader, destination string) error {
 			err = root.MkdirAll(name, 0755)
 		case tar.TypeSymlink:
 			links = append(links, name)
-			err = root.Symlink(header.Linkname, name)
+			err = root.Symlink(filepath.FromSlash(header.Linkname), name)
 		case tar.TypeReg:
 			if err := root.MkdirAll(filepath.Dir(name), 0755); err != nil {
 				return err

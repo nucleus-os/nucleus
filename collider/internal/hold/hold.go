@@ -13,10 +13,10 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/nucleus-os/nucleus/collider/internal/cache"
+	"github.com/nucleus-os/nucleus/collider/internal/filelock"
 )
 
 // Machine is the whole machine: every action shares it, and a measurement
@@ -90,7 +90,6 @@ const (
 	lockSuffix   = ".lock"
 	gateSuffix   = ".gate"
 	holderSuffix = ".holder"
-	interval     = 50 * time.Millisecond
 )
 
 // Take waits for the resource and returns what releases it. When it cannot
@@ -116,9 +115,9 @@ func (s Set) Take(ctx context.Context, request Request, busy func([]Holder)) (fu
 	if err != nil {
 		return nil, err
 	}
-	how := syscall.LOCK_EX
+	mode := filelock.Exclusive
 	if request.Shared {
-		how = syscall.LOCK_SH
+		mode = filelock.Shared
 	}
 	var waiting *os.File
 	wait := func() error {
@@ -135,9 +134,9 @@ func (s Set) Take(ctx context.Context, request Request, busy func([]Holder)) (fu
 		busy(slices.DeleteFunc(holders, func(h Holder) bool { return request.Shared && h.Shared }))
 		return nil
 	}
-	err = lock(ctx, gate, how, wait)
+	err = lock(ctx, gate, mode, wait)
 	if err == nil {
-		err = lock(ctx, resource, how, wait)
+		err = lock(ctx, resource, mode, wait)
 	}
 	if waiting != nil {
 		erase(waiting)
@@ -168,14 +167,14 @@ func (s Set) holders(resource string) ([]Holder, error) {
 	}
 	var holders []Holder
 	for _, path := range paths {
-		file, err := os.Open(path)
+		file, err := filelock.OpenExisting(path)
 		if err != nil {
 			continue
 		}
 		var holder Holder
 		// Its writer locks a record for as long as the request lives, so
 		// one that can be locked was left by a run that died.
-		if syscall.Flock(int(file.Fd()), syscall.LOCK_SH|syscall.LOCK_NB) == nil {
+		if filelock.Try(file, filelock.Shared) == nil {
 			os.Remove(path)
 		} else if json.NewDecoder(file).Decode(&holder) == nil && (resource == "" || holder.Resource == resource) {
 			holders = append(holders, holder)
@@ -194,11 +193,17 @@ func (s Set) holders(resource string) ([]Holder, error) {
 // record publishes the request and returns its file, locked. It takes its
 // name once locked and written, so a reader never finds half of one.
 func (s Set) record(request Request, waiting bool) (*os.File, error) {
-	file, err := os.CreateTemp(s.root, "record-*")
+	unnamed, err := os.CreateTemp(s.root, "record-*")
 	if err != nil {
 		return nil, err
 	}
-	err = syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	unnamed.Close()
+	file, err := filelock.OpenExisting(unnamed.Name())
+	if err != nil {
+		os.Remove(unnamed.Name())
+		return nil, err
+	}
+	err = filelock.Try(file, filelock.Exclusive)
 	if err == nil {
 		err = json.NewEncoder(file).Encode(Holder{Request: request, PID: os.Getpid(), Waiting: waiting, Since: time.Now()})
 	}
@@ -219,30 +224,18 @@ func erase(record *os.File) {
 }
 
 func (s Set) open(name string) (*os.File, error) {
-	return os.OpenFile(filepath.Join(s.root, name), os.O_CREATE|os.O_RDWR, 0600)
+	return filelock.Open(filepath.Join(s.root, name))
 }
 
-// lock takes how on file. When another request has it, lock calls wait and
-// then tries again until it succeeds or ctx ends.
-func lock(ctx context.Context, file *os.File, how int, wait func() error) error {
-	err := syscall.Flock(int(file.Fd()), how|syscall.LOCK_NB)
-	if !errors.Is(err, syscall.EWOULDBLOCK) {
+// lock takes the lock on file. When another request has it, lock calls wait
+// and then waits until it succeeds or ctx ends.
+func lock(ctx context.Context, file *os.File, mode filelock.Mode, wait func() error) error {
+	err := filelock.Try(file, mode)
+	if !errors.Is(err, filelock.ErrHeld) {
 		return err
 	}
 	if err := wait(); err != nil {
 		return err
 	}
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-ticker.C:
-		}
-		err := syscall.Flock(int(file.Fd()), how|syscall.LOCK_NB)
-		if !errors.Is(err, syscall.EWOULDBLOCK) {
-			return err
-		}
-	}
+	return filelock.Lock(ctx, file, mode)
 }

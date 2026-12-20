@@ -1,3 +1,7 @@
+# Task keys hash the bytes a checkout holds, so every host checks out the
+# bytes Git records.
+* -text
+
 # Vendored Khronos headers
 bindings/vulkan/Sources/VulkanC/vulkan/** linguist-vendored
 

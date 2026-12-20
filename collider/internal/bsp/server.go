@@ -346,12 +346,20 @@ func (server *Server) module(target identifier) (framework.Module, error) {
 	return framework.Module{}, fmt.Errorf("unknown target %s", target.URI)
 }
 
-func fileURI(path string) string { return (&url.URL{Scheme: "file", Path: path}).String() }
+// fileURI names a file. A Windows path starts with its drive, which the URI
+// holds below the root.
+func fileURI(path string) string {
+	path = filepath.ToSlash(path)
+	if filepath.VolumeName(path) != "" {
+		path = "/" + path
+	}
+	return (&url.URL{Scheme: "file", Path: path}).String()
+}
 
 // directoryURI names a directory as SourceKit-LSP's registry does, with a
 // trailing slash, so the two compare equal.
 func directoryURI(path string) string {
-	return fileURI(strings.TrimSuffix(path, "/") + "/")
+	return fileURI(strings.TrimSuffix(filepath.ToSlash(path), "/") + "/")
 }
 
 func filePath(uri string) (string, error) {
@@ -359,7 +367,11 @@ func filePath(uri string) (string, error) {
 	if err != nil || parsed.Scheme != "file" {
 		return "", fmt.Errorf("not a file URI: %s", uri)
 	}
-	return parsed.Path, nil
+	path := filepath.FromSlash(parsed.Path)
+	if below := strings.TrimPrefix(path, `\`); filepath.VolumeName(below) != "" {
+		path = below
+	}
+	return path, nil
 }
 
 func read(reader *bufio.Reader) (message, error) {

@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 
 	"github.com/spf13/cobra"
 
@@ -69,7 +68,7 @@ func toolchainCommand() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				return syscall.Exec(program, args, hostXcode(xcode))
+				return replace(program, args, hostXcode(xcode))
 			}
 			// Standard output is the program's.
 			toolchain, err := swiftTree(cmd.Context(), workspace, cmd.ErrOrStderr())
@@ -92,7 +91,7 @@ func toolchainCommand() *cobra.Command {
 					variables = append(variables, variable)
 				}
 			}
-			return syscall.Exec(program, args, variables)
+			return replace(program, args, variables)
 		},
 	}
 	// The program's flags are its own.

@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -16,6 +17,9 @@ import (
 // else of it. Skia's ICU headers include one another as unicode/NAME, so
 // they are exported there, and a header of the platform's stays out.
 func TestSkiaICUHeadersAreExportedAtTheTopOfTheTree(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no Windows compiler is asked for its headers yet")
+	}
 	root := t.TempDir()
 	skia := filepath.Join(root, "skia")
 	platform := filepath.Join(root, "platform", "unicode", "utypes.h")

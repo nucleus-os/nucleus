@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -44,6 +45,9 @@ func install(t *testing.T, applications, name, short, build, sdk string) string 
 }
 
 func TestTheRolesXcodeIsFoundWhateverTheHostSelects(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("only a Mac has Xcode")
+	}
 	applications, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -71,6 +75,9 @@ func TestTheRolesXcodeIsFoundWhateverTheHostSelects(t *testing.T) {
 }
 
 func TestAHostWithoutTheRolesXcodeBuildsWithTheOneItSelects(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("only a Mac has Xcode")
+	}
 	applications, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

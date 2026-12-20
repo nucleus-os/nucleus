@@ -1,0 +1,30 @@
+package cache
+
+import (
+	"io/fs"
+	"os"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+)
+
+// bequeath has nothing to do: Windows replaces no process, so the command
+// that holds the lease waits for the program it starts.
+func bequeath(*os.File) error { return nil }
+
+var getCompressedFileSize = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetCompressedFileSizeW")
+
+// allocatedSize is the storage the file at path occupies.
+func allocatedSize(path string, _ fs.FileInfo) (int64, error) {
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return 0, err
+	}
+	var high uint32
+	low, _, err := getCompressedFileSize.Call(uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(&high)))
+	// This low half is also a size's own, and then the error is zero.
+	if uint32(low) == ^uint32(0) && err != windows.ERROR_SUCCESS {
+		return 0, &fs.PathError{Op: "GetCompressedFileSize", Path: path, Err: err}
+	}
+	return int64(high)<<32 | int64(uint32(low)), nil
+}

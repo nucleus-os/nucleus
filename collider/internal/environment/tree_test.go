@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -107,6 +108,9 @@ func listing(t *testing.T, root string) string {
 }
 
 func TestAssembleHoldsWhatPackagesInstallUnderUsrAndEtc(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a Linux host assembles the environment")
+	}
 	tool := writeDeb(t, "tool",
 		entry{name: "./", kind: tar.TypeDir},
 		entry{name: "./bin", kind: tar.TypeSymlink, link: "usr/bin"},

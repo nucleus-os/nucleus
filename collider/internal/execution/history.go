@@ -8,8 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"syscall"
 
+	"github.com/nucleus-os/nucleus/collider/internal/filelock"
 	"github.com/nucleus-os/nucleus/collider/internal/graph"
 	"github.com/nucleus-os/nucleus/collider/internal/trace"
 )
@@ -67,7 +67,7 @@ func history(root string) ([]RunInfo, error) {
 			continue
 		}
 		dir := filepath.Join(root, entry.Name())
-		lease, err := os.Open(filepath.Join(dir, "lease"))
+		lease, err := filelock.OpenExisting(filepath.Join(dir, "lease"))
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
@@ -133,9 +133,9 @@ func Records(directory, domain string) ([]trace.Record, error) {
 // runSummary is a finished run's summary, or the state of one that has none:
 // running while its command holds the lease, interrupted once it does not.
 func runSummary(dir string, lease *os.File) (Summary, error) {
-	err := syscall.Flock(int(lease.Fd()), syscall.LOCK_SH|syscall.LOCK_NB)
+	err := filelock.Try(lease, filelock.Shared)
 	locked := err == nil
-	if err != nil && !errors.Is(err, syscall.EWOULDBLOCK) {
+	if err != nil && !errors.Is(err, filelock.ErrHeld) {
 		return Summary{}, err
 	}
 	var summary Summary

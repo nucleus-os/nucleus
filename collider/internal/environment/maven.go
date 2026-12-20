@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -46,28 +47,28 @@ type metadata struct {
 
 // readVerification returns the artifacts a verification file pins, each at
 // its path in a Maven repository.
-func readVerification(path string) ([]artifact, error) {
-	data, err := os.ReadFile(path)
+func readVerification(verification string) ([]artifact, error) {
+	data, err := os.ReadFile(verification)
 	if err != nil {
 		return nil, err
 	}
 	var parsed metadata
 	if err := xml.Unmarshal(data, &parsed); err != nil {
-		return nil, fmt.Errorf("read %s: %w", path, err)
+		return nil, fmt.Errorf("read %s: %w", verification, err)
 	}
 	var artifacts []artifact
 	for _, component := range parsed.Components {
-		directory := filepath.Join(strings.ReplaceAll(component.Group, ".", "/"), component.Name, component.Version)
+		directory := path.Join(strings.ReplaceAll(component.Group, ".", "/"), component.Name, component.Version)
 		for _, file := range component.Artifacts {
-			location := filepath.Join(directory, file.Name)
+			location := path.Join(directory, file.Name)
 			if len(file.SHA256) != 1 || !filepath.IsLocal(location) {
-				return nil, fmt.Errorf("%s must pin %s:%s:%s %s by one SHA-256", path, component.Group, component.Name, component.Version, file.Name)
+				return nil, fmt.Errorf("%s must pin %s:%s:%s %s by one SHA-256", verification, component.Group, component.Name, component.Version, file.Name)
 			}
 			artifacts = append(artifacts, artifact{Path: location, SHA256: file.SHA256[0].Value})
 		}
 	}
 	if len(artifacts) == 0 {
-		return nil, fmt.Errorf("%s pins no artifact", path)
+		return nil, fmt.Errorf("%s pins no artifact", verification)
 	}
 	return artifacts, nil
 }

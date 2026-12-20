@@ -16,8 +16,9 @@ import (
 )
 
 const (
-	Linux = "linux-x86_64"
-	MacOS = "macos-arm64"
+	Linux   = "linux-x86_64"
+	MacOS   = "macos-arm64"
+	Windows = "windows-x86_64"
 )
 
 // The checkout's toolchain definitions. ToolchainInputs pins the Swift
@@ -87,6 +88,8 @@ func Host() (string, error) {
 		return Linux, nil
 	case "darwin/arm64":
 		return MacOS, nil
+	case "windows/amd64":
+		return Windows, nil
 	}
 	return "", fmt.Errorf("no build role for %s/%s", runtime.GOOS, runtime.GOARCH)
 }

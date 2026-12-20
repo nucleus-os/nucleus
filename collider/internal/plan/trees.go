@@ -1,16 +1,17 @@
 package plan
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 
 	digest "github.com/opencontainers/go-digest"
 
 	"github.com/nucleus-os/nucleus/collider/internal/cache"
+	"github.com/nucleus-os/nucleus/collider/internal/filelock"
 )
 
 // extractedBudget is the allocated bytes a checkout keeps of the product
@@ -32,12 +33,12 @@ func (l *treeLease) acquire(root string) error {
 		if l.err = os.MkdirAll(root, 0755); l.err != nil {
 			return
 		}
-		file, err := os.OpenFile(root+".lock", os.O_CREATE|os.O_RDWR, 0600)
+		file, err := filelock.Open(root + ".lock")
 		if err != nil {
 			l.err = err
 			return
 		}
-		if l.err = syscall.Flock(int(file.Fd()), syscall.LOCK_SH); l.err != nil {
+		if l.err = filelock.Lock(context.Background(), file, filelock.Shared); l.err != nil {
 			file.Close()
 			return
 		}
@@ -54,12 +55,11 @@ func (l *treeLease) close(budget int64) error {
 		return nil
 	}
 	defer l.lock.Close()
-	fd := int(l.lock.Fd())
-	if err := syscall.Flock(fd, syscall.LOCK_UN); err != nil {
+	if err := filelock.Unlock(l.lock); err != nil {
 		return err
 	}
-	if err := syscall.Flock(fd, syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		if errors.Is(err, syscall.EWOULDBLOCK) {
+	if err := filelock.Try(l.lock, filelock.Exclusive); err != nil {
+		if errors.Is(err, filelock.ErrHeld) {
 			return nil
 		}
 		return err

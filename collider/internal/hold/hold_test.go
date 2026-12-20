@@ -11,6 +11,9 @@ import (
 	"time"
 )
 
+// settle is longer than a request that could go ahead waits to notice.
+const settle = 250 * time.Millisecond
+
 // take requests the machine from another goroutine. The first channel
 // receives what it waits for, and the second its release once it holds.
 func take(t *testing.T, set Set, work string, shared bool) (<-chan []Holder, <-chan func()) {
@@ -73,14 +76,14 @@ func TestARequestToBeAloneHoldsOffLaterSharers(t *testing.T) {
 		t.Fatal("the measurement shared the machine with a build")
 	case <-third:
 		t.Fatal("a later build passed the waiting measurement")
-	case <-time.After(5 * interval):
+	case <-time.After(settle):
 	}
 	leaveSecond()
 	leaveMeasurement := receive(t, measuring, "the measurement")
 	select {
 	case <-third:
 		t.Fatal("a build shared the machine with a measurement")
-	case <-time.After(5 * interval):
+	case <-time.After(settle):
 	}
 	leaveMeasurement()
 	receive(t, third, "the later build")()

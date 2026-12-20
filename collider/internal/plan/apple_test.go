@@ -5,6 +5,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	digest "github.com/opencontainers/go-digest"
@@ -30,6 +31,9 @@ func TestXcodeSelection(t *testing.T) {
 }
 
 func TestNewerXcodeReloadsOnlyTheModule(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("only a Mac has Xcode")
+	}
 	root, baseline := planWorkspace(t)
 	var reloads, builds int
 	reject := false

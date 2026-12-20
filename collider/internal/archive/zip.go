@@ -46,7 +46,7 @@ func WriteZip(root, output string) error {
 				return err
 			}
 			header.SetMode(fs.ModeSymlink | 0777)
-			body = strings.NewReader(target)
+			body = strings.NewReader(filepath.ToSlash(target))
 		case info.IsDir():
 			header.Name += "/"
 			header.Method = zip.Store

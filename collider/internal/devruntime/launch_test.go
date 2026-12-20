@@ -3,12 +3,16 @@ package devruntime
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 )
 
 func TestCommandLaunchesTheCompositorThroughTheSession(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the compositor runs on Linux")
+	}
 	launch := Launch{Scale: 1.5, Validation: true, Xwayland: "/usr/bin/Xwayland", Compositor: []string{"--extra"}}
 	path, args, err := launch.Command("/prefix")
 	if err != nil {

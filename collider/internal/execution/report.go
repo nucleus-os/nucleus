@@ -350,8 +350,9 @@ func (report *Report) render(event Event, started time.Time, ran bool, lines []s
 	return text.String()
 }
 
-// diagnostic matches a compiler error: path:line:column: error: message.
-var diagnostic = regexp.MustCompile(`^(\S[^:]*):(\d+):(\d+): (?:fatal )?error: (.+)$`)
+// diagnostic matches a compiler error: path:line:column: error: message. A
+// Windows path has a colon after its drive.
+var diagnostic = regexp.MustCompile(`^((?:[A-Za-z]:[\\/])?[^\s:][^:]*):(\d+):(\d+): (?:fatal )?error: (.+)$`)
 
 // diagnostics annotates the first distinct compiler errors in lines at their
 // source, relative to the workspace.
@@ -367,7 +368,7 @@ func (report *Report) diagnostics(lines []string) []string {
 		file := match[1]
 		if report.Workspace != "" {
 			if relative, err := filepath.Rel(report.Workspace, file); err == nil && !strings.HasPrefix(relative, "..") {
-				file = relative
+				file = filepath.ToSlash(relative)
 			}
 		}
 		out = append(out, "::error file="+escapeCommandProperty(file)+",line="+match[2]+",col="+match[3]+"::"+

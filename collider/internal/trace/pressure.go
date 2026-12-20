@@ -4,12 +4,10 @@ import (
 	"os"
 	"strconv"
 	"strings"
-
-	"golang.org/x/sys/unix"
 )
 
 // Sample reads the machine's pressure now. What a platform does not report
-// stays zero: Linux reports every field, macOS the free space.
+// stays zero: Linux reports every field, macOS and Windows the free space.
 func Sample(checkout, cache string) Pressure {
 	var pressure Pressure
 	if data, err := os.ReadFile("/proc/loadavg"); err == nil {
@@ -36,12 +34,10 @@ func Sample(checkout, cache string) Pressure {
 
 // Machine names the system and kernel a run executes on, as the machine
 // reports them: Linux in its os-release file, macOS in its system version.
-// What a platform does not report stays empty.
+// Windows has one version for both. What a platform does not report stays
+// empty.
 func Machine() (system, kernel string) {
-	var name unix.Utsname
-	if unix.Uname(&name) == nil {
-		kernel = unix.ByteSliceToString(name.Sysname[:]) + " " + unix.ByteSliceToString(name.Release[:])
-	}
+	kernel = kernelName()
 	if data, err := os.ReadFile("/etc/os-release"); err == nil {
 		for line := range strings.Lines(string(data)) {
 			if value, ok := strings.CutPrefix(line, "PRETTY_NAME="); ok {
@@ -79,15 +75,4 @@ func stall(path string) float64 {
 		}
 	}
 	return 0
-}
-
-func freeKB(path string) int64 {
-	if path == "" {
-		return 0
-	}
-	var stat unix.Statfs_t
-	if err := unix.Statfs(path, &stat); err != nil {
-		return 0
-	}
-	return int64(stat.Bavail) * int64(stat.Bsize) / 1024
 }

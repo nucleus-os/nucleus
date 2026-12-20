@@ -4,12 +4,49 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
+	"os/exec"
+	"os/signal"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 )
+
+// child is this test program as the command a runner supervises.
+func child(behavior ...string) process.Command {
+	return process.Command{Path: os.Args[0], Env: append(os.Environ(), "SUPERVISE_TEST_CHILD="+strings.Join(behavior, " "))}
+}
+
+func TestMain(m *testing.M) {
+	behavior, argument, _ := strings.Cut(os.Getenv("SUPERVISE_TEST_CHILD"), " ")
+	switch behavior {
+	case "":
+		os.Exit(m.Run())
+	case "exit":
+		status, err := strconv.Atoi(argument)
+		if err != nil {
+			panic(err)
+		}
+		os.Exit(status)
+	case "stubborn":
+		// It refuses to end when asked and leaves a process that keeps its
+		// output open, so a runner returns only once both are gone.
+		signal.Ignore(os.Interrupt, syscall.SIGTERM)
+		sleeper := exec.Command(os.Args[0])
+		sleeper.Env = append(os.Environ(), "SUPERVISE_TEST_CHILD=sleep")
+		sleeper.Stdout = os.Stdout
+		if err := sleeper.Start(); err != nil {
+			panic(err)
+		}
+		os.Stdout.WriteString("ready")
+	}
+	time.Sleep(time.Minute)
+	os.Exit(0)
+}
 
 type readyWriter chan struct{}
 
@@ -29,9 +66,7 @@ func TestCancellationEscalatesForTermIgnoringGroup(t *testing.T) {
 	runner := Runner{Escalate: escalate, Grace: time.Minute}
 	done := make(chan error, 1)
 	go func() {
-		_, err := runner.Run(ctx, process.Command{Path: "/bin/sh", Args: []string{
-			"-c", "trap '' TERM; /bin/sleep 60 & printf ready; wait",
-		}}, output)
+		_, err := runner.Run(ctx, child("stubborn"), output)
 		done <- err
 	}()
 	select {
@@ -54,7 +89,7 @@ func TestCancellationEscalatesForTermIgnoringGroup(t *testing.T) {
 
 func TestSilentCommandStops(t *testing.T) {
 	runner := Runner{Silence: 50 * time.Millisecond}
-	_, err := runner.Run(context.Background(), process.Command{Path: "/bin/sleep", Args: []string{"30"}}, io.Discard)
+	_, err := runner.Run(context.Background(), child("sleep"), io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "command silent") {
 		t.Fatalf("expected silence timeout, got %v", err)
 	}
@@ -64,9 +99,9 @@ func TestSilentCommandStops(t *testing.T) {
 // status still fails.
 func TestNamedExitStatusesSucceed(t *testing.T) {
 	exit := func(status string, succeeds []int) error {
-		_, err := Runner{}.Run(context.Background(), process.Command{
-			Path: "/bin/sh", Args: []string{"-c", "exit " + status}, Succeeds: succeeds,
-		}, io.Discard)
+		command := child("exit", status)
+		command.Succeeds = succeeds
+		_, err := Runner{}.Run(context.Background(), command, io.Discard)
 		return err
 	}
 	if err := exit("69", []int{69}); err != nil {

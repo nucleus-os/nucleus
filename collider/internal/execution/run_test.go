@@ -93,6 +93,14 @@ func TestAMeasurementHasTheMachineAcrossCheckouts(t *testing.T) {
 	}
 }
 
+// printing is a command that writes text.
+func printing(text string) process.Command {
+	if runtime.GOOS == "windows" {
+		return process.Command{Path: `C:\Windows\System32\cmd.exe`, Args: []string{"/c", "echo", text}}
+	}
+	return process.Command{Path: "/usr/bin/printf", Args: []string{text}}
+}
+
 func TestRunRecordsFailuresAndIndependentOutput(t *testing.T) {
 	session, err := Open(context.Background(), t.TempDir(), nil, trace.Header{})
 	if err != nil {
@@ -101,7 +109,7 @@ func TestRunRecordsFailuresAndIndependentOutput(t *testing.T) {
 	runErr := session.Run(context.Background(), "product", []Action{
 		{Task: graph.Task{Name: "compile"}, Class: "compile", Command: process.Command{Path: "/usr/bin/false"}},
 		{Task: graph.Task{Name: "link", Dependencies: []string{"compile"}}},
-		{Task: graph.Task{Name: "check"}, Command: process.Command{Path: "/usr/bin/printf", Args: []string{"checked"}}},
+		{Task: graph.Task{Name: "check"}, Command: printing("checked")},
 	})
 	if runErr == nil {
 		t.Fatal("expected a failed run")

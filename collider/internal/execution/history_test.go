@@ -3,8 +3,9 @@ package execution
 import (
 	"os"
 	"path/filepath"
-	"syscall"
 	"testing"
+
+	"github.com/nucleus-os/nucleus/collider/internal/filelock"
 )
 
 func TestHistoryDetectsInterruptedOwner(t *testing.T) {
@@ -13,12 +14,12 @@ func TestHistoryDetectsInterruptedOwner(t *testing.T) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	lease, err := os.Create(filepath.Join(dir, "lease"))
+	lease, err := filelock.Open(filepath.Join(dir, "lease"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { lease.Close() })
-	if err := syscall.Flock(int(lease.Fd()), syscall.LOCK_EX); err != nil {
+	if err := filelock.Try(lease, filelock.Exclusive); err != nil {
 		t.Fatal(err)
 	}
 	check := func(expected string) {

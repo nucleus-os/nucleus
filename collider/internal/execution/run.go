@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/nucleus-os/nucleus/collider/internal/admission"
+	"github.com/nucleus-os/nucleus/collider/internal/filelock"
 	"github.com/nucleus-os/nucleus/collider/internal/graph"
 	"github.com/nucleus-os/nucleus/collider/internal/hold"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
@@ -112,10 +113,10 @@ func Open(ctx context.Context, workspace string, report *Report, header trace.He
 	if session.dir, err = os.MkdirTemp(runs, time.Now().UTC().Format("20060102T150405.000Z-")); err != nil {
 		return fail(err)
 	}
-	if session.lease, err = os.OpenFile(filepath.Join(session.dir, "lease"), os.O_CREATE|os.O_RDWR, 0600); err != nil {
+	if session.lease, err = filelock.Open(filepath.Join(session.dir, "lease")); err != nil {
 		return fail(err)
 	}
-	if err := syscall.Flock(int(session.lease.Fd()), syscall.LOCK_EX); err != nil {
+	if err := filelock.Lock(ctx, session.lease, filelock.Exclusive); err != nil {
 		return fail(err)
 	}
 	if err := writeJSON(filepath.Join(session.dir, "plan.json"), session.plan); err != nil {

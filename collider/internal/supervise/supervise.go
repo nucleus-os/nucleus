@@ -1,4 +1,4 @@
-// Package supervise runs commands in owned process groups: it bounds silence,
+// Package supervise runs commands in process groups it owns: it bounds silence,
 // forwards cancellation to the whole group, and hands interactive commands the
 // terminal.
 package supervise
@@ -13,7 +13,6 @@ import (
 	"runtime"
 	"slices"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/nucleus-os/nucleus/collider/internal/process"
@@ -46,7 +45,7 @@ func (runner Runner) Run(ctx context.Context, command process.Command, output io
 	}
 	started := time.Now()
 	cmd := command.Exec()
-	err := runner.run(ctx, command, cmd, output)
+	peak, err := runner.run(ctx, command, cmd, output)
 	if confined && err != nil && ctx.Err() == nil {
 		for _, denied := range denials(ctx, command.Report, started) {
 			fmt.Fprintf(output, "denied: %s\n", denied)
@@ -55,20 +54,14 @@ func (runner Runner) Run(ctx context.Context, command process.Command, output io
 	var usage Usage
 	if state := cmd.ProcessState; state != nil {
 		usage.User, usage.System = state.UserTime(), state.SystemTime()
-		if resources, ok := state.SysUsage().(*syscall.Rusage); ok {
-			usage.MaxResidentKB = int64(resources.Maxrss)
-			if runtime.GOOS == "darwin" {
-				// Darwin counts bytes where Linux counts kilobytes.
-				usage.MaxResidentKB /= 1024
-			}
-		}
+		usage.MaxResidentKB = peak
 	}
 	return usage, err
 }
 
-func (runner Runner) run(ctx context.Context, command process.Command, cmd *exec.Cmd, output io.Writer) (runErr error) {
+func (runner Runner) run(ctx context.Context, command process.Command, cmd *exec.Cmd, output io.Writer) (peakKB int64, runErr error) {
 	if err := ctx.Err(); err != nil {
-		return err
+		return 0, err
 	}
 	if runner.Silence <= 0 {
 		runner.Silence = time.Hour
@@ -77,7 +70,7 @@ func (runner Runner) run(ctx context.Context, command process.Command, cmd *exec
 		runner.Grace = 5 * time.Second
 	}
 
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	group := newGroup(cmd)
 	stream := &activityWriter{output: output, last: time.Now()}
 	cmd.Stdout = stream
 	cmd.Stderr = stream
@@ -87,16 +80,20 @@ func (runner Runner) run(ctx context.Context, command process.Command, cmd *exec
 		var err error
 		terminal, err = attachTerminal(cmd)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		defer terminal.Close()
 		defer func() {
 			runErr = errors.Join(runErr, restoreTerminal(terminal))
 		}()
 	}
-	if err := cmd.Start(); err != nil {
-		return err
+	if err := group.start(); err != nil {
+		return 0, err
 	}
+	defer func() {
+		peakKB = group.peakKB()
+		group.close()
+	}()
 
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
@@ -111,47 +108,39 @@ func (runner Runner) run(ctx context.Context, command process.Command, cmd *exec
 		select {
 		case err := <-done:
 			if errors.Is(err, exec.ErrWaitDelay) {
-				return errors.Join(err, signalGroup(cmd.Process, syscall.SIGKILL))
+				return 0, errors.Join(err, group.kill())
 			}
 			var exit *exec.ExitError
 			if errors.As(err, &exit) && slices.Contains(command.Succeeds, exit.ExitCode()) {
-				return nil
+				return 0, nil
 			}
-			return err
+			return 0, err
 		case <-ctx.Done():
-			return runner.stop(cmd.Process, done, ctx.Err())
+			return 0, runner.stop(group, done, ctx.Err())
 		case <-silenceDeadline:
 			remaining := runner.Silence - stream.idle()
 			if remaining <= 0 {
-				return runner.stop(cmd.Process, done, fmt.Errorf("command silent for %s", runner.Silence))
+				return 0, runner.stop(group, done, fmt.Errorf("command silent for %s", runner.Silence))
 			}
 			silence.Reset(remaining)
 		}
 	}
 }
 
-func (runner Runner) stop(process *os.Process, done <-chan error, cause error) error {
-	signalErr := signalGroup(process, syscall.SIGTERM)
+func (runner Runner) stop(group *group, done <-chan error, cause error) error {
+	signalErr := group.terminate()
 	grace := time.NewTimer(runner.Grace)
 	defer grace.Stop()
 	select {
 	case <-done:
 		// The leader can exit before the other members of its process group.
-		return errors.Join(cause, signalErr, signalGroup(process, syscall.SIGKILL))
+		return errors.Join(cause, signalErr, group.kill())
 	case <-runner.Escalate:
 	case <-grace.C:
 	}
-	killErr := signalGroup(process, syscall.SIGKILL)
+	killErr := group.kill()
 	<-done
 	return errors.Join(cause, signalErr, killErr)
-}
-
-func signalGroup(process *os.Process, signal syscall.Signal) error {
-	err := syscall.Kill(-process.Pid, signal)
-	if errors.Is(err, syscall.ESRCH) {
-		return nil
-	}
-	return err
 }
 
 type activityWriter struct {

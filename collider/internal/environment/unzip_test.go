@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -44,6 +45,9 @@ func writeZip(t *testing.T, members ...zipped) string {
 }
 
 func TestUnzipKeepsFilesTheirExecutableBitAndLinks(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a Linux host assembles the environment")
+	}
 	archive := writeZip(t,
 		zipped{name: "tool/", mode: fs.ModeDir | 0700},
 		zipped{name: "tool/bin/run", content: "#!/bin/sh\n", mode: 0750},

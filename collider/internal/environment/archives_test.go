@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -48,6 +49,9 @@ func writeFixture(t *testing.T, path, content string) {
 }
 
 func TestArchivesPlaceEachArchiveWithItsDeclaredFiles(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a Linux host assembles the environment")
+	}
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))

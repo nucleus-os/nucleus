@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -22,6 +23,9 @@ import (
 // a publication interrupted after its tag, name the version that already
 // exposes the tree. A damaged or incomplete archive advances nothing.
 func TestPublication(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Linux delivers the SDK")
+	}
 	root := t.TempDir()
 	repo := filepath.Join(root, "remote.git")
 	git := func(args ...string) string {
@@ -277,6 +281,9 @@ func TestPublication(t *testing.T) {
 // declarations and titles as they are written: Markdown formats none of it,
 // and an attribute notifies no account.
 func TestAVersionHasOneRelease(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Linux delivers the SDK")
+	}
 	dir := t.TempDir()
 	// The client answers a view with the file the test left and records
 	// each call's arguments, one to a line.
@@ -354,6 +361,9 @@ else:
 // published. The publisher asks again for an asset that is not there yet
 // and verifies what is then served; any other answer fails at once.
 func TestPublishedAssetIsAwaited(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Linux delivers the SDK")
+	}
 	asset := []byte("an asset")
 	var late, broken atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {

@@ -1,6 +1,7 @@
 package process
 
 import (
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -21,6 +22,9 @@ func TestAMacRootRefusesWhatOnlyAMountMakes(t *testing.T) {
 }
 
 func TestAProfileQuotesWhatAPathHolds(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a profile names the paths of a Mac")
+	}
 	directory := t.TempDir()
 	odd := directory + `/a "quoted\ name`
 	profile, err := (&Root{}).Read(odd).Profile(`re"port`)

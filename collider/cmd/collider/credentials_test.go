@@ -2,6 +2,7 @@ package main
 
 import (
 	"os/exec"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -31,11 +32,15 @@ func TestCredentialsLeaveTheEnvironment(t *testing.T) {
 		t.Fatalf("took %+v, want %+v", taken, want)
 	}
 
-	out, err := exec.CommandContext(t.Context(), "env").Output()
+	list := exec.CommandContext(t.Context(), "env")
+	if runtime.GOOS == "windows" {
+		list = exec.CommandContext(t.Context(), "cmd", "/c", "set")
+	}
+	out, err := list.Output()
 	if err != nil {
 		t.Fatal(err)
 	}
-	inherited := string(out)
+	inherited := strings.ReplaceAll(string(out), "\r\n", "\n")
 	if strings.Contains(inherited, "secret-of-") {
 		t.Fatalf("a process Collider started inherited a credential:\n%s", inherited)
 	}

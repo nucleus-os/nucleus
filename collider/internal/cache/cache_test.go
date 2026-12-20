@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/nucleus-os/nucleus/collider/internal/filelock"
 )
 
 func exists(path string) bool { _, err := os.Stat(path); return err == nil }
@@ -102,7 +104,7 @@ func TestAUserOfAnEvictedEntrysLockFileStartsOver(t *testing.T) {
 	lease.Release()
 	// A user opens the lock file, and a prune evicts the entry before the
 	// user locks it.
-	early, err := os.OpenFile(path+lockSuffix, os.O_RDWR, 0600)
+	early, err := filelock.OpenExisting(path + lockSuffix)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +153,7 @@ func TestAUserOfAnEvictedEntrysLockFileStartsOver(t *testing.T) {
 func TestAUserInstallsNothingUnderALockFileRemovedBetweenItsLocks(t *testing.T) {
 	store := At(t.TempDir())
 	path := filepath.Join(store.root, "entry")
-	file, err := os.OpenFile(path+lockSuffix, os.O_CREATE|os.O_RDWR, 0600)
+	file, err := filelock.Open(path + lockSuffix)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +190,7 @@ func TestAPruneClaimsNothingThroughARemovedLockFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	lease.Release()
-	early, err := os.OpenFile(path+lockSuffix, os.O_RDWR, 0600)
+	early, err := filelock.OpenExisting(path + lockSuffix)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -678,6 +680,9 @@ func TestLeasesKeepTheirBytesWhilePrunesEvictAroundThem(t *testing.T) {
 }
 
 func TestSparseFilesCountTheirAllocatedBlocks(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a Windows file is sparse only when its writer asks")
+	}
 	directory := t.TempDir()
 	file, err := os.Create(filepath.Join(directory, "reserved"))
 	if err != nil {

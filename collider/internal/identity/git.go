@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -97,7 +98,7 @@ func gitSources(ctx context.Context, root string, paths []string) ([]Source, err
 		if sources[path].Mode == "160000" {
 			continue
 		}
-		source, err := workingSource(ctx, root, path)
+		source, err := workingSource(ctx, root, path, sources[path].Mode)
 		if errors.Is(err, os.ErrNotExist) {
 			delete(sources, path)
 			continue
@@ -117,7 +118,9 @@ func gitSources(ctx context.Context, root string, paths []string) ([]Source, err
 	return result, nil
 }
 
-func workingSource(ctx context.Context, root, path string) (Source, error) {
+// workingSource reads a source the index does not hold as it is. recorded is
+// the mode the index gives it, if any.
+func workingSource(ctx context.Context, root, path, recorded string) (Source, error) {
 	location := filepath.Join(root, path)
 	info, err := os.Lstat(location)
 	if err != nil {
@@ -132,12 +135,13 @@ func workingSource(ctx context.Context, root, path string) (Source, error) {
 			return Source{}, err
 		}
 		source.Mode = "120000"
-		object, err = git(ctx, root, []byte(target), "hash-object", "--stdin")
+		object, err = git(ctx, root, []byte(filepath.ToSlash(target)), "hash-object", "--stdin")
 		if err != nil {
 			return Source{}, err
 		}
 	case info.Mode().IsRegular():
-		if info.Mode()&0100 != 0 {
+		// Windows files have no executable bit, so there the index keeps it.
+		if info.Mode()&0100 != 0 || runtime.GOOS == "windows" && recorded == "100755" {
 			source.Mode = "100755"
 		}
 		object, err = git(ctx, root, nil, "hash-object", "--no-filters", "--", path)

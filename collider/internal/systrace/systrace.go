@@ -17,8 +17,6 @@ import (
 	"strings"
 	"syscall"
 	"time"
-
-	"golang.org/x/sys/unix"
 )
 
 // Variable turns on a Nucleus process's trace markers.
@@ -51,10 +49,10 @@ func Ready(workspace string) error {
 	if _, err := os.Stat(perfetto); err != nil {
 		return fmt.Errorf("%s is missing%s", perfetto, installAdvice)
 	}
-	if err := unix.Access(consumer, unix.W_OK); err != nil {
+	if err := writable(consumer); err != nil {
 		return fmt.Errorf("traced's consumer socket %s is not writable by this user (is traced running?)%s", consumer, installAdvice)
 	}
-	if err := unix.Access(traceMarker, unix.W_OK); err != nil {
+	if err := writable(traceMarker); err != nil {
 		return fmt.Errorf("%s is not writable by this user%s", traceMarker, installAdvice)
 	}
 	if err := exec.Command("systemctl", "is-active", "--quiet", "nucleus-traced-perf.service").Run(); err != nil {

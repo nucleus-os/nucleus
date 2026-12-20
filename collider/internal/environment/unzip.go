@@ -42,7 +42,7 @@ func unzip(archive, destination string) error {
 			if err := root.MkdirAll(filepath.Dir(path), 0755); err != nil {
 				return err
 			}
-			if err := root.Symlink(string(target), path); err != nil {
+			if err := root.Symlink(filepath.FromSlash(string(target)), path); err != nil {
 				return err
 			}
 		case mode.IsRegular():

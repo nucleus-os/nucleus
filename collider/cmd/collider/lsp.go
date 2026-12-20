@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"syscall"
 
 	"github.com/spf13/cobra"
 
@@ -63,7 +62,7 @@ func lspCommand() *cobra.Command {
 			if err := os.Chdir(workspace); err != nil {
 				return err
 			}
-			return syscall.Exec(path, argv, variables)
+			return replace(path, argv, variables)
 		},
 	}
 }

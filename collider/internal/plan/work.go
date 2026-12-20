@@ -7,7 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"syscall"
+
+	"github.com/nucleus-os/nucleus/collider/internal/filelock"
 )
 
 // claimOutputs returns a directory for what one resolution of workspace
@@ -33,12 +34,12 @@ func claimOutputs(workspace string) (string, func(), error) {
 	}
 	for number := 0; ; number++ {
 		slot := filepath.Join(root, strconv.Itoa(number))
-		lock, err := os.OpenFile(slot+".lock", os.O_CREATE|os.O_RDWR, 0600)
+		lock, err := filelock.Open(slot + ".lock")
 		if err != nil {
 			return "", nil, err
 		}
-		err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-		if errors.Is(err, syscall.EWOULDBLOCK) {
+		err = filelock.Try(lock, filelock.Exclusive)
+		if errors.Is(err, filelock.ErrHeld) {
 			lock.Close()
 			continue
 		}
