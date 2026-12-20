@@ -16,6 +16,26 @@ package struct RenderSnapshot: Sendable {
     package let lockComposition: [UInt64: Set<ContextID>]?
     package let lockGeneration: UInt64
 
+    /// Sample only the presentation copy. The publishing store still owns
+    /// animation lifecycle, transaction completion and the model values.
+    /// Retain the same resource lease. A separate source keeps a compiled
+    /// presentation sample from becoming the publisher's next baseline.
+    package func samplingAnimations(at time: UInt64) -> RenderSnapshot? {
+        guard !tree.layers.animated.isEmpty, time != presentationNs else { return nil }
+        var copy = tree
+        var events: [AnimationEvent] = []
+        for index in tree.layers.animated.sorted() {
+            copy.layers.update(index) { node in
+                _ = node.evaluateAnimations(at: Double(time) / 1_000_000_000, events: &events)
+            }
+        }
+        return RenderSnapshot(
+            lease: lease, source: Source(), revision: revision,
+            baseRevision: nil, presentationNs: time, tree: copy, changed: changed, damage: damage,
+            rootContexts: rootContexts, rootLayers: rootLayers,
+            lockComposition: lockComposition, lockGeneration: lockGeneration)
+    }
+
     package func allowedContexts(on output: UInt64) -> Set<ContextID>? {
         lockComposition.map { $0[output] ?? [] }
     }
