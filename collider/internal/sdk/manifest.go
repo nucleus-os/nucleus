@@ -143,10 +143,14 @@ func render(graph framework.Graph, module framework.Module, platform framework.P
 	if len(unsafe) > 0 {
 		linker = append(linker, ".unsafeFlags(["+QuotedList(unsafe)+"])")
 	}
+	cxx := c
+	if module.Kind == framework.CLibrary && len(module.Flags) != 0 {
+		cxx = append(cxx, ".unsafeFlags(["+QuotedList(module.Flags)+"])")
+	}
 	for _, group := range []struct {
 		argument string
 		values   []string
-	}{{"cSettings", c}, {"cxxSettings", c}, {"swiftSettings", swift}, {"linkerSettings", linker}} {
+	}{{"cSettings", c}, {"cxxSettings", cxx}, {"swiftSettings", swift}, {"linkerSettings", linker}} {
 		if len(group.values) > 0 {
 			args = append(args, group.argument+": ["+strings.Join(group.values, ", ")+"]")
 		}

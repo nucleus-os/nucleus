@@ -157,7 +157,7 @@ func build(ctx context.Context, env *task.Env, dir string, m webframework.Module
 	bridge := "/repo/" + Bridge(m)
 	const cwd = "/work/render"
 	flags := []string{"-c", "-O2", "-std=c++20", "-fwasm-exceptions", "-I" + Include, "-I/skia", "-DSK_GRAPHITE", "-DSK_DAWN", "-DSK_FORCE_8_BYTE_ALIGNMENT", "-DSKVX_DISABLE_SIMD", "-DSK_DISABLE_TRACING", "-DSK_TRIVIAL_ABI=[[clang::trivial_abi]]", "-DNDEBUG"}
-	if err = w.Run(task.Compile, cwd, Em, append(flags, "-I"+bridge+"/include", bridge+"/Drawing.cpp")...); err != nil {
+	if err = w.Run(task.Compile, cwd, Em, append(flags, "-fno-rtti", "-I"+bridge+"/include", bridge+"/Drawing.cpp")...); err != nil {
 		return nil, err
 	}
 	if err = w.Run(task.Compile, cwd, Em, append(flags, "-fno-rtti", "-I"+text+"/include", "-I"+tb+"/include", "-I/skia/third_party/externals/icu/source/common", "/work/TextRegistry.cpp", text+"/skia_text_backend.cpp", tb+"/TextRenderingBridge.cpp")...); err != nil {
