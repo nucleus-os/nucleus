@@ -2,8 +2,8 @@
 
 Status: active. Phase 2 is complete. The [frame inspector](render-benchmarking.md#frame-inspector)
 connects native responses and 4K presentation to the renderer. Phase 3 is
-active. Application text replay is isolated. Application clocks and the
-Linux connection still run on the UI actor. The
+active. [Application stage 3A](#3a--freeze-text-replay) is complete.
+[Stage 3B](#3b--move-linux-connection-ownership) is active. The
 [request and outcome contract](#frame-requests-and-replies) is
 in place, and the compositor's [renderer](#the-render-owner) and
 [display](#the-display-owner) each run on a thread of their own. The
@@ -322,6 +322,9 @@ The [executor comparison](render-benchmarking.md#across-the-ownership-move) is
 frozen. Staging retires [between frames](../desktop/wayland/swift-wayland-architecture.md#returning-memory),
 and [beside idle-only retirement](render-benchmarking.md#staging-between-frames)
 it added no late frame. Display composition Phases 2 and 3 finish this phase.
+Advance the
+[application stages](#platform-clocks-and-application-connections)
+independently. Both must satisfy the [Phase 3 gate](#phase-3-gate).
 
 ### Frame requests and replies
 
@@ -600,72 +603,120 @@ resources, then destroys the Graphite context and Vulkan owners.
 
 ### Platform clocks and application connections
 
-First freeze text drawing at layout creation so no recorder mutates the
-paragraph queried by the UI. Then establish bounded delivery of frame
-targets with the Linux connection migration. Configure ordering must be
-settled before submission can run independently of window policy. Apply
-that frame contract to the macOS run loop next, then to Android together
-with device ownership so detach drains work on the submitting looper.
+An armed surface can present already published work while its UI actor
+is busy. Run 3A through 3G in order. Use the
+[application handoff contract](../architecture/nucleus-runtime-architecture.md#application-frame-handoffs)
+to review every route before moving its owner. Run the corresponding
+[qualification checks](application-render-qualification.md) at each stage.
 
-Client dispatch now checks the connection thread and adopts incoming
-resources before resolving a weak listener. Client and loopback tests
-pass, including a dropped descriptor receiver and registry destruction
-from a callback with another event queued. The thread is still the UI
-thread. Moving ownership requires replacing the synchronous proxy access
-in application and shell callers together.
+#### 3A — Freeze text replay
 
-Presentation clocks move with render authority, so a surface keeps presenting
-while its main actor is busy:
+Complete. Painting fills mutable glyph caches, so the
+[text registry](../../backends/skia/Sources/TextBackendNative/TextRegistry.cpp)
+records an immutable picture before publishing the layout. Linux and macOS
+UI tests held a borrow across release and matched foreground pixels against
+an independently colored paragraph. Preserve that evidence when introducing
+concurrent recording in 3D.
 
-- In Linux applications and the shell, one connection owner reads,
-  dispatches and flushes libwayland independently of the UI actor. Keep
-  proxies on that owner. Migrate the generated client listener isolation,
-  callback storage, reactor integration and every client caller together.
-  Preserve the compositor server's main-actor dispatch. Verify isolation
-  with owner assertions, reentrant callbacks and teardown during delivery.
-  The connection owner orders configure acknowledgements, surface
-  state and buffer commits as complete transactions. Route frame ticks,
-  feedback and release identities to the render executor and input and
-  window policy to the main actor through bounded typed messages. Do not
-  let either executor read the display independently. A pending configure
-  requiring UI work can suspend that surface's submission without stopping
-  other surfaces. Preserve these semantics if the
-  [native client](../desktop/wayland/swift-native-wayland-client-plan.md) replaces libwayland.
-- macOS windows present from a `CAMetalDisplayLink` on the render executor's
-  run loop.
-- Android's vsync callback runs on the render executor's looper.
-- Each tick that also starts a main-actor frame, in the frame order of the
-  [runtime architecture](../architecture/nucleus-runtime-architecture.md#presentation-clocks), reaches
-  the main actor as a message carrying its `FrameTarget`. Android stops
-  treating the JNI frame-callback thread as `MainActor`. Its host uses the
-  same render-device owner and typed handoff as the compositor.
-- The [text registry](../../backends/skia/Sources/TextBackendNative/TextRegistry.cpp)
-  records an immutable picture before publishing a layout. Only the UI
-  queries the paragraph. Recording fills its mutable glyph caches before
-  any renderer can borrow the picture. Linux and macOS UI tests verify
-  that a borrow survives handle release and that a foreground override
-  matches the pixels of an independently colored paragraph.
+#### 3B — Move Linux connection ownership
 
-Exercise the shipped hosts at their current level of support. Use the
-existing Android Vulkan presenter and deterministic scenes before NitroUI
-content is available. Recheck each later host integration against this
-boundary. Stall recording and GPU retirement independently while delivering
-input and sync requests. Require service on the next eligible reactor turn,
-bounded queue occupancy and no synchronous wait on the actor. Release the
-stall and verify the newest revision and every retirement outcome.
+Active. The client now checks the adopting thread and takes ownership of
+event resources before looking up the receiver. Client and loopback tests
+cover a dropped receiver and registry destruction during dispatch. The
+application and shell still service their displays on the UI actor.
+
+Move the [connection](../../bindings/wayland/Sources/WaylandClient/WaylandConnection.swift),
+[desktop bindings](../../platforms/linux/window-client/Sources/NucleusWindowClientWayland/NucleusDesktopConnection.swift),
+registry and proxies to one thread with a serial executor and reactor per
+connection. Move generated client listener isolation, C callback storage,
+bootstrap, prepared reads, flush backpressure and every client caller
+together. Replace synchronous proxy access with bounded requests and
+events in the same change, including input, clipboard, shell roles and
+fixtures. Keep rendering on its current executor until 3D. Keep server
+dispatch on the compositor main actor even in loopback tests.
+
+**Gate.** Hold the UI actor and observe protocol progress. Prove one
+display registration, thread and actor isolation, safe callback reentry
+and teardown with a read prepared. Run both hosts against libwayland.
+
+#### 3C — Order surface transactions and outcomes
+
+Finish the per-surface admission and completion rules before moving
+submission. Bind configure decisions, role and surface state, explicit
+synchronization, callback and feedback requests, attachment, damage and
+commit to one ordered transaction. Validate generation and configure
+authority before emitting requests. Preserve synchronized child ordering.
+Route protocol feedback and release identities separately. Reuse these
+semantics in the [native client](../desktop/wayland/swift-native-wayland-client-plan.md).
+
+**Gate.** Block one window on a UI configure decision while another
+commits. Verify wire order, bounded admission, stale submission rejection
+and exactly one terminal outcome for each obligation across replacement.
+
+#### 3D — Move Linux application rendering
+
+Move the [render engine](../../platforms/linux/window-client/Sources/WindowClientRender/NucleusWindowClientRenderEngine.swift),
+frame selection, recording, Vulkan submission and retirement to the render
+executor. Keep UI text queries, scene callbacks and publication on the UI
+actor. Deliver surface ticks, feedback and release identities directly
+from the connection to rendering. Send each admitted UI frame its original
+`FrameTarget`. Apply the same contract to the shell and standalone host.
+
+**Gate.** Exercise the independent stalls and recovery on both hosts.
+Present eligible work from retained state without a UI round trip.
+Phase 5 extends the animation and scroll operations available to sample.
+
+#### 3E — Move macOS presentation
+
+Replace the [view display link](../../platforms/macos/Sources/MacHost/MacDisplayLinkClock.swift)
+with a `CAMetalDisplayLink` on the render executor's run loop. Keep
+[AppKit view changes](../../platforms/macos/Sources/MacHost/MacSceneView.swift)
+on the main actor. Transfer layer configuration and screen changes in
+order. Scope drawable use and completion to the attachment that supplied it.
+
+**Gate.** On macOS verify independent ticks, UI frame order, screen
+changes, live resize, pause and detach with a drawable outstanding.
+
+#### 3F — Move Android presentation
+
+Register [Choreographer callbacks](../../platforms/android/gradle/nucleus/src/main/kotlin/dev/nucleus/android/AndroidFrameLoop.kt)
+on the render looper. Remove the [JNI frame path's main-actor assumption](../../platforms/android/Sources/AndroidCore/AndroidRenderer.swift).
+Use the compositor's render-device ownership and typed request and outcome
+contract with Android's Vulkan presenter. Retain the native window through
+its last use. Use deterministic scenes before NitroUI content is available.
+
+**Gate.** Verify the preferred timeline reaches rendering and any UI
+frame unchanged. Exercise attach, detach, replacement and device loss
+with callbacks and GPU work outstanding. Repeat with the
+[Android content host](../platforms/android/android-render-stack-plan.md#phase-1--complete-nitroui-content)
+when available.
+
+#### 3G — Qualify application owners together
+
+Run the [application qualification](application-render-qualification.md)
+across the shipped hosts. Reconcile the latest eligible revision, every
+retirement and the final resource counts after each independent stall.
+Record unsupported cases and outstanding hardware evidence explicitly.
+Repeat the affected cases when a later host integration changes a route.
+
+### Phase 3 gate
+
+Require [3G](#3g--qualify-application-owners-together) and the compositor
+checks below before Phase 4. The compositor sequence can proceed while
+the application hosts migrate.
 
 Gate this phase with renderer lifecycle, resource retirement, output pause and
 resume, capture, Android surface attach and detach, and compositor thread-
 sanitizer tests. Exercise repeated bring-up and shutdown and device-loss failure
 paths. Use Collider's runtime, GPU and Android lanes for the affected hosts.
 
-Require page-flip processing, owner-local retirement and cursor service
+For the compositor, require page-flip processing, owner-local retirement and cursor service
 while the UI actor or recording is stalled. Test one GPU driving two
 outputs, and a virtual display taking its copies. Exercise
 rejection before commit, accepted commit followed by unplug and late
 completion after replacement. Verify no duplicate reactor registration
 or synchronous return path. Require no device memory allocation, release
-or drain on the main actor. Freeze the executor comparison here.
+or drain on the main actor. Preserve the frozen executor comparison.
 
 Staging retires between frames. On the physical display the
 [comparison with idle-only retirement](render-benchmarking.md#staging-between-frames)

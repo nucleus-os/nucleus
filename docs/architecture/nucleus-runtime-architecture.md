@@ -1139,6 +1139,11 @@ Recheck these observations when the draw vocabulary or driver changes.
 
 ### Presentation clocks
 
+The current hosts still deliver ticks on the UI path. macOS uses a view
+display link on the main run loop. Android enters main-actor rendering
+from its JNI frame callback. The [application handoffs](#application-frame-handoffs)
+below specify the contract as each host moves.
+
 Linux client proxy access and callback entry check the thread that adopted
 the display. A callback takes ownership of descriptors and child proxies
 even if its receiver has gone away. The application and shell still
@@ -1253,6 +1258,54 @@ everything in the frame is sampled at that presentation's time.
   compositor holds the update until the frame aimed at it. On Android, where
   the Vulkan device and surface offer `VK_EXT_present_timing`, the present
   carries its target and the driver holds the frame until then.
+
+#### Application frame handoffs
+
+The UI actor owns views, model mutation, window policy, input delivery,
+layout and scene publication. The render executor owns target selection,
+the adopted scene, recording, device submission and GPU retirement. On
+Linux the connection reactor alone owns the display, proxies, callbacks,
+wire order and display descriptor. No owner waits synchronously for
+another. Native handles stay on their owner through destruction.
+
+Apply the [bounded handoff rules](../desktop/desktop-concurrency-plan.md#phase-2--establish-bounded-handoffs-and-executor-rules)
+to each route. Before enabling a route, declare its finite item, byte
+and descriptor limits, including work in flight. Size completion storage
+from the maximum admitted uses. Reserve the result before accepting the
+work. Publish typed messages before waking and recheck after draining.
+Keep close and revocation observable even when data capacity is exhausted.
+Exhausting UI delivery capacity cannot stop retirement of accepted uses.
+
+| Route | Ordering and admission |
+| --- | --- |
+| Linux connection to UI | Preserve input transitions, serials, configure and lifecycle order. Coalesce motion only between compatible transitions. At capacity defer dependent submissions. If an ordered event cannot be retained or deferred, fail the connection explicitly. |
+| UI to Linux connection | Address policy decisions to the surface generation and applicable configure serial. Reject stale decisions. A configure requiring UI work holds submission for that surface alone. |
+| Platform clock to render executor | One outstanding tick request per armed surface. Match a tick to its attachment. Keep presentation feedback and release records independently of tick demand. |
+| Render executor to UI | Reserve one outstanding frame request per surface. Send the selected target and the input sequence through which to drain. While occupied, keep demand armed without scheduling another UI job. |
+| UI to render executor | Keep one newest unclaimed immutable revision per scene. Transfer accumulated damage and outstanding obligations before retiring a superseded revision. |
+| Render executor to Linux connection | Reserve a buffer use and its outcomes before queuing a complete commit. Reject an obsolete generation or configure before changing pending surface state. |
+| Presentation adapter to render executor | Match feedback, release and failure to the original submission and use. A frame callback, presentation feedback and permission to reuse a buffer are distinct events. |
+
+For a tick requiring UI work, establish the input sequence on the input
+owner before delivering the frame request. Run the [frame order](#presentation-clocks)
+once with that target. Acknowledge the request even when it produces no
+publication. Rendering can use the last eligible revision while UI work
+is pending. New demand selects a fresh platform target.
+
+On Linux emit the applicable configure acknowledgement and pending state
+with the corresponding commit in protocol order. Reentrant callbacks may
+enqueue later work. They cannot interleave a second transaction or invoke
+UI code inline. The connection owner finishes or cancels each prepared
+read before removing its registration.
+
+On detach, revoke admission and disarm the old clock. Cancel unsubmitted
+work and retire accepted uses through their original owners. Late events
+may settle old obligations and cannot affect a replacement with the same
+numeric ID. Return producer release only after the last reader. Destroy
+native resources on their owners before ending their executors. Report
+shutdown completion asynchronously once every reserved outcome is settled.
+
+#### Compositor presentation
 
 The compositor's contracts to clients:
 

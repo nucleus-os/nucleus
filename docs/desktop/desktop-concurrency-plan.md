@@ -2,7 +2,8 @@
 
 Status: active. The [ownership audit](../architecture/system-architecture-qualification.md#post-split-sdk-audit) is complete.
 Phases 1 through 3 and [client isolation](../graphics/render-benchmarking.md#client-isolation-and-frame-timing)
-are complete. Continue with render concurrency Phases 1 through 3 before Phase 4. Preserve the [baseline](desktop-handoff-qualification.md)
+are complete. Finish [render concurrency Phase 3](../graphics/render-concurrency-and-presentation-pipeline-plan.md#phase-3-gate)
+before Phase 4. Preserve the [baseline](desktop-handoff-qualification.md)
 and extend the handoff checks with each migration.
 The [execution order](../README.md#compositor-responsiveness-and-display-correctness)
 interleaves this plan with rendering. Complete
@@ -112,6 +113,11 @@ cover publication during drain, close and late completion, notification
 failure, exhaustion, cancellation and authority after output replacement.
 Client file jobs and XCB now have [separate owners](desktop-handoff-qualification.md#callback-ownership-and-failure-checks)
 and bounded delivery. Three combined virtual KMS runs missed no targets.
+
+Apply these rules to the [application frame handoffs](../architecture/nucleus-runtime-architecture.md#application-frame-handoffs).
+The [application qualification](../graphics/application-render-qualification.md)
+checks both Linux hosts as each route moves. Server isolation alone
+does not establish client independence in loopback fixtures.
 
 Implement each channel with its first real producer and consumer. Start
 with the compositor wake and server service records. Apply these same

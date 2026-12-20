@@ -11,8 +11,9 @@ a single process the two endpoints communicate through standard Wayland.
 No shared object graph, private handshake or native proxy ABI crosses that
 boundary.
 
-One reactor independent of the UI actor owns each connection, as established
-by [render concurrency](../../graphics/render-concurrency-and-presentation-pipeline-plan.md).
+Preserve the [application frame handoffs](../../architecture/nucleus-runtime-architecture.md#application-frame-handoffs)
+when replacing libwayland. The [Linux connection migration](../../graphics/render-concurrency-and-presentation-pipeline-plan.md#3b--move-linux-connection-ownership)
+establishes independent dispatch on the existing transport first.
 A slow or malformed peer cannot block the UI, trap Swift, grow queues without
 bound or redirect an event to a different object after ID reuse. Each accepted request has
 one position in the stream. Each descriptor, callback and buffer use has
@@ -180,6 +181,10 @@ the older negotiated path with an older peer.
 
 ## Phase 5 — Integrate the reactor and switch all consumers
 
+Repeat the [Linux transaction and stall checks](../../graphics/application-render-qualification.md#linux-connection-and-transactions)
+against both transports with the same scripted peer. Compare observable
+order and outcomes across the change in read mechanics.
+
 Drive startup with ordered display sync callbacks and explicit readiness
 conditions for dependent binds. Keep startup cancellable with a finite
 deadline. Remove blocking roundtrips and prepared-read transactions.
@@ -190,13 +195,10 @@ Reserve a complete logical submission before exposing any part that
 requires atomic admission. On exhaustion apply backpressure or fail the
 connection explicitly. Never silently drop an accepted request.
 
-Apply the [bounded handoff contract](../desktop-concurrency-plan.md#phase-2--establish-bounded-handoffs-and-executor-rules)
-to UI, timing and release delivery. Reserve capacity for mandatory outcomes
-before admitting a commit. A full UI queue cannot prevent the connection
-owner from retiring in-flight work. Pause dependent submissions when UI
-state is required. Bound the backlog of non-coalescible events and terminate
-explicitly if it cannot be preserved. Never let a later event cross an
-earlier configure, input or object-lifetime barrier.
+Apply the [application frame handoffs](../../architecture/nucleus-runtime-architecture.md#application-frame-handoffs)
+to UI, timing and release delivery. Verify that a full UI queue still
+allows protocol retirement and that no later event crosses an earlier
+configure, input or object-lifetime barrier.
 
 Switch LinuxHost and the shell frame loop together. Preserve one
 ordered stream for UI and render requests. Reject superseded submissions

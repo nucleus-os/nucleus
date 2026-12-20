@@ -56,6 +56,7 @@ pending work.
 - [Shell architecture](desktop/shell/shell-architecture.md)
 - [Direct scanout](desktop/compositor/direct-scanout.md)
 - [Render benchmarking](graphics/render-benchmarking.md)
+- [Application render qualification](graphics/application-render-qualification.md)
 - [DRM color debugging](desktop/compositor/drm-color-debugging.md)
 - [Accessibility](frameworks/ui/accessibility-architecture.md)
 - [Source and product licensing](distribution/source-and-product-licensing.md)
@@ -125,7 +126,11 @@ verification below.
    work that display composition Phase 2 changes. In that phase each
    client buffer keeps its imports and framebuffer while it lives, and
    only the timed comparison on the physical display remains. Display
-   composition Phases 2 and 3 finish this phase. The other
+   composition Phases 2 and 3 finish this phase.
+   Independently, follow the [application stages](graphics/render-concurrency-and-presentation-pipeline-plan.md#platform-clocks-and-application-connections)
+   in order. Text replay is isolated. Linux connection ownership comes next.
+   Both tracks must pass the [Phase 3 gate](graphics/render-concurrency-and-presentation-pipeline-plan.md#phase-3-gate).
+   The other
    controls in Phase 1 of [native render execution](graphics/native-render-execution-plan.md)
    and [display composition](desktop/compositor/display-composition-plan.md)
    freeze before the phase that changes them.

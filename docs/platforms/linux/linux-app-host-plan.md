@@ -27,6 +27,14 @@ through `App.main()`. The application host is built on the same
 `NucleusDesktopHost`, renderer, and reactor, so the shell and a standalone
 application share one Wayland client stack.
 
+The main-loop description below records the current implementation.
+The [Linux connection migration](../../graphics/render-concurrency-and-presentation-pipeline-plan.md#3b--move-linux-connection-ownership)
+changes both hosts together. Preserve the main thread for UI work and
+apply the [application frame handoffs](../../architecture/nucleus-runtime-architecture.md#application-frame-handoffs)
+to window events, configure decisions and presentation. Run the
+[Linux checks](../../graphics/application-render-qualification.md#linux-connection-and-transactions)
+for both hosts.
+
 ## Phase 1 — Present scenes as xdg-shell windows
 
 Status: complete. `LinuxHostPresentationTests` passed the gate, including every
@@ -46,9 +54,8 @@ macOS. It hard-requires xdg-shell, `wp_viewporter`, and
   close requests that end the scene. Its buffers render at the logical
   size times the compositor's preferred scale and the surface's viewport
   displays it at the logical size, so fractional scales are sharp.
-- `run()` drives the shell's loop on the main actor, on the main run loop: the
-  io_uring reactor
-  waits on the Wayland display, the eventfd render wake, and a signalfd for
+- `run()` drives the application's loop on the main actor. The
+  io_uring reactor waits on the Wayland display, the eventfd render wake, and a signalfd for
   SIGINT and SIGTERM. Each due window samples its scene's `requestFrames`
   callbacks at the target from its own [surface clock](../../graphics/frame-scheduling-and-presentation-plan.md).
   Wayland feedback supplies no submission deadline. The process
@@ -124,10 +131,8 @@ of that pool. A producer's release follows its last reader even when the
 window it appears in is still on screen. Preserve the separate ownership
 prerequisite below.
 
-Use the [render and presentation owners](../../graphics/render-concurrency-and-presentation-pipeline-plan.md#phase-3--separate-rendering-gpu-submission-and-display-ownership)
-for the shell and standalone host. Keep the main thread responsible for
-scene callbacks. The connection reactor exclusively services the Wayland
-socket and the GPU owner imports and retires external images. Dispatch
+Complete [Linux application render ownership](../../graphics/render-concurrency-and-presentation-pipeline-plan.md#3d--move-linux-application-rendering)
+before extending producer imports. The GPU owner imports and retires external images. Dispatch
 release notifications asynchronously to the producer's declared owner.
 Bound outstanding imports and release reservations per producer.
 

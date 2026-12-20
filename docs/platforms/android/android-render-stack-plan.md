@@ -33,11 +33,11 @@ callback and touch reaching the scene through `receiveInput`, as on the other
 hosts (the frame order of the
 [runtime architecture](../../architecture/nucleus-runtime-architecture.md#presentation-clocks)).
 Keep the Android framework wrapper limited to lifecycle and platform handles.
-Use the [render ownership boundary](../../graphics/render-concurrency-and-presentation-pipeline-plan.md#phase-3--separate-rendering-gpu-submission-and-display-ownership).
-The render looper receives each target once. Send the target to the UI
-actor for scene callbacks and layout when needed. Already published motion
-advances without waiting for UI work. Do not start a second frame clock
-when the NitroUI host attaches.
+Use the [Android presentation migration](../../graphics/render-concurrency-and-presentation-pipeline-plan.md#3f--move-android-presentation)
+with the deterministic Vulkan scene first. Attach NitroUI to the same
+clock and [frame handoffs](../../architecture/nucleus-runtime-architecture.md#application-frame-handoffs).
+Repeat the [Android checks](../../graphics/application-render-qualification.md#platform-adapters)
+with content and again when lifecycle handling changes in Phase 2.
 
 Gate: the signed smoke APK renders a deterministic NitroUI scene with text and
 images through the shared Vulkan renderer. Record the Graphite baseline for
