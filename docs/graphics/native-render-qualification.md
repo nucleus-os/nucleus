@@ -1096,11 +1096,72 @@ bytes and live plus idle memory. Distinguish estimated surface traffic
 from hardware counters. Profile separately when instrumentation changes
 the workload. Repeat without capture tools for acceptance.
 
+### Window transitions and resource churn
+
+Does the encoder improve the first visible response and keep motion
+smooth while resources turn over? Establish the current Graphite baseline
+before moving render ownership. Repeat after the owner moves, with
+Graphite on the execution graph, with the candidate encoder on that
+same graph and on the integrated path. Keep the workload and resource
+identities comparable across stages. Apply the [controlled comparison](#controlled-comparison)
+at each change. The short [texture lifetime runs](#window-texture-lifetime-during-clock-changes)
+identify costs to trace. They establish no acceptance allowances.
+
+Use the physical output driven by the GPU under test. Record mode,
+render and scanout devices, driver, clock policy and background load.
+Start with the [4K 120 Hz fixture](#window-texture-lifetime-during-clock-changes)
+where available. Keep a resident
+background visible to require composition. Match source pixels, damage,
+animation curves, sample times, target history and in-flight depth.
+Keep the existing lease triggers, floors and hold fixed across encoders.
+Run after eight seconds of idle and separately with Shift 250 ms before
+the action. Verify actual clock state before grouping samples. Separate
+first use of a pipeline from a repeat after clocks fall.
+
+| Workload | Hold fixed and vary one factor at a time |
+| --- | --- |
+| Resident motion | Animate translation, scale and opacity of an already visible 480×300 window. Keep its buffer unchanged. Check the sampled bounds and stacking at each reference time. |
+| Open and close | Map a fresh window of that size, let the fade settle, then disconnect after a separate idle interval. Include the departing snapshot through its last visible sample. |
+| Resize | Replay the same bounds as the scale control with new matching buffers. Alternate 480×300 and 960×600, then replay a fixed interactive size sequence. Check clipped edges, chrome and exposed background. |
+| Turnover | Repeat the same geometry with fresh surface generations and overlapping old readers. Hold a capture through replacement, then release it. Drive the declared storage limit, exercise eviction and drain to idle. Check for stale pixels, early reuse and leaked storage. |
+
+Time setup, first buffer commit, motion request, disconnect and resize
+request separately.
+For each action identify the first two flips showing its effect and the
+final settled frame. Join surface generation and commit order to scene
+revision, output generation, submission, readiness and flip. A departure
+can have no new client feedback. Use the retained scene contribution
+and a matched pixel run to verify the displayed change. Count skipped,
+superseded and missing responses. Report first and second response
+latency, readiness misses, longest interval and gaps over 1.5 refreshes
+on fixed outputs both in the first 300 ms from the first flip and over
+the whole animation. Follow cleanup through the next idle interval.
+
+Trace physical allocation, binding, reuse, last reader and writer,
+retirement eligibility and actual destruction by resource generation.
+Separate client storage from Skia scratch and native intermediates.
+Report peak live, retired and idle bytes, time held after eligibility
+and the frame each blocking call delayed. Correlate service request
+and reply with thread state, submission and GPU timestamps. A reply
+cannot date the first speedup. Avoid double counting blocked time inside
+an allocator or submit call. Leave unresolved driver time unattributed.
+
+Apply the [acceptance and reporting rules](render-benchmarking.md#acceptance-and-reporting)
+separately to supported load and injected stalls. Require a gain beyond
+the frozen noise allowance on the declared metric
+with first and second response, cadence, memory and correctness inside
+their limits. Reject a gain that [moves a stall to the next frame](#animation-demand-after-submission)
+or [delays cleanup into later motion](#delayed-release-of-completed-client-textures)
+outside those limits. Credit ownership, reuse and pass changes to the
+stage that introduced them. A stall shared by both encoders gives no
+reason to switch.
+
 ## Production matrix
 
 | Workload | Required observation |
 | --- | --- |
 | One opaque window, eligible fullscreen, overlay appears and disappears | Zero presentation draws on plane-only frames, correct mixed groups and fallback, no unnecessary copy or GPU wait |
+| [Window transitions and resource churn](#window-transitions-and-resource-churn) | First two visible responses and sustained motion within limits, bounded retirement through idle, correct content across replacement |
 | Many windows, drag, fractional scaling, opposite-corner damage, three rotating targets | Stable edges, preserved order and per-target repair, no unrelated producer replay |
 | Rounded clips, overlapping opacity groups, nested materials, paths, multilingual text and custom blends | Correct coverage, prefix sampling and isolation, stable glyphs and no seams at producer boundaries |
 | Padded SHM, arbitrary X, premultiplied alpha, DMA-BUF and external textures | Correct channels, acquire before use, bounded uploads and release after the final reader |
@@ -1116,10 +1177,11 @@ away a protected pixel, missing element or incorrect release. Inject loss
 before recording, between dependent submissions and after display commit.
 Verify surviving uses retire on their original device generation.
 
-Use headless execution to isolate cost. Use the [session workloads](render-benchmarking.md#wayland-session-delivery)
+Use headless execution for correctness and diagnosis. Use the
+[session workloads](render-benchmarking.md#wayland-session-delivery)
 for delivery, the [physical seat](../desktop/compositor/compositor-hardware-qualification.md)
-for scanout and hardware conclusions, and the appropriate host fixtures
-for application claims. Report untested combinations explicitly.
+for GPU performance and scanout, and the appropriate host fixtures for
+application claims. Report untested combinations explicitly.
 
 ## 4K SHM upload and display copy
 

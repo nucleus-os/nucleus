@@ -364,9 +364,10 @@ to separate GPU execution from allocation stalls and early flips.
 Keep animation demand at scene commit. [Deferring until submission](../../graphics/native-render-qualification.md#animation-demand-after-submission)
 left the first frame late and increased long intervals in the physical
 comparison. Keep immediate retirement. [Delaying texture release](../../graphics/native-render-qualification.md#delayed-release-of-completed-client-textures)
-advanced the second closing flip but increased long intervals. Trace
-service replies against blocked submissions and GPU execution before
-choosing another release policy.
+advanced the second closing flip but increased long intervals. Hold
+clock policy fixed through the [native compositor comparison](../../graphics/native-render-qualification.md#window-transitions-and-resource-churn).
+Use its service replies, blocked submissions and GPU timings here
+before changing clock triggers or release timing.
 Repeat [sustained updates without input](../../graphics/native-render-qualification.md#input-and-gpu-performance)
 on each placement through lease expiry. Correlate readiness with link
 speed and clocks. A faster link can coincide with higher GPU clocks,

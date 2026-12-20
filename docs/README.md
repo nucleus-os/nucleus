@@ -123,7 +123,8 @@ verification below.
    to finish [application and shell traces](graphics/render-benchmarking.md#application-and-shell-traces)
    and complete Phase 1 of both [native render execution](graphics/native-render-execution-plan.md)
    and [display composition](desktop/compositor/display-composition-plan.md)
-   with render Phase 1.
+   with render Phase 1. Freeze the [window transition baseline](graphics/native-render-qualification.md#window-transitions-and-resource-churn)
+   on the current executor and repeat it after the ownership move.
    [Incremental scene rendering](graphics/incremental-scene-rendering-plan.md)
    Phase 1 and [visual primitives and materials](graphics/visual-primitives-and-materials-plan.md)
    Phase 1 run on the existing executor. Use the
@@ -149,7 +150,8 @@ verification below.
      Phase 2 and visual primitives Phase 2. Represent display planes and
      authorized copies in the same graph. Qualify draw encoding in
      Swift Vulkan Phase 6, then run the native compositor experiment
-     in native execution Phase 3.
+     in native execution Phase 3 against Graphite on the same graph,
+     including window transitions and resource turnover.
    - Evaluate presentation relationships per target in Phase 5.
    - In Phase 6 complete incremental rendering Phase 4 and visual primitives
      Phase 3. Select GPU operations in native execution Phase 4. Complete

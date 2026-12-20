@@ -85,6 +85,11 @@ with per-stage timings. Separate staging, queue delay, transfer and
 dependent draws. Identify which cost grows with pixels, layers, changed
 properties or new paint.
 
+Freeze the physical [window transition and resource churn baseline](native-render-qualification.md#window-transitions-and-resource-churn)
+on Graphite. Include the first two displayed responses, animation
+cadence and cleanup through idle. Repeat on the new render owner
+before attributing any change to the execution graph.
+
 Carry forward the [full-image decision](native-render-qualification.md#host-import-and-full-image-decision)
 from the Wayland server cutover. Keep Graphite staging as the control. Recheck CPU
 copies, memory traffic and presentation under turnover. Verify whether protected
@@ -106,6 +111,9 @@ resources from their physical allocations. For each use carry the device
 and resource generation, subresource, read or write region, valid content,
 format and range, protection, external synchronization and last consumer.
 Use the same identities for tracing, cancellation and retirement.
+Replay the transition baseline on Graphite with those identities.
+Account for allocation and destruction separately from logical reuse
+and compare the time from last use to release under turnover.
 
 Resolve a physical plan on the device owner. Choose load, clear, discard
 and store from proven coverage and preservation. For opaque library work
@@ -146,6 +154,12 @@ ordered translucent windows, transforms, clips, rounded corners and
 changing properties. Bind persistent geometry and compact per-instance
 data. Batch only compatible operations. Keep the eligible fullscreen
 direct-scanout control free of composition work.
+
+Run the [window transition comparison](native-render-qualification.md#window-transitions-and-resource-churn)
+with both encoders. Compare resident motion with opening, closing,
+resizing and storage turnover after idle and with advance input.
+Keep allocation policy and clock requests fixed for the encoder swap.
+Qualify changes to either independently.
 
 Carry the [offscreen upload and shader test](native-render-qualification.md#protected-reuse-and-native-sampling)
 into this fixture. Replace its verification readback and host fence
@@ -199,7 +213,9 @@ the production renderer and remove experimental switches and losing code.
 **Gate.** Record which candidates advance to production qualification
 in the [qualification record](native-render-qualification.md). Require a
 gain beyond noise over the best equivalent Graphite plan including
-interoperation. Judge the Vulkan opportunity independently of Metal
+interoperation. Check the first two flips, later animation and retirement
+against the Phase 1 limits even when steady-state drawing improves.
+Judge the Vulkan opportunity independently of Metal
 feasibility. Reserve adoption for the integrated comparison. Keep
 Graphite until the candidate shows an integrated advantage with at most
 one additional submission per frame, no blocking waits and no
