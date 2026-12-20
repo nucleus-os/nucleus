@@ -434,13 +434,31 @@ response. Replacement includes the overlapping open and departure.
 Neither isolated cold resize requested a clock floor. The first three
 cold sweep frames took 14.40–14.50 ms on the GPU. The request followed
 the third submission. Between flips three and four (66.65 ms), the
-dispatch thread spent 50.21 ms in uninterruptible sleep outside render
-dispatch. The fourth buffer send came 25.82 ms after flip three.
-The service reported both floors set 12.83 ms before flip four, which
-took 0.90 ms on the GPU. The trace lacks the blocking function. Identify
-the waits before attributing this gap to a driver operation or changing
-clock policy. With advance input the floors were set 200–211 ms before
-each action. Repeat in independent pairs before setting allowances.
+dispatch thread spent 52.26 ms in uninterruptible sleep across two
+`runtime.completion_drain` spans. The first 24.66 ms fell between
+transfer completion and publication of flip three. The fourth buffer
+send came 25.82 ms after flip three. Another 27.60 ms fell between
+surface commit and application. The service reported both floors set
+12.83 ms before flip four, which took 0.90 ms on the GPU.
+
+Join each dispatch thread `D` interval to the next `thread_state` row
+on the same `utid` at `ts + dur`. Read `waker_utid` from that runnable
+row. The clock service woke nine waits totaling 51.69 ms and the
+`nvidia-smi` monitor woke two totaling 0.58 ms. All 70 service samples
+during acquisition included `nvidia_unlocked_ioctl`, `rpcRmApiControl_GSP`
+and `kgspRecvPoll_IMPL`. Cold replacement also had 44.09 ms of waits
+woken by the service. Neither isolated resize nor any advance action
+showed these waits. With advance input the floors were set 200–211 ms
+before each action.
+
+The [lease client](../../desktop/compositor/Sources/RenderServerRuntime/GPUPerformanceLease.swift)
+uses a nonblocking socket. The [service](../../platforms/linux/gpu-performance/Sources/GPUPerformanceC/GPUPerformanceC.h)
+sets graphics and memory clocks synchronously in a separate process.
+The evidence points to contention inside the driver. The blocking
+function and individual clock call remain unresolved. Trace texture
+retirement before flip delivery and staging allocation before worker
+dispatch separately. Repeat without the polling monitor and in
+independent pairs before setting allowances.
 
 For a late submission, find the dispatch operation spanning the target.
 Require the interval to fit between scene publication and acceptance
