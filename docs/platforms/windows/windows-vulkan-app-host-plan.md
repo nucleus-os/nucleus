@@ -95,9 +95,41 @@ the first.
   then has to acquire Microsoft's SDK under its license, and Swift's Linux
   toolchain does not officially target Windows.
 
-Decide on two facts: whether the license permits the acquisition on hosted
-runners, and whether a cross-built SDK archive links and passes in a client
-built on Windows.
+A cross-built SDK archive links and passes in a client built on Windows. A
+Linux-built archive of the portable stack, NucleusUI included, went into the
+planned package and hosted Windows runners built a client of it with the
+stock Swift 6.4.4 toolchain, in debug and release without flags:
+
+| Client | Visual Studio 2022 | Visual Studio 2026 |
+| --- | --- | --- |
+| Swift alone | 400 of 400 runs pass, with the C++ client below | 400 of 400 runs pass |
+| C++ passing strings, vectors, callbacks and exceptions to the archive | Passes | Does not compile |
+
+Visual Studio 2026's C++ library requires Clang 22 and Swift 6.4.4 has an
+older one, so every C++ standard header fails there, with or without Nucleus.
+A Swift program that only imports `CxxStdlib` compiles once
+`_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH` is defined. Build Windows products
+with the 14.44 toolset. The archive held no Skia, window host or
+GPU code, so those remain unproven.
+
+The license leaves one question open. This is a reading of Microsoft's text,
+not legal advice:
+
+- The [Build Tools terms](https://visualstudio.microsoft.com/license-terms/vs2026-ga-diagnostic-buildtools/)
+  require a license to a Visual Studio product, and the
+  [Community terms](https://visualstudio.microsoft.com/license-terms/vs2026-ga-community/)
+  let any organization develop applications under approved open source
+  licenses. Their separate exception for open source dependencies covers
+  third-party code only.
+- Neither those terms nor the [Windows SDK's](https://learn.microsoft.com/en-us/legal/windows-sdk/license)
+  were found to require a Windows build machine.
+- Build machines must be owned by the licensee, hosted on Microsoft Azure for
+  the licensee, or run by its outsourcer and dedicated to it. The terms do not
+  say whether a runner GitHub hosts qualifies. A workstation does.
+- Sharing the software is forbidden, so no public store or cache may hold it.
+
+Choosing the Linux role therefore means accepting that a hosted Linux runner
+qualifies, or getting Microsoft's answer first.
 
 ## Linux development checks
 
