@@ -67,11 +67,9 @@ final class CompositorRuntime {
     var readinessReporter: SessionReadinessReporter?
     let configuration: SessionConfiguration
     var liveConfiguration: RenderServerConfiguration
-    /// When night light is next evaluated, on the monotonic clock; nil until a
-    /// renderer exists to apply it.
+    /// When night light is next evaluated, on the monotonic clock; nil while
+    /// the configuration never changes it.
     var nightLightDeadlineNs: UInt64? = 0
-    /// The white point the renderer was last asked for; nil for none.
-    private var nightLightKelvin: Double?
     var configurationEpoch: ConfigurationServiceEpoch
     var configurationGeneration: ConfigurationGeneration
     let configurationChannel: ConfigurationClientChannel?
@@ -519,19 +517,10 @@ final class CompositorRuntime {
     /// and arm the next evaluation. A wall-clock step, such as a time-zone
     /// change, is noticed within five minutes.
     func refreshNightLight() {
-        let now = Self.monotonicNowNs()
-        guard let renderService = desktop.server.renderService else {
-            nightLightDeadlineNs = now + 1_000_000_000
-            return
-        }
         let state = liveConfiguration.nightLight.state(atSecondOfDay: localSecondOfDay())
-        if state.kelvin != nightLightKelvin {
-            nightLightKelvin = state.kelvin
-            renderService.setNightLight(kelvin: state.kelvin)
-            desktop.frameDemand.requestFrame(reason: .outputChange)
-        }
+        desktop.server.setNightLight(kelvin: state.kelvin)
         nightLightDeadlineNs = state.holdsForSeconds.map {
-            now + UInt64(min(max($0, 1), 300) * 1e9)
+            Self.monotonicNowNs() + UInt64(min(max($0, 1), 300) * 1e9)
         }
     }
 

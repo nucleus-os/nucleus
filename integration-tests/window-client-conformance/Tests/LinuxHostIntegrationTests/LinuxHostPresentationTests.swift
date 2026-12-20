@@ -462,9 +462,14 @@ struct LinuxHostPresentationTests {
         }) {
             app.serve()
         }
-        try #require(
-            app.fixture.setMinimized(true, windowTitled: "Linux host fixture second"),
-            "\(app.transcript)")
+        // A window minimizes once its first frame has mapped it.
+        var minimized = false
+        app.run(until: { minimized }) {
+            app.serve()
+            minimized = app.fixture.setMinimized(
+                true, windowTitled: "Linux host fixture second")
+        }
+        try #require(minimized, "\(app.transcript)")
         // One presentation applies the minimize; the second window's last
         // shown frame may still render once.
         var applied = false

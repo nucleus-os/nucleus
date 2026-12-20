@@ -102,40 +102,22 @@ extension RenderCore {
         outputsNeedingInitialFrame.insert(outputID)
     }
 
-    /// Apply a gamma-control ramp as the last color stage of `outputID`'s
-    /// final pass; nil removes it.
-    package func setOutputGammaRamp(outputID: UInt64, _ ramp: OutputGammaRamp?) {
-        guard outputGammaRamps[outputID] != ramp else { return }
-        outputGammaRamps[outputID] = ramp
+    /// Adjust the colors `outputID`'s final pass converts with. The next frame
+    /// is drawn whole where that changes them.
+    package func setColorAdjustment(outputID: UInt64, _ adjustment: OutputColorAdjustment) {
+        guard outputColorAdjustments[outputID, default: .init()] != adjustment else { return }
+        outputColorAdjustments[outputID] = adjustment
         outputScanoutSpaces[outputID] = nil
         outputsNeedingInitialFrame.insert(outputID)
-    }
-
-    /// Apply a gamma-control ramp of `OutputGammaRamp.size` entries a
-    /// channel; false, changing nothing, for any other size.
-    package func applyGammaRamp(
-        outputID: UInt64, red: [UInt16], green: [UInt16], blue: [UInt16]
-    ) -> Bool {
-        let size = OutputGammaRamp.size
-        guard red.count == size, green.count == size, blue.count == size else { return false }
-        setOutputGammaRamp(outputID: outputID, OutputGammaRamp(red: red, green: green, blue: blue))
-        return true
-    }
-
-    /// Shift every output's white to `kelvin`; nil turns night light off.
-    package func setNightLight(kelvin: Double?) {
-        guard nightLightKelvin != kelvin else { return }
-        nightLightKelvin = kelvin
-        outputScanoutSpaces.removeAll()
-        outputsNeedingInitialFrame.formUnion(outputColors.keys)
     }
 
     /// What `outputID`'s final pass converts with; nil when it has none.
     package func colorPipeline(outputID: UInt64) -> OutputColorPipeline? {
         guard let output = outputColors[outputID] else { return nil }
+        let adjustment = outputColorAdjustments[outputID]
         return OutputColorPipeline(
-            color: output.color, nightLightKelvin: nightLightKelvin,
-            gammaRamp: outputGammaRamps[outputID], targetBits: output.targetBits)
+            color: output.color, nightLightKelvin: adjustment?.nightLightKelvin,
+            gammaRamp: adjustment?.gammaRamp, targetBits: output.targetBits)
     }
 
     /// The color space whose client buffers `outputID` shows as they are,
@@ -173,7 +155,7 @@ extension RenderCore {
         outputTargets[outputID] = nil
         outputColors[outputID] = nil
         outputHeadrooms[outputID] = nil
-        outputGammaRamps[outputID] = nil
+        outputColorAdjustments[outputID] = nil
         outputScanoutSpaces[outputID] = nil
         outputsNeedingInitialFrame.remove(outputID)
         outputPresentationLedger.detach(outputID)

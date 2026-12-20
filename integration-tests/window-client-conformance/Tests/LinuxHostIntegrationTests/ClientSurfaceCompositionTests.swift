@@ -232,6 +232,63 @@ struct ClientSurfaceCompositionTests {
         #expect(display.clock.missedFrames == missedBefore)
     }
 
+    /// A commit to a window nothing shows changes no pixel of the output, so
+    /// the output is asked for a frame and presents none. The window's latest
+    /// content is there when it returns.
+    @Test func gpuDRM_commitsFromAMinimizedWindowPresentNothing() throws {
+        let node = try requireRenderNode()
+        let fixture = try #require(
+            WaylandRouterTestFixture(
+                renderNode: node,
+                outputs: [
+                    VirtualOutputBackend.Output(
+                        id: Self.outputID, name: "DP-1", pixelWidth: 1920, pixelHeight: 1080)
+                ]))
+        let client = try ShmClient(fixture: fixture, title: "hidden")
+        defer { client.close(fixture: fixture) }
+        var configured = false
+        client.window.onEvent = { event in
+            if case .configured = event { configured = true }
+        }
+        client.pump(fixture, until: { configured })
+        func settle() {
+            for _ in 0..<60 {
+                client.pump(fixture)
+                fixture.presentFrame()
+            }
+        }
+        func commit(_ color: [UInt8]) throws {
+            try client.present(
+                width: 240, height: 120, logicalWidth: 240, logicalHeight: 120, color: color)
+            client.pump(fixture)
+        }
+        try commit(Self.color)
+        settle()
+        let window = try #require(
+            fixture.desktop.server.windows.windows.first { $0.title == "hidden" })
+        let center = (x: Int(window.frame.x) + 120, y: Int(window.frame.y) + 60)
+        let shown = try #require(fixture.capture(outputID: Self.outputID))
+        #expect(pixel(shown, x: center.x, y: center.y) == Self.color)
+
+        #expect(fixture.setMinimized(true, windowTitled: "hidden"))
+        settle()
+        let accepted = fixture.backend.submittedFrames
+        let latest: [UInt8] = [0x10, 0x20, 0x30, 0xFF]
+        for frame in 0..<6 {
+            let asked = fixture.backend.replies[Self.outputID]?.request
+            try commit(frame.isMultiple(of: 2) ? Self.color : latest)
+            fixture.presentFrame()
+            #expect(fixture.backend.replies[Self.outputID]?.request != asked)
+        }
+        #expect(fixture.backend.submittedFrames == accepted)
+
+        #expect(fixture.setMinimized(false, windowTitled: "hidden"))
+        settle()
+        #expect(fixture.backend.submittedFrames > accepted)
+        let returned = try #require(fixture.capture(outputID: Self.outputID))
+        #expect(pixel(returned, x: center.x, y: center.y) == latest)
+    }
+
     private func requireRenderNode() throws -> String {
         guard let variable = unsafe getenv("NUCLEUS_TEST_DRM_RENDER_NODE"),
             case let node = unsafe String(cString: variable), !node.isEmpty

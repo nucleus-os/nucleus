@@ -24,25 +24,6 @@ package struct RenderDmabufScanoutTranche: Equatable, Sendable {
     }
 }
 
-package struct RenderGammaRamp: Equatable, Sendable {
-    package let outputID: UInt64
-    package let red: [UInt16]
-    package let green: [UInt16]
-    package let blue: [UInt16]
-
-    package init(
-        outputID: UInt64,
-        red: [UInt16],
-        green: [UInt16],
-        blue: [UInt16]
-    ) {
-        self.outputID = outputID
-        self.red = red
-        self.green = green
-        self.blue = blue
-    }
-}
-
 package struct RenderCaptureRegion: Equatable, Sendable {
     package let x: Int32
     package let y: Int32
@@ -262,10 +243,6 @@ package protocol CompositorRenderService: AnyObject {
 
     /// Try whether the renderer can show `buffer`, and answer once.
     func probeDmabuf(_ buffer: RenderDmabuf, answer: @escaping @MainActor (Bool) -> Void)
-
-    /// Shift every output's white to `kelvin`, or stop shifting it for nil.
-    /// The caller requests the frames that show it.
-    func setNightLight(kelvin: Double?)
 
     /// Copy `copy.outputID`'s next frame, which renders for it even when
     /// nothing on the output changed, unless the copy waits for a change.

@@ -1,5 +1,6 @@
 import Glibc
 package import CompositorServerTypes
+package import NucleusGraphics
 package import NucleusRendering
 
 package typealias DisplayID = UInt64
@@ -47,6 +48,9 @@ package final class Display {
     /// The cursor the output last accepted, in a frame or on its cursor plane
     /// alone.
     package var cursor: OutputCursor?
+    /// The gamma ramp a client controls the output with, which every frame
+    /// carries; nil without one.
+    package private(set) var gammaRamp: OutputGammaRamp?
     /// The desktop's time, which the clock reads.
     private let time: DesktopTimeSource
 
@@ -58,6 +62,14 @@ package final class Display {
     /// repaint deadline.
     package func requestRedraw(_ reasons: RedrawReasons) {
         clock.request(reasons, nowNs: now())
+    }
+
+    /// Show the output through `ramp` from its next frame, which this asks
+    /// for; nil shows it as it is.
+    package func setGammaRamp(_ ramp: OutputGammaRamp?) {
+        guard gammaRamp != ramp else { return }
+        gammaRamp = ramp
+        requestRedraw(.outputChange)
     }
 
     /// Ask for a frame composed at the first repaint deadline at or after

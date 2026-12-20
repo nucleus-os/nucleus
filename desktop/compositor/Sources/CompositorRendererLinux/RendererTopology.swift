@@ -688,7 +688,6 @@ extension DRMScanoutPresenter {
         planeColorSolutions[outputID] = nil
         compositionPlaneColors[outputID] = nil
         planeConvertedCompositions.remove(outputID)
-        forcedPresentOutputIDs.remove(outputID)
         writebackRequests.removeValue(forKey: outputID)?.abandon()
         writebacksAwaitingFlip.removeValue(forKey: outputID)?.abandon()
         writebacksBeingWritten.removeValue(forKey: outputID)?.abandon()

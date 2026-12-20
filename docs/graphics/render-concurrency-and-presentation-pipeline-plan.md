@@ -338,16 +338,15 @@ for each frame request and window copy and settles the tree from the
 replies. Keep publications in the order they were made across the render
 owner's handoff.
 
-Each request carries its cursor and scanout candidate. Client images reach
-the renderer in one order with the requests, so a frame shows every image
-sent before it and none sent after. Keep that single order across the
-handoff.
+Each request carries its cursor, its color adjustment and its scanout
+candidate. Client images reach the renderer in one order with the requests,
+so a frame shows every image sent before it and none sent after. Keep that
+single order across the handoff.
 
-Gamma ramps and forced presents still reach the backend as direct calls
-that apply to its next frame. Cursor commits and the questions behind them
-return their answer at once. Carry the first two in requests before the
-render owner moves, and answer the others later when the display owner
-does.
+The desktop calls the [display's planes](../../desktop/compositor/Sources/CompositorServer/DisplayPlanes.swift)
+directly for three things: to move a cursor without a frame, to ask whether
+a plane can show one, and to ask which buffer layouts scan out. Each returns
+its answer at once. Answer them later when the display owner moves.
 
 The desktop answers clients from the render device's fixed facts and owns
 [client synchronization](../architecture/nucleus-runtime-architecture.md#compositor-ownership)

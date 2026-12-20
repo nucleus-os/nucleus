@@ -101,8 +101,6 @@ extension DesktopRenderService: CompositorRenderService {
         answers.add { answer(importable) }
     }
 
-    package func setNightLight(kelvin: Double?) { renderer.setNightLight(kelvin: kelvin) }
-
     package func requestFrameCopy(
         _ id: UInt64, _ copy: RenderFrameCopy,
         onEvent: @escaping @MainActor (RenderFrameCopyEvent) -> Void

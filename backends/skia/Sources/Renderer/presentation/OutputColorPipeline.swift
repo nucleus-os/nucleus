@@ -1,25 +1,6 @@
 package import NucleusGraphics
 import Foundation
 
-/// A `wlr-gamma-control` ramp: per-channel tables of equal length mapping an
-/// output's encoded values, evenly spaced over `0...1`, to the values it is
-/// sent. The last color stage of the output's final pass.
-package struct OutputGammaRamp: Sendable, Hashable {
-    package var red: [UInt16]
-    package var green: [UInt16]
-    package var blue: [UInt16]
-
-    package init(red: [UInt16], green: [UInt16], blue: [UInt16]) {
-        precondition(red.count >= 2 && red.count == green.count && red.count == blue.count)
-        self.red = red
-        self.green = green
-        self.blue = blue
-    }
-
-    /// The size every ramp a client sets must have.
-    package static let size = 1024
-}
-
 /// Everything one output's final pass converts its composition with: the
 /// display's color, night light, any gamma-control ramp, and the depth of
 /// the buffer it writes.

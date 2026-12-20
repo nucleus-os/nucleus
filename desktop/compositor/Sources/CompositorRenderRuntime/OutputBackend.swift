@@ -1,4 +1,5 @@
 package import CompositorDisplayPlanning
+package import NucleusGraphics
 package import NucleusRendering
 package import FramePlanning
 package import CompositorRendererLinux
@@ -26,13 +27,17 @@ package struct OutputFrameRequest: Sendable {
     package let publication: ScenePublication
     /// The cursor over that scene; nil when the output shows none.
     package let cursor: OutputCursor?
+    /// Night light and any gamma ramp, which adjust the scene's colors and
+    /// those of a cursor drawn into it.
+    package let colorAdjustment: OutputColorAdjustment
     /// The fullscreen client a display with planes may show by itself, and
     /// what stands in its way.
     package let scanout: ScanoutCandidate?
 
     package init(
         id: FrameRequestID, outputID: UInt64, outputGeneration: UInt64, targetNs: UInt64,
-        publication: ScenePublication, cursor: OutputCursor?, scanout: ScanoutCandidate?
+        publication: ScenePublication, cursor: OutputCursor?,
+        colorAdjustment: OutputColorAdjustment, scanout: ScanoutCandidate?
     ) {
         self.id = id
         self.outputID = outputID
@@ -40,6 +45,7 @@ package struct OutputFrameRequest: Sendable {
         self.targetNs = targetNs
         self.publication = publication
         self.cursor = cursor
+        self.colorAdjustment = colorAdjustment
         self.scanout = scanout
     }
 }
@@ -168,7 +174,7 @@ package protocol OutputPresentationSink: AnyObject {
 /// headless runs. The output topology owner works only through this contract,
 /// and every output's clock reads the backend's time.
 @MainActor
-package protocol OutputBackend: CursorPlane, OutputControls {
+package protocol OutputBackend: DisplayPlanes {
     /// The backend's time on `CLOCK_MONOTONIC`: the session's, or a test's
     /// stepped time. The composition installs it as the layout's.
     var time: DesktopTimeSource { get }

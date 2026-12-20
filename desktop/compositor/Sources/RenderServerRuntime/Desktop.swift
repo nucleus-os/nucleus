@@ -6,6 +6,7 @@ package import CompositorWaylandRuntime
 package import CompositorWindowManager
 package import CompositorWindowScene
 package import NucleusConfig
+import NucleusGraphics
 internal import NucleusRendering
 import RenderHost
 import Renderer
@@ -134,8 +135,7 @@ package final class Desktop<Backend: OutputBackend> {
             defaultScale: defaultScale, server: server, windowManager: windowManager,
             backend: backend, frameDemand: frameDemand, waylandRuntime: wayland)
         backend.presentationSink = self
-        server.cursorPlane = backend
-        server.outputControls = backend
+        server.displayPlanes = backend
         server.scenePublisher = self
     }
 
@@ -298,7 +298,10 @@ package final class Desktop<Backend: OutputBackend> {
         backend.render(
             OutputFrameRequest(
                 id: id, outputID: outputID, outputGeneration: generation, targetNs: targetNs,
-                publication: publication, cursor: cursor, scanout: scanout))
+                publication: publication, cursor: cursor,
+                colorAdjustment: OutputColorAdjustment(
+                    nightLightKelvin: server.nightLightKelvin, gammaRamp: display.gammaRamp),
+                scanout: scanout))
     }
 }
 

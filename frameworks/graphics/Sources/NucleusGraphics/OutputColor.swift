@@ -199,6 +199,40 @@ package struct HDRSignal: Sendable, Hashable {
     }
 }
 
+/// A `wlr-gamma-control` ramp: per-channel tables of `size` entries mapping an
+/// output's encoded values, evenly spaced over `0...1`, to the values it is
+/// sent. The last color stage of the output's final pass.
+package struct OutputGammaRamp: Sendable, Hashable {
+    package let red: [UInt16]
+    package let green: [UInt16]
+    package let blue: [UInt16]
+
+    package init(red: [UInt16], green: [UInt16], blue: [UInt16]) {
+        precondition(
+            red.count == Self.size && green.count == Self.size && blue.count == Self.size)
+        self.red = red
+        self.green = green
+        self.blue = blue
+    }
+
+    /// The entries of every channel, on every output.
+    package static let size = 1024
+}
+
+/// What the desktop changes about an output's color beyond the display's own:
+/// night light, then a client's gamma ramp.
+package struct OutputColorAdjustment: Sendable, Hashable {
+    /// The color temperature night light shifts white to, in kelvin; nil
+    /// when night light is off.
+    package var nightLightKelvin: Double?
+    package var gammaRamp: OutputGammaRamp?
+
+    package init(nightLightKelvin: Double? = nil, gammaRamp: OutputGammaRamp? = nil) {
+        self.nightLightKelvin = nightLightKelvin
+        self.gammaRamp = gammaRamp
+    }
+}
+
 /// How an output shows color: what the final pass converts the working space
 /// into. One value per output state, produced whole from the display's facts
 /// and the configuration's profile.

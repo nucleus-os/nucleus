@@ -87,8 +87,10 @@ package struct ImportedClientBuffer {
     package let renderNodeID: UInt64
     package weak var presenter: (any RendererPresenter)?
 
-    /// Shift every output's white to `kelvin`, or stop for nil.
-    package func setNightLight(kelvin: Double?) { core.setNightLight(kelvin: kelvin) }
+    /// Adjust the colors `outputID` shows, from its next frame.
+    package func setColorAdjustment(_ adjustment: OutputColorAdjustment, outputID: UInt64) {
+        core.setColorAdjustment(outputID: outputID, adjustment)
+    }
 
     /// Diagnostic duplicates of the acquire sync_files installed in the core.
     private var pendingClientAcquireFenceDiagnostics: [UInt64: DiagnosticSyncFile] = [:]

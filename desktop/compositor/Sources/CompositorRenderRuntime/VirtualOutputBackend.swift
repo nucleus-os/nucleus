@@ -142,6 +142,8 @@ package final class VirtualOutputBackend: OutputBackend {
         var lastFlipNs: UInt64?
         /// The cursor the last commit shows, in its frame or on its plane.
         var presentedCursor: OutputCursor?
+        /// The color adjustment the last frame shows.
+        var presentedAdjustment = OutputColorAdjustment()
         var sequence: UInt64 = 0
     }
 
@@ -339,6 +341,12 @@ package final class VirtualOutputBackend: OutputBackend {
         attached[id]?.attachment
     }
 
+    /// The color adjustment the last frame on the output with `id` shows; nil
+    /// when it is not attached.
+    package func presentedAdjustment(on id: UInt64) -> OutputColorAdjustment? {
+        attached[id]?.presentedAdjustment
+    }
+
     // MARK: OutputBackend
 
     package func proposeTopology() -> OutputTopologyProposal? {
@@ -520,6 +528,7 @@ package final class VirtualOutputBackend: OutputBackend {
             // A cursor on its plane changes without changing the pixels below.
             let onPlane = hasCursorPlane(id)
             if onPlane, cursorChanged { presenter.forcePresent(outputID: id) }
+            presenter.renderer.setColorAdjustment(request.colorAdjustment, outputID: id)
             let frame = presenter.renderOutput(
                 id, adopted: request.publication, cursor: onPlane ? nil : request.cursor)
             switch frame.outcome {
@@ -539,6 +548,7 @@ package final class VirtualOutputBackend: OutputBackend {
             guard
                 output.presentedRevision != scene.revision || scene.lockComposition != nil
                     || output.presentedLockGeneration != scene.lockGeneration || cursorChanged
+                    || output.presentedAdjustment != request.colorAdjustment
             else { return .unchanged }
             output.shownFrames &+= 1
             let attachment = output.attachment
@@ -562,6 +572,7 @@ package final class VirtualOutputBackend: OutputBackend {
         output.presentedRevision = scene.revision
         output.presentedLockGeneration = scene.lockGeneration
         output.presentedCursor = request.cursor
+        output.presentedAdjustment = request.colorAdjustment
         attached[id] = output
         return .submitted(
             OutputSubmission(
@@ -570,7 +581,7 @@ package final class VirtualOutputBackend: OutputBackend {
                 contributions: contributions, compiledPipelines: compiled))
     }
 
-    // MARK: The cursor plane
+    // MARK: Display planes
 
     private func hasCursorPlane(_ outputID: UInt64) -> Bool {
         attached[outputID] != nil && declared[outputID]?.cursorPlane == true
@@ -596,27 +607,8 @@ package final class VirtualOutputBackend: OutputBackend {
         return true
     }
 
-    // MARK: Output controls
-
-    /// A virtual output has no planes to scan a client buffer out on.
+    /// A virtual output has no plane to scan a client buffer out on.
     package func scanoutTranche(outputID: UInt64) -> RenderDmabufScanoutTranche? { nil }
-
-    package func gammaRampSize(outputID: UInt64) -> UInt32 {
-        presenter?.gammaRampSize(outputID: outputID) ?? 0
-    }
-
-    package func applyGamma(_ ramp: RenderGammaRamp) -> Bool {
-        presenter?.applyGamma(
-            outputID: ramp.outputID, red: ramp.red, green: ramp.green, blue: ramp.blue) ?? false
-    }
-
-    package func clearGamma(outputID: UInt64) {
-        presenter?.clearGamma(outputID: outputID)
-    }
-
-    package func forcePresent(outputID: UInt64) {
-        presenter?.forcePresent(outputID: outputID)
-    }
 
     // MARK: The clock
 

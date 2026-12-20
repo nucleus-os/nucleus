@@ -36,12 +36,13 @@ extension NucleusCompositorServer {
     package func updateCursor(on display: Display) {
         let image = outputCursor(on: display.id)
         guard image != display.cursor else { return }
-        guard let cursorPlane, cursorPlane.showsCursorOnPlane(image, outputID: display.id) else {
+        guard let displayPlanes, displayPlanes.showsCursorOnPlane(image, outputID: display.id)
+        else {
             display.requestRedraw(.cursor)
             return
         }
         guard display.clock.admitsCursorCommit(nowNs: display.now()) else { return }
-        guard cursorPlane.commitCursor(image, outputID: display.id) else {
+        guard displayPlanes.commitCursor(image, outputID: display.id) else {
             display.requestRedraw(.cursor)
             return
         }
@@ -50,15 +51,20 @@ extension NucleusCompositorServer {
     }
 }
 
-/// Where the pointer moves without composing a frame: the output backend's
-/// hardware cursor planes.
+/// The planes of the output backend's displays, which show the cursor or a
+/// client's buffer without composing a frame. The backend answers from what it
+/// knows of each display, without waiting for the renderer.
 ///
 /// Pointer motion that changes only the cursor commits the plane straight
 /// from the input event, as macOS's WindowServer moves the hardware cursor.
 /// An output without a cursor plane draws the cursor into its frames, which
 /// follow its repaint deadline.
 @MainActor
-package protocol CursorPlane: AnyObject {
+package protocol DisplayPlanes: AnyObject {
+    /// The primary-plane layouts of `outputID` the renderer also samples, so a
+    /// buffer in one composites when direct scanout is blocked; nil when the
+    /// output has no attached plane or they share none.
+    func scanoutTranche(outputID: UInt64) -> RenderDmabufScanoutTranche?
     /// Whether `outputID` can show `image` by its hardware plane alone; nil
     /// hides the cursor.
     func showsCursorOnPlane(_ image: OutputCursor?, outputID: UInt64) -> Bool

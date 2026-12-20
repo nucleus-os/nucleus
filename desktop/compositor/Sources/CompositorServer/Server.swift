@@ -480,12 +480,13 @@ package final class NucleusCompositorServer {
     /// Client synchronization on the render node, installed with the render
     /// service and independent of it.
     package var clientSynchronization: (any ClientSynchronization)?
-    /// The backend's per-output controls, once its outputs can come up.
-    package weak var outputControls: (any OutputControls)?
     /// Publishes the scene for the render requests no frame carries.
     package weak var scenePublisher: (any CurrentScenePublisher)?
-    /// The backend's hardware cursor planes, once outputs are up.
-    package weak var cursorPlane: (any CursorPlane)?
+    /// The backend's display planes, once its outputs can come up.
+    package weak var displayPlanes: (any DisplayPlanes)?
+    /// The color temperature night light shifts every output's white to, in
+    /// kelvin, which every frame carries; nil when night light is off.
+    package private(set) var nightLightKelvin: Double?
     package private(set) var outputAvailability: OutputAvailability =
         .suspendedNoOutputs
 
@@ -518,6 +519,14 @@ package final class NucleusCompositorServer {
     package func makeRenderRequestID() -> UInt64 {
         lastRenderRequestID += 1
         return lastRenderRequestID
+    }
+
+    /// Shift every output's white to `kelvin` from its next frame, which this
+    /// asks for; nil turns night light off.
+    package func setNightLight(kelvin: Double?) {
+        guard nightLightKelvin != kelvin else { return }
+        nightLightKelvin = kelvin
+        for display in layout.displays { display.requestRedraw(.outputChange) }
     }
 
     // MARK: Observation

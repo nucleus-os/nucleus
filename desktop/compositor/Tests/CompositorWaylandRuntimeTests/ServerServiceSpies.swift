@@ -61,19 +61,3 @@ final class ClientSynchronizationSpy: ClientSynchronization {
         return imported.map { ObjectIdentifier($0) }
     }
 }
-
-/// Outputs that take every control and record it.
-@MainActor
-final class OutputControlsSpy: OutputControls {
-    private(set) var gammaRamp: RenderGammaRamp?
-    private(set) var clearedOutputID: UInt64?
-
-    func scanoutTranche(outputID _: UInt64) -> RenderDmabufScanoutTranche? { nil }
-    func gammaRampSize(outputID _: UInt64) -> UInt32 { 256 }
-    func applyGamma(_ ramp: RenderGammaRamp) -> Bool {
-        gammaRamp = ramp
-        return true
-    }
-    func clearGamma(outputID: UInt64) { clearedOutputID = outputID }
-    func forcePresent(outputID _: UInt64) {}
-}

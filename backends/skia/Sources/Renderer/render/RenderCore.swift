@@ -62,17 +62,16 @@ import Tracy
     // output's geometry via `attachOutputGeometry`; `recordFrame` looks it up.
     var outputTargets: [UInt64: RenderTarget] = [:]
     /// Each output's display color and the depth of its buffers, which the
-    /// backend sets; with a gamma ramp and night light, what its final pass
-    /// converts its composition with. An output without one presents its
-    /// composition as it is.
+    /// backend sets; with its adjustment, what its final pass converts its
+    /// composition with. An output without one presents its composition as it
+    /// is.
     var outputColors: [UInt64: (color: OutputColorState, targetBits: Int)] = [:]
+    /// The adjustment each output's latest frame request carried; none where
+    /// it has no entry.
+    var outputColorAdjustments: [UInt64: OutputColorAdjustment] = [:]
     /// Headroom an output's host reports for the display it shows on, which
     /// its own color state cannot know: an application window's.
     var outputHeadrooms: [UInt64: Float] = [:]
-    var outputGammaRamps: [UInt64: OutputGammaRamp] = [:]
-    var nightLightKelvin: Double?
-    /// Whether each output's final pass leaves sRGB as it is, worked out when
-    /// first asked after its pipeline changed.
     /// Each output's `outputScanoutSpace`, cached; a stored nil is an output
     /// that shows no client space as it is.
     var outputScanoutSpaces: [UInt64: SurfaceColorSpace?] = [:]

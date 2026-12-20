@@ -1,7 +1,7 @@
 // The render/DRM execution driver. Router protocol delegates call the Swift
-// server's typed render service and output controls, and answer what the render
-// device can do from its facts. `RenderBridge` retains only compositor-owned
-// redraw and output-intersection policy.
+// server's typed render service, set what its displays show, and answer what
+// the render device and the displays' planes can do. `RenderBridge` retains
+// only compositor-owned redraw and output-intersection policy.
 //
 // Libwayland request entry is isolated by the generated dispatch boundary; these
 // delegate conformances therefore remain typed and main-actor-isolated throughout.
@@ -11,6 +11,7 @@ import Glibc
 internal import CompositorServer
 import CompositorServerTypes
 import LinuxPrimitives
+import NucleusGraphics
 import RenderModel
 import WaylandServer
 import WaylandServerDispatch
@@ -27,39 +28,14 @@ final class RouterRenderDriver {
 }
 
 extension RouterRenderDriver: GammaControlDelegate {
-    func gammaRampSize(output: WlOutput?) -> UInt32 {
-        server.outputControls?.gammaRampSize(outputID: output?.outputId ?? 0) ?? 0
+    /// The renderer's final pass applies ramps, so every output takes one once
+    /// there is a renderer.
+    func takesGammaRamp(_ output: WlOutput) -> Bool {
+        server.renderDevice != nil && server.layout.display(id: output.outputId) != nil
     }
 
-    func gammaApply(
-        output: WlOutput?,
-        red: [UInt16],
-        green: [UInt16],
-        blue: [UInt16]
-    ) {
-        let outputID = output?.outputId ?? 0
-        if server.outputControls?.applyGamma(
-            RenderGammaRamp(
-                outputID: outputID,
-                red: red,
-                green: green,
-                blue: blue)) == true
-        {
-            RenderBridge.requestFrame(
-                server: server,
-                outputId: outputID,
-                reason: .outputChange)
-        }
-    }
-
-    func gammaClear(output: WlOutput?) {
-        let outputID = output?.outputId ?? 0
-        guard let outputControls = server.outputControls else { return }
-        outputControls.clearGamma(outputID: outputID)
-        RenderBridge.requestFrame(
-            server: server,
-            outputId: outputID,
-            reason: .outputChange)
+    func setGammaRamp(_ ramp: OutputGammaRamp?, on output: WlOutput) {
+        server.layout.display(id: output.outputId)?.setGammaRamp(ramp)
     }
 }
 
@@ -76,7 +52,7 @@ extension RouterRenderDriver: DmabufDelegate {
     func dmabufMainDevice() -> UInt64 { server.renderDevice?.mainDevice ?? 0 }
 
     func dmabufScanoutTranche(outputID: UInt64) -> DmabufScanoutTranche? {
-        server.outputControls?.scanoutTranche(outputID: outputID).map {
+        server.displayPlanes?.scanoutTranche(outputID: outputID).map {
             DmabufScanoutTranche(
                 device: $0.device,
                 formats: $0.formats.map {

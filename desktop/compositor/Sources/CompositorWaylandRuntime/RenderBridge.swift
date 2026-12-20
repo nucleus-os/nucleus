@@ -15,24 +15,15 @@ import CompositorServerTypes
 
 @MainActor
 enum RenderBridge {
-    /// Arm a hardware frame for `outputId` (0 = every output) after a router surface
-    /// commits content, so the new content composites and pending frame callbacks
-    /// complete — the router-driven analog of the substrate `requestFrameForSurface`.
+    /// Ask for a frame on `outputId` (0 = every output) after something it may
+    /// show changed. A frame that turns out to show nothing new does not
+    /// present, and the reply to it paces the clients waiting for one.
     static func requestFrame(
         server: NucleusCompositorServer,
         outputId: UInt64,
         reason: RedrawReasons = .surfaceDamage
     ) {
-        let layout = server.layout
-        if outputId != 0 {
-            guard let display = layout.display(id: outputId)
-            else { return }
-            server.outputControls?.forcePresent(outputID: outputId)
-            display.requestRedraw(reason)
-            return
-        }
-        for display in layout.displays {
-            server.outputControls?.forcePresent(outputID: display.id)
+        for display in server.layout.displays where outputId == 0 || display.id == outputId {
             display.requestRedraw(reason)
         }
     }

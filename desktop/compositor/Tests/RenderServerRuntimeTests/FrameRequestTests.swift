@@ -3,6 +3,7 @@ import CompositorServer
 import CompositorServerTypes
 @testable import CompositorWaylandRuntime
 import FramePlanning
+import NucleusGraphics
 import RenderModel
 @testable import RenderServerRuntime
 import RenderServerTestSupport
@@ -504,6 +505,57 @@ private final class RequestScene {
         scene.settle()
         #expect(scene.backend.cursorCommits.count == shown + 1)
         #expect(try scene.clock(1).acknowledgedRevision == scene.desktop.store.revision)
+    }
+
+    /// Night light and a gamma ramp show with the frame that carries them.
+    /// One asked for before they changed keeps its colors, and one the
+    /// display refused or a new binding leaves them to the next.
+    @Test func aColorAdjustmentShowsWithTheFrameThatCarriesIt() throws {
+        let scene = try RequestScene(outputs: 2)
+        let display = try #require(scene.desktop.server.layout.display(id: 1))
+        let values = (0..<OutputGammaRamp.size).map { UInt16(65_535 - $0) }
+        let ramp = OutputGammaRamp(red: values, green: values, blue: values)
+        let adjusted = OutputColorAdjustment(nightLightKelvin: 3_400, gammaRamp: ramp)
+        scene.settle()
+        scene.backend.holdReports(on: 1)
+        scene.changeScene()
+        try scene.compose()
+        scene.desktop.server.setNightLight(kelvin: 3_400)
+        display.setGammaRamp(ramp)
+        #expect(scene.backend.presentedAdjustment(on: 1) == OutputColorAdjustment())
+
+        try scene.flip()
+        scene.release()
+        scene.backend.interruptNextFrame[1] = .rejected
+        try scene.compose()
+        #expect(scene.backend.presentedAdjustment(on: 1) == OutputColorAdjustment())
+        scene.settle()
+        #expect(scene.backend.presentedAdjustment(on: 1) == adjusted)
+        #expect(
+            scene.backend.presentedAdjustment(on: 2)
+                == OutputColorAdjustment(nightLightKelvin: 3_400))
+
+        let bound = scene.desktop.outputs.bindings[1]
+        #expect(
+            scene.fixture.connect(
+                .init(id: 1, pixelWidth: 800, pixelHeight: 600, refreshMhz: 120_000)))
+        #expect(scene.desktop.outputs.bindings[1] != bound)
+        scene.settle()
+        #expect(scene.backend.presentedAdjustment(on: 1) == adjusted)
+
+        scene.desktop.server.setNightLight(kelvin: nil)
+        display.setGammaRamp(nil)
+        scene.settle()
+        let accepted = scene.backend.submittedFrames
+        for id: UInt64 in [1, 2] {
+            #expect(scene.backend.presentedAdjustment(on: id) == OutputColorAdjustment())
+        }
+        // Setting what already shows asks for nothing.
+        scene.desktop.server.setNightLight(kelvin: nil)
+        display.setGammaRamp(nil)
+        #expect(try scene.clock(1).demand.isEmpty)
+        scene.settle()
+        #expect(scene.backend.submittedFrames == accepted)
     }
 
     /// The client an output may scan out is the one in the scene its frame

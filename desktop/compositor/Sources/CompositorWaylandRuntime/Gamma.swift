@@ -1,43 +1,28 @@
 // zwlr_gamma_control_manager_v1 on the router. Lets a privileged client take over
 // an output's gamma ramp (night-light / calibration tools). The router owns the
 // gamma_size advertisement, the one-controller-per-output arbitration, and reading
-// the ramps off the client fd; the DRM side (delegate) reports the ramp size and
-// applies/clears the ramps on the physical output.
+// the ramps off the client fd; the delegate says which outputs take a ramp and
+// shows each output through its own.
 //
 // A new control for an output preempts
 // the previous one (which receives `failed`); destroying the active control
 // restores the output's default gamma.
 
 import Glibc
+import NucleusGraphics
 import WaylandServer
 import WaylandServerDispatch
 
-private struct GammaRamp: Sendable {
-    var red: [UInt16]
-    var green: [UInt16]
-    var blue: [UInt16]
-}
-
 private enum GammaRampReader {
-    static func read(
-        fileDescriptor: Int32,
-        size: Int
-    ) -> GammaRamp? {
-        let valueCount = size.multipliedReportingOverflow(by: 3)
-        guard size > 0, !valueCount.overflow else { return nil }
-        let byteCount = valueCount.partialValue.multipliedReportingOverflow(
-            by: MemoryLayout<UInt16>.stride)
-        guard !byteCount.overflow else { return nil }
-
+    static func read(fileDescriptor: Int32) -> OutputGammaRamp? {
+        let size = OutputGammaRamp.size
         var metadata = stat()
         guard unsafe fstat(fileDescriptor, &metadata) == 0,
             metadata.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG),
-            Int64(metadata.st_size) == Int64(byteCount.partialValue)
+            Int(metadata.st_size) == size * 3 * MemoryLayout<UInt16>.stride
         else { return nil }
 
-        var values = [UInt16](
-            repeating: 0,
-            count: valueCount.partialValue)
+        var values = [UInt16](repeating: 0, count: size * 3)
         let readSucceeded = values.withUnsafeMutableBytes { bytes in
             guard let baseAddress = bytes.baseAddress else { return false }
             var consumed = 0
@@ -58,21 +43,22 @@ private enum GammaRampReader {
             return true
         }
         guard readSucceeded else { return nil }
-        return GammaRamp(
+        return OutputGammaRamp(
             red: Array(values[0..<size]),
             green: Array(values[size..<(size * 2)]),
             blue: Array(values[(size * 2)..<(size * 3)]))
     }
 }
 
-/// The DRM seam. rampSize is the output's per-channel LUT length (0 = unsupported);
-/// apply installs the R/G/B ramps; clear restores the default on destroy.
 @MainActor
 protocol GammaControlDelegate: AnyObject {
-    func gammaRampSize(output: WlOutput?) -> UInt32
-    func gammaApply(output: WlOutput?, red: [UInt16], green: [UInt16], blue: [UInt16])
-    func gammaClear(output: WlOutput?)
+    /// Whether `output` can show its frames through a ramp.
+    func takesGammaRamp(_ output: WlOutput) -> Bool
+    /// Show `output` through `ramp` until told otherwise, across changes of
+    /// its mode; nil shows it as it is.
+    func setGammaRamp(_ ramp: OutputGammaRamp?, on output: WlOutput)
 }
+
 @MainActor
 @safe final class ZwlrGammaControlManager {
     weak var delegate: (any GammaControlDelegate)?
@@ -80,51 +66,30 @@ protocol GammaControlDelegate: AnyObject {
     private var controls =
         WeakObjectMap<ObjectIdentifier, ZwlrGammaControl>()
 
-    fileprivate func apply(output: WlOutput?, red: [UInt16], green: [UInt16], blue: [UInt16]) {
-        delegate?.gammaApply(output: output, red: red, green: green, blue: blue)
-    }
-
-    fileprivate func isActive(
-        _ control: ZwlrGammaControl,
-        output: WlOutput?
+    /// Show `output` through `ramp` if `control` still controls it.
+    fileprivate func apply(
+        _ ramp: OutputGammaRamp, from control: ZwlrGammaControl, to output: WlOutput?
     ) -> Bool {
-        guard let output else { return false }
-        return controls.value(forKey: ObjectIdentifier(output)) === control
+        guard let output, controls.value(forKey: ObjectIdentifier(output)) === control
+        else { return false }
+        delegate?.setGammaRamp(ramp, on: output)
+        return true
     }
 
-    fileprivate func controlFailed(
-        _ control: ZwlrGammaControl,
-        output: WlOutput?
-    ) {
+    /// `control` failed or is gone: restore `output`'s gamma, unless a newer
+    /// control has it.
+    fileprivate func controlEnded(_ control: ZwlrGammaControl, output: WlOutput?) {
         guard let output else { return }
         let key = ObjectIdentifier(output)
         guard controls.value(forKey: key) === control else { return }
         controls.removeValue(forKey: key)
-        delegate?.gammaClear(output: output)
-    }
-
-    /// Called from a control's deinit: clear the output's gamma only if it was still
-    /// the active control (a preempted control must not clear the new one's ramps).
-    fileprivate func controlDestroyed(_ control: ZwlrGammaControl, output: WlOutput?) {
-        guard let output else { return }
-        let key = ObjectIdentifier(output)
-        if controls.value(forKey: key) === control {
-            controls.removeValue(forKey: key)
-            delegate?.gammaClear(output: output)
-        }
+        delegate?.setGammaRamp(nil, on: output)
     }
 
     func outputRemoved(_ output: WlOutput) {
-        let key = ObjectIdentifier(output)
-        let control = controls.removeValue(forKey: key)
-        control?.preempt()
-        delegate?.gammaClear(output: output)
+        controls.removeValue(forKey: ObjectIdentifier(output))?.refuse()
+        delegate?.setGammaRamp(nil, on: output)
     }
-
-    func outputRestored(_ output: WlOutput) {
-        controls.value(forKey: ObjectIdentifier(output))?.reapply()
-    }
-
 }
 
 // get_gamma_control(id, output). The manager is its own resource owner (owner: me on bind).
@@ -135,25 +100,20 @@ extension ZwlrGammaControlManager: ZwlrGammaControlManagerV1Requests {
         output outputRes: WaylandBorrowedObject<WlOutputServer>
     ) {
         let output = outputRes.output
-        let size = delegate?.gammaRampSize(output: output) ?? 0
         _ = id.create(
             owner: { handle in
-                ZwlrGammaControl(
-                    resource: handle,
-                    manager: self,
-                    output: output,
-                    size: size)
+                ZwlrGammaControl(resource: handle, manager: self, output: output)
             },
             installed: { control in
-                guard size > 0, let output else {
-                    control.resource.sendFailed()
+                guard let output, self.delegate?.takesGammaRamp(output) == true else {
+                    control.refuse()
                     return
                 }
                 let key = ObjectIdentifier(output)
                 let previous = self.controls.value(forKey: key)
                 self.controls.insert(control, forKey: key)
-                previous?.preempt()
-                control.resource.sendGammaSize(size: size)
+                previous?.refuse()
+                control.resource.sendGammaSize(size: UInt32(OutputGammaRamp.size))
             })
     }
 }
@@ -164,9 +124,8 @@ extension ZwlrGammaControlManager: ZwlrGammaControlManagerV1Requests {
 @safe final class ZwlrGammaControl {
     private weak var manager: ZwlrGammaControlManager?
     private weak var output: WlOutput?
-    private let size: UInt32
     fileprivate let resource: WaylandResourceHandle<ZwlrGammaControlV1Server>
-    private var currentRamp: GammaRamp?
+    /// What the client pays for the ramp its output shows.
     private var storage: WaylandCharge?
     private var readInFlight = false
     private var failed = false
@@ -174,59 +133,37 @@ extension ZwlrGammaControlManager: ZwlrGammaControlManagerV1Requests {
     init(
         resource: WaylandResourceHandle<ZwlrGammaControlV1Server>,
         manager: ZwlrGammaControlManager,
-        output: WlOutput?,
-        size: UInt32
+        output: WlOutput?
     ) {
         self.resource = resource
         self.manager = manager
         self.output = output
-        self.size = size
     }
-    /// Preempted by a newer control for the same output: tell the client it failed.
-    fileprivate func preempt() {
+
+    isolated deinit { manager?.controlEnded(self, output: output) }
+
+    /// Tell the client it failed, once: its output takes no ramp, left, or
+    /// has a newer control.
+    fileprivate func refuse() {
         guard !failed else { return }
         failed = true
-        currentRamp = nil
         storage = nil
         resource.sendFailed()
     }
-
-    fileprivate func reapply() {
-        guard !failed, let currentRamp else { return }
-        manager?.apply(
-            output: output,
-            red: currentRamp.red,
-            green: currentRamp.green,
-            blue: currentRamp.blue)
-    }
-
-    isolated deinit { manager?.controlDestroyed(self, output: output) }
 
     private func fail() {
-        guard !failed else { return }
-        failed = true
-        currentRamp = nil
-        storage = nil
-        manager?.controlFailed(self, output: output)
-        resource.sendFailed()
+        manager?.controlEnded(self, output: output)
+        refuse()
     }
 
-    private func finishedReading(_ ramp: GammaRamp?, storage: WaylandCharge) {
+    private func finishedReading(_ ramp: OutputGammaRamp?, storage: WaylandCharge) {
         readInFlight = false
         guard !failed else { return }
-        guard let ramp,
-            manager?.isActive(self, output: output) == true
-        else {
+        guard let ramp, manager?.apply(ramp, from: self, to: output) == true else {
             fail()
             return
         }
-        currentRamp = ramp
         self.storage = storage
-        manager?.apply(
-            output: output,
-            red: ramp.red,
-            green: ramp.green,
-            blue: ramp.blue)
     }
 }
 
@@ -241,11 +178,12 @@ extension ZwlrGammaControl: ZwlrGammaControlV1Requests {
             return
         }
         readInFlight = true
-        let count = Int(size)
-        guard count > 0,
+        // The file's values, and the channels made from them.
+        let byteCount = OutputGammaRamp.size * 3 * MemoryLayout<UInt16>.stride * 2
+        guard
             request.readFile(
-                fd, reserving: count * 12, ordered: false,
-                work: { GammaRampReader.read(fileDescriptor: $0, size: count) },
+                fd, reserving: byteCount, ordered: false,
+                work: { GammaRampReader.read(fileDescriptor: $0) },
                 finish: { [weak self] _, ramp, storage in
                     self?.finishedReading(ramp, storage: storage)
                 })

@@ -1,7 +1,7 @@
 import Glibc
 package import CompositorRenderRuntime
 internal import CompositorServer
-package import CompositorWaylandRuntime
+@testable package import CompositorWaylandRuntime
 package import NucleusConfig
 package import RenderServerRuntime
 package import Renderer
@@ -78,14 +78,15 @@ package final class WaylandRouterTestFixture {
         return desktop.outputs.reconcile()
     }
 
-    /// Minimizes or restores the window titled `title`, as the window
-    /// manager does. Returns false when no window has that title.
+    /// Minimizes or restores the window titled `title` as a taskbar does.
+    /// Returns false when no window has that title or it already is.
     @discardableResult
     package func setMinimized(_ minimized: Bool, windowTitled title: String) -> Bool {
         guard let window = desktop.server.windows.windows.first(where: { $0.title == title })
         else { return false }
-        window.minimized = minimized
-        return true
+        let driver = runtime.windowDriver
+        return minimized
+            ? driver.minimize(windowId: window.id) : driver.unminimize(windowId: window.id)
     }
 
     /// Run the next frame of each output among `outputIDs` (nil: every

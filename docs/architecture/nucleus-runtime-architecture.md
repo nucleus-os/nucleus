@@ -467,9 +467,9 @@ Destroying a window cancels its waiting transaction.
 - The server keeps what the render device can do: its main device, the
   DMA-BUF layouts it samples and the client color spaces it converts. They
   are fixed at bring-up, so the desktop advertises them and checks clients
-  against them without asking the renderer. Each output's
-  [controls](../../desktop/compositor/Sources/CompositorServer/OutputControls.swift)
-  belong to the output backend.
+  against them without asking the renderer. What an output's
+  [planes](../../desktop/compositor/Sources/CompositorServer/DisplayPlanes.swift)
+  can show belongs to the output backend.
 - The desktop owns [client synchronization](../../desktop/compositor/Sources/CompositorServer/ClientSynchronization.swift)
   on its own opening of the render node. It imports clients' syncobj
   timelines, waits for their acquire points and signals their release
@@ -630,12 +630,19 @@ The [desktop](../../desktop/compositor/Sources/RenderServerRuntime/Desktop.swift
 asks its [backend](../../desktop/compositor/Sources/CompositorRenderRuntime/OutputBackend.swift)
 for each frame with one immutable request. It names the output's binding
 and target and leases the scene revision with the lock composition that
-limits it. It also carries the output's cursor and the fullscreen client
-the display may scan out. Client images reach the renderer in one order
-with the requests: a frame shows every image sent before its request and
-none sent after. The backend gives every request exactly one reply:
+limits it. It also carries the output's cursor, the fullscreen client
+the display may scan out, and the output's color adjustment: night light
+and a client's gamma ramp. The desktop holds the adjustment, so it outlasts
+a mode change or a new binding. Client images reach the renderer in one
+order with the requests: a frame shows every image sent before its request
+and none sent after. The backend gives every request exactly one reply:
 submitted, unchanged, blocked, rejected or failed. A submitted frame then
 reports its flip or its discard.
+
+Nothing asks an output to present what it already shows. A request that
+finds nothing new is unchanged, and that reply paces the clients that
+committed for it. A window nothing shows can therefore commit freely
+without flipping a display.
 
 The reports on one output arrive in order. Nothing orders two outputs,
 or a report against what the desktop does meanwhile. The desktop
@@ -661,7 +668,7 @@ cannot supply its timestamp.
 
 ### Cursor, topology and publication
 
-Each display gets one [cursor image](../../desktop/compositor/Sources/CompositorServer/CursorPlane.swift)
+Each display gets one [cursor image](../../desktop/compositor/Sources/CompositorServer/DisplayPlanes.swift)
 in output pixels. Project the hot spot with that display's scale and
 clip the image at its edges. Lock and unlock revoke the previous
 client's cursor binding and outstanding image read. A hardware plane

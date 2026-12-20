@@ -1,4 +1,5 @@
 import Glibc
+import NucleusGraphics
 import Testing
 import WaylandTestSupport
 
@@ -6,22 +7,13 @@ import WaylandTestSupport
 
 @MainActor
 private final class GammaControlTestDelegate: GammaControlDelegate {
-    var applied: ([UInt16], [UInt16], [UInt16])?
+    var applied: OutputGammaRamp?
     var clearCount = 0
 
-    func gammaRampSize(output _: WlOutput?) -> UInt32 { 16 }
+    func takesGammaRamp(_: WlOutput) -> Bool { true }
 
-    func gammaApply(
-        output _: WlOutput?,
-        red: [UInt16],
-        green: [UInt16],
-        blue: [UInt16]
-    ) {
-        applied = (red, green, blue)
-    }
-
-    func gammaClear(output _: WlOutput?) {
-        clearCount += 1
+    func setGammaRamp(_ ramp: OutputGammaRamp?, on _: WlOutput) {
+        if let ramp { applied = ramp } else { clearCount += 1 }
     }
 }
 
@@ -85,10 +77,12 @@ struct GammaControlTests {
         client.pump()
         let initial = try #require(
             WireMessage.first(client.drainEvents(), object: controlID, opcode: 0))
-        #expect(initial.u32(0) == 16)
+        #expect(initial.u32(0) == 1024)
 
-        let channel = (0..<16).map { UInt16($0 * 257) }
-        let values = channel + channel + channel
+        let red = (0..<1024).map { UInt16($0 * 64) }
+        let green = red.map { $0 / 2 }
+        let blue = red.map { $0 / 4 }
+        let values = red + green + blue
         let descriptor = unsafe memfd_create("nucleus-gamma-test", 0)
         #expect(descriptor >= 0)
         let written = values.withUnsafeBytes {
@@ -110,18 +104,12 @@ struct GammaControlTests {
         // The first reactor turn can only submit. A later turn owns delivery.
         client.pump(1)
         #expect(delegate.applied == nil)
-        if transition == .removeOutput {
-            manager.outputRemoved(output)
-            manager.outputRestored(output)
-        }
+        if transition == .removeOutput { manager.outputRemoved(output) }
         client.pump()
         if transition != .unchanged {
             #expect(delegate.applied == nil)
         } else {
-            let applied = try #require(delegate.applied)
-            #expect(applied.0 == channel)
-            #expect(applied.1 == channel)
-            #expect(applied.2 == channel)
+            #expect(delegate.applied == OutputGammaRamp(red: red, green: green, blue: blue))
             var replacement = WireBuilder()
             replace(&replacement)
             try #require(client.send(replacement))
@@ -134,7 +122,7 @@ struct GammaControlTests {
             return
         }
         let next = try #require(WireMessage.first(events, object: 6, opcode: 0))
-        #expect(next.u32(0) == 16)
+        #expect(next.u32(0) == 1024)
     }
 
     @Test func malformedRampFailsAndClearsTheActiveControl() async throws {

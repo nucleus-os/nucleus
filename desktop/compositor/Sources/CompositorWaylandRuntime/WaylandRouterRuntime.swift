@@ -448,7 +448,6 @@ package final class WaylandRouterRuntime {
             output.apply(state)
             compositor.outputStateChanged(id: state.id)
             imageCopyCapture.outputChanged(state.id)
-            gamma.outputRestored(output)
             xdgShell.outputTopologyChanged()
             outputTopologyChangedForXwayland()
             return

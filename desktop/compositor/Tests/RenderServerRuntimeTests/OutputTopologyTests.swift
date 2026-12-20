@@ -63,7 +63,8 @@ private final class Topology {
         backend.render(
             OutputFrameRequest(
                 id: id, outputID: outputID, outputGeneration: generation, targetNs: targetNs,
-                publication: publication, cursor: nil, scanout: nil))
+                publication: publication, cursor: nil, colorAdjustment: OutputColorAdjustment(),
+                scanout: nil))
         let reply = backend.replies[outputID]
         #expect(reply?.request == id)
         return reply?.result
@@ -665,7 +666,8 @@ private final class RecordingSink: OutputPresentationSink {
         topology.backend.render(
             OutputFrameRequest(
                 id: FrameRequestID(serial: 1), outputID: 1, outputGeneration: replaced,
-                targetNs: 1_000_000_000, publication: publication, cursor: nil, scanout: nil))
+                targetNs: 1_000_000_000, publication: publication, cursor: nil,
+                colorAdjustment: OutputColorAdjustment(), scanout: nil))
         #expect(topology.backend.replies[1]?.result == .failed(.unavailable))
         #expect(topology.backend.submittedFrames == 0)
     }

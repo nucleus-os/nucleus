@@ -213,6 +213,7 @@ package final class DRMOutputBackend: OutputBackend {
         guard runtime.bindingGeneration(of: outputID) == request.outputGeneration else {
             return OutputFrameReply(request: request.id, result: .failed(.unavailable))
         }
+        runtime.renderer.setColorAdjustment(request.colorAdjustment, outputID: outputID)
         let rendered = runtime.renderOutput(
             outputID, adopted: request.publication, cursor: request.cursor,
             scanout: request.scanout)
@@ -492,23 +493,6 @@ package final class DRMOutputBackend: OutputBackend {
                     RenderDmabufFormat(format: $0.format, modifier: $0.modifier)
                 })
         }
-    }
-
-    package func gammaRampSize(outputID: UInt64) -> UInt32 {
-        presenter?.gammaRampSize(outputID: outputID) ?? 0
-    }
-
-    package func applyGamma(_ ramp: RenderGammaRamp) -> Bool {
-        presenter?.applyGamma(
-            outputID: ramp.outputID, red: ramp.red, green: ramp.green, blue: ramp.blue) ?? false
-    }
-
-    package func clearGamma(outputID: UInt64) {
-        presenter?.clearGamma(outputID: outputID)
-    }
-
-    package func forcePresent(outputID: UInt64) {
-        presenter?.forcePresent(outputID: outputID)
     }
 }
 

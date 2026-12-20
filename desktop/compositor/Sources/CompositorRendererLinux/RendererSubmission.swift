@@ -177,24 +177,6 @@ extension DRMScanoutPresenter {
         return CursorComposition(previous: binding.cursor.composed, image: binding.cursorPlan.image)
     }
 
-    /// The final pass applies gamma-control ramps, of one size on every
-    /// output.
-    package func gammaRampSize(outputID: UInt64) -> UInt32 {
-        bindings[outputID] == nil ? 0 : UInt32(OutputGammaRamp.size)
-    }
-
-    @discardableResult
-    package func applyGamma(
-        outputID: UInt64, red: [UInt16], green: [UInt16], blue: [UInt16]
-    ) -> Bool {
-        guard bindings[outputID] != nil else { return false }
-        return core.applyGammaRamp(outputID: outputID, red: red, green: green, blue: blue)
-    }
-
-    package func clearGamma(outputID: UInt64) {
-        core.setOutputGammaRamp(outputID: outputID, nil)
-    }
-
     /// Whether `outputID` can show `image` by its hardware plane alone.
     package func showsCursorOnPlane(_ image: OutputCursor?, outputID: UInt64) -> Bool {
         guard let binding = bindings[outputID] else { return false }
@@ -224,27 +206,25 @@ extension DRMScanoutPresenter {
         return true
     }
 
+    /// The cursor changed, or a capture waits for what the display scans out.
     package func wantsPresent(
         _ outputID: UInt64
     ) -> Bool {
         guard let binding = bindings[outputID] else { return false }
         return binding.cursor.needsPresent(of: binding.requestedCursor)
-            || forcedPresentOutputIDs.contains(outputID)
-    }
-
-    package func forcePresent(outputID: UInt64) {
-        forcedPresentOutputIDs.insert(outputID)
+            || writebackRequests[outputID] != nil
     }
 
     /// Capture the next frame `outputID` scans out, as its CRTC's writeback
     /// connector writes it: the pixels the display controller composes,
-    /// cursor plane included. `completion` runs once with the frame, or with
-    /// nil when the commit fails or the output goes away. The frame arrives
-    /// from ``handleDrmEvents()`` once the controller finished writing it,
-    /// which on a controller that composes on the CPU is well after the flip.
-    /// A newer capture of the same output replaces a pending one.
-    /// Returns false, without calling `completion`, when the output has no
-    /// writeback connector.
+    /// cursor plane included. That frame presents even when it shows nothing
+    /// new. `completion` runs once with the frame, or with nil when the commit
+    /// fails or the output goes away. The frame arrives from
+    /// ``handleDrmEvents()`` once the controller finished writing it, which on
+    /// a controller that composes on the CPU is well after the flip. A newer
+    /// capture of the same output replaces a pending one. Returns false,
+    /// without calling `completion`, when the output has no writeback
+    /// connector.
     package func captureNextScannedOutFrame(
         outputID: UInt64, completion: @escaping @MainActor (WritebackFrame?) -> Void
     ) -> Bool {
@@ -254,7 +234,6 @@ extension DRMScanoutPresenter {
                 height: binding.drm.height, completion: completion)
         else { return false }
         writebackRequests.updateValue(capture, forKey: outputID)?.abandon()
-        forcedPresentOutputIDs.insert(outputID)
         return true
     }
 
@@ -487,7 +466,6 @@ extension DRMScanoutPresenter {
                 presentationSubmissionID
             binding.pendingRenderSync = sync
             sync.closeSyncFd()
-            forcedPresentOutputIDs.remove(outputID)
             binding.accepted = AcceptedOutputFrame(
                 submissionID: presentationSubmissionID, frameSerial: sync.submissionSerial,
                 acceptedNs: acceptedNs, contributions: core.lastFrameContributions)
@@ -565,7 +543,6 @@ extension DRMScanoutPresenter {
             presentationSubmissionID
         binding.pendingRenderSync = nil
         renderer.noteScannedOutDirectly(clientSurfaceID)
-        forcedPresentOutputIDs.remove(outputID)
         // The framebuffer holds the import the surface's texture does.
         binding.accepted = AcceptedOutputFrame(
             submissionID: presentationSubmissionID, frameSerial: nil, acceptedNs: acceptedNs,

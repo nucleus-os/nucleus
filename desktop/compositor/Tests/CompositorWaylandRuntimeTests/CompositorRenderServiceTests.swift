@@ -148,8 +148,6 @@ final class RenderServiceSpy: CompositorRenderService {
         dmabufProbes.append((buffer, answer))
     }
 
-    func setNightLight(kelvin: Double?) {}
-
     var releasedFrameCopies: [(id: UInt64, cursor: OutputCursor?)] = []
     var layerCopies:
         [(
@@ -284,21 +282,21 @@ final class RenderServiceSpy: CompositorRenderService {
     #expect(display.used[.snapshots] == 0)
 }
 
-/// Clients are answered from the device's facts and the outputs' controls,
-/// and told of nothing before either is there.
+/// Clients are answered from the render device's facts and told of nothing
+/// before there is one.
 @MainActor
-@Test func clientsAreAnsweredFromTheDevicesFactsAndTheOutputsControls() {
+@Test func clientsAreAnsweredFromTheDevicesFacts() {
     let graph = WaylandTestGraph()
     let server = graph.server
+    let shown = testOutput(id: 4, pixelWidth: 800, pixelHeight: 600, name: "SHOWN")
+    server.layout.addDisplay(shown)
 
     let driver = RouterRenderDriver(
         server: server, frameCopies: FrameCopyScheduler(server: server))
     #expect(driver.dmabufSupportedFormats().isEmpty)
-    #expect(driver.gammaRampSize(output: nil) == 0)
+    #expect(!driver.takesGammaRamp(WlOutput(state: shown)))
 
-    let outputs = OutputControlsSpy()
     server.renderDevice = RenderServiceSpy.deviceFacts
-    server.outputControls = outputs
 
     #expect(driver.dmabufMainDevice() == 9)
     #expect(
@@ -306,21 +304,9 @@ final class RenderServiceSpy: CompositorRenderService {
             DmabufFormat(format: 0x3432_5258, modifier: 11),
             DmabufFormat(format: 0x3432_5241, modifier: 12),
         ])
-    #expect(driver.gammaRampSize(output: nil) == 256)
-    driver.gammaApply(
-        output: nil,
-        red: [1, 2],
-        green: [3, 4],
-        blue: [5, 6])
-    #expect(
-        outputs.gammaRamp
-            == RenderGammaRamp(
-                outputID: 0,
-                red: [1, 2],
-                green: [3, 4],
-                blue: [5, 6]))
-    driver.gammaClear(output: nil)
-    #expect(outputs.clearedOutputID == 0)
+    #expect(driver.takesGammaRamp(WlOutput(state: shown)))
+    let gone = testOutput(id: 5, pixelWidth: 800, pixelHeight: 600, name: "GONE")
+    #expect(!driver.takesGammaRamp(WlOutput(state: gone)))
 }
 
 @MainActor

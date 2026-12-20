@@ -137,7 +137,6 @@ internal import VulkanC
             [:]
     var scanoutEligibilityChangeCount: UInt64 = 0
 
-    var forcedPresentOutputIDs: Set<UInt64> = []
     /// Captures waiting for their output's next commit, captures whose
     /// commit awaits its flip, and flipped captures the controller is still
     /// writing.
