@@ -269,6 +269,71 @@ func (installation Installation) ClangFlags() []string {
 	}
 }
 
+// SwiftReproducible are the flags that keep a compile's bytes the same
+// wherever the checkout and the action's directory are: paths under either
+// are written relative to it, and the object holds neither the compiler's
+// hash of its own unmapped state nor references to its module cache.
+func (installation Installation) SwiftReproducible(workspace, directory string) []string {
+	return []string{
+		"-g", "-debug-info-format=codeview",
+		"-file-prefix-map", workspace + "=.", "-file-prefix-map", directory + "=.",
+		"-module-cache-path", filepath.Join(directory, "modules"),
+		"-Xfrontend", "-disable-incremental-llvm-codegen", "-Xfrontend", "-no-clang-module-breadcrumbs",
+	}
+}
+
+// ClangReproducible are SwiftReproducible's counterparts for clang, whose
+// objects would also hold its command line and the time.
+func (installation Installation) ClangReproducible(workspace, directory string) []string {
+	return []string{
+		"-g", "-gcodeview", "-gno-codeview-command-line", "-mno-incremental-linker-compatible",
+		"-ffile-prefix-map=" + workspace + "=.", "-ffile-prefix-map=" + directory + "=.", "-ffile-compilation-dir=.",
+	}
+}
+
+// LinkReproducible are swiftc's arguments that stamp a program with what it
+// holds in place of the time, and name its debug file without a directory.
+func (installation Installation) LinkReproducible() []string {
+	return []string{"-g", "-debug-info-format=codeview", "-Xlinker", "/Brepro", "-Xlinker", "/PDBALTPATH:%_PDB%"}
+}
+
+// CxxHeaders is the directory of what a C++ header generated for a Swift
+// module includes.
+func (installation Installation) CxxHeaders() string {
+	return filepath.Join(installation.toolchain(), "lib", "swift")
+}
+
+// SwiftTesting is how a test program is compiled, linked and started.
+type SwiftTesting struct {
+	Compile, Link []string
+	// Libraries is the directory of the libraries the program loads.
+	Libraries string
+}
+
+// Testing returns the toolchain's own Swift Testing.
+func (installation Installation) Testing() SwiftTesting {
+	usr := filepath.Join(installation.Swift, "Platforms", installation.versions[Swift], "Windows.platform", "Developer", "Library",
+		"Testing-"+installation.versions[Swift], "usr")
+	modules := filepath.Join(usr, "lib", "swift", "windows")
+	return SwiftTesting{
+		Compile:   []string{"-I", modules, "-load-plugin-library", filepath.Join(installation.toolchain(), "bin", "TestingMacros.dll")},
+		Link:      []string{"-L", filepath.Join(modules, "x86_64")},
+		Libraries: filepath.Join(usr, "bin64"),
+	}
+}
+
+// Search returns environment with directory first among those a program and
+// its libraries are found in.
+func Search(environment []string, directory string) []string {
+	found := slices.Clone(environment)
+	for index, variable := range found {
+		if path, ok := strings.CutPrefix(variable, "PATH="); ok {
+			found[index] = "PATH=" + directory + ";" + path
+		}
+	}
+	return found
+}
+
 // Action returns the root and the environment of an action that owns
 // directory. The root shows the role's trees to read and the directory to
 // write. The environment is fixed, and nothing of the caller's reaches the
@@ -290,17 +355,29 @@ func (installation Installation) Action(directory string) (*process.Root, []stri
 	root.Write(directory)
 	system := os.Getenv("SystemRoot")
 	runtimes := filepath.Join(installation.Swift, "Runtimes", installation.versions[Swift], "usr", "bin")
-	var libraries []string
+	var headers, libraries []string
 	for _, tool := range []string{Toolset, WindowsSDK} {
 		base, parts := installation.parts(tool)
 		for _, part := range parts {
 			if filepath.Base(part) == "x64" {
 				libraries = append(libraries, filepath.Join(base, part))
+			} else {
+				headers = append(headers, filepath.Join(base, part))
 			}
 		}
 	}
 	return root, []string{
-		// swiftc tells its linker of the SDK and not of the toolset.
+		// swiftc tells its linker of the SDK and not of the toolset, and a
+		// compiler it starts to build a module from its interface of
+		// neither. Both read what a developer prompt would set.
+		"INCLUDE=" + strings.Join(headers, ";"),
+		"UCRTVersion=" + installation.versions[WindowsSDK],
+		"UniversalCRTSdkDir=" + installation.Kit + `\`,
+		"VCToolsInstallDir=" + installation.Toolset + `\`,
+		"VCToolsVersion=" + installation.versions[Toolset],
+		"VSCMD_ARG_TGT_ARCH=x64",
+		"WindowsSdkDir=" + installation.Kit + `\`,
+		"WindowsSDKVersion=" + installation.versions[WindowsSDK] + `\`,
 		"LIB=" + strings.Join(libraries, ";"),
 		// The container's temporary directory is under LOCALAPPDATA.
 		"LOCALAPPDATA=" + local,

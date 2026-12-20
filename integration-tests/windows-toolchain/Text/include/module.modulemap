@@ -1,0 +1,5 @@
+module Text {
+    header "text.hpp"
+    requires cplusplus
+    export *
+}

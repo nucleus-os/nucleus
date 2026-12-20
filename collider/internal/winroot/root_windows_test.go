@@ -121,15 +121,13 @@ func build(t *testing.T, installation Installation, directory string) (map[strin
 		}
 		return strings.TrimSpace(string(output))
 	}
-	run(installation.Tool("clang++"), append(installation.ClangFlags(), "-c", "-std=c++20", "-O2", "-g", "-gcodeview",
-		"-gno-codeview-command-line",
-		"-ffile-prefix-map="+directory+"=.", "-ffile-compilation-dir=.", "-mno-incremental-linker-compatible", "-I", "Text/include", "Text/text.cpp", "-o", "text.obj")...)
-	run(installation.Tool("swiftc"), append(installation.SwiftFlags(), "-c", "-O", "-wmo", "-g", "-debug-info-format=codeview",
-		"-cxx-interoperability-mode=default", "-file-prefix-map", directory+"=.", "-module-cache-path", "modules",
-		"-Xfrontend", "-disable-incremental-llvm-codegen", "-Xfrontend", "-no-clang-module-breadcrumbs",
+	clang := append(installation.ClangFlags(), installation.ClangReproducible(directory, directory)...)
+	run(installation.Tool("clang++"), append(clang, "-c", "-std=c++20", "-O2", "-I", "Text/include", "Text/text.cpp", "-o", "text.obj")...)
+	swift := append(installation.SwiftFlags(), installation.SwiftReproducible(directory, directory)...)
+	run(installation.Tool("swiftc"), append(swift, "-c", "-O", "-wmo", "-cxx-interoperability-mode=default",
 		"-I", "Text/include", "-module-name", "main", "main.swift", "-o", "main.obj")...)
-	run(installation.Tool("swiftc"), append(installation.SwiftFlags(), "-g", "-debug-info-format=codeview",
-		"main.obj", "text.obj", "-Xlinker", "/Brepro", "-Xlinker", "/PDBALTPATH:%_PDB%", "-o", "main.exe")...)
+	link := append(installation.SwiftFlags(), installation.LinkReproducible()...)
+	run(installation.Tool("swiftc"), append(link, "main.obj", "text.obj", "-o", "main.exe")...)
 	products := map[string][]byte{}
 	for _, name := range []string{"text.obj", "main.obj", "main.exe"} {
 		if products[name], err = os.ReadFile(filepath.Join(directory, name)); err != nil {

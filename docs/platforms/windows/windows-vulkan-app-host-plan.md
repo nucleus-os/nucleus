@@ -213,6 +213,18 @@ Collider builds, runs, and tests on Windows:
 - **Setup.** `collider setup` reports what differs from the role, and
   `--install` runs the pinned Swift installer after verifying it. The Visual
   Studio installer adds the other two trees, under the host's license.
+- **Fixture.** `test.fixture.windows-x86_64` builds
+  `integration-tests/windows-toolchain` and runs its Swift Testing tests, each
+  step in the container: C++ over the standard library, Swift and C++ calling
+  each other, Foundation and Swift concurrency. It passes on
+  `windows-2025-vs2026` and resolves from the cache when nothing changed.
+  Collider selects it by name until the role has hosted jobs. It does not run
+  under MSVC's runtime validation yet. Two rules come from it:
+  - The container's environment names the toolset and the SDK as a developer
+    prompt does. `swiftc` passes its own flags for them to no compiler that it
+    starts to build a module from its interface, such as `Testing`.
+  - A Swift module that C++ calls has another name than its types. The
+    generated header does not compile in Clang when a class shares it.
 - **Launcher.** `tools/collider.ps1` does what the shell launcher
   does: verifies the pinned Go, builds Collider into its cache, and runs it.
   The `collider` command resolves to it on Windows.

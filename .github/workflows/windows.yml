@@ -31,4 +31,6 @@ jobs:
           go vet ./...
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           go test -timeout 10m ./...
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          go run ./cmd/collider test fixture.windows-x86_64
           exit $LASTEXITCODE

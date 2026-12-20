@@ -52,6 +52,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/webskia"
 	"github.com/nucleus-os/nucleus/collider/internal/webthreads"
 	"github.com/nucleus-os/nucleus/collider/internal/windispatch"
+	"github.com/nucleus-os/nucleus/collider/internal/winfixture"
 )
 
 // Generators are the generators whose trees the checkout commits.
@@ -88,7 +89,7 @@ func Tasks(test framework.Configuration) []task.Task { return From(Graph(), test
 func Local(test framework.Configuration, patterns []string) []task.Task {
 	graph := Graph()
 	tasks := From(graph, test)
-	local := append(windispatch.Tasks(), swifttesting.Task())
+	local := append(windispatch.Tasks(), swifttesting.Task(), winfixture.Task())
 	if test.Name == framework.Release.Name {
 		applemodule.Attach(tasks, framework.Build{Graph: graph, Role: role.MacOS, Configuration: test})
 		for _, owner := range []string{role.Linux, role.MacOS} {
