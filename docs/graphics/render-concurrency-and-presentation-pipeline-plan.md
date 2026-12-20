@@ -307,9 +307,9 @@ Retire shared buffers after the last output, capture or submission use.
 
 ## Phase 3 — Separate rendering, GPU submission and display ownership
 
-Work in this order. The request and outcome contract is in place and the
-renderer runs on [its own thread](#the-render-owner). Stall its recording as
-[below](#move-each-owner) and give it the release of staging memory. Then
+Work in this order. The request and outcome contract is in place, the
+renderer runs on [its own thread](#the-render-owner) and nothing waits for
+it while it is stopped. Give it the release of staging memory. Then
 move the display owner and run the driver stall. The display owner waits
 on [its own ring](native-render-qualification.md#reactor-resume-after-idle).
 Finish the three ownership baselines in Phase 1 before comparing executors.
@@ -430,6 +430,14 @@ let an output turn ready before the reply that says it could not take a
 frame. On December 20, 2026 the DRM lane and the virtual sessions passed on
 the RTX 4090 with the renderer on its thread.
 
+The [stall test](../../integration-tests/session/Tests/SessionIntegrationTests/RendererStallTests.swift)
+stops that thread alone in the shipped compositor, between two frames, while
+a client draws on two outputs. The key struck, the client's request and the
+flip of the frame already accepted all arrive before the thread goes on, and
+no further frame does. Drawing then resumes on both outputs. Stopping the
+desktop's thread instead delivers none of them and fails the test. On
+December 20, 2026 it passed on the RTX 4090.
+
 The display device stays on the main actor. Its owner's move ends three
 things that rest on that: the desktop asks its planes and gets the answer
 at once, the reactor waits for its flips and completion fences, and its
@@ -437,15 +445,14 @@ last release runs on the main actor.
 
 ### Move each owner
 
-Stall recording with input, a Wayland request and an
-accepted flip pending. Require the desktop to dispatch both requests and
-the display owner to service the flip before releasing the stall. Then
-hold one display's credit and require another eligible output to advance.
-Keep this test independent of GPU speed. Measure service tails on physical
-outputs against the frozen workload separately.
+Keep the [stall test](#the-render-owner) passing as each owner moves. Once
+the display has its own, stop the desktop's thread too and require the
+accepted flip. Then hold one display's credit and require another eligible
+output to advance. Keep these tests independent of GPU speed. Measure
+service tails on physical outputs against the frozen workload separately.
 
-A suspended recorder holds no driver lock, so that test alone cannot
-prove independence. Destroying staging on a worker has already
+A renderer stopped between frames holds no driver lock, so that test alone
+cannot prove independence. Destroying staging on a worker has already
 [overlapped an upload](native-render-qualification.md#staging-destruction-at-output-idle)
 with lock waits on the main thread. Repeat the stall with the render
 owner churning image and staging allocation, upload and destruction on
