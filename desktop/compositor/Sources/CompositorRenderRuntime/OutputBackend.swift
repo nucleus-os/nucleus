@@ -58,6 +58,9 @@ package struct OutputPresentation: Sendable, Equatable {
     /// When the frame was ready to flip: its commit, or the completion of
     /// its render if later. Nil when the backend cannot tell.
     package var readyNs: UInt64?
+    /// Measured GPU work for a composition without client acquire waits.
+    /// Direct scanout and submissions without timing leave it absent.
+    package var unblockedGpuNs: UInt64?
 
     package init(
         outputID: UInt64, outputGeneration: UInt64, submissionID: UInt64,

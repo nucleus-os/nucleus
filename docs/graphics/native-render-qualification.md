@@ -1470,9 +1470,41 @@ rounds and three of four capped rounds. In both 256-row capped rounds,
 four submissions first fit within eight refreshes at submissions 25 and
 15, versus four in both baseline rounds. The service logged the floor
 649 and 410 ms after the burst began, versus 154 and 144 ms. No late
-frame had GPU execution below 1 ms. The comparison leaves cold wake
-unresolved. Test the sustained trigger separately with feedback-paced
-clients that produce no advance signal.
+frame had GPU execution below 1 ms.
+
+##### Sustained composition after cold GPU misses
+
+Replay the preceding capped session with the [lease rule](../architecture/nucleus-runtime-architecture.md#gpu-clocks).
+Match each request to the previous flip and check submission, target,
+readiness, GPU execution and client acquire waits. The two slow 256-row
+rounds qualified on submission three at 59 and 50 ms, versus submissions
+25 and 15 at 592 and 335 ms under the cadence rule alone.
+
+Repeat the eight rounds with both triggers active. Keep the floors,
+five-second hold, physical output and workload unchanged. All 256
+updates matched GPU and readiness records with zero client acquire
+fences. The floor was already held before the first unkeyed burst.
+Exclude that pair from both sessions. Across matched unkeyed rounds
+3, 5 and 7, the new trigger qualified on submission three at 51, 50
+and 50 ms. The service logged both floors set at 107, 122 and 125 ms,
+compared with 649, 143 and 410 ms. The cadence rule alone would have
+qualified on submissions 5, 4 and 4 of the new trace. The baseline's
+longest stalls did not recur before activation, so the difference in
+service times cannot all be attributed to the new trigger.
+
+| Unkeyed rounds | First presentation ms | First frames late | Subsequent frames late / 93 | Gaps / 93 | Mean span ms |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Cadence | 24.72, 17.23, 17.07 | 2 | 43 | 70 | 552.86 |
+| Both triggers | 16.53, 17.55, 16.53 | 3 | 8 | 53 | 422.13 |
+
+All 93 unkeyed follow-ups still targeted the second refresh. Both
+sessions had zero keyed gaps and late frames in the matched pairs.
+At 250 ms sampling, mean board power during the first unkeyed second
+rose from 26.79 to 38.23 W. The eight-second mean was 34.26 versus
+33.51 W and the preceding two seconds averaged 14.86 versus 13.39 W.
+Memory was at 405 MHz throughout the sampled pre-burst intervals.
+One session each cannot establish an energy saving. The trigger aids
+recovery after misses. First presentation still needs advance demand.
 
 ### Moving the physical output
 

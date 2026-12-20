@@ -1085,8 +1085,14 @@ mechanism, and never holds them high otherwise.
   active animation requests the same lease before rendering, even when
   the animation begins during the latch. A commit at latch gives little
   lead for the first frame. Four composed submissions within eight
-  refreshes also hold the lease. Cold frames can arrive too slowly to
-  qualify. The compositor releases it after all three have been quiet for
+  refreshes also hold the lease. When feedback from a cold GPU slows
+  submissions, [two consecutive overruns](../graphics/native-render-qualification.md#sustained-composition-after-cold-gpu-misses)
+  qualify the next composition. Each must submit before target, become
+  ready late and spend more than half a refresh on the GPU without a
+  client acquire fence. The second and third requests must each arrive
+  within one refresh of the preceding flip or already be queued on the
+  same output generation at the same rate. Missing evidence leaves
+  the cadence rule in effect. The lease lapses after all sources have been quiet for
   5 s. Occasional redraws, such as a blinking cursor, and client buffers
   scanned out directly take none. A machine without the service, or a GPU
   the service refuses, stops the compositor asking for the session.

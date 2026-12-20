@@ -355,7 +355,9 @@ with actual animation commits. Measure first presentation separately
 from sustained cost and measure added holds during ordinary window use.
 Include a client paced by presentation feedback after idle. Check
 [when the sustained trigger first qualifies](../../graphics/native-render-qualification.md#wake-and-target-selection)
-against the first drop in GPU execution time. Compare advance notice
+against the first drop in GPU execution time. Include the
+[repeated overrun trigger](../../graphics/native-render-qualification.md#sustained-composition-after-cold-gpu-misses)
+and check its first-second power cost. Compare advance notice
 of animation with redraws that have no advance signal.
 Repeat [sustained updates without input](../../graphics/native-render-qualification.md#input-and-gpu-performance)
 on each placement through lease expiry. Correlate readiness with link

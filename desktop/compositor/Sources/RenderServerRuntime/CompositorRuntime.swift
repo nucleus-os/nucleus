@@ -158,9 +158,10 @@ final class CompositorRuntime {
             guard let self, !paused, !exitRequested else { return }
             performanceLease?.noteMotionDemand(nowNs: Self.monotonicNowNs())
         }
-        desktop.onComposition = { [weak self] refreshNs in
+        desktop.onComposition = { [weak self] refreshNs, repeatedOverrun in
             self?.performanceLease?.noteComposition(
-                nowNs: Self.monotonicNowNs(), refreshNs: refreshNs)
+                nowNs: Self.monotonicNowNs(), refreshNs: refreshNs,
+                repeatedOverrun: repeatedOverrun)
         }
     }
 

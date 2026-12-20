@@ -6,10 +6,8 @@
 //
 // - Input or a committed window animation. A window can open without
 //   input, and a cold GPU can be too slow to qualify as sustained.
-// - Sustained composition: frames composed at least every other refresh,
-//   as a client that redraws continuously causes. The driver does not raise
-//   its clocks for a few milliseconds of work per refresh, so those frames
-//   otherwise miss their refresh for as long as they last.
+// - Sustained composition: frequent submissions, or continued work after
+//   two GPU overruns when feedback paces the client below that rate.
 //
 // Occasional redraws, such as a blinking cursor, hold nothing.
 //
@@ -17,7 +15,46 @@
 // releases it. A machine without the service, or a GPU the service refuses,
 // stops the compositor asking for the rest of the session.
 
+internal import CompositorRenderRuntime
+internal import CompositorServer
 import Glibc
+
+/// Keep only a consecutive run on one output. The ordinary cadence rule
+/// still covers interleaved outputs and devices without GPU timestamps.
+struct CompositionOverruns {
+    private var last: (output: UInt64, generation: UInt64, flip: UInt64, refresh: UInt64)?
+    private var repeated = false
+
+    private func follows(
+        output: UInt64, generation: UInt64, clock: PresentationClock, request: UInt64?
+    ) -> Bool {
+        guard let last, let request, last.output == output, last.generation == generation,
+            last.refresh == clock.refreshNs, last.flip == clock.lastFlipNs
+        else { return false }
+        return request <= last.flip || request - last.flip <= last.refresh
+    }
+
+    mutating func presented(_ frame: OutputPresentation, clock: PresentationClock) {
+        guard case .frame(_, let timing) = clock.flight,
+            let commit = timing.commitNs, commit < timing.targetNs,
+            let ready = frame.readyNs, ready > timing.targetNs,
+            let gpu = frame.unblockedGpuNs, gpu > clock.refreshNs / 2
+        else {
+            self = Self()
+            return
+        }
+        repeated = follows(
+            output: frame.outputID, generation: frame.outputGeneration, clock: clock,
+            request: timing.requestedNs)
+        last = (frame.outputID, frame.outputGeneration, frame.presentationNs, clock.refreshNs)
+    }
+
+    func continues(
+        output: UInt64, generation: UInt64, clock: PresentationClock, request: UInt64?
+    ) -> Bool {
+        repeated && follows(output: output, generation: generation, clock: clock, request: request)
+    }
+}
 
 package final class GPUPerformanceLease {
     /// Where the service listens.
@@ -70,13 +107,17 @@ package final class GPUPerformanceLease {
     /// A frame was composed on an output that refreshes every `refreshNs`.
     /// Once composition is sustained, each frame holds the lease from now
     /// for the hold time.
-    package func noteComposition(nowNs: UInt64, refreshNs: UInt64) {
+    package func noteComposition(
+        nowNs: UInt64, refreshNs: UInt64, repeatedOverrun: Bool = false
+    ) {
         if compositions.count == Self.sustainedFrames { compositions.removeFirst() }
         compositions.append(nowNs)
-        guard compositions.count == Self.sustainedFrames,
-            nowNs &- compositions[0] <= Self.sustainedRefreshes &* refreshNs
-        else { return }
-        noteMotionDemand(nowNs: nowNs)
+        if repeatedOverrun
+            || (compositions.count == Self.sustainedFrames
+                && nowNs &- compositions[0] <= Self.sustainedRefreshes &* refreshNs)
+        {
+            noteMotionDemand(nowNs: nowNs)
+        }
     }
 
     /// Read the service's answer, and release the lease once demand has

@@ -1,4 +1,5 @@
 import CompositorRenderRuntime
+import CompositorServer
 import CompositorWindowScene
 import Foundation
 import Glibc
@@ -153,6 +154,69 @@ private final class Service {
         // It lapses the hold time after the frames stop.
         lease.update(nowNs: start + 3 * refresh + 5 * Self.second)
         #expect(!lease.isHeld)
+    }
+
+    enum Feedback: CaseIterable {
+        case continued, idle, cpu, unknown, short, ready, oneMiss, direct, cursor, replaced
+    }
+
+    @MainActor
+    @Test(arguments: Feedback.allCases)
+    func slowFeedbackNeedsTwoGpuMissesAndMoreComposition(_ scenario: Feedback) throws {
+        let service = try Service()
+        let lease = GPUPerformanceLease(renderNode: "renderD128", socketPath: service.path)
+        let fixture = try #require(
+            WaylandRouterTestFixture(
+                outputs: [.init(id: 1, pixelWidth: 800, pixelHeight: 600)], startNs: Self.second))
+        let desktop = fixture.desktop
+        let display = try #require(desktop.server.layout.display(id: 1))
+        let refresh: UInt64 = 8_333_333
+        display.clock = PresentationClock(refreshNs: refresh)
+        desktop.onComposition = { period, repeated in
+            lease.noteComposition(
+                nowNs: fixture.backend.nowNs, refreshNs: period, repeatedOverrun: repeated)
+        }
+        defer { desktop.onComposition = nil }
+        var phase = Self.second
+        _ = display.clock.submitted(nowNs: phase, compiledPipelines: 0)
+        display.clock.presented(atNs: phase, readyNs: nil, nowNs: phase)
+        for id: UInt64 in 1...3 {
+            #expect(!lease.isHeld)
+            let last = id == 3
+            if last && scenario == .cursor {
+                desktop.outputCursorSubmitted(outputID: 1)
+                display.clock.cursorCommitted()
+                desktop.outputCursorPresented(outputID: 1, presentationNs: phase + 1, sequence: id)
+                #expect(!lease.isHeld)
+            }
+            let request = phase + (last && scenario == .idle ? Self.second : 100_000)
+            display.clock.request(.surfaceDamage, nowNs: request)
+            let tick = try #require(display.clock.nextTickNs)
+            let started = display.clock.tick(nowNs: tick)
+            let target = try #require(started)
+            fixture.backend.advance(toNanoseconds: scenario == .cpu ? target : tick)
+            let direct = last && scenario == .direct
+            desktop.outputSubmitted(
+                OutputSubmission(
+                    outputID: 1, outputGeneration: last && scenario == .replaced ? 2 : 1,
+                    submissionID: id,
+                    contributions: direct
+                        ? [.direct(clientSurfaceID: 7, width: 800, height: 600)] : [],
+                    compiledPipelines: 0))
+            if last { break }
+            phase += 3 * refresh
+            fixture.backend.advance(toNanoseconds: phase)
+            let onTime = scenario == .ready || (scenario == .oneMiss && id == 1)
+            var frame = OutputPresentation(
+                outputID: 1, outputGeneration: 1, submissionID: id,
+                presentationNs: phase, sequence: id, variableRefresh: false, hardwareFlip: true,
+                readyNs: onTime ? target : phase - 100_000)
+            if scenario != .unknown {
+                frame.unblockedGpuNs = scenario == .short ? refresh / 2 : 2 * refresh
+            }
+            desktop.outputPresented(frame)
+        }
+        #expect(lease.isHeld == (scenario == .continued))
     }
 
     @Test func aRefusedLeaseIsNotAskedForAgain() throws {
