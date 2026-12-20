@@ -16,31 +16,38 @@ package enum WpSecurityContextManagerV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == WpSecurityContextManagerV1Client {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_wp_security_context_manager_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func createListener(listen_fd: consuming WaylandClientOwnedFileDescriptor, close_fd: consuming WaylandClientOwnedFileDescriptor) throws(WaylandProxyError) -> WaylandProxy<WpSecurityContextV1Client> {
-        let _proxy = try unsafe requireNativeProxy()
-        let _listen_fdDescriptor = listen_fd.take()
-        defer {
-            WaylandClientOwnedFileDescriptor.closeTransferred(
-                _listen_fdDescriptor)
+        let _key = try checkedID(in: session)
+        let _listen_fdRight = ClientRight(listen_fd.take())
+        let _close_fdRight = ClientRight(close_fd.take())
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 2) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _listen_fdDescriptor = _listen_fdRight.take()
+            defer {
+                WaylandClientOwnedFileDescriptor.closeTransferred(_listen_fdDescriptor)
+            }
+            let _close_fdDescriptor = _close_fdRight.take()
+            defer {
+                WaylandClientOwnedFileDescriptor.closeTransferred(_close_fdDescriptor)
+            }
+            guard let _created = unsafe swift_wayland_client_request_wp_security_context_manager_v1_create_listener(_proxy, _listen_fdDescriptor, _close_fdDescriptor) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, WpSecurityContextV1Client.self)
         }
-        let _close_fdDescriptor = close_fd.take()
-        defer {
-            WaylandClientOwnedFileDescriptor.closeTransferred(
-                _close_fdDescriptor)
-        }
-        guard let _created = unsafe swift_wayland_client_request_wp_security_context_manager_v1_create_listener(_proxy, _listen_fdDescriptor, _close_fdDescriptor) else {
-            throw WaylandProxyError.proxyCreationFailed
-        }
-        return unsafe makeOwnedProxy(
-            adopting: _created, WpSecurityContextV1Client.self, retaining: [])
+        return WaylandProxy<WpSecurityContextV1Client>(session: session, route: _route, retaining: [self])
     }
 }
 #endif

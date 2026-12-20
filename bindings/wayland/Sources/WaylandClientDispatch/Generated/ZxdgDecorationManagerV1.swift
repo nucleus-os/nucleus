@@ -16,22 +16,32 @@ package enum ZxdgDecorationManagerV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ZxdgDecorationManagerV1Client {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_zxdg_decoration_manager_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func getToplevelDecoration(toplevel: WaylandProxy<XdgToplevelClient>) throws(WaylandProxyError) -> WaylandProxy<ZxdgToplevelDecorationV1Client> {
-        let _proxy = try unsafe requireNativeProxy()
-        let _toplevelProxy = try unsafe toplevel.requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_zxdg_decoration_manager_v1_get_toplevel_decoration(_proxy, _toplevelProxy) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _toplevelKey = try toplevel.checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _toplevelProxy = try unsafe native.proxy(_toplevelKey)
+            guard let _created = unsafe swift_wayland_client_request_zxdg_decoration_manager_v1_get_toplevel_decoration(_proxy, _toplevelProxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, ZxdgToplevelDecorationV1Client.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, ZxdgToplevelDecorationV1Client.self, retaining: [toplevel])
+        return WaylandProxy<ZxdgToplevelDecorationV1Client>(session: session, route: _route, retaining: [self] + ([toplevel] as [AnyObject?]).compactMap {
+                $0
+            })
     }
 }
 #endif

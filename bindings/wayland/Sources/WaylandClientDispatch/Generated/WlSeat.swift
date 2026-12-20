@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for wl_seat.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package import WaylandProtocolTypes
 package enum WlSeatClient: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
@@ -17,41 +17,56 @@ package enum WlSeatClient: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == WlSeatClient {
     func getPointer() throws(WaylandProxyError) -> WaylandProxy<WlPointerClient> {
-        let _proxy = try unsafe requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_wl_seat_get_pointer(_proxy) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            guard let _created = unsafe swift_wayland_client_request_wl_seat_get_pointer(_proxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, WlPointerClient.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, WlPointerClient.self, retaining: [])
+        return WaylandProxy<WlPointerClient>(session: session, route: _route, retaining: [self])
     }
     func getKeyboard() throws(WaylandProxyError) -> WaylandProxy<WlKeyboardClient> {
-        let _proxy = try unsafe requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_wl_seat_get_keyboard(_proxy) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            guard let _created = unsafe swift_wayland_client_request_wl_seat_get_keyboard(_proxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, WlKeyboardClient.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, WlKeyboardClient.self, retaining: [])
+        return WaylandProxy<WlKeyboardClient>(session: session, route: _route, retaining: [self])
     }
     func getTouch() throws(WaylandProxyError) -> WaylandProxy<WlTouchClient> {
-        let _proxy = try unsafe requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_wl_seat_get_touch(_proxy) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            guard let _created = unsafe swift_wayland_client_request_wl_seat_get_touch(_proxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, WlTouchClient.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, WlTouchClient.self, retaining: [])
+        return WaylandProxy<WlTouchClient>(session: session, route: _route, retaining: [self])
     }
     func release() throws(WaylandProxyError) {
         guard version >= 5 else {
             throw .unsupportedVersion(
                 required: 5, actual: version)
         }
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_wl_seat_release(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
 }
 @MainActor
@@ -60,42 +75,42 @@ package protocol WlSeatEvents: AnyObject {
     func name(_ proxy: WaylandBorrowedProxy<WlSeatClient>, name: String)
 }
 package extension WlSeatClient {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_wl_seat_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_wl_seat_events> = {
         let p = UnsafeMutablePointer<swift_wayland_wl_seat_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_wl_seat_events())
         unsafe p.pointee.capabilities = capabilities_impl
         unsafe p.pointee.name = name_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any WlSeatEvents? {
-        context.owner as? any WlSeatEvents
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let capabilities_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, capabilities in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let capabilities_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, capabilities in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_capabilities: WlSeatCapability = WlSeatCapability(rawValue: capabilities)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WlSeatEvents else {
+                return
+            }
+            h.capabilities(WaylandBorrowedProxy<WlSeatClient>(target), capabilities: _v_capabilities)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.capabilities(WaylandBorrowedProxy<WlSeatClient>(proxy), capabilities: WlSeatCapability(rawValue: capabilities))
     }
-    private static let name_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UnsafePointer<CChar>?) -> Void = { data, proxy, name in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let name_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UnsafePointer<CChar>?) -> Void = { data, proxy, name in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_name: String = unsafe String(cString: name!)
+        let target = _context.target
+        _context.native.post(bytes: _v_name.utf8.count, rights: 0) { session in
+            guard let h = target.owner as? any WlSeatEvents else {
+                return
+            }
+            h.name(WaylandBorrowedProxy<WlSeatClient>(target), name: _v_name)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.name(WaylandBorrowedProxy<WlSeatClient>(proxy), name: unsafe String(cString: name!))
     }
 }
 package extension WaylandProxy where Interface == WlSeatClient {
     func installListener(_ owner: any WlSeatEvents) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, WlSeatClient.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

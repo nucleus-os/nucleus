@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for wl_callback.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package enum WlCallbackClient: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_wl_callback())
@@ -19,31 +19,30 @@ package protocol WlCallbackEvents: AnyObject {
     func done(_ proxy: WaylandBorrowedProxy<WlCallbackClient>, callback_data: UInt32)
 }
 package extension WlCallbackClient {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_wl_callback_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_wl_callback_events> = {
         let p = UnsafeMutablePointer<swift_wayland_wl_callback_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_wl_callback_events())
         unsafe p.pointee.done = done_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any WlCallbackEvents? {
-        context.owner as? any WlCallbackEvents
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let done_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, callback_data in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let done_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, callback_data in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_callback_data: UInt32 = callback_data
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WlCallbackEvents else {
+                return
+            }
+            h.done(WaylandBorrowedProxy<WlCallbackClient>(target), callback_data: _v_callback_data)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.done(WaylandBorrowedProxy<WlCallbackClient>(proxy), callback_data: callback_data)
     }
 }
 package extension WaylandProxy where Interface == WlCallbackClient {
     func installListener(_ owner: any WlCallbackEvents) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, WlCallbackClient.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

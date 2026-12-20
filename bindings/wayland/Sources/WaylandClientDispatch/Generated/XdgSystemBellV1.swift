@@ -16,19 +16,26 @@ package enum XdgSystemBellV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == XdgSystemBellV1Client {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_xdg_system_bell_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func ring(surface: WaylandProxy<WlSurfaceClient>?) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _surfaceProxy = try unsafe surface?.requireNativeProxy()
-        unsafe swift_wayland_client_request_xdg_system_bell_v1_ring(_proxy, _surfaceProxy)
-        return
+        let _key = try checkedID(in: session)
+        let _surfaceKey = try surface?.checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _surfaceProxy = try unsafe native.proxy(_surfaceKey)
+            unsafe swift_wayland_client_request_xdg_system_bell_v1_ring(_proxy, _surfaceProxy)
+            return
+        }
     }
 }
 #endif

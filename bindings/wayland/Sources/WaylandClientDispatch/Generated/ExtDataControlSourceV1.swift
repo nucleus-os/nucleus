@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for ext_data_control_source_v1.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package enum ExtDataControlSourceV1Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_ext_data_control_source_v1())
@@ -16,20 +16,26 @@ package enum ExtDataControlSourceV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ExtDataControlSourceV1Client {
     func offer(mime_type: String) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        return try mime_type.withCString { (_mime_typeCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
-            unsafe swift_wayland_client_request_ext_data_control_source_v1_offer(_proxy, _mime_typeCString)
-            return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: mime_type.utf8.count, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            return try mime_type.withCString { (_mime_typeCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
+                unsafe swift_wayland_client_request_ext_data_control_source_v1_offer(_proxy, _mime_typeCString)
+                return
+            }
         }
     }
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_ext_data_control_source_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
 }
 @MainActor
@@ -38,43 +44,42 @@ package protocol ExtDataControlSourceV1Events: AnyObject {
     func cancelled(_ proxy: WaylandBorrowedProxy<ExtDataControlSourceV1Client>)
 }
 package extension ExtDataControlSourceV1Client {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_ext_data_control_source_v1_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_ext_data_control_source_v1_events> = {
         let p = UnsafeMutablePointer<swift_wayland_ext_data_control_source_v1_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_ext_data_control_source_v1_events())
         unsafe p.pointee.send = send_impl
         unsafe p.pointee.cancelled = cancelled_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any ExtDataControlSourceV1Events? {
-        context.owner as? any ExtDataControlSourceV1Events
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let send_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UnsafePointer<CChar>?, Int32) -> Void = { data, proxy, mime_type, fd in
-        let _owned_fd = WaylandClientOwnedFileDescriptor(fd)
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let send_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UnsafePointer<CChar>?, Int32) -> Void = { data, proxy, mime_type, fd in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _right_fd = ClientRight(fd)
+        let _v_mime_type: String = unsafe String(cString: mime_type!)
+        let target = _context.target
+        _context.native.post(bytes: _v_mime_type.utf8.count, rights: 1) { session in
+            guard let h = target.owner as? any ExtDataControlSourceV1Events else {
+                return
+            }
+            h.send(WaylandBorrowedProxy<ExtDataControlSourceV1Client>(target), mime_type: _v_mime_type, fd: WaylandClientOwnedFileDescriptor(_right_fd.take()))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.send(WaylandBorrowedProxy<ExtDataControlSourceV1Client>(proxy), mime_type: unsafe String(cString: mime_type!), fd: _owned_fd)
     }
-    private static let cancelled_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let cancelled_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ExtDataControlSourceV1Events else {
+                return
+            }
+            h.cancelled(WaylandBorrowedProxy<ExtDataControlSourceV1Client>(target))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.cancelled(WaylandBorrowedProxy<ExtDataControlSourceV1Client>(proxy))
     }
 }
 package extension WaylandProxy where Interface == ExtDataControlSourceV1Client {
     func installListener(_ owner: any ExtDataControlSourceV1Events) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, ExtDataControlSourceV1Client.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

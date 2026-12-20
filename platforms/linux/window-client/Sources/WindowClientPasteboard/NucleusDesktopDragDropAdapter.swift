@@ -310,7 +310,7 @@ import WaylandProtocolTypes
             finishSource(projected, outcome: .failed)
             return nil
         }
-        guard flush(operation: "start-drag") else {
+        guard checkTransport(operation: "start-drag") else {
             finishSource(projected, outcome: .failed)
             return nil
         }
@@ -441,7 +441,7 @@ import WaylandProtocolTypes
         try? offer.proxy.setActions(
             dnd_actions: actions,
             preferred_action: actions)
-        _ = flush(operation: "update-drag")
+        _ = checkTransport(operation: "update-drag")
     }
 
     private func performIncomingDrop() {
@@ -465,7 +465,7 @@ import WaylandProtocolTypes
             }
             if case .performed = outcome {
                 try? current.offer.proxy.finish()
-                _ = self.flush(operation: "finish-drag")
+                _ = self.checkTransport(operation: "finish-drag")
             }
             self.finishIncoming(current)
         }
@@ -545,7 +545,7 @@ import WaylandProtocolTypes
             continuation.resume(returning: result)
         }
         readTokens[requestID] = (offer.proxy.identity, token)
-        guard flush(operation: "receive-drag") else {
+        guard checkTransport(operation: "receive-drag") else {
             transferExecutor.failRead(
                 token: token,
                 failure: .transport("failed to flush drag receive request"))
@@ -709,7 +709,7 @@ import WaylandProtocolTypes
         try? offer.proxy.setActions(
             dnd_actions: .none,
             preferred_action: .none)
-        _ = flush(operation: "reject-drag")
+        _ = checkTransport(operation: "reject-drag")
     }
 
     private func destroyOffer(_ offer: Offer) {
@@ -743,12 +743,12 @@ import WaylandProtocolTypes
         return true
     }
 
-    private func flush(operation: String) -> Bool {
-        let result = client.flush()
-        guard result < 0, errno != EAGAIN else { return true }
+    private func checkTransport(operation: String) -> Bool {
+        let result = client.transportError
+        guard result != 0 else { return true }
         diagnosticHandler(
             operation,
-            "Wayland flush failed: " + (unsafe String(cString: strerror(errno))))
+            "Wayland transport failed: " + (unsafe String(cString: strerror(result))))
         return false
     }
 

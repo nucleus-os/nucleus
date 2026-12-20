@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for wp_image_description_info_v1.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package import WaylandProtocolTypes
 package enum WpImageDescriptionInfoV1Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
@@ -30,7 +30,7 @@ package protocol WpImageDescriptionInfoV1Events: AnyObject {
     func targetMaxFall(_ proxy: WaylandBorrowedProxy<WpImageDescriptionInfoV1Client>, max_fall: UInt32)
 }
 package extension WpImageDescriptionInfoV1Client {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_wp_image_description_info_v1_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_wp_image_description_info_v1_events> = {
         let p = UnsafeMutablePointer<swift_wayland_wp_image_description_info_v1_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_wp_image_description_info_v1_events())
         unsafe p.pointee.done = done_impl
@@ -46,126 +46,151 @@ package extension WpImageDescriptionInfoV1Client {
         unsafe p.pointee.target_max_fall = targetMaxFall_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any WpImageDescriptionInfoV1Events? {
-        context.owner as? any WpImageDescriptionInfoV1Events
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let done_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let done_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WpImageDescriptionInfoV1Events else {
+                return
+            }
+            h.done(WaylandBorrowedProxy<WpImageDescriptionInfoV1Client>(target))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.done(WaylandBorrowedProxy<WpImageDescriptionInfoV1Client>(proxy))
     }
-    private static let iccFile_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32, UInt32) -> Void = { data, proxy, icc, icc_size in
-        let _owned_icc = WaylandClientOwnedFileDescriptor(icc)
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let iccFile_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32, UInt32) -> Void = { data, proxy, icc, icc_size in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _right_icc = ClientRight(icc)
+        let _v_icc_size: UInt32 = icc_size
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 1) { session in
+            guard let h = target.owner as? any WpImageDescriptionInfoV1Events else {
+                return
+            }
+            h.iccFile(WaylandBorrowedProxy<WpImageDescriptionInfoV1Client>(target), icc: WaylandClientOwnedFileDescriptor(_right_icc.take()), icc_size: _v_icc_size)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.iccFile(WaylandBorrowedProxy<WpImageDescriptionInfoV1Client>(proxy), icc: _owned_icc, icc_size: icc_size)
     }
-    private static let primaries_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32) -> Void = { data, proxy, r_x, r_y, g_x, g_y, b_x, b_y, w_x, w_y in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let primaries_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32) -> Void = { data, proxy, r_x, r_y, g_x, g_y, b_x, b_y, w_x, w_y in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_r_x: Int32 = r_x
+        let _v_r_y: Int32 = r_y
+        let _v_g_x: Int32 = g_x
+        let _v_g_y: Int32 = g_y
+        let _v_b_x: Int32 = b_x
+        let _v_b_y: Int32 = b_y
+        let _v_w_x: Int32 = w_x
+        let _v_w_y: Int32 = w_y
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WpImageDescriptionInfoV1Events else {
+                return
+            }
+            h.primaries(WaylandBorrowedProxy<WpImageDescriptionInfoV1Client>(target), r_x: _v_r_x, r_y: _v_r_y, g_x: _v_g_x, g_y: _v_g_y, b_x: _v_b_x, b_y: _v_b_y, w_x: _v_w_x, w_y: _v_w_y)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.primaries(WaylandBorrowedProxy<WpImageDescriptionInfoV1Client>(proxy), r_x: r_x, r_y: r_y, g_x: g_x, g_y: g_y, b_x: b_x, b_y: b_y, w_x: w_x, w_y: w_y)
     }
-    private static let primariesNamed_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, primaries in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let primariesNamed_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, primaries in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_primaries: WpColorManagerV1Primaries = WpColorManagerV1Primaries(rawValue: primaries)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WpImageDescriptionInfoV1Events else {
+                return
+            }
+            h.primariesNamed(WaylandBorrowedProxy<WpImageDescriptionInfoV1Client>(target), primaries: _v_primaries)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.primariesNamed(WaylandBorrowedProxy<WpImageDescriptionInfoV1Client>(proxy), primaries: WpColorManagerV1Primaries(rawValue: primaries))
     }
-    private static let tfPower_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, eexp in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let tfPower_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, eexp in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_eexp: UInt32 = eexp
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WpImageDescriptionInfoV1Events else {
+                return
+            }
+            h.tfPower(WaylandBorrowedProxy<WpImageDescriptionInfoV1Client>(target), eexp: _v_eexp)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.tfPower(WaylandBorrowedProxy<WpImageDescriptionInfoV1Client>(proxy), eexp: eexp)
     }
-    private static let tfNamed_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, tf in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let tfNamed_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, tf in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_tf: WpColorManagerV1TransferFunction = WpColorManagerV1TransferFunction(rawValue: tf)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WpImageDescriptionInfoV1Events else {
+                return
+            }
+            h.tfNamed(WaylandBorrowedProxy<WpImageDescriptionInfoV1Client>(target), tf: _v_tf)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.tfNamed(WaylandBorrowedProxy<WpImageDescriptionInfoV1Client>(proxy), tf: WpColorManagerV1TransferFunction(rawValue: tf))
     }
-    private static let luminances_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UInt32, UInt32) -> Void = { data, proxy, min_lum, max_lum, reference_lum in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let luminances_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UInt32, UInt32) -> Void = { data, proxy, min_lum, max_lum, reference_lum in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_min_lum: UInt32 = min_lum
+        let _v_max_lum: UInt32 = max_lum
+        let _v_reference_lum: UInt32 = reference_lum
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WpImageDescriptionInfoV1Events else {
+                return
+            }
+            h.luminances(WaylandBorrowedProxy<WpImageDescriptionInfoV1Client>(target), min_lum: _v_min_lum, max_lum: _v_max_lum, reference_lum: _v_reference_lum)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.luminances(WaylandBorrowedProxy<WpImageDescriptionInfoV1Client>(proxy), min_lum: min_lum, max_lum: max_lum, reference_lum: reference_lum)
     }
-    private static let targetPrimaries_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32) -> Void = { data, proxy, r_x, r_y, g_x, g_y, b_x, b_y, w_x, w_y in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let targetPrimaries_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32) -> Void = { data, proxy, r_x, r_y, g_x, g_y, b_x, b_y, w_x, w_y in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_r_x: Int32 = r_x
+        let _v_r_y: Int32 = r_y
+        let _v_g_x: Int32 = g_x
+        let _v_g_y: Int32 = g_y
+        let _v_b_x: Int32 = b_x
+        let _v_b_y: Int32 = b_y
+        let _v_w_x: Int32 = w_x
+        let _v_w_y: Int32 = w_y
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WpImageDescriptionInfoV1Events else {
+                return
+            }
+            h.targetPrimaries(WaylandBorrowedProxy<WpImageDescriptionInfoV1Client>(target), r_x: _v_r_x, r_y: _v_r_y, g_x: _v_g_x, g_y: _v_g_y, b_x: _v_b_x, b_y: _v_b_y, w_x: _v_w_x, w_y: _v_w_y)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.targetPrimaries(WaylandBorrowedProxy<WpImageDescriptionInfoV1Client>(proxy), r_x: r_x, r_y: r_y, g_x: g_x, g_y: g_y, b_x: b_x, b_y: b_y, w_x: w_x, w_y: w_y)
     }
-    private static let targetLuminance_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UInt32) -> Void = { data, proxy, min_lum, max_lum in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let targetLuminance_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UInt32) -> Void = { data, proxy, min_lum, max_lum in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_min_lum: UInt32 = min_lum
+        let _v_max_lum: UInt32 = max_lum
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WpImageDescriptionInfoV1Events else {
+                return
+            }
+            h.targetLuminance(WaylandBorrowedProxy<WpImageDescriptionInfoV1Client>(target), min_lum: _v_min_lum, max_lum: _v_max_lum)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.targetLuminance(WaylandBorrowedProxy<WpImageDescriptionInfoV1Client>(proxy), min_lum: min_lum, max_lum: max_lum)
     }
-    private static let targetMaxCll_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, max_cll in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let targetMaxCll_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, max_cll in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_max_cll: UInt32 = max_cll
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WpImageDescriptionInfoV1Events else {
+                return
+            }
+            h.targetMaxCll(WaylandBorrowedProxy<WpImageDescriptionInfoV1Client>(target), max_cll: _v_max_cll)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.targetMaxCll(WaylandBorrowedProxy<WpImageDescriptionInfoV1Client>(proxy), max_cll: max_cll)
     }
-    private static let targetMaxFall_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, max_fall in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let targetMaxFall_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, max_fall in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_max_fall: UInt32 = max_fall
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WpImageDescriptionInfoV1Events else {
+                return
+            }
+            h.targetMaxFall(WaylandBorrowedProxy<WpImageDescriptionInfoV1Client>(target), max_fall: _v_max_fall)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.targetMaxFall(WaylandBorrowedProxy<WpImageDescriptionInfoV1Client>(proxy), max_fall: max_fall)
     }
 }
 package extension WaylandProxy where Interface == WpImageDescriptionInfoV1Client {
     func installListener(_ owner: any WpImageDescriptionInfoV1Events) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, WpImageDescriptionInfoV1Client.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

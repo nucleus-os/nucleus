@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for ext_transient_seat_v1.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package enum ExtTransientSeatV1Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_ext_transient_seat_v1())
@@ -16,13 +16,16 @@ package enum ExtTransientSeatV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ExtTransientSeatV1Client {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_ext_transient_seat_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
 }
 @MainActor
@@ -31,42 +34,41 @@ package protocol ExtTransientSeatV1Events: AnyObject {
     func denied(_ proxy: WaylandBorrowedProxy<ExtTransientSeatV1Client>)
 }
 package extension ExtTransientSeatV1Client {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_ext_transient_seat_v1_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_ext_transient_seat_v1_events> = {
         let p = UnsafeMutablePointer<swift_wayland_ext_transient_seat_v1_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_ext_transient_seat_v1_events())
         unsafe p.pointee.ready = ready_impl
         unsafe p.pointee.denied = denied_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any ExtTransientSeatV1Events? {
-        context.owner as? any ExtTransientSeatV1Events
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let ready_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, global_name in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let ready_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, global_name in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_global_name: UInt32 = global_name
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ExtTransientSeatV1Events else {
+                return
+            }
+            h.ready(WaylandBorrowedProxy<ExtTransientSeatV1Client>(target), global_name: _v_global_name)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.ready(WaylandBorrowedProxy<ExtTransientSeatV1Client>(proxy), global_name: global_name)
     }
-    private static let denied_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let denied_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ExtTransientSeatV1Events else {
+                return
+            }
+            h.denied(WaylandBorrowedProxy<ExtTransientSeatV1Client>(target))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.denied(WaylandBorrowedProxy<ExtTransientSeatV1Client>(proxy))
     }
 }
 package extension WaylandProxy where Interface == ExtTransientSeatV1Client {
     func installListener(_ owner: any ExtTransientSeatV1Events) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, ExtTransientSeatV1Client.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

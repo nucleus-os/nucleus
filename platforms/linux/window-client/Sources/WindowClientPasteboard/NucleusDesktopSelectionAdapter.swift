@@ -233,7 +233,7 @@ import WaylandProtocolTypes
             throw .transport("failed to set the Wayland selection")
         }
         sources[proxy.identity] = source
-        try flush(operation: "write-selection")
+        try checkTransport(operation: "write-selection")
     }
 
     package func clear() async throws(PasteboardFailure) {
@@ -244,7 +244,7 @@ import WaylandProtocolTypes
         } catch {
             throw .transport("failed to clear the Wayland selection")
         }
-        try flush(operation: "clear-selection")
+        try checkTransport(operation: "clear-selection")
     }
 
     package func shutdown() {
@@ -317,7 +317,7 @@ import WaylandProtocolTypes
         }
         readRequestTokens[requestID] = token
         do {
-            try flush(operation: "read-selection")
+            try checkTransport(operation: "read-selection")
         } catch let failure {
             transferExecutor.failRead(
                 token: token, failure: .transport(String(describing: failure)))
@@ -355,11 +355,11 @@ import WaylandProtocolTypes
         try? source.proxy.destroy()
     }
 
-    private func flush(operation: String) throws(PasteboardFailure) {
-        let result = client.flush()
-        guard result < 0, errno != EAGAIN else { return }
+    private func checkTransport(operation: String) throws(PasteboardFailure) {
+        let result = client.transportError
+        guard result != 0 else { return }
         throw .transport(
-            "\(operation) flush failed: " + (unsafe String(cString: strerror(errno))))
+            "\(operation) transport failed: " + (unsafe String(cString: strerror(result))))
     }
 
     private nonisolated static func pasteboardFailure(

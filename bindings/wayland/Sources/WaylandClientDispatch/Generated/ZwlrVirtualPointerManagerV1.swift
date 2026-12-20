@@ -16,36 +16,54 @@ package enum ZwlrVirtualPointerManagerV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ZwlrVirtualPointerManagerV1Client {
     func createVirtualPointer(seat: WaylandProxy<WlSeatClient>?) throws(WaylandProxyError) -> WaylandProxy<ZwlrVirtualPointerV1Client> {
-        let _proxy = try unsafe requireNativeProxy()
-        let _seatProxy = try unsafe seat?.requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_zwlr_virtual_pointer_manager_v1_create_virtual_pointer(_proxy, _seatProxy) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _seatKey = try seat?.checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _seatProxy = try unsafe native.proxy(_seatKey)
+            guard let _created = unsafe swift_wayland_client_request_zwlr_virtual_pointer_manager_v1_create_virtual_pointer(_proxy, _seatProxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, ZwlrVirtualPointerV1Client.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, ZwlrVirtualPointerV1Client.self, retaining: [seat])
+        return WaylandProxy<ZwlrVirtualPointerV1Client>(session: session, route: _route, retaining: [self] + ([seat] as [AnyObject?]).compactMap {
+                $0
+            })
     }
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_zwlr_virtual_pointer_manager_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func createVirtualPointerWithOutput(seat: WaylandProxy<WlSeatClient>?, output: WaylandProxy<WlOutputClient>?) throws(WaylandProxyError) -> WaylandProxy<ZwlrVirtualPointerV1Client> {
         guard version >= 2 else {
             throw .unsupportedVersion(
                 required: 2, actual: version)
         }
-        let _proxy = try unsafe requireNativeProxy()
-        let _seatProxy = try unsafe seat?.requireNativeProxy()
-        let _outputProxy = try unsafe output?.requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_zwlr_virtual_pointer_manager_v1_create_virtual_pointer_with_output(_proxy, _seatProxy, _outputProxy) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _seatKey = try seat?.checkedID(in: session)
+        let _outputKey = try output?.checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _seatProxy = try unsafe native.proxy(_seatKey)
+            let _outputProxy = try unsafe native.proxy(_outputKey)
+            guard let _created = unsafe swift_wayland_client_request_zwlr_virtual_pointer_manager_v1_create_virtual_pointer_with_output(_proxy, _seatProxy, _outputProxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, ZwlrVirtualPointerV1Client.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, ZwlrVirtualPointerV1Client.self, retaining: [seat, output])
+        return WaylandProxy<ZwlrVirtualPointerV1Client>(session: session, route: _route, retaining: [self] + ([seat, output] as [AnyObject?]).compactMap {
+                $0
+            })
     }
 }
 #endif

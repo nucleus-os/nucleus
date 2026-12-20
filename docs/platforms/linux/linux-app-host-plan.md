@@ -29,7 +29,7 @@ application share one Wayland client stack.
 
 The main-loop description below records the current implementation.
 The [Linux connection migration](../../graphics/render-concurrency-and-presentation-pipeline-plan.md#3b--move-linux-connection-ownership)
-changes both hosts together. Preserve the main thread for UI work and
+gives both hosts the same independent display reactor. Preserve the main thread for UI work and
 apply the [application frame handoffs](../../architecture/nucleus-runtime-architecture.md#application-frame-handoffs)
 to window events, configure decisions and presentation. Run the
 [Linux checks](../../graphics/application-render-qualification.md#linux-connection-and-transactions)
@@ -57,7 +57,7 @@ macOS. It hard-requires xdg-shell, `wp_viewporter`, and
 - The standalone main loop starts before asynchronous desktop host
   construction. [Discovery](../../architecture/nucleus-runtime-architecture.md#presentation-clocks)
   and runtime share the host reactor. Once the scenes are ready, the
-  io_uring reactor waits on the Wayland display, the eventfd render wake, and a signalfd for
+  UI io_uring reactor waits on delivery and render eventfds and a signalfd for
   SIGINT and SIGTERM. Each due window samples its scene's `requestFrames`
   callbacks at the target from its own [surface clock](../../graphics/frame-scheduling-and-presentation-plan.md).
   Wayland feedback supplies no submission deadline. The process

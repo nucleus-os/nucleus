@@ -17,39 +17,58 @@ package enum ZwlrOutputConfigurationHeadV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ZwlrOutputConfigurationHeadV1Client {
     func setMode(mode: WaylandProxy<ZwlrOutputModeV1Client>) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _modeProxy = try unsafe mode.requireNativeProxy()
-        unsafe swift_wayland_client_request_zwlr_output_configuration_head_v1_set_mode(_proxy, _modeProxy)
-        return
+        let _key = try checkedID(in: session)
+        let _modeKey = try mode.checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _modeProxy = try unsafe native.proxy(_modeKey)
+            unsafe swift_wayland_client_request_zwlr_output_configuration_head_v1_set_mode(_proxy, _modeProxy)
+            return
+        }
     }
     func setCustomMode(width: Int32, height: Int32, refresh: Int32) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_zwlr_output_configuration_head_v1_set_custom_mode(_proxy, width, height, refresh)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_zwlr_output_configuration_head_v1_set_custom_mode(_proxy, width, height, refresh)
+            return
+        }
     }
     func setPosition(x: Int32, y: Int32) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_zwlr_output_configuration_head_v1_set_position(_proxy, x, y)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_zwlr_output_configuration_head_v1_set_position(_proxy, x, y)
+            return
+        }
     }
     func setTransform(transform: WlOutputTransform) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_zwlr_output_configuration_head_v1_set_transform(_proxy, Int32(bitPattern: transform.rawValue))
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_zwlr_output_configuration_head_v1_set_transform(_proxy, Int32(bitPattern: transform.rawValue))
+            return
+        }
     }
     func setScale(scale: Double) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_zwlr_output_configuration_head_v1_set_scale(_proxy, swift_wayland_fixed_from_double(scale))
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_zwlr_output_configuration_head_v1_set_scale(_proxy, swift_wayland_fixed_from_double(scale))
+            return
+        }
     }
     func setAdaptiveSync(state: ZwlrOutputHeadV1AdaptiveSyncState) throws(WaylandProxyError) {
         guard version >= 4 else {
             throw .unsupportedVersion(
                 required: 4, actual: version)
         }
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_zwlr_output_configuration_head_v1_set_adaptive_sync(_proxy, state.rawValue)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_zwlr_output_configuration_head_v1_set_adaptive_sync(_proxy, state.rawValue)
+            return
+        }
     }
 }
 #endif

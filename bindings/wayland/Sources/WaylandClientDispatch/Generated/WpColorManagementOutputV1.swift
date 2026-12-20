@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for wp_color_management_output_v1.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package enum WpColorManagementOutputV1Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_wp_color_management_output_v1())
@@ -16,21 +16,28 @@ package enum WpColorManagementOutputV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == WpColorManagementOutputV1Client {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_wp_color_management_output_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func getImageDescription() throws(WaylandProxyError) -> WaylandProxy<WpImageDescriptionV1Client> {
-        let _proxy = try unsafe requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_wp_color_management_output_v1_get_image_description(_proxy) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            guard let _created = unsafe swift_wayland_client_request_wp_color_management_output_v1_get_image_description(_proxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, WpImageDescriptionV1Client.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, WpImageDescriptionV1Client.self, retaining: [])
+        return WaylandProxy<WpImageDescriptionV1Client>(session: session, route: _route, retaining: [self])
     }
 }
 @MainActor
@@ -38,31 +45,29 @@ package protocol WpColorManagementOutputV1Events: AnyObject {
     func imageDescriptionChanged(_ proxy: WaylandBorrowedProxy<WpColorManagementOutputV1Client>)
 }
 package extension WpColorManagementOutputV1Client {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_wp_color_management_output_v1_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_wp_color_management_output_v1_events> = {
         let p = UnsafeMutablePointer<swift_wayland_wp_color_management_output_v1_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_wp_color_management_output_v1_events())
         unsafe p.pointee.image_description_changed = imageDescriptionChanged_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any WpColorManagementOutputV1Events? {
-        context.owner as? any WpColorManagementOutputV1Events
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let imageDescriptionChanged_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let imageDescriptionChanged_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WpColorManagementOutputV1Events else {
+                return
+            }
+            h.imageDescriptionChanged(WaylandBorrowedProxy<WpColorManagementOutputV1Client>(target))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.imageDescriptionChanged(WaylandBorrowedProxy<WpColorManagementOutputV1Client>(proxy))
     }
 }
 package extension WaylandProxy where Interface == WpColorManagementOutputV1Client {
     func installListener(_ owner: any WpColorManagementOutputV1Events) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, WpColorManagementOutputV1Client.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

@@ -17,24 +17,34 @@ package enum WpColorManagementSurfaceV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == WpColorManagementSurfaceV1Client {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_wp_color_management_surface_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func setImageDescription(image_description: WaylandProxy<WpImageDescriptionV1Client>, render_intent: WpColorManagerV1RenderIntent) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _image_descriptionProxy = try unsafe image_description.requireNativeProxy()
-        unsafe swift_wayland_client_request_wp_color_management_surface_v1_set_image_description(_proxy, _image_descriptionProxy, render_intent.rawValue)
-        return
+        let _key = try checkedID(in: session)
+        let _image_descriptionKey = try image_description.checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _image_descriptionProxy = try unsafe native.proxy(_image_descriptionKey)
+            unsafe swift_wayland_client_request_wp_color_management_surface_v1_set_image_description(_proxy, _image_descriptionProxy, render_intent.rawValue)
+            return
+        }
     }
     func unsetImageDescription() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_wp_color_management_surface_v1_unset_image_description(_proxy)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_wp_color_management_surface_v1_unset_image_description(_proxy)
+            return
+        }
     }
 }
 #endif

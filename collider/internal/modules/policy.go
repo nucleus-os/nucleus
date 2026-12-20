@@ -58,7 +58,7 @@ var grants = map[string]string{
 	"instrumentation":      "",
 	"vulkan-binding":       "",
 	"wayland-types":        "",
-	"wayland-client":       "wayland-types",
+	"wayland-client":       "foundation wayland-types",
 	"wayland-server":       "foundation instrumentation wayland-types",
 	"mechanism":            "",
 	"swift-runtime":        "",

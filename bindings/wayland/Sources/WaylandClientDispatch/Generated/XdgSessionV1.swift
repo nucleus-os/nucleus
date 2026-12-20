@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for xdg_session_v1.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package enum XdgSessionV1Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_xdg_session_v1())
@@ -16,50 +16,73 @@ package enum XdgSessionV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == XdgSessionV1Client {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_xdg_session_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func remove() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_xdg_session_v1_remove(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func addToplevel(toplevel: WaylandProxy<XdgToplevelClient>, name: String) throws(WaylandProxyError) -> WaylandProxy<XdgToplevelSessionV1Client> {
-        let _proxy = try unsafe requireNativeProxy()
-        let _toplevelProxy = try unsafe toplevel.requireNativeProxy()
-        return try name.withCString { (_nameCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> WaylandProxy<XdgToplevelSessionV1Client> in
-            guard let _created = unsafe swift_wayland_client_request_xdg_session_v1_add_toplevel(_proxy, _toplevelProxy, _nameCString) else {
-                throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _toplevelKey = try toplevel.checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: name.utf8.count, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _toplevelProxy = try unsafe native.proxy(_toplevelKey)
+            return try name.withCString { (_nameCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
+                guard let _created = unsafe swift_wayland_client_request_xdg_session_v1_add_toplevel(_proxy, _toplevelProxy, _nameCString) else {
+                    throw WaylandProxyError.proxyCreationFailed
+                }
+                try unsafe native.adopt(_created, _route, XdgToplevelSessionV1Client.self)
             }
-            return unsafe makeOwnedProxy(
-                adopting: _created, XdgToplevelSessionV1Client.self, retaining: [toplevel])
         }
+        return WaylandProxy<XdgToplevelSessionV1Client>(session: session, route: _route, retaining: [self] + ([toplevel] as [AnyObject?]).compactMap {
+                $0
+            })
     }
     func restoreToplevel(toplevel: WaylandProxy<XdgToplevelClient>, name: String) throws(WaylandProxyError) -> WaylandProxy<XdgToplevelSessionV1Client> {
-        let _proxy = try unsafe requireNativeProxy()
-        let _toplevelProxy = try unsafe toplevel.requireNativeProxy()
-        return try name.withCString { (_nameCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> WaylandProxy<XdgToplevelSessionV1Client> in
-            guard let _created = unsafe swift_wayland_client_request_xdg_session_v1_restore_toplevel(_proxy, _toplevelProxy, _nameCString) else {
-                throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _toplevelKey = try toplevel.checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: name.utf8.count, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _toplevelProxy = try unsafe native.proxy(_toplevelKey)
+            return try name.withCString { (_nameCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
+                guard let _created = unsafe swift_wayland_client_request_xdg_session_v1_restore_toplevel(_proxy, _toplevelProxy, _nameCString) else {
+                    throw WaylandProxyError.proxyCreationFailed
+                }
+                try unsafe native.adopt(_created, _route, XdgToplevelSessionV1Client.self)
             }
-            return unsafe makeOwnedProxy(
-                adopting: _created, XdgToplevelSessionV1Client.self, retaining: [toplevel])
         }
+        return WaylandProxy<XdgToplevelSessionV1Client>(session: session, route: _route, retaining: [self] + ([toplevel] as [AnyObject?]).compactMap {
+                $0
+            })
     }
     func removeToplevel(name: String) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        return try name.withCString { (_nameCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
-            unsafe swift_wayland_client_request_xdg_session_v1_remove_toplevel(_proxy, _nameCString)
-            return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: name.utf8.count, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            return try name.withCString { (_nameCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
+                unsafe swift_wayland_client_request_xdg_session_v1_remove_toplevel(_proxy, _nameCString)
+                return
+            }
         }
     }
 }
@@ -70,7 +93,7 @@ package protocol XdgSessionV1Events: AnyObject {
     func replaced(_ proxy: WaylandBorrowedProxy<XdgSessionV1Client>)
 }
 package extension XdgSessionV1Client {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_xdg_session_v1_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_xdg_session_v1_events> = {
         let p = UnsafeMutablePointer<swift_wayland_xdg_session_v1_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_xdg_session_v1_events())
         unsafe p.pointee.created = created_impl
@@ -78,45 +101,44 @@ package extension XdgSessionV1Client {
         unsafe p.pointee.replaced = replaced_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any XdgSessionV1Events? {
-        context.owner as? any XdgSessionV1Events
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let created_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UnsafePointer<CChar>?) -> Void = { data, proxy, session_id in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let created_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UnsafePointer<CChar>?) -> Void = { data, proxy, session_id in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_session_id: String = unsafe String(cString: session_id!)
+        let target = _context.target
+        _context.native.post(bytes: _v_session_id.utf8.count, rights: 0) { session in
+            guard let h = target.owner as? any XdgSessionV1Events else {
+                return
+            }
+            h.created(WaylandBorrowedProxy<XdgSessionV1Client>(target), session_id: _v_session_id)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.created(WaylandBorrowedProxy<XdgSessionV1Client>(proxy), session_id: unsafe String(cString: session_id!))
     }
-    private static let restored_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let restored_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any XdgSessionV1Events else {
+                return
+            }
+            h.restored(WaylandBorrowedProxy<XdgSessionV1Client>(target))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.restored(WaylandBorrowedProxy<XdgSessionV1Client>(proxy))
     }
-    private static let replaced_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let replaced_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any XdgSessionV1Events else {
+                return
+            }
+            h.replaced(WaylandBorrowedProxy<XdgSessionV1Client>(target))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.replaced(WaylandBorrowedProxy<XdgSessionV1Client>(proxy))
     }
 }
 package extension WaylandProxy where Interface == XdgSessionV1Client {
     func installListener(_ owner: any XdgSessionV1Events) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, XdgSessionV1Client.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

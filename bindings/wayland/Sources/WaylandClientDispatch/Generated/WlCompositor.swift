@@ -16,33 +16,44 @@ package enum WlCompositorClient: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == WlCompositorClient {
     func createSurface() throws(WaylandProxyError) -> WaylandProxy<WlSurfaceClient> {
-        let _proxy = try unsafe requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_wl_compositor_create_surface(_proxy) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            guard let _created = unsafe swift_wayland_client_request_wl_compositor_create_surface(_proxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, WlSurfaceClient.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, WlSurfaceClient.self, retaining: [])
+        return WaylandProxy<WlSurfaceClient>(session: session, route: _route, retaining: [self])
     }
     func createRegion() throws(WaylandProxyError) -> WaylandProxy<WlRegionClient> {
-        let _proxy = try unsafe requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_wl_compositor_create_region(_proxy) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            guard let _created = unsafe swift_wayland_client_request_wl_compositor_create_region(_proxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, WlRegionClient.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, WlRegionClient.self, retaining: [])
+        return WaylandProxy<WlRegionClient>(session: session, route: _route, retaining: [self])
     }
     func release() throws(WaylandProxyError) {
         guard version >= 7 else {
             throw .unsupportedVersion(
                 required: 7, actual: version)
         }
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_wl_compositor_release(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
 }
 #endif

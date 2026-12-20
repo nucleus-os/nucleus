@@ -16,20 +16,28 @@ package enum WpPointerWarpV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == WpPointerWarpV1Client {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_wp_pointer_warp_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func warpPointer(surface: WaylandProxy<WlSurfaceClient>, pointer: WaylandProxy<WlPointerClient>, x: Double, y: Double, serial: UInt32) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _surfaceProxy = try unsafe surface.requireNativeProxy()
-        let _pointerProxy = try unsafe pointer.requireNativeProxy()
-        unsafe swift_wayland_client_request_wp_pointer_warp_v1_warp_pointer(_proxy, _surfaceProxy, _pointerProxy, swift_wayland_fixed_from_double(x), swift_wayland_fixed_from_double(y), serial)
-        return
+        let _key = try checkedID(in: session)
+        let _surfaceKey = try surface.checkedID(in: session)
+        let _pointerKey = try pointer.checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _surfaceProxy = try unsafe native.proxy(_surfaceKey)
+            let _pointerProxy = try unsafe native.proxy(_pointerKey)
+            unsafe swift_wayland_client_request_wp_pointer_warp_v1_warp_pointer(_proxy, _surfaceProxy, _pointerProxy, swift_wayland_fixed_from_double(x), swift_wayland_fixed_from_double(y), serial)
+            return
+        }
     }
 }
 #endif

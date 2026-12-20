@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for zwp_input_popup_surface_v2.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package enum ZwpInputPopupSurfaceV2Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwp_input_popup_surface_v2())
@@ -16,13 +16,16 @@ package enum ZwpInputPopupSurfaceV2Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ZwpInputPopupSurfaceV2Client {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_zwp_input_popup_surface_v2_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
 }
 @MainActor
@@ -30,31 +33,33 @@ package protocol ZwpInputPopupSurfaceV2Events: AnyObject {
     func textInputRectangle(_ proxy: WaylandBorrowedProxy<ZwpInputPopupSurfaceV2Client>, x: Int32, y: Int32, width: Int32, height: Int32)
 }
 package extension ZwpInputPopupSurfaceV2Client {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_zwp_input_popup_surface_v2_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_zwp_input_popup_surface_v2_events> = {
         let p = UnsafeMutablePointer<swift_wayland_zwp_input_popup_surface_v2_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_zwp_input_popup_surface_v2_events())
         unsafe p.pointee.text_input_rectangle = textInputRectangle_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any ZwpInputPopupSurfaceV2Events? {
-        context.owner as? any ZwpInputPopupSurfaceV2Events
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let textInputRectangle_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32, Int32, Int32, Int32) -> Void = { data, proxy, x, y, width, height in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let textInputRectangle_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32, Int32, Int32, Int32) -> Void = { data, proxy, x, y, width, height in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_x: Int32 = x
+        let _v_y: Int32 = y
+        let _v_width: Int32 = width
+        let _v_height: Int32 = height
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwpInputPopupSurfaceV2Events else {
+                return
+            }
+            h.textInputRectangle(WaylandBorrowedProxy<ZwpInputPopupSurfaceV2Client>(target), x: _v_x, y: _v_y, width: _v_width, height: _v_height)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.textInputRectangle(WaylandBorrowedProxy<ZwpInputPopupSurfaceV2Client>(proxy), x: x, y: y, width: width, height: height)
     }
 }
 package extension WaylandProxy where Interface == ZwpInputPopupSurfaceV2Client {
     func installListener(_ owner: any ZwpInputPopupSurfaceV2Events) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, ZwpInputPopupSurfaceV2Client.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

@@ -7,12 +7,10 @@ internal import NucleusUI
 internal import WindowClientInput
 import WindowClientPasteboard
 import WindowClientRuntime
-import WaylandClient
 
 @MainActor
 extension ShellHost {
     func makeReactorWaitPlan(
-        display: WaylandPreparedRead,
         nowNanoseconds: UInt64
     ) -> ShellReactorWaitPlan {
         var deadlines = NucleusWindowClientDeadlineSet()
@@ -40,8 +38,8 @@ extension ShellHost {
         interests.append(
             LinuxReactorInterest(
                 token: Self.reactorToken(.display),
-                fileDescriptor: display.fileDescriptor,
-                events: display.events,
+                fileDescriptor: client.eventFD,
+                events: Int16(POLLIN),
                 mode: .multishot))
         interests.append(
             LinuxReactorInterest(
@@ -134,7 +132,6 @@ extension ShellHost {
 
     func dispatchReactorBatch(
         _ batch: LinuxReactorBatch,
-        preparedDisplayRead: WaylandPreparedRead,
         nowNanoseconds: UInt64
     ) -> ShellReactorBatchOutcome {
         var outcome = ShellReactorBatchOutcome()
@@ -150,17 +147,14 @@ extension ShellHost {
         }
         let displayResult = NucleusWindowClientPollResult(revents: displayReturnedEvents)
 
-        let displayDispatch = preparedDisplayRead.complete(revents: displayReturnedEvents)
-        if displayDispatch < 0 {
+        let displayDispatch = displayReturnedEvents == 0 ? 0 : client.dispatchEvents()
+        if displayResult.isTerminal || displayDispatch < 0 {
             client.markCompositorDisconnected()
             Self.log.error("nucleus-shell: Wayland dispatch failed")
             outcome.shouldStop = true
         } else if displayDispatch > 0 || displayResult.isReadable {
             outcome.hadHostEvent = true
             requestRender()
-        }
-        if displayResult.isWritable {
-            outcome.hadHostEvent = true
         }
 
         for event in batch.events {

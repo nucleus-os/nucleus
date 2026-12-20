@@ -16,22 +16,32 @@ package enum XdgWmDialogV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == XdgWmDialogV1Client {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_xdg_wm_dialog_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func getXdgDialog(toplevel: WaylandProxy<XdgToplevelClient>) throws(WaylandProxyError) -> WaylandProxy<XdgDialogV1Client> {
-        let _proxy = try unsafe requireNativeProxy()
-        let _toplevelProxy = try unsafe toplevel.requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_xdg_wm_dialog_v1_get_xdg_dialog(_proxy, _toplevelProxy) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _toplevelKey = try toplevel.checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _toplevelProxy = try unsafe native.proxy(_toplevelKey)
+            guard let _created = unsafe swift_wayland_client_request_xdg_wm_dialog_v1_get_xdg_dialog(_proxy, _toplevelProxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, XdgDialogV1Client.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, XdgDialogV1Client.self, retaining: [toplevel])
+        return WaylandProxy<XdgDialogV1Client>(session: session, route: _route, retaining: [self] + ([toplevel] as [AnyObject?]).compactMap {
+                $0
+            })
     }
 }
 #endif

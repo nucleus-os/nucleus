@@ -16,35 +16,52 @@ package enum ExtIdleNotifierV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ExtIdleNotifierV1Client {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_ext_idle_notifier_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func getIdleNotification(timeout: UInt32, seat: WaylandProxy<WlSeatClient>) throws(WaylandProxyError) -> WaylandProxy<ExtIdleNotificationV1Client> {
-        let _proxy = try unsafe requireNativeProxy()
-        let _seatProxy = try unsafe seat.requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_ext_idle_notifier_v1_get_idle_notification(_proxy, timeout, _seatProxy) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _seatKey = try seat.checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _seatProxy = try unsafe native.proxy(_seatKey)
+            guard let _created = unsafe swift_wayland_client_request_ext_idle_notifier_v1_get_idle_notification(_proxy, timeout, _seatProxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, ExtIdleNotificationV1Client.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, ExtIdleNotificationV1Client.self, retaining: [seat])
+        return WaylandProxy<ExtIdleNotificationV1Client>(session: session, route: _route, retaining: [self] + ([seat] as [AnyObject?]).compactMap {
+                $0
+            })
     }
     func getInputIdleNotification(timeout: UInt32, seat: WaylandProxy<WlSeatClient>) throws(WaylandProxyError) -> WaylandProxy<ExtIdleNotificationV1Client> {
         guard version >= 2 else {
             throw .unsupportedVersion(
                 required: 2, actual: version)
         }
-        let _proxy = try unsafe requireNativeProxy()
-        let _seatProxy = try unsafe seat.requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_ext_idle_notifier_v1_get_input_idle_notification(_proxy, timeout, _seatProxy) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _seatKey = try seat.checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _seatProxy = try unsafe native.proxy(_seatKey)
+            guard let _created = unsafe swift_wayland_client_request_ext_idle_notifier_v1_get_input_idle_notification(_proxy, timeout, _seatProxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, ExtIdleNotificationV1Client.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, ExtIdleNotificationV1Client.self, retaining: [seat])
+        return WaylandProxy<ExtIdleNotificationV1Client>(session: session, route: _route, retaining: [self] + ([seat] as [AnyObject?]).compactMap {
+                $0
+            })
     }
 }
 #endif

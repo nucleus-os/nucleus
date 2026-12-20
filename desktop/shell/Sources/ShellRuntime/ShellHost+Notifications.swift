@@ -107,7 +107,6 @@ extension ShellHost {
         layerSurface.onClosed = { [weak self] in
             self?.destroyNotificationSurface()
         }
-        _ = client.flush()
     }
 
     func destroyNotificationSurface() {

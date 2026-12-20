@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for wl_data_source.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package import WaylandProtocolTypes
 package enum WlDataSourceClient: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
@@ -17,29 +17,38 @@ package enum WlDataSourceClient: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == WlDataSourceClient {
     func offer(mime_type: String) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        return try mime_type.withCString { (_mime_typeCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
-            unsafe swift_wayland_client_request_wl_data_source_offer(_proxy, _mime_typeCString)
-            return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: mime_type.utf8.count, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            return try mime_type.withCString { (_mime_typeCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
+                unsafe swift_wayland_client_request_wl_data_source_offer(_proxy, _mime_typeCString)
+                return
+            }
         }
     }
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_wl_data_source_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func setActions(dnd_actions: WlDataDeviceManagerDndAction) throws(WaylandProxyError) {
         guard version >= 3 else {
             throw .unsupportedVersion(
                 required: 3, actual: version)
         }
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_wl_data_source_set_actions(_proxy, dnd_actions.rawValue)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_wl_data_source_set_actions(_proxy, dnd_actions.rawValue)
+            return
+        }
     }
 }
 @MainActor
@@ -52,7 +61,7 @@ package protocol WlDataSourceEvents: AnyObject {
     func action(_ proxy: WaylandBorrowedProxy<WlDataSourceClient>, dnd_action: WlDataDeviceManagerDndAction)
 }
 package extension WlDataSourceClient {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_wl_data_source_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_wl_data_source_events> = {
         let p = UnsafeMutablePointer<swift_wayland_wl_data_source_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_wl_data_source_events())
         unsafe p.pointee.target = target_impl
@@ -63,78 +72,79 @@ package extension WlDataSourceClient {
         unsafe p.pointee.action = action_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any WlDataSourceEvents? {
-        context.owner as? any WlDataSourceEvents
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let target_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UnsafePointer<CChar>?) -> Void = { data, proxy, mime_type in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let target_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UnsafePointer<CChar>?) -> Void = { data, proxy, mime_type in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_mime_type: String? = unsafe mime_type.map {
+            unsafe String(cString: $0)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
+        let target = _context.target
+        _context.native.post(bytes: (_v_mime_type?.utf8.count ?? 0), rights: 0) { session in
+            guard let h = target.owner as? any WlDataSourceEvents else {
+                return
+            }
+            h.target(WaylandBorrowedProxy<WlDataSourceClient>(target), mime_type: _v_mime_type)
         }
-        unsafe h.target(WaylandBorrowedProxy<WlDataSourceClient>(proxy), mime_type: mime_type.map {
-                unsafe String(cString: $0)
-            })
     }
-    private static let send_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UnsafePointer<CChar>?, Int32) -> Void = { data, proxy, mime_type, fd in
-        let _owned_fd = WaylandClientOwnedFileDescriptor(fd)
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let send_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UnsafePointer<CChar>?, Int32) -> Void = { data, proxy, mime_type, fd in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _right_fd = ClientRight(fd)
+        let _v_mime_type: String = unsafe String(cString: mime_type!)
+        let target = _context.target
+        _context.native.post(bytes: _v_mime_type.utf8.count, rights: 1) { session in
+            guard let h = target.owner as? any WlDataSourceEvents else {
+                return
+            }
+            h.send(WaylandBorrowedProxy<WlDataSourceClient>(target), mime_type: _v_mime_type, fd: WaylandClientOwnedFileDescriptor(_right_fd.take()))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.send(WaylandBorrowedProxy<WlDataSourceClient>(proxy), mime_type: unsafe String(cString: mime_type!), fd: _owned_fd)
     }
-    private static let cancelled_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let cancelled_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WlDataSourceEvents else {
+                return
+            }
+            h.cancelled(WaylandBorrowedProxy<WlDataSourceClient>(target))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.cancelled(WaylandBorrowedProxy<WlDataSourceClient>(proxy))
     }
-    private static let dndDropPerformed_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let dndDropPerformed_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WlDataSourceEvents else {
+                return
+            }
+            h.dndDropPerformed(WaylandBorrowedProxy<WlDataSourceClient>(target))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.dndDropPerformed(WaylandBorrowedProxy<WlDataSourceClient>(proxy))
     }
-    private static let dndFinished_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let dndFinished_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WlDataSourceEvents else {
+                return
+            }
+            h.dndFinished(WaylandBorrowedProxy<WlDataSourceClient>(target))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.dndFinished(WaylandBorrowedProxy<WlDataSourceClient>(proxy))
     }
-    private static let action_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, dnd_action in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let action_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, dnd_action in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_dnd_action: WlDataDeviceManagerDndAction = WlDataDeviceManagerDndAction(rawValue: dnd_action)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WlDataSourceEvents else {
+                return
+            }
+            h.action(WaylandBorrowedProxy<WlDataSourceClient>(target), dnd_action: _v_dnd_action)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.action(WaylandBorrowedProxy<WlDataSourceClient>(proxy), dnd_action: WlDataDeviceManagerDndAction(rawValue: dnd_action))
     }
 }
 package extension WaylandProxy where Interface == WlDataSourceClient {
     func installListener(_ owner: any WlDataSourceEvents) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, WlDataSourceClient.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for wl_touch.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package enum WlTouchClient: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_wl_touch())
@@ -20,13 +20,16 @@ package extension WaylandProxy where Interface == WlTouchClient {
             throw .unsupportedVersion(
                 required: 3, actual: version)
         }
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_wl_touch_release(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
 }
 @MainActor
@@ -40,7 +43,7 @@ package protocol WlTouchEvents: AnyObject {
     func orientation(_ proxy: WaylandBorrowedProxy<WlTouchClient>, id: Int32, orientation: Double)
 }
 package extension WlTouchClient {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_wl_touch_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_wl_touch_events> = {
         let p = UnsafeMutablePointer<swift_wayland_wl_touch_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_wl_touch_events())
         unsafe p.pointee.down = down_impl
@@ -52,85 +55,104 @@ package extension WlTouchClient {
         unsafe p.pointee.orientation = orientation_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any WlTouchEvents? {
-        context.owner as? any WlTouchEvents
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let down_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UInt32, OpaquePointer?, Int32, wl_fixed_t, wl_fixed_t) -> Void = { data, proxy, serial, time, surface, id, x, y in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
+    private static let down_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UInt32, OpaquePointer?, Int32, wl_fixed_t, wl_fixed_t) -> Void = { data, proxy, serial, time, surface, id, x, y in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_serial: UInt32 = serial
+        let _v_time: UInt32 = time
+        guard let _object_surface = unsafe _context.native.route(surface) else {
             return
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
+        let _v_surface: WaylandBorrowedProxy<WlSurfaceClient> = WaylandBorrowedProxy<WlSurfaceClient>(_object_surface)
+        let _v_id: Int32 = id
+        let _v_x: Double = swift_wayland_fixed_to_double(x)
+        let _v_y: Double = swift_wayland_fixed_to_double(y)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WlTouchEvents else {
+                return
+            }
+            h.down(WaylandBorrowedProxy<WlTouchClient>(target), serial: _v_serial, time: _v_time, surface: _v_surface, id: _v_id, x: _v_x, y: _v_y)
         }
-        unsafe h.down(WaylandBorrowedProxy<WlTouchClient>(proxy), serial: serial, time: time, surface: WaylandBorrowedProxy<WlSurfaceClient>(surface!), id: id, x: swift_wayland_fixed_to_double(x), y: swift_wayland_fixed_to_double(y))
     }
-    private static let up_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UInt32, Int32) -> Void = { data, proxy, serial, time, id in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let up_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UInt32, Int32) -> Void = { data, proxy, serial, time, id in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_serial: UInt32 = serial
+        let _v_time: UInt32 = time
+        let _v_id: Int32 = id
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WlTouchEvents else {
+                return
+            }
+            h.up(WaylandBorrowedProxy<WlTouchClient>(target), serial: _v_serial, time: _v_time, id: _v_id)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.up(WaylandBorrowedProxy<WlTouchClient>(proxy), serial: serial, time: time, id: id)
     }
-    private static let motion_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, Int32, wl_fixed_t, wl_fixed_t) -> Void = { data, proxy, time, id, x, y in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let motion_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, Int32, wl_fixed_t, wl_fixed_t) -> Void = { data, proxy, time, id, x, y in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_time: UInt32 = time
+        let _v_id: Int32 = id
+        let _v_x: Double = swift_wayland_fixed_to_double(x)
+        let _v_y: Double = swift_wayland_fixed_to_double(y)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WlTouchEvents else {
+                return
+            }
+            h.motion(WaylandBorrowedProxy<WlTouchClient>(target), time: _v_time, id: _v_id, x: _v_x, y: _v_y)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.motion(WaylandBorrowedProxy<WlTouchClient>(proxy), time: time, id: id, x: swift_wayland_fixed_to_double(x), y: swift_wayland_fixed_to_double(y))
     }
-    private static let frame_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let frame_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WlTouchEvents else {
+                return
+            }
+            h.frame(WaylandBorrowedProxy<WlTouchClient>(target))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.frame(WaylandBorrowedProxy<WlTouchClient>(proxy))
     }
-    private static let cancel_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let cancel_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WlTouchEvents else {
+                return
+            }
+            h.cancel(WaylandBorrowedProxy<WlTouchClient>(target))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.cancel(WaylandBorrowedProxy<WlTouchClient>(proxy))
     }
-    private static let shape_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32, wl_fixed_t, wl_fixed_t) -> Void = { data, proxy, id, major, minor in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let shape_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32, wl_fixed_t, wl_fixed_t) -> Void = { data, proxy, id, major, minor in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_id: Int32 = id
+        let _v_major: Double = swift_wayland_fixed_to_double(major)
+        let _v_minor: Double = swift_wayland_fixed_to_double(minor)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WlTouchEvents else {
+                return
+            }
+            h.shape(WaylandBorrowedProxy<WlTouchClient>(target), id: _v_id, major: _v_major, minor: _v_minor)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.shape(WaylandBorrowedProxy<WlTouchClient>(proxy), id: id, major: swift_wayland_fixed_to_double(major), minor: swift_wayland_fixed_to_double(minor))
     }
-    private static let orientation_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32, wl_fixed_t) -> Void = { data, proxy, id, orientation in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let orientation_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32, wl_fixed_t) -> Void = { data, proxy, id, orientation in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_id: Int32 = id
+        let _v_orientation: Double = swift_wayland_fixed_to_double(orientation)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WlTouchEvents else {
+                return
+            }
+            h.orientation(WaylandBorrowedProxy<WlTouchClient>(target), id: _v_id, orientation: _v_orientation)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.orientation(WaylandBorrowedProxy<WlTouchClient>(proxy), id: id, orientation: swift_wayland_fixed_to_double(orientation))
     }
 }
 package extension WaylandProxy where Interface == WlTouchClient {
     func installListener(_ owner: any WlTouchEvents) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, WlTouchClient.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

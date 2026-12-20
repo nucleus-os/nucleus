@@ -16,48 +16,72 @@ package enum ZwpPointerGesturesV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ZwpPointerGesturesV1Client {
     func getSwipeGesture(pointer: WaylandProxy<WlPointerClient>) throws(WaylandProxyError) -> WaylandProxy<ZwpPointerGestureSwipeV1Client> {
-        let _proxy = try unsafe requireNativeProxy()
-        let _pointerProxy = try unsafe pointer.requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_zwp_pointer_gestures_v1_get_swipe_gesture(_proxy, _pointerProxy) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _pointerKey = try pointer.checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _pointerProxy = try unsafe native.proxy(_pointerKey)
+            guard let _created = unsafe swift_wayland_client_request_zwp_pointer_gestures_v1_get_swipe_gesture(_proxy, _pointerProxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, ZwpPointerGestureSwipeV1Client.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, ZwpPointerGestureSwipeV1Client.self, retaining: [pointer])
+        return WaylandProxy<ZwpPointerGestureSwipeV1Client>(session: session, route: _route, retaining: [self] + ([pointer] as [AnyObject?]).compactMap {
+                $0
+            })
     }
     func getPinchGesture(pointer: WaylandProxy<WlPointerClient>) throws(WaylandProxyError) -> WaylandProxy<ZwpPointerGesturePinchV1Client> {
-        let _proxy = try unsafe requireNativeProxy()
-        let _pointerProxy = try unsafe pointer.requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_zwp_pointer_gestures_v1_get_pinch_gesture(_proxy, _pointerProxy) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _pointerKey = try pointer.checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _pointerProxy = try unsafe native.proxy(_pointerKey)
+            guard let _created = unsafe swift_wayland_client_request_zwp_pointer_gestures_v1_get_pinch_gesture(_proxy, _pointerProxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, ZwpPointerGesturePinchV1Client.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, ZwpPointerGesturePinchV1Client.self, retaining: [pointer])
+        return WaylandProxy<ZwpPointerGesturePinchV1Client>(session: session, route: _route, retaining: [self] + ([pointer] as [AnyObject?]).compactMap {
+                $0
+            })
     }
     func release() throws(WaylandProxyError) {
         guard version >= 2 else {
             throw .unsupportedVersion(
                 required: 2, actual: version)
         }
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_zwp_pointer_gestures_v1_release(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func getHoldGesture(pointer: WaylandProxy<WlPointerClient>) throws(WaylandProxyError) -> WaylandProxy<ZwpPointerGestureHoldV1Client> {
         guard version >= 3 else {
             throw .unsupportedVersion(
                 required: 3, actual: version)
         }
-        let _proxy = try unsafe requireNativeProxy()
-        let _pointerProxy = try unsafe pointer.requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_zwp_pointer_gestures_v1_get_hold_gesture(_proxy, _pointerProxy) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _pointerKey = try pointer.checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _pointerProxy = try unsafe native.proxy(_pointerKey)
+            guard let _created = unsafe swift_wayland_client_request_zwp_pointer_gestures_v1_get_hold_gesture(_proxy, _pointerProxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, ZwpPointerGestureHoldV1Client.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, ZwpPointerGestureHoldV1Client.self, retaining: [pointer])
+        return WaylandProxy<ZwpPointerGestureHoldV1Client>(session: session, route: _route, retaining: [self] + ([pointer] as [AnyObject?]).compactMap {
+                $0
+            })
     }
 }
 #endif

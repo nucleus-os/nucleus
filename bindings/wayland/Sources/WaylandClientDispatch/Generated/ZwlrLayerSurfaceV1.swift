@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for zwlr_layer_surface_v1.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package import WaylandProtocolTypes
 package enum ZwlrLayerSurfaceV1Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
@@ -17,67 +17,98 @@ package enum ZwlrLayerSurfaceV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ZwlrLayerSurfaceV1Client {
     func setSize(width: UInt32, height: UInt32) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_zwlr_layer_surface_v1_set_size(_proxy, width, height)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_zwlr_layer_surface_v1_set_size(_proxy, width, height)
+            return
+        }
     }
     func setAnchor(anchor: ZwlrLayerSurfaceV1Anchor) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_zwlr_layer_surface_v1_set_anchor(_proxy, anchor.rawValue)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_zwlr_layer_surface_v1_set_anchor(_proxy, anchor.rawValue)
+            return
+        }
     }
     func setExclusiveZone(zone: Int32) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_zwlr_layer_surface_v1_set_exclusive_zone(_proxy, zone)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_zwlr_layer_surface_v1_set_exclusive_zone(_proxy, zone)
+            return
+        }
     }
     func setMargin(top: Int32, right: Int32, bottom: Int32, left: Int32) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_zwlr_layer_surface_v1_set_margin(_proxy, top, right, bottom, left)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_zwlr_layer_surface_v1_set_margin(_proxy, top, right, bottom, left)
+            return
+        }
     }
     func setKeyboardInteractivity(keyboard_interactivity: ZwlrLayerSurfaceV1KeyboardInteractivity) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_zwlr_layer_surface_v1_set_keyboard_interactivity(_proxy, keyboard_interactivity.rawValue)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_zwlr_layer_surface_v1_set_keyboard_interactivity(_proxy, keyboard_interactivity.rawValue)
+            return
+        }
     }
     func getPopup(popup: WaylandProxy<XdgPopupClient>) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _popupProxy = try unsafe popup.requireNativeProxy()
-        unsafe swift_wayland_client_request_zwlr_layer_surface_v1_get_popup(_proxy, _popupProxy)
-        return
+        let _key = try checkedID(in: session)
+        let _popupKey = try popup.checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _popupProxy = try unsafe native.proxy(_popupKey)
+            unsafe swift_wayland_client_request_zwlr_layer_surface_v1_get_popup(_proxy, _popupProxy)
+            return
+        }
     }
     func ackConfigure(serial: UInt32) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_zwlr_layer_surface_v1_ack_configure(_proxy, serial)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_zwlr_layer_surface_v1_ack_configure(_proxy, serial)
+            return
+        }
     }
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_zwlr_layer_surface_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func setLayer(layer: ZwlrLayerShellV1Layer) throws(WaylandProxyError) {
         guard version >= 2 else {
             throw .unsupportedVersion(
                 required: 2, actual: version)
         }
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_zwlr_layer_surface_v1_set_layer(_proxy, layer.rawValue)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_zwlr_layer_surface_v1_set_layer(_proxy, layer.rawValue)
+            return
+        }
     }
     func setExclusiveEdge(edge: ZwlrLayerSurfaceV1Anchor) throws(WaylandProxyError) {
         guard version >= 5 else {
             throw .unsupportedVersion(
                 required: 5, actual: version)
         }
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_zwlr_layer_surface_v1_set_exclusive_edge(_proxy, edge.rawValue)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_zwlr_layer_surface_v1_set_exclusive_edge(_proxy, edge.rawValue)
+            return
+        }
     }
 }
 @MainActor
@@ -86,42 +117,43 @@ package protocol ZwlrLayerSurfaceV1Events: AnyObject {
     func closed(_ proxy: WaylandBorrowedProxy<ZwlrLayerSurfaceV1Client>)
 }
 package extension ZwlrLayerSurfaceV1Client {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_zwlr_layer_surface_v1_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_zwlr_layer_surface_v1_events> = {
         let p = UnsafeMutablePointer<swift_wayland_zwlr_layer_surface_v1_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_zwlr_layer_surface_v1_events())
         unsafe p.pointee.configure = configure_impl
         unsafe p.pointee.closed = closed_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any ZwlrLayerSurfaceV1Events? {
-        context.owner as? any ZwlrLayerSurfaceV1Events
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let configure_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UInt32, UInt32) -> Void = { data, proxy, serial, width, height in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let configure_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UInt32, UInt32) -> Void = { data, proxy, serial, width, height in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_serial: UInt32 = serial
+        let _v_width: UInt32 = width
+        let _v_height: UInt32 = height
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwlrLayerSurfaceV1Events else {
+                return
+            }
+            h.configure(WaylandBorrowedProxy<ZwlrLayerSurfaceV1Client>(target), serial: _v_serial, width: _v_width, height: _v_height)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.configure(WaylandBorrowedProxy<ZwlrLayerSurfaceV1Client>(proxy), serial: serial, width: width, height: height)
     }
-    private static let closed_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let closed_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwlrLayerSurfaceV1Events else {
+                return
+            }
+            h.closed(WaylandBorrowedProxy<ZwlrLayerSurfaceV1Client>(target))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.closed(WaylandBorrowedProxy<ZwlrLayerSurfaceV1Client>(proxy))
     }
 }
 package extension WaylandProxy where Interface == ZwlrLayerSurfaceV1Client {
     func installListener(_ owner: any ZwlrLayerSurfaceV1Events) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, ZwlrLayerSurfaceV1Client.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

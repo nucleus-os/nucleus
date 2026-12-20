@@ -16,19 +16,26 @@ package enum ExtBackgroundEffectSurfaceV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ExtBackgroundEffectSurfaceV1Client {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_ext_background_effect_surface_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func setBlurRegion(region: WaylandProxy<WlRegionClient>?) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _regionProxy = try unsafe region?.requireNativeProxy()
-        unsafe swift_wayland_client_request_ext_background_effect_surface_v1_set_blur_region(_proxy, _regionProxy)
-        return
+        let _key = try checkedID(in: session)
+        let _regionKey = try region?.checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _regionProxy = try unsafe native.proxy(_regionKey)
+            unsafe swift_wayland_client_request_ext_background_effect_surface_v1_set_blur_region(_proxy, _regionProxy)
+            return
+        }
     }
 }
 #endif

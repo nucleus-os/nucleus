@@ -85,7 +85,6 @@ extension ShellHost {
                 generation: configurationGeneration)
         }
         idleNotification = notification
-        _ = client.flush()
     }
 
     private func reportConfigurationDiagnostics(

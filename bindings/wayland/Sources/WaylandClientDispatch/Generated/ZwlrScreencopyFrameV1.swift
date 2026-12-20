@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for zwlr_screencopy_frame_v1.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package import WaylandProtocolTypes
 package enum ZwlrScreencopyFrameV1Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
@@ -17,29 +17,40 @@ package enum ZwlrScreencopyFrameV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ZwlrScreencopyFrameV1Client {
     func copy(buffer: WaylandProxy<WlBufferClient>) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _bufferProxy = try unsafe buffer.requireNativeProxy()
-        unsafe swift_wayland_client_request_zwlr_screencopy_frame_v1_copy(_proxy, _bufferProxy)
-        return
+        let _key = try checkedID(in: session)
+        let _bufferKey = try buffer.checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _bufferProxy = try unsafe native.proxy(_bufferKey)
+            unsafe swift_wayland_client_request_zwlr_screencopy_frame_v1_copy(_proxy, _bufferProxy)
+            return
+        }
     }
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_zwlr_screencopy_frame_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func copyWithDamage(buffer: WaylandProxy<WlBufferClient>) throws(WaylandProxyError) {
         guard version >= 2 else {
             throw .unsupportedVersion(
                 required: 2, actual: version)
         }
-        let _proxy = try unsafe requireNativeProxy()
-        let _bufferProxy = try unsafe buffer.requireNativeProxy()
-        unsafe swift_wayland_client_request_zwlr_screencopy_frame_v1_copy_with_damage(_proxy, _bufferProxy)
-        return
+        let _key = try checkedID(in: session)
+        let _bufferKey = try buffer.checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _bufferProxy = try unsafe native.proxy(_bufferKey)
+            unsafe swift_wayland_client_request_zwlr_screencopy_frame_v1_copy_with_damage(_proxy, _bufferProxy)
+            return
+        }
     }
 }
 @MainActor
@@ -53,7 +64,7 @@ package protocol ZwlrScreencopyFrameV1Events: AnyObject {
     func bufferDone(_ proxy: WaylandBorrowedProxy<ZwlrScreencopyFrameV1Client>)
 }
 package extension ZwlrScreencopyFrameV1Client {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_zwlr_screencopy_frame_v1_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_zwlr_screencopy_frame_v1_events> = {
         let p = UnsafeMutablePointer<swift_wayland_zwlr_screencopy_frame_v1_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_zwlr_screencopy_frame_v1_events())
         unsafe p.pointee.buffer = buffer_impl
@@ -65,85 +76,98 @@ package extension ZwlrScreencopyFrameV1Client {
         unsafe p.pointee.buffer_done = bufferDone_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any ZwlrScreencopyFrameV1Events? {
-        context.owner as? any ZwlrScreencopyFrameV1Events
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let buffer_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UInt32, UInt32, UInt32) -> Void = { data, proxy, format, width, height, stride in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let buffer_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UInt32, UInt32, UInt32) -> Void = { data, proxy, format, width, height, stride in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_format: WlShmFormat = WlShmFormat(rawValue: format)
+        let _v_width: UInt32 = width
+        let _v_height: UInt32 = height
+        let _v_stride: UInt32 = stride
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwlrScreencopyFrameV1Events else {
+                return
+            }
+            h.buffer(WaylandBorrowedProxy<ZwlrScreencopyFrameV1Client>(target), format: _v_format, width: _v_width, height: _v_height, stride: _v_stride)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.buffer(WaylandBorrowedProxy<ZwlrScreencopyFrameV1Client>(proxy), format: WlShmFormat(rawValue: format), width: width, height: height, stride: stride)
     }
-    private static let flags_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, flags in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let flags_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, flags in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_flags: ZwlrScreencopyFrameV1Flags = ZwlrScreencopyFrameV1Flags(rawValue: flags)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwlrScreencopyFrameV1Events else {
+                return
+            }
+            h.flags(WaylandBorrowedProxy<ZwlrScreencopyFrameV1Client>(target), flags: _v_flags)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.flags(WaylandBorrowedProxy<ZwlrScreencopyFrameV1Client>(proxy), flags: ZwlrScreencopyFrameV1Flags(rawValue: flags))
     }
-    private static let ready_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UInt32, UInt32) -> Void = { data, proxy, tv_sec_hi, tv_sec_lo, tv_nsec in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let ready_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UInt32, UInt32) -> Void = { data, proxy, tv_sec_hi, tv_sec_lo, tv_nsec in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_tv_sec_hi: UInt32 = tv_sec_hi
+        let _v_tv_sec_lo: UInt32 = tv_sec_lo
+        let _v_tv_nsec: UInt32 = tv_nsec
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwlrScreencopyFrameV1Events else {
+                return
+            }
+            h.ready(WaylandBorrowedProxy<ZwlrScreencopyFrameV1Client>(target), tv_sec_hi: _v_tv_sec_hi, tv_sec_lo: _v_tv_sec_lo, tv_nsec: _v_tv_nsec)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.ready(WaylandBorrowedProxy<ZwlrScreencopyFrameV1Client>(proxy), tv_sec_hi: tv_sec_hi, tv_sec_lo: tv_sec_lo, tv_nsec: tv_nsec)
     }
-    private static let failed_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let failed_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwlrScreencopyFrameV1Events else {
+                return
+            }
+            h.failed(WaylandBorrowedProxy<ZwlrScreencopyFrameV1Client>(target))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.failed(WaylandBorrowedProxy<ZwlrScreencopyFrameV1Client>(proxy))
     }
-    private static let damage_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UInt32, UInt32, UInt32) -> Void = { data, proxy, x, y, width, height in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let damage_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UInt32, UInt32, UInt32) -> Void = { data, proxy, x, y, width, height in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_x: UInt32 = x
+        let _v_y: UInt32 = y
+        let _v_width: UInt32 = width
+        let _v_height: UInt32 = height
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwlrScreencopyFrameV1Events else {
+                return
+            }
+            h.damage(WaylandBorrowedProxy<ZwlrScreencopyFrameV1Client>(target), x: _v_x, y: _v_y, width: _v_width, height: _v_height)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.damage(WaylandBorrowedProxy<ZwlrScreencopyFrameV1Client>(proxy), x: x, y: y, width: width, height: height)
     }
-    private static let linuxDmabuf_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UInt32, UInt32) -> Void = { data, proxy, format, width, height in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let linuxDmabuf_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UInt32, UInt32) -> Void = { data, proxy, format, width, height in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_format: UInt32 = format
+        let _v_width: UInt32 = width
+        let _v_height: UInt32 = height
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwlrScreencopyFrameV1Events else {
+                return
+            }
+            h.linuxDmabuf(WaylandBorrowedProxy<ZwlrScreencopyFrameV1Client>(target), format: _v_format, width: _v_width, height: _v_height)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.linuxDmabuf(WaylandBorrowedProxy<ZwlrScreencopyFrameV1Client>(proxy), format: format, width: width, height: height)
     }
-    private static let bufferDone_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let bufferDone_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwlrScreencopyFrameV1Events else {
+                return
+            }
+            h.bufferDone(WaylandBorrowedProxy<ZwlrScreencopyFrameV1Client>(target))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.bufferDone(WaylandBorrowedProxy<ZwlrScreencopyFrameV1Client>(proxy))
     }
 }
 package extension WaylandProxy where Interface == ZwlrScreencopyFrameV1Client {
     func installListener(_ owner: any ZwlrScreencopyFrameV1Events) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, ZwlrScreencopyFrameV1Client.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

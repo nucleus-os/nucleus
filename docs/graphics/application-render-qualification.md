@@ -49,8 +49,8 @@ loopback tests with the server on its own main actor.
 
 1. During discovery, arrange for the peer to need the same UI actor
    before answering. Verify dependent binds precede readiness. Cancel
-   during a prepared wait and disconnect before the first sync. In each
-   case reject startup without leaving an active read.
+   during a UI wait and disconnect before the first sync. Reject both
+   startups. Cancellation alone leaves the connection usable.
 2. Exercise buffered events, read cancellation, write backpressure and
    disconnect. Count registrations per display. For libwayland account for
    every prepared read with one completion or cancellation. Verify that a
@@ -116,9 +116,17 @@ hardware. Headless and virtual runs establish correctness only.
 Linux and macOS UI suites established foreground pixel equality and
 borrow lifetime. Linux client and loopback suites passed with dropped
 descriptor delivery and registry destruction during dispatch. Socketpair
-tests also established read cancellation on abandonment, flush recovery
-on writable readiness, and independent sync outcomes after cancellation
-and peer disconnect. A peer on the same actor completed registry discovery
-and dependent binds. Cancelling startup returned its prepared read.
-The independent recorder, connection, surface transaction and platform stall
-checks remain open.
+tests exercised flush recovery, abandoned sync observation and disconnect.
+A same-actor peer completed discovery and dependent binds. Cancelling
+startup left delivery available. The scripted registry and ping test
+holds the UI actor from advertisement through three pong replies before
+delivering the binding. The inbox test fills all three limits including
+work in delivery. The client suite passed the `wayland-client` thread
+sanitizer lane. Loopback passed with libwayland 1.24, 1.25 and 1.26.
+A late text-input enter after surface destruction exposed a stale proxy
+lookup during virtual display shutdown. The client now resolves object
+arguments against live routes. A scripted late enter left the following
+sync intact. The virtual DRM suite passed, including clean application
+exit, and virtual session checks passed for shell startup and relaunch
+with applications connected. Independent recording, surface transactions
+and platform presentation stalls remain open.

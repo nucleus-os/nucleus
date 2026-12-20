@@ -16,20 +16,28 @@ package enum WlDisplayClient: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == WlDisplayClient {
     func sync() throws(WaylandProxyError) -> WaylandProxy<WlCallbackClient> {
-        let _proxy = try unsafe requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_wl_display_sync(_proxy) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            guard let _created = unsafe swift_wayland_client_request_wl_display_sync(_proxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, WlCallbackClient.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, WlCallbackClient.self, retaining: [])
+        return WaylandProxy<WlCallbackClient>(session: session, route: _route, retaining: [self])
     }
-    func getRegistry() throws(WaylandProxyError) -> WaylandProxy<WlRegistryClient> {
-        let _proxy = try unsafe requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_wl_display_get_registry(_proxy) else {
-            throw WaylandProxyError.proxyCreationFailed
+    func getRegistry(subscriptions: [String: ClientSubscription]? = nil) throws(WaylandProxyError) -> WaylandProxy<WlRegistryClient> {
+        let _key = try checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            guard let _created = unsafe swift_wayland_client_request_wl_display_get_registry(_proxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, WlRegistryClient.self, subscriptions: subscriptions)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, WlRegistryClient.self, retaining: [])
+        return WaylandProxy<WlRegistryClient>(session: session, route: _route, retaining: [self])
     }
 }
 #endif

@@ -16,34 +16,48 @@ package enum WlDataDeviceManagerClient: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == WlDataDeviceManagerClient {
     func createDataSource() throws(WaylandProxyError) -> WaylandProxy<WlDataSourceClient> {
-        let _proxy = try unsafe requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_wl_data_device_manager_create_data_source(_proxy) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            guard let _created = unsafe swift_wayland_client_request_wl_data_device_manager_create_data_source(_proxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, WlDataSourceClient.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, WlDataSourceClient.self, retaining: [])
+        return WaylandProxy<WlDataSourceClient>(session: session, route: _route, retaining: [self])
     }
     func getDataDevice(seat: WaylandProxy<WlSeatClient>) throws(WaylandProxyError) -> WaylandProxy<WlDataDeviceClient> {
-        let _proxy = try unsafe requireNativeProxy()
-        let _seatProxy = try unsafe seat.requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_wl_data_device_manager_get_data_device(_proxy, _seatProxy) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _seatKey = try seat.checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _seatProxy = try unsafe native.proxy(_seatKey)
+            guard let _created = unsafe swift_wayland_client_request_wl_data_device_manager_get_data_device(_proxy, _seatProxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, WlDataDeviceClient.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, WlDataDeviceClient.self, retaining: [seat])
+        return WaylandProxy<WlDataDeviceClient>(session: session, route: _route, retaining: [self] + ([seat] as [AnyObject?]).compactMap {
+                $0
+            })
     }
     func release() throws(WaylandProxyError) {
         guard version >= 4 else {
             throw .unsupportedVersion(
                 required: 4, actual: version)
         }
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_wl_data_device_manager_release(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
 }
 #endif

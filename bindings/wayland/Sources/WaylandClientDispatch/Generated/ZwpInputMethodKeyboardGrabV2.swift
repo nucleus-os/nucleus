@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for zwp_input_method_keyboard_grab_v2.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package import WaylandProtocolTypes
 package enum ZwpInputMethodKeyboardGrabV2Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
@@ -17,13 +17,16 @@ package enum ZwpInputMethodKeyboardGrabV2Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ZwpInputMethodKeyboardGrabV2Client {
     func release() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_zwp_input_method_keyboard_grab_v2_release(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
 }
 @MainActor
@@ -34,7 +37,7 @@ package protocol ZwpInputMethodKeyboardGrabV2Events: AnyObject {
     func repeatInfo(_ proxy: WaylandBorrowedProxy<ZwpInputMethodKeyboardGrabV2Client>, rate: Int32, delay: Int32)
 }
 package extension ZwpInputMethodKeyboardGrabV2Client {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_zwp_input_method_keyboard_grab_v2_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_zwp_input_method_keyboard_grab_v2_events> = {
         let p = UnsafeMutablePointer<swift_wayland_zwp_input_method_keyboard_grab_v2_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_zwp_input_method_keyboard_grab_v2_events())
         unsafe p.pointee.keymap = keymap_impl
@@ -43,56 +46,67 @@ package extension ZwpInputMethodKeyboardGrabV2Client {
         unsafe p.pointee.repeat_info = repeatInfo_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any ZwpInputMethodKeyboardGrabV2Events? {
-        context.owner as? any ZwpInputMethodKeyboardGrabV2Events
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let keymap_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, Int32, UInt32) -> Void = { data, proxy, format, fd, size in
-        let _owned_fd = WaylandClientOwnedFileDescriptor(fd)
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let keymap_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, Int32, UInt32) -> Void = { data, proxy, format, fd, size in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _right_fd = ClientRight(fd)
+        let _v_format: WlKeyboardKeymapFormat = WlKeyboardKeymapFormat(rawValue: format)
+        let _v_size: UInt32 = size
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 1) { session in
+            guard let h = target.owner as? any ZwpInputMethodKeyboardGrabV2Events else {
+                return
+            }
+            h.keymap(WaylandBorrowedProxy<ZwpInputMethodKeyboardGrabV2Client>(target), format: _v_format, fd: WaylandClientOwnedFileDescriptor(_right_fd.take()), size: _v_size)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.keymap(WaylandBorrowedProxy<ZwpInputMethodKeyboardGrabV2Client>(proxy), format: WlKeyboardKeymapFormat(rawValue: format), fd: _owned_fd, size: size)
     }
-    private static let key_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UInt32, UInt32, UInt32) -> Void = { data, proxy, serial, time, key, state in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let key_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UInt32, UInt32, UInt32) -> Void = { data, proxy, serial, time, key, state in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_serial: UInt32 = serial
+        let _v_time: UInt32 = time
+        let _v_key: UInt32 = key
+        let _v_state: WlKeyboardKeyState = WlKeyboardKeyState(rawValue: state)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwpInputMethodKeyboardGrabV2Events else {
+                return
+            }
+            h.key(WaylandBorrowedProxy<ZwpInputMethodKeyboardGrabV2Client>(target), serial: _v_serial, time: _v_time, key: _v_key, state: _v_state)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.key(WaylandBorrowedProxy<ZwpInputMethodKeyboardGrabV2Client>(proxy), serial: serial, time: time, key: key, state: WlKeyboardKeyState(rawValue: state))
     }
-    private static let modifiers_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UInt32, UInt32, UInt32, UInt32) -> Void = { data, proxy, serial, mods_depressed, mods_latched, mods_locked, group in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let modifiers_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UInt32, UInt32, UInt32, UInt32) -> Void = { data, proxy, serial, mods_depressed, mods_latched, mods_locked, group in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_serial: UInt32 = serial
+        let _v_mods_depressed: UInt32 = mods_depressed
+        let _v_mods_latched: UInt32 = mods_latched
+        let _v_mods_locked: UInt32 = mods_locked
+        let _v_group: UInt32 = group
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwpInputMethodKeyboardGrabV2Events else {
+                return
+            }
+            h.modifiers(WaylandBorrowedProxy<ZwpInputMethodKeyboardGrabV2Client>(target), serial: _v_serial, mods_depressed: _v_mods_depressed, mods_latched: _v_mods_latched, mods_locked: _v_mods_locked, group: _v_group)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.modifiers(WaylandBorrowedProxy<ZwpInputMethodKeyboardGrabV2Client>(proxy), serial: serial, mods_depressed: mods_depressed, mods_latched: mods_latched, mods_locked: mods_locked, group: group)
     }
-    private static let repeatInfo_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32, Int32) -> Void = { data, proxy, rate, delay in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let repeatInfo_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32, Int32) -> Void = { data, proxy, rate, delay in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_rate: Int32 = rate
+        let _v_delay: Int32 = delay
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwpInputMethodKeyboardGrabV2Events else {
+                return
+            }
+            h.repeatInfo(WaylandBorrowedProxy<ZwpInputMethodKeyboardGrabV2Client>(target), rate: _v_rate, delay: _v_delay)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.repeatInfo(WaylandBorrowedProxy<ZwpInputMethodKeyboardGrabV2Client>(proxy), rate: rate, delay: delay)
     }
 }
 package extension WaylandProxy where Interface == ZwpInputMethodKeyboardGrabV2Client {
     func installListener(_ owner: any ZwpInputMethodKeyboardGrabV2Events) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, ZwpInputMethodKeyboardGrabV2Client.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

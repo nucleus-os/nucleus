@@ -17,18 +17,24 @@ package enum WpTearingControlV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == WpTearingControlV1Client {
     func setPresentationHint(hint: WpTearingControlV1PresentationHint) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_wp_tearing_control_v1_set_presentation_hint(_proxy, hint.rawValue)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_wp_tearing_control_v1_set_presentation_hint(_proxy, hint.rawValue)
+            return
+        }
     }
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_wp_tearing_control_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
 }
 #endif

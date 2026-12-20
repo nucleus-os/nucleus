@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for zwp_input_timestamps_v1.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package enum ZwpInputTimestampsV1Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwp_input_timestamps_v1())
@@ -16,13 +16,16 @@ package enum ZwpInputTimestampsV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ZwpInputTimestampsV1Client {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_zwp_input_timestamps_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
 }
 @MainActor
@@ -30,31 +33,32 @@ package protocol ZwpInputTimestampsV1Events: AnyObject {
     func timestamp(_ proxy: WaylandBorrowedProxy<ZwpInputTimestampsV1Client>, tv_sec_hi: UInt32, tv_sec_lo: UInt32, tv_nsec: UInt32)
 }
 package extension ZwpInputTimestampsV1Client {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_zwp_input_timestamps_v1_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_zwp_input_timestamps_v1_events> = {
         let p = UnsafeMutablePointer<swift_wayland_zwp_input_timestamps_v1_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_zwp_input_timestamps_v1_events())
         unsafe p.pointee.timestamp = timestamp_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any ZwpInputTimestampsV1Events? {
-        context.owner as? any ZwpInputTimestampsV1Events
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let timestamp_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UInt32, UInt32) -> Void = { data, proxy, tv_sec_hi, tv_sec_lo, tv_nsec in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let timestamp_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UInt32, UInt32) -> Void = { data, proxy, tv_sec_hi, tv_sec_lo, tv_nsec in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_tv_sec_hi: UInt32 = tv_sec_hi
+        let _v_tv_sec_lo: UInt32 = tv_sec_lo
+        let _v_tv_nsec: UInt32 = tv_nsec
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwpInputTimestampsV1Events else {
+                return
+            }
+            h.timestamp(WaylandBorrowedProxy<ZwpInputTimestampsV1Client>(target), tv_sec_hi: _v_tv_sec_hi, tv_sec_lo: _v_tv_sec_lo, tv_nsec: _v_tv_nsec)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.timestamp(WaylandBorrowedProxy<ZwpInputTimestampsV1Client>(proxy), tv_sec_hi: tv_sec_hi, tv_sec_lo: tv_sec_lo, tv_nsec: tv_nsec)
     }
 }
 package extension WaylandProxy where Interface == ZwpInputTimestampsV1Client {
     func installListener(_ owner: any ZwpInputTimestampsV1Events) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, ZwpInputTimestampsV1Client.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

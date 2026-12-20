@@ -199,16 +199,14 @@ func roundtrip(_ connection: NucleusDesktopConnection) -> Int32 {
         case .failed(let error): return error
         case .pending: break
         }
-        guard let read = connection.prepareRead() else { return EIO }
-        var descriptor = pollfd(fd: read.fileDescriptor, events: read.events, revents: 0)
+        var descriptor = pollfd(fd: connection.eventFD, events: Int16(POLLIN), revents: 0)
         let ready = unsafe poll(&descriptor, 1, 100)
         if ready < 0 {
             let error = errno
-            read.cancel()
             if error == EINTR { continue }
             return error
         }
-        if read.complete(revents: descriptor.revents) < 0 {
+        if connection.dispatchEvents() < 0 {
             if case .failed(let error) = barrier.result { return error }
             return EIO
         }

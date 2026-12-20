@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for wl_shm.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package import WaylandProtocolTypes
 package enum WlShmClient: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
@@ -17,30 +17,37 @@ package enum WlShmClient: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == WlShmClient {
     func createPool(fd: consuming WaylandClientOwnedFileDescriptor, size: Int32) throws(WaylandProxyError) -> WaylandProxy<WlShmPoolClient> {
-        let _proxy = try unsafe requireNativeProxy()
-        let _fdDescriptor = fd.take()
-        defer {
-            WaylandClientOwnedFileDescriptor.closeTransferred(
-                _fdDescriptor)
+        let _key = try checkedID(in: session)
+        let _fdRight = ClientRight(fd.take())
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 1) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _fdDescriptor = _fdRight.take()
+            defer {
+                WaylandClientOwnedFileDescriptor.closeTransferred(_fdDescriptor)
+            }
+            guard let _created = unsafe swift_wayland_client_request_wl_shm_create_pool(_proxy, _fdDescriptor, size) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, WlShmPoolClient.self)
         }
-        guard let _created = unsafe swift_wayland_client_request_wl_shm_create_pool(_proxy, _fdDescriptor, size) else {
-            throw WaylandProxyError.proxyCreationFailed
-        }
-        return unsafe makeOwnedProxy(
-            adopting: _created, WlShmPoolClient.self, retaining: [])
+        return WaylandProxy<WlShmPoolClient>(session: session, route: _route, retaining: [self])
     }
     func release() throws(WaylandProxyError) {
         guard version >= 2 else {
             throw .unsupportedVersion(
                 required: 2, actual: version)
         }
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_wl_shm_release(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
 }
 @MainActor
@@ -48,31 +55,30 @@ package protocol WlShmEvents: AnyObject {
     func format(_ proxy: WaylandBorrowedProxy<WlShmClient>, format: WlShmFormat)
 }
 package extension WlShmClient {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_wl_shm_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_wl_shm_events> = {
         let p = UnsafeMutablePointer<swift_wayland_wl_shm_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_wl_shm_events())
         unsafe p.pointee.format = format_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any WlShmEvents? {
-        context.owner as? any WlShmEvents
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let format_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, format in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let format_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, format in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_format: WlShmFormat = WlShmFormat(rawValue: format)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WlShmEvents else {
+                return
+            }
+            h.format(WaylandBorrowedProxy<WlShmClient>(target), format: _v_format)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.format(WaylandBorrowedProxy<WlShmClient>(proxy), format: WlShmFormat(rawValue: format))
     }
 }
 package extension WaylandProxy where Interface == WlShmClient {
     func installListener(_ owner: any WlShmEvents) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, WlShmClient.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

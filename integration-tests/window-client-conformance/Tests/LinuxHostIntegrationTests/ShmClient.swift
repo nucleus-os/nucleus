@@ -4,6 +4,7 @@ import RenderServerTestSupport
 import NucleusWindowClientContracts
 import NucleusWindowClientWayland
 import Testing
+import WaylandClient
 import WaylandClientDispatch
 import WaylandProtocolTypes
 
@@ -28,9 +29,8 @@ enum ShmClientFailure: Error { case mapping }
         try #require(fixture.runtime.attachClient(fileDescriptor: sockets[0]))
         connection = try #require(
             NucleusDesktopConnection(connectedFileDescriptor: sockets[1]))
-        for _ in 0..<32 {
-            _ = Self.read(connection)
-            fixture.dispatchClients()
+        for _ in 0..<2 {
+            try #require(Self.roundTrip(connection, fixture))
         }
         window = try connection.createWindow(
             configuration: NucleusDesktopWindowConfiguration(
@@ -104,14 +104,15 @@ enum ShmClientFailure: Error { case mapping }
 
     func pump(_ fixture: WaylandRouterTestFixture, until done: () -> Bool = { false }) {
         let deadline = ContinuousClock.now + .seconds(3)
+        guard Self.roundTrip(connection, fixture) else { return }
         for _ in 0..<64 {
-            _ = Self.read(connection)
+            _ = connection.dispatchEvents()
             fixture.dispatchClients()
             while fixture.runtime.hasPendingStorage && ContinuousClock.now < deadline {
                 usleep(100)
                 fixture.dispatchClients()
             }
-            _ = Self.read(connection)
+            _ = connection.dispatchEvents()
             if done() { return }
         }
     }
@@ -126,14 +127,21 @@ enum ShmClientFailure: Error { case mapping }
         pump(fixture)
     }
 
-    private static func read(_ connection: NucleusDesktopConnection) -> Int32 {
-        guard let read = connection.prepareRead() else { return -1 }
-        var descriptor = pollfd(fd: read.fileDescriptor, events: read.events, revents: 0)
-        guard unsafe poll(&descriptor, 1, 0) >= 0 else {
-            read.cancel()
-            return -1
+    /// Drive the same-actor server through an ordered barrier. A poll
+    /// timeout only gives the peer another chance to service requests.
+    private static func roundTrip(
+        _ connection: NucleusDesktopConnection, _ fixture: WaylandRouterTestFixture
+    ) -> Bool {
+        guard let barrier: WaylandSync = try? connection.synchronize() else { return false }
+        let deadline = ContinuousClock.now + .seconds(5)
+        while barrier.result == .pending, ContinuousClock.now < deadline {
+            fixture.dispatchClients()
+            var descriptor = pollfd(fd: connection.eventFD, events: Int16(POLLIN), revents: 0)
+            guard unsafe poll(&descriptor, 1, 1) >= 0, connection.dispatchEvents() >= 0 else {
+                return false
+            }
         }
-        return read.complete(revents: descriptor.revents)
+        return barrier.result == .completed
     }
 }
 #endif

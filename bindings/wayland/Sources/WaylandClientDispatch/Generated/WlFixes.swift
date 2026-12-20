@@ -16,29 +16,40 @@ package enum WlFixesClient: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == WlFixesClient {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_wl_fixes_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func destroyRegistry(registry: WaylandProxy<WlRegistryClient>) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _registryProxy = try unsafe registry.requireNativeProxy()
-        unsafe swift_wayland_client_request_wl_fixes_destroy_registry(_proxy, _registryProxy)
-        return
+        let _key = try checkedID(in: session)
+        let _registryKey = try registry.checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _registryProxy = try unsafe native.proxy(_registryKey)
+            unsafe swift_wayland_client_request_wl_fixes_destroy_registry(_proxy, _registryProxy)
+            return
+        }
     }
     func ackGlobalRemove(registry: WaylandProxy<WlRegistryClient>, name: UInt32) throws(WaylandProxyError) {
         guard version >= 2 else {
             throw .unsupportedVersion(
                 required: 2, actual: version)
         }
-        let _proxy = try unsafe requireNativeProxy()
-        let _registryProxy = try unsafe registry.requireNativeProxy()
-        unsafe swift_wayland_client_request_wl_fixes_ack_global_remove(_proxy, _registryProxy, name)
-        return
+        let _key = try checkedID(in: session)
+        let _registryKey = try registry.checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _registryProxy = try unsafe native.proxy(_registryKey)
+            unsafe swift_wayland_client_request_wl_fixes_ack_global_remove(_proxy, _registryProxy, name)
+            return
+        }
     }
 }
 #endif

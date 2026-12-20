@@ -3,7 +3,8 @@
 Status: active. Phase 2 is complete. The [frame inspector](render-benchmarking.md#frame-inspector)
 connects native responses and 4K presentation to the renderer. Phase 3 is
 active. [Application stage 3A](#3a--freeze-text-replay) is complete.
-[Stage 3B](#3b--move-linux-connection-ownership) is active. The
+[Stage 3B](#3b--move-linux-connection-ownership) is complete. [Stage 3C](#3c--order-surface-transactions-and-outcomes)
+is next. The
 [request and outcome contract](#frame-requests-and-replies) is
 in place, and the compositor's [renderer](#the-render-owner) and
 [display](#the-display-owner) each run on a thread of their own. The
@@ -620,30 +621,20 @@ concurrent recording in 3D.
 
 #### 3B — Move Linux connection ownership
 
-Active. The client now checks the adopting thread and takes ownership of
-event resources before looking up the receiver. Client and loopback tests
-cover a dropped receiver and registry destruction during dispatch. Both
-hosts use one read and flush implementation. Socketpair tests cover an
-abandoned read, nested preparation, write backpressure and peer loss.
-The release fixture now queues a typed display sync through the client.
-The native display and surface accessors are gone. Startup now suspends
-through two ordered sync barriers. A same-actor peer completed discovery,
-and cancellation returned the outstanding read.
-The application and shell still service their displays on the UI actor.
+Complete. One [connection reactor](../../bindings/wayland/Sources/WaylandClientDispatch/Support/NativeClient.swift)
+owns the display, registry, native proxies and generated callbacks for
+each application or shell connection. The [desktop adapter](../../platforms/linux/window-client/Sources/NucleusWindowClientWayland/NucleusDesktopConnection.swift)
+and both UI reactors consume bounded deliveries. The compositor's server
+dispatch and the UI renderer retain their owners. Keep this division
+through 3C. Move rendering and the destination of frame events in 3D.
 
-Move the [connection](../../bindings/wayland/Sources/WaylandClient/WaylandConnection.swift),
-[desktop bindings](../../platforms/linux/window-client/Sources/NucleusWindowClientWayland/NucleusDesktopConnection.swift),
-registry and proxies to one thread with a serial executor and reactor per
-connection. Move generated client listener isolation, C callback storage,
-bootstrap, prepared reads, flush backpressure and every client caller
-together. Replace synchronous proxy access with bounded requests and
-events in the same change, including input, clipboard, shell roles and
-fixtures. Keep rendering on its current executor until 3D. Keep server
-dispatch on the compositor main actor even in loopback tests.
-
-**Gate.** Hold the UI actor and observe protocol progress. Prove one
-display registration, thread and actor isolation, safe callback reentry
-and teardown with a read prepared. Run both hosts against libwayland.
+**Gate.** The scripted peer advertised a global and received its bind and
+three pongs with the UI actor held. Only the owner polls the display.
+Client tests exercise thread and actor assertions, queue saturation,
+reentrant delivery, release of unobserved rights and child proxies,
+and disconnect with a read outstanding. The [Linux checks](application-render-qualification.md#linux-connection-and-transactions)
+passed under ThreadSanitizer for the client, against three libwayland
+versions for loopback, and on virtual displays for the application and shell.
 
 #### 3C — Order surface transactions and outcomes
 

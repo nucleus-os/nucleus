@@ -1,8 +1,9 @@
 import Glibc
 import Testing
 import WaylandClient
+import WaylandSocketC
 import WaylandClientC
-import WaylandClientDispatch
+@testable import WaylandClientDispatch
 
 private final class RegistryEventReceiver: WlRegistryEvents {
     var onRemove: ((UInt32) -> Void)?
@@ -50,17 +51,53 @@ private func makeOwnedRegistryProxy(
     guard let registry = try? connection.getRegistry() else {
         throw ClientFixtureError.registry
     }
-    return (registry, connection.fd)
+    return (registry, fd)
 }
 
-// Proves the ergonomic client layer imports under C++ interop and its lifecycle is sound. No
-// compositor runs in the test env, so a connection to a bogus socket must fail cleanly (nil), and a
-// DesiredGlobal must expose the interface's wire name for registry matching.
+private func readable(_ fd: Int32) throws {
+    var interest = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+    try #require(unsafe poll(&interest, 1, 5000) == 1)
+}
+
+/// The fixture peer deliberately keeps MainActor occupied during these reads.
+private func receive(_ fd: Int32, count: Int) throws -> [UInt32] {
+    var words = [UInt32](repeating: 0, count: count)
+    var offset = 0
+    while offset < count * 4 {
+        try readable(fd)
+        let received = words.withUnsafeMutableBytes { buffer in
+            unsafe recv(
+                fd, buffer.baseAddress!.advanced(by: offset), buffer.count - offset,
+                Int32(MSG_DONTWAIT))
+        }
+        try #require(received > 0)
+        offset += received
+    }
+    return words
+}
+
 @MainActor
 @Suite struct WaylandClientTests {
-    @Test func connectToMissingCompositorFailsCleanly() {
-        // A socket name that cannot exist → wl_display_connect fails → init? returns nil.
-        #expect(WaylandConnection(socket: "swift-wayland-nonexistent-socket") == nil)
+    @Test func inboxIncludesInFlightMessagesInEveryBound() {
+        let inbox = ClientInbox<Int>()
+        #expect(inbox.append(0, bytes: 4194304, rights: 128))
+        inbox.drain { batch in
+            #expect(batch == [0])
+            #expect(!inbox.append(1, bytes: 1, rights: 0))
+            #expect(!inbox.append(1, bytes: 0, rights: 1))
+            for index in 1..<4096 {
+                #expect(inbox.append(index, bytes: 0, rights: 0))
+            }
+            #expect(!inbox.append(4096, bytes: 0, rights: 0))
+        }
+        #expect(inbox.append(4096, bytes: 4194304, rights: 128))
+        inbox.drain { batch in #expect(batch == Array(1...4096)) }
+    }
+
+    @Test func connectToMissingCompositorFailsCleanly() throws {
+        let connection = try #require(WaylandConnection(socket: "swift-wayland-nonexistent-socket"))
+        try readable(connection.eventFD)
+        #expect(connection.dispatchEvents() < 0)
     }
 
     @MainActor
@@ -71,25 +108,33 @@ private func makeOwnedRegistryProxy(
         #expect(want.acceptsMultiple == false)
     }
 
-    @Test func cancelledPreparedReadLeavesConnectionReusable() throws {
-        var sockets: [Int32] = [0, 0]
-        let socketResult = unsafe socketpair(
-            AF_UNIX,
-            Int32(SOCK_STREAM.rawValue),
-            0,
-            &sockets)
-        try #require(socketResult == 0)
+    @Test func connectionAnswersPingWhileMainActorIsHeld() throws {
+        var sockets: [Int32] = [-1, -1]
+        try #require(unsafe socketpair(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0, &sockets) == 0)
         defer { close(sockets[0]) }
         let connection = try #require(WaylandConnection(fd: sockets[1]))
-
-        let first = try #require(connection.prepareRead())
-        #expect(connection.prepareRead() == nil)
-        first.cancel()
-
-        let second = try #require(connection.prepareRead())
-        first.cancel()
-        #expect(second.dispatchedEventCount == 0)
-        #expect(second.complete(revents: 0) == 0)
+        let registry = try #require(
+            WaylandRegistry(connection, wanting: [DesiredGlobal<XdgWmBaseClient>()]))
+        defer { withExtendedLifetime(registry) {} }
+        let registryID = try receive(sockets[0], count: 3)[2]
+        // wl_registry.global(1, "xdg_wm_base", 1), including the trailing NUL.
+        let global: [UInt32] = [registryID, 32 << 16, 1, 12, 0x5f676478, 0x625f6d77, 0x00657361, 1]
+        let written = global.withUnsafeBytes { unsafe write(sockets[0], $0.baseAddress, $0.count) }
+        try #require(written == 32)
+        let request = try receive(sockets[0], count: 9)
+        #expect(request[0] == registryID)
+        let id = request[8]
+        #expect(registry.singleton(XdgWmBaseClient.self) == nil)
+        #expect(connection.eventFD != sockets[1])
+        for serial in UInt32(1)...3 {
+            let ping: [UInt32] = [id, 12 << 16, serial]
+            let sent = ping.withUnsafeBytes { unsafe write(sockets[0], $0.baseAddress, $0.count) }
+            try #require(sent == 12)
+            let pong = try receive(sockets[0], count: 3)
+            #expect(pong == [id, 12 << 16 | 3, serial])
+        }
+        #expect(connection.dispatchEvents() == 1)
+        #expect(registry.singleton(XdgWmBaseClient.self)?.wireID == id)
     }
 
     @Test func writableWakeFlushesTheBlockedRequestAndDropsWriteInterest() throws {
@@ -98,33 +143,22 @@ private func makeOwnedRegistryProxy(
         defer { close(sockets[0]) }
         // Fill the outgoing socket before adoption. Only the fixture peer sees the padding.
         var padding = [UInt8](repeating: 0, count: 4096)
-        while unsafe send(sockets[1], &padding, 4096, Int32(MSG_DONTWAIT)) > 0 {}
+        var remaining = 0
+        while true {
+            let n = unsafe send(sockets[1], &padding, 4096, Int32(MSG_DONTWAIT))
+            if n <= 0 { break }
+            remaining += n
+        }
         try #require(errno == EAGAIN)
         let connection = try #require(WaylandConnection(fd: sockets[1]))
         let registry = try connection.getRegistry()
         defer { withExtendedLifetime(registry) {} }
-        let blocked = try #require(connection.prepareRead())
-        #expect(blocked.events == Int16(POLLIN | POLLOUT))
-        while unsafe recv(sockets[0], &padding, 4096, Int32(MSG_DONTWAIT)) > 0 {}
-        try #require(errno == EAGAIN)
-        #expect(blocked.complete(revents: Int16(POLLOUT)) == 0)
-        // wl_display.get_registry must be sent on this wake, before preparing another read.
-        #expect(unsafe recv(sockets[0], &padding, 4096, Int32(MSG_DONTWAIT)) == 12)
-        let next = try #require(connection.prepareRead())
-        #expect(next.events == Int16(POLLIN))
-        next.cancel()
+        _ = try receive(sockets[0], count: remaining / 4)
+        let wire = try receive(sockets[0], count: 3)
+        #expect(wire.last == registry.wireID)
     }
 
-    @Test func failedFlushCancelsThePreparedRead() throws {
-        var sockets = [Int32](repeating: -1, count: 2)
-        try #require(unsafe socketpair(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0, &sockets) == 0)
-        let connection = try #require(WaylandConnection(fd: sockets[1]))
-        close(sockets[0])
-        _ = try connection.getRegistry()
-        #expect(connection.prepareRead() == nil)
-    }
-
-    @Test func syncUsesThePreparedReadAndIgnoresAnAbandonedCallback() throws {
+    @Test func syncDeliversInOrderAndIgnoresAnAbandonedCallback() throws {
         var sockets: [Int32] = [-1, -1]
         try #require(unsafe socketpair(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0, &sockets) == 0)
         defer { close(sockets[0]) }
@@ -133,9 +167,7 @@ private func makeOwnedRegistryProxy(
         let barrier = try connection.synchronize()
         #expect(abandoned?.result == .pending)
         #expect(barrier.result == .pending)
-        let read = try #require(connection.prepareRead())
-        var requests = [UInt32](repeating: 0, count: 6)
-        try #require(unsafe recv(sockets[0], &requests, 24, Int32(MSG_DONTWAIT)) == 24)
+        let requests = try receive(sockets[0], count: 6)
         try #require(requests[2] != requests[5])
         abandoned = nil
         // Reply to the cancelled request first. Both callbacks use opcode zero.
@@ -143,10 +175,12 @@ private func makeOwnedRegistryProxy(
             let reply: [UInt32] = [id, 12 << 16, 1]
             let sent = reply.withUnsafeBytes { unsafe write(sockets[0], $0.baseAddress, $0.count) }
             try #require(sent == 12)
-            let turn = id == requests[2] ? read : try #require(connection.prepareRead())
-            try #require(turn.complete(revents: Int16(POLLIN)) >= 0)
-            #expect(barrier.result == (id == requests[2] ? .pending : .completed))
         }
+        while barrier.result == .pending {
+            try readable(connection.eventFD)
+            try #require(connection.dispatchEvents() >= 0)
+        }
+        #expect(barrier.result == .completed)
     }
 
     @Test func syncReportsPeerLossDuringDelivery() throws {
@@ -154,9 +188,10 @@ private func makeOwnedRegistryProxy(
         try #require(unsafe socketpair(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0, &sockets) == 0)
         let connection = try #require(WaylandConnection(fd: sockets[1]))
         let barrier = try connection.synchronize()
-        let read = try #require(connection.prepareRead())
+        _ = try receive(sockets[0], count: 3)
         close(sockets[0])
-        #expect(read.complete(revents: Int16(POLLIN | POLLHUP)) < 0)
+        try readable(connection.eventFD)
+        #expect(connection.dispatchEvents() < 0)
         guard case .failed(let error) = barrier.result else {
             Issue.record("outstanding sync must fail on disconnect")
             return
@@ -259,13 +294,11 @@ private func makeOwnedRegistryProxy(
         #expect(throws: WaylandProxyError.destroyed) {
             try registry?.destroyLocally()
         }
-        #expect(throws: WaylandProxyError.destroyed) {
-            _ = try unsafe registry?.withUnsafeNativeProxy { _ in 0 }
-        }
-
         registry = nil
-        #expect(fcntl(displayDescriptor, F_GETFD) == -1)
-        #expect(errno == EBADF)
+        _ = try receive(sockets[0], count: 3)
+        try readable(sockets[0])
+        var byte: UInt8 = 0
+        #expect(unsafe read(sockets[0], &byte, 1) == 0)
     }
 
     @Test
@@ -293,26 +326,81 @@ private func makeOwnedRegistryProxy(
         try registry.destroyLocally()
     }
 
+    @Test func lateTextInputEnterForRetiredSurfaceDoesNotInterruptSync() throws {
+        var sockets: [Int32] = [-1, -1]
+        try #require(unsafe socketpair(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0, &sockets) == 0)
+        defer { close(sockets[0]) }
+        let connection = try #require(WaylandConnection(fd: sockets[1]))
+        let registry = try connection.getRegistry()
+        let input = try registry.bind(name: 1, version: 1, as: ZwpTextInputV3Client.self)
+        let surface = try registry.bind(name: 2, version: 1, as: WlSurfaceClient.self)
+        defer { withExtendedLifetime(input) {} }
+        _ = try receive(sockets[0], count: 23)
+        let inputID = try #require(input.wireID)
+        let surfaceID = try #require(surface.wireID)
+        try surface.destroy()
+        let barrier = try connection.synchronize()
+        let sent = try receive(sockets[0], count: 5)
+        let events: [UInt32] = [inputID, 12 << 16, surfaceID, sent[4], 12 << 16, 0]
+        let written = events.withUnsafeBytes { unsafe write(sockets[0], $0.baseAddress, $0.count) }
+        try #require(written == 24)
+        try readable(connection.eventFD)
+        #expect(connection.dispatchEvents() == 1)
+        #expect(barrier.result == .completed)
+    }
+
+    @Test func unobservedChildIsAdoptedAndReleasedOnTheWire() throws {
+        var sockets: [Int32] = [-1, -1]
+        try #require(unsafe socketpair(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0, &sockets) == 0)
+        defer { close(sockets[0]) }
+        let connection = try #require(WaylandConnection(fd: sockets[1]))
+        let registry = try connection.getRegistry()
+        let device = try registry.bind(name: 1, version: 3, as: WlDataDeviceClient.self)
+        defer { withExtendedLifetime(device) {} }
+        _ = try receive(sockets[0], count: 13)
+        let id = try #require(device.wireID)
+        // wl_data_device.data_offer followed by the new child's source_actions.
+        let child: UInt32 = 0xff00_0000
+        let events: [UInt32] = [id, 12 << 16, child, child, 12 << 16 | 1, 1]
+        let sent = events.withUnsafeBytes { unsafe write(sockets[0], $0.baseAddress, $0.count) }
+        try #require(sent == 24)
+        try readable(connection.eventFD)
+        try #require(connection.dispatchEvents() > 0)
+        let destroy = try receive(sockets[0], count: 2)
+        #expect(destroy == [child, 8 << 16 | 2])
+    }
+
     @Test
     func droppedListenerClosesIncomingDescriptor() throws {
         var sockets: [Int32] = [0, 0]
         try #require(unsafe socketpair(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0, &sockets) == 0)
         defer { close(sockets[0]) }
-        let (registry, _) = try makeOwnedRegistryProxy(fd: sockets[1])
+        let connection = try #require(WaylandConnection(fd: sockets[1]))
+        let registry = try connection.getRegistry()
         let lease = try registry.bind(name: 1, version: 1, as: WpDrmLeaseV1Client.self)
         var receiver: LeaseReceiver? = LeaseReceiver()
         try lease.installListener(try #require(receiver))
         receiver = nil
-        let fd = dup(sockets[0])
-        try #require(fd >= 0)
-        // Invoke the actual installed C trampoline with a transferred descriptor.
-        try unsafe lease.withUnsafeNativeProxy { proxy in
-            let listener = unsafe wl_proxy_get_listener(proxy)!
-                .assumingMemoryBound(to: swift_wayland_wp_drm_lease_v1_events.self)
-            unsafe listener.pointee.lease_fd!(wl_proxy_get_user_data(proxy), proxy, fd)
+        defer { withExtendedLifetime(lease) {} }
+        _ = try receive(sockets[0], count: 13)
+        let id = try #require(lease.wireID)
+        var pipeFD: [Int32] = [-1, -1]
+        try #require(unsafe pipe(&pipeFD) == 0)
+        defer { close(pipeFD[0]) }
+        let event: [UInt32] = [id, 8 << 16]
+        var right = pipeFD[1]
+        let sent = event.withUnsafeBytes { buffer in
+            unsafe wayland_socket_send(
+                sockets[0], buffer.baseAddress!.assumingMemoryBound(to: UInt8.self), buffer.count,
+                &right, 1)
         }
-        #expect(fcntl(fd, F_GETFD) == -1)
-        #expect(errno == EBADF)
+        close(right)
+        try #require(sent == 8)
+        try readable(connection.eventFD)
+        try #require(connection.dispatchEvents() == 1)
+        try readable(pipeFD[0])
+        var byte: UInt8 = 0
+        #expect(unsafe read(pipeFD[0], &byte, 1) == 0)
     }
 
     @Test
@@ -326,25 +414,19 @@ private func makeOwnedRegistryProxy(
         var delivered: [UInt32] = []
         receiver.onRemove = { name in
             delivered.append(name)
-            #expect(connection.prepareRead() == nil)
+            MainActor.preconditionIsolated()
+            #expect(connection.dispatchEvents() == 0)
             try? registry.destroyLocally()
-            _ = connection.flush()
         }
         try registry.installListener(receiver)
-        let id = try unsafe registry.withUnsafeNativeProxy { unsafe wl_proxy_get_id($0) }
+        let id = try receive(sockets[0], count: 3)[2]
         // Two wl_registry.global_remove events in one socket read.
         let events: [UInt32] = [id, 12 << 16 | 1, 42, id, 12 << 16 | 1, 43]
         let sent = events.withUnsafeBytes { unsafe write(sockets[0], $0.baseAddress, $0.count) }
         try #require(sent == 24)
-        // Abandon a granted read. Its deinitializer must release libwayland's
-        // reader count before the next read can deliver the queued events.
-        do {
-            let abandoned = try #require(connection.prepareRead())
-            withExtendedLifetime(abandoned) {}
-        }
-        let preparation = try #require(connection.prepareRead())
+        try readable(connection.eventFD)
         withExtendedLifetime(receiver) {
-            #expect(preparation.complete(revents: Int16(POLLIN)) >= 0)
+            #expect(connection.dispatchEvents() >= 1)
         }
         #expect(delivered == [42])
         #expect(!registry.isLive)
@@ -362,15 +444,10 @@ private func makeOwnedRegistryProxy(
         defer { _ = close(sockets[0]) }
         let (registry, _) = try makeOwnedRegistryProxy(fd: sockets[1])
 
-        try unsafe registry.withUnsafeNativeProxy {
-            unsafe wl_registry_destroy($0)
-        }
-        try unsafe registry.invalidateAfterProtocolDestructor()
-
-        #expect(registry.isLive == false)
-        #expect(throws: WaylandProxyError.destroyed) {
-            try registry.destroyLocally()
-        }
+        let wm = try registry.bind(name: 1, version: 1, as: XdgWmBaseClient.self)
+        try wm.destroy()
+        #expect(!wm.isLive)
+        #expect(throws: WaylandProxyError.destroyed) { try wm.destroy() }
     }
 
     /// Releasing a proxy sends its interface's destructor, after the
@@ -386,22 +463,19 @@ private func makeOwnedRegistryProxy(
         let registry = try connection.getRegistry()
 
         /// The requests the compositor's end has received since the last call.
-        func sent() -> [Request] {
-            _ = connection.flush()
-            var bytes = [UInt8](repeating: 0, count: 4096)
-            let count = unsafe recv(sockets[0], &bytes, bytes.count, Int32(MSG_DONTWAIT))
+        func sent() throws -> [Request] {
+            let marker = try connection.synchronize()
+            defer { withExtendedLifetime(marker) {} }
             var requests: [Request] = []
-            var offset = 0
-            while count > 0, offset + 8 <= count {
-                let object = word(bytes, offset)
-                let header = word(bytes, offset + 4)
-                requests.append(Request(object: object, opcode: header & 0xffff))
-                offset += Int(header >> 16)
+            while true {
+                let header = try receive(sockets[0], count: 2)
+                let size = Int(header[1] >> 16)
+                try #require(size >= 8)
+                _ = try receive(sockets[0], count: size / 4 - 2)
+                let opcode = header[1] & 0xffff
+                if header[0] == 1 && opcode == 0 { return requests }
+                requests.append(Request(object: header[0], opcode: opcode))
             }
-            return requests
-        }
-        func id<Interface>(_ proxy: WaylandProxy<Interface>) throws -> UInt32 {
-            try unsafe proxy.withUnsafeNativeProxy { unsafe wl_proxy_get_id($0) }
         }
 
         let compositor = try registry.bind(name: 1, version: 6, as: WlCompositorClient.self)
@@ -410,18 +484,18 @@ private func makeOwnedRegistryProxy(
         var surface: WaylandProxy<WlSurfaceClient>? = try compositor.createSurface()
         var viewport: WaylandProxy<WpViewportClient>? = try viewporter?.getViewport(
             surface: try #require(surface))
+        _ = try sent()
         let ids = try (
-            viewporter: id(#require(viewporter)), surface: id(#require(surface)),
-            viewport: id(#require(viewport))
+            viewporter: #require(viewporter?.wireID), surface: #require(surface?.wireID),
+            viewport: #require(viewport?.wireID)
         )
-        _ = sent()
 
         // The viewport retains the surface and viewporter it was made from.
         surface = nil
         viewporter = nil
-        #expect(sent().isEmpty)
+        #expect(try sent().isEmpty)
         viewport = nil
-        let released = sent()
+        let released = try sent()
         #expect(released.first == Request(object: ids.viewport, opcode: 0))
         #expect(
             Set(released.dropFirst())
@@ -434,33 +508,28 @@ private func makeOwnedRegistryProxy(
         var manager: WaylandProxy<ExtSessionLockManagerV1Client>? = try registry.bind(
             name: 3, version: 1, as: ExtSessionLockManagerV1Client.self)
         var lock = try manager?.lock()
-        let managerID = try id(#require(manager))
-        _ = sent()
+        _ = try sent()
+        let managerID = try #require(manager?.wireID)
         manager = nil
         lock = nil
         #expect(lock == nil)
-        #expect(sent() == [Request(object: managerID, opcode: 0)])
+        #expect(try sent() == [Request(object: managerID, opcode: 0)])
 
         // `wl_output.release` exists from version 3.
         var oldOutput: WaylandProxy<WlOutputClient>? = try registry.bind(
             name: 4, version: 2, as: WlOutputClient.self)
         var output: WaylandProxy<WlOutputClient>? = try registry.bind(
             name: 5, version: 4, as: WlOutputClient.self)
-        let outputID = try id(#require(output))
-        _ = sent()
+        _ = try sent()
+        let outputID = try #require(output?.wireID)
         oldOutput = nil
         output = nil
         #expect(oldOutput == nil && output == nil)
-        #expect(sent() == [Request(object: outputID, opcode: 0)])
+        #expect(try sent() == [Request(object: outputID, opcode: 0)])
     }
 }
 
 private struct Request: Hashable {
     var object: UInt32
     var opcode: UInt32
-}
-
-private func word(_ bytes: [UInt8], _ offset: Int) -> UInt32 {
-    UInt32(bytes[offset]) | UInt32(bytes[offset + 1]) << 8
-        | UInt32(bytes[offset + 2]) << 16 | UInt32(bytes[offset + 3]) << 24
 }

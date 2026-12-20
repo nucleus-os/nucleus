@@ -16,22 +16,32 @@ package enum ExtOutputImageCaptureSourceManagerV1Client: WaylandClientInterface 
 }
 package extension WaylandProxy where Interface == ExtOutputImageCaptureSourceManagerV1Client {
     func createSource(output: WaylandProxy<WlOutputClient>) throws(WaylandProxyError) -> WaylandProxy<ExtImageCaptureSourceV1Client> {
-        let _proxy = try unsafe requireNativeProxy()
-        let _outputProxy = try unsafe output.requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_ext_output_image_capture_source_manager_v1_create_source(_proxy, _outputProxy) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _outputKey = try output.checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _outputProxy = try unsafe native.proxy(_outputKey)
+            guard let _created = unsafe swift_wayland_client_request_ext_output_image_capture_source_manager_v1_create_source(_proxy, _outputProxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, ExtImageCaptureSourceV1Client.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, ExtImageCaptureSourceV1Client.self, retaining: [output])
+        return WaylandProxy<ExtImageCaptureSourceV1Client>(session: session, route: _route, retaining: [self] + ([output] as [AnyObject?]).compactMap {
+                $0
+            })
     }
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_ext_output_image_capture_source_manager_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
 }
 #endif

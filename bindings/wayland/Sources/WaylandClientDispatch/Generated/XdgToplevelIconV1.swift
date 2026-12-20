@@ -16,26 +16,36 @@ package enum XdgToplevelIconV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == XdgToplevelIconV1Client {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_xdg_toplevel_icon_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func setName(icon_name: String) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        return try icon_name.withCString { (_icon_nameCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
-            unsafe swift_wayland_client_request_xdg_toplevel_icon_v1_set_name(_proxy, _icon_nameCString)
-            return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: icon_name.utf8.count, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            return try icon_name.withCString { (_icon_nameCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
+                unsafe swift_wayland_client_request_xdg_toplevel_icon_v1_set_name(_proxy, _icon_nameCString)
+                return
+            }
         }
     }
     func addBuffer(buffer: WaylandProxy<WlBufferClient>, scale: Int32) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _bufferProxy = try unsafe buffer.requireNativeProxy()
-        unsafe swift_wayland_client_request_xdg_toplevel_icon_v1_add_buffer(_proxy, _bufferProxy, scale)
-        return
+        let _key = try checkedID(in: session)
+        let _bufferKey = try buffer.checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _bufferProxy = try unsafe native.proxy(_bufferKey)
+            unsafe swift_wayland_client_request_xdg_toplevel_icon_v1_add_buffer(_proxy, _bufferProxy, scale)
+            return
+        }
     }
 }
 #endif

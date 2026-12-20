@@ -122,7 +122,6 @@ extension ShellHost {
             }
         }
         updateSceneDisplayBounds()
-        _ = client.flush()
     }
 
     func configureBarSurface(
@@ -270,6 +269,5 @@ extension ShellHost {
         case .setMinimized(let minimized):
             toplevels?.setMinimized(id: id, minimized)
         }
-        _ = client.flush()
     }
 }

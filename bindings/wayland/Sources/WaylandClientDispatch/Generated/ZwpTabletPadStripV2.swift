@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for zwp_tablet_pad_strip_v2.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package import WaylandProtocolTypes
 package enum ZwpTabletPadStripV2Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
@@ -17,20 +17,26 @@ package enum ZwpTabletPadStripV2Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ZwpTabletPadStripV2Client {
     func setFeedback(description: String, serial: UInt32) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        return try description.withCString { (_descriptionCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
-            unsafe swift_wayland_client_request_zwp_tablet_pad_strip_v2_set_feedback(_proxy, _descriptionCString, serial)
-            return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: description.utf8.count, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            return try description.withCString { (_descriptionCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
+                unsafe swift_wayland_client_request_zwp_tablet_pad_strip_v2_set_feedback(_proxy, _descriptionCString, serial)
+                return
+            }
         }
     }
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_zwp_tablet_pad_strip_v2_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
 }
 @MainActor
@@ -41,7 +47,7 @@ package protocol ZwpTabletPadStripV2Events: AnyObject {
     func frame(_ proxy: WaylandBorrowedProxy<ZwpTabletPadStripV2Client>, time: UInt32)
 }
 package extension ZwpTabletPadStripV2Client {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_zwp_tablet_pad_strip_v2_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_zwp_tablet_pad_strip_v2_events> = {
         let p = UnsafeMutablePointer<swift_wayland_zwp_tablet_pad_strip_v2_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_zwp_tablet_pad_strip_v2_events())
         unsafe p.pointee.source = source_impl
@@ -50,55 +56,56 @@ package extension ZwpTabletPadStripV2Client {
         unsafe p.pointee.frame = frame_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any ZwpTabletPadStripV2Events? {
-        context.owner as? any ZwpTabletPadStripV2Events
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let source_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, source in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let source_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, source in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_source: ZwpTabletPadStripV2Source = ZwpTabletPadStripV2Source(rawValue: source)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwpTabletPadStripV2Events else {
+                return
+            }
+            h.source(WaylandBorrowedProxy<ZwpTabletPadStripV2Client>(target), source: _v_source)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.source(WaylandBorrowedProxy<ZwpTabletPadStripV2Client>(proxy), source: ZwpTabletPadStripV2Source(rawValue: source))
     }
-    private static let position_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, position in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let position_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, position in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_position: UInt32 = position
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwpTabletPadStripV2Events else {
+                return
+            }
+            h.position(WaylandBorrowedProxy<ZwpTabletPadStripV2Client>(target), position: _v_position)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.position(WaylandBorrowedProxy<ZwpTabletPadStripV2Client>(proxy), position: position)
     }
-    private static let stop_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let stop_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwpTabletPadStripV2Events else {
+                return
+            }
+            h.stop(WaylandBorrowedProxy<ZwpTabletPadStripV2Client>(target))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.stop(WaylandBorrowedProxy<ZwpTabletPadStripV2Client>(proxy))
     }
-    private static let frame_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, time in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let frame_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, time in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_time: UInt32 = time
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwpTabletPadStripV2Events else {
+                return
+            }
+            h.frame(WaylandBorrowedProxy<ZwpTabletPadStripV2Client>(target), time: _v_time)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.frame(WaylandBorrowedProxy<ZwpTabletPadStripV2Client>(proxy), time: time)
     }
 }
 package extension WaylandProxy where Interface == ZwpTabletPadStripV2Client {
     func installListener(_ owner: any ZwpTabletPadStripV2Events) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, ZwpTabletPadStripV2Client.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

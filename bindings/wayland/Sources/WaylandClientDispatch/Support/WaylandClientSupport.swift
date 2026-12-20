@@ -2,6 +2,7 @@
 
 #if os(Linux)
 package import WaylandClientC
+import NucleusSynchronization
 
 #if canImport(Glibc)
 import Glibc
@@ -38,7 +39,8 @@ import Darwin
 ///
 /// Client descriptors are distinct from server descriptors so native object
 /// identities cannot cross protocol roles accidentally.
-package protocol WaylandClientInterface {
+package protocol WaylandClientInterface: SendableMetatype {
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32
     static var descriptor: WaylandClientInterfaceDescriptor { get }
     /// The version the protocol XML declares.
     static var protocolVersion: UInt32 { get }
@@ -56,291 +58,152 @@ package protocol WaylandClientInterface {
 
 package enum WaylandProxyError: Error, Equatable {
     case destroyed
+    case queueFull
     case listenerAlreadyInstalled
     case listenerInstallationFailed(Int32)
     case unsupportedVersion(required: UInt32, actual: UInt32)
     case proxyCreationFailed
 }
 
-/// Owns the native display lifetime shared by a connection and all of its
-/// proxies. The display disconnects only after the connection and every proxy
-/// created from it have been released.
-@safe package final class WaylandClientConnectionLifetime {
-    @unsafe package let display: OpaquePointer
-    private let thread = pthread_self()
-
-    package func checkOwner() {
-        precondition(
-            pthread_equal(thread, pthread_self()) != 0,
-            "Wayland client used off its connection thread")
-    }
-
-    @unsafe package init(adopting display: OpaquePointer) {
-        unsafe self.display = display
-    }
-
-    deinit {
-        checkOwner()
-        unsafe wl_display_disconnect(display)
+extension WaylandClientInterface {
+    @unsafe package static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer)
+        -> Int32
+    {
+        unsafe wl_proxy_set_user_data(proxy, data)
+        return 0
     }
 }
 
-/// Retained userdata installed on one native proxy.
-///
-/// Libwayland borrows the userdata pointer. `WaylandProxy` owns this context
-/// until it destroys or invalidates the native proxy. The receiver is weak.
-/// A callback promotes it only for the duration of delivery.
-@safe final class WaylandClientListenerContext {
-    weak var owner: AnyObject?
-    let connectionLifetime: WaylandClientConnectionLifetime
-
-    init(
-        owner: AnyObject,
-        connectionLifetime: WaylandClientConnectionLifetime
-    ) {
-        self.owner = owner
-        self.connectionLifetime = connectionLifetime
+/// A wire ID can be reused while an earlier message is still queued.
+final class ClientRoute: Sendable {
+    private static let next = Lock<UInt>(0)
+    let identity = next.withLock {
+        $0 += 1; return $0
     }
+    let version: UInt32
+    let wireID = Lock<UInt32?>(nil)
+    @MainActor weak var owner: AnyObject?
 
-    @unsafe static func recover(
-        _ pointer: UnsafeMutableRawPointer
-    ) -> WaylandClientListenerContext {
-        let context = unsafe Unmanaged<WaylandClientListenerContext>
-            .fromOpaque(pointer)
-            .takeUnretainedValue()
-        context.connectionLifetime.checkOwner()
-        return context
-    }
+    init(version: UInt32) { self.version = version }
 }
 
-/// An owned, interface-typed Wayland client proxy.
-///
-/// The native pointer stays private. Generated requests and listeners use
-/// package-scoped access; platform integrations can use
-/// `withUnsafeNativeProxy` at an explicit unsafe boundary.
+/// Transfers one descriptor through a copyable message. Dropping the last
+/// reference before delivery closes the still-owned descriptor.
+final class ClientRight: Sendable {
+    private let descriptor: Lock<Int32>
+    init(_ fd: Int32) { descriptor = Lock(fd) }
+    func take() -> Int32 {
+        descriptor.withLock { fd in
+            defer { fd = -1 }
+            return fd
+        }
+    }
+    deinit { WaylandClientOwnedFileDescriptor.closeTransferred(take()) }
+}
+
 @MainActor
-@safe
-package final class WaylandProxy<
-    Interface: WaylandClientInterface
-> {
-    @unsafe private var nativeProxy: OpaquePointer?
-    private let connectionLifetime: WaylandClientConnectionLifetime
-    private let destroysNativeProxyLocally: Bool
-    private var listenerContext: WaylandClientListenerContext?
-    /// The proxy that created this one and the objects its request named.
-    /// They are released after this proxy's destructor is sent, so a
-    /// protocol object never outlives what it was made from.
+package final class WaylandProxy<Interface: WaylandClientInterface> {
+    let session: ClientSession
+    private let route: ClientRoute
     private let parents: [AnyObject]
-    package let version: UInt32
-    /// Stable native object identity for routing and dictionary keys.
-    ///
-    /// This is an identifier only; it cannot be converted back into a usable
-    /// proxy through the safe API.
-    package let identity: UInt
+    private var installed = false
+    package private(set) var isLive = true
+    package var version: UInt32 { route.version }
+    package var identity: UInt { route.identity }
+    /// Available after owner-side creation for wire conformance checks.
+    package var wireID: UInt32? { route.wireID.withLock { $0 } }
 
-    @unsafe package init(
-        adopting nativeProxy: OpaquePointer,
-        connectionLifetime: WaylandClientConnectionLifetime,
-        destroysNativeProxyLocally: Bool = true,
-        retaining parents: [AnyObject] = []
-    ) {
-        connectionLifetime.checkOwner()
-        unsafe self.nativeProxy = nativeProxy
-        self.connectionLifetime = connectionLifetime
-        self.destroysNativeProxyLocally = destroysNativeProxyLocally
+    init(session: ClientSession, route: ClientRoute, retaining parents: [AnyObject] = []) {
+        self.session = session
+        self.route = route
         self.parents = parents
-        unsafe version = wl_proxy_get_version(nativeProxy)
-        identity = UInt(bitPattern: nativeProxy)
     }
 
-    package var isLive: Bool {
-        unsafe nativeProxy != nil
+    func checkedID(in session: ClientSession) throws(WaylandProxyError) -> UInt {
+        guard isLive, session === self.session else { throw .destroyed }
+        return identity
     }
 
-    /// Destroy only the local libwayland proxy. This never sends a protocol
-    /// destructor request.
+    func installListener(owner: AnyObject) throws(WaylandProxyError) {
+        guard isLive else { throw .destroyed }
+        guard !installed else { throw .listenerAlreadyInstalled }
+        installed = true
+        route.owner = owner
+    }
+
+    func invalidate() {
+        isLive = false
+        route.owner = nil
+    }
+
     package func destroyLocally() throws(WaylandProxyError) {
-        guard let proxy = unsafe takeNativeProxy() else {
-            throw .destroyed
+        let key = try checkedID(in: session)
+        try session.send { (native: NativeClient) throws(WaylandProxyError) in
+            unsafe wl_proxy_destroy(try native.proxy(key))
+            native.forget(key)
         }
-        if destroysNativeProxyLocally {
-            unsafe wl_proxy_destroy(proxy)
-        }
-        listenerContext = nil
+        invalidate()
     }
 
-    /// Gives a native integration temporary access to the live proxy.
-    ///
-    /// The pointer must not be retained beyond `body`.
-    @unsafe
-    package func withUnsafeNativeProxy<
-        Result: ~Copyable,
-        Failure: Error
-    >(
-        _ body: (OpaquePointer) throws(Failure) -> Result
-    ) throws -> Result {
-        connectionLifetime.checkOwner()
-        guard let proxy = unsafe nativeProxy else {
-            throw WaylandProxyError.destroyed
-        }
-        return try unsafe body(proxy)
-    }
-
-    @unsafe func installListener(
-        owner: AnyObject,
-        _ install: (
-            OpaquePointer,
-            UnsafeMutableRawPointer
-        ) -> Int32
-    ) throws(WaylandProxyError) {
-        connectionLifetime.checkOwner()
-        guard listenerContext == nil else {
-            throw .listenerAlreadyInstalled
-        }
-        guard let proxy = unsafe nativeProxy else {
-            throw .destroyed
-        }
-        let context = WaylandClientListenerContext(
-            owner: owner,
-            connectionLifetime: connectionLifetime)
-        listenerContext = context
-        let result = unsafe install(
-            proxy,
-            Unmanaged.passUnretained(context).toOpaque())
-        guard result == 0 else {
-            listenerContext = nil
-            throw .listenerInstallationFailed(result)
-        }
-    }
-
-    @unsafe
-    func makeOwnedProxy<
-        Child: WaylandClientInterface
-    >(
-        adopting proxy: OpaquePointer,
-        _: Child.Type,
-        retaining arguments: [AnyObject?]
-    ) -> WaylandProxy<Child> {
-        unsafe WaylandProxy<Child>(
-            adopting: proxy,
-            connectionLifetime: connectionLifetime,
-            retaining: [self] + arguments.compactMap { $0 })
-    }
-
-    @unsafe package func requireNativeProxy()
-        throws(WaylandProxyError) -> OpaquePointer
-    {
-        connectionLifetime.checkOwner()
-        guard let nativeProxy = unsafe nativeProxy else {
-            throw .destroyed
-        }
-        return unsafe nativeProxy
-    }
-
-    /// Marks a proxy consumed by a generated protocol destructor. The generated
-    /// C request already released the native proxy through
-    /// `WL_MARSHAL_FLAG_DESTROY`.
-    @unsafe package func invalidateAfterProtocolDestructor()
-        throws(WaylandProxyError)
-    {
-        guard unsafe takeNativeProxy() != nil else {
-            throw .destroyed
-        }
-        listenerContext = nil
-    }
-
-    @unsafe private func takeNativeProxy() -> OpaquePointer? {
-        connectionLifetime.checkOwner()
-        defer { unsafe nativeProxy = nil }
-        return unsafe nativeProxy
-    }
-
-    /// Releasing an owned proxy sends its interface's destructor when the
-    /// bound version has one, so the compositor destroys the object too;
-    /// otherwise it destroys only the local proxy.
     isolated deinit {
-        if let proxy = unsafe takeNativeProxy(), destroysNativeProxyLocally {
-            if let since = Interface.releaseDestructorSince, version >= since {
-                unsafe Interface.sendReleaseDestructor(proxy)
-            } else {
-                unsafe wl_proxy_destroy(proxy)
+        if isLive, Interface.self != WlDisplayClient.self {
+            invalidate()
+            let key = identity
+            let bound = version
+            try? session.send { (native: NativeClient) throws(WaylandProxyError) in
+                let proxy = try unsafe native.proxy(key)
+                if let since = Interface.releaseDestructorSince, bound >= since {
+                    unsafe Interface.sendReleaseDestructor(proxy)
+                } else {
+                    unsafe wl_proxy_destroy(proxy)
+                }
+                native.forget(key)
             }
         }
-        listenerContext = nil
     }
 }
 
-/// A typed proxy view that cannot escape its synchronous listener callback.
-@safe
-package struct WaylandBorrowedProxy<
-    Interface: WaylandClientInterface
->: ~Escapable {
-    @unsafe package let proxy: OpaquePointer
-
-    @_lifetime(borrow proxy)
-    package init(_ proxy: OpaquePointer) {
-        unsafe self.proxy = copy proxy
-    }
-
-    package var version: UInt32 {
-        unsafe wl_proxy_get_version(proxy)
-    }
-
-    package var identity: UInt {
-        unsafe UInt(bitPattern: proxy)
+/// Stable identity copied during native dispatch.
+package struct WaylandBorrowedProxy<Interface: WaylandClientInterface>: Sendable {
+    package let identity: UInt
+    package let version: UInt32
+    init(_ route: ClientRoute) {
+        identity = route.identity
+        version = route.version
     }
 }
 
-/// A read-only array view that cannot outlive its listener callback.
-@safe package struct WaylandClientArrayView: ~Escapable {
-    @unsafe private let array: UnsafeMutablePointer<wl_array>
-
-    @_lifetime(borrow array)
+/// A snapshot of a callback's borrowed array.
+@safe package struct WaylandClientArrayView: Sendable {
+    private let bytes: [UInt8]
     package init(_ array: UnsafeMutablePointer<wl_array>) {
-        unsafe self.array = copy array
+        bytes = unsafe Array(
+            UnsafeRawBufferPointer(start: array.pointee.data, count: array.pointee.size))
+    }
+    package var byteCount: Int { bytes.count }
+    package var isEmpty: Bool { bytes.isEmpty }
+    package func withUnsafeBytes<Result>(
+        _ body: (UnsafeRawBufferPointer) throws -> Result
+    ) throws -> Result {
+        try bytes.withUnsafeBytes(body)
     }
 
-    package var byteCount: Int {
-        unsafe array.pointee.size
-    }
-
-    package var isEmpty: Bool {
-        byteCount == 0
-    }
-
-    package func withUnsafeBytes<Result: ~Copyable, E: Error>(
-        _ body: (UnsafeRawBufferPointer) throws(E) -> Result
-    ) throws(E) -> Result {
-        let count = byteCount
-        if count == 0 {
-            return try unsafe body(
-                UnsafeRawBufferPointer(start: nil, count: 0))
-        }
-        return try unsafe body(
-            UnsafeRawBufferPointer(
-                start: array.pointee.data, count: count))
-    }
-
-    package func copiedElements<Element>(
-        of _: Element.Type = Element.self
-    ) -> [Element]? {
-        let stride = MemoryLayout<Element>.stride
-        guard stride > 0,
-            byteCount.isMultiple(of: stride)
-        else { return nil }
-        return unsafe withUnsafeBytes { bytes in
-            guard unsafe !bytes.isEmpty else { return [] }
-            return unsafe Array(
-                UnsafeBufferPointer(
-                    start: bytes.baseAddress!.assumingMemoryBound(
-                        to: Element.self),
-                    count: bytes.count / stride))
+    package func copiedElements<Element: BitwiseCopyable>(of _: Element.Type = Element.self)
+        -> [Element]?
+    {
+        let size = MemoryLayout<Element>.stride
+        guard byteCount.isMultiple(of: size) else { return nil }
+        return bytes.withUnsafeBytes { buffer in
+            stride(from: 0, to: byteCount, by: size).map {
+                unsafe buffer.loadUnaligned(fromByteOffset: $0, as: Element.self)
+            }
         }
     }
 }
 
 /// Owned bytes marshalled as one Wayland request `array` argument.
-@safe package struct WaylandClientArrayArgument {
+@safe package struct WaylandClientArrayArgument: Sendable {
+    var byteCount: Int { bytes.count }
     private let bytes: [UInt8]
 
     package init(_ bytes: [UInt8]) {

@@ -16,28 +16,39 @@ package enum XdgToplevelTagManagerV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == XdgToplevelTagManagerV1Client {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_xdg_toplevel_tag_manager_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func setToplevelTag(toplevel: WaylandProxy<XdgToplevelClient>, tag: String) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _toplevelProxy = try unsafe toplevel.requireNativeProxy()
-        return try tag.withCString { (_tagCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
-            unsafe swift_wayland_client_request_xdg_toplevel_tag_manager_v1_set_toplevel_tag(_proxy, _toplevelProxy, _tagCString)
-            return
+        let _key = try checkedID(in: session)
+        let _toplevelKey = try toplevel.checkedID(in: session)
+        try session.send(bytes: tag.utf8.count, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _toplevelProxy = try unsafe native.proxy(_toplevelKey)
+            return try tag.withCString { (_tagCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
+                unsafe swift_wayland_client_request_xdg_toplevel_tag_manager_v1_set_toplevel_tag(_proxy, _toplevelProxy, _tagCString)
+                return
+            }
         }
     }
     func setToplevelDescription(toplevel: WaylandProxy<XdgToplevelClient>, description: String) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _toplevelProxy = try unsafe toplevel.requireNativeProxy()
-        return try description.withCString { (_descriptionCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
-            unsafe swift_wayland_client_request_xdg_toplevel_tag_manager_v1_set_toplevel_description(_proxy, _toplevelProxy, _descriptionCString)
-            return
+        let _key = try checkedID(in: session)
+        let _toplevelKey = try toplevel.checkedID(in: session)
+        try session.send(bytes: description.utf8.count, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _toplevelProxy = try unsafe native.proxy(_toplevelKey)
+            return try description.withCString { (_descriptionCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
+                unsafe swift_wayland_client_request_xdg_toplevel_tag_manager_v1_set_toplevel_description(_proxy, _toplevelProxy, _descriptionCString)
+                return
+            }
         }
     }
 }

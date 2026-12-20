@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for zwp_primary_selection_offer_v1.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package enum ZwpPrimarySelectionOfferV1Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwp_primary_selection_offer_v1())
@@ -16,25 +16,31 @@ package enum ZwpPrimarySelectionOfferV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ZwpPrimarySelectionOfferV1Client {
     func receive(mime_type: String, fd: consuming WaylandClientOwnedFileDescriptor) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _fdDescriptor = fd.take()
-        defer {
-            WaylandClientOwnedFileDescriptor.closeTransferred(
-                _fdDescriptor)
-        }
-        return try mime_type.withCString { (_mime_typeCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
-            unsafe swift_wayland_client_request_zwp_primary_selection_offer_v1_receive(_proxy, _mime_typeCString, _fdDescriptor)
-            return
+        let _key = try checkedID(in: session)
+        let _fdRight = ClientRight(fd.take())
+        try session.send(bytes: mime_type.utf8.count, rights: 1) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _fdDescriptor = _fdRight.take()
+            defer {
+                WaylandClientOwnedFileDescriptor.closeTransferred(_fdDescriptor)
+            }
+            return try mime_type.withCString { (_mime_typeCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
+                unsafe swift_wayland_client_request_zwp_primary_selection_offer_v1_receive(_proxy, _mime_typeCString, _fdDescriptor)
+                return
+            }
         }
     }
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_zwp_primary_selection_offer_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
 }
 @MainActor
@@ -42,31 +48,30 @@ package protocol ZwpPrimarySelectionOfferV1Events: AnyObject {
     func offer(_ proxy: WaylandBorrowedProxy<ZwpPrimarySelectionOfferV1Client>, mime_type: String)
 }
 package extension ZwpPrimarySelectionOfferV1Client {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_zwp_primary_selection_offer_v1_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_zwp_primary_selection_offer_v1_events> = {
         let p = UnsafeMutablePointer<swift_wayland_zwp_primary_selection_offer_v1_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_zwp_primary_selection_offer_v1_events())
         unsafe p.pointee.offer = offer_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any ZwpPrimarySelectionOfferV1Events? {
-        context.owner as? any ZwpPrimarySelectionOfferV1Events
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let offer_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UnsafePointer<CChar>?) -> Void = { data, proxy, mime_type in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let offer_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UnsafePointer<CChar>?) -> Void = { data, proxy, mime_type in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_mime_type: String = unsafe String(cString: mime_type!)
+        let target = _context.target
+        _context.native.post(bytes: _v_mime_type.utf8.count, rights: 0) { session in
+            guard let h = target.owner as? any ZwpPrimarySelectionOfferV1Events else {
+                return
+            }
+            h.offer(WaylandBorrowedProxy<ZwpPrimarySelectionOfferV1Client>(target), mime_type: _v_mime_type)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.offer(WaylandBorrowedProxy<ZwpPrimarySelectionOfferV1Client>(proxy), mime_type: unsafe String(cString: mime_type!))
     }
 }
 package extension WaylandProxy where Interface == ZwpPrimarySelectionOfferV1Client {
     func installListener(_ owner: any ZwpPrimarySelectionOfferV1Events) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, ZwpPrimarySelectionOfferV1Client.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

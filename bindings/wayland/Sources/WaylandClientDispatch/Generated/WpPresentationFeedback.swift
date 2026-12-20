@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for wp_presentation_feedback.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package import WaylandProtocolTypes
 package enum WpPresentationFeedbackClient: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
@@ -22,7 +22,7 @@ package protocol WpPresentationFeedbackEvents: AnyObject {
     func discarded(_ proxy: WaylandBorrowedProxy<WpPresentationFeedbackClient>)
 }
 package extension WpPresentationFeedbackClient {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_wp_presentation_feedback_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_wp_presentation_feedback_events> = {
         let p = UnsafeMutablePointer<swift_wayland_wp_presentation_feedback_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_wp_presentation_feedback_events())
         unsafe p.pointee.sync_output = syncOutput_impl
@@ -30,45 +30,54 @@ package extension WpPresentationFeedbackClient {
         unsafe p.pointee.discarded = discarded_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any WpPresentationFeedbackEvents? {
-        context.owner as? any WpPresentationFeedbackEvents
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let syncOutput_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, OpaquePointer?) -> Void = { data, proxy, output in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
+    private static let syncOutput_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, OpaquePointer?) -> Void = { data, proxy, output in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        guard let _object_output = unsafe _context.native.route(output) else {
             return
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
+        let _v_output: WaylandBorrowedProxy<WlOutputClient> = WaylandBorrowedProxy<WlOutputClient>(_object_output)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WpPresentationFeedbackEvents else {
+                return
+            }
+            h.syncOutput(WaylandBorrowedProxy<WpPresentationFeedbackClient>(target), output: _v_output)
         }
-        unsafe h.syncOutput(WaylandBorrowedProxy<WpPresentationFeedbackClient>(proxy), output: WaylandBorrowedProxy<WlOutputClient>(output!))
     }
-    private static let presented_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UInt32, UInt32, UInt32, UInt32, UInt32, UInt32) -> Void = { data, proxy, tv_sec_hi, tv_sec_lo, tv_nsec, refresh, seq_hi, seq_lo, flags in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let presented_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UInt32, UInt32, UInt32, UInt32, UInt32, UInt32) -> Void = { data, proxy, tv_sec_hi, tv_sec_lo, tv_nsec, refresh, seq_hi, seq_lo, flags in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_tv_sec_hi: UInt32 = tv_sec_hi
+        let _v_tv_sec_lo: UInt32 = tv_sec_lo
+        let _v_tv_nsec: UInt32 = tv_nsec
+        let _v_refresh: UInt32 = refresh
+        let _v_seq_hi: UInt32 = seq_hi
+        let _v_seq_lo: UInt32 = seq_lo
+        let _v_flags: WpPresentationFeedbackKind = WpPresentationFeedbackKind(rawValue: flags)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WpPresentationFeedbackEvents else {
+                return
+            }
+            h.presented(WaylandBorrowedProxy<WpPresentationFeedbackClient>(target), tv_sec_hi: _v_tv_sec_hi, tv_sec_lo: _v_tv_sec_lo, tv_nsec: _v_tv_nsec, refresh: _v_refresh, seq_hi: _v_seq_hi, seq_lo: _v_seq_lo, flags: _v_flags)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.presented(WaylandBorrowedProxy<WpPresentationFeedbackClient>(proxy), tv_sec_hi: tv_sec_hi, tv_sec_lo: tv_sec_lo, tv_nsec: tv_nsec, refresh: refresh, seq_hi: seq_hi, seq_lo: seq_lo, flags: WpPresentationFeedbackKind(rawValue: flags))
     }
-    private static let discarded_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let discarded_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WpPresentationFeedbackEvents else {
+                return
+            }
+            h.discarded(WaylandBorrowedProxy<WpPresentationFeedbackClient>(target))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.discarded(WaylandBorrowedProxy<WpPresentationFeedbackClient>(proxy))
     }
 }
 package extension WaylandProxy where Interface == WpPresentationFeedbackClient {
     func installListener(_ owner: any WpPresentationFeedbackEvents) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, WpPresentationFeedbackClient.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

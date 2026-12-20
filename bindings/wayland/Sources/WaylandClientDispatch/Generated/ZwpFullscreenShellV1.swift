@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for zwp_fullscreen_shell_v1.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package import WaylandProtocolTypes
 package enum ZwpFullscreenShellV1Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
@@ -17,30 +17,46 @@ package enum ZwpFullscreenShellV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ZwpFullscreenShellV1Client {
     func release() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_zwp_fullscreen_shell_v1_release(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func presentSurface(surface: WaylandProxy<WlSurfaceClient>?, method: ZwpFullscreenShellV1PresentMethod, output: WaylandProxy<WlOutputClient>?) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _surfaceProxy = try unsafe surface?.requireNativeProxy()
-        let _outputProxy = try unsafe output?.requireNativeProxy()
-        unsafe swift_wayland_client_request_zwp_fullscreen_shell_v1_present_surface(_proxy, _surfaceProxy, method.rawValue, _outputProxy)
-        return
+        let _key = try checkedID(in: session)
+        let _surfaceKey = try surface?.checkedID(in: session)
+        let _outputKey = try output?.checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _surfaceProxy = try unsafe native.proxy(_surfaceKey)
+            let _outputProxy = try unsafe native.proxy(_outputKey)
+            unsafe swift_wayland_client_request_zwp_fullscreen_shell_v1_present_surface(_proxy, _surfaceProxy, method.rawValue, _outputProxy)
+            return
+        }
     }
     func presentSurfaceForMode(surface: WaylandProxy<WlSurfaceClient>, output: WaylandProxy<WlOutputClient>, framerate: Int32) throws(WaylandProxyError) -> WaylandProxy<ZwpFullscreenShellModeFeedbackV1Client> {
-        let _proxy = try unsafe requireNativeProxy()
-        let _surfaceProxy = try unsafe surface.requireNativeProxy()
-        let _outputProxy = try unsafe output.requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_zwp_fullscreen_shell_v1_present_surface_for_mode(_proxy, _surfaceProxy, _outputProxy, framerate) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _surfaceKey = try surface.checkedID(in: session)
+        let _outputKey = try output.checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _surfaceProxy = try unsafe native.proxy(_surfaceKey)
+            let _outputProxy = try unsafe native.proxy(_outputKey)
+            guard let _created = unsafe swift_wayland_client_request_zwp_fullscreen_shell_v1_present_surface_for_mode(_proxy, _surfaceProxy, _outputProxy, framerate) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, ZwpFullscreenShellModeFeedbackV1Client.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, ZwpFullscreenShellModeFeedbackV1Client.self, retaining: [surface, output])
+        return WaylandProxy<ZwpFullscreenShellModeFeedbackV1Client>(session: session, route: _route, retaining: [self] + ([surface, output] as [AnyObject?]).compactMap {
+                $0
+            })
     }
 }
 @MainActor
@@ -48,31 +64,30 @@ package protocol ZwpFullscreenShellV1Events: AnyObject {
     func capability(_ proxy: WaylandBorrowedProxy<ZwpFullscreenShellV1Client>, capability: ZwpFullscreenShellV1Capability)
 }
 package extension ZwpFullscreenShellV1Client {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_zwp_fullscreen_shell_v1_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_zwp_fullscreen_shell_v1_events> = {
         let p = UnsafeMutablePointer<swift_wayland_zwp_fullscreen_shell_v1_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_zwp_fullscreen_shell_v1_events())
         unsafe p.pointee.capability = capability_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any ZwpFullscreenShellV1Events? {
-        context.owner as? any ZwpFullscreenShellV1Events
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let capability_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, capability in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let capability_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, capability in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_capability: ZwpFullscreenShellV1Capability = ZwpFullscreenShellV1Capability(rawValue: capability)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwpFullscreenShellV1Events else {
+                return
+            }
+            h.capability(WaylandBorrowedProxy<ZwpFullscreenShellV1Client>(target), capability: _v_capability)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.capability(WaylandBorrowedProxy<ZwpFullscreenShellV1Client>(proxy), capability: ZwpFullscreenShellV1Capability(rawValue: capability))
     }
 }
 package extension WaylandProxy where Interface == ZwpFullscreenShellV1Client {
     func installListener(_ owner: any ZwpFullscreenShellV1Events) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, ZwpFullscreenShellV1Client.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

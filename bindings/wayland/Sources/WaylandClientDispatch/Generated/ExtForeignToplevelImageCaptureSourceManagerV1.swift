@@ -16,22 +16,32 @@ package enum ExtForeignToplevelImageCaptureSourceManagerV1Client: WaylandClientI
 }
 package extension WaylandProxy where Interface == ExtForeignToplevelImageCaptureSourceManagerV1Client {
     func createSource(toplevel_handle: WaylandProxy<ExtForeignToplevelHandleV1Client>) throws(WaylandProxyError) -> WaylandProxy<ExtImageCaptureSourceV1Client> {
-        let _proxy = try unsafe requireNativeProxy()
-        let _toplevel_handleProxy = try unsafe toplevel_handle.requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_ext_foreign_toplevel_image_capture_source_manager_v1_create_source(_proxy, _toplevel_handleProxy) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _toplevel_handleKey = try toplevel_handle.checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _toplevel_handleProxy = try unsafe native.proxy(_toplevel_handleKey)
+            guard let _created = unsafe swift_wayland_client_request_ext_foreign_toplevel_image_capture_source_manager_v1_create_source(_proxy, _toplevel_handleProxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, ExtImageCaptureSourceV1Client.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, ExtImageCaptureSourceV1Client.self, retaining: [toplevel_handle])
+        return WaylandProxy<ExtImageCaptureSourceV1Client>(session: session, route: _route, retaining: [self] + ([toplevel_handle] as [AnyObject?]).compactMap {
+                $0
+            })
     }
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_ext_foreign_toplevel_image_capture_source_manager_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
 }
 #endif

@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for wl_registry.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package enum WlRegistryClient: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_wl_registry())
@@ -25,14 +25,12 @@ package extension WaylandProxy where Interface == WlRegistryClient {
                 required: version,
                 actual: Bound.maximumVersion)
         }
-        let _proxy = try unsafe requireNativeProxy()
-        guard let created = unsafe wl_registry_bind(
-                _proxy, name, Bound.descriptor.nativeInterface, version)
-        else {
-            throw .proxyCreationFailed
+        let key = try checkedID(in: session)
+        let route = ClientRoute(version: version)
+        try session.send { (native: NativeClient) throws(WaylandProxyError) in
+            try native.bind(key, name, route, Bound.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: OpaquePointer(created), Bound.self, retaining: [])
+        return WaylandProxy<Bound>(session: session, route: route, retaining: [self])
     }
 }
 @MainActor
@@ -41,42 +39,52 @@ package protocol WlRegistryEvents: AnyObject {
     func globalRemove(_ proxy: WaylandBorrowedProxy<WlRegistryClient>, name: UInt32)
 }
 package extension WlRegistryClient {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_wl_registry_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_wl_registry_events> = {
         let p = UnsafeMutablePointer<swift_wayland_wl_registry_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_wl_registry_events())
         unsafe p.pointee.global = global_impl
         unsafe p.pointee.global_remove = globalRemove_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any WlRegistryEvents? {
-        context.owner as? any WlRegistryEvents
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let global_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UnsafePointer<CChar>?, UInt32) -> Void = { data, proxy, name, interface, version in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
+    private static let global_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UnsafePointer<CChar>?, UInt32) -> Void = { data, proxy, name, interface, version in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_name: UInt32 = name
+        let _v_interface: String = unsafe String(cString: interface!)
+        let _v_version: UInt32 = version
+        if let registry = _context.registry {
+            registry.global(_context, name: _v_name, interface: _v_interface, version: _v_version)
             return
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
+        let target = _context.target
+        _context.native.post(bytes: _v_interface.utf8.count, rights: 0) { session in
+            guard let h = target.owner as? any WlRegistryEvents else {
+                return
+            }
+            h.global(WaylandBorrowedProxy<WlRegistryClient>(target), name: _v_name, interface: _v_interface, version: _v_version)
         }
-        unsafe h.global(WaylandBorrowedProxy<WlRegistryClient>(proxy), name: name, interface: unsafe String(cString: interface!), version: version)
     }
-    private static let globalRemove_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, name in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
+    private static let globalRemove_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, name in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_name: UInt32 = name
+        if let registry = _context.registry {
+            registry.globalRemove(_context, name: _v_name)
             return
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WlRegistryEvents else {
+                return
+            }
+            h.globalRemove(WaylandBorrowedProxy<WlRegistryClient>(target), name: _v_name)
         }
-        unsafe h.globalRemove(WaylandBorrowedProxy<WlRegistryClient>(proxy), name: name)
     }
 }
 package extension WaylandProxy where Interface == WlRegistryClient {
     func installListener(_ owner: any WlRegistryEvents) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, WlRegistryClient.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

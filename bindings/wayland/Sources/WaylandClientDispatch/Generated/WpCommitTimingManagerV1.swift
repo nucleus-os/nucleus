@@ -16,22 +16,32 @@ package enum WpCommitTimingManagerV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == WpCommitTimingManagerV1Client {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_wp_commit_timing_manager_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func getTimer(surface: WaylandProxy<WlSurfaceClient>) throws(WaylandProxyError) -> WaylandProxy<WpCommitTimerV1Client> {
-        let _proxy = try unsafe requireNativeProxy()
-        let _surfaceProxy = try unsafe surface.requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_wp_commit_timing_manager_v1_get_timer(_proxy, _surfaceProxy) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _surfaceKey = try surface.checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _surfaceProxy = try unsafe native.proxy(_surfaceKey)
+            guard let _created = unsafe swift_wayland_client_request_wp_commit_timing_manager_v1_get_timer(_proxy, _surfaceProxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, WpCommitTimerV1Client.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, WpCommitTimerV1Client.self, retaining: [surface])
+        return WaylandProxy<WpCommitTimerV1Client>(session: session, route: _route, retaining: [self] + ([surface] as [AnyObject?]).compactMap {
+                $0
+            })
     }
 }
 #endif

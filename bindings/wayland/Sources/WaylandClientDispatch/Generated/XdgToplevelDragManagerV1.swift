@@ -16,22 +16,32 @@ package enum XdgToplevelDragManagerV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == XdgToplevelDragManagerV1Client {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_xdg_toplevel_drag_manager_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func getXdgToplevelDrag(data_source: WaylandProxy<WlDataSourceClient>) throws(WaylandProxyError) -> WaylandProxy<XdgToplevelDragV1Client> {
-        let _proxy = try unsafe requireNativeProxy()
-        let _data_sourceProxy = try unsafe data_source.requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_xdg_toplevel_drag_manager_v1_get_xdg_toplevel_drag(_proxy, _data_sourceProxy) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _data_sourceKey = try data_source.checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _data_sourceProxy = try unsafe native.proxy(_data_sourceKey)
+            guard let _created = unsafe swift_wayland_client_request_xdg_toplevel_drag_manager_v1_get_xdg_toplevel_drag(_proxy, _data_sourceProxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, XdgToplevelDragV1Client.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, XdgToplevelDragV1Client.self, retaining: [data_source])
+        return WaylandProxy<XdgToplevelDragV1Client>(session: session, route: _route, retaining: [self] + ([data_source] as [AnyObject?]).compactMap {
+                $0
+            })
     }
 }
 #endif

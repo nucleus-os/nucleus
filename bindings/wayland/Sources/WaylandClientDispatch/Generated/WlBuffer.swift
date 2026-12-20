@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for wl_buffer.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package enum WlBufferClient: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_wl_buffer())
@@ -16,13 +16,16 @@ package enum WlBufferClient: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == WlBufferClient {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_wl_buffer_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
 }
 @MainActor
@@ -30,31 +33,29 @@ package protocol WlBufferEvents: AnyObject {
     func release(_ proxy: WaylandBorrowedProxy<WlBufferClient>)
 }
 package extension WlBufferClient {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_wl_buffer_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_wl_buffer_events> = {
         let p = UnsafeMutablePointer<swift_wayland_wl_buffer_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_wl_buffer_events())
         unsafe p.pointee.release = release_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any WlBufferEvents? {
-        context.owner as? any WlBufferEvents
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let release_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let release_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WlBufferEvents else {
+                return
+            }
+            h.release(WaylandBorrowedProxy<WlBufferClient>(target))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.release(WaylandBorrowedProxy<WlBufferClient>(proxy))
     }
 }
 package extension WaylandProxy where Interface == WlBufferClient {
     func installListener(_ owner: any WlBufferEvents) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, WlBufferClient.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

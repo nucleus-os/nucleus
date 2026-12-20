@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for ext_data_control_device_v1.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package enum ExtDataControlDeviceV1Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_ext_data_control_device_v1())
@@ -16,25 +16,36 @@ package enum ExtDataControlDeviceV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ExtDataControlDeviceV1Client {
     func setSelection(source: WaylandProxy<ExtDataControlSourceV1Client>?) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _sourceProxy = try unsafe source?.requireNativeProxy()
-        unsafe swift_wayland_client_request_ext_data_control_device_v1_set_selection(_proxy, _sourceProxy)
-        return
+        let _key = try checkedID(in: session)
+        let _sourceKey = try source?.checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _sourceProxy = try unsafe native.proxy(_sourceKey)
+            unsafe swift_wayland_client_request_ext_data_control_device_v1_set_selection(_proxy, _sourceProxy)
+            return
+        }
     }
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_ext_data_control_device_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func setPrimarySelection(source: WaylandProxy<ExtDataControlSourceV1Client>?) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _sourceProxy = try unsafe source?.requireNativeProxy()
-        unsafe swift_wayland_client_request_ext_data_control_device_v1_set_primary_selection(_proxy, _sourceProxy)
-        return
+        let _key = try checkedID(in: session)
+        let _sourceKey = try source?.checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _sourceProxy = try unsafe native.proxy(_sourceKey)
+            unsafe swift_wayland_client_request_ext_data_control_device_v1_set_primary_selection(_proxy, _sourceProxy)
+            return
+        }
     }
 }
 @MainActor
@@ -45,7 +56,7 @@ package protocol ExtDataControlDeviceV1Events: AnyObject {
     func primarySelection(_ proxy: WaylandBorrowedProxy<ExtDataControlDeviceV1Client>, id: WaylandBorrowedProxy<ExtDataControlOfferV1Client>?)
 }
 package extension ExtDataControlDeviceV1Client {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_ext_data_control_device_v1_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_ext_data_control_device_v1_events> = {
         let p = UnsafeMutablePointer<swift_wayland_ext_data_control_device_v1_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_ext_data_control_device_v1_events())
         unsafe p.pointee.data_offer = dataOffer_impl
@@ -54,56 +65,63 @@ package extension ExtDataControlDeviceV1Client {
         unsafe p.pointee.primary_selection = primarySelection_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any ExtDataControlDeviceV1Events? {
-        context.owner as? any ExtDataControlDeviceV1Events
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let dataOffer_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, OpaquePointer?) -> Void = { data, proxy, id in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
+    private static let dataOffer_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, OpaquePointer?) -> Void = { data, proxy, id in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        guard let _route_id = unsafe _context.native.child(id!, ExtDataControlOfferV1Client.self) else {
             return
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        let _child_id: WaylandProxy<ExtDataControlOfferV1Client> = unsafe WaylandProxy<ExtDataControlOfferV1Client>(adopting: id!, connectionLifetime: listenerContext.connectionLifetime)
-        guard let h = handler(listenerContext) else {
-            return
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            let _v_id = WaylandProxy<ExtDataControlOfferV1Client>(session: session, route: _route_id)
+            guard let h = target.owner as? any ExtDataControlDeviceV1Events else {
+                return
+            }
+            h.dataOffer(WaylandBorrowedProxy<ExtDataControlDeviceV1Client>(target), id: _v_id)
         }
-        unsafe h.dataOffer(WaylandBorrowedProxy<ExtDataControlDeviceV1Client>(proxy), id: _child_id)
     }
-    private static let selection_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, OpaquePointer?) -> Void = { data, proxy, id in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let selection_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, OpaquePointer?) -> Void = { data, proxy, id in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_id: WaylandBorrowedProxy<ExtDataControlOfferV1Client>? = unsafe _context.native.route(id).map {
+            WaylandBorrowedProxy<ExtDataControlOfferV1Client>($0)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ExtDataControlDeviceV1Events else {
+                return
+            }
+            h.selection(WaylandBorrowedProxy<ExtDataControlDeviceV1Client>(target), id: _v_id)
         }
-        unsafe h.selection(WaylandBorrowedProxy<ExtDataControlDeviceV1Client>(proxy), id: id == nil ? nil : .some(WaylandBorrowedProxy<ExtDataControlOfferV1Client>(id!)))
     }
-    private static let finished_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let finished_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ExtDataControlDeviceV1Events else {
+                return
+            }
+            h.finished(WaylandBorrowedProxy<ExtDataControlDeviceV1Client>(target))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.finished(WaylandBorrowedProxy<ExtDataControlDeviceV1Client>(proxy))
     }
-    private static let primarySelection_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, OpaquePointer?) -> Void = { data, proxy, id in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let primarySelection_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, OpaquePointer?) -> Void = { data, proxy, id in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_id: WaylandBorrowedProxy<ExtDataControlOfferV1Client>? = unsafe _context.native.route(id).map {
+            WaylandBorrowedProxy<ExtDataControlOfferV1Client>($0)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ExtDataControlDeviceV1Events else {
+                return
+            }
+            h.primarySelection(WaylandBorrowedProxy<ExtDataControlDeviceV1Client>(target), id: _v_id)
         }
-        unsafe h.primarySelection(WaylandBorrowedProxy<ExtDataControlDeviceV1Client>(proxy), id: id == nil ? nil : .some(WaylandBorrowedProxy<ExtDataControlOfferV1Client>(id!)))
     }
 }
 package extension WaylandProxy where Interface == ExtDataControlDeviceV1Client {
     func installListener(_ owner: any ExtDataControlDeviceV1Events) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, ExtDataControlDeviceV1Client.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

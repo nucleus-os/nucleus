@@ -16,12 +16,16 @@ package enum ZwpTextInputManagerV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ZwpTextInputManagerV1Client {
     func createTextInput() throws(WaylandProxyError) -> WaylandProxy<ZwpTextInputV1Client> {
-        let _proxy = try unsafe requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_zwp_text_input_manager_v1_create_text_input(_proxy) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            guard let _created = unsafe swift_wayland_client_request_zwp_text_input_manager_v1_create_text_input(_proxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, ZwpTextInputV1Client.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, ZwpTextInputV1Client.self, retaining: [])
+        return WaylandProxy<ZwpTextInputV1Client>(session: session, route: _route, retaining: [self])
     }
 }
 #endif

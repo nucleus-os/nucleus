@@ -17,43 +17,64 @@ package enum ZxdgPositionerV6Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ZxdgPositionerV6Client {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_zxdg_positioner_v6_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func setSize(width: Int32, height: Int32) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_zxdg_positioner_v6_set_size(_proxy, width, height)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_zxdg_positioner_v6_set_size(_proxy, width, height)
+            return
+        }
     }
     func setAnchorRect(x: Int32, y: Int32, width: Int32, height: Int32) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_zxdg_positioner_v6_set_anchor_rect(_proxy, x, y, width, height)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_zxdg_positioner_v6_set_anchor_rect(_proxy, x, y, width, height)
+            return
+        }
     }
     func setAnchor(anchor: ZxdgPositionerV6Anchor) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_zxdg_positioner_v6_set_anchor(_proxy, anchor.rawValue)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_zxdg_positioner_v6_set_anchor(_proxy, anchor.rawValue)
+            return
+        }
     }
     func setGravity(gravity: ZxdgPositionerV6Gravity) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_zxdg_positioner_v6_set_gravity(_proxy, gravity.rawValue)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_zxdg_positioner_v6_set_gravity(_proxy, gravity.rawValue)
+            return
+        }
     }
     func setConstraintAdjustment(constraint_adjustment: UInt32) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_zxdg_positioner_v6_set_constraint_adjustment(_proxy, constraint_adjustment)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_zxdg_positioner_v6_set_constraint_adjustment(_proxy, constraint_adjustment)
+            return
+        }
     }
     func setOffset(x: Int32, y: Int32) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_zxdg_positioner_v6_set_offset(_proxy, x, y)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_zxdg_positioner_v6_set_offset(_proxy, x, y)
+            return
+        }
     }
 }
 #endif

@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for xdg_activation_token_v1.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package enum XdgActivationTokenV1Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_xdg_activation_token_v1())
@@ -16,37 +16,54 @@ package enum XdgActivationTokenV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == XdgActivationTokenV1Client {
     func setSerial(serial: UInt32, seat: WaylandProxy<WlSeatClient>) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _seatProxy = try unsafe seat.requireNativeProxy()
-        unsafe swift_wayland_client_request_xdg_activation_token_v1_set_serial(_proxy, serial, _seatProxy)
-        return
+        let _key = try checkedID(in: session)
+        let _seatKey = try seat.checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _seatProxy = try unsafe native.proxy(_seatKey)
+            unsafe swift_wayland_client_request_xdg_activation_token_v1_set_serial(_proxy, serial, _seatProxy)
+            return
+        }
     }
     func setAppId(app_id: String) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        return try app_id.withCString { (_app_idCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
-            unsafe swift_wayland_client_request_xdg_activation_token_v1_set_app_id(_proxy, _app_idCString)
-            return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: app_id.utf8.count, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            return try app_id.withCString { (_app_idCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
+                unsafe swift_wayland_client_request_xdg_activation_token_v1_set_app_id(_proxy, _app_idCString)
+                return
+            }
         }
     }
     func setSurface(surface: WaylandProxy<WlSurfaceClient>) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _surfaceProxy = try unsafe surface.requireNativeProxy()
-        unsafe swift_wayland_client_request_xdg_activation_token_v1_set_surface(_proxy, _surfaceProxy)
-        return
+        let _key = try checkedID(in: session)
+        let _surfaceKey = try surface.checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _surfaceProxy = try unsafe native.proxy(_surfaceKey)
+            unsafe swift_wayland_client_request_xdg_activation_token_v1_set_surface(_proxy, _surfaceProxy)
+            return
+        }
     }
     func commit() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_xdg_activation_token_v1_commit(_proxy)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_xdg_activation_token_v1_commit(_proxy)
+            return
+        }
     }
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_xdg_activation_token_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
 }
 @MainActor
@@ -54,31 +71,30 @@ package protocol XdgActivationTokenV1Events: AnyObject {
     func done(_ proxy: WaylandBorrowedProxy<XdgActivationTokenV1Client>, token: String)
 }
 package extension XdgActivationTokenV1Client {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_xdg_activation_token_v1_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_xdg_activation_token_v1_events> = {
         let p = UnsafeMutablePointer<swift_wayland_xdg_activation_token_v1_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_xdg_activation_token_v1_events())
         unsafe p.pointee.done = done_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any XdgActivationTokenV1Events? {
-        context.owner as? any XdgActivationTokenV1Events
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let done_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UnsafePointer<CChar>?) -> Void = { data, proxy, token in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let done_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UnsafePointer<CChar>?) -> Void = { data, proxy, token in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_token: String = unsafe String(cString: token!)
+        let target = _context.target
+        _context.native.post(bytes: _v_token.utf8.count, rights: 0) { session in
+            guard let h = target.owner as? any XdgActivationTokenV1Events else {
+                return
+            }
+            h.done(WaylandBorrowedProxy<XdgActivationTokenV1Client>(target), token: _v_token)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.done(WaylandBorrowedProxy<XdgActivationTokenV1Client>(proxy), token: unsafe String(cString: token!))
     }
 }
 package extension WaylandProxy where Interface == XdgActivationTokenV1Client {
     func installListener(_ owner: any XdgActivationTokenV1Events) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, XdgActivationTokenV1Client.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

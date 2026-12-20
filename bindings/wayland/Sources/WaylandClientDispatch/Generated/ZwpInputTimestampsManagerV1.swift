@@ -16,40 +16,64 @@ package enum ZwpInputTimestampsManagerV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ZwpInputTimestampsManagerV1Client {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_zwp_input_timestamps_manager_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func getKeyboardTimestamps(keyboard: WaylandProxy<WlKeyboardClient>) throws(WaylandProxyError) -> WaylandProxy<ZwpInputTimestampsV1Client> {
-        let _proxy = try unsafe requireNativeProxy()
-        let _keyboardProxy = try unsafe keyboard.requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_zwp_input_timestamps_manager_v1_get_keyboard_timestamps(_proxy, _keyboardProxy) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _keyboardKey = try keyboard.checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _keyboardProxy = try unsafe native.proxy(_keyboardKey)
+            guard let _created = unsafe swift_wayland_client_request_zwp_input_timestamps_manager_v1_get_keyboard_timestamps(_proxy, _keyboardProxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, ZwpInputTimestampsV1Client.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, ZwpInputTimestampsV1Client.self, retaining: [keyboard])
+        return WaylandProxy<ZwpInputTimestampsV1Client>(session: session, route: _route, retaining: [self] + ([keyboard] as [AnyObject?]).compactMap {
+                $0
+            })
     }
     func getPointerTimestamps(pointer: WaylandProxy<WlPointerClient>) throws(WaylandProxyError) -> WaylandProxy<ZwpInputTimestampsV1Client> {
-        let _proxy = try unsafe requireNativeProxy()
-        let _pointerProxy = try unsafe pointer.requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_zwp_input_timestamps_manager_v1_get_pointer_timestamps(_proxy, _pointerProxy) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _pointerKey = try pointer.checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _pointerProxy = try unsafe native.proxy(_pointerKey)
+            guard let _created = unsafe swift_wayland_client_request_zwp_input_timestamps_manager_v1_get_pointer_timestamps(_proxy, _pointerProxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, ZwpInputTimestampsV1Client.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, ZwpInputTimestampsV1Client.self, retaining: [pointer])
+        return WaylandProxy<ZwpInputTimestampsV1Client>(session: session, route: _route, retaining: [self] + ([pointer] as [AnyObject?]).compactMap {
+                $0
+            })
     }
     func getTouchTimestamps(touch: WaylandProxy<WlTouchClient>) throws(WaylandProxyError) -> WaylandProxy<ZwpInputTimestampsV1Client> {
-        let _proxy = try unsafe requireNativeProxy()
-        let _touchProxy = try unsafe touch.requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_zwp_input_timestamps_manager_v1_get_touch_timestamps(_proxy, _touchProxy) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _touchKey = try touch.checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _touchProxy = try unsafe native.proxy(_touchKey)
+            guard let _created = unsafe swift_wayland_client_request_zwp_input_timestamps_manager_v1_get_touch_timestamps(_proxy, _touchProxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, ZwpInputTimestampsV1Client.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, ZwpInputTimestampsV1Client.self, retaining: [touch])
+        return WaylandProxy<ZwpInputTimestampsV1Client>(session: session, route: _route, retaining: [self] + ([touch] as [AnyObject?]).compactMap {
+                $0
+            })
     }
 }
 #endif

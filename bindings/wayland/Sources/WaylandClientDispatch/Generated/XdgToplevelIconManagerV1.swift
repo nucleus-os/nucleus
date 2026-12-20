@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for xdg_toplevel_icon_manager_v1.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package enum XdgToplevelIconManagerV1Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_xdg_toplevel_icon_manager_v1())
@@ -16,28 +16,40 @@ package enum XdgToplevelIconManagerV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == XdgToplevelIconManagerV1Client {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_xdg_toplevel_icon_manager_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func createIcon() throws(WaylandProxyError) -> WaylandProxy<XdgToplevelIconV1Client> {
-        let _proxy = try unsafe requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_xdg_toplevel_icon_manager_v1_create_icon(_proxy) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            guard let _created = unsafe swift_wayland_client_request_xdg_toplevel_icon_manager_v1_create_icon(_proxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, XdgToplevelIconV1Client.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, XdgToplevelIconV1Client.self, retaining: [])
+        return WaylandProxy<XdgToplevelIconV1Client>(session: session, route: _route, retaining: [self])
     }
     func setIcon(toplevel: WaylandProxy<XdgToplevelClient>, icon: WaylandProxy<XdgToplevelIconV1Client>?) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _toplevelProxy = try unsafe toplevel.requireNativeProxy()
-        let _iconProxy = try unsafe icon?.requireNativeProxy()
-        unsafe swift_wayland_client_request_xdg_toplevel_icon_manager_v1_set_icon(_proxy, _toplevelProxy, _iconProxy)
-        return
+        let _key = try checkedID(in: session)
+        let _toplevelKey = try toplevel.checkedID(in: session)
+        let _iconKey = try icon?.checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _toplevelProxy = try unsafe native.proxy(_toplevelKey)
+            let _iconProxy = try unsafe native.proxy(_iconKey)
+            unsafe swift_wayland_client_request_xdg_toplevel_icon_manager_v1_set_icon(_proxy, _toplevelProxy, _iconProxy)
+            return
+        }
     }
 }
 @MainActor
@@ -46,42 +58,41 @@ package protocol XdgToplevelIconManagerV1Events: AnyObject {
     func done(_ proxy: WaylandBorrowedProxy<XdgToplevelIconManagerV1Client>)
 }
 package extension XdgToplevelIconManagerV1Client {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_xdg_toplevel_icon_manager_v1_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_xdg_toplevel_icon_manager_v1_events> = {
         let p = UnsafeMutablePointer<swift_wayland_xdg_toplevel_icon_manager_v1_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_xdg_toplevel_icon_manager_v1_events())
         unsafe p.pointee.icon_size = iconSize_impl
         unsafe p.pointee.done = done_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any XdgToplevelIconManagerV1Events? {
-        context.owner as? any XdgToplevelIconManagerV1Events
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let iconSize_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32) -> Void = { data, proxy, size in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let iconSize_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32) -> Void = { data, proxy, size in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_size: Int32 = size
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any XdgToplevelIconManagerV1Events else {
+                return
+            }
+            h.iconSize(WaylandBorrowedProxy<XdgToplevelIconManagerV1Client>(target), size: _v_size)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.iconSize(WaylandBorrowedProxy<XdgToplevelIconManagerV1Client>(proxy), size: size)
     }
-    private static let done_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let done_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any XdgToplevelIconManagerV1Events else {
+                return
+            }
+            h.done(WaylandBorrowedProxy<XdgToplevelIconManagerV1Client>(target))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.done(WaylandBorrowedProxy<XdgToplevelIconManagerV1Client>(proxy))
     }
 }
 package extension WaylandProxy where Interface == XdgToplevelIconManagerV1Client {
     func installListener(_ owner: any XdgToplevelIconManagerV1Events) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, XdgToplevelIconManagerV1Client.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

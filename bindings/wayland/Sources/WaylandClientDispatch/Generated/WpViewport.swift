@@ -16,23 +16,32 @@ package enum WpViewportClient: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == WpViewportClient {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_wp_viewport_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func setSource(x: Double, y: Double, width: Double, height: Double) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_wp_viewport_set_source(_proxy, swift_wayland_fixed_from_double(x), swift_wayland_fixed_from_double(y), swift_wayland_fixed_from_double(width), swift_wayland_fixed_from_double(height))
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_wp_viewport_set_source(_proxy, swift_wayland_fixed_from_double(x), swift_wayland_fixed_from_double(y), swift_wayland_fixed_from_double(width), swift_wayland_fixed_from_double(height))
+            return
+        }
     }
     func setDestination(width: Int32, height: Int32) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_wp_viewport_set_destination(_proxy, width, height)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_wp_viewport_set_destination(_proxy, width, height)
+            return
+        }
     }
 }
 #endif

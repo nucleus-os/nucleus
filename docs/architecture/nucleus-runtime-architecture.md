@@ -1146,20 +1146,32 @@ display link on the main run loop. Android enters main-actor rendering
 from its JNI frame callback. The [application handoffs](#application-frame-handoffs)
 below specify the contract as each host moves.
 
-Linux client proxy access and callback entry check the thread that adopted
-the display. The connection supplies one prepared read with its descriptor
-and readiness mask. Preparation flushes queued requests. A writable wake
-retries a blocked flush. Completion or cancellation settles the read once,
-including when the reactor drops its interest. A sync request queues a
-callback on that same connection. Its caller can observe completion or
-connection failure, or drop the observation without reading the display.
+Each Linux client connection has one Swift actor running its reactor on a
+dedicated thread. That thread connects, polls the display alongside its
+request wake, dispatches native listeners, flushes and disconnects. It
+checks actor and thread ownership at proxy access and callback entry. Each
+prepared read ends in a read or cancellation. Write interest lasts only
+while a flush is blocked. Registry binding and xdg-shell pong replies
+continue while the UI actor is busy.
+
+The application and shell register only a delivery eventfd with their
+UI reactors. Generated requests carry logical identities. Native callbacks
+copy borrowed data and adopt descriptors and child proxies before queueing
+typed events. Delivery looks up the weak receiver on the UI actor. A
+destroyed handle cannot receive a queued event or be confused with a
+reused wire ID. A nested drain cannot deliver another callback.
+
+Each direction admits 4096 messages, 4 MiB of variable payload and 128
+transferred descriptors, including the snapshot being serviced. Exhaustion
+fails the connection with `ENOBUFS` and wakes both ends. The last handle
+signals shutdown without joining the owner. The owner cancels its read
+and disposes native proxies before disconnecting.
+
 Startup awaits one sync after requesting the registry and another after
-binding the advertised globals. Both use the host reactor with a single
+publishing bindings and queueing dependent requests. Both share a
 five-second deadline. Cancellation, timeout and peer loss prevent renderer
-creation. A prepared read is completed or cancelled before startup returns.
-A callback takes ownership of descriptors and child proxies
-even if its receiver has gone away. The application and shell still
-prepare reads and dispatch events on the UI actor.
+creation. Dropping a sync stops observation independently of socket service.
+Frame and presentation events still reach UI-owned rendering.
 
 Before a layout crosses to a presentation owner, the text backend records
 its paint operations once into an immutable Skia picture. The UI queries

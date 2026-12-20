@@ -16,31 +16,41 @@ package enum ZwpLinuxSurfaceSynchronizationV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ZwpLinuxSurfaceSynchronizationV1Client {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_zwp_linux_surface_synchronization_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func setAcquireFence(fd: consuming WaylandClientOwnedFileDescriptor) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _fdDescriptor = fd.take()
-        defer {
-            WaylandClientOwnedFileDescriptor.closeTransferred(
-                _fdDescriptor)
+        let _key = try checkedID(in: session)
+        let _fdRight = ClientRight(fd.take())
+        try session.send(bytes: 0, rights: 1) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _fdDescriptor = _fdRight.take()
+            defer {
+                WaylandClientOwnedFileDescriptor.closeTransferred(_fdDescriptor)
+            }
+            unsafe swift_wayland_client_request_zwp_linux_surface_synchronization_v1_set_acquire_fence(_proxy, _fdDescriptor)
+            return
         }
-        unsafe swift_wayland_client_request_zwp_linux_surface_synchronization_v1_set_acquire_fence(_proxy, _fdDescriptor)
-        return
     }
     func getRelease() throws(WaylandProxyError) -> WaylandProxy<ZwpLinuxBufferReleaseV1Client> {
-        let _proxy = try unsafe requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_zwp_linux_surface_synchronization_v1_get_release(_proxy) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            guard let _created = unsafe swift_wayland_client_request_zwp_linux_surface_synchronization_v1_get_release(_proxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, ZwpLinuxBufferReleaseV1Client.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, ZwpLinuxBufferReleaseV1Client.self, retaining: [])
+        return WaylandProxy<ZwpLinuxBufferReleaseV1Client>(session: session, route: _route, retaining: [self])
     }
 }
 #endif

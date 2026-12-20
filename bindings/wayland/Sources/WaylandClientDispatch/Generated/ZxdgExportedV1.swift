@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for zxdg_exported_v1.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package enum ZxdgExportedV1Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zxdg_exported_v1())
@@ -16,13 +16,16 @@ package enum ZxdgExportedV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ZxdgExportedV1Client {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_zxdg_exported_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
 }
 @MainActor
@@ -30,31 +33,30 @@ package protocol ZxdgExportedV1Events: AnyObject {
     func handle(_ proxy: WaylandBorrowedProxy<ZxdgExportedV1Client>, handle: String)
 }
 package extension ZxdgExportedV1Client {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_zxdg_exported_v1_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_zxdg_exported_v1_events> = {
         let p = UnsafeMutablePointer<swift_wayland_zxdg_exported_v1_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_zxdg_exported_v1_events())
         unsafe p.pointee.handle = handle_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any ZxdgExportedV1Events? {
-        context.owner as? any ZxdgExportedV1Events
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let handle_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UnsafePointer<CChar>?) -> Void = { data, proxy, handle in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let handle_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UnsafePointer<CChar>?) -> Void = { data, proxy, handle in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_handle: String = unsafe String(cString: handle!)
+        let target = _context.target
+        _context.native.post(bytes: _v_handle.utf8.count, rights: 0) { session in
+            guard let h = target.owner as? any ZxdgExportedV1Events else {
+                return
+            }
+            h.handle(WaylandBorrowedProxy<ZxdgExportedV1Client>(target), handle: _v_handle)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.handle(WaylandBorrowedProxy<ZxdgExportedV1Client>(proxy), handle: unsafe String(cString: handle!))
     }
 }
 package extension WaylandProxy where Interface == ZxdgExportedV1Client {
     func installListener(_ owner: any ZxdgExportedV1Events) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, ZxdgExportedV1Client.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

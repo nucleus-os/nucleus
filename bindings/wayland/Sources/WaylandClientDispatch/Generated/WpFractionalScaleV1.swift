@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for wp_fractional_scale_v1.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package enum WpFractionalScaleV1Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_wp_fractional_scale_v1())
@@ -16,13 +16,16 @@ package enum WpFractionalScaleV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == WpFractionalScaleV1Client {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_wp_fractional_scale_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
 }
 @MainActor
@@ -30,31 +33,30 @@ package protocol WpFractionalScaleV1Events: AnyObject {
     func preferredScale(_ proxy: WaylandBorrowedProxy<WpFractionalScaleV1Client>, scale: UInt32)
 }
 package extension WpFractionalScaleV1Client {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_wp_fractional_scale_v1_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_wp_fractional_scale_v1_events> = {
         let p = UnsafeMutablePointer<swift_wayland_wp_fractional_scale_v1_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_wp_fractional_scale_v1_events())
         unsafe p.pointee.preferred_scale = preferredScale_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any WpFractionalScaleV1Events? {
-        context.owner as? any WpFractionalScaleV1Events
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let preferredScale_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, scale in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let preferredScale_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, scale in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_scale: UInt32 = scale
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WpFractionalScaleV1Events else {
+                return
+            }
+            h.preferredScale(WaylandBorrowedProxy<WpFractionalScaleV1Client>(target), scale: _v_scale)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.preferredScale(WaylandBorrowedProxy<WpFractionalScaleV1Client>(proxy), scale: scale)
     }
 }
 package extension WaylandProxy where Interface == WpFractionalScaleV1Client {
     func installListener(_ owner: any WpFractionalScaleV1Events) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, WpFractionalScaleV1Client.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for ext_foreign_toplevel_handle_v1.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package enum ExtForeignToplevelHandleV1Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_ext_foreign_toplevel_handle_v1())
@@ -16,13 +16,16 @@ package enum ExtForeignToplevelHandleV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ExtForeignToplevelHandleV1Client {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_ext_foreign_toplevel_handle_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
 }
 @MainActor
@@ -34,7 +37,7 @@ package protocol ExtForeignToplevelHandleV1Events: AnyObject {
     func identifier(_ proxy: WaylandBorrowedProxy<ExtForeignToplevelHandleV1Client>, identifier: String)
 }
 package extension ExtForeignToplevelHandleV1Client {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_ext_foreign_toplevel_handle_v1_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_ext_foreign_toplevel_handle_v1_events> = {
         let p = UnsafeMutablePointer<swift_wayland_ext_foreign_toplevel_handle_v1_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_ext_foreign_toplevel_handle_v1_events())
         unsafe p.pointee.closed = closed_impl
@@ -44,65 +47,66 @@ package extension ExtForeignToplevelHandleV1Client {
         unsafe p.pointee.identifier = identifier_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any ExtForeignToplevelHandleV1Events? {
-        context.owner as? any ExtForeignToplevelHandleV1Events
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let closed_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let closed_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ExtForeignToplevelHandleV1Events else {
+                return
+            }
+            h.closed(WaylandBorrowedProxy<ExtForeignToplevelHandleV1Client>(target))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.closed(WaylandBorrowedProxy<ExtForeignToplevelHandleV1Client>(proxy))
     }
-    private static let done_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let done_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ExtForeignToplevelHandleV1Events else {
+                return
+            }
+            h.done(WaylandBorrowedProxy<ExtForeignToplevelHandleV1Client>(target))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.done(WaylandBorrowedProxy<ExtForeignToplevelHandleV1Client>(proxy))
     }
-    private static let title_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UnsafePointer<CChar>?) -> Void = { data, proxy, title in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let title_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UnsafePointer<CChar>?) -> Void = { data, proxy, title in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_title: String = unsafe String(cString: title!)
+        let target = _context.target
+        _context.native.post(bytes: _v_title.utf8.count, rights: 0) { session in
+            guard let h = target.owner as? any ExtForeignToplevelHandleV1Events else {
+                return
+            }
+            h.title(WaylandBorrowedProxy<ExtForeignToplevelHandleV1Client>(target), title: _v_title)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.title(WaylandBorrowedProxy<ExtForeignToplevelHandleV1Client>(proxy), title: unsafe String(cString: title!))
     }
-    private static let appId_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UnsafePointer<CChar>?) -> Void = { data, proxy, app_id in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let appId_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UnsafePointer<CChar>?) -> Void = { data, proxy, app_id in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_app_id: String = unsafe String(cString: app_id!)
+        let target = _context.target
+        _context.native.post(bytes: _v_app_id.utf8.count, rights: 0) { session in
+            guard let h = target.owner as? any ExtForeignToplevelHandleV1Events else {
+                return
+            }
+            h.appId(WaylandBorrowedProxy<ExtForeignToplevelHandleV1Client>(target), app_id: _v_app_id)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.appId(WaylandBorrowedProxy<ExtForeignToplevelHandleV1Client>(proxy), app_id: unsafe String(cString: app_id!))
     }
-    private static let identifier_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UnsafePointer<CChar>?) -> Void = { data, proxy, identifier in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let identifier_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UnsafePointer<CChar>?) -> Void = { data, proxy, identifier in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_identifier: String = unsafe String(cString: identifier!)
+        let target = _context.target
+        _context.native.post(bytes: _v_identifier.utf8.count, rights: 0) { session in
+            guard let h = target.owner as? any ExtForeignToplevelHandleV1Events else {
+                return
+            }
+            h.identifier(WaylandBorrowedProxy<ExtForeignToplevelHandleV1Client>(target), identifier: _v_identifier)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.identifier(WaylandBorrowedProxy<ExtForeignToplevelHandleV1Client>(proxy), identifier: unsafe String(cString: identifier!))
     }
 }
 package extension WaylandProxy where Interface == ExtForeignToplevelHandleV1Client {
     func installListener(_ owner: any ExtForeignToplevelHandleV1Events) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, ExtForeignToplevelHandleV1Client.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

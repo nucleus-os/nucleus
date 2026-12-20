@@ -17,35 +17,56 @@ package enum ZwpPointerConstraintsV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ZwpPointerConstraintsV1Client {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_zwp_pointer_constraints_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func lockPointer(surface: WaylandProxy<WlSurfaceClient>, pointer: WaylandProxy<WlPointerClient>, region: WaylandProxy<WlRegionClient>?, lifetime: ZwpPointerConstraintsV1Lifetime) throws(WaylandProxyError) -> WaylandProxy<ZwpLockedPointerV1Client> {
-        let _proxy = try unsafe requireNativeProxy()
-        let _surfaceProxy = try unsafe surface.requireNativeProxy()
-        let _pointerProxy = try unsafe pointer.requireNativeProxy()
-        let _regionProxy = try unsafe region?.requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_zwp_pointer_constraints_v1_lock_pointer(_proxy, _surfaceProxy, _pointerProxy, _regionProxy, lifetime.rawValue) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _surfaceKey = try surface.checkedID(in: session)
+        let _pointerKey = try pointer.checkedID(in: session)
+        let _regionKey = try region?.checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _surfaceProxy = try unsafe native.proxy(_surfaceKey)
+            let _pointerProxy = try unsafe native.proxy(_pointerKey)
+            let _regionProxy = try unsafe native.proxy(_regionKey)
+            guard let _created = unsafe swift_wayland_client_request_zwp_pointer_constraints_v1_lock_pointer(_proxy, _surfaceProxy, _pointerProxy, _regionProxy, lifetime.rawValue) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, ZwpLockedPointerV1Client.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, ZwpLockedPointerV1Client.self, retaining: [surface, pointer, region])
+        return WaylandProxy<ZwpLockedPointerV1Client>(session: session, route: _route, retaining: [self] + ([surface, pointer, region] as [AnyObject?]).compactMap {
+                $0
+            })
     }
     func confinePointer(surface: WaylandProxy<WlSurfaceClient>, pointer: WaylandProxy<WlPointerClient>, region: WaylandProxy<WlRegionClient>?, lifetime: ZwpPointerConstraintsV1Lifetime) throws(WaylandProxyError) -> WaylandProxy<ZwpConfinedPointerV1Client> {
-        let _proxy = try unsafe requireNativeProxy()
-        let _surfaceProxy = try unsafe surface.requireNativeProxy()
-        let _pointerProxy = try unsafe pointer.requireNativeProxy()
-        let _regionProxy = try unsafe region?.requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_zwp_pointer_constraints_v1_confine_pointer(_proxy, _surfaceProxy, _pointerProxy, _regionProxy, lifetime.rawValue) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _surfaceKey = try surface.checkedID(in: session)
+        let _pointerKey = try pointer.checkedID(in: session)
+        let _regionKey = try region?.checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _surfaceProxy = try unsafe native.proxy(_surfaceKey)
+            let _pointerProxy = try unsafe native.proxy(_pointerKey)
+            let _regionProxy = try unsafe native.proxy(_regionKey)
+            guard let _created = unsafe swift_wayland_client_request_zwp_pointer_constraints_v1_confine_pointer(_proxy, _surfaceProxy, _pointerProxy, _regionProxy, lifetime.rawValue) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, ZwpConfinedPointerV1Client.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, ZwpConfinedPointerV1Client.self, retaining: [surface, pointer, region])
+        return WaylandProxy<ZwpConfinedPointerV1Client>(session: session, route: _route, retaining: [self] + ([surface, pointer, region] as [AnyObject?]).compactMap {
+                $0
+            })
     }
 }
 #endif

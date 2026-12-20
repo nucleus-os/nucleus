@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for ext_image_copy_capture_cursor_session_v1.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package enum ExtImageCopyCaptureCursorSessionV1Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_ext_image_copy_capture_cursor_session_v1())
@@ -16,21 +16,28 @@ package enum ExtImageCopyCaptureCursorSessionV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ExtImageCopyCaptureCursorSessionV1Client {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_ext_image_copy_capture_cursor_session_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func getCaptureSession() throws(WaylandProxyError) -> WaylandProxy<ExtImageCopyCaptureSessionV1Client> {
-        let _proxy = try unsafe requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_ext_image_copy_capture_cursor_session_v1_get_capture_session(_proxy) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            guard let _created = unsafe swift_wayland_client_request_ext_image_copy_capture_cursor_session_v1_get_capture_session(_proxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, ExtImageCopyCaptureSessionV1Client.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, ExtImageCopyCaptureSessionV1Client.self, retaining: [])
+        return WaylandProxy<ExtImageCopyCaptureSessionV1Client>(session: session, route: _route, retaining: [self])
     }
 }
 @MainActor
@@ -41,7 +48,7 @@ package protocol ExtImageCopyCaptureCursorSessionV1Events: AnyObject {
     func hotspot(_ proxy: WaylandBorrowedProxy<ExtImageCopyCaptureCursorSessionV1Client>, x: Int32, y: Int32)
 }
 package extension ExtImageCopyCaptureCursorSessionV1Client {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_ext_image_copy_capture_cursor_session_v1_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_ext_image_copy_capture_cursor_session_v1_events> = {
         let p = UnsafeMutablePointer<swift_wayland_ext_image_copy_capture_cursor_session_v1_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_ext_image_copy_capture_cursor_session_v1_events())
         unsafe p.pointee.enter = enter_impl
@@ -50,55 +57,57 @@ package extension ExtImageCopyCaptureCursorSessionV1Client {
         unsafe p.pointee.hotspot = hotspot_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any ExtImageCopyCaptureCursorSessionV1Events? {
-        context.owner as? any ExtImageCopyCaptureCursorSessionV1Events
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let enter_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let enter_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ExtImageCopyCaptureCursorSessionV1Events else {
+                return
+            }
+            h.enter(WaylandBorrowedProxy<ExtImageCopyCaptureCursorSessionV1Client>(target))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.enter(WaylandBorrowedProxy<ExtImageCopyCaptureCursorSessionV1Client>(proxy))
     }
-    private static let leave_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let leave_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ExtImageCopyCaptureCursorSessionV1Events else {
+                return
+            }
+            h.leave(WaylandBorrowedProxy<ExtImageCopyCaptureCursorSessionV1Client>(target))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.leave(WaylandBorrowedProxy<ExtImageCopyCaptureCursorSessionV1Client>(proxy))
     }
-    private static let position_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32, Int32) -> Void = { data, proxy, x, y in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let position_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32, Int32) -> Void = { data, proxy, x, y in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_x: Int32 = x
+        let _v_y: Int32 = y
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ExtImageCopyCaptureCursorSessionV1Events else {
+                return
+            }
+            h.position(WaylandBorrowedProxy<ExtImageCopyCaptureCursorSessionV1Client>(target), x: _v_x, y: _v_y)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.position(WaylandBorrowedProxy<ExtImageCopyCaptureCursorSessionV1Client>(proxy), x: x, y: y)
     }
-    private static let hotspot_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32, Int32) -> Void = { data, proxy, x, y in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let hotspot_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32, Int32) -> Void = { data, proxy, x, y in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_x: Int32 = x
+        let _v_y: Int32 = y
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ExtImageCopyCaptureCursorSessionV1Events else {
+                return
+            }
+            h.hotspot(WaylandBorrowedProxy<ExtImageCopyCaptureCursorSessionV1Client>(target), x: _v_x, y: _v_y)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.hotspot(WaylandBorrowedProxy<ExtImageCopyCaptureCursorSessionV1Client>(proxy), x: x, y: y)
     }
 }
 package extension WaylandProxy where Interface == ExtImageCopyCaptureCursorSessionV1Client {
     func installListener(_ owner: any ExtImageCopyCaptureCursorSessionV1Events) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, ExtImageCopyCaptureCursorSessionV1Client.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

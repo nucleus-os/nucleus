@@ -17,18 +17,24 @@ package enum WpCursorShapeDeviceV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == WpCursorShapeDeviceV1Client {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_wp_cursor_shape_device_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func setShape(serial: UInt32, shape: WpCursorShapeDeviceV1Shape) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_wp_cursor_shape_device_v1_set_shape(_proxy, serial, shape.rawValue)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_wp_cursor_shape_device_v1_set_shape(_proxy, serial, shape.rawValue)
+            return
+        }
     }
 }
 #endif

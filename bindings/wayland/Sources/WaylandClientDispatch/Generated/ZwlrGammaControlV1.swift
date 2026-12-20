@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for zwlr_gamma_control_v1.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package enum ZwlrGammaControlV1Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwlr_gamma_control_v1())
@@ -16,23 +16,29 @@ package enum ZwlrGammaControlV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ZwlrGammaControlV1Client {
     func setGamma(fd: consuming WaylandClientOwnedFileDescriptor) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _fdDescriptor = fd.take()
-        defer {
-            WaylandClientOwnedFileDescriptor.closeTransferred(
-                _fdDescriptor)
+        let _key = try checkedID(in: session)
+        let _fdRight = ClientRight(fd.take())
+        try session.send(bytes: 0, rights: 1) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _fdDescriptor = _fdRight.take()
+            defer {
+                WaylandClientOwnedFileDescriptor.closeTransferred(_fdDescriptor)
+            }
+            unsafe swift_wayland_client_request_zwlr_gamma_control_v1_set_gamma(_proxy, _fdDescriptor)
+            return
         }
-        unsafe swift_wayland_client_request_zwlr_gamma_control_v1_set_gamma(_proxy, _fdDescriptor)
-        return
     }
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_zwlr_gamma_control_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
 }
 @MainActor
@@ -41,42 +47,41 @@ package protocol ZwlrGammaControlV1Events: AnyObject {
     func failed(_ proxy: WaylandBorrowedProxy<ZwlrGammaControlV1Client>)
 }
 package extension ZwlrGammaControlV1Client {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_zwlr_gamma_control_v1_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_zwlr_gamma_control_v1_events> = {
         let p = UnsafeMutablePointer<swift_wayland_zwlr_gamma_control_v1_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_zwlr_gamma_control_v1_events())
         unsafe p.pointee.gamma_size = gammaSize_impl
         unsafe p.pointee.failed = failed_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any ZwlrGammaControlV1Events? {
-        context.owner as? any ZwlrGammaControlV1Events
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let gammaSize_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, size in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let gammaSize_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, size in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_size: UInt32 = size
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwlrGammaControlV1Events else {
+                return
+            }
+            h.gammaSize(WaylandBorrowedProxy<ZwlrGammaControlV1Client>(target), size: _v_size)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.gammaSize(WaylandBorrowedProxy<ZwlrGammaControlV1Client>(proxy), size: size)
     }
-    private static let failed_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let failed_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwlrGammaControlV1Events else {
+                return
+            }
+            h.failed(WaylandBorrowedProxy<ZwlrGammaControlV1Client>(target))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.failed(WaylandBorrowedProxy<ZwlrGammaControlV1Client>(proxy))
     }
 }
 package extension WaylandProxy where Interface == ZwlrGammaControlV1Client {
     func installListener(_ owner: any ZwlrGammaControlV1Events) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, ZwlrGammaControlV1Client.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for zwp_locked_pointer_v1.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package enum ZwpLockedPointerV1Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwp_locked_pointer_v1())
@@ -16,24 +16,34 @@ package enum ZwpLockedPointerV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ZwpLockedPointerV1Client {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_zwp_locked_pointer_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func setCursorPositionHint(surface_x: Double, surface_y: Double) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_zwp_locked_pointer_v1_set_cursor_position_hint(_proxy, swift_wayland_fixed_from_double(surface_x), swift_wayland_fixed_from_double(surface_y))
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_zwp_locked_pointer_v1_set_cursor_position_hint(_proxy, swift_wayland_fixed_from_double(surface_x), swift_wayland_fixed_from_double(surface_y))
+            return
+        }
     }
     func setRegion(region: WaylandProxy<WlRegionClient>?) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _regionProxy = try unsafe region?.requireNativeProxy()
-        unsafe swift_wayland_client_request_zwp_locked_pointer_v1_set_region(_proxy, _regionProxy)
-        return
+        let _key = try checkedID(in: session)
+        let _regionKey = try region?.checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _regionProxy = try unsafe native.proxy(_regionKey)
+            unsafe swift_wayland_client_request_zwp_locked_pointer_v1_set_region(_proxy, _regionProxy)
+            return
+        }
     }
 }
 @MainActor
@@ -42,42 +52,40 @@ package protocol ZwpLockedPointerV1Events: AnyObject {
     func unlocked(_ proxy: WaylandBorrowedProxy<ZwpLockedPointerV1Client>)
 }
 package extension ZwpLockedPointerV1Client {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_zwp_locked_pointer_v1_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_zwp_locked_pointer_v1_events> = {
         let p = UnsafeMutablePointer<swift_wayland_zwp_locked_pointer_v1_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_zwp_locked_pointer_v1_events())
         unsafe p.pointee.locked = locked_impl
         unsafe p.pointee.unlocked = unlocked_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any ZwpLockedPointerV1Events? {
-        context.owner as? any ZwpLockedPointerV1Events
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let locked_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let locked_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwpLockedPointerV1Events else {
+                return
+            }
+            h.locked(WaylandBorrowedProxy<ZwpLockedPointerV1Client>(target))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.locked(WaylandBorrowedProxy<ZwpLockedPointerV1Client>(proxy))
     }
-    private static let unlocked_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let unlocked_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwpLockedPointerV1Events else {
+                return
+            }
+            h.unlocked(WaylandBorrowedProxy<ZwpLockedPointerV1Client>(target))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.unlocked(WaylandBorrowedProxy<ZwpLockedPointerV1Client>(proxy))
     }
 }
 package extension WaylandProxy where Interface == ZwpLockedPointerV1Client {
     func installListener(_ owner: any ZwpLockedPointerV1Events) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, ZwpLockedPointerV1Client.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

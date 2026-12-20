@@ -11,30 +11,18 @@ package import WaylandClientDispatch
 @MainActor
 @safe package class AnyDesiredGlobal {
     fileprivate let interfaceName: String
-    fileprivate let interfaceID: ObjectIdentifier
-    fileprivate let allowsMultiple: Bool
-    fileprivate let bind:
-        (
-            WaylandProxy<WlRegistryClient>,
-            UInt32,
-            UInt32
-        ) throws(WaylandProxyError) -> AnyBoundGlobal
+    fileprivate let multiple: Bool
+    fileprivate let subscription: ClientSubscription
+    fileprivate let publish: (UInt32, AnyObject) -> AnyBoundGlobal
 
     fileprivate init(
-        interfaceName: String,
-        interfaceID: ObjectIdentifier,
-        allowsMultiple: Bool,
-        bind:
-            @escaping (
-                WaylandProxy<WlRegistryClient>,
-                UInt32,
-                UInt32
-            ) throws(WaylandProxyError) -> AnyBoundGlobal
+        interfaceName: String, multiple: Bool, subscription: ClientSubscription,
+        publish: @escaping (UInt32, AnyObject) -> AnyBoundGlobal
     ) {
         self.interfaceName = interfaceName
-        self.interfaceID = interfaceID
-        self.allowsMultiple = allowsMultiple
-        self.bind = bind
+        self.multiple = multiple
+        self.subscription = subscription
+        self.publish = publish
     }
 
     package var wireInterfaceName: String {
@@ -42,7 +30,7 @@ package import WaylandClientDispatch
     }
 
     package var acceptsMultiple: Bool {
-        allowsMultiple
+        multiple
     }
 }
 
@@ -64,23 +52,16 @@ package final class DesiredGlobal<
         let name = Interface.descriptor.wireName
         super.init(
             interfaceName: name,
-            interfaceID: ObjectIdentifier(Interface.self),
-            allowsMultiple: allowsMultiple,
-            bind: {
-                (
-                    registry: WaylandProxy<WlRegistryClient>,
-                    name: UInt32,
-                    advertisedVersion: UInt32
-                ) throws(WaylandProxyError) -> AnyBoundGlobal in
-                let version = min(advertisedVersion, maximumVersion, Interface.maximumVersion)
-                let proxy = try registry.bind(
-                    name: name,
-                    version: version,
-                    as: Interface.self)
+            multiple: allowsMultiple,
+            subscription: ClientSubscription(
+                Interface.self, maximum: maximumVersion, multiple: allowsMultiple),
+            publish: { name, value in
+                // Subscription and publication share the concrete interface.
+                let proxy = value as! WaylandProxy<Interface>
                 let bound = BoundGlobal(
                     name: name,
                     proxy: proxy,
-                    version: version)
+                    version: proxy.version)
                 return AnyBoundGlobal(
                     interfaceType: Interface.self,
                     value: bound,
@@ -135,10 +116,6 @@ package struct BoundGlobal<
         _ connection: WaylandConnection,
         wanting requirements: [AnyDesiredGlobal]
     ) {
-        guard let registry = try? connection.getRegistry() else {
-            return nil
-        }
-        self.registry = registry
         var wanted: [String: AnyDesiredGlobal] = [:]
         for requirement in requirements {
             precondition(
@@ -146,9 +123,16 @@ package struct BoundGlobal<
                 "duplicate desired Wayland interface \(requirement.interfaceName)")
             wanted[requirement.interfaceName] = requirement
         }
+        guard
+            let registry = try? connection.getRegistry(
+                subscriptions: wanted.mapValues { $0.subscription })
+        else {
+            return nil
+        }
+        self.registry = registry
         self.wanted = wanted
         do {
-            try registry.installListener(self)
+            try registry.observe(self)
         } catch {
             return nil
         }
@@ -188,34 +172,17 @@ package struct BoundGlobal<
         }
     }
 
-    private func bindGlobal(
-        name: UInt32,
-        interfaceName: String,
-        version: UInt32
-    ) {
-        guard let requirement = wanted[interfaceName] else {
-            return
-        }
-        if !requirement.allowsMultiple,
-            bound.values.contains(where: {
-                $0.interfaceID == requirement.interfaceID
-            })
-        {
-            return
-        }
-        guard
-            let global = try? requirement.bind(
-                registry,
-                name,
-                version)
-        else {
-            return
-        }
+}
+
+extension WaylandRegistry: ClientRegistryReceiver {
+    package func bound<I: WaylandClientInterface>(_ name: UInt32, proxy: WaylandProxy<I>) {
+        guard let requirement = wanted[I.descriptor.wireName] else { return }
+        let global = requirement.publish(name, proxy)
         bound[name] = global
         global.onBind()
     }
 
-    private func removeGlobal(name: UInt32) {
+    package func removed(_ name: UInt32) {
         guard let removed = bound.removeValue(forKey: name) else {
             return
         }
@@ -223,24 +190,4 @@ package struct BoundGlobal<
     }
 }
 
-extension WaylandRegistry: WlRegistryEvents {
-    package func global(
-        _ proxy: WaylandBorrowedProxy<WlRegistryClient>,
-        name: UInt32,
-        interface: String,
-        version: UInt32
-    ) {
-        bindGlobal(
-            name: name,
-            interfaceName: interface,
-            version: version)
-    }
-
-    package func globalRemove(
-        _ proxy: WaylandBorrowedProxy<WlRegistryClient>,
-        name: UInt32
-    ) {
-        removeGlobal(name: name)
-    }
-}
 #endif

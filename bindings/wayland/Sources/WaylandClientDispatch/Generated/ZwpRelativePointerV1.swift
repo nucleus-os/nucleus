@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for zwp_relative_pointer_v1.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package enum ZwpRelativePointerV1Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwp_relative_pointer_v1())
@@ -16,13 +16,16 @@ package enum ZwpRelativePointerV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ZwpRelativePointerV1Client {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_zwp_relative_pointer_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
 }
 @MainActor
@@ -30,31 +33,35 @@ package protocol ZwpRelativePointerV1Events: AnyObject {
     func relativeMotion(_ proxy: WaylandBorrowedProxy<ZwpRelativePointerV1Client>, utime_hi: UInt32, utime_lo: UInt32, dx: Double, dy: Double, dx_unaccel: Double, dy_unaccel: Double)
 }
 package extension ZwpRelativePointerV1Client {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_zwp_relative_pointer_v1_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_zwp_relative_pointer_v1_events> = {
         let p = UnsafeMutablePointer<swift_wayland_zwp_relative_pointer_v1_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_zwp_relative_pointer_v1_events())
         unsafe p.pointee.relative_motion = relativeMotion_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any ZwpRelativePointerV1Events? {
-        context.owner as? any ZwpRelativePointerV1Events
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let relativeMotion_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UInt32, wl_fixed_t, wl_fixed_t, wl_fixed_t, wl_fixed_t) -> Void = { data, proxy, utime_hi, utime_lo, dx, dy, dx_unaccel, dy_unaccel in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let relativeMotion_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UInt32, wl_fixed_t, wl_fixed_t, wl_fixed_t, wl_fixed_t) -> Void = { data, proxy, utime_hi, utime_lo, dx, dy, dx_unaccel, dy_unaccel in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_utime_hi: UInt32 = utime_hi
+        let _v_utime_lo: UInt32 = utime_lo
+        let _v_dx: Double = swift_wayland_fixed_to_double(dx)
+        let _v_dy: Double = swift_wayland_fixed_to_double(dy)
+        let _v_dx_unaccel: Double = swift_wayland_fixed_to_double(dx_unaccel)
+        let _v_dy_unaccel: Double = swift_wayland_fixed_to_double(dy_unaccel)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwpRelativePointerV1Events else {
+                return
+            }
+            h.relativeMotion(WaylandBorrowedProxy<ZwpRelativePointerV1Client>(target), utime_hi: _v_utime_hi, utime_lo: _v_utime_lo, dx: _v_dx, dy: _v_dy, dx_unaccel: _v_dx_unaccel, dy_unaccel: _v_dy_unaccel)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.relativeMotion(WaylandBorrowedProxy<ZwpRelativePointerV1Client>(proxy), utime_hi: utime_hi, utime_lo: utime_lo, dx: swift_wayland_fixed_to_double(dx), dy: swift_wayland_fixed_to_double(dy), dx_unaccel: swift_wayland_fixed_to_double(dx_unaccel), dy_unaccel: swift_wayland_fixed_to_double(dy_unaccel))
     }
 }
 package extension WaylandProxy where Interface == ZwpRelativePointerV1Client {
     func installListener(_ owner: any ZwpRelativePointerV1Events) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, ZwpRelativePointerV1Client.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

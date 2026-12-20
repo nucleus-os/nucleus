@@ -16,22 +16,30 @@ package enum WpDrmLeaseRequestV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == WpDrmLeaseRequestV1Client {
     func requestConnector(connector: WaylandProxy<WpDrmLeaseConnectorV1Client>) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _connectorProxy = try unsafe connector.requireNativeProxy()
-        unsafe swift_wayland_client_request_wp_drm_lease_request_v1_request_connector(_proxy, _connectorProxy)
-        return
+        let _key = try checkedID(in: session)
+        let _connectorKey = try connector.checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _connectorProxy = try unsafe native.proxy(_connectorKey)
+            unsafe swift_wayland_client_request_wp_drm_lease_request_v1_request_connector(_proxy, _connectorProxy)
+            return
+        }
     }
     func submit() throws(WaylandProxyError) -> WaylandProxy<WpDrmLeaseV1Client> {
-        let _proxy = try unsafe requireNativeProxy()
-        let _result = try { () throws(WaylandProxyError) -> WaylandProxy<WpDrmLeaseV1Client> in
+        let _key = try checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             guard let _created = unsafe swift_wayland_client_request_wp_drm_lease_request_v1_submit(_proxy) else {
                 throw WaylandProxyError.proxyCreationFailed
             }
-            return unsafe makeOwnedProxy(
-                adopting: _created, WpDrmLeaseV1Client.self, retaining: [])
-        }()
-        try unsafe invalidateAfterProtocolDestructor()
-        return _result
+            try unsafe native.adopt(_created, _route, WpDrmLeaseV1Client.self)
+        }
+        invalidate()
+        return WaylandProxy<WpDrmLeaseV1Client>(session: session, route: _route, retaining: [self])
     }
 }
 #endif

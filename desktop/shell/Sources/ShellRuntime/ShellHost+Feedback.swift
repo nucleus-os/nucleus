@@ -125,7 +125,6 @@ extension ShellHost {
         layerSurface.onClosed = { [weak self] in
             self?.actionDispatcher.dismissFeedback()
         }
-        _ = client.flush()
     }
 
     func destroyFeedbackSurface() {

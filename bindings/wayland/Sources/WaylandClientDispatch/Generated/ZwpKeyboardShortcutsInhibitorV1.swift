@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for zwp_keyboard_shortcuts_inhibitor_v1.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package enum ZwpKeyboardShortcutsInhibitorV1Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwp_keyboard_shortcuts_inhibitor_v1())
@@ -16,13 +16,16 @@ package enum ZwpKeyboardShortcutsInhibitorV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ZwpKeyboardShortcutsInhibitorV1Client {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_zwp_keyboard_shortcuts_inhibitor_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
 }
 @MainActor
@@ -31,42 +34,40 @@ package protocol ZwpKeyboardShortcutsInhibitorV1Events: AnyObject {
     func inactive(_ proxy: WaylandBorrowedProxy<ZwpKeyboardShortcutsInhibitorV1Client>)
 }
 package extension ZwpKeyboardShortcutsInhibitorV1Client {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_zwp_keyboard_shortcuts_inhibitor_v1_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_zwp_keyboard_shortcuts_inhibitor_v1_events> = {
         let p = UnsafeMutablePointer<swift_wayland_zwp_keyboard_shortcuts_inhibitor_v1_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_zwp_keyboard_shortcuts_inhibitor_v1_events())
         unsafe p.pointee.active = active_impl
         unsafe p.pointee.inactive = inactive_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any ZwpKeyboardShortcutsInhibitorV1Events? {
-        context.owner as? any ZwpKeyboardShortcutsInhibitorV1Events
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let active_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let active_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwpKeyboardShortcutsInhibitorV1Events else {
+                return
+            }
+            h.active(WaylandBorrowedProxy<ZwpKeyboardShortcutsInhibitorV1Client>(target))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.active(WaylandBorrowedProxy<ZwpKeyboardShortcutsInhibitorV1Client>(proxy))
     }
-    private static let inactive_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let inactive_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwpKeyboardShortcutsInhibitorV1Events else {
+                return
+            }
+            h.inactive(WaylandBorrowedProxy<ZwpKeyboardShortcutsInhibitorV1Client>(target))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.inactive(WaylandBorrowedProxy<ZwpKeyboardShortcutsInhibitorV1Client>(proxy))
     }
 }
 package extension WaylandProxy where Interface == ZwpKeyboardShortcutsInhibitorV1Client {
     func installListener(_ owner: any ZwpKeyboardShortcutsInhibitorV1Events) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, ZwpKeyboardShortcutsInhibitorV1Client.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

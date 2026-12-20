@@ -17,29 +17,40 @@ package enum ZwlrLayerShellV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ZwlrLayerShellV1Client {
     func getLayerSurface(surface: WaylandProxy<WlSurfaceClient>, output: WaylandProxy<WlOutputClient>?, layer: ZwlrLayerShellV1Layer, namespace: String) throws(WaylandProxyError) -> WaylandProxy<ZwlrLayerSurfaceV1Client> {
-        let _proxy = try unsafe requireNativeProxy()
-        let _surfaceProxy = try unsafe surface.requireNativeProxy()
-        let _outputProxy = try unsafe output?.requireNativeProxy()
-        return try namespace.withCString { (_namespaceCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> WaylandProxy<ZwlrLayerSurfaceV1Client> in
-            guard let _created = unsafe swift_wayland_client_request_zwlr_layer_shell_v1_get_layer_surface(_proxy, _surfaceProxy, _outputProxy, layer.rawValue, _namespaceCString) else {
-                throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _surfaceKey = try surface.checkedID(in: session)
+        let _outputKey = try output?.checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: namespace.utf8.count, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _surfaceProxy = try unsafe native.proxy(_surfaceKey)
+            let _outputProxy = try unsafe native.proxy(_outputKey)
+            return try namespace.withCString { (_namespaceCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
+                guard let _created = unsafe swift_wayland_client_request_zwlr_layer_shell_v1_get_layer_surface(_proxy, _surfaceProxy, _outputProxy, layer.rawValue, _namespaceCString) else {
+                    throw WaylandProxyError.proxyCreationFailed
+                }
+                try unsafe native.adopt(_created, _route, ZwlrLayerSurfaceV1Client.self)
             }
-            return unsafe makeOwnedProxy(
-                adopting: _created, ZwlrLayerSurfaceV1Client.self, retaining: [surface, output])
         }
+        return WaylandProxy<ZwlrLayerSurfaceV1Client>(session: session, route: _route, retaining: [self] + ([surface, output] as [AnyObject?]).compactMap {
+                $0
+            })
     }
     func destroy() throws(WaylandProxyError) {
         guard version >= 3 else {
             throw .unsupportedVersion(
                 required: 3, actual: version)
         }
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_zwlr_layer_shell_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
 }
 #endif

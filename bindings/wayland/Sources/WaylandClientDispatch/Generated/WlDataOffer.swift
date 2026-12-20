@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for wl_data_offer.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package import WaylandProtocolTypes
 package enum WlDataOfferClient: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
@@ -17,55 +17,70 @@ package enum WlDataOfferClient: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == WlDataOfferClient {
     func accept(serial: UInt32, mime_type: String?) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        if let mime_type {
+        let _key = try checkedID(in: session)
+        try session.send(bytes: (mime_type?.utf8.count ?? 0), rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            if let mime_type {
+                return try mime_type.withCString { (_mime_typeCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
+                    unsafe swift_wayland_client_request_wl_data_offer_accept(_proxy, serial, _mime_typeCString)
+                    return
+                }
+            }
+            let _mime_typeCString: UnsafePointer<CChar>? = nil
+            unsafe swift_wayland_client_request_wl_data_offer_accept(_proxy, serial, _mime_typeCString)
+            return
+        }
+    }
+    func receive(mime_type: String, fd: consuming WaylandClientOwnedFileDescriptor) throws(WaylandProxyError) {
+        let _key = try checkedID(in: session)
+        let _fdRight = ClientRight(fd.take())
+        try session.send(bytes: mime_type.utf8.count, rights: 1) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _fdDescriptor = _fdRight.take()
+            defer {
+                WaylandClientOwnedFileDescriptor.closeTransferred(_fdDescriptor)
+            }
             return try mime_type.withCString { (_mime_typeCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
-                unsafe swift_wayland_client_request_wl_data_offer_accept(_proxy, serial, _mime_typeCString)
+                unsafe swift_wayland_client_request_wl_data_offer_receive(_proxy, _mime_typeCString, _fdDescriptor)
                 return
             }
         }
-        let _mime_typeCString: UnsafePointer<CChar>? = nil
-        unsafe swift_wayland_client_request_wl_data_offer_accept(_proxy, serial, _mime_typeCString)
-        return
-    }
-    func receive(mime_type: String, fd: consuming WaylandClientOwnedFileDescriptor) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _fdDescriptor = fd.take()
-        defer {
-            WaylandClientOwnedFileDescriptor.closeTransferred(
-                _fdDescriptor)
-        }
-        return try mime_type.withCString { (_mime_typeCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
-            unsafe swift_wayland_client_request_wl_data_offer_receive(_proxy, _mime_typeCString, _fdDescriptor)
-            return
-        }
     }
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_wl_data_offer_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func finish() throws(WaylandProxyError) {
         guard version >= 3 else {
             throw .unsupportedVersion(
                 required: 3, actual: version)
         }
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_wl_data_offer_finish(_proxy)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_wl_data_offer_finish(_proxy)
+            return
+        }
     }
     func setActions(dnd_actions: WlDataDeviceManagerDndAction, preferred_action: WlDataDeviceManagerDndAction) throws(WaylandProxyError) {
         guard version >= 3 else {
             throw .unsupportedVersion(
                 required: 3, actual: version)
         }
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_wl_data_offer_set_actions(_proxy, dnd_actions.rawValue, preferred_action.rawValue)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_wl_data_offer_set_actions(_proxy, dnd_actions.rawValue, preferred_action.rawValue)
+            return
+        }
     }
 }
 @MainActor
@@ -75,7 +90,7 @@ package protocol WlDataOfferEvents: AnyObject {
     func action(_ proxy: WaylandBorrowedProxy<WlDataOfferClient>, dnd_action: WlDataDeviceManagerDndAction)
 }
 package extension WlDataOfferClient {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_wl_data_offer_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_wl_data_offer_events> = {
         let p = UnsafeMutablePointer<swift_wayland_wl_data_offer_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_wl_data_offer_events())
         unsafe p.pointee.offer = offer_impl
@@ -83,45 +98,46 @@ package extension WlDataOfferClient {
         unsafe p.pointee.action = action_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any WlDataOfferEvents? {
-        context.owner as? any WlDataOfferEvents
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let offer_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UnsafePointer<CChar>?) -> Void = { data, proxy, mime_type in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let offer_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UnsafePointer<CChar>?) -> Void = { data, proxy, mime_type in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_mime_type: String = unsafe String(cString: mime_type!)
+        let target = _context.target
+        _context.native.post(bytes: _v_mime_type.utf8.count, rights: 0) { session in
+            guard let h = target.owner as? any WlDataOfferEvents else {
+                return
+            }
+            h.offer(WaylandBorrowedProxy<WlDataOfferClient>(target), mime_type: _v_mime_type)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.offer(WaylandBorrowedProxy<WlDataOfferClient>(proxy), mime_type: unsafe String(cString: mime_type!))
     }
-    private static let sourceActions_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, source_actions in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let sourceActions_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, source_actions in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_source_actions: WlDataDeviceManagerDndAction = WlDataDeviceManagerDndAction(rawValue: source_actions)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WlDataOfferEvents else {
+                return
+            }
+            h.sourceActions(WaylandBorrowedProxy<WlDataOfferClient>(target), source_actions: _v_source_actions)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.sourceActions(WaylandBorrowedProxy<WlDataOfferClient>(proxy), source_actions: WlDataDeviceManagerDndAction(rawValue: source_actions))
     }
-    private static let action_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, dnd_action in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let action_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, dnd_action in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_dnd_action: WlDataDeviceManagerDndAction = WlDataDeviceManagerDndAction(rawValue: dnd_action)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WlDataOfferEvents else {
+                return
+            }
+            h.action(WaylandBorrowedProxy<WlDataOfferClient>(target), dnd_action: _v_dnd_action)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.action(WaylandBorrowedProxy<WlDataOfferClient>(proxy), dnd_action: WlDataDeviceManagerDndAction(rawValue: dnd_action))
     }
 }
 package extension WaylandProxy where Interface == WlDataOfferClient {
     func installListener(_ owner: any WlDataOfferEvents) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, WlDataOfferClient.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for wl_keyboard.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package import WaylandProtocolTypes
 package enum WlKeyboardClient: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
@@ -21,13 +21,16 @@ package extension WaylandProxy where Interface == WlKeyboardClient {
             throw .unsupportedVersion(
                 required: 3, actual: version)
         }
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_wl_keyboard_release(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
 }
 @MainActor
@@ -40,7 +43,7 @@ package protocol WlKeyboardEvents: AnyObject {
     func repeatInfo(_ proxy: WaylandBorrowedProxy<WlKeyboardClient>, rate: Int32, delay: Int32)
 }
 package extension WlKeyboardClient {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_wl_keyboard_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_wl_keyboard_events> = {
         let p = UnsafeMutablePointer<swift_wayland_wl_keyboard_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_wl_keyboard_events())
         unsafe p.pointee.keymap = keymap_impl
@@ -51,76 +54,98 @@ package extension WlKeyboardClient {
         unsafe p.pointee.repeat_info = repeatInfo_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any WlKeyboardEvents? {
-        context.owner as? any WlKeyboardEvents
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let keymap_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, Int32, UInt32) -> Void = { data, proxy, format, fd, size in
-        let _owned_fd = WaylandClientOwnedFileDescriptor(fd)
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let keymap_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, Int32, UInt32) -> Void = { data, proxy, format, fd, size in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _right_fd = ClientRight(fd)
+        let _v_format: WlKeyboardKeymapFormat = WlKeyboardKeymapFormat(rawValue: format)
+        let _v_size: UInt32 = size
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 1) { session in
+            guard let h = target.owner as? any WlKeyboardEvents else {
+                return
+            }
+            h.keymap(WaylandBorrowedProxy<WlKeyboardClient>(target), format: _v_format, fd: WaylandClientOwnedFileDescriptor(_right_fd.take()), size: _v_size)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.keymap(WaylandBorrowedProxy<WlKeyboardClient>(proxy), format: WlKeyboardKeymapFormat(rawValue: format), fd: _owned_fd, size: size)
     }
-    private static let enter_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, OpaquePointer?, UnsafeMutablePointer<wl_array>?) -> Void = { data, proxy, serial, surface, keys in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
+    private static let enter_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, OpaquePointer?, UnsafeMutablePointer<wl_array>?) -> Void = { data, proxy, serial, surface, keys in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_serial: UInt32 = serial
+        guard let _object_surface = unsafe _context.native.route(surface) else {
             return
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
+        let _v_surface: WaylandBorrowedProxy<WlSurfaceClient> = WaylandBorrowedProxy<WlSurfaceClient>(_object_surface)
+        let _v_keys: WaylandClientArrayView = unsafe WaylandClientArrayView(keys!)
+        let target = _context.target
+        _context.native.post(bytes: _v_keys.byteCount, rights: 0) { session in
+            guard let h = target.owner as? any WlKeyboardEvents else {
+                return
+            }
+            h.enter(WaylandBorrowedProxy<WlKeyboardClient>(target), serial: _v_serial, surface: _v_surface, keys: _v_keys)
         }
-        unsafe h.enter(WaylandBorrowedProxy<WlKeyboardClient>(proxy), serial: serial, surface: WaylandBorrowedProxy<WlSurfaceClient>(surface!), keys: WaylandClientArrayView(keys!))
     }
-    private static let leave_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, OpaquePointer?) -> Void = { data, proxy, serial, surface in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
+    private static let leave_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, OpaquePointer?) -> Void = { data, proxy, serial, surface in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_serial: UInt32 = serial
+        guard let _object_surface = unsafe _context.native.route(surface) else {
             return
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
+        let _v_surface: WaylandBorrowedProxy<WlSurfaceClient> = WaylandBorrowedProxy<WlSurfaceClient>(_object_surface)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WlKeyboardEvents else {
+                return
+            }
+            h.leave(WaylandBorrowedProxy<WlKeyboardClient>(target), serial: _v_serial, surface: _v_surface)
         }
-        unsafe h.leave(WaylandBorrowedProxy<WlKeyboardClient>(proxy), serial: serial, surface: WaylandBorrowedProxy<WlSurfaceClient>(surface!))
     }
-    private static let key_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UInt32, UInt32, UInt32) -> Void = { data, proxy, serial, time, key, state in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let key_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UInt32, UInt32, UInt32) -> Void = { data, proxy, serial, time, key, state in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_serial: UInt32 = serial
+        let _v_time: UInt32 = time
+        let _v_key: UInt32 = key
+        let _v_state: WlKeyboardKeyState = WlKeyboardKeyState(rawValue: state)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WlKeyboardEvents else {
+                return
+            }
+            h.key(WaylandBorrowedProxy<WlKeyboardClient>(target), serial: _v_serial, time: _v_time, key: _v_key, state: _v_state)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.key(WaylandBorrowedProxy<WlKeyboardClient>(proxy), serial: serial, time: time, key: key, state: WlKeyboardKeyState(rawValue: state))
     }
-    private static let modifiers_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UInt32, UInt32, UInt32, UInt32) -> Void = { data, proxy, serial, mods_depressed, mods_latched, mods_locked, group in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let modifiers_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UInt32, UInt32, UInt32, UInt32) -> Void = { data, proxy, serial, mods_depressed, mods_latched, mods_locked, group in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_serial: UInt32 = serial
+        let _v_mods_depressed: UInt32 = mods_depressed
+        let _v_mods_latched: UInt32 = mods_latched
+        let _v_mods_locked: UInt32 = mods_locked
+        let _v_group: UInt32 = group
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WlKeyboardEvents else {
+                return
+            }
+            h.modifiers(WaylandBorrowedProxy<WlKeyboardClient>(target), serial: _v_serial, mods_depressed: _v_mods_depressed, mods_latched: _v_mods_latched, mods_locked: _v_mods_locked, group: _v_group)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.modifiers(WaylandBorrowedProxy<WlKeyboardClient>(proxy), serial: serial, mods_depressed: mods_depressed, mods_latched: mods_latched, mods_locked: mods_locked, group: group)
     }
-    private static let repeatInfo_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32, Int32) -> Void = { data, proxy, rate, delay in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let repeatInfo_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32, Int32) -> Void = { data, proxy, rate, delay in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_rate: Int32 = rate
+        let _v_delay: Int32 = delay
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WlKeyboardEvents else {
+                return
+            }
+            h.repeatInfo(WaylandBorrowedProxy<WlKeyboardClient>(target), rate: _v_rate, delay: _v_delay)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.repeatInfo(WaylandBorrowedProxy<WlKeyboardClient>(proxy), rate: rate, delay: delay)
     }
 }
 package extension WaylandProxy where Interface == WlKeyboardClient {
     func installListener(_ owner: any WlKeyboardEvents) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, WlKeyboardClient.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

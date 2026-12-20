@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for xdg_popup.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package enum XdgPopupClient: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_xdg_popup())
@@ -16,29 +16,40 @@ package enum XdgPopupClient: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == XdgPopupClient {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_xdg_popup_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func grab(seat: WaylandProxy<WlSeatClient>, serial: UInt32) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _seatProxy = try unsafe seat.requireNativeProxy()
-        unsafe swift_wayland_client_request_xdg_popup_grab(_proxy, _seatProxy, serial)
-        return
+        let _key = try checkedID(in: session)
+        let _seatKey = try seat.checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _seatProxy = try unsafe native.proxy(_seatKey)
+            unsafe swift_wayland_client_request_xdg_popup_grab(_proxy, _seatProxy, serial)
+            return
+        }
     }
     func reposition(positioner: WaylandProxy<XdgPositionerClient>, token: UInt32) throws(WaylandProxyError) {
         guard version >= 3 else {
             throw .unsupportedVersion(
                 required: 3, actual: version)
         }
-        let _proxy = try unsafe requireNativeProxy()
-        let _positionerProxy = try unsafe positioner.requireNativeProxy()
-        unsafe swift_wayland_client_request_xdg_popup_reposition(_proxy, _positionerProxy, token)
-        return
+        let _key = try checkedID(in: session)
+        let _positionerKey = try positioner.checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _positionerProxy = try unsafe native.proxy(_positionerKey)
+            unsafe swift_wayland_client_request_xdg_popup_reposition(_proxy, _positionerProxy, token)
+            return
+        }
     }
 }
 @MainActor
@@ -48,7 +59,7 @@ package protocol XdgPopupEvents: AnyObject {
     func repositioned(_ proxy: WaylandBorrowedProxy<XdgPopupClient>, token: UInt32)
 }
 package extension XdgPopupClient {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_xdg_popup_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_xdg_popup_events> = {
         let p = UnsafeMutablePointer<swift_wayland_xdg_popup_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_xdg_popup_events())
         unsafe p.pointee.configure = configure_impl
@@ -56,45 +67,48 @@ package extension XdgPopupClient {
         unsafe p.pointee.repositioned = repositioned_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any XdgPopupEvents? {
-        context.owner as? any XdgPopupEvents
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let configure_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32, Int32, Int32, Int32) -> Void = { data, proxy, x, y, width, height in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let configure_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32, Int32, Int32, Int32) -> Void = { data, proxy, x, y, width, height in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_x: Int32 = x
+        let _v_y: Int32 = y
+        let _v_width: Int32 = width
+        let _v_height: Int32 = height
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any XdgPopupEvents else {
+                return
+            }
+            h.configure(WaylandBorrowedProxy<XdgPopupClient>(target), x: _v_x, y: _v_y, width: _v_width, height: _v_height)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.configure(WaylandBorrowedProxy<XdgPopupClient>(proxy), x: x, y: y, width: width, height: height)
     }
-    private static let popupDone_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let popupDone_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any XdgPopupEvents else {
+                return
+            }
+            h.popupDone(WaylandBorrowedProxy<XdgPopupClient>(target))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.popupDone(WaylandBorrowedProxy<XdgPopupClient>(proxy))
     }
-    private static let repositioned_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, token in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let repositioned_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, token in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_token: UInt32 = token
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any XdgPopupEvents else {
+                return
+            }
+            h.repositioned(WaylandBorrowedProxy<XdgPopupClient>(target), token: _v_token)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.repositioned(WaylandBorrowedProxy<XdgPopupClient>(proxy), token: token)
     }
 }
 package extension WaylandProxy where Interface == XdgPopupClient {
     func installListener(_ owner: any XdgPopupEvents) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, XdgPopupClient.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

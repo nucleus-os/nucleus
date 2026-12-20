@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for zwp_input_method_v2.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package import WaylandProtocolTypes
 package enum ZwpInputMethodV2Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
@@ -17,54 +17,80 @@ package enum ZwpInputMethodV2Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ZwpInputMethodV2Client {
     func commitString(text: String) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        return try text.withCString { (_textCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
-            unsafe swift_wayland_client_request_zwp_input_method_v2_commit_string(_proxy, _textCString)
-            return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: text.utf8.count, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            return try text.withCString { (_textCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
+                unsafe swift_wayland_client_request_zwp_input_method_v2_commit_string(_proxy, _textCString)
+                return
+            }
         }
     }
     func setPreeditString(text: String, cursor_begin: Int32, cursor_end: Int32) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        return try text.withCString { (_textCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
-            unsafe swift_wayland_client_request_zwp_input_method_v2_set_preedit_string(_proxy, _textCString, cursor_begin, cursor_end)
-            return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: text.utf8.count, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            return try text.withCString { (_textCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
+                unsafe swift_wayland_client_request_zwp_input_method_v2_set_preedit_string(_proxy, _textCString, cursor_begin, cursor_end)
+                return
+            }
         }
     }
     func deleteSurroundingText(before_length: UInt32, after_length: UInt32) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_zwp_input_method_v2_delete_surrounding_text(_proxy, before_length, after_length)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_zwp_input_method_v2_delete_surrounding_text(_proxy, before_length, after_length)
+            return
+        }
     }
     func commit(serial: UInt32) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_zwp_input_method_v2_commit(_proxy, serial)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_zwp_input_method_v2_commit(_proxy, serial)
+            return
+        }
     }
     func getInputPopupSurface(surface: WaylandProxy<WlSurfaceClient>) throws(WaylandProxyError) -> WaylandProxy<ZwpInputPopupSurfaceV2Client> {
-        let _proxy = try unsafe requireNativeProxy()
-        let _surfaceProxy = try unsafe surface.requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_zwp_input_method_v2_get_input_popup_surface(_proxy, _surfaceProxy) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _surfaceKey = try surface.checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _surfaceProxy = try unsafe native.proxy(_surfaceKey)
+            guard let _created = unsafe swift_wayland_client_request_zwp_input_method_v2_get_input_popup_surface(_proxy, _surfaceProxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, ZwpInputPopupSurfaceV2Client.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, ZwpInputPopupSurfaceV2Client.self, retaining: [surface])
+        return WaylandProxy<ZwpInputPopupSurfaceV2Client>(session: session, route: _route, retaining: [self] + ([surface] as [AnyObject?]).compactMap {
+                $0
+            })
     }
     func grabKeyboard() throws(WaylandProxyError) -> WaylandProxy<ZwpInputMethodKeyboardGrabV2Client> {
-        let _proxy = try unsafe requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_zwp_input_method_v2_grab_keyboard(_proxy) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            guard let _created = unsafe swift_wayland_client_request_zwp_input_method_v2_grab_keyboard(_proxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, ZwpInputMethodKeyboardGrabV2Client.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, ZwpInputMethodKeyboardGrabV2Client.self, retaining: [])
+        return WaylandProxy<ZwpInputMethodKeyboardGrabV2Client>(session: session, route: _route, retaining: [self])
     }
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_zwp_input_method_v2_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
 }
 @MainActor
@@ -78,7 +104,7 @@ package protocol ZwpInputMethodV2Events: AnyObject {
     func unavailable(_ proxy: WaylandBorrowedProxy<ZwpInputMethodV2Client>)
 }
 package extension ZwpInputMethodV2Client {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_zwp_input_method_v2_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_zwp_input_method_v2_events> = {
         let p = UnsafeMutablePointer<swift_wayland_zwp_input_method_v2_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_zwp_input_method_v2_events())
         unsafe p.pointee.activate = activate_impl
@@ -90,85 +116,89 @@ package extension ZwpInputMethodV2Client {
         unsafe p.pointee.unavailable = unavailable_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any ZwpInputMethodV2Events? {
-        context.owner as? any ZwpInputMethodV2Events
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let activate_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let activate_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwpInputMethodV2Events else {
+                return
+            }
+            h.activate(WaylandBorrowedProxy<ZwpInputMethodV2Client>(target))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.activate(WaylandBorrowedProxy<ZwpInputMethodV2Client>(proxy))
     }
-    private static let deactivate_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let deactivate_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwpInputMethodV2Events else {
+                return
+            }
+            h.deactivate(WaylandBorrowedProxy<ZwpInputMethodV2Client>(target))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.deactivate(WaylandBorrowedProxy<ZwpInputMethodV2Client>(proxy))
     }
-    private static let surroundingText_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UnsafePointer<CChar>?, UInt32, UInt32) -> Void = { data, proxy, text, cursor, anchor in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let surroundingText_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UnsafePointer<CChar>?, UInt32, UInt32) -> Void = { data, proxy, text, cursor, anchor in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_text: String = unsafe String(cString: text!)
+        let _v_cursor: UInt32 = cursor
+        let _v_anchor: UInt32 = anchor
+        let target = _context.target
+        _context.native.post(bytes: _v_text.utf8.count, rights: 0) { session in
+            guard let h = target.owner as? any ZwpInputMethodV2Events else {
+                return
+            }
+            h.surroundingText(WaylandBorrowedProxy<ZwpInputMethodV2Client>(target), text: _v_text, cursor: _v_cursor, anchor: _v_anchor)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.surroundingText(WaylandBorrowedProxy<ZwpInputMethodV2Client>(proxy), text: unsafe String(cString: text!), cursor: cursor, anchor: anchor)
     }
-    private static let textChangeCause_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, cause in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let textChangeCause_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, cause in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_cause: ZwpTextInputV3ChangeCause = ZwpTextInputV3ChangeCause(rawValue: cause)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwpInputMethodV2Events else {
+                return
+            }
+            h.textChangeCause(WaylandBorrowedProxy<ZwpInputMethodV2Client>(target), cause: _v_cause)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.textChangeCause(WaylandBorrowedProxy<ZwpInputMethodV2Client>(proxy), cause: ZwpTextInputV3ChangeCause(rawValue: cause))
     }
-    private static let contentType_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UInt32) -> Void = { data, proxy, hint, purpose in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let contentType_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UInt32) -> Void = { data, proxy, hint, purpose in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_hint: ZwpTextInputV3ContentHint = ZwpTextInputV3ContentHint(rawValue: hint)
+        let _v_purpose: ZwpTextInputV3ContentPurpose = ZwpTextInputV3ContentPurpose(rawValue: purpose)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwpInputMethodV2Events else {
+                return
+            }
+            h.contentType(WaylandBorrowedProxy<ZwpInputMethodV2Client>(target), hint: _v_hint, purpose: _v_purpose)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.contentType(WaylandBorrowedProxy<ZwpInputMethodV2Client>(proxy), hint: ZwpTextInputV3ContentHint(rawValue: hint), purpose: ZwpTextInputV3ContentPurpose(rawValue: purpose))
     }
-    private static let done_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let done_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwpInputMethodV2Events else {
+                return
+            }
+            h.done(WaylandBorrowedProxy<ZwpInputMethodV2Client>(target))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.done(WaylandBorrowedProxy<ZwpInputMethodV2Client>(proxy))
     }
-    private static let unavailable_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let unavailable_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwpInputMethodV2Events else {
+                return
+            }
+            h.unavailable(WaylandBorrowedProxy<ZwpInputMethodV2Client>(target))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.unavailable(WaylandBorrowedProxy<ZwpInputMethodV2Client>(proxy))
     }
 }
 package extension WaylandProxy where Interface == ZwpInputMethodV2Client {
     func installListener(_ owner: any ZwpInputMethodV2Events) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, ZwpInputMethodV2Client.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for zxdg_toplevel_v6.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package enum ZxdgToplevelV6Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zxdg_toplevel_v6())
@@ -16,87 +16,134 @@ package enum ZxdgToplevelV6Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ZxdgToplevelV6Client {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_zxdg_toplevel_v6_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func setParent(parent: WaylandProxy<ZxdgToplevelV6Client>?) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _parentProxy = try unsafe parent?.requireNativeProxy()
-        unsafe swift_wayland_client_request_zxdg_toplevel_v6_set_parent(_proxy, _parentProxy)
-        return
+        let _key = try checkedID(in: session)
+        let _parentKey = try parent?.checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _parentProxy = try unsafe native.proxy(_parentKey)
+            unsafe swift_wayland_client_request_zxdg_toplevel_v6_set_parent(_proxy, _parentProxy)
+            return
+        }
     }
     func setTitle(title: String) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        return try title.withCString { (_titleCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
-            unsafe swift_wayland_client_request_zxdg_toplevel_v6_set_title(_proxy, _titleCString)
-            return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: title.utf8.count, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            return try title.withCString { (_titleCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
+                unsafe swift_wayland_client_request_zxdg_toplevel_v6_set_title(_proxy, _titleCString)
+                return
+            }
         }
     }
     func setAppId(app_id: String) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        return try app_id.withCString { (_app_idCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
-            unsafe swift_wayland_client_request_zxdg_toplevel_v6_set_app_id(_proxy, _app_idCString)
-            return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: app_id.utf8.count, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            return try app_id.withCString { (_app_idCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
+                unsafe swift_wayland_client_request_zxdg_toplevel_v6_set_app_id(_proxy, _app_idCString)
+                return
+            }
         }
     }
     func showWindowMenu(seat: WaylandProxy<WlSeatClient>, serial: UInt32, x: Int32, y: Int32) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _seatProxy = try unsafe seat.requireNativeProxy()
-        unsafe swift_wayland_client_request_zxdg_toplevel_v6_show_window_menu(_proxy, _seatProxy, serial, x, y)
-        return
+        let _key = try checkedID(in: session)
+        let _seatKey = try seat.checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _seatProxy = try unsafe native.proxy(_seatKey)
+            unsafe swift_wayland_client_request_zxdg_toplevel_v6_show_window_menu(_proxy, _seatProxy, serial, x, y)
+            return
+        }
     }
     func move(seat: WaylandProxy<WlSeatClient>, serial: UInt32) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _seatProxy = try unsafe seat.requireNativeProxy()
-        unsafe swift_wayland_client_request_zxdg_toplevel_v6_move(_proxy, _seatProxy, serial)
-        return
+        let _key = try checkedID(in: session)
+        let _seatKey = try seat.checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _seatProxy = try unsafe native.proxy(_seatKey)
+            unsafe swift_wayland_client_request_zxdg_toplevel_v6_move(_proxy, _seatProxy, serial)
+            return
+        }
     }
     func resize(seat: WaylandProxy<WlSeatClient>, serial: UInt32, edges: UInt32) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _seatProxy = try unsafe seat.requireNativeProxy()
-        unsafe swift_wayland_client_request_zxdg_toplevel_v6_resize(_proxy, _seatProxy, serial, edges)
-        return
+        let _key = try checkedID(in: session)
+        let _seatKey = try seat.checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _seatProxy = try unsafe native.proxy(_seatKey)
+            unsafe swift_wayland_client_request_zxdg_toplevel_v6_resize(_proxy, _seatProxy, serial, edges)
+            return
+        }
     }
     func setMaxSize(width: Int32, height: Int32) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_zxdg_toplevel_v6_set_max_size(_proxy, width, height)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_zxdg_toplevel_v6_set_max_size(_proxy, width, height)
+            return
+        }
     }
     func setMinSize(width: Int32, height: Int32) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_zxdg_toplevel_v6_set_min_size(_proxy, width, height)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_zxdg_toplevel_v6_set_min_size(_proxy, width, height)
+            return
+        }
     }
     func setMaximized() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_zxdg_toplevel_v6_set_maximized(_proxy)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_zxdg_toplevel_v6_set_maximized(_proxy)
+            return
+        }
     }
     func unsetMaximized() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_zxdg_toplevel_v6_unset_maximized(_proxy)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_zxdg_toplevel_v6_unset_maximized(_proxy)
+            return
+        }
     }
     func setFullscreen(output: WaylandProxy<WlOutputClient>?) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _outputProxy = try unsafe output?.requireNativeProxy()
-        unsafe swift_wayland_client_request_zxdg_toplevel_v6_set_fullscreen(_proxy, _outputProxy)
-        return
+        let _key = try checkedID(in: session)
+        let _outputKey = try output?.checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _outputProxy = try unsafe native.proxy(_outputKey)
+            unsafe swift_wayland_client_request_zxdg_toplevel_v6_set_fullscreen(_proxy, _outputProxy)
+            return
+        }
     }
     func unsetFullscreen() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_zxdg_toplevel_v6_unset_fullscreen(_proxy)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_zxdg_toplevel_v6_unset_fullscreen(_proxy)
+            return
+        }
     }
     func setMinimized() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_zxdg_toplevel_v6_set_minimized(_proxy)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_zxdg_toplevel_v6_set_minimized(_proxy)
+            return
+        }
     }
 }
 @MainActor
@@ -105,42 +152,43 @@ package protocol ZxdgToplevelV6Events: AnyObject {
     func close(_ proxy: WaylandBorrowedProxy<ZxdgToplevelV6Client>)
 }
 package extension ZxdgToplevelV6Client {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_zxdg_toplevel_v6_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_zxdg_toplevel_v6_events> = {
         let p = UnsafeMutablePointer<swift_wayland_zxdg_toplevel_v6_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_zxdg_toplevel_v6_events())
         unsafe p.pointee.configure = configure_impl
         unsafe p.pointee.close = close_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any ZxdgToplevelV6Events? {
-        context.owner as? any ZxdgToplevelV6Events
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let configure_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32, Int32, UnsafeMutablePointer<wl_array>?) -> Void = { data, proxy, width, height, states in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let configure_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32, Int32, UnsafeMutablePointer<wl_array>?) -> Void = { data, proxy, width, height, states in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_width: Int32 = width
+        let _v_height: Int32 = height
+        let _v_states: WaylandClientArrayView = unsafe WaylandClientArrayView(states!)
+        let target = _context.target
+        _context.native.post(bytes: _v_states.byteCount, rights: 0) { session in
+            guard let h = target.owner as? any ZxdgToplevelV6Events else {
+                return
+            }
+            h.configure(WaylandBorrowedProxy<ZxdgToplevelV6Client>(target), width: _v_width, height: _v_height, states: _v_states)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.configure(WaylandBorrowedProxy<ZxdgToplevelV6Client>(proxy), width: width, height: height, states: WaylandClientArrayView(states!))
     }
-    private static let close_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let close_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZxdgToplevelV6Events else {
+                return
+            }
+            h.close(WaylandBorrowedProxy<ZxdgToplevelV6Client>(target))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.close(WaylandBorrowedProxy<ZxdgToplevelV6Client>(proxy))
     }
 }
 package extension WaylandProxy where Interface == ZxdgToplevelV6Client {
     func installListener(_ owner: any ZxdgToplevelV6Events) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, ZxdgToplevelV6Client.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

@@ -16,31 +16,48 @@ package enum ZwlrScreencopyManagerV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ZwlrScreencopyManagerV1Client {
     func captureOutput(overlay_cursor: Int32, output: WaylandProxy<WlOutputClient>) throws(WaylandProxyError) -> WaylandProxy<ZwlrScreencopyFrameV1Client> {
-        let _proxy = try unsafe requireNativeProxy()
-        let _outputProxy = try unsafe output.requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_zwlr_screencopy_manager_v1_capture_output(_proxy, overlay_cursor, _outputProxy) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _outputKey = try output.checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _outputProxy = try unsafe native.proxy(_outputKey)
+            guard let _created = unsafe swift_wayland_client_request_zwlr_screencopy_manager_v1_capture_output(_proxy, overlay_cursor, _outputProxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, ZwlrScreencopyFrameV1Client.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, ZwlrScreencopyFrameV1Client.self, retaining: [output])
+        return WaylandProxy<ZwlrScreencopyFrameV1Client>(session: session, route: _route, retaining: [self] + ([output] as [AnyObject?]).compactMap {
+                $0
+            })
     }
     func captureOutputRegion(overlay_cursor: Int32, output: WaylandProxy<WlOutputClient>, x: Int32, y: Int32, width: Int32, height: Int32) throws(WaylandProxyError) -> WaylandProxy<ZwlrScreencopyFrameV1Client> {
-        let _proxy = try unsafe requireNativeProxy()
-        let _outputProxy = try unsafe output.requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_zwlr_screencopy_manager_v1_capture_output_region(_proxy, overlay_cursor, _outputProxy, x, y, width, height) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _outputKey = try output.checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _outputProxy = try unsafe native.proxy(_outputKey)
+            guard let _created = unsafe swift_wayland_client_request_zwlr_screencopy_manager_v1_capture_output_region(_proxy, overlay_cursor, _outputProxy, x, y, width, height) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, ZwlrScreencopyFrameV1Client.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, ZwlrScreencopyFrameV1Client.self, retaining: [output])
+        return WaylandProxy<ZwlrScreencopyFrameV1Client>(session: session, route: _route, retaining: [self] + ([output] as [AnyObject?]).compactMap {
+                $0
+            })
     }
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_zwlr_screencopy_manager_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
 }
 #endif

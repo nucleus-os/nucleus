@@ -28,12 +28,7 @@ extension ShellHost {
         var counters = ShellLoopCounters()
 
         while running {
-            guard let preparation = client.prepareRead() else {
-                Self.log.error("nucleus-shell: Wayland read preparation or flush failed")
-                break
-            }
             let waitPlan = makeReactorWaitPlan(
-                display: preparation,
                 nowNanoseconds: monotonicNowNs())
 
             let batch: LinuxReactorBatch
@@ -42,7 +37,6 @@ extension ShellHost {
                     interests: waitPlan.interests,
                     timeoutNanoseconds: waitPlan.timeoutNanoseconds)
             } catch {
-                preparation.cancel()
                 Self.log.error("nucleus-shell: host reactor failed: \(error)")
                 break
             }
@@ -50,7 +44,6 @@ extension ShellHost {
 
             let outcome = dispatchReactorBatch(
                 batch,
-                preparedDisplayRead: preparation,
                 nowNanoseconds: monotonicNowNs())
             if outcome.shouldStop { break }
 

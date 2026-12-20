@@ -4,7 +4,7 @@
 
 `WaylandDisplay` owns the listening sockets, client connections and storage
 workers. Each connection has its own object table and bounded input and
-output queues. Generated Swift handlers and the compositor graph run on
+output queues. Generated Swift server handlers and the compositor graph run on
 the main actor. Applications use libwayland-client and native proxies.
 The socket is their only connection to the server.
 
@@ -473,10 +473,11 @@ handler or consults a global dictionary keyed by resource addresses.
 
 ## Isolation Boundary
 
-Wayland routing and resource ownership are main-actor state. Isolation is part
-of generated callback types rather than asserted dynamically in every callback.
-Generated dispatch contains no `MainActor.assumeIsolated` wrapper and no
-`nonisolated(unsafe)` argument rebinding.
+Server routing and resource ownership remain on the main actor. Generated
+server callback types enforce that isolation. Client C callbacks run on
+the [connection reactor](../../architecture/nucleus-runtime-architecture.md#presentation-clocks).
+The immutable vtable is shared. Each proxy's userdata belongs to one
+connection and is checked on entry. Only typed deliveries reach UI policy.
 
 ## Verification
 

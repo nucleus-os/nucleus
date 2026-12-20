@@ -17,61 +17,92 @@ package enum WpImageDescriptionCreatorParamsV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == WpImageDescriptionCreatorParamsV1Client {
     func create() throws(WaylandProxyError) -> WaylandProxy<WpImageDescriptionV1Client> {
-        let _proxy = try unsafe requireNativeProxy()
-        let _result = try { () throws(WaylandProxyError) -> WaylandProxy<WpImageDescriptionV1Client> in
+        let _key = try checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             guard let _created = unsafe swift_wayland_client_request_wp_image_description_creator_params_v1_create(_proxy) else {
                 throw WaylandProxyError.proxyCreationFailed
             }
-            return unsafe makeOwnedProxy(
-                adopting: _created, WpImageDescriptionV1Client.self, retaining: [])
-        }()
-        try unsafe invalidateAfterProtocolDestructor()
-        return _result
+            try unsafe native.adopt(_created, _route, WpImageDescriptionV1Client.self)
+        }
+        invalidate()
+        return WaylandProxy<WpImageDescriptionV1Client>(session: session, route: _route, retaining: [self])
     }
     func setTfNamed(tf: WpColorManagerV1TransferFunction) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_wp_image_description_creator_params_v1_set_tf_named(_proxy, tf.rawValue)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_wp_image_description_creator_params_v1_set_tf_named(_proxy, tf.rawValue)
+            return
+        }
     }
     func setTfPower(eexp: UInt32) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_wp_image_description_creator_params_v1_set_tf_power(_proxy, eexp)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_wp_image_description_creator_params_v1_set_tf_power(_proxy, eexp)
+            return
+        }
     }
     func setPrimariesNamed(primaries: WpColorManagerV1Primaries) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_wp_image_description_creator_params_v1_set_primaries_named(_proxy, primaries.rawValue)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_wp_image_description_creator_params_v1_set_primaries_named(_proxy, primaries.rawValue)
+            return
+        }
     }
     func setPrimaries(r_x: Int32, r_y: Int32, g_x: Int32, g_y: Int32, b_x: Int32, b_y: Int32, w_x: Int32, w_y: Int32) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_wp_image_description_creator_params_v1_set_primaries(_proxy, r_x, r_y, g_x, g_y, b_x, b_y, w_x, w_y)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_wp_image_description_creator_params_v1_set_primaries(_proxy, r_x, r_y, g_x, g_y, b_x, b_y, w_x, w_y)
+            return
+        }
     }
     func setLuminances(min_lum: UInt32, max_lum: UInt32, reference_lum: UInt32) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_wp_image_description_creator_params_v1_set_luminances(_proxy, min_lum, max_lum, reference_lum)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_wp_image_description_creator_params_v1_set_luminances(_proxy, min_lum, max_lum, reference_lum)
+            return
+        }
     }
     func setMasteringDisplayPrimaries(r_x: Int32, r_y: Int32, g_x: Int32, g_y: Int32, b_x: Int32, b_y: Int32, w_x: Int32, w_y: Int32) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_wp_image_description_creator_params_v1_set_mastering_display_primaries(_proxy, r_x, r_y, g_x, g_y, b_x, b_y, w_x, w_y)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_wp_image_description_creator_params_v1_set_mastering_display_primaries(_proxy, r_x, r_y, g_x, g_y, b_x, b_y, w_x, w_y)
+            return
+        }
     }
     func setMasteringLuminance(min_lum: UInt32, max_lum: UInt32) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_wp_image_description_creator_params_v1_set_mastering_luminance(_proxy, min_lum, max_lum)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_wp_image_description_creator_params_v1_set_mastering_luminance(_proxy, min_lum, max_lum)
+            return
+        }
     }
     func setMaxCll(max_cll: UInt32) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_wp_image_description_creator_params_v1_set_max_cll(_proxy, max_cll)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_wp_image_description_creator_params_v1_set_max_cll(_proxy, max_cll)
+            return
+        }
     }
     func setMaxFall(max_fall: UInt32) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_wp_image_description_creator_params_v1_set_max_fall(_proxy, max_fall)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_wp_image_description_creator_params_v1_set_max_fall(_proxy, max_fall)
+            return
+        }
     }
 }
 #endif

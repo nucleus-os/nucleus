@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for ext_workspace_group_handle_v1.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package import WaylandProtocolTypes
 package enum ExtWorkspaceGroupHandleV1Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
@@ -17,20 +17,26 @@ package enum ExtWorkspaceGroupHandleV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ExtWorkspaceGroupHandleV1Client {
     func createWorkspace(workspace: String) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        return try workspace.withCString { (_workspaceCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
-            unsafe swift_wayland_client_request_ext_workspace_group_handle_v1_create_workspace(_proxy, _workspaceCString)
-            return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: workspace.utf8.count, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            return try workspace.withCString { (_workspaceCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
+                unsafe swift_wayland_client_request_ext_workspace_group_handle_v1_create_workspace(_proxy, _workspaceCString)
+                return
+            }
         }
     }
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_ext_workspace_group_handle_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
 }
 @MainActor
@@ -43,7 +49,7 @@ package protocol ExtWorkspaceGroupHandleV1Events: AnyObject {
     func removed(_ proxy: WaylandBorrowedProxy<ExtWorkspaceGroupHandleV1Client>)
 }
 package extension ExtWorkspaceGroupHandleV1Client {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_ext_workspace_group_handle_v1_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_ext_workspace_group_handle_v1_events> = {
         let p = UnsafeMutablePointer<swift_wayland_ext_workspace_group_handle_v1_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_ext_workspace_group_handle_v1_events())
         unsafe p.pointee.capabilities = capabilities_impl
@@ -54,75 +60,90 @@ package extension ExtWorkspaceGroupHandleV1Client {
         unsafe p.pointee.removed = removed_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any ExtWorkspaceGroupHandleV1Events? {
-        context.owner as? any ExtWorkspaceGroupHandleV1Events
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let capabilities_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, capabilities in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let capabilities_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, capabilities in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_capabilities: ExtWorkspaceGroupHandleV1GroupCapabilities = ExtWorkspaceGroupHandleV1GroupCapabilities(rawValue: capabilities)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ExtWorkspaceGroupHandleV1Events else {
+                return
+            }
+            h.capabilities(WaylandBorrowedProxy<ExtWorkspaceGroupHandleV1Client>(target), capabilities: _v_capabilities)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.capabilities(WaylandBorrowedProxy<ExtWorkspaceGroupHandleV1Client>(proxy), capabilities: ExtWorkspaceGroupHandleV1GroupCapabilities(rawValue: capabilities))
     }
-    private static let outputEnter_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, OpaquePointer?) -> Void = { data, proxy, output in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
+    private static let outputEnter_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, OpaquePointer?) -> Void = { data, proxy, output in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        guard let _object_output = unsafe _context.native.route(output) else {
             return
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
+        let _v_output: WaylandBorrowedProxy<WlOutputClient> = WaylandBorrowedProxy<WlOutputClient>(_object_output)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ExtWorkspaceGroupHandleV1Events else {
+                return
+            }
+            h.outputEnter(WaylandBorrowedProxy<ExtWorkspaceGroupHandleV1Client>(target), output: _v_output)
         }
-        unsafe h.outputEnter(WaylandBorrowedProxy<ExtWorkspaceGroupHandleV1Client>(proxy), output: WaylandBorrowedProxy<WlOutputClient>(output!))
     }
-    private static let outputLeave_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, OpaquePointer?) -> Void = { data, proxy, output in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
+    private static let outputLeave_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, OpaquePointer?) -> Void = { data, proxy, output in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        guard let _object_output = unsafe _context.native.route(output) else {
             return
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
+        let _v_output: WaylandBorrowedProxy<WlOutputClient> = WaylandBorrowedProxy<WlOutputClient>(_object_output)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ExtWorkspaceGroupHandleV1Events else {
+                return
+            }
+            h.outputLeave(WaylandBorrowedProxy<ExtWorkspaceGroupHandleV1Client>(target), output: _v_output)
         }
-        unsafe h.outputLeave(WaylandBorrowedProxy<ExtWorkspaceGroupHandleV1Client>(proxy), output: WaylandBorrowedProxy<WlOutputClient>(output!))
     }
-    private static let workspaceEnter_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, OpaquePointer?) -> Void = { data, proxy, workspace in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
+    private static let workspaceEnter_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, OpaquePointer?) -> Void = { data, proxy, workspace in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        guard let _object_workspace = unsafe _context.native.route(workspace) else {
             return
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
+        let _v_workspace: WaylandBorrowedProxy<ExtWorkspaceHandleV1Client> = WaylandBorrowedProxy<ExtWorkspaceHandleV1Client>(_object_workspace)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ExtWorkspaceGroupHandleV1Events else {
+                return
+            }
+            h.workspaceEnter(WaylandBorrowedProxy<ExtWorkspaceGroupHandleV1Client>(target), workspace: _v_workspace)
         }
-        unsafe h.workspaceEnter(WaylandBorrowedProxy<ExtWorkspaceGroupHandleV1Client>(proxy), workspace: WaylandBorrowedProxy<ExtWorkspaceHandleV1Client>(workspace!))
     }
-    private static let workspaceLeave_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, OpaquePointer?) -> Void = { data, proxy, workspace in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
+    private static let workspaceLeave_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, OpaquePointer?) -> Void = { data, proxy, workspace in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        guard let _object_workspace = unsafe _context.native.route(workspace) else {
             return
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
+        let _v_workspace: WaylandBorrowedProxy<ExtWorkspaceHandleV1Client> = WaylandBorrowedProxy<ExtWorkspaceHandleV1Client>(_object_workspace)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ExtWorkspaceGroupHandleV1Events else {
+                return
+            }
+            h.workspaceLeave(WaylandBorrowedProxy<ExtWorkspaceGroupHandleV1Client>(target), workspace: _v_workspace)
         }
-        unsafe h.workspaceLeave(WaylandBorrowedProxy<ExtWorkspaceGroupHandleV1Client>(proxy), workspace: WaylandBorrowedProxy<ExtWorkspaceHandleV1Client>(workspace!))
     }
-    private static let removed_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let removed_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ExtWorkspaceGroupHandleV1Events else {
+                return
+            }
+            h.removed(WaylandBorrowedProxy<ExtWorkspaceGroupHandleV1Client>(target))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.removed(WaylandBorrowedProxy<ExtWorkspaceGroupHandleV1Client>(proxy))
     }
 }
 package extension WaylandProxy where Interface == ExtWorkspaceGroupHandleV1Client {
     func installListener(_ owner: any ExtWorkspaceGroupHandleV1Events) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, ExtWorkspaceGroupHandleV1Client.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

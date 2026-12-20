@@ -16,15 +16,22 @@ package enum ZwpInputPanelSurfaceV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ZwpInputPanelSurfaceV1Client {
     func setToplevel(output: WaylandProxy<WlOutputClient>, position: UInt32) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _outputProxy = try unsafe output.requireNativeProxy()
-        unsafe swift_wayland_client_request_zwp_input_panel_surface_v1_set_toplevel(_proxy, _outputProxy, position)
-        return
+        let _key = try checkedID(in: session)
+        let _outputKey = try output.checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _outputProxy = try unsafe native.proxy(_outputKey)
+            unsafe swift_wayland_client_request_zwp_input_panel_surface_v1_set_toplevel(_proxy, _outputProxy, position)
+            return
+        }
     }
     func setOverlayPanel() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_zwp_input_panel_surface_v1_set_overlay_panel(_proxy)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_zwp_input_panel_surface_v1_set_overlay_panel(_proxy)
+            return
+        }
     }
 }
 #endif

@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for zwp_linux_buffer_release_v1.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package enum ZwpLinuxBufferReleaseV1Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwp_linux_buffer_release_v1())
@@ -20,43 +20,41 @@ package protocol ZwpLinuxBufferReleaseV1Events: AnyObject {
     func immediateRelease(_ proxy: WaylandBorrowedProxy<ZwpLinuxBufferReleaseV1Client>)
 }
 package extension ZwpLinuxBufferReleaseV1Client {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_zwp_linux_buffer_release_v1_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_zwp_linux_buffer_release_v1_events> = {
         let p = UnsafeMutablePointer<swift_wayland_zwp_linux_buffer_release_v1_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_zwp_linux_buffer_release_v1_events())
         unsafe p.pointee.fenced_release = fencedRelease_impl
         unsafe p.pointee.immediate_release = immediateRelease_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any ZwpLinuxBufferReleaseV1Events? {
-        context.owner as? any ZwpLinuxBufferReleaseV1Events
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let fencedRelease_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32) -> Void = { data, proxy, fence in
-        let _owned_fence = WaylandClientOwnedFileDescriptor(fence)
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let fencedRelease_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32) -> Void = { data, proxy, fence in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _right_fence = ClientRight(fence)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 1) { session in
+            guard let h = target.owner as? any ZwpLinuxBufferReleaseV1Events else {
+                return
+            }
+            h.fencedRelease(WaylandBorrowedProxy<ZwpLinuxBufferReleaseV1Client>(target), fence: WaylandClientOwnedFileDescriptor(_right_fence.take()))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.fencedRelease(WaylandBorrowedProxy<ZwpLinuxBufferReleaseV1Client>(proxy), fence: _owned_fence)
     }
-    private static let immediateRelease_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let immediateRelease_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwpLinuxBufferReleaseV1Events else {
+                return
+            }
+            h.immediateRelease(WaylandBorrowedProxy<ZwpLinuxBufferReleaseV1Client>(target))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.immediateRelease(WaylandBorrowedProxy<ZwpLinuxBufferReleaseV1Client>(proxy))
     }
 }
 package extension WaylandProxy where Interface == ZwpLinuxBufferReleaseV1Client {
     func installListener(_ owner: any ZwpLinuxBufferReleaseV1Events) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, ZwpLinuxBufferReleaseV1Client.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

@@ -92,7 +92,6 @@ extension ShellHost {
                 "shell: wallpaper output=\(outputID) source=\(wallpaperPath)")
         }
         updateSceneDisplayBounds()
-        _ = client.flush()
     }
 
     func configureWallpaperSurface(

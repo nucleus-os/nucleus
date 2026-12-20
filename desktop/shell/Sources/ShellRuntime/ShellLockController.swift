@@ -88,7 +88,6 @@ package final class ShellLockController {
         guard let lockClient else { return false }
         guard authenticator != nil else { return false }
         lockClient.lockSession()
-        client.flush()
         return true
     }
 
@@ -100,7 +99,6 @@ package final class ShellLockController {
     private func presentLockSurfaces() {
         isLocked = true
         reconcileLockSurfaces()
-        client.flush()
     }
 
     /// Match the protocol's one-lock-surface-per-live-output requirement as
@@ -199,7 +197,6 @@ package final class ShellLockController {
         // to be destroyed before `unlock_and_destroy`.
         tearDownLockSurfaces()
         lockClient?.unlockAndDestroy()
-        client.flush()
         isLocked = false
         onUnlocked?()
     }

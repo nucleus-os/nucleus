@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for wl_surface.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package import WaylandProtocolTypes
 package enum WlSurfaceClient: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
@@ -17,97 +17,138 @@ package enum WlSurfaceClient: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == WlSurfaceClient {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_wl_surface_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func attach(buffer: WaylandProxy<WlBufferClient>?, x: Int32, y: Int32) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _bufferProxy = try unsafe buffer?.requireNativeProxy()
-        unsafe swift_wayland_client_request_wl_surface_attach(_proxy, _bufferProxy, x, y)
-        return
+        let _key = try checkedID(in: session)
+        let _bufferKey = try buffer?.checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _bufferProxy = try unsafe native.proxy(_bufferKey)
+            unsafe swift_wayland_client_request_wl_surface_attach(_proxy, _bufferProxy, x, y)
+            return
+        }
     }
     func damage(x: Int32, y: Int32, width: Int32, height: Int32) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_wl_surface_damage(_proxy, x, y, width, height)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_wl_surface_damage(_proxy, x, y, width, height)
+            return
+        }
     }
     func frame() throws(WaylandProxyError) -> WaylandProxy<WlCallbackClient> {
-        let _proxy = try unsafe requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_wl_surface_frame(_proxy) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            guard let _created = unsafe swift_wayland_client_request_wl_surface_frame(_proxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, WlCallbackClient.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, WlCallbackClient.self, retaining: [])
+        return WaylandProxy<WlCallbackClient>(session: session, route: _route, retaining: [self])
     }
     func setOpaqueRegion(region: WaylandProxy<WlRegionClient>?) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _regionProxy = try unsafe region?.requireNativeProxy()
-        unsafe swift_wayland_client_request_wl_surface_set_opaque_region(_proxy, _regionProxy)
-        return
+        let _key = try checkedID(in: session)
+        let _regionKey = try region?.checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _regionProxy = try unsafe native.proxy(_regionKey)
+            unsafe swift_wayland_client_request_wl_surface_set_opaque_region(_proxy, _regionProxy)
+            return
+        }
     }
     func setInputRegion(region: WaylandProxy<WlRegionClient>?) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _regionProxy = try unsafe region?.requireNativeProxy()
-        unsafe swift_wayland_client_request_wl_surface_set_input_region(_proxy, _regionProxy)
-        return
+        let _key = try checkedID(in: session)
+        let _regionKey = try region?.checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _regionProxy = try unsafe native.proxy(_regionKey)
+            unsafe swift_wayland_client_request_wl_surface_set_input_region(_proxy, _regionProxy)
+            return
+        }
     }
     func commit() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_wl_surface_commit(_proxy)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_wl_surface_commit(_proxy)
+            return
+        }
     }
     func setBufferTransform(transform: WlOutputTransform) throws(WaylandProxyError) {
         guard version >= 2 else {
             throw .unsupportedVersion(
                 required: 2, actual: version)
         }
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_wl_surface_set_buffer_transform(_proxy, Int32(bitPattern: transform.rawValue))
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_wl_surface_set_buffer_transform(_proxy, Int32(bitPattern: transform.rawValue))
+            return
+        }
     }
     func setBufferScale(scale: Int32) throws(WaylandProxyError) {
         guard version >= 3 else {
             throw .unsupportedVersion(
                 required: 3, actual: version)
         }
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_wl_surface_set_buffer_scale(_proxy, scale)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_wl_surface_set_buffer_scale(_proxy, scale)
+            return
+        }
     }
     func damageBuffer(x: Int32, y: Int32, width: Int32, height: Int32) throws(WaylandProxyError) {
         guard version >= 4 else {
             throw .unsupportedVersion(
                 required: 4, actual: version)
         }
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_wl_surface_damage_buffer(_proxy, x, y, width, height)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_wl_surface_damage_buffer(_proxy, x, y, width, height)
+            return
+        }
     }
     func offset(x: Int32, y: Int32) throws(WaylandProxyError) {
         guard version >= 5 else {
             throw .unsupportedVersion(
                 required: 5, actual: version)
         }
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_wl_surface_offset(_proxy, x, y)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_wl_surface_offset(_proxy, x, y)
+            return
+        }
     }
     func getRelease() throws(WaylandProxyError) -> WaylandProxy<WlCallbackClient> {
         guard version >= 7 else {
             throw .unsupportedVersion(
                 required: 7, actual: version)
         }
-        let _proxy = try unsafe requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_wl_surface_get_release(_proxy) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            guard let _created = unsafe swift_wayland_client_request_wl_surface_get_release(_proxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, WlCallbackClient.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, WlCallbackClient.self, retaining: [])
+        return WaylandProxy<WlCallbackClient>(session: session, route: _route, retaining: [self])
     }
 }
 @MainActor
@@ -118,7 +159,7 @@ package protocol WlSurfaceEvents: AnyObject {
     func preferredBufferTransform(_ proxy: WaylandBorrowedProxy<WlSurfaceClient>, transform: WlOutputTransform)
 }
 package extension WlSurfaceClient {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_wl_surface_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_wl_surface_events> = {
         let p = UnsafeMutablePointer<swift_wayland_wl_surface_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_wl_surface_events())
         unsafe p.pointee.enter = enter_impl
@@ -127,55 +168,63 @@ package extension WlSurfaceClient {
         unsafe p.pointee.preferred_buffer_transform = preferredBufferTransform_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any WlSurfaceEvents? {
-        context.owner as? any WlSurfaceEvents
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let enter_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, OpaquePointer?) -> Void = { data, proxy, output in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
+    private static let enter_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, OpaquePointer?) -> Void = { data, proxy, output in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        guard let _object_output = unsafe _context.native.route(output) else {
             return
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
+        let _v_output: WaylandBorrowedProxy<WlOutputClient> = WaylandBorrowedProxy<WlOutputClient>(_object_output)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WlSurfaceEvents else {
+                return
+            }
+            h.enter(WaylandBorrowedProxy<WlSurfaceClient>(target), output: _v_output)
         }
-        unsafe h.enter(WaylandBorrowedProxy<WlSurfaceClient>(proxy), output: WaylandBorrowedProxy<WlOutputClient>(output!))
     }
-    private static let leave_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, OpaquePointer?) -> Void = { data, proxy, output in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
+    private static let leave_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, OpaquePointer?) -> Void = { data, proxy, output in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        guard let _object_output = unsafe _context.native.route(output) else {
             return
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
+        let _v_output: WaylandBorrowedProxy<WlOutputClient> = WaylandBorrowedProxy<WlOutputClient>(_object_output)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WlSurfaceEvents else {
+                return
+            }
+            h.leave(WaylandBorrowedProxy<WlSurfaceClient>(target), output: _v_output)
         }
-        unsafe h.leave(WaylandBorrowedProxy<WlSurfaceClient>(proxy), output: WaylandBorrowedProxy<WlOutputClient>(output!))
     }
-    private static let preferredBufferScale_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32) -> Void = { data, proxy, factor in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let preferredBufferScale_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32) -> Void = { data, proxy, factor in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_factor: Int32 = factor
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WlSurfaceEvents else {
+                return
+            }
+            h.preferredBufferScale(WaylandBorrowedProxy<WlSurfaceClient>(target), factor: _v_factor)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.preferredBufferScale(WaylandBorrowedProxy<WlSurfaceClient>(proxy), factor: factor)
     }
-    private static let preferredBufferTransform_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, transform in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let preferredBufferTransform_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, transform in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_transform: WlOutputTransform = WlOutputTransform(rawValue: transform)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WlSurfaceEvents else {
+                return
+            }
+            h.preferredBufferTransform(WaylandBorrowedProxy<WlSurfaceClient>(target), transform: _v_transform)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.preferredBufferTransform(WaylandBorrowedProxy<WlSurfaceClient>(proxy), transform: WlOutputTransform(rawValue: transform))
     }
 }
 package extension WaylandProxy where Interface == WlSurfaceClient {
     func installListener(_ owner: any WlSurfaceEvents) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, WlSurfaceClient.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

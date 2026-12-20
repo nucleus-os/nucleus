@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for wl_shell_surface.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package import WaylandProtocolTypes
 package enum WlShellSurfaceClient: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
@@ -17,64 +17,101 @@ package enum WlShellSurfaceClient: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == WlShellSurfaceClient {
     func pong(serial: UInt32) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_wl_shell_surface_pong(_proxy, serial)
-        return
-    }
-    func move(seat: WaylandProxy<WlSeatClient>, serial: UInt32) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _seatProxy = try unsafe seat.requireNativeProxy()
-        unsafe swift_wayland_client_request_wl_shell_surface_move(_proxy, _seatProxy, serial)
-        return
-    }
-    func resize(seat: WaylandProxy<WlSeatClient>, serial: UInt32, edges: WlShellSurfaceResize) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _seatProxy = try unsafe seat.requireNativeProxy()
-        unsafe swift_wayland_client_request_wl_shell_surface_resize(_proxy, _seatProxy, serial, edges.rawValue)
-        return
-    }
-    func setToplevel() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_wl_shell_surface_set_toplevel(_proxy)
-        return
-    }
-    func setTransient(parent: WaylandProxy<WlSurfaceClient>, x: Int32, y: Int32, flags: WlShellSurfaceTransient) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _parentProxy = try unsafe parent.requireNativeProxy()
-        unsafe swift_wayland_client_request_wl_shell_surface_set_transient(_proxy, _parentProxy, x, y, flags.rawValue)
-        return
-    }
-    func setFullscreen(method: WlShellSurfaceFullscreenMethod, framerate: UInt32, output: WaylandProxy<WlOutputClient>?) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _outputProxy = try unsafe output?.requireNativeProxy()
-        unsafe swift_wayland_client_request_wl_shell_surface_set_fullscreen(_proxy, method.rawValue, framerate, _outputProxy)
-        return
-    }
-    func setPopup(seat: WaylandProxy<WlSeatClient>, serial: UInt32, parent: WaylandProxy<WlSurfaceClient>, x: Int32, y: Int32, flags: WlShellSurfaceTransient) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _seatProxy = try unsafe seat.requireNativeProxy()
-        let _parentProxy = try unsafe parent.requireNativeProxy()
-        unsafe swift_wayland_client_request_wl_shell_surface_set_popup(_proxy, _seatProxy, serial, _parentProxy, x, y, flags.rawValue)
-        return
-    }
-    func setMaximized(output: WaylandProxy<WlOutputClient>?) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _outputProxy = try unsafe output?.requireNativeProxy()
-        unsafe swift_wayland_client_request_wl_shell_surface_set_maximized(_proxy, _outputProxy)
-        return
-    }
-    func setTitle(title: String) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        return try title.withCString { (_titleCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
-            unsafe swift_wayland_client_request_wl_shell_surface_set_title(_proxy, _titleCString)
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_wl_shell_surface_pong(_proxy, serial)
             return
         }
     }
-    func setClass(class_: String) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        return try class_.withCString { (_class_CString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
-            unsafe swift_wayland_client_request_wl_shell_surface_set_class(_proxy, _class_CString)
+    func move(seat: WaylandProxy<WlSeatClient>, serial: UInt32) throws(WaylandProxyError) {
+        let _key = try checkedID(in: session)
+        let _seatKey = try seat.checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _seatProxy = try unsafe native.proxy(_seatKey)
+            unsafe swift_wayland_client_request_wl_shell_surface_move(_proxy, _seatProxy, serial)
             return
+        }
+    }
+    func resize(seat: WaylandProxy<WlSeatClient>, serial: UInt32, edges: WlShellSurfaceResize) throws(WaylandProxyError) {
+        let _key = try checkedID(in: session)
+        let _seatKey = try seat.checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _seatProxy = try unsafe native.proxy(_seatKey)
+            unsafe swift_wayland_client_request_wl_shell_surface_resize(_proxy, _seatProxy, serial, edges.rawValue)
+            return
+        }
+    }
+    func setToplevel() throws(WaylandProxyError) {
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_wl_shell_surface_set_toplevel(_proxy)
+            return
+        }
+    }
+    func setTransient(parent: WaylandProxy<WlSurfaceClient>, x: Int32, y: Int32, flags: WlShellSurfaceTransient) throws(WaylandProxyError) {
+        let _key = try checkedID(in: session)
+        let _parentKey = try parent.checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _parentProxy = try unsafe native.proxy(_parentKey)
+            unsafe swift_wayland_client_request_wl_shell_surface_set_transient(_proxy, _parentProxy, x, y, flags.rawValue)
+            return
+        }
+    }
+    func setFullscreen(method: WlShellSurfaceFullscreenMethod, framerate: UInt32, output: WaylandProxy<WlOutputClient>?) throws(WaylandProxyError) {
+        let _key = try checkedID(in: session)
+        let _outputKey = try output?.checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _outputProxy = try unsafe native.proxy(_outputKey)
+            unsafe swift_wayland_client_request_wl_shell_surface_set_fullscreen(_proxy, method.rawValue, framerate, _outputProxy)
+            return
+        }
+    }
+    func setPopup(seat: WaylandProxy<WlSeatClient>, serial: UInt32, parent: WaylandProxy<WlSurfaceClient>, x: Int32, y: Int32, flags: WlShellSurfaceTransient) throws(WaylandProxyError) {
+        let _key = try checkedID(in: session)
+        let _seatKey = try seat.checkedID(in: session)
+        let _parentKey = try parent.checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _seatProxy = try unsafe native.proxy(_seatKey)
+            let _parentProxy = try unsafe native.proxy(_parentKey)
+            unsafe swift_wayland_client_request_wl_shell_surface_set_popup(_proxy, _seatProxy, serial, _parentProxy, x, y, flags.rawValue)
+            return
+        }
+    }
+    func setMaximized(output: WaylandProxy<WlOutputClient>?) throws(WaylandProxyError) {
+        let _key = try checkedID(in: session)
+        let _outputKey = try output?.checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _outputProxy = try unsafe native.proxy(_outputKey)
+            unsafe swift_wayland_client_request_wl_shell_surface_set_maximized(_proxy, _outputProxy)
+            return
+        }
+    }
+    func setTitle(title: String) throws(WaylandProxyError) {
+        let _key = try checkedID(in: session)
+        try session.send(bytes: title.utf8.count, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            return try title.withCString { (_titleCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
+                unsafe swift_wayland_client_request_wl_shell_surface_set_title(_proxy, _titleCString)
+                return
+            }
+        }
+    }
+    func setClass(class_: String) throws(WaylandProxyError) {
+        let _key = try checkedID(in: session)
+        try session.send(bytes: class_.utf8.count, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            return try class_.withCString { (_class_CString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
+                unsafe swift_wayland_client_request_wl_shell_surface_set_class(_proxy, _class_CString)
+                return
+            }
         }
     }
 }
@@ -85,7 +122,7 @@ package protocol WlShellSurfaceEvents: AnyObject {
     func popupDone(_ proxy: WaylandBorrowedProxy<WlShellSurfaceClient>)
 }
 package extension WlShellSurfaceClient {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_wl_shell_surface_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_wl_shell_surface_events> = {
         let p = UnsafeMutablePointer<swift_wayland_wl_shell_surface_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_wl_shell_surface_events())
         unsafe p.pointee.ping = ping_impl
@@ -93,45 +130,47 @@ package extension WlShellSurfaceClient {
         unsafe p.pointee.popup_done = popupDone_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any WlShellSurfaceEvents? {
-        context.owner as? any WlShellSurfaceEvents
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let ping_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, serial in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let ping_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, serial in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_serial: UInt32 = serial
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WlShellSurfaceEvents else {
+                return
+            }
+            h.ping(WaylandBorrowedProxy<WlShellSurfaceClient>(target), serial: _v_serial)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.ping(WaylandBorrowedProxy<WlShellSurfaceClient>(proxy), serial: serial)
     }
-    private static let configure_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, Int32, Int32) -> Void = { data, proxy, edges, width, height in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let configure_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, Int32, Int32) -> Void = { data, proxy, edges, width, height in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_edges: WlShellSurfaceResize = WlShellSurfaceResize(rawValue: edges)
+        let _v_width: Int32 = width
+        let _v_height: Int32 = height
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WlShellSurfaceEvents else {
+                return
+            }
+            h.configure(WaylandBorrowedProxy<WlShellSurfaceClient>(target), edges: _v_edges, width: _v_width, height: _v_height)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.configure(WaylandBorrowedProxy<WlShellSurfaceClient>(proxy), edges: WlShellSurfaceResize(rawValue: edges), width: width, height: height)
     }
-    private static let popupDone_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let popupDone_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WlShellSurfaceEvents else {
+                return
+            }
+            h.popupDone(WaylandBorrowedProxy<WlShellSurfaceClient>(target))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.popupDone(WaylandBorrowedProxy<WlShellSurfaceClient>(proxy))
     }
 }
 package extension WaylandProxy where Interface == WlShellSurfaceClient {
     func installListener(_ owner: any WlShellSurfaceEvents) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, WlShellSurfaceClient.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

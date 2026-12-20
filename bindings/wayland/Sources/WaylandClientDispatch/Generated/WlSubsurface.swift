@@ -16,40 +16,60 @@ package enum WlSubsurfaceClient: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == WlSubsurfaceClient {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_wl_subsurface_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func setPosition(x: Int32, y: Int32) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_wl_subsurface_set_position(_proxy, x, y)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_wl_subsurface_set_position(_proxy, x, y)
+            return
+        }
     }
     func placeAbove(sibling: WaylandProxy<WlSurfaceClient>) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _siblingProxy = try unsafe sibling.requireNativeProxy()
-        unsafe swift_wayland_client_request_wl_subsurface_place_above(_proxy, _siblingProxy)
-        return
+        let _key = try checkedID(in: session)
+        let _siblingKey = try sibling.checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _siblingProxy = try unsafe native.proxy(_siblingKey)
+            unsafe swift_wayland_client_request_wl_subsurface_place_above(_proxy, _siblingProxy)
+            return
+        }
     }
     func placeBelow(sibling: WaylandProxy<WlSurfaceClient>) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _siblingProxy = try unsafe sibling.requireNativeProxy()
-        unsafe swift_wayland_client_request_wl_subsurface_place_below(_proxy, _siblingProxy)
-        return
+        let _key = try checkedID(in: session)
+        let _siblingKey = try sibling.checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _siblingProxy = try unsafe native.proxy(_siblingKey)
+            unsafe swift_wayland_client_request_wl_subsurface_place_below(_proxy, _siblingProxy)
+            return
+        }
     }
     func setSync() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_wl_subsurface_set_sync(_proxy)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_wl_subsurface_set_sync(_proxy)
+            return
+        }
     }
     func setDesync() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_wl_subsurface_set_desync(_proxy)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_wl_subsurface_set_desync(_proxy)
+            return
+        }
     }
 }
 #endif

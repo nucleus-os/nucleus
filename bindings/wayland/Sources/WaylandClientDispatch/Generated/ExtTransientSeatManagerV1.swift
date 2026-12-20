@@ -16,21 +16,28 @@ package enum ExtTransientSeatManagerV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ExtTransientSeatManagerV1Client {
     func create() throws(WaylandProxyError) -> WaylandProxy<ExtTransientSeatV1Client> {
-        let _proxy = try unsafe requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_ext_transient_seat_manager_v1_create(_proxy) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            guard let _created = unsafe swift_wayland_client_request_ext_transient_seat_manager_v1_create(_proxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, ExtTransientSeatV1Client.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, ExtTransientSeatV1Client.self, retaining: [])
+        return WaylandProxy<ExtTransientSeatV1Client>(session: session, route: _route, retaining: [self])
     }
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_ext_transient_seat_manager_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
 }
 #endif

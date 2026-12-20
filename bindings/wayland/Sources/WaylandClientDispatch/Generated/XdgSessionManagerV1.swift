@@ -17,31 +17,37 @@ package enum XdgSessionManagerV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == XdgSessionManagerV1Client {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_xdg_session_manager_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func getSession(reason: XdgSessionManagerV1Reason, session_id: String?) throws(WaylandProxyError) -> WaylandProxy<XdgSessionV1Client> {
-        let _proxy = try unsafe requireNativeProxy()
-        if let session_id {
-            return try session_id.withCString { (_session_idCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> WaylandProxy<XdgSessionV1Client> in
-                guard let _created = unsafe swift_wayland_client_request_xdg_session_manager_v1_get_session(_proxy, reason.rawValue, _session_idCString) else {
-                    throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: (session_id?.utf8.count ?? 0), rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            if let session_id {
+                return try session_id.withCString { (_session_idCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
+                    guard let _created = unsafe swift_wayland_client_request_xdg_session_manager_v1_get_session(_proxy, reason.rawValue, _session_idCString) else {
+                        throw WaylandProxyError.proxyCreationFailed
+                    }
+                    try unsafe native.adopt(_created, _route, XdgSessionV1Client.self)
                 }
-                return unsafe makeOwnedProxy(
-                    adopting: _created, XdgSessionV1Client.self, retaining: [])
             }
+            let _session_idCString: UnsafePointer<CChar>? = nil
+            guard let _created = unsafe swift_wayland_client_request_xdg_session_manager_v1_get_session(_proxy, reason.rawValue, _session_idCString) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, XdgSessionV1Client.self)
         }
-        let _session_idCString: UnsafePointer<CChar>? = nil
-        guard let _created = unsafe swift_wayland_client_request_xdg_session_manager_v1_get_session(_proxy, reason.rawValue, _session_idCString) else {
-            throw WaylandProxyError.proxyCreationFailed
-        }
-        return unsafe makeOwnedProxy(
-            adopting: _created, XdgSessionV1Client.self, retaining: [])
+        return WaylandProxy<XdgSessionV1Client>(session: session, route: _route, retaining: [self])
     }
 }
 #endif

@@ -1,6 +1,7 @@
 // The desktop Wayland client policy over swift-wayland's typed client layer.
 
 #if os(Linux)
+import Glibc
 package import NucleusWindowClientContracts
 package import WaylandClient
 package import WaylandClientDispatch
@@ -249,19 +250,11 @@ package final class NucleusDesktopConnection {
         for _ in 0..<2 {
             guard !Task.isCancelled, let barrier = try? synchronize() else { return false }
             while barrier.result == .pending {
-                guard !Task.isCancelled, let read = prepareRead() else { return false }
-                // Preparation may have dispatched the callback from buffered input.
-                if barrier.result != .pending {
-                    read.cancel()
-                    break
-                }
-                guard let events = await wait(read.fileDescriptor, read.events),
+                guard !Task.isCancelled, let events = await wait(eventFD, Int16(POLLIN)),
                     !Task.isCancelled
+                else { return false }
+                guard events & Int16(POLLHUP | POLLERR | POLLNVAL) == 0, dispatchEvents() >= 0
                 else {
-                    read.cancel()
-                    return false
-                }
-                guard read.complete(revents: events) >= 0 else {
                     markCompositorDisconnected()
                     return false
                 }
@@ -273,18 +266,14 @@ package final class NucleusDesktopConnection {
 
     isolated deinit {}
 
-    @discardableResult
-    package func flush() -> Int32 {
-        connection.flush()
-    }
+    package var eventFD: Int32 { connection.eventFD }
+    package var transportError: Int32 { connection.displayError }
 
-    package func prepareRead() -> WaylandPreparedRead? {
-        guard !disconnected, !connection.isServicingDisplay else { return nil }
-        guard let read = connection.prepareRead() else {
-            markCompositorDisconnected()
-            return nil
-        }
-        return read
+    package func dispatchEvents() -> Int32 {
+        guard !disconnected else { return -1 }
+        let result = connection.dispatchEvents()
+        if result < 0 { markCompositorDisconnected() }
+        return result
     }
 
     package func capability(
@@ -336,11 +325,6 @@ package final class NucleusDesktopConnection {
                 if kind == .seat, let seat = self.seat {
                     self.seatEventBroker =
                         try? NucleusDesktopSeatEventBroker(proxy: seat)
-                }
-                if kind == .windowManagement,
-                    let windowManagement = self.windowManagement
-                {
-                    try? windowManagement.installListener(self)
                 }
                 if kind == .presentationTiming, let presentation = self.presentation {
                     try? presentation.installListener(self)
@@ -459,15 +443,6 @@ package final class NucleusDesktopConnection {
 
     func detachSeatConsumer(_ seat: NucleusDesktopSeat) {
         seatEventBroker?.detach(seat)
-    }
-}
-
-extension NucleusDesktopConnection: XdgWmBaseEvents {
-    package func ping(
-        _ proxy: WaylandBorrowedProxy<XdgWmBaseClient>,
-        serial: UInt32
-    ) {
-        try? windowManagement?.pong(serial: serial)
     }
 }
 

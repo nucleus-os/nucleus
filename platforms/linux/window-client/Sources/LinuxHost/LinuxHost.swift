@@ -2,7 +2,7 @@
 // Wayland connection, one Vulkan renderer and retained tree shared by every
 // scene, the text system, and one xdg-shell toplevel per scene.
 //
-// The loop is the shell's: it waits on the Wayland display, the render wake,
+// The loop is the shell's: it waits on Wayland deliveries, the render wake,
 // process-exit signals, and clipboard transfers through the io_uring reactor,
 // with a timeout for the next key repeat; dispatches what arrived; and renders
 // the scenes that have work and whose window's frame clock is due. A window's
@@ -180,10 +180,6 @@ final class NucleusLinuxHost: PlatformAppHost {
     func turn() async -> Bool {
         guard running else { return false }
         let client = desktop.wayland
-        guard let preparation = client.prepareRead() else {
-            stop(status: 1, "Wayland read preparation or flush failed")
-            return false
-        }
 
         let now = NucleusWindowClientMonotonicClock.nowNanoseconds()
         var deadlines = NucleusWindowClientDeadlineSet()
@@ -193,8 +189,8 @@ final class NucleusLinuxHost: PlatformAppHost {
         var interests = [
             LinuxReactorInterest(
                 token: Token.display.rawValue,
-                fileDescriptor: preparation.fileDescriptor,
-                events: preparation.events,
+                fileDescriptor: client.eventFD,
+                events: Int16(POLLIN),
                 mode: .multishot),
             LinuxReactorInterest(
                 token: Token.renderWake.rawValue,
@@ -231,7 +227,6 @@ final class NucleusLinuxHost: PlatformAppHost {
                 interests: interests,
                 timeoutNanoseconds: deadlines.earliestNanoseconds)
         } catch {
-            preparation.cancel()
             stop(status: 1, "event reactor failed: \(error)")
             return false
         }
@@ -263,7 +258,9 @@ final class NucleusLinuxHost: PlatformAppHost {
                 break
             }
         }
-        if preparation.complete(revents: displayEvents) < 0 {
+        if displayEvents & Int16(POLLERR | POLLHUP | POLLNVAL) != 0
+            || (displayEvents != 0 && client.dispatchEvents() < 0)
+        {
             client.markCompositorDisconnected()
             stop(status: 1, "the Wayland compositor disconnected")
             return false

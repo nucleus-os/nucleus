@@ -16,22 +16,32 @@ package enum ZwpRelativePointerManagerV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ZwpRelativePointerManagerV1Client {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_zwp_relative_pointer_manager_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func getRelativePointer(pointer: WaylandProxy<WlPointerClient>) throws(WaylandProxyError) -> WaylandProxy<ZwpRelativePointerV1Client> {
-        let _proxy = try unsafe requireNativeProxy()
-        let _pointerProxy = try unsafe pointer.requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_zwp_relative_pointer_manager_v1_get_relative_pointer(_proxy, _pointerProxy) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _pointerKey = try pointer.checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _pointerProxy = try unsafe native.proxy(_pointerKey)
+            guard let _created = unsafe swift_wayland_client_request_zwp_relative_pointer_manager_v1_get_relative_pointer(_proxy, _pointerProxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, ZwpRelativePointerV1Client.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, ZwpRelativePointerV1Client.self, retaining: [pointer])
+        return WaylandProxy<ZwpRelativePointerV1Client>(session: session, route: _route, retaining: [self] + ([pointer] as [AnyObject?]).compactMap {
+                $0
+            })
     }
 }
 #endif

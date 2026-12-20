@@ -3,7 +3,6 @@
 import Glibc
 import Testing
 import WaylandClient
-import WaylandClientC
 import WaylandClientDispatch
 import WaylandProtocolTypes
 @testable import WaylandServer
@@ -16,13 +15,21 @@ private let sockNonblock: Int32 = 0o4000
 @discardableResult
 @MainActor
 private func pumpClient(_ client: WaylandConnection) -> Int32 {
-    guard let read = client.prepareRead() else { return -1 }
-    var descriptor = pollfd(fd: read.fileDescriptor, events: read.events, revents: 0)
-    guard unsafe poll(&descriptor, 1, 0) >= 0 else {
-        read.cancel()
-        return -1
+    var descriptor = pollfd(fd: client.eventFD, events: Int16(POLLIN), revents: 0)
+    guard unsafe poll(&descriptor, 1, 1) >= 0 else { return -1 }
+    return client.dispatchEvents()
+}
+
+@MainActor
+private func deliverThroughSync(_ client: WaylandConnection, _ server: WaylandDisplay) throws {
+    let barrier = try client.synchronize()
+    let deadline = ContinuousClock.now + .seconds(5)
+    while barrier.result == .pending, ContinuousClock.now < deadline {
+        server.dispatch()
+        server.flushClients()
+        try #require(pumpClient(client) >= 0)
     }
-    return read.complete(revents: descriptor.revents)
+    try #require(barrier.result == .completed)
 }
 
 // The values the server's bind callback sends; the client must decode exactly these.
@@ -363,9 +370,7 @@ private final class ClientFamilyGlobalOwner:
 private func proxyID<Interface: WaylandClientInterface>(
     _ proxy: WaylandProxy<Interface>
 ) throws -> UInt32 {
-    try unsafe proxy.withUnsafeNativeProxy {
-        unsafe wl_proxy_get_id($0)
-    }
+    try #require(proxy.wireID)
 }
 
 private func drainWaylandMessages(
@@ -373,7 +378,12 @@ private func drainWaylandMessages(
 ) -> [(object: UInt32, opcode: UInt16)] {
     var bytes: [UInt8] = []
     var chunk = [UInt8](repeating: 0, count: 65_536)
-    while true {
+    let deadline = ContinuousClock.now + .seconds(5)
+    var offset = 0
+    var messages: [(UInt32, UInt16)] = []
+    while ContinuousClock.now < deadline {
+        var wait = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
+        guard unsafe poll(&wait, 1, 100) > 0 else { continue }
         let count = unsafe recv(
             descriptor,
             &chunk,
@@ -383,27 +393,27 @@ private func drainWaylandMessages(
             break
         }
         bytes.append(contentsOf: chunk.prefix(Int(count)))
-    }
-    var messages: [(UInt32, UInt16)] = []
-    var offset = 0
-    while offset + 8 <= bytes.count {
-        let object =
-            UInt32(bytes[offset])
-            | UInt32(bytes[offset + 1]) << 8
-            | UInt32(bytes[offset + 2]) << 16
-            | UInt32(bytes[offset + 3]) << 24
-        let sizeAndOpcode =
-            UInt32(bytes[offset + 4])
-            | UInt32(bytes[offset + 5]) << 8
-            | UInt32(bytes[offset + 6]) << 16
-            | UInt32(bytes[offset + 7]) << 24
-        let size = Int(sizeAndOpcode >> 16)
-        guard size >= 8, offset + size <= bytes.count else {
-            break
+        while offset + 8 <= bytes.count {
+            let object =
+                UInt32(bytes[offset])
+                | UInt32(bytes[offset + 1]) << 8
+                | UInt32(bytes[offset + 2]) << 16
+                | UInt32(bytes[offset + 3]) << 24
+            let sizeAndOpcode =
+                UInt32(bytes[offset + 4])
+                | UInt32(bytes[offset + 5]) << 8
+                | UInt32(bytes[offset + 6]) << 16
+                | UInt32(bytes[offset + 7]) << 24
+            let size = Int(sizeAndOpcode >> 16)
+            guard size >= 8, offset + size <= bytes.count else {
+                break
+            }
+            if object == 1 && UInt16(truncatingIfNeeded: sizeAndOpcode) == 0 { return messages }
+            messages.append((object, UInt16(truncatingIfNeeded: sizeAndOpcode)))
+            offset += size
         }
-        messages.append((object, UInt16(truncatingIfNeeded: sizeAndOpcode)))
-        offset += size
     }
+    Issue.record("missing display sync marker")
     return messages
 }
 
@@ -500,17 +510,9 @@ private func drainWaylandMessages(
                     DesiredGlobal<WlCompositorClient>(),
                 ]))
 
-        for _ in 0..<50 {
-            _ = pumpClient(privileged)
-            _ = pumpClient(ordinary)
-            server.dispatch()
-            server.flushClients()
-            if privilegedRegistry.singleton(WlOutputClient.self) != nil,
-                ordinaryRegistry.singleton(WlCompositorClient.self) != nil
-            {
-                break
-            }
-        }
+        // A negative visibility assertion requires both complete advertisements.
+        try deliverThroughSync(privileged, server)
+        try deliverThroughSync(ordinary, server)
 
         #expect(
             privilegedRegistry.singleton(WlOutputClient.self) != nil)
@@ -599,7 +601,7 @@ private func drainWaylandMessages(
 
         // ── Pump both peers until the output burst has arrived (or give up). ──
         for _ in 0..<50 {
-            pumpClient(client)  // flush client requests, read+dispatch client events
+            pumpClient(client)
             server.dispatch()  // process client requests (get_registry, bind)
             server.flushClients()  // push server events to the socket
             if receiver.doneCount > 0 { break }
@@ -686,7 +688,12 @@ private func drainWaylandMessages(
             }
             server.dispatch()
             server.flushClients()
-            if tracker.ownerIDs.count == 4 { break }
+            // The owner can finish binding before either UI endpoint runs.
+            if tracker.ownerIDs.count == 4,
+                registries.allSatisfy({ $0.instances(WlOutputClient.self).count == 2 })
+            {
+                break
+            }
         }
 
         #expect(tracker.ownerIDs.count == 4)
@@ -815,11 +822,7 @@ private func drainWaylandMessages(
             "get_registry")
         _ = registry
 
-        for _ in 0..<50 where compositor == nil {
-            pumpClient(client)
-            server.dispatch()
-            server.flushClients()
-        }
+        try deliverThroughSync(client, server)
         let liveCompositor = try #require(compositor)
         let surface = try liveCompositor.createSurface()
         #expect(surface.version == 1)
@@ -1073,9 +1076,8 @@ private func drainWaylandMessages(
             point_lo: 9)
 
         _ = try presentation.feedback(surface: surface)
-        let flushResult = client.flush()
-        #expect(flushResult >= 0 || errno == EAGAIN)
-
+        let marker = try client.synchronize()
+        defer { withExtendedLifetime(marker) {} }
         let messages = drainWaylandMessages(from: observer)
         let pairs = Set(
             messages.map {
@@ -1170,11 +1172,7 @@ private func drainWaylandMessages(
             "get_registry")
         _ = registry
 
-        for _ in 0..<50 where compositor == nil {
-            pumpClient(client)
-            server.dispatch()
-            server.flushClients()
-        }
+        try deliverThroughSync(client, server)
         let liveCompositor = try #require(compositor)
         try #require(liveCompositor.version == expected)
         try #require(registry.singleton(WlFixesClient.self)?.version == fixes)
@@ -1306,18 +1304,13 @@ private func drainWaylandMessages(
             height: 2,
             stride: 8,
             format: .xrgb8888)
-        let argbID = try unsafe argb.withUnsafeNativeProxy {
-            unsafe wl_proxy_get_id($0)
-        }
-        let xrgbID = try unsafe xrgb.withUnsafeNativeProxy {
-            unsafe wl_proxy_get_id($0)
-        }
-
         for _ in 0..<10 {
             pumpClient(client)
             server.dispatch()
             server.flushClients()
         }
+        let argbID = try proxyID(argb)
+        let xrgbID = try proxyID(xrgb)
         let argbReference = try #require(
             server.reference(on: serverClient, id: argbID, interface: WlBufferServer.self))
         let xrgbReference = try #require(

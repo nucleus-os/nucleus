@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for ext_background_effect_manager_v1.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package import WaylandProtocolTypes
 package enum ExtBackgroundEffectManagerV1Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
@@ -17,22 +17,32 @@ package enum ExtBackgroundEffectManagerV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ExtBackgroundEffectManagerV1Client {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_ext_background_effect_manager_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func getBackgroundEffect(surface: WaylandProxy<WlSurfaceClient>) throws(WaylandProxyError) -> WaylandProxy<ExtBackgroundEffectSurfaceV1Client> {
-        let _proxy = try unsafe requireNativeProxy()
-        let _surfaceProxy = try unsafe surface.requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_ext_background_effect_manager_v1_get_background_effect(_proxy, _surfaceProxy) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _surfaceKey = try surface.checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _surfaceProxy = try unsafe native.proxy(_surfaceKey)
+            guard let _created = unsafe swift_wayland_client_request_ext_background_effect_manager_v1_get_background_effect(_proxy, _surfaceProxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, ExtBackgroundEffectSurfaceV1Client.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, ExtBackgroundEffectSurfaceV1Client.self, retaining: [surface])
+        return WaylandProxy<ExtBackgroundEffectSurfaceV1Client>(session: session, route: _route, retaining: [self] + ([surface] as [AnyObject?]).compactMap {
+                $0
+            })
     }
 }
 @MainActor
@@ -40,31 +50,30 @@ package protocol ExtBackgroundEffectManagerV1Events: AnyObject {
     func capabilities(_ proxy: WaylandBorrowedProxy<ExtBackgroundEffectManagerV1Client>, flags: ExtBackgroundEffectManagerV1Capability)
 }
 package extension ExtBackgroundEffectManagerV1Client {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_ext_background_effect_manager_v1_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_ext_background_effect_manager_v1_events> = {
         let p = UnsafeMutablePointer<swift_wayland_ext_background_effect_manager_v1_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_ext_background_effect_manager_v1_events())
         unsafe p.pointee.capabilities = capabilities_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any ExtBackgroundEffectManagerV1Events? {
-        context.owner as? any ExtBackgroundEffectManagerV1Events
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let capabilities_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, flags in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let capabilities_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, flags in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_flags: ExtBackgroundEffectManagerV1Capability = ExtBackgroundEffectManagerV1Capability(rawValue: flags)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ExtBackgroundEffectManagerV1Events else {
+                return
+            }
+            h.capabilities(WaylandBorrowedProxy<ExtBackgroundEffectManagerV1Client>(target), flags: _v_flags)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.capabilities(WaylandBorrowedProxy<ExtBackgroundEffectManagerV1Client>(proxy), flags: ExtBackgroundEffectManagerV1Capability(rawValue: flags))
     }
 }
 package extension WaylandProxy where Interface == ExtBackgroundEffectManagerV1Client {
     func installListener(_ owner: any ExtBackgroundEffectManagerV1Events) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, ExtBackgroundEffectManagerV1Client.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

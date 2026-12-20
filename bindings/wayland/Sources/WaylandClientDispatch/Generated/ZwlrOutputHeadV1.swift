@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for zwlr_output_head_v1.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package import WaylandProtocolTypes
 package enum ZwlrOutputHeadV1Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
@@ -21,13 +21,16 @@ package extension WaylandProxy where Interface == ZwlrOutputHeadV1Client {
             throw .unsupportedVersion(
                 required: 3, actual: version)
         }
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_zwlr_output_head_v1_release(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
 }
 @MainActor
@@ -48,7 +51,7 @@ package protocol ZwlrOutputHeadV1Events: AnyObject {
     func adaptiveSync(_ proxy: WaylandBorrowedProxy<ZwlrOutputHeadV1Client>, state: ZwlrOutputHeadV1AdaptiveSyncState)
 }
 package extension ZwlrOutputHeadV1Client {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_zwlr_output_head_v1_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_zwlr_output_head_v1_events> = {
         let p = UnsafeMutablePointer<swift_wayland_zwlr_output_head_v1_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_zwlr_output_head_v1_events())
         unsafe p.pointee.name = name_impl
@@ -67,156 +70,174 @@ package extension ZwlrOutputHeadV1Client {
         unsafe p.pointee.adaptive_sync = adaptiveSync_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any ZwlrOutputHeadV1Events? {
-        context.owner as? any ZwlrOutputHeadV1Events
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let name_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UnsafePointer<CChar>?) -> Void = { data, proxy, name in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let name_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UnsafePointer<CChar>?) -> Void = { data, proxy, name in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_name: String = unsafe String(cString: name!)
+        let target = _context.target
+        _context.native.post(bytes: _v_name.utf8.count, rights: 0) { session in
+            guard let h = target.owner as? any ZwlrOutputHeadV1Events else {
+                return
+            }
+            h.name(WaylandBorrowedProxy<ZwlrOutputHeadV1Client>(target), name: _v_name)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.name(WaylandBorrowedProxy<ZwlrOutputHeadV1Client>(proxy), name: unsafe String(cString: name!))
     }
-    private static let description_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UnsafePointer<CChar>?) -> Void = { data, proxy, description in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let description_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UnsafePointer<CChar>?) -> Void = { data, proxy, description in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_description: String = unsafe String(cString: description!)
+        let target = _context.target
+        _context.native.post(bytes: _v_description.utf8.count, rights: 0) { session in
+            guard let h = target.owner as? any ZwlrOutputHeadV1Events else {
+                return
+            }
+            h.description(WaylandBorrowedProxy<ZwlrOutputHeadV1Client>(target), description: _v_description)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.description(WaylandBorrowedProxy<ZwlrOutputHeadV1Client>(proxy), description: unsafe String(cString: description!))
     }
-    private static let physicalSize_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32, Int32) -> Void = { data, proxy, width, height in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let physicalSize_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32, Int32) -> Void = { data, proxy, width, height in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_width: Int32 = width
+        let _v_height: Int32 = height
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwlrOutputHeadV1Events else {
+                return
+            }
+            h.physicalSize(WaylandBorrowedProxy<ZwlrOutputHeadV1Client>(target), width: _v_width, height: _v_height)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.physicalSize(WaylandBorrowedProxy<ZwlrOutputHeadV1Client>(proxy), width: width, height: height)
     }
-    private static let mode_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, OpaquePointer?) -> Void = { data, proxy, mode in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
+    private static let mode_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, OpaquePointer?) -> Void = { data, proxy, mode in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        guard let _route_mode = unsafe _context.native.child(mode!, ZwlrOutputModeV1Client.self) else {
             return
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        let _child_mode: WaylandProxy<ZwlrOutputModeV1Client> = unsafe WaylandProxy<ZwlrOutputModeV1Client>(adopting: mode!, connectionLifetime: listenerContext.connectionLifetime)
-        guard let h = handler(listenerContext) else {
-            return
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            let _v_mode = WaylandProxy<ZwlrOutputModeV1Client>(session: session, route: _route_mode)
+            guard let h = target.owner as? any ZwlrOutputHeadV1Events else {
+                return
+            }
+            h.mode(WaylandBorrowedProxy<ZwlrOutputHeadV1Client>(target), mode: _v_mode)
         }
-        unsafe h.mode(WaylandBorrowedProxy<ZwlrOutputHeadV1Client>(proxy), mode: _child_mode)
     }
-    private static let enabled_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32) -> Void = { data, proxy, enabled in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let enabled_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32) -> Void = { data, proxy, enabled in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_enabled: Int32 = enabled
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwlrOutputHeadV1Events else {
+                return
+            }
+            h.enabled(WaylandBorrowedProxy<ZwlrOutputHeadV1Client>(target), enabled: _v_enabled)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.enabled(WaylandBorrowedProxy<ZwlrOutputHeadV1Client>(proxy), enabled: enabled)
     }
-    private static let currentMode_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, OpaquePointer?) -> Void = { data, proxy, mode in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
+    private static let currentMode_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, OpaquePointer?) -> Void = { data, proxy, mode in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        guard let _object_mode = unsafe _context.native.route(mode) else {
             return
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
+        let _v_mode: WaylandBorrowedProxy<ZwlrOutputModeV1Client> = WaylandBorrowedProxy<ZwlrOutputModeV1Client>(_object_mode)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwlrOutputHeadV1Events else {
+                return
+            }
+            h.currentMode(WaylandBorrowedProxy<ZwlrOutputHeadV1Client>(target), mode: _v_mode)
         }
-        unsafe h.currentMode(WaylandBorrowedProxy<ZwlrOutputHeadV1Client>(proxy), mode: WaylandBorrowedProxy<ZwlrOutputModeV1Client>(mode!))
     }
-    private static let position_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32, Int32) -> Void = { data, proxy, x, y in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let position_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32, Int32) -> Void = { data, proxy, x, y in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_x: Int32 = x
+        let _v_y: Int32 = y
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwlrOutputHeadV1Events else {
+                return
+            }
+            h.position(WaylandBorrowedProxy<ZwlrOutputHeadV1Client>(target), x: _v_x, y: _v_y)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.position(WaylandBorrowedProxy<ZwlrOutputHeadV1Client>(proxy), x: x, y: y)
     }
-    private static let transform_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32) -> Void = { data, proxy, transform in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let transform_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32) -> Void = { data, proxy, transform in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_transform: WlOutputTransform = WlOutputTransform(rawValue: UInt32(bitPattern: transform))
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwlrOutputHeadV1Events else {
+                return
+            }
+            h.transform(WaylandBorrowedProxy<ZwlrOutputHeadV1Client>(target), transform: _v_transform)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.transform(WaylandBorrowedProxy<ZwlrOutputHeadV1Client>(proxy), transform: WlOutputTransform(rawValue: UInt32(bitPattern: transform)))
     }
-    private static let scale_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, wl_fixed_t) -> Void = { data, proxy, scale in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let scale_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, wl_fixed_t) -> Void = { data, proxy, scale in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_scale: Double = swift_wayland_fixed_to_double(scale)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwlrOutputHeadV1Events else {
+                return
+            }
+            h.scale(WaylandBorrowedProxy<ZwlrOutputHeadV1Client>(target), scale: _v_scale)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.scale(WaylandBorrowedProxy<ZwlrOutputHeadV1Client>(proxy), scale: swift_wayland_fixed_to_double(scale))
     }
-    private static let finished_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let finished_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwlrOutputHeadV1Events else {
+                return
+            }
+            h.finished(WaylandBorrowedProxy<ZwlrOutputHeadV1Client>(target))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.finished(WaylandBorrowedProxy<ZwlrOutputHeadV1Client>(proxy))
     }
-    private static let make_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UnsafePointer<CChar>?) -> Void = { data, proxy, make in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let make_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UnsafePointer<CChar>?) -> Void = { data, proxy, make in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_make: String = unsafe String(cString: make!)
+        let target = _context.target
+        _context.native.post(bytes: _v_make.utf8.count, rights: 0) { session in
+            guard let h = target.owner as? any ZwlrOutputHeadV1Events else {
+                return
+            }
+            h.make(WaylandBorrowedProxy<ZwlrOutputHeadV1Client>(target), make: _v_make)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.make(WaylandBorrowedProxy<ZwlrOutputHeadV1Client>(proxy), make: unsafe String(cString: make!))
     }
-    private static let model_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UnsafePointer<CChar>?) -> Void = { data, proxy, model in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let model_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UnsafePointer<CChar>?) -> Void = { data, proxy, model in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_model: String = unsafe String(cString: model!)
+        let target = _context.target
+        _context.native.post(bytes: _v_model.utf8.count, rights: 0) { session in
+            guard let h = target.owner as? any ZwlrOutputHeadV1Events else {
+                return
+            }
+            h.model(WaylandBorrowedProxy<ZwlrOutputHeadV1Client>(target), model: _v_model)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.model(WaylandBorrowedProxy<ZwlrOutputHeadV1Client>(proxy), model: unsafe String(cString: model!))
     }
-    private static let serialNumber_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UnsafePointer<CChar>?) -> Void = { data, proxy, serial_number in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let serialNumber_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UnsafePointer<CChar>?) -> Void = { data, proxy, serial_number in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_serial_number: String = unsafe String(cString: serial_number!)
+        let target = _context.target
+        _context.native.post(bytes: _v_serial_number.utf8.count, rights: 0) { session in
+            guard let h = target.owner as? any ZwlrOutputHeadV1Events else {
+                return
+            }
+            h.serialNumber(WaylandBorrowedProxy<ZwlrOutputHeadV1Client>(target), serial_number: _v_serial_number)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.serialNumber(WaylandBorrowedProxy<ZwlrOutputHeadV1Client>(proxy), serial_number: unsafe String(cString: serial_number!))
     }
-    private static let adaptiveSync_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, state in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let adaptiveSync_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, state in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_state: ZwlrOutputHeadV1AdaptiveSyncState = ZwlrOutputHeadV1AdaptiveSyncState(rawValue: state)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwlrOutputHeadV1Events else {
+                return
+            }
+            h.adaptiveSync(WaylandBorrowedProxy<ZwlrOutputHeadV1Client>(target), state: _v_state)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.adaptiveSync(WaylandBorrowedProxy<ZwlrOutputHeadV1Client>(proxy), state: ZwlrOutputHeadV1AdaptiveSyncState(rawValue: state))
     }
 }
 package extension WaylandProxy where Interface == ZwlrOutputHeadV1Client {
     func installListener(_ owner: any ZwlrOutputHeadV1Events) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, ZwlrOutputHeadV1Client.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

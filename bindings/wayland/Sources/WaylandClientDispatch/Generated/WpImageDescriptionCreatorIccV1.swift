@@ -16,26 +16,33 @@ package enum WpImageDescriptionCreatorIccV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == WpImageDescriptionCreatorIccV1Client {
     func create() throws(WaylandProxyError) -> WaylandProxy<WpImageDescriptionV1Client> {
-        let _proxy = try unsafe requireNativeProxy()
-        let _result = try { () throws(WaylandProxyError) -> WaylandProxy<WpImageDescriptionV1Client> in
+        let _key = try checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             guard let _created = unsafe swift_wayland_client_request_wp_image_description_creator_icc_v1_create(_proxy) else {
                 throw WaylandProxyError.proxyCreationFailed
             }
-            return unsafe makeOwnedProxy(
-                adopting: _created, WpImageDescriptionV1Client.self, retaining: [])
-        }()
-        try unsafe invalidateAfterProtocolDestructor()
-        return _result
+            try unsafe native.adopt(_created, _route, WpImageDescriptionV1Client.self)
+        }
+        invalidate()
+        return WaylandProxy<WpImageDescriptionV1Client>(session: session, route: _route, retaining: [self])
     }
     func setIccFile(icc_profile: consuming WaylandClientOwnedFileDescriptor, offset: UInt32, length: UInt32) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _icc_profileDescriptor = icc_profile.take()
-        defer {
-            WaylandClientOwnedFileDescriptor.closeTransferred(
-                _icc_profileDescriptor)
+        let _key = try checkedID(in: session)
+        let _icc_profileRight = ClientRight(icc_profile.take())
+        try session.send(bytes: 0, rights: 1) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _icc_profileDescriptor = _icc_profileRight.take()
+            defer {
+                WaylandClientOwnedFileDescriptor.closeTransferred(_icc_profileDescriptor)
+            }
+            unsafe swift_wayland_client_request_wp_image_description_creator_icc_v1_set_icc_file(_proxy, _icc_profileDescriptor, offset, length)
+            return
         }
-        unsafe swift_wayland_client_request_wp_image_description_creator_icc_v1_set_icc_file(_proxy, _icc_profileDescriptor, offset, length)
-        return
     }
 }
 #endif

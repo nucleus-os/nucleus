@@ -16,33 +16,45 @@ package enum ZwpVirtualKeyboardV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ZwpVirtualKeyboardV1Client {
     func keymap(format: UInt32, fd: consuming WaylandClientOwnedFileDescriptor, size: UInt32) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _fdDescriptor = fd.take()
-        defer {
-            WaylandClientOwnedFileDescriptor.closeTransferred(
-                _fdDescriptor)
+        let _key = try checkedID(in: session)
+        let _fdRight = ClientRight(fd.take())
+        try session.send(bytes: 0, rights: 1) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _fdDescriptor = _fdRight.take()
+            defer {
+                WaylandClientOwnedFileDescriptor.closeTransferred(_fdDescriptor)
+            }
+            unsafe swift_wayland_client_request_zwp_virtual_keyboard_v1_keymap(_proxy, format, _fdDescriptor, size)
+            return
         }
-        unsafe swift_wayland_client_request_zwp_virtual_keyboard_v1_keymap(_proxy, format, _fdDescriptor, size)
-        return
     }
     func key(time: UInt32, key: UInt32, state: UInt32) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_zwp_virtual_keyboard_v1_key(_proxy, time, key, state)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_zwp_virtual_keyboard_v1_key(_proxy, time, key, state)
+            return
+        }
     }
     func modifiers(mods_depressed: UInt32, mods_latched: UInt32, mods_locked: UInt32, group: UInt32) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_zwp_virtual_keyboard_v1_modifiers(_proxy, mods_depressed, mods_latched, mods_locked, group)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_zwp_virtual_keyboard_v1_modifiers(_proxy, mods_depressed, mods_latched, mods_locked, group)
+            return
+        }
     }
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_zwp_virtual_keyboard_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
 }
 #endif

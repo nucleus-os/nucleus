@@ -16,35 +16,49 @@ package enum WpLinuxDrmSyncobjManagerV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == WpLinuxDrmSyncobjManagerV1Client {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_wp_linux_drm_syncobj_manager_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func getSurface(surface: WaylandProxy<WlSurfaceClient>) throws(WaylandProxyError) -> WaylandProxy<WpLinuxDrmSyncobjSurfaceV1Client> {
-        let _proxy = try unsafe requireNativeProxy()
-        let _surfaceProxy = try unsafe surface.requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_wp_linux_drm_syncobj_manager_v1_get_surface(_proxy, _surfaceProxy) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _surfaceKey = try surface.checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _surfaceProxy = try unsafe native.proxy(_surfaceKey)
+            guard let _created = unsafe swift_wayland_client_request_wp_linux_drm_syncobj_manager_v1_get_surface(_proxy, _surfaceProxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, WpLinuxDrmSyncobjSurfaceV1Client.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, WpLinuxDrmSyncobjSurfaceV1Client.self, retaining: [surface])
+        return WaylandProxy<WpLinuxDrmSyncobjSurfaceV1Client>(session: session, route: _route, retaining: [self] + ([surface] as [AnyObject?]).compactMap {
+                $0
+            })
     }
     func importTimeline(fd: consuming WaylandClientOwnedFileDescriptor) throws(WaylandProxyError) -> WaylandProxy<WpLinuxDrmSyncobjTimelineV1Client> {
-        let _proxy = try unsafe requireNativeProxy()
-        let _fdDescriptor = fd.take()
-        defer {
-            WaylandClientOwnedFileDescriptor.closeTransferred(
-                _fdDescriptor)
+        let _key = try checkedID(in: session)
+        let _fdRight = ClientRight(fd.take())
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 1) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _fdDescriptor = _fdRight.take()
+            defer {
+                WaylandClientOwnedFileDescriptor.closeTransferred(_fdDescriptor)
+            }
+            guard let _created = unsafe swift_wayland_client_request_wp_linux_drm_syncobj_manager_v1_import_timeline(_proxy, _fdDescriptor) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, WpLinuxDrmSyncobjTimelineV1Client.self)
         }
-        guard let _created = unsafe swift_wayland_client_request_wp_linux_drm_syncobj_manager_v1_import_timeline(_proxy, _fdDescriptor) else {
-            throw WaylandProxyError.proxyCreationFailed
-        }
-        return unsafe makeOwnedProxy(
-            adopting: _created, WpLinuxDrmSyncobjTimelineV1Client.self, retaining: [])
+        return WaylandProxy<WpLinuxDrmSyncobjTimelineV1Client>(session: session, route: _route, retaining: [self])
     }
 }
 #endif

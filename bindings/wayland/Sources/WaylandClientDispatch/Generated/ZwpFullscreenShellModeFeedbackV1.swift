@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for zwp_fullscreen_shell_mode_feedback_v1.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package enum ZwpFullscreenShellModeFeedbackV1Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwp_fullscreen_shell_mode_feedback_v1())
@@ -21,7 +21,7 @@ package protocol ZwpFullscreenShellModeFeedbackV1Events: AnyObject {
     func presentCancelled(_ proxy: WaylandBorrowedProxy<ZwpFullscreenShellModeFeedbackV1Client>)
 }
 package extension ZwpFullscreenShellModeFeedbackV1Client {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_zwp_fullscreen_shell_mode_feedback_v1_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_zwp_fullscreen_shell_mode_feedback_v1_events> = {
         let p = UnsafeMutablePointer<swift_wayland_zwp_fullscreen_shell_mode_feedback_v1_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_zwp_fullscreen_shell_mode_feedback_v1_events())
         unsafe p.pointee.mode_successful = modeSuccessful_impl
@@ -29,45 +29,43 @@ package extension ZwpFullscreenShellModeFeedbackV1Client {
         unsafe p.pointee.present_cancelled = presentCancelled_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any ZwpFullscreenShellModeFeedbackV1Events? {
-        context.owner as? any ZwpFullscreenShellModeFeedbackV1Events
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let modeSuccessful_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let modeSuccessful_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwpFullscreenShellModeFeedbackV1Events else {
+                return
+            }
+            h.modeSuccessful(WaylandBorrowedProxy<ZwpFullscreenShellModeFeedbackV1Client>(target))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.modeSuccessful(WaylandBorrowedProxy<ZwpFullscreenShellModeFeedbackV1Client>(proxy))
     }
-    private static let modeFailed_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let modeFailed_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwpFullscreenShellModeFeedbackV1Events else {
+                return
+            }
+            h.modeFailed(WaylandBorrowedProxy<ZwpFullscreenShellModeFeedbackV1Client>(target))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.modeFailed(WaylandBorrowedProxy<ZwpFullscreenShellModeFeedbackV1Client>(proxy))
     }
-    private static let presentCancelled_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let presentCancelled_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwpFullscreenShellModeFeedbackV1Events else {
+                return
+            }
+            h.presentCancelled(WaylandBorrowedProxy<ZwpFullscreenShellModeFeedbackV1Client>(target))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.presentCancelled(WaylandBorrowedProxy<ZwpFullscreenShellModeFeedbackV1Client>(proxy))
     }
 }
 package extension WaylandProxy where Interface == ZwpFullscreenShellModeFeedbackV1Client {
     func installListener(_ owner: any ZwpFullscreenShellModeFeedbackV1Events) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, ZwpFullscreenShellModeFeedbackV1Client.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

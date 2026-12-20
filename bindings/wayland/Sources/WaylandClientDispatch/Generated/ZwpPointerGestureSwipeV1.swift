@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for zwp_pointer_gesture_swipe_v1.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package enum ZwpPointerGestureSwipeV1Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwp_pointer_gesture_swipe_v1())
@@ -16,13 +16,16 @@ package enum ZwpPointerGestureSwipeV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ZwpPointerGestureSwipeV1Client {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_zwp_pointer_gesture_swipe_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
 }
 @MainActor
@@ -32,7 +35,7 @@ package protocol ZwpPointerGestureSwipeV1Events: AnyObject {
     func end(_ proxy: WaylandBorrowedProxy<ZwpPointerGestureSwipeV1Client>, serial: UInt32, time: UInt32, cancelled: Int32)
 }
 package extension ZwpPointerGestureSwipeV1Client {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_zwp_pointer_gesture_swipe_v1_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_zwp_pointer_gesture_swipe_v1_events> = {
         let p = UnsafeMutablePointer<swift_wayland_zwp_pointer_gesture_swipe_v1_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_zwp_pointer_gesture_swipe_v1_events())
         unsafe p.pointee.begin = begin_impl
@@ -40,45 +43,56 @@ package extension ZwpPointerGestureSwipeV1Client {
         unsafe p.pointee.end = end_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any ZwpPointerGestureSwipeV1Events? {
-        context.owner as? any ZwpPointerGestureSwipeV1Events
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let begin_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UInt32, OpaquePointer?, UInt32) -> Void = { data, proxy, serial, time, surface, fingers in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
+    private static let begin_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UInt32, OpaquePointer?, UInt32) -> Void = { data, proxy, serial, time, surface, fingers in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_serial: UInt32 = serial
+        let _v_time: UInt32 = time
+        guard let _object_surface = unsafe _context.native.route(surface) else {
             return
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
+        let _v_surface: WaylandBorrowedProxy<WlSurfaceClient> = WaylandBorrowedProxy<WlSurfaceClient>(_object_surface)
+        let _v_fingers: UInt32 = fingers
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwpPointerGestureSwipeV1Events else {
+                return
+            }
+            h.begin(WaylandBorrowedProxy<ZwpPointerGestureSwipeV1Client>(target), serial: _v_serial, time: _v_time, surface: _v_surface, fingers: _v_fingers)
         }
-        unsafe h.begin(WaylandBorrowedProxy<ZwpPointerGestureSwipeV1Client>(proxy), serial: serial, time: time, surface: WaylandBorrowedProxy<WlSurfaceClient>(surface!), fingers: fingers)
     }
-    private static let update_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, wl_fixed_t, wl_fixed_t) -> Void = { data, proxy, time, dx, dy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let update_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, wl_fixed_t, wl_fixed_t) -> Void = { data, proxy, time, dx, dy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_time: UInt32 = time
+        let _v_dx: Double = swift_wayland_fixed_to_double(dx)
+        let _v_dy: Double = swift_wayland_fixed_to_double(dy)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwpPointerGestureSwipeV1Events else {
+                return
+            }
+            h.update(WaylandBorrowedProxy<ZwpPointerGestureSwipeV1Client>(target), time: _v_time, dx: _v_dx, dy: _v_dy)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.update(WaylandBorrowedProxy<ZwpPointerGestureSwipeV1Client>(proxy), time: time, dx: swift_wayland_fixed_to_double(dx), dy: swift_wayland_fixed_to_double(dy))
     }
-    private static let end_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UInt32, Int32) -> Void = { data, proxy, serial, time, cancelled in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let end_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UInt32, Int32) -> Void = { data, proxy, serial, time, cancelled in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_serial: UInt32 = serial
+        let _v_time: UInt32 = time
+        let _v_cancelled: Int32 = cancelled
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwpPointerGestureSwipeV1Events else {
+                return
+            }
+            h.end(WaylandBorrowedProxy<ZwpPointerGestureSwipeV1Client>(target), serial: _v_serial, time: _v_time, cancelled: _v_cancelled)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.end(WaylandBorrowedProxy<ZwpPointerGestureSwipeV1Client>(proxy), serial: serial, time: time, cancelled: cancelled)
     }
 }
 package extension WaylandProxy where Interface == ZwpPointerGestureSwipeV1Client {
     func installListener(_ owner: any ZwpPointerGestureSwipeV1Events) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, ZwpPointerGestureSwipeV1Client.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

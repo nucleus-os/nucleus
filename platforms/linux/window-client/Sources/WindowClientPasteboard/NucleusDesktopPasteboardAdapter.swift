@@ -296,7 +296,7 @@ struct NucleusDesktopPasteboardResourceCounts: Equatable {
             throw .transport("failed to set the Wayland selection")
         }
         selectedSourceKey = sourceKey
-        try flush(operation: "write-selection")
+        try checkTransport(operation: "write-selection")
     }
 
     package func clear() async throws(PasteboardFailure) {
@@ -307,7 +307,7 @@ struct NucleusDesktopPasteboardResourceCounts: Equatable {
             throw .transport("failed to clear the Wayland selection")
         }
         selectedSourceKey = nil
-        try flush(operation: "clear-selection")
+        try checkTransport(operation: "clear-selection")
     }
 
     package func shutdown() {
@@ -383,7 +383,7 @@ struct NucleusDesktopPasteboardResourceCounts: Equatable {
         }
         readRequestTokens[requestID] = token
         do {
-            try flush(operation: "read-selection")
+            try checkTransport(operation: "read-selection")
         } catch let failure {
             transferExecutor.failRead(
                 token: token,
@@ -454,14 +454,14 @@ struct NucleusDesktopPasteboardResourceCounts: Equatable {
         try? source.proxy.destroy()
     }
 
-    private func flush(
+    private func checkTransport(
         operation: String
     ) throws(PasteboardFailure) {
-        let result = client.flush()
-        guard result < 0, errno != EAGAIN else { return }
+        let result = client.transportError
+        guard result != 0 else { return }
         throw .transport(
-            "\(operation) flush failed: "
-                + (unsafe String(cString: strerror(errno))))
+            "\(operation) transport failed: "
+                + (unsafe String(cString: strerror(result))))
     }
 
     private nonisolated static func pasteboardFailure(

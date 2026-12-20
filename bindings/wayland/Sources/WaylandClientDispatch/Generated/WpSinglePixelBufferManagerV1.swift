@@ -16,21 +16,28 @@ package enum WpSinglePixelBufferManagerV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == WpSinglePixelBufferManagerV1Client {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_wp_single_pixel_buffer_manager_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func createU32RgbaBuffer(r: UInt32, g: UInt32, b: UInt32, a: UInt32) throws(WaylandProxyError) -> WaylandProxy<WlBufferClient> {
-        let _proxy = try unsafe requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_wp_single_pixel_buffer_manager_v1_create_u32_rgba_buffer(_proxy, r, g, b, a) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            guard let _created = unsafe swift_wayland_client_request_wp_single_pixel_buffer_manager_v1_create_u32_rgba_buffer(_proxy, r, g, b, a) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, WlBufferClient.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, WlBufferClient.self, retaining: [])
+        return WaylandProxy<WlBufferClient>(session: session, route: _route, retaining: [self])
     }
 }
 #endif

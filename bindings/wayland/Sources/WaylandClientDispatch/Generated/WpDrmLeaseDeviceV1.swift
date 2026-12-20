@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for wp_drm_lease_device_v1.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package enum WpDrmLeaseDeviceV1Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_wp_drm_lease_device_v1())
@@ -16,17 +16,24 @@ package enum WpDrmLeaseDeviceV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == WpDrmLeaseDeviceV1Client {
     func createLeaseRequest() throws(WaylandProxyError) -> WaylandProxy<WpDrmLeaseRequestV1Client> {
-        let _proxy = try unsafe requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_wp_drm_lease_device_v1_create_lease_request(_proxy) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            guard let _created = unsafe swift_wayland_client_request_wp_drm_lease_device_v1_create_lease_request(_proxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, WpDrmLeaseRequestV1Client.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, WpDrmLeaseRequestV1Client.self, retaining: [])
+        return WaylandProxy<WpDrmLeaseRequestV1Client>(session: session, route: _route, retaining: [self])
     }
     func release() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_wp_drm_lease_device_v1_release(_proxy)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_wp_drm_lease_device_v1_release(_proxy)
+            return
+        }
     }
 }
 @MainActor
@@ -37,7 +44,7 @@ package protocol WpDrmLeaseDeviceV1Events: AnyObject {
     func released(_ proxy: WaylandBorrowedProxy<WpDrmLeaseDeviceV1Client>)
 }
 package extension WpDrmLeaseDeviceV1Client {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_wp_drm_lease_device_v1_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_wp_drm_lease_device_v1_events> = {
         let p = UnsafeMutablePointer<swift_wayland_wp_drm_lease_device_v1_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_wp_drm_lease_device_v1_events())
         unsafe p.pointee.drm_fd = drmFd_impl
@@ -46,57 +53,58 @@ package extension WpDrmLeaseDeviceV1Client {
         unsafe p.pointee.released = released_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any WpDrmLeaseDeviceV1Events? {
-        context.owner as? any WpDrmLeaseDeviceV1Events
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let drmFd_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32) -> Void = { data, proxy, fd in
-        let _owned_fd = WaylandClientOwnedFileDescriptor(fd)
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let drmFd_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32) -> Void = { data, proxy, fd in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _right_fd = ClientRight(fd)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 1) { session in
+            guard let h = target.owner as? any WpDrmLeaseDeviceV1Events else {
+                return
+            }
+            h.drmFd(WaylandBorrowedProxy<WpDrmLeaseDeviceV1Client>(target), fd: WaylandClientOwnedFileDescriptor(_right_fd.take()))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.drmFd(WaylandBorrowedProxy<WpDrmLeaseDeviceV1Client>(proxy), fd: _owned_fd)
     }
-    private static let connector_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, OpaquePointer?) -> Void = { data, proxy, id in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
+    private static let connector_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, OpaquePointer?) -> Void = { data, proxy, id in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        guard let _route_id = unsafe _context.native.child(id!, WpDrmLeaseConnectorV1Client.self) else {
             return
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        let _child_id: WaylandProxy<WpDrmLeaseConnectorV1Client> = unsafe WaylandProxy<WpDrmLeaseConnectorV1Client>(adopting: id!, connectionLifetime: listenerContext.connectionLifetime)
-        guard let h = handler(listenerContext) else {
-            return
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            let _v_id = WaylandProxy<WpDrmLeaseConnectorV1Client>(session: session, route: _route_id)
+            guard let h = target.owner as? any WpDrmLeaseDeviceV1Events else {
+                return
+            }
+            h.connector(WaylandBorrowedProxy<WpDrmLeaseDeviceV1Client>(target), id: _v_id)
         }
-        unsafe h.connector(WaylandBorrowedProxy<WpDrmLeaseDeviceV1Client>(proxy), id: _child_id)
     }
-    private static let done_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let done_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WpDrmLeaseDeviceV1Events else {
+                return
+            }
+            h.done(WaylandBorrowedProxy<WpDrmLeaseDeviceV1Client>(target))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.done(WaylandBorrowedProxy<WpDrmLeaseDeviceV1Client>(proxy))
     }
-    private static let released_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let released_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WpDrmLeaseDeviceV1Events else {
+                return
+            }
+            h.released(WaylandBorrowedProxy<WpDrmLeaseDeviceV1Client>(target))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.released(WaylandBorrowedProxy<WpDrmLeaseDeviceV1Client>(proxy))
     }
 }
 package extension WaylandProxy where Interface == WpDrmLeaseDeviceV1Client {
     func installListener(_ owner: any WpDrmLeaseDeviceV1Events) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, WpDrmLeaseDeviceV1Client.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

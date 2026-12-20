@@ -16,39 +16,54 @@ package enum WpSecurityContextV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == WpSecurityContextV1Client {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_wp_security_context_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func setSandboxEngine(name: String) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        return try name.withCString { (_nameCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
-            unsafe swift_wayland_client_request_wp_security_context_v1_set_sandbox_engine(_proxy, _nameCString)
-            return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: name.utf8.count, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            return try name.withCString { (_nameCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
+                unsafe swift_wayland_client_request_wp_security_context_v1_set_sandbox_engine(_proxy, _nameCString)
+                return
+            }
         }
     }
     func setAppId(app_id: String) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        return try app_id.withCString { (_app_idCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
-            unsafe swift_wayland_client_request_wp_security_context_v1_set_app_id(_proxy, _app_idCString)
-            return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: app_id.utf8.count, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            return try app_id.withCString { (_app_idCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
+                unsafe swift_wayland_client_request_wp_security_context_v1_set_app_id(_proxy, _app_idCString)
+                return
+            }
         }
     }
     func setInstanceId(instance_id: String) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        return try instance_id.withCString { (_instance_idCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
-            unsafe swift_wayland_client_request_wp_security_context_v1_set_instance_id(_proxy, _instance_idCString)
-            return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: instance_id.utf8.count, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            return try instance_id.withCString { (_instance_idCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
+                unsafe swift_wayland_client_request_wp_security_context_v1_set_instance_id(_proxy, _instance_idCString)
+                return
+            }
         }
     }
     func commit() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_wp_security_context_v1_commit(_proxy)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_wp_security_context_v1_commit(_proxy)
+            return
+        }
     }
 }
 #endif

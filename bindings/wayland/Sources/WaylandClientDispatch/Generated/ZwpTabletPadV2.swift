@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for zwp_tablet_pad_v2.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package import WaylandProtocolTypes
 package enum ZwpTabletPadV2Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
@@ -17,20 +17,26 @@ package enum ZwpTabletPadV2Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ZwpTabletPadV2Client {
     func setFeedback(button: UInt32, description: String, serial: UInt32) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        return try description.withCString { (_descriptionCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
-            unsafe swift_wayland_client_request_zwp_tablet_pad_v2_set_feedback(_proxy, button, _descriptionCString, serial)
-            return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: description.utf8.count, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            return try description.withCString { (_descriptionCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
+                unsafe swift_wayland_client_request_zwp_tablet_pad_v2_set_feedback(_proxy, button, _descriptionCString, serial)
+                return
+            }
         }
     }
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_zwp_tablet_pad_v2_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
 }
 @MainActor
@@ -45,7 +51,7 @@ package protocol ZwpTabletPadV2Events: AnyObject {
     func removed(_ proxy: WaylandBorrowedProxy<ZwpTabletPadV2Client>)
 }
 package extension ZwpTabletPadV2Client {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_zwp_tablet_pad_v2_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_zwp_tablet_pad_v2_events> = {
         let p = UnsafeMutablePointer<swift_wayland_zwp_tablet_pad_v2_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_zwp_tablet_pad_v2_events())
         unsafe p.pointee.group = group_impl
@@ -58,96 +64,116 @@ package extension ZwpTabletPadV2Client {
         unsafe p.pointee.removed = removed_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any ZwpTabletPadV2Events? {
-        context.owner as? any ZwpTabletPadV2Events
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let group_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, OpaquePointer?) -> Void = { data, proxy, pad_group in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
+    private static let group_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, OpaquePointer?) -> Void = { data, proxy, pad_group in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        guard let _route_pad_group = unsafe _context.native.child(pad_group!, ZwpTabletPadGroupV2Client.self) else {
             return
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        let _child_pad_group: WaylandProxy<ZwpTabletPadGroupV2Client> = unsafe WaylandProxy<ZwpTabletPadGroupV2Client>(adopting: pad_group!, connectionLifetime: listenerContext.connectionLifetime)
-        guard let h = handler(listenerContext) else {
-            return
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            let _v_pad_group = WaylandProxy<ZwpTabletPadGroupV2Client>(session: session, route: _route_pad_group)
+            guard let h = target.owner as? any ZwpTabletPadV2Events else {
+                return
+            }
+            h.group(WaylandBorrowedProxy<ZwpTabletPadV2Client>(target), pad_group: _v_pad_group)
         }
-        unsafe h.group(WaylandBorrowedProxy<ZwpTabletPadV2Client>(proxy), pad_group: _child_pad_group)
     }
-    private static let path_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UnsafePointer<CChar>?) -> Void = { data, proxy, path in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let path_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UnsafePointer<CChar>?) -> Void = { data, proxy, path in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_path: String = unsafe String(cString: path!)
+        let target = _context.target
+        _context.native.post(bytes: _v_path.utf8.count, rights: 0) { session in
+            guard let h = target.owner as? any ZwpTabletPadV2Events else {
+                return
+            }
+            h.path(WaylandBorrowedProxy<ZwpTabletPadV2Client>(target), path: _v_path)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.path(WaylandBorrowedProxy<ZwpTabletPadV2Client>(proxy), path: unsafe String(cString: path!))
     }
-    private static let buttons_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, buttons in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let buttons_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, buttons in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_buttons: UInt32 = buttons
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwpTabletPadV2Events else {
+                return
+            }
+            h.buttons(WaylandBorrowedProxy<ZwpTabletPadV2Client>(target), buttons: _v_buttons)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.buttons(WaylandBorrowedProxy<ZwpTabletPadV2Client>(proxy), buttons: buttons)
     }
-    private static let done_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let done_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwpTabletPadV2Events else {
+                return
+            }
+            h.done(WaylandBorrowedProxy<ZwpTabletPadV2Client>(target))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.done(WaylandBorrowedProxy<ZwpTabletPadV2Client>(proxy))
     }
-    private static let button_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UInt32, UInt32) -> Void = { data, proxy, time, button, state in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let button_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UInt32, UInt32) -> Void = { data, proxy, time, button, state in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_time: UInt32 = time
+        let _v_button: UInt32 = button
+        let _v_state: ZwpTabletPadV2ButtonState = ZwpTabletPadV2ButtonState(rawValue: state)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwpTabletPadV2Events else {
+                return
+            }
+            h.button(WaylandBorrowedProxy<ZwpTabletPadV2Client>(target), time: _v_time, button: _v_button, state: _v_state)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.button(WaylandBorrowedProxy<ZwpTabletPadV2Client>(proxy), time: time, button: button, state: ZwpTabletPadV2ButtonState(rawValue: state))
     }
-    private static let enter_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, OpaquePointer?, OpaquePointer?) -> Void = { data, proxy, serial, tablet, surface in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
+    private static let enter_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, OpaquePointer?, OpaquePointer?) -> Void = { data, proxy, serial, tablet, surface in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_serial: UInt32 = serial
+        guard let _object_tablet = unsafe _context.native.route(tablet) else {
             return
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
+        let _v_tablet: WaylandBorrowedProxy<ZwpTabletV2Client> = WaylandBorrowedProxy<ZwpTabletV2Client>(_object_tablet)
+        guard let _object_surface = unsafe _context.native.route(surface) else {
             return
         }
-        unsafe h.enter(WaylandBorrowedProxy<ZwpTabletPadV2Client>(proxy), serial: serial, tablet: WaylandBorrowedProxy<ZwpTabletV2Client>(tablet!), surface: WaylandBorrowedProxy<WlSurfaceClient>(surface!))
+        let _v_surface: WaylandBorrowedProxy<WlSurfaceClient> = WaylandBorrowedProxy<WlSurfaceClient>(_object_surface)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwpTabletPadV2Events else {
+                return
+            }
+            h.enter(WaylandBorrowedProxy<ZwpTabletPadV2Client>(target), serial: _v_serial, tablet: _v_tablet, surface: _v_surface)
+        }
     }
-    private static let leave_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, OpaquePointer?) -> Void = { data, proxy, serial, surface in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
+    private static let leave_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, OpaquePointer?) -> Void = { data, proxy, serial, surface in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_serial: UInt32 = serial
+        guard let _object_surface = unsafe _context.native.route(surface) else {
             return
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
+        let _v_surface: WaylandBorrowedProxy<WlSurfaceClient> = WaylandBorrowedProxy<WlSurfaceClient>(_object_surface)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwpTabletPadV2Events else {
+                return
+            }
+            h.leave(WaylandBorrowedProxy<ZwpTabletPadV2Client>(target), serial: _v_serial, surface: _v_surface)
         }
-        unsafe h.leave(WaylandBorrowedProxy<ZwpTabletPadV2Client>(proxy), serial: serial, surface: WaylandBorrowedProxy<WlSurfaceClient>(surface!))
     }
-    private static let removed_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let removed_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwpTabletPadV2Events else {
+                return
+            }
+            h.removed(WaylandBorrowedProxy<ZwpTabletPadV2Client>(target))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.removed(WaylandBorrowedProxy<ZwpTabletPadV2Client>(proxy))
     }
 }
 package extension WaylandProxy where Interface == ZwpTabletPadV2Client {
     func installListener(_ owner: any ZwpTabletPadV2Events) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, ZwpTabletPadV2Client.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

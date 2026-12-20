@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for zwlr_foreign_toplevel_manager_v1.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package enum ZwlrForeignToplevelManagerV1Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwlr_foreign_toplevel_manager_v1())
@@ -16,9 +16,12 @@ package enum ZwlrForeignToplevelManagerV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ZwlrForeignToplevelManagerV1Client {
     func stop() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_zwlr_foreign_toplevel_manager_v1_stop(_proxy)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_zwlr_foreign_toplevel_manager_v1_stop(_proxy)
+            return
+        }
     }
 }
 @MainActor
@@ -27,43 +30,44 @@ package protocol ZwlrForeignToplevelManagerV1Events: AnyObject {
     func finished(_ proxy: WaylandBorrowedProxy<ZwlrForeignToplevelManagerV1Client>)
 }
 package extension ZwlrForeignToplevelManagerV1Client {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_zwlr_foreign_toplevel_manager_v1_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_zwlr_foreign_toplevel_manager_v1_events> = {
         let p = UnsafeMutablePointer<swift_wayland_zwlr_foreign_toplevel_manager_v1_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_zwlr_foreign_toplevel_manager_v1_events())
         unsafe p.pointee.toplevel = toplevel_impl
         unsafe p.pointee.finished = finished_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any ZwlrForeignToplevelManagerV1Events? {
-        context.owner as? any ZwlrForeignToplevelManagerV1Events
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let toplevel_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, OpaquePointer?) -> Void = { data, proxy, toplevel in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
+    private static let toplevel_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, OpaquePointer?) -> Void = { data, proxy, toplevel in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        guard let _route_toplevel = unsafe _context.native.child(toplevel!, ZwlrForeignToplevelHandleV1Client.self) else {
             return
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        let _child_toplevel: WaylandProxy<ZwlrForeignToplevelHandleV1Client> = unsafe WaylandProxy<ZwlrForeignToplevelHandleV1Client>(adopting: toplevel!, connectionLifetime: listenerContext.connectionLifetime)
-        guard let h = handler(listenerContext) else {
-            return
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            let _v_toplevel = WaylandProxy<ZwlrForeignToplevelHandleV1Client>(session: session, route: _route_toplevel)
+            guard let h = target.owner as? any ZwlrForeignToplevelManagerV1Events else {
+                return
+            }
+            h.toplevel(WaylandBorrowedProxy<ZwlrForeignToplevelManagerV1Client>(target), toplevel: _v_toplevel)
         }
-        unsafe h.toplevel(WaylandBorrowedProxy<ZwlrForeignToplevelManagerV1Client>(proxy), toplevel: _child_toplevel)
     }
-    private static let finished_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let finished_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwlrForeignToplevelManagerV1Events else {
+                return
+            }
+            h.finished(WaylandBorrowedProxy<ZwlrForeignToplevelManagerV1Client>(target))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.finished(WaylandBorrowedProxy<ZwlrForeignToplevelManagerV1Client>(proxy))
     }
 }
 package extension WaylandProxy where Interface == ZwlrForeignToplevelManagerV1Client {
     func installListener(_ owner: any ZwlrForeignToplevelManagerV1Events) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, ZwlrForeignToplevelManagerV1Client.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

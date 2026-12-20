@@ -172,15 +172,7 @@ package enum SwiftWaylandGenerator {
                 out += "\n"
             }
 
-            out += """
-                #if defined(__has_attribute) && __has_attribute(swift_attr)
-                #define NUCLEUS_WL_MAIN_ACTOR __attribute__((swift_attr("@MainActor")))
-                #else
-                #define NUCLEUS_WL_MAIN_ACTOR
-                #endif
-
-
-                """
+            out += "#include <sys/eventfd.h>\n"
 
             out += "\n/* Variadic/macro façades: non-variadic signatures Swift can import. */\n"
             out += """
@@ -312,14 +304,14 @@ package enum SwiftWaylandGenerator {
                 return parameters
             }
 
-            out += "\n/* Event-listener vtables with Swift actor isolation. */\n"
+            out += "\n/* Event-listener vtables for the connection owner. */\n"
             for proto in closure {
                 for iface in proto.interfaces where !iface.events.isEmpty {
                     out += "struct swift_wayland_\(iface.name)_events {\n"
                     for event in iface.events {
                         let parameters = clientEventParameters(event)
                         out +=
-                            "    void (NUCLEUS_WL_MAIN_ACTOR *\(callbackFieldName(event.name)))(\(parameters.joined(separator: ", ")));\n"
+                            "    void (*\(callbackFieldName(event.name)))(\(parameters.joined(separator: ", ")));\n"
                     }
                     out += "};\n"
                     // A core interface's listener comes from the distribution's
@@ -1178,6 +1170,16 @@ package enum SwiftWaylandGenerator {
             }
         }
 
+        func charge(_ arguments: [WArg], prefix: String = "") -> String {
+            let costs = arguments.filter { ["string", "array"].contains($0.type) }.map { argument in
+                let name = prefix.isEmpty ? esc(argument.name) : prefix + argument.name
+                let count = argument.type == "string" ? "utf8.count" : "byteCount"
+                return argument.allowNull ? "(\(name)?.\(count) ?? 0)" : "\(name).\(count)"
+            }
+            let bytes = costs.isEmpty ? "0" : costs.joined(separator: " + ")
+            return "bytes: \(bytes), rights: \(arguments.filter { $0.type == "fd" }.count)"
+        }
+
         func clientRequestDeclaration(
             _ request: WMsg,
             in interface: Iface
@@ -1194,20 +1196,24 @@ package enum SwiftWaylandGenerator {
                     "            required: version,",
                     "            actual: Bound.maximumVersion)",
                     "    }",
-                    "    let _proxy = try unsafe requireNativeProxy()",
-                    "    guard let created = unsafe wl_registry_bind(",
-                    "            _proxy, name, Bound.descriptor.nativeInterface, version)",
-                    "    else { throw .proxyCreationFailed }",
-                    "    return unsafe makeOwnedProxy(",
-                    "        adopting: OpaquePointer(created), Bound.self, retaining: [])",
+                    "    let key = try checkedID(in: session)",
+                    "    let route = ClientRoute(version: version)",
+                    "    try session.send { (native: NativeClient) throws(WaylandProxyError) in",
+                    "        try native.bind(key, name, route, Bound.self)",
+                    "    }",
+                    "    return WaylandProxy<Bound>(session: session, route: route, retaining: [self])",
                     "}",
                 ]
             }
 
             let arguments = request.args.filter { $0.type != "new_id" }
-            let parameters = arguments.map {
-                "\(esc($0.name)): \(clientRequestSwiftType($0, in: interface))"
-            }.joined(separator: ", ")
+            let registry = interface.name == "wl_display" && request.name == "get_registry"
+            let parameters =
+                registry
+                ? "subscriptions: [String: ClientSubscription]? = nil"
+                : arguments.map {
+                    "\(esc($0.name)): \(clientRequestSwiftType($0, in: interface))"
+                }.joined(separator: ", ")
             let createdArgument = request.args.first { $0.type == "new_id" }
             let returnType =
                 createdArgument.map {
@@ -1224,24 +1230,24 @@ package enum SwiftWaylandGenerator {
                     "    }",
                 ]
             }
-            lines.append("    let _proxy = try unsafe requireNativeProxy()")
+            lines.append("    let _key = try checkedID(in: session)")
+            var body = ["        let _proxy = try unsafe native.proxy(_key)"]
             for argument in arguments where argument.type == "object" {
                 let name = esc(argument.name)
                 lines.append(
-                    "    let _\(name)Proxy = try unsafe \(name)\(argument.allowNull ? "?" : "").requireNativeProxy()"
+                    "    let _\(name)Key = try \(name)\(argument.allowNull ? "?" : "").checkedID(in: session)"
                 )
+                body.append("        let _\(name)Proxy = try unsafe native.proxy(_\(name)Key)")
             }
             for argument in arguments where argument.type == "fd" {
                 let name = esc(argument.name)
-                lines += [
-                    "    let _\(name)Descriptor = \(name).take()",
-                    "    defer {",
-                    "        WaylandClientOwnedFileDescriptor.closeTransferred(",
-                    "            _\(name)Descriptor)",
-                    "    }",
+                lines.append("    let _\(name)Right = ClientRight(\(name).take())")
+                body += [
+                    "        let _\(name)Descriptor = _\(name)Right.take()",
+                    "        defer { WaylandClientOwnedFileDescriptor.closeTransferred(_\(name)Descriptor) }",
                 ]
             }
-
+            var result: [String] = []
             let callArguments =
                 (["_proxy"]
                 + arguments.map {
@@ -1260,9 +1266,17 @@ package enum SwiftWaylandGenerator {
                     "guard let _created = unsafe \(function)(\(callArguments)) else {",
                     "    throw WaylandProxyError.proxyCreationFailed",
                     "}",
-                    "return unsafe makeOwnedProxy(",
-                    "    adopting: _created, \(child)Client.self, retaining: [\(retained.joined(separator: ", "))])",
+                    "try unsafe native.adopt(_created, _route, \(child)Client.self\(registry ? ", subscriptions: subscriptions" : ""))",
                 ]
+                lines.append("    let _route = ClientRoute(version: self.version)")
+                result = [
+                    "    return WaylandProxy<\(child)Client>(session: session, route: _route, retaining: [self] + ([\(retained.joined(separator: ", "))] as [AnyObject?]).compactMap { $0 })"
+                ]
+                if retained.isEmpty {
+                    result = [
+                        "    return WaylandProxy<\(child)Client>(session: session, route: _route, retaining: [self])"
+                    ]
+                }
             } else {
                 base = [
                     "unsafe \(function)(\(callArguments))",
@@ -1272,38 +1286,17 @@ package enum SwiftWaylandGenerator {
             let scopes = arguments.filter {
                 ["string", "array"].contains($0.type)
             }
-            let scoped = clientRequestScopedLines(
-                scopes: scopes[...],
-                base: base,
-                resultType: createdArgument.map {
-                    "WaylandProxy<\(upperCamel($0.interface ?? ""))Client>"
-                } ?? "Void",
-                indent: request.isDestructor ? "        " : "    ")
+            lines.append(
+                "    try session.send(\(charge(arguments))) { (native: NativeClient) throws(WaylandProxyError) in"
+            )
+            lines += body
             if request.isDestructor {
-                if let createdArgument {
-                    let child = upperCamel(createdArgument.interface ?? "")
-                    lines +=
-                        [
-                            "    let _result = try { () throws(WaylandProxyError) -> WaylandProxy<\(child)Client> in"
-                        ] + scoped + [
-                            "    }()",
-                            "    try unsafe invalidateAfterProtocolDestructor()",
-                            "    return _result",
-                        ]
-                } else {
-                    lines +=
-                        [
-                            "    let _send = { () throws(WaylandProxyError) -> Void in"
-                        ] + scoped + [
-                            "    }",
-                            "    try _send()",
-                            "    try unsafe invalidateAfterProtocolDestructor()",
-                        ]
-                }
-            } else {
-                lines += scoped
+                lines.append("        defer { native.forget(_key) }")
+                result.insert("    invalidate()", at: 0)
             }
-            lines.append("}")
+            lines += clientRequestScopedLines(
+                scopes: scopes[...], base: base, resultType: "Void", indent: "        ")
+            lines += ["    }"] + result + ["}"]
             return lines
         }
 
@@ -1326,7 +1319,7 @@ package enum SwiftWaylandGenerator {
                     source.linuxOnly = true
                     source.addImport(
                         "WaylandClientC",
-                        packageAccess: iface.name != "wl_display" && !iface.events.isEmpty)
+                        packageAccess: false)
                     if (iface.requests + iface.events).flatMap(\.args).contains(where: {
                         resolvedEnumerationName($0, in: iface) != nil
                     }) {
@@ -1389,7 +1382,9 @@ package enum SwiftWaylandGenerator {
                     source.add(DeclSyntax(descriptor))
 
                     if !iface.requests.isEmpty {
-                        let requestMembers = iface.requests.map {
+                        let requestMembers = iface.requests.filter {
+                            iface.name != "xdg_wm_base" || $0.name != "pong"
+                        }.map {
                             clientDeclaration(
                                 clientRequestDeclaration($0, in: iface))
                         }
@@ -1421,15 +1416,17 @@ package enum SwiftWaylandGenerator {
                             }).joined(separator: ", ")
                         return "    func \(esc(lowerCamel(event.name)))(\(params))"
                     }
-                    source.add(
-                        clientDeclaration(
-                            [
-                                "@MainActor",
-                                "package protocol \(P)Events: AnyObject {",
-                            ] + eventMembers + ["}"]))
+                    if iface.name != "xdg_wm_base" {
+                        source.add(
+                            clientDeclaration(
+                                [
+                                    "@MainActor",
+                                    "package protocol \(P)Events: AnyObject {",
+                                ] + eventMembers + ["}"]))
+                    }
 
                     var listenerLines = [
-                        "@MainActor static let listener: UnsafeMutablePointer<swift_wayland_\(iface.name)_events> = {",
+                        "nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_\(iface.name)_events> = {",
                         "    let p = UnsafeMutablePointer<swift_wayland_\(iface.name)_events>.allocate(capacity: 1)",
                         "    unsafe p.initialize(to: swift_wayland_\(iface.name)_events())",
                     ]
@@ -1447,8 +1444,8 @@ package enum SwiftWaylandGenerator {
                     var clientMembers: [DeclSyntax] = [
                         clientDeclaration(listenerLines),
                         clientDeclaration([
-                            "private static func handler(_ context: WaylandClientListenerContext) -> any \(P)Events? {",
-                            "    context.owner as? any \(P)Events",
+                            "@unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {",
+                            "    unsafe swift_wayland_client_install_listener(proxy, listener, data)",
                             "}",
                         ]),
                     ]
@@ -1481,55 +1478,80 @@ package enum SwiftWaylandGenerator {
                                 case "string":
                                     value =
                                         argument.allowNull
-                                        ? "\(name).map { unsafe String(cString: $0) }"
+                                        ? "unsafe \(name).map { unsafe String(cString: $0) }"
                                         : "unsafe String(cString: \(name)!)"
                                 case "array":
                                     value =
                                         argument.allowNull
                                         ? "\(name) == nil ? nil : .some(WaylandClientArrayView(\(name)!))"
-                                        : "WaylandClientArrayView(\(name)!)"
+                                        : "unsafe WaylandClientArrayView(\(name)!)"
                                 case "object":
                                     let type = upperCamel(argument.interface ?? "")
-                                    value =
-                                        argument.allowNull
-                                        ? "\(name) == nil ? nil : .some(WaylandBorrowedProxy<\(type)Client>(\(name)!))"
-                                        : "WaylandBorrowedProxy<\(type)Client>(\(name)!)"
+                                    if argument.allowNull {
+                                        value =
+                                            "unsafe _context.native.route(\(name)).map { WaylandBorrowedProxy<\(type)Client>($0) }"
+                                    } else {
+                                        descriptors.append(
+                                            "    guard let _object_\(argument.name) = unsafe _context.native.route(\(name)) else { return }"
+                                        )
+                                        value =
+                                            "WaylandBorrowedProxy<\(type)Client>(_object_\(argument.name))"
+                                    }
                                 case "new_id":
                                     let type = upperCamel(argument.interface ?? "")
-                                    let adoption =
-                                        argument.allowNull
-                                        ? "\(name) == nil ? nil : .some(WaylandProxy<\(type)Client>(adopting: \(name)!, connectionLifetime: listenerContext.connectionLifetime))"
-                                        : "WaylandProxy<\(type)Client>(adopting: \(name)!, connectionLifetime: listenerContext.connectionLifetime)"
-                                    value = "_child_\(argument.name)"
-                                    children.append(
-                                        "    let \(value): WaylandProxy<\(type)Client>\(argument.allowNull ? "?" : "") = unsafe \(adoption)"
-                                    )
-                                case "fd":
-                                    value = "_owned_\(argument.name)"
                                     descriptors.append(
-                                        "    let \(value) = WaylandClientOwnedFileDescriptor(\(name))"
+                                        "    guard let _route_\(argument.name) = unsafe _context.native.child(\(name)!, \(type)Client.self) else { return }"
                                     )
+                                    children.append(
+                                        "        let _v_\(argument.name) = WaylandProxy<\(type)Client>(session: session, route: _route_\(argument.name))"
+                                    )
+                                    return "\(label): _v_\(argument.name)"
+                                case "fd":
+                                    descriptors.insert(
+                                        "    let _right_\(argument.name) = ClientRight(\(name))",
+                                        at: 0)
+                                    return
+                                        "\(label): WaylandClientOwnedFileDescriptor(_right_\(argument.name).take())"
                                 default:
                                     value = name
                                 }
                             }
-                            return "\(label): \(value)"
+                            descriptors.append(
+                                "    let _v_\(argument.name): \(clientEventSwiftType(argument, in: iface)) = \(value)"
+                            )
+                            return "\(label): _v_\(argument.name)"
                         }
-                        let args =
-                            (["WaylandBorrowedProxy<\(P)Client>(proxy)"] + call)
-                            .joined(separator: ", ")
-                        clientMembers.append(
-                            clientDeclaration(
-                                [
-                                    "private static let \(vname): @MainActor @Sendable @convention(c) (\(cparams)) -> Void = { \(cp) in"
-                                ] + descriptors + [
-                                    "    guard let data = unsafe data, let proxy = unsafe proxy else { return }",
-                                    "    let listenerContext = unsafe WaylandClientListenerContext.recover(data)",
+                        let args = (["WaylandBorrowedProxy<\(P)Client>(target)"] + call).joined(
+                            separator: ", ")
+                        var callback = [
+                            "private static let \(vname): @Sendable @convention(c) (\(cparams)) -> Void = { \(cp) in",
+                            "    let _context = unsafe WaylandClientListenerContext.recover(data!)",
+                        ]
+                        if iface.name == "xdg_wm_base", e.name == "ping" {
+                            callback += [
+                                "    _context.native.checkOwner()",
+                                "    unsafe swift_wayland_client_request_xdg_wm_base_pong(proxy!, serial)",
+                            ]
+                        } else {
+                            if iface.name == "wl_registry" {
+                                descriptors += [
+                                    "    if let registry = _context.registry {",
+                                    "        registry.\(lowerCamel(e.name))(_context, \(call.joined(separator: ", ")))",
+                                    "        return",
+                                    "    }",
+                                ]
+                            }
+                            callback +=
+                                descriptors + [
+                                    "    let target = _context.target",
+                                    "    _context.native.post(\(charge(e.args, prefix: "_v_"))) { session in",
                                 ] + children + [
-                                    "    guard let h = handler(listenerContext) else { return }",
-                                    "    unsafe h.\(esc(lowerCamel(e.name)))(\(args))",
-                                    "}",
-                                ]))
+                                    "        guard let h = target.owner as? any \(P)Events else { return }",
+                                    "        h.\(esc(lowerCamel(e.name)))(\(args))",
+                                    "    }",
+                                ]
+                        }
+                        clientMembers.append(clientDeclaration(callback + ["}"]))
                     }
 
                     let dispatch = try ExtensionDeclSyntax(
@@ -1540,16 +1562,16 @@ package enum SwiftWaylandGenerator {
                         }
                     }
                     source.add(DeclSyntax(dispatch))
-                    source.add(
-                        clientDeclaration([
-                            "package extension WaylandProxy where Interface == \(P)Client {",
-                            "    func installListener(_ owner: any \(P)Events) throws(WaylandProxyError) {",
-                            "        try unsafe installListener(owner: owner) { proxy, data in",
-                            "            unsafe swift_wayland_client_install_listener(proxy, \(P)Client.listener, data)",
-                            "        }",
-                            "    }",
-                            "}",
-                        ]))
+                    if iface.name != "xdg_wm_base" {
+                        source.add(
+                            clientDeclaration([
+                                "package extension WaylandProxy where Interface == \(P)Client {",
+                                "    func installListener(_ owner: any \(P)Events) throws(WaylandProxyError) {",
+                                "        try installListener(owner: owner)",
+                                "    }",
+                                "}",
+                            ]))
+                    }
                     try source.write(
                         to: "\(dispatchDir)/\(P).swift",
                         header: [

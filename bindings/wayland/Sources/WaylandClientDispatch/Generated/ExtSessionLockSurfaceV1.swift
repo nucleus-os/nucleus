@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for ext_session_lock_surface_v1.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package enum ExtSessionLockSurfaceV1Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_ext_session_lock_surface_v1())
@@ -16,18 +16,24 @@ package enum ExtSessionLockSurfaceV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ExtSessionLockSurfaceV1Client {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_ext_session_lock_surface_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func ackConfigure(serial: UInt32) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_ext_session_lock_surface_v1_ack_configure(_proxy, serial)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_ext_session_lock_surface_v1_ack_configure(_proxy, serial)
+            return
+        }
     }
 }
 @MainActor
@@ -35,31 +41,32 @@ package protocol ExtSessionLockSurfaceV1Events: AnyObject {
     func configure(_ proxy: WaylandBorrowedProxy<ExtSessionLockSurfaceV1Client>, serial: UInt32, width: UInt32, height: UInt32)
 }
 package extension ExtSessionLockSurfaceV1Client {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_ext_session_lock_surface_v1_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_ext_session_lock_surface_v1_events> = {
         let p = UnsafeMutablePointer<swift_wayland_ext_session_lock_surface_v1_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_ext_session_lock_surface_v1_events())
         unsafe p.pointee.configure = configure_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any ExtSessionLockSurfaceV1Events? {
-        context.owner as? any ExtSessionLockSurfaceV1Events
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let configure_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UInt32, UInt32) -> Void = { data, proxy, serial, width, height in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let configure_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UInt32, UInt32) -> Void = { data, proxy, serial, width, height in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_serial: UInt32 = serial
+        let _v_width: UInt32 = width
+        let _v_height: UInt32 = height
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ExtSessionLockSurfaceV1Events else {
+                return
+            }
+            h.configure(WaylandBorrowedProxy<ExtSessionLockSurfaceV1Client>(target), serial: _v_serial, width: _v_width, height: _v_height)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.configure(WaylandBorrowedProxy<ExtSessionLockSurfaceV1Client>(proxy), serial: serial, width: width, height: height)
     }
 }
 package extension WaylandProxy where Interface == ExtSessionLockSurfaceV1Client {
     func installListener(_ owner: any ExtSessionLockSurfaceV1Events) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, ExtSessionLockSurfaceV1Client.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

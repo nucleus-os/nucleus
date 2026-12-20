@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for wp_image_description_v1.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package import WaylandProtocolTypes
 package enum WpImageDescriptionV1Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
@@ -17,21 +17,28 @@ package enum WpImageDescriptionV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == WpImageDescriptionV1Client {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_wp_image_description_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func getInformation() throws(WaylandProxyError) -> WaylandProxy<WpImageDescriptionInfoV1Client> {
-        let _proxy = try unsafe requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_wp_image_description_v1_get_information(_proxy) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            guard let _created = unsafe swift_wayland_client_request_wp_image_description_v1_get_information(_proxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, WpImageDescriptionInfoV1Client.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, WpImageDescriptionInfoV1Client.self, retaining: [])
+        return WaylandProxy<WpImageDescriptionInfoV1Client>(session: session, route: _route, retaining: [self])
     }
 }
 @MainActor
@@ -41,7 +48,7 @@ package protocol WpImageDescriptionV1Events: AnyObject {
     func ready2(_ proxy: WaylandBorrowedProxy<WpImageDescriptionV1Client>, identity_hi: UInt32, identity_lo: UInt32)
 }
 package extension WpImageDescriptionV1Client {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_wp_image_description_v1_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_wp_image_description_v1_events> = {
         let p = UnsafeMutablePointer<swift_wayland_wp_image_description_v1_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_wp_image_description_v1_events())
         unsafe p.pointee.failed = failed_impl
@@ -49,45 +56,48 @@ package extension WpImageDescriptionV1Client {
         unsafe p.pointee.ready2 = ready2_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any WpImageDescriptionV1Events? {
-        context.owner as? any WpImageDescriptionV1Events
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let failed_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UnsafePointer<CChar>?) -> Void = { data, proxy, cause, msg in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let failed_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UnsafePointer<CChar>?) -> Void = { data, proxy, cause, msg in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_cause: WpImageDescriptionV1Cause = WpImageDescriptionV1Cause(rawValue: cause)
+        let _v_msg: String = unsafe String(cString: msg!)
+        let target = _context.target
+        _context.native.post(bytes: _v_msg.utf8.count, rights: 0) { session in
+            guard let h = target.owner as? any WpImageDescriptionV1Events else {
+                return
+            }
+            h.failed(WaylandBorrowedProxy<WpImageDescriptionV1Client>(target), cause: _v_cause, msg: _v_msg)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.failed(WaylandBorrowedProxy<WpImageDescriptionV1Client>(proxy), cause: WpImageDescriptionV1Cause(rawValue: cause), msg: unsafe String(cString: msg!))
     }
-    private static let ready_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, identity in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let ready_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, identity in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_identity: UInt32 = identity
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WpImageDescriptionV1Events else {
+                return
+            }
+            h.ready(WaylandBorrowedProxy<WpImageDescriptionV1Client>(target), identity: _v_identity)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.ready(WaylandBorrowedProxy<WpImageDescriptionV1Client>(proxy), identity: identity)
     }
-    private static let ready2_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UInt32) -> Void = { data, proxy, identity_hi, identity_lo in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let ready2_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UInt32) -> Void = { data, proxy, identity_hi, identity_lo in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_identity_hi: UInt32 = identity_hi
+        let _v_identity_lo: UInt32 = identity_lo
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any WpImageDescriptionV1Events else {
+                return
+            }
+            h.ready2(WaylandBorrowedProxy<WpImageDescriptionV1Client>(target), identity_hi: _v_identity_hi, identity_lo: _v_identity_lo)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.ready2(WaylandBorrowedProxy<WpImageDescriptionV1Client>(proxy), identity_hi: identity_hi, identity_lo: identity_lo)
     }
 }
 package extension WaylandProxy where Interface == WpImageDescriptionV1Client {
     func installListener(_ owner: any WpImageDescriptionV1Events) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, WpImageDescriptionV1Client.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

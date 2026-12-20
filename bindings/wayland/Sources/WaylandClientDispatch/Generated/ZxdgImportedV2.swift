@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for zxdg_imported_v2.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package enum ZxdgImportedV2Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zxdg_imported_v2())
@@ -16,19 +16,26 @@ package enum ZxdgImportedV2Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ZxdgImportedV2Client {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_zxdg_imported_v2_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func setParentOf(surface: WaylandProxy<WlSurfaceClient>) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _surfaceProxy = try unsafe surface.requireNativeProxy()
-        unsafe swift_wayland_client_request_zxdg_imported_v2_set_parent_of(_proxy, _surfaceProxy)
-        return
+        let _key = try checkedID(in: session)
+        let _surfaceKey = try surface.checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _surfaceProxy = try unsafe native.proxy(_surfaceKey)
+            unsafe swift_wayland_client_request_zxdg_imported_v2_set_parent_of(_proxy, _surfaceProxy)
+            return
+        }
     }
 }
 @MainActor
@@ -36,31 +43,29 @@ package protocol ZxdgImportedV2Events: AnyObject {
     func destroyed(_ proxy: WaylandBorrowedProxy<ZxdgImportedV2Client>)
 }
 package extension ZxdgImportedV2Client {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_zxdg_imported_v2_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_zxdg_imported_v2_events> = {
         let p = UnsafeMutablePointer<swift_wayland_zxdg_imported_v2_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_zxdg_imported_v2_events())
         unsafe p.pointee.destroyed = destroyed_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any ZxdgImportedV2Events? {
-        context.owner as? any ZxdgImportedV2Events
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let destroyed_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let destroyed_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZxdgImportedV2Events else {
+                return
+            }
+            h.destroyed(WaylandBorrowedProxy<ZxdgImportedV2Client>(target))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.destroyed(WaylandBorrowedProxy<ZxdgImportedV2Client>(proxy))
     }
 }
 package extension WaylandProxy where Interface == ZxdgImportedV2Client {
     func installListener(_ owner: any ZxdgImportedV2Events) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, ZxdgImportedV2Client.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

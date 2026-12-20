@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for zxdg_shell_v6.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package enum ZxdgShellV6Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zxdg_shell_v6())
@@ -16,35 +16,52 @@ package enum ZxdgShellV6Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ZxdgShellV6Client {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_zxdg_shell_v6_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func createPositioner() throws(WaylandProxyError) -> WaylandProxy<ZxdgPositionerV6Client> {
-        let _proxy = try unsafe requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_zxdg_shell_v6_create_positioner(_proxy) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            guard let _created = unsafe swift_wayland_client_request_zxdg_shell_v6_create_positioner(_proxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, ZxdgPositionerV6Client.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, ZxdgPositionerV6Client.self, retaining: [])
+        return WaylandProxy<ZxdgPositionerV6Client>(session: session, route: _route, retaining: [self])
     }
     func getXdgSurface(surface: WaylandProxy<WlSurfaceClient>) throws(WaylandProxyError) -> WaylandProxy<ZxdgSurfaceV6Client> {
-        let _proxy = try unsafe requireNativeProxy()
-        let _surfaceProxy = try unsafe surface.requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_zxdg_shell_v6_get_xdg_surface(_proxy, _surfaceProxy) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _surfaceKey = try surface.checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _surfaceProxy = try unsafe native.proxy(_surfaceKey)
+            guard let _created = unsafe swift_wayland_client_request_zxdg_shell_v6_get_xdg_surface(_proxy, _surfaceProxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, ZxdgSurfaceV6Client.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, ZxdgSurfaceV6Client.self, retaining: [surface])
+        return WaylandProxy<ZxdgSurfaceV6Client>(session: session, route: _route, retaining: [self] + ([surface] as [AnyObject?]).compactMap {
+                $0
+            })
     }
     func pong(serial: UInt32) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_zxdg_shell_v6_pong(_proxy, serial)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_zxdg_shell_v6_pong(_proxy, serial)
+            return
+        }
     }
 }
 @MainActor
@@ -52,31 +69,30 @@ package protocol ZxdgShellV6Events: AnyObject {
     func ping(_ proxy: WaylandBorrowedProxy<ZxdgShellV6Client>, serial: UInt32)
 }
 package extension ZxdgShellV6Client {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_zxdg_shell_v6_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_zxdg_shell_v6_events> = {
         let p = UnsafeMutablePointer<swift_wayland_zxdg_shell_v6_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_zxdg_shell_v6_events())
         unsafe p.pointee.ping = ping_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any ZxdgShellV6Events? {
-        context.owner as? any ZxdgShellV6Events
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let ping_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, serial in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let ping_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, serial in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_serial: UInt32 = serial
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZxdgShellV6Events else {
+                return
+            }
+            h.ping(WaylandBorrowedProxy<ZxdgShellV6Client>(target), serial: _v_serial)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.ping(WaylandBorrowedProxy<ZxdgShellV6Client>(proxy), serial: serial)
     }
 }
 package extension WaylandProxy where Interface == ZxdgShellV6Client {
     func installListener(_ owner: any ZxdgShellV6Events) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, ZxdgShellV6Client.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

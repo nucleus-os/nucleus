@@ -17,26 +17,36 @@ package enum WlShmPoolClient: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == WlShmPoolClient {
     func createBuffer(offset: Int32, width: Int32, height: Int32, stride: Int32, format: WlShmFormat) throws(WaylandProxyError) -> WaylandProxy<WlBufferClient> {
-        let _proxy = try unsafe requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_wl_shm_pool_create_buffer(_proxy, offset, width, height, stride, format.rawValue) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            guard let _created = unsafe swift_wayland_client_request_wl_shm_pool_create_buffer(_proxy, offset, width, height, stride, format.rawValue) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, WlBufferClient.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, WlBufferClient.self, retaining: [])
+        return WaylandProxy<WlBufferClient>(session: session, route: _route, retaining: [self])
     }
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_wl_shm_pool_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func resize(size: Int32) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_wl_shm_pool_resize(_proxy, size)
-        return
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_wl_shm_pool_resize(_proxy, size)
+            return
+        }
     }
 }
 #endif

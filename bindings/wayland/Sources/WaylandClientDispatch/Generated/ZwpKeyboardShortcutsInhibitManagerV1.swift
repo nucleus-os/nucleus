@@ -16,23 +16,34 @@ package enum ZwpKeyboardShortcutsInhibitManagerV1Client: WaylandClientInterface 
 }
 package extension WaylandProxy where Interface == ZwpKeyboardShortcutsInhibitManagerV1Client {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_zwp_keyboard_shortcuts_inhibit_manager_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func inhibitShortcuts(surface: WaylandProxy<WlSurfaceClient>, seat: WaylandProxy<WlSeatClient>) throws(WaylandProxyError) -> WaylandProxy<ZwpKeyboardShortcutsInhibitorV1Client> {
-        let _proxy = try unsafe requireNativeProxy()
-        let _surfaceProxy = try unsafe surface.requireNativeProxy()
-        let _seatProxy = try unsafe seat.requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_zwp_keyboard_shortcuts_inhibit_manager_v1_inhibit_shortcuts(_proxy, _surfaceProxy, _seatProxy) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _surfaceKey = try surface.checkedID(in: session)
+        let _seatKey = try seat.checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _surfaceProxy = try unsafe native.proxy(_surfaceKey)
+            let _seatProxy = try unsafe native.proxy(_seatKey)
+            guard let _created = unsafe swift_wayland_client_request_zwp_keyboard_shortcuts_inhibit_manager_v1_inhibit_shortcuts(_proxy, _surfaceProxy, _seatProxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, ZwpKeyboardShortcutsInhibitorV1Client.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, ZwpKeyboardShortcutsInhibitorV1Client.self, retaining: [surface, seat])
+        return WaylandProxy<ZwpKeyboardShortcutsInhibitorV1Client>(session: session, route: _route, retaining: [self] + ([surface, seat] as [AnyObject?]).compactMap {
+                $0
+            })
     }
 }
 #endif

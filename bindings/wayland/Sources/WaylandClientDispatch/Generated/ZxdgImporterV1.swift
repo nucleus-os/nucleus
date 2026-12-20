@@ -16,23 +16,30 @@ package enum ZxdgImporterV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ZxdgImporterV1Client {
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_zxdg_importer_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
     func `import`(handle: String) throws(WaylandProxyError) -> WaylandProxy<ZxdgImportedV1Client> {
-        let _proxy = try unsafe requireNativeProxy()
-        return try handle.withCString { (_handleCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> WaylandProxy<ZxdgImportedV1Client> in
-            guard let _created = unsafe swift_wayland_client_request_zxdg_importer_v1_import(_proxy, _handleCString) else {
-                throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: handle.utf8.count, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            return try handle.withCString { (_handleCString: UnsafePointer<CChar>) throws(WaylandProxyError) -> Void in
+                guard let _created = unsafe swift_wayland_client_request_zxdg_importer_v1_import(_proxy, _handleCString) else {
+                    throw WaylandProxyError.proxyCreationFailed
+                }
+                try unsafe native.adopt(_created, _route, ZxdgImportedV1Client.self)
             }
-            return unsafe makeOwnedProxy(
-                adopting: _created, ZxdgImportedV1Client.self, retaining: [])
         }
+        return WaylandProxy<ZxdgImportedV1Client>(session: session, route: _route, retaining: [self])
     }
 }
 #endif

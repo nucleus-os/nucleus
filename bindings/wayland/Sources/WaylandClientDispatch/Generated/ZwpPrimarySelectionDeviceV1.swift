@@ -2,7 +2,7 @@
 // Typed client descriptor and event dispatch for zwp_primary_selection_device_v1.
 
 #if os(Linux)
-package import WaylandClientC
+import WaylandClientC
 package enum ZwpPrimarySelectionDeviceV1Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwp_primary_selection_device_v1())
@@ -16,19 +16,26 @@ package enum ZwpPrimarySelectionDeviceV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ZwpPrimarySelectionDeviceV1Client {
     func setSelection(source: WaylandProxy<ZwpPrimarySelectionSourceV1Client>?, serial: UInt32) throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _sourceProxy = try unsafe source?.requireNativeProxy()
-        unsafe swift_wayland_client_request_zwp_primary_selection_device_v1_set_selection(_proxy, _sourceProxy, serial)
-        return
+        let _key = try checkedID(in: session)
+        let _sourceKey = try source?.checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _sourceProxy = try unsafe native.proxy(_sourceKey)
+            unsafe swift_wayland_client_request_zwp_primary_selection_device_v1_set_selection(_proxy, _sourceProxy, serial)
+            return
+        }
     }
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_zwp_primary_selection_device_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
 }
 @MainActor
@@ -37,43 +44,47 @@ package protocol ZwpPrimarySelectionDeviceV1Events: AnyObject {
     func selection(_ proxy: WaylandBorrowedProxy<ZwpPrimarySelectionDeviceV1Client>, id: WaylandBorrowedProxy<ZwpPrimarySelectionOfferV1Client>?)
 }
 package extension ZwpPrimarySelectionDeviceV1Client {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_zwp_primary_selection_device_v1_events> = {
+    nonisolated(unsafe) private static let listener: UnsafeMutablePointer<swift_wayland_zwp_primary_selection_device_v1_events> = {
         let p = UnsafeMutablePointer<swift_wayland_zwp_primary_selection_device_v1_events>.allocate(capacity: 1)
         unsafe p.initialize(to: swift_wayland_zwp_primary_selection_device_v1_events())
         unsafe p.pointee.data_offer = dataOffer_impl
         unsafe p.pointee.selection = selection_impl
         return unsafe p
     }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any ZwpPrimarySelectionDeviceV1Events? {
-        context.owner as? any ZwpPrimarySelectionDeviceV1Events
+    @unsafe static func listen(_ proxy: OpaquePointer, _ data: UnsafeMutableRawPointer) -> Int32 {
+        unsafe swift_wayland_client_install_listener(proxy, listener, data)
     }
-    private static let dataOffer_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, OpaquePointer?) -> Void = { data, proxy, offer in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
+    private static let dataOffer_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, OpaquePointer?) -> Void = { data, proxy, offer in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        guard let _route_offer = unsafe _context.native.child(offer!, ZwpPrimarySelectionOfferV1Client.self) else {
             return
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        let _child_offer: WaylandProxy<ZwpPrimarySelectionOfferV1Client> = unsafe WaylandProxy<ZwpPrimarySelectionOfferV1Client>(adopting: offer!, connectionLifetime: listenerContext.connectionLifetime)
-        guard let h = handler(listenerContext) else {
-            return
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            let _v_offer = WaylandProxy<ZwpPrimarySelectionOfferV1Client>(session: session, route: _route_offer)
+            guard let h = target.owner as? any ZwpPrimarySelectionDeviceV1Events else {
+                return
+            }
+            h.dataOffer(WaylandBorrowedProxy<ZwpPrimarySelectionDeviceV1Client>(target), offer: _v_offer)
         }
-        unsafe h.dataOffer(WaylandBorrowedProxy<ZwpPrimarySelectionDeviceV1Client>(proxy), offer: _child_offer)
     }
-    private static let selection_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, OpaquePointer?) -> Void = { data, proxy, id in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let selection_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, OpaquePointer?) -> Void = { data, proxy, id in
+        let _context = unsafe WaylandClientListenerContext.recover(data!)
+        let _v_id: WaylandBorrowedProxy<ZwpPrimarySelectionOfferV1Client>? = unsafe _context.native.route(id).map {
+            WaylandBorrowedProxy<ZwpPrimarySelectionOfferV1Client>($0)
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
+        let target = _context.target
+        _context.native.post(bytes: 0, rights: 0) { session in
+            guard let h = target.owner as? any ZwpPrimarySelectionDeviceV1Events else {
+                return
+            }
+            h.selection(WaylandBorrowedProxy<ZwpPrimarySelectionDeviceV1Client>(target), id: _v_id)
         }
-        unsafe h.selection(WaylandBorrowedProxy<ZwpPrimarySelectionDeviceV1Client>(proxy), id: id == nil ? nil : .some(WaylandBorrowedProxy<ZwpPrimarySelectionOfferV1Client>(id!)))
     }
 }
 package extension WaylandProxy where Interface == ZwpPrimarySelectionDeviceV1Client {
     func installListener(_ owner: any ZwpPrimarySelectionDeviceV1Events) throws(WaylandProxyError) {
-        try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, ZwpPrimarySelectionDeviceV1Client.listener, data)
-        }
+        try installListener(owner: owner)
     }
 }
 #endif

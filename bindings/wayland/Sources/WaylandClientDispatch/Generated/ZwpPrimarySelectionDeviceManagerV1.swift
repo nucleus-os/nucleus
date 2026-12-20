@@ -16,30 +16,44 @@ package enum ZwpPrimarySelectionDeviceManagerV1Client: WaylandClientInterface {
 }
 package extension WaylandProxy where Interface == ZwpPrimarySelectionDeviceManagerV1Client {
     func createSource() throws(WaylandProxyError) -> WaylandProxy<ZwpPrimarySelectionSourceV1Client> {
-        let _proxy = try unsafe requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_zwp_primary_selection_device_manager_v1_create_source(_proxy) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            guard let _created = unsafe swift_wayland_client_request_zwp_primary_selection_device_manager_v1_create_source(_proxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, ZwpPrimarySelectionSourceV1Client.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, ZwpPrimarySelectionSourceV1Client.self, retaining: [])
+        return WaylandProxy<ZwpPrimarySelectionSourceV1Client>(session: session, route: _route, retaining: [self])
     }
     func getDevice(seat: WaylandProxy<WlSeatClient>) throws(WaylandProxyError) -> WaylandProxy<ZwpPrimarySelectionDeviceV1Client> {
-        let _proxy = try unsafe requireNativeProxy()
-        let _seatProxy = try unsafe seat.requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_zwp_primary_selection_device_manager_v1_get_device(_proxy, _seatProxy) else {
-            throw WaylandProxyError.proxyCreationFailed
+        let _key = try checkedID(in: session)
+        let _seatKey = try seat.checkedID(in: session)
+        let _route = ClientRoute(version: self.version)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _seatProxy = try unsafe native.proxy(_seatKey)
+            guard let _created = unsafe swift_wayland_client_request_zwp_primary_selection_device_manager_v1_get_device(_proxy, _seatProxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, ZwpPrimarySelectionDeviceV1Client.self)
         }
-        return unsafe makeOwnedProxy(
-            adopting: _created, ZwpPrimarySelectionDeviceV1Client.self, retaining: [seat])
+        return WaylandProxy<ZwpPrimarySelectionDeviceV1Client>(session: session, route: _route, retaining: [self] + ([seat] as [AnyObject?]).compactMap {
+                $0
+            })
     }
     func destroy() throws(WaylandProxyError) {
-        let _proxy = try unsafe requireNativeProxy()
-        let _send = { () throws(WaylandProxyError) -> Void in
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
             unsafe swift_wayland_client_request_zwp_primary_selection_device_manager_v1_destroy(_proxy)
             return
         }
-        try _send()
-        try unsafe invalidateAfterProtocolDestructor()
+        invalidate()
     }
 }
 #endif
