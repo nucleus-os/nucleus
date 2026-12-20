@@ -3,6 +3,14 @@ import Glibc
 import SessionTestSupport
 import Testing
 
+/// The same static chart on the physical panel and in virtual writeback.
+enum DisplayChart {
+    static let rows: [[UInt32]] = [
+        (0..<12).map { 0xff000000 | UInt32(20 + 18 * $0) * 0x010101 },
+        [0xffb03030, 0xff30b030, 0xff3030b0, 0xff30b0b0, 0xffb030b0, 0xffb0b030],
+    ]
+}
+
 extension SessionTests {
     /// What an output's final pass sends its display, seen on the display
     /// controller's own writeback of the test seat's virtual display, next to
@@ -12,6 +20,60 @@ extension SessionTests {
     struct ColorTests {
         private static let width = 1024
         private static let height = 768
+
+        @Test func theNeutralRampAndPrimariesReachWriteback() async throws {
+            let profile = FileManager.default.temporaryDirectory
+                .appendingPathComponent("nucleus-ramp-\(getpid()).icc")
+            try Data(DisplayProfile.sRGB.bytes).write(to: profile)
+            defer { try? FileManager.default.removeItem(at: profile) }
+            let fixture = URL(fileURLWithPath: CommandLine.arguments[0])
+                .deletingLastPathComponent().appendingPathComponent("SessionFixture")
+            try await TestSession.run(
+                configuration:
+                    #"{"outputs": [{"name": "@CONNECTOR-1@", "color_profile": "\#(profile.path)"}]}"#,
+                shell: fixture.path
+            ) { session in
+                let width = 720
+                let height = 360
+                let client = try DeliveryClient(
+                    session, width: width, height: height, verifyPixels: false)
+                defer { withExtendedLifetime(client) {} }
+                let window = try await session.awaitWindow {
+                    $0.title == DeliveryClient.title && $0.focused && !$0.animating
+                }
+                let id = try #require(window.output)
+                _ = try client.present(chart: DisplayChart.rows)
+                try await session.awaitQuiet(id)
+                let source = try session.capture(id, source: .composited)
+                let sent = try session.capture(id, source: .writeback)
+                let left = Int(window.frame.x)
+                let top = Int(window.frame.y + window.frame.height) - height
+                try #require(
+                    left >= 0 && top >= 0 && left + width <= min(source.width, sent.width)
+                        && top + height <= min(source.height, sent.height))
+                for (row, patches) in DisplayChart.rows.enumerated() {
+                    let y = top + (2 * row + 1) * height / (2 * DisplayChart.rows.count)
+                    for (column, patch) in patches.enumerated() {
+                        let x = left + (2 * column + 1) * width / (2 * patches.count)
+                        let rgb = [16, 8, 0].map { UInt8(truncatingIfNeeded: patch >> $0) }
+                        let original = TestColor(red: rgb[0], green: rgb[1], blue: rgb[2])
+                        #expect(source.color(x: x, y: y).isNear(original, tolerance: 1))
+                        // The fixture ICC profile has sRGB primaries and gamma 2.2.
+                        let encoded = rgb.map { channel -> UInt8 in
+                            let v = Double(channel) / 255
+                            let linear = v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
+                            return UInt8((255 * pow(linear, 1 / 2.2)).rounded())
+                        }
+                        let expected = TestColor(
+                            red: encoded[0], green: encoded[1], blue: encoded[2])
+                        let pixel = sent.color(x: x, y: y)
+                        #expect(
+                            pixel.isNear(expected, tolerance: 2),
+                            "\(pixel) at \(x),\(y) expected \(expected)")
+                    }
+                }
+            }
+        }
 
         /// Night light at 3000 K warms the display's white: red stays at
         /// full, green drops, blue drops most. The composited capture, which

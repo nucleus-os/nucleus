@@ -13,6 +13,40 @@ extension SessionTests {
     @MainActor
     @Suite(.seatTier)
     struct SeatTests {
+        /// Observe the physical display alongside the reported plane state.
+        /// A composited capture can only check the chart before conversion.
+        @Test func neutralRampAndPrimariesOnThePhysicalOutput() async throws {
+            let profile = FileManager.default.temporaryDirectory
+                .appendingPathComponent("nucleus-chart-\(getpid()).icc")
+            try Data(DisplayProfile.sRGB.bytes).write(to: profile)
+            defer { try? FileManager.default.removeItem(at: profile) }
+            let outputs = Self.connectedConnectors().map {
+                #"{"name": "\#($0)", "color_profile": "\#(profile.path)"}"#
+            }
+            let fixture = URL(fileURLWithPath: CommandLine.arguments[0])
+                .deletingLastPathComponent().appendingPathComponent("SessionFixture")
+            try await TestSession.run(
+                configuration: #"{"outputs": [\#(outputs.joined(separator: ", "))]}"#,
+                shell: fixture.path
+            ) { session in
+                let client = try DeliveryClient(
+                    session, width: 1200, height: 480, verifyPixels: false)
+                defer { withExtendedLifetime(client) {} }
+                let window = try await session.awaitWindow {
+                    $0.title == DeliveryClient.title && $0.focused && !$0.animating
+                }
+                let id = try #require(window.output)
+                _ = try client.present(chart: DisplayChart.rows)
+                try await session.awaitQuiet(id)
+                let output = try #require(try session.outputs().first { $0.id == id })
+                let displayed = try #require(output.path?.displayed)
+                print("Physical chart \(output.color) \(displayed)")
+                #expect(output.colorProfileError == nil)
+                #expect(!displayed.direct)
+                try await Task.sleep(for: .seconds(7))
+            }
+        }
+
         /// Linux evdev key codes.
         private enum Key {
             static let enter: UInt16 = 28

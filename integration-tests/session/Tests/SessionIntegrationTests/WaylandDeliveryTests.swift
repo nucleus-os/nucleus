@@ -226,7 +226,8 @@ final class DeliveryClient {
     /// Repaint the image and commit it, or only `rows` of it, damaging no
     /// more than was repainted.
     func present(
-        rows: Range<Int>? = nil, progress: (step: Int, total: Int)? = nil, fill: UInt32? = nil
+        rows: Range<Int>? = nil, progress: (step: Int, total: Int)? = nil, fill: UInt32? = nil,
+        chart: [[UInt32]]? = nil
     ) throws -> UInt64 {
         let image = try #require(image)
         frameNumber += 1
@@ -234,6 +235,15 @@ final class DeliveryClient {
             fill ?? (verifyPixels && frameNumber.isMultiple(of: 2) ? Self.evenColor : Self.oddColor)
         let painted = rows ?? 0..<height
         var pixels = [UInt32](repeating: color, count: painted.count * width)
+        if let chart {
+            try #require(!chart.isEmpty && chart.allSatisfy { !$0.isEmpty })
+            for y in 0..<painted.count {
+                let row = chart[y * chart.count / painted.count]
+                for x in 0..<width {
+                    pixels[y * width + x] = row[x * row.count / width]
+                }
+            }
+        }
         // Keep the progress strip outside the centered test window. Only
         // one muted segment changes between idle intervals.
         if let progress {
