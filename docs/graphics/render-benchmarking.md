@@ -728,6 +728,74 @@ longest commit took 0.43 ms. Commits took 0.13 ms on average beside driver
 work and 0.08 ms otherwise. On the one thread, allocation and drawing with
 its uploads took 5.1 s of the desktop's time, up to 7.7 ms for one allocation.
 
+#### Staging between frames
+
+[Freeing staging between frames](../desktop/wayland/swift-wayland-architecture.md#returning-memory)
+replaced freeing it only once every output was idle. Compare the two on
+the physical display with the [driver stall](#driver-stall), which resizes
+continuously under a full budget, and the [resize and turnover](#resize-and-turnover)
+fixture. Run each traced, from a worktree at each policy's revision, and
+count the frames the render thread started right after a free that was
+still running when the desktop's turn began:
+
+```sql
+CREATE PERFETTO TABLE rz AS
+SELECT s.ts, s.dur, s.name, t.name AS thread
+FROM slice s JOIN thread_track tt ON s.track_id=tt.id JOIN thread t USING(utid)
+WHERE s.name IN ('Wayland staging destruction','renderer.output_request','runtime.render_turn')
+  AND s.dur>0;
+CREATE PERFETTO TABLE frees AS SELECT ts, dur FROM rz WHERE name='Wayland staging destruction';
+CREATE PERFETTO TABLE frames AS
+SELECT ts, dur FROM rz WHERE name='renderer.output_request' AND thread='nucleus-render';
+CREATE PERFETTO TABLE posted AS
+SELECT f.ts AS frame_ts,
+       (SELECT max(t.ts) FROM rz t WHERE t.name='runtime.render_turn' AND t.ts<=f.ts) AS turn_ts
+FROM frames f;
+SELECT count(*) AS frames, sum(p.frame_ts-p.turn_ts) AS waited_ns, max(p.frame_ts-p.turn_ts) AS longest_ns
+FROM posted p JOIN frees fr
+  ON fr.ts<p.frame_ts AND fr.ts+fr.dur>p.turn_ts AND fr.ts+fr.dur<=p.frame_ts;
+```
+
+The runs of December 20, 2026 used the RTX 4090 with driver 620.73.04 at
+3840×2160 and 120 Hz, on automatic clocks beside a browser, terminals and
+editors, with a load average near 2. Idle-only ran on `b38000823`, and
+between frames on `4292b4428`. Each fixture ran once, traced, on each side.
+Times are median / p99 / longest:
+
+| Traced run | Idle-only | Between frames |
+| --- | --- | --- |
+| Driver stall: missed deadlines under the load | 282 of 1,397 | 302 of 1,367 |
+| Driver stall: missed deadlines without it | 0 of 500 | 0 of 500 |
+| Driver stall: key delivery under the load, ms | 0.21 / 0.40 / 0.50 | 0.20 / 0.38 / 0.47 |
+| Driver stall: commit to flip under the load, ms | 17.86 / 32.38 / 39.22 | 18.75 / 30.99 / 32.75 |
+| Driver stall: frees, longest | 1,007, 4.52 ms | 1,006, 4.74 ms |
+| Driver stall: frames behind a free, waited, longest | 364, 550.8 ms, 3.20 ms | 295, 431.0 ms, 2.98 ms |
+| Driver stall: display peak slots and bytes | 14, 399.8 MB | 14, 399.8 MB |
+| Turnover: frames late for their target | 2 of 138 | 1 of 136 |
+| Turnover: frames behind a free, longest | 1, 0.05 ms | 1, 1.04 ms |
+| Turnover: display peak slots and bytes | 6, 72.8 MB | 6, 72.8 MB |
+
+Storage peaks at the same budget under both. The [cache tests](../../bindings/wayland/Tests/WaylandServerTests/WaylandShmReuseTests.swift)
+check that credit returns once the last reader lets go. The driver stall's
+growing client keeps credit short, so both builds free nearly every slot
+on the shortage path. Between frames, a client image being copied held
+freeing back 4,748 times and the next frame 789 times. One run on each
+side sets no noise allowance, so the 20 more missed deadlines under the
+load are not a difference.
+
+The turnover's late frames are the first frames of replacements, which
+flipped before any free of their transition began. Freeing between frames
+ran 8 frees during transitions and 2 at the end, each while the GPU still
+had a frame to finish. Those 10 took 0.82 to 11.55 ms, 4.91 ms on average.
+Idle-only ran 8 frees between transitions in 0.36 to 1.45 ms, and 3 at
+the end in 1.19 to 12.41 ms. One free of 6.82 ms began when the longest
+recent free was 4.95 ms. The next frame, posted while it ran, waited
+1.04 ms and still presented at its target. In the driver stall, frees
+cost about the same with the GPU busy and idle, 2.2 and 2.0 ms on average,
+so GPU work alone does not explain the turnover's slower frees. Reopen
+the policy if a late frame follows a free, or if frees between frames
+keep costing several times their idle cost.
+
 ### Leaf line sweep
 
 `publication/leaf-lines` varies fanout from 1 through 128, including

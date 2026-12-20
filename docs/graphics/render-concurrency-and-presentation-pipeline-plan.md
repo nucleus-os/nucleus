@@ -317,8 +317,9 @@ and the [display](#the-display-owner) each run on their own thread, and each
 of them and the desktop goes on while another is stopped. Neither the desktop
 nor the display waits in the GPU's driver for a [busy renderer](render-benchmarking.md#driver-stall).
 The [executor comparison](render-benchmarking.md#across-the-ownership-move) is
-frozen. Staging retires [between frames](../desktop/wayland/swift-wayland-architecture.md#returning-memory).
-Compare it with idle-only retirement on the physical display next.
+frozen. Staging retires [between frames](../desktop/wayland/swift-wayland-architecture.md#returning-memory),
+and [beside idle-only retirement](render-benchmarking.md#staging-between-frames)
+it added no late frame. Display composition Phases 2 and 3 finish this phase.
 
 ### Frame requests and replies
 
@@ -525,8 +526,7 @@ charges and requests each slot, bounds granted, idle and retiring storage
 by bytes and slots, and waits for none of it. Its [snapshot cache](../../bindings/wayland/Sources/WaylandServer/WaylandShmSnapshot.swift)
 hands slots back one at a time [between frames](../desktop/wayland/swift-wayland-architecture.md#returning-memory):
 when the longest recent free ends before any output's next frame can
-start, or at once when credit is short. Keep copiers, image layout and
-reuse rules fixed while that policy is measured alone.
+start, or at once when credit is short.
 
 Each DRM display device has one owner with its own wait. Compare wakeup
 cost, cursor and input tails, CPU and idle power against the baseline.
@@ -651,13 +651,12 @@ completion after replacement. Verify no duplicate reactor registration
 or synchronous return path. Require no device memory allocation, release
 or drain on the main actor. Freeze the executor comparison here.
 
-Staging retires between frames. Compare it on the physical display with
-idle-only retirement, the policy before it, under continuous resize,
-client turnover and full budgets. The [driver stall](render-benchmarking.md#driver-stall)
-resizes continuously under a full budget, and the [turnover fixture](../../integration-tests/session/Tests/SessionIntegrationTests/WindowTurnoverTests.swift)
-resizes and replaces a window after idle. Require bounded storage, no
-added late frame beyond the frozen allowances and recovery after the last
-reader releases. Run the driver stall on the resulting policy.
+Staging retires between frames. On the physical display the
+[comparison with idle-only retirement](render-benchmarking.md#staging-between-frames)
+ran the driver stall, which resizes continuously under a full budget, and
+the turnover fixture. Storage peaked at the same budget, and no late
+frame followed a free. Frees between frames cost more than at idle in
+the turnover run; that record names when to reopen the policy.
 
 Finish this phase with [display composition](../desktop/compositor/display-composition-plan.md)
 Phases 2 and 3 in order. Separate reusable imports from commit uses,
