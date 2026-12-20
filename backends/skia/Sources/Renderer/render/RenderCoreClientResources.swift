@@ -88,6 +88,9 @@ extension RenderCore {
             clientUploadStats.pendingBytes &-= replaced.upload.transferBytes
         }
         clientUploadStats.enqueued &+= 1
+        if Trace.enabled {
+            Trace.plot("swift.renderer.transfer.enqueued_bytes", upload.transferBytes)
+        }
         clientUploadStats.pendingBytes &+= upload.transferBytes
         clientCommitInstants[clientSurfaceID] = commitInstant
         return true

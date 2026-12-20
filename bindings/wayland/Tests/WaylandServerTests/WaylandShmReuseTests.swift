@@ -4,6 +4,70 @@ import Testing
 @testable import WaylandServer
 
 extension WaylandResourceOwnershipTests {
+    private final class Staging: WaylandShmStorage {
+        let descriptor: Int32
+
+        init?(_ size: Int) {
+            let fd = unsafe memfd_create("staging", UInt32(MFD_CLOEXEC))
+            guard fd >= 0 else { return nil }
+            guard ftruncate(fd, size) == 0 else {
+                _ = close(fd)
+                return nil
+            }
+            descriptor = fd
+        }
+
+        deinit { _ = close(descriptor) }
+    }
+
+    @Test func stagingReuseChargesCapacityAndPublishesOnlyTheCurrentImage() throws {
+        let cache = ShmSnapshotCache()
+        cache.makeStorage = { Staging($0) }
+        let client = WaylandAccounts()
+        let page = Int(getpagesize())
+        let fd = unsafe memfd_create("resize-source", UInt32(MFD_CLOEXEC))
+        try #require(fd >= 0)
+        let file = ShmFile(WaylandOwnedFileDescriptor(fd))
+        try #require(ftruncate(fd, page * 4) == 0)
+        let reader = ShmReader()
+        func layout(_ pages: Int) throws -> ShmLayout {
+            try ShmLayout(
+                format: 1, offset: 0, width: Int32(page / 4), height: Int32(pages),
+                stride: Int32(page), extent: Int32(page * 4))
+        }
+        // Allocate two different sizes while both are held. A new copier
+        // first sees the smaller allocation at only one page.
+        var large = try cache.acquire(client, layout: layout(4))
+        var medium = try cache.acquire(client, layout: layout(3))
+        let largeStorage = try #require(large?.storage)
+        let mediumStorage = try #require(medium?.storage)
+        medium = nil
+        large = nil
+        var prior: WaylandShmUpdate?
+        for pages in [1, 3, 2, 4] {
+            let shape = try layout(pages)
+            let snapshot = try #require(cache.acquire(client, layout: shape))
+            #expect(snapshot.storage === (pages == 4 ? largeStorage : mediumStorage))
+            #expect(client.used[.snapshots] == 7 * page)
+            #expect(client.used[.snapshotSlots] == 2)
+            let update = WaylandShmUpdate(metadata: shape.metadata, rows: [0..<1], after: prior)
+            #expect(snapshot.begin(update) == nil)
+            let expected = [UInt8](repeating: UInt8(pages), count: pages * page)
+            try file.capture(shape, pixels: expected)
+            try file.snapshot(shape, into: snapshot.destination, reader: reader)
+            snapshot.filled(update)
+            let actual = snapshot.withPixels { bytes in bytes.indices.map { bytes[$0] } }
+            #expect(actual == expected)
+            prior = update
+        }
+        let peer = WaylandAccounts()
+        let other = try #require(cache.acquire(peer, layout: layout(2)))
+        #expect(other.storage !== mediumStorage && other.storage !== largeStorage)
+        let tiny = try ShmLayout(format: 0, offset: 0, width: 1, height: 1, stride: 4, extent: 4)
+        let small = try #require(cache.acquire(client, layout: tiny))
+        #expect(small.storage !== mediumStorage && small.storage !== largeStorage)
+    }
+
     @Test func deliveryReleasesTheWorkersReferenceToThePoolFile() throws {
         let scheduler = try #require(WaylandScheduler())
         let workers = try #require(scheduler.shmWorkers())

@@ -79,7 +79,9 @@ on its first read. The compositor maps only its own size-sealed snapshot,
 read-only. Send both descriptors over a private packet socket. A lifetime
 token identifies each mapping within that copier. Retire it on migration
 or final release. Keep at most one source and two destinations mapped per
-copier. Remap a growing source before touching the new extent.
+copier. Remap a growing source or destination before touching the new
+extent. A copier may first see a staging allocation through a smaller
+image and later need more of its capacity.
 
 Mappings retain their copier's channel identity. Only the reader can
 start a copy or stop the copier. On stop, take the socket out of the
@@ -119,8 +121,14 @@ cursor or renderer holding the snapshot keep its charge alive.
 
 The worker group caches at most two idle destinations per connection.
 Each stays charged at full capacity and reserves a descriptor slot.
-Allow 64 slots per connection and 512 per display. Reuse
-requires the same connection and byte count. Admission reclaims idle
+Allow 64 slots per connection and 512 per display. Reuse only within
+one connection. Prefer the most recent exact fit. Otherwise choose
+the smallest idle renderer allocation that fits and holds at most four
+times the requested bytes. This covers halving both dimensions without
+retaining an arbitrarily large buffer for a tiny image. Sealed-file
+destinations require an exact fit. Allocate the requested size on a miss.
+Expose only the completed image's stride times height, never the unused
+tail. Admission reclaims idle
 slots under pressure. Disconnect and scheduler shutdown drop idle slots
 and prevent later returns from repopulating the cache.
 

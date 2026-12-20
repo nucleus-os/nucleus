@@ -54,9 +54,14 @@ private struct Copier {
         if previous?.token == job.destination { swap(&current, &previous) }
         if current?.token != job.destination {
             previous = current
+            current = nil
+        }
+        // A different worker may first have used this storage for a
+        // larger image. Grow this process's mapping on demand.
+        if (current?.size ?? 0) < size {
             current = Mapping(job.destination, fd: output, size: size, writable: true)
         }
-        guard let source, let current, current.size == size else { return false }
+        guard let source, let current else { return false }
         // The parent has checked file type, access and extent. The bounded
         // ranges below fit both mappings; a racing shrink ends this process.
         let src = unsafe source.base.advanced(by: offset)

@@ -1381,12 +1381,62 @@ and [Vulkan staging destruction](../../backends/vulkan/Sources/RendererVulkan/Cl
 NVIDIA DMA unmap appeared in each window. Samples identify a path,
 not the exact duration of each free.
 
-Measure releases when the two idle slots fill during resize. Compare
-bounded staging reuse under the same byte and descriptor limits. Check
-the complete sweep, subsequent replacement and teardown for displaced
-stalls. Preserve per-client ownership, generation checks and last-reader
-release. The other three requests also missed the cutoff, so removing
-eviction stalls alone cannot establish 120 Hz.
+##### Reusing staging across window sizes
+
+The December 20 run at 034728 UTC repeated the 033429 sweep and
+replacement with [bounded staging reuse](../desktop/wayland/swift-wayland-architecture.md#shm-snapshot-ownership).
+Use the same physical RTX 4090, driver 620.73.04, fixed 4K 120 Hz native
+AB30 output, shader and automatic clocks. The trace matched all 40
+flips and ready margins. It reported no lease requests or data loss
+and skipped 12 perf samples. The service log showed no floor changes.
+Pre-trigger samples showed 210/405 MHz and zero decoder use. GPU use
+reached 24% before resize and 22% before replacement versus 1% in the
+earlier run. Git and Wine were active. Do not attribute the change in
+total time to the cache.
+
+Match the Wayland snapshot allocation and eviction slices and the
+reused byte counter to the surface commit and application. All four
+growth steps allocated. Eviction took 2.69 and 2.59 ms on the last two.
+All four shrink steps reused storage with no eviction.
+
+| Width on shrink | Image bytes | Charged bytes | Commit receipt to application ms, exact fit | With reuse |
+| ---: | ---: | ---: | ---: | ---: |
+| 840 | 1,764,000 | 1,764,000 | 0.55 | 0.57 |
+| 720 | 1,296,000 | 1,296,000 | 0.80 | 0.77 |
+| 600 | 900,000 | 1,764,000 | 3.52 | 0.35 |
+| 480 | 576,000 | 1,296,000 | 3.56 | 0.24 |
+
+The final redraw request arrived 0.88 ms after the preceding flip,
+inside the cutoff. It targeted the first refresh but missed readiness
+by 0.80 ms. The sweep took 141.14 ms with 6/8 late versus 131.96 ms
+with 4/8 late. Median GPU time rose from 6.44 to 7.17 ms. Replacement
+again missed 31/32. Its longest completion drain took 19.81 ms versus
+19.26 ms previously. Resolve samples against each run's executable.
+Main-thread samples in staging destruction fell from 13 to 6 in the
+sweep, from 19 to 18 in replacement and stayed at 5 after its final flip.
+Disconnect still destroys the old connection's slots during replacement.
+These counts cannot establish equal teardown cost.
+
+##### Upload timing and backdrop copies
+
+Match `swift.renderer.transfer.enqueued_bytes` to the upload batch by
+size within each resize. Registration preceded latch by 1.26–7.09 ms
+on the first seven frames and 0.045 ms on the last. GPU transfers took
+0.19–0.77 ms. The [upload queue](../../backends/skia/Sources/Renderer/render/RenderCoreClientResources.swift)
+coalesces pending uploads. Earlier submission could overlap some transfers
+with the wait but cannot recover the entire gap. A trial must preserve
+coalescing, last-reader retirement and the committed texture on failure.
+
+The [accumulator](../../backends/skia/Sources/Renderer/render/OutputAccumulator.swift)
+recorded two `renderer.backdrop_snapshot` slices per resize and 95 across
+32 replacement frames. Each requests an independent full-image copy.
+At 3840 × 2160 in RGBA16F the two requests cover 126.56 MiB of source
+pixels per resize. Slice duration measures CPU recording only. Measure
+GPU execution with copies restricted to each effect's source region next.
+Keep the [sample rectangle](../../backends/skia/Sources/Renderer/render/Backdrop.swift)
+aligned to the original output coordinates, including fractional edges.
+Check overlapping effects, damage clips and cursor-free capture against
+full snapshots before another physical comparison.
 
 Separate a direct composition trial from client direct scanout. The current
 [accumulator](../../backends/skia/Sources/Renderer/render/OutputAccumulator.swift)
