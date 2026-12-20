@@ -1108,9 +1108,13 @@ at each change. The short [texture lifetime runs](#window-texture-lifetime-durin
 identify costs to trace. They establish no acceptance allowances.
 
 Use the [physical window transition control](render-benchmarking.md#physical-window-transition-control)
-for open and disconnect timing. Keep its output watch identical across
-comparisons. Complete the matched visual checks, remaining workloads
-and independent pairs before freezing this baseline.
+for open, disconnect, client-driven resize and replacement timing.
+Keep its output watch identical across comparisons. The virtual resize
+check caught a 960×600 buffer displayed only within the former 480×300
+extent. Import precedes the xdg window callback, so texture sampling
+uses the committed surface size, including client margins. Keep window
+geometry separate. Complete the matched visual checks, remaining
+workloads and independent pairs before freezing this baseline.
 
 Use the physical output driven by the GPU under test. Record mode,
 render and scanout devices, driver, clock policy and background load.

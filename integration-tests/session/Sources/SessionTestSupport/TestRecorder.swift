@@ -18,11 +18,14 @@ package final class TestRecorder: Sendable {
     private let state = State()
 
     /// Start recording `output` at `width` pixels wide, into a ring of
-    /// `slots`.
+    /// `slots`. With `holdFirstFrame`, keep the first slot claimed while
+    /// the output continues presenting, then verify it before returning it.
     package init(
-        _ client: ControlClient, output: OutputID, width: UInt32 = 960, slots: UInt32 = 32
+        _ client: ControlClient, output: OutputID, width: UInt32 = 960, slots: UInt32 = 32,
+        holdFirstFrame: Bool = false
     ) {
         let state = state
+        state.holding = holdFirstFrame
         Thread {
             let result = Result { () throws(ControlClientError) -> ControlFailure? in
                 try client.record(
@@ -40,6 +43,14 @@ package final class TestRecorder: Sendable {
                             pixels: unsafe Array(ring.rows(frame.slot))))
                     return state.lock.withLock {
                         state.frames.append(captured)
+                        if state.holding {
+                            state.checking = true
+                            while state.holding && !state.stopping { state.lock.wait() }
+                            state.overwritten = unsafe !ring.rows(frame.slot).elementsEqual(
+                                captured.capture.pixels)
+                            state.checking = false
+                            state.lock.broadcast()
+                        }
                         return !state.stopping
                     }
                 }
@@ -49,15 +60,29 @@ package final class TestRecorder: Sendable {
     }
 
     deinit {
-        state.lock.withLock { state.stopping = true }
+        state.lock.withLock {
+            state.stopping = true
+            state.lock.signal()
+        }
     }
 
     private final class State: @unchecked Sendable {
-        let lock = NSLock()
+        let lock = NSCondition()
+        var holding = false
+        var checking = false
+        var overwritten = false
         var frames: [TestRecordedFrame] = []
         var recording = false
         var stopping = false
         var ended: Result<ControlFailure?, ControlClientError>?
+    }
+
+    /// Allow the reader thread to finish checking and return the held slot.
+    package func releaseFirstFrame() {
+        state.lock.withLock {
+            state.holding = false
+            state.lock.signal()
+        }
     }
 
     /// Wait until the recording started: it holds every frame the output
@@ -98,6 +123,12 @@ package final class TestRecorder: Sendable {
     package func stop() throws -> [TestRecordedFrame] {
         try state.lock.withLock {
             state.stopping = true
+            state.lock.broadcast()
+            while state.checking { state.lock.wait() }
+            if state.overwritten {
+                throw TestSessionFailure(
+                    "a claimed recording slot changed while the reader held it")
+            }
             if case .success(let failure?) = state.ended {
                 throw TestSessionFailure("the session ended the recording: \(failure.message)")
             }

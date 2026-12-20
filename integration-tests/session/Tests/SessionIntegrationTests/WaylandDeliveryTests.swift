@@ -9,7 +9,7 @@ import WaylandTestSupport
 /// Process lifetime totals sampled outside the timed loop. Include startup,
 /// exclude the shell and helper processes, and keep GPU allocations separate.
 @MainActor
-private func reportCompositorUsage(_ session: TestSession) throws {
+func reportCompositorUsage(_ session: TestSession) throws {
     let pid = try #require(session.processID(of: "NucleusCompositor"))
     let status = try String(contentsOfFile: "/proc/\(pid)/status", encoding: .utf8)
     let peak = try #require(status.split(separator: "\n").first { $0.hasPrefix("VmHWM:") })
@@ -22,7 +22,7 @@ private func reportCompositorUsage(_ session: TestSession) throws {
     print("Compositor cpu_ns=\(time.tv_sec * 1_000_000_000 + time.tv_nsec) \(peak)")
 }
 
-private func monotonicNS() -> UInt64 {
+func monotonicNS() -> UInt64 {
     var t = timespec()
     precondition(unsafe clock_gettime(CLOCK_MONOTONIC, &t) == 0)
     return UInt64(t.tv_sec) * 1_000_000_000 + UInt64(t.tv_nsec)
@@ -31,7 +31,7 @@ private func monotonicNS() -> UInt64 {
 /// One real SHM toplevel. All timing observations come from the public
 /// socket, kernel input devices and the session's normal frame counters.
 @MainActor
-private final class DeliveryClient {
+final class DeliveryClient {
     private let peer: WaylandSocketPeer
     private var inbox: [WireMessage] = []
     private var image: OwnedTestFD?
@@ -49,13 +49,16 @@ private final class DeliveryClient {
     private(set) var lastInputStart: UInt64 = 0
     private(set) var lastKeyMilliseconds: UInt32 = 0
     private(set) var lastFeedbackReceipt: UInt64 = 0
-    private let width: Int
-    private let height: Int
+    private var width: Int
+    private var height: Int
     private var stride: Int { width * 4 }
     private var bytes: Int { stride * height }
     static let title = "Wayland delivery"
 
-    init(_ session: TestSession, width: Int, height: Int, verifyPixels: Bool, alpha: Bool = false)
+    init(
+        _ session: TestSession, width: Int, height: Int, verifyPixels: Bool, alpha: Bool = false,
+        fill: UInt32? = nil
+    )
         throws
     {
         imageId = alpha ? 17 : 15
@@ -111,7 +114,24 @@ private final class DeliveryClient {
         _ = try event(11, 0)
         image = try makeBuffer(
             pool: imageId - 1, width: width, height: height, stride: stride, format: 1)
-        _ = try present()
+        _ = try present(fill: fill)
+    }
+
+    /// Replace the SHM allocation on the same surface. The preceding
+    /// presentation already waited for wl_buffer.release. Both wire IDs
+    /// must also come back before the next allocation can use them.
+    func replaceImage(width: Int, height: Int, fill: UInt32) throws {
+        var destroy = WireBuilder()
+        destroy.message(object: imageId, opcode: 0) { _ in }
+        destroy.message(object: imageId - 1, opcode: 1) { _ in }
+        try send(destroy)
+        try deleted(imageId)
+        try deleted(imageId - 1)
+        self.width = width
+        self.height = height
+        image = try makeBuffer(
+            pool: imageId - 1, width: width, height: height, stride: stride, format: 1)
+        _ = try present(fill: fill)
     }
 
     private func send(_ requests: WireBuilder) throws {
@@ -205,11 +225,13 @@ private final class DeliveryClient {
 
     /// Repaint the image and commit it, or only `rows` of it, damaging no
     /// more than was repainted.
-    func present(rows: Range<Int>? = nil, progress: (step: Int, total: Int)? = nil) throws -> UInt64
-    {
+    func present(
+        rows: Range<Int>? = nil, progress: (step: Int, total: Int)? = nil, fill: UInt32? = nil
+    ) throws -> UInt64 {
         let image = try #require(image)
         frameNumber += 1
-        let color = verifyPixels && frameNumber.isMultiple(of: 2) ? Self.evenColor : Self.oddColor
+        let color =
+            fill ?? (verifyPixels && frameNumber.isMultiple(of: 2) ? Self.evenColor : Self.oddColor)
         let painted = rows ?? 0..<height
         var pixels = [UInt32](repeating: color, count: painted.count * width)
         // Keep the progress strip outside the centered test window. Only
@@ -972,16 +994,9 @@ extension SessionTests {
                 for step in 0..<(2 * order.count) {
                     let opening = step.isMultiple(of: 2)
                     let advance = order[step / 2]
-                    _ = try background.present(
-                        rows: 1400..<1424, progress: (step + 1, 2 * order.count))
-                    try await Task.sleep(for: .seconds(8))
-                    let before = try #require(try session.frames().first { $0.output == output })
-                    let trigger = monotonicNS()
-                    if advance {
-                        session.keyboard.strike(42)
-                        try await Task.sleep(for: .milliseconds(250))
-                    }
-                    let start = monotonicNS()
+                    let transition = try await WindowTransition(
+                        step, total: 2 * order.count, advance: advance, session: session,
+                        background: background, window: window)
                     if opening {
                         foreground = try DeliveryClient(
                             session, width: 480, height: 300, verifyPixels: false)
@@ -989,30 +1004,10 @@ extension SessionTests {
                         withExtendedLifetime(foreground) {}
                         foreground = nil
                     }
-                    // Keep queries out of the animation. Bound the observation
-                    // with the output's counters and check the event stream.
-                    try await Task.sleep(for: .seconds(1))
-                    let after = try #require(try session.frames().first { $0.output == output })
-                    let last = try #require(after.latest?.presentationNanoseconds)
-                    try #require(last >= start)
-                    _ = try await recorder.awaitEvent {
-                        $0.kind == .framePresented && $0.output == output
-                            && $0.presentation?.presentationNanoseconds == last
-                    }
-                    let frames = recorder.events.compactMap { event -> ControlPresentation? in
-                        guard event.kind == .framePresented, event.output == output,
-                            let frame = event.presentation,
-                            (start...last).contains(frame.presentationNanoseconds)
-                        else { return nil }
-                        return frame
-                    }
-                    let action = opening ? "open" : "close"
-                    let commit = foreground?.lastCommitStart ?? 0
-                    print(
-                        "Transition \(step) \(action) advance=\(advance) trigger=\(trigger) start=\(start) commit=\(commit) last=\(last) refresh=\(after.refreshNanoseconds) variable=\(after.variableRefresh)"
-                    )
+                    let frames = try await transition.report(
+                        opening ? "open" : "close", commit: foreground?.lastCommitStart ?? 0,
+                        session: session, recorder: recorder)
                     try #require(frames.count >= 2)
-                    #expect(UInt64(frames.count) == after.presentedFrames - before.presentedFrames)
                     if let foreground {
                         #expect(
                             frames.first?.presentationNanoseconds == foreground.lastPresentation)
@@ -1021,15 +1016,6 @@ extension SessionTests {
                         $0.id != window.id && $0.title == DeliveryClient.title
                     }
                     #expect(others.count == (opening ? 1 : 0))
-                    for frame in frames {
-                        let timing = try #require(frame.composition)
-                        let sample = [
-                            timing.startNanoseconds, timing.commitNanoseconds ?? 0,
-                            timing.readyNanoseconds ?? 0, timing.targetNanoseconds,
-                            frame.presentationNanoseconds,
-                        ]
-                        print("Transition frame \(step) ns=\(sample)")
-                    }
                 }
                 try reportCompositorUsage(session)
             }

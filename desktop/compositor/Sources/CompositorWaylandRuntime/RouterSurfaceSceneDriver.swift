@@ -761,7 +761,13 @@ final class RouterSurfaceSceneDriver {
             let window = server.window(id: windowID)
         else { return nil }
         let buffer = window.committedBufferSize
-        let logical = window.committedLogicalSize
+        // Import runs before the xdg role callback updates the window.
+        // Sample the current surface, including any client-side margins.
+        // Layer and lock surfaces use their arranged window size.
+        let logical =
+            surface.role is XdgSurface
+            ? RenderSize(w: surface.committedLogicalWidth, h: surface.committedLogicalHeight)
+            : window.committedLogicalSize
         let src = surface.aux.viewportSource
         let dst = surface.aux.viewportDestination
         return Layers.ContentSample(

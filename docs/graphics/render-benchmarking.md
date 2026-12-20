@@ -383,6 +383,65 @@ as diagnostics. Neither establishes tracing cost or a noise allowance.
 Disconnect bounds the first output response. Verifying the departing
 snapshot's first changed pixels still requires a matched visual run.
 
+The [resize and turnover fixture](../../integration-tests/session/Tests/SessionIntegrationTests/WindowTurnoverTests.swift)
+uses the same output watch, idle interval and input lead. Run the
+contrasting pixel markers only on virtual KMS. Use the physical output
+for timing.
+
+```sh
+collider test session-kms.linux-x86_64 --filter replacementKeepsTheNewContentAndRevealsTheBackground
+collider test session-seat.linux-x86_64 --trace --filter resizeAndTurnoverAfterIdle
+```
+
+Grow from 480×300 to 960×600, shrink back, then step by 120×75
+to the larger size and back. Each step replaces the SHM pool and
+buffer on one surface after release and waits for presentation feedback.
+Finally map a fresh 480×300 client before disconnecting its predecessor.
+Repeat with advance input. Each `Window change` row gives width in
+pixels and request, buffer send and feedback flip in monotonic ns.
+Request to send includes wire ID recycling and painting for resize,
+or connection setup and painting for replacement. The sweep measures
+feedback-paced updates. It does not simulate a free-running drag.
+
+On virtual KMS check the center and four edges after each size change
+and exposed background after shrink and close. Hold the first slot of
+a two-slot recording across client replacement. Check that its bytes
+survive, the successor presents and recording continues after release.
+This checks the recording ring's lifetime. Texture retirement and
+eviction need separate evidence.
+
+**Resize diagnostic.** December 20 at 022256 UTC used the same 4K
+120 Hz RTX 4090, driver and native scanout as the open control. The
+250 ms samples in the two seconds before each trigger showed 210/405 MHz
+and zero GPU and decoder utilization. All 138 flips and ready margins
+matched the trace with GPU durations and full dispatch coverage.
+Perf skipped 13 samples with no reported trace loss. All 22 buffer
+feedback timestamps matched the watch. Times are ms from action start
+to output flip, one observation per cell. A single flip has no second
+response. Replacement includes the overlapping open and departure.
+
+| Action | First | Second | Last | Late ready / frames | Intervals over 12.5 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Cold grow | 23.83 | — | 23.83 | 1/1 | 0 |
+| Cold shrink | 23.20 | — | 23.20 | 1/1 | 0 |
+| Cold sweep | 23.56 | 48.56 | 198.55 | 3/8 | 6 |
+| Cold replace | 57.16 | 65.49 | 540.49 | 1/59 | 0 |
+| Advance grow | 7.23 | — | 7.23 | 0/1 | 0 |
+| Advance shrink | 7.04 | — | 7.04 | 0/1 | 0 |
+| Advance sweep | 7.04 | 15.37 | 65.39 | 0/8 | 0 |
+| Advance replace | 7.00 | 15.34 | 490.36 | 0/59 | 0 |
+
+Neither isolated cold resize requested a clock floor. The first three
+cold sweep frames took 14.40–14.50 ms on the GPU. The request followed
+the third submission. Between flips three and four (66.65 ms), the
+dispatch thread spent 50.21 ms in uninterruptible sleep outside render
+dispatch. The fourth buffer send came 25.82 ms after flip three.
+The service reported both floors set 12.83 ms before flip four, which
+took 0.90 ms on the GPU. The trace lacks the blocking function. Identify
+the waits before attributing this gap to a driver operation or changing
+clock policy. With advance input the floors were set 200–211 ms before
+each action. Repeat in independent pairs before setting allowances.
+
 For a late submission, find the dispatch operation spanning the target.
 Require the interval to fit between scene publication and acceptance
 and exceed the whole budget. A nested producer may also exceed the

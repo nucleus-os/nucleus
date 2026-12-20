@@ -1,0 +1,281 @@
+import ControlProtocol
+import SessionTestSupport
+import Testing
+
+/// Use the same idle interval, input lead and independent output watch
+/// for each physical window workload.
+@MainActor
+struct WindowTransition {
+    let step: Int
+    let advance: Bool
+    let before: ControlOutputFrames
+    let trigger: UInt64
+    let start: UInt64
+
+    init(
+        _ step: Int, total: Int, advance: Bool, session: TestSession,
+        background: DeliveryClient, window: ControlWindow
+    ) async throws {
+        self.step = step
+        self.advance = advance
+        let output = try #require(window.output)
+        _ = try background.present(
+            rows: 1400..<1424, progress: (step + 1, total))
+        try await Task.sleep(for: .seconds(8))
+        before = try #require(try session.frames().first { $0.output == output })
+        trigger = monotonicNS()
+        if advance {
+            session.keyboard.strike(42)
+            try await Task.sleep(for: .milliseconds(250))
+        }
+        start = monotonicNS()
+    }
+
+    func report(
+        _ action: String, commit: UInt64, session: TestSession, recorder: TestEventRecorder
+    ) async throws -> [ControlPresentation] {
+        let output = before.output
+        // Keep queries out of the animation. Bound the observation
+        // with the output's counters and check the event stream.
+        try await Task.sleep(for: .seconds(1))
+        let after = try #require(try session.frames().first { $0.output == output })
+        let last = try #require(after.latest?.presentationNanoseconds)
+        try #require(last >= start)
+        _ = try await recorder.awaitEvent {
+            $0.kind == .framePresented && $0.output == output
+                && $0.presentation?.presentationNanoseconds == last
+        }
+        let frames = recorder.events.compactMap { event -> ControlPresentation? in
+            guard event.kind == .framePresented, event.output == output,
+                let frame = event.presentation,
+                (start...last).contains(frame.presentationNanoseconds)
+            else { return nil }
+            return frame
+        }
+        print(
+            "Transition \(step) \(action) advance=\(advance) trigger=\(trigger) start=\(start) commit=\(commit) last=\(last) refresh=\(after.refreshNanoseconds) variable=\(after.variableRefresh)"
+        )
+        try #require(!frames.isEmpty)
+        #expect(UInt64(frames.count) == after.presentedFrames - before.presentedFrames)
+        for frame in frames {
+            let timing = try #require(frame.composition)
+            let sample = [
+                timing.startNanoseconds, timing.commitNanoseconds ?? 0,
+                timing.readyNanoseconds ?? 0, timing.targetNanoseconds,
+                frame.presentationNanoseconds,
+            ]
+            print("Transition frame \(step) ns=\(sample)")
+        }
+        return frames
+    }
+}
+
+extension SessionTests {
+    @MainActor @Suite
+    struct WindowTurnoverTests {
+        /// The first two replacements isolate resizing from a change of
+        /// surface. The final sweep follows the same path in both directions.
+        private static let sizes = [960, 480, 600, 720, 840, 960, 840, 720, 600, 480]
+
+        /// Only the virtual output uses contrasting generation markers.
+        private static let colors: [UInt32] = [0xff_24_58_94, 0xff_98_48_28]
+
+        /// Exercise a new allocation on a stable surface separately from
+        /// replacing the entire client at the same size. All content stays
+        /// dark gray. Only size, lifetime and the progress strip change.
+        @Test(.seatTier)
+        func resizeAndTurnoverAfterIdle() async throws {
+            try await TestSession.run { session in
+                let background = try DeliveryClient(
+                    session, width: 3840, height: 2160, verifyPixels: false)
+                let base = try await session.awaitWindow {
+                    $0.title == DeliveryClient.title && $0.focused && !$0.animating
+                }
+                let output = try #require(base.output)
+                let mode = try #require(try session.outputs().first { $0.id == output }?.mode)
+                print("Transition output=\(output.rawValue) mode=\(mode)")
+                let gray: UInt32 = 0xff_34_34_34
+                var client = try DeliveryClient(
+                    session, width: 480, height: 300, verifyPixels: false, fill: gray)
+                let initial = try await session.awaitWindow {
+                    $0.id != base.id && $0.title == DeliveryClient.title && $0.focused
+                        && !$0.animating
+                }
+                try await session.awaitQuiet(output)
+                let recorder = TestEventRecorder(session.client)
+                try await recorder.awaitWatching()
+                defer { _ = recorder.stop() }
+                let actions: [(String, [Int])] = [
+                    ("grow", [Self.sizes[0]]), ("shrink", [Self.sizes[1]]),
+                    ("sweep", Array(Self.sizes.dropFirst(2))), ("replace", []),
+                ]
+                var id = initial.id
+                for step in 0..<(actions.count * 2) {
+                    let (action, widths) = actions[step % actions.count]
+                    let transition = try await WindowTransition(
+                        step, total: actions.count * 2, advance: step >= actions.count,
+                        session: session, background: background, window: base)
+                    var samples: [[UInt64]] = []
+                    if widths.isEmpty {
+                        client = try withExtendedLifetime(client) {
+                            try DeliveryClient(
+                                session, width: 480, height: 300, verifyPixels: false, fill: gray)
+                        }
+                        samples.append([
+                            480, transition.start, client.lastCommitStart, client.lastPresentation,
+                        ])
+                    } else {
+                        for width in widths {
+                            let request = monotonicNS()
+                            try client.replaceImage(width: width, height: width * 5 / 8, fill: gray)
+                            samples.append([
+                                UInt64(width), request, client.lastCommitStart,
+                                client.lastPresentation,
+                            ])
+                        }
+                    }
+                    let frames = try await transition.report(
+                        action, commit: samples[0][2], session: session, recorder: recorder)
+                    for sample in samples {
+                        print("Window change \(step) width-request-commit-flip=\(sample)")
+                        #expect(frames.contains { $0.presentationNanoseconds == sample[3] })
+                    }
+                    let windows = try session.windows().filter {
+                        $0.id != base.id && $0.title == DeliveryClient.title
+                    }
+                    try #require(windows.count == 1)
+                    let window = windows[0]
+                    #expect((window.id != id) == widths.isEmpty)
+                    id = window.id
+                    let width = widths.last ?? 480
+                    #expect(window.frame.width - initial.frame.width == Double(width - 480))
+                    #expect(
+                        window.frame.height - initial.frame.height == Double(width * 5 / 8 - 300))
+                }
+                try reportCompositorUsage(session)
+                withExtendedLifetime((background, client)) {}
+            }
+        }
+
+        @Test(.kmsTier)
+        func replacementKeepsTheNewContentAndRevealsTheBackground() async throws {
+            let configuration = """
+                {"config_version": 1, "outputs": [{"name": "@CONNECTOR-1@",
+                 "scale": 1, "mode": {"width": 1920, "height": 1080, "refresh": 60, "custom": true}}]}
+                """
+            try await TestSession.run(configuration: configuration) { session in
+                let background = try DeliveryClient(
+                    session, width: 1920, height: 1080, verifyPixels: false)
+                defer { withExtendedLifetime(background) {} }
+                let base = try await session.awaitWindow {
+                    $0.title == DeliveryClient.title && $0.focused && !$0.animating
+                }
+                let output = try #require(base.output)
+                try await session.awaitQuiet(output)
+                let reference = try session.capture(output, source: .composited)
+                var foreground: DeliveryClient? = try DeliveryClient(
+                    session, width: 480, height: 300, verifyPixels: false, fill: Self.colors[0])
+                let initial = try await session.awaitWindow {
+                    $0.id != base.id && $0.title == DeliveryClient.title && $0.focused
+                        && !$0.animating
+                }
+                try await session.awaitQuiet(output)
+                let original = try session.capture(output, source: .composited)
+                try Self.check(original, window: initial, width: 480, ink: Self.colors[0])
+                for (index, width) in Self.sizes.enumerated() {
+                    let ink = Self.colors[(index + 1) % 2]
+                    let client = try #require(foreground)
+                    try client.replaceImage(width: width, height: width * 5 / 8, fill: ink)
+                    try await session.awaitQuiet(output, quiet: 0.1)
+                    let current = try session.windows().first { $0.id == initial.id }
+                    let window = try #require(current)
+                    #expect(window.frame.x == initial.frame.x && window.frame.y == initial.frame.y)
+                    #expect(window.frame.width - initial.frame.width == Double(width - 480))
+                    #expect(
+                        window.frame.height - initial.frame.height == Double(width * 5 / 8 - 300))
+                    let image = try session.capture(output, source: .composited)
+                    try Self.check(image, window: window, width: width, ink: ink)
+                    if width == 480 {
+                        // The right half of the previous large image must be gone.
+                        let x = Int(window.frame.x) + 700
+                        let y = Int(window.frame.y) + 230
+                        try #require(x < image.width && y < image.height && x >= 0 && y >= 0)
+                        #expect(image.color(x: x, y: y) == reference.color(x: x, y: y))
+                    }
+                }
+
+                // Present the successor before dropping the previous client.
+                // Hold one of two slots until both animations have settled.
+                // Exhausting the ring must not block presentation.
+                let recorder = TestRecorder(
+                    session.client, output: output, width: 480, slots: 2, holdFirstFrame: true)
+                try await recorder.awaitRecording()
+                try await recorder.awaitFrame { _ in true }
+                foreground = try withExtendedLifetime(foreground) {
+                    try DeliveryClient(
+                        session, width: 480, height: 300, verifyPixels: false, fill: Self.colors[1])
+                }
+                let shown = try #require(foreground?.lastPresentation)
+                try await session.awaitQuiet(output)
+                recorder.releaseFirstFrame()
+                try await recorder.awaitFrame { $0.presentation?.presentationNanoseconds == shown }
+                let successor = try await session.awaitWindow {
+                    $0.id != initial.id && $0.id != base.id && $0.title == DeliveryClient.title
+                        && $0.focused && !$0.animating
+                }
+                try Self.check(
+                    session.capture(output, source: .composited), window: successor,
+                    width: 480, ink: Self.colors[1])
+                let closed = monotonicNS()
+                withExtendedLifetime(foreground) {}
+                foreground = nil
+                try await session.awaitQuiet(output)
+                try await recorder.awaitFrame {
+                    ($0.presentation?.presentationNanoseconds ?? 0) > closed
+                }
+                let recording = try recorder.stop()
+                try #require(recording.count > 2)
+                let final = try session.capture(output, source: .composited)
+                let x = Int(successor.frame.x + successor.frame.width / 2)
+                let y = Int(successor.frame.y + successor.frame.height / 2)
+                #expect(final.color(x: x, y: y) == reference.color(x: x, y: y))
+                #expect(
+                    try session.windows().filter { $0.title == DeliveryClient.title }.map(\.id) == [
+                        base.id
+                    ])
+            }
+        }
+
+        /// The frame includes chrome. Sample the content near each straight
+        /// edge, clear of the corner mask, and at its center.
+        private static func check(
+            _ image: TestCapture, window: ControlWindow, width: Int, ink: UInt32
+        ) throws {
+            let height = width * 5 / 8
+            let frame = window.frame
+            let left = Int(frame.x + (frame.width - Double(width)) / 2)
+            let top = Int(frame.y + frame.height) - height
+            try #require(
+                left >= 0 && top >= 0 && left + width <= image.width && top + height <= image.height
+            )
+            let expected = TestColor(
+                red: UInt8(truncatingIfNeeded: ink >> 16),
+                green: UInt8(truncatingIfNeeded: ink >> 8),
+                blue: UInt8(truncatingIfNeeded: ink))
+            for (dx, dy) in [
+                (width / 2, height / 2), (2, height / 2), (width - 3, height / 2),
+                (width / 2, 2), (width / 2, height - 3),
+            ] {
+                let pixel = image.color(x: left + dx, y: top + dy)
+                if !pixel.isNear(expected, tolerance: 2) {
+                    print(
+                        "Turnover bounds \(String(describing: image.bounds(of: expected))) at \(frame) saved \(image.keep(named: "turnover"))"
+                    )
+                }
+                try #require(
+                    pixel.isNear(expected, tolerance: 2),
+                    "\(pixel) at \(dx),\(dy) in \(frame), expected \(expected)")
+            }
+        }
+    }
+}
