@@ -16,7 +16,8 @@ const (
 // Root is the filesystem one command runs in: its usr and etc layered from
 // environment trees, the host directories bound into it, and nothing else
 // of the host. On macOS the signed system volume stands in the trees'
-// place, and a bind shows a path only where the host holds it.
+// place, and on Windows the system's directories do, and a bind shows a path
+// only where the host holds it.
 type Root struct {
 	// Trees are the roots of assembled trees, the lowest first. Where two
 	// hold the same path the later one's entry is seen.

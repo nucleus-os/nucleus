@@ -34,6 +34,14 @@ func main() {
 		fmt.Fprintf(os.Stderr, "collider: %v\n", err)
 		os.Exit(127)
 	}
+	if len(os.Args) > 1 && os.Args[1] == process.ContainerArgument {
+		status, err := process.RunContained(os.Args[2:])
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "collider: %v\n", err)
+			os.Exit(127)
+		}
+		os.Exit(status)
+	}
 	root := rootCommand()
 	if info, ok := debug.ReadBuildInfo(); ok {
 		root.Version = info.GoVersion

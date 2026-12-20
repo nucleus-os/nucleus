@@ -21,8 +21,9 @@ type Command struct {
 	// Mounts apply in order inside a private mount namespace.
 	Mounts []Mount
 	// Root runs an isolated command in a filesystem of its own in place of
-	// the host's: on Linux layered from environment trees, and on macOS
-	// the host's own files that a profile leaves visible.
+	// the host's: on Linux layered from environment trees, and on macOS and
+	// Windows the host's own files that a profile or a container leaves
+	// visible.
 	Root *Root
 	// Report names the command in the kernel's reports of what a macOS
 	// root denied it, so a failure reads its own denials. The supervisor
@@ -58,9 +59,11 @@ func (command Command) Exec() *exec.Cmd {
 	directory := command.Dir
 	switch {
 	case command.Isolated && command.DeviceEvents:
-		cmd = exec.Command(socketFilterExecutable(), append([]string{SocketFilterArgument, command.Path}, command.Args...)...)
+		cmd = exec.Command(ownExecutable(), append([]string{SocketFilterArgument, command.Path}, command.Args...)...)
 	case command.Isolated && command.Root != nil && runtime.GOOS == "darwin":
 		cmd = command.Root.confine(command)
+	case command.Isolated && command.Root != nil && runtime.GOOS == "windows":
+		cmd = command.Root.contain(command)
 	case command.Isolated && command.Root != nil:
 		flags := command.Root.flags()
 		for _, mount := range command.Mounts {
@@ -130,8 +133,8 @@ func isolatedArgs(name string, args []string, mounts []Mount) []string {
 // RunSocketFiltered before any command runs.
 const SocketFilterArgument = "--run-socket-filtered"
 
-// socketFilterExecutable is the running Collider, which installs the filter.
-func socketFilterExecutable() string {
+// ownExecutable is the running Collider, which confines a command itself.
+func ownExecutable() string {
 	executable, err := os.Executable()
 	if err != nil {
 		// The exec then fails naming the missing executable.
