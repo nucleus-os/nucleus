@@ -36,11 +36,8 @@ package final class NucleusDesktopConnection {
     private var registry: WaylandRegistry?
     private var seatEventBroker: NucleusDesktopSeatEventBroker?
 
-    @unsafe
-    package func withUnsafeNativeDisplay<Result>(
-        _ body: (OpaquePointer) throws -> Result
-    ) rethrows -> Result {
-        try unsafe body(connection.display)
+    package func synchronize() throws(WaylandProxyError) -> WaylandSync {
+        try connection.synchronize()
     }
 
     package private(set) var compositor: WaylandProxy<WlCompositorClient>?

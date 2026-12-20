@@ -125,11 +125,5 @@ public final class NucleusDesktopSubsurface {
         }
         try? role.destroy()
     }
-
-    package func withUnsafeNativeSurface<Result>(
-        _ body: (OpaquePointer) throws -> Result
-    ) throws -> Result {
-        try unsafe surface.withUnsafeNativeProxy(body)
-    }
 }
 #endif

@@ -200,12 +200,6 @@ public final class NucleusDesktopWindow {
         }
     }
 
-    package func withUnsafeNativeSurface<Result>(
-        _ body: (OpaquePointer) throws -> Result
-    ) throws -> Result {
-        try unsafe surface.withUnsafeNativeProxy(body)
-    }
-
     package func configure(
         _ proxy: WaylandBorrowedProxy<XdgSurfaceClient>,
         serial: UInt32
@@ -312,12 +306,6 @@ public final class NucleusDesktopPopup {
         closed = true
         try? popup.destroy()
         try? xdgSurface.destroy()
-    }
-
-    package func withUnsafeNativeSurface<Result>(
-        _ body: (OpaquePointer) throws -> Result
-    ) throws -> Result {
-        try unsafe surface.withUnsafeNativeProxy(body)
     }
 
     package func configure(

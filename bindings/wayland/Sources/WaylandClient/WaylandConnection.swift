@@ -14,11 +14,11 @@ import Glibc
 /// serializes all access to the connection and any prepared read.
 @MainActor
 @safe package final class WaylandConnection {
-    package var display: OpaquePointer {
+    private var display: OpaquePointer {
         connectionLifetime.checkOwner()
         return unsafe connectionLifetime.display
     }
-    package let connectionLifetime: WaylandClientConnectionLifetime
+    private let connectionLifetime: WaylandClientConnectionLifetime
     private let displayProxy: WaylandProxy<WlDisplayClient>
     // A weak reference to a read disappears before its deinit can cancel it.
     private enum Phase { case idle, dispatching, prepared }
@@ -64,6 +64,13 @@ import Glibc
 
     /// The display fd, for poll()-based loop integration.
     package var fd: Int32 { unsafe wl_display_get_fd(display) }
+
+    fileprivate var displayError: Int32 { unsafe wl_display_get_error(display) }
+
+    /// Queue a protocol barrier without reading the socket or nesting dispatch.
+    package func synchronize() throws(WaylandProxyError) -> WaylandSync {
+        try WaylandSync(connection: self, callback: displayProxy.sync())
+    }
 
     /// The registry proxy (each call returns a fresh owned `wl_registry`).
     package func getRegistry()
@@ -145,6 +152,39 @@ import Glibc
     isolated deinit {
         precondition(phase == .idle, "disconnecting during a display turn")
     }
+}
+
+/// The caller retains the barrier until delivery or drops it to cancel observation.
+@MainActor
+package final class WaylandSync: WlCallbackEvents {
+    package enum Result: Equatable, Sendable {
+        case pending
+        case completed
+        case failed(Int32)
+    }
+
+    private let connection: WaylandConnection
+    private var callback: WaylandProxy<WlCallbackClient>?
+
+    fileprivate init(
+        connection: WaylandConnection, callback: WaylandProxy<WlCallbackClient>
+    ) throws(WaylandProxyError) {
+        self.connection = connection
+        self.callback = callback
+        try callback.installListener(self)
+    }
+
+    package var result: Result {
+        guard callback != nil else { return .completed }
+        let error = connection.displayError
+        return error == 0 ? .pending : .failed(error)
+    }
+
+    package func done(_ proxy: WaylandBorrowedProxy<WlCallbackClient>, callback_data: UInt32) {
+        callback = nil
+    }
+
+    isolated deinit {}
 }
 
 /// One reactor interest and the libwayland read it must settle.

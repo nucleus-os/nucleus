@@ -111,6 +111,9 @@ hardware. Headless and virtual runs establish correctness only.
 
 Linux and macOS UI suites established foreground pixel equality and
 borrow lifetime. Linux client and loopback suites passed with dropped
-descriptor delivery and registry destruction during dispatch. The
+descriptor delivery and registry destruction during dispatch. Socketpair
+tests also established read cancellation on abandonment, flush recovery
+on writable readiness, and independent sync outcomes after cancellation
+and peer disconnect. The
 independent recorder, connection, surface transaction and platform stall
 checks remain open.

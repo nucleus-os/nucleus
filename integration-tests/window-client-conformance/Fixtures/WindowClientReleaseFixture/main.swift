@@ -15,7 +15,7 @@ import NucleusWindowClientContracts
 import NucleusWindowClientHost
 import WindowClientRender
 import NucleusWindowClientWayland
-import WaylandClientC
+import WaylandClient
 import WaylandClientDispatch
 
 @MainActor
@@ -189,10 +189,31 @@ final class FrameDone: WlCallbackEvents {
 /// error, 0 when there is none.
 @MainActor
 func roundtrip(_ connection: NucleusDesktopConnection) -> Int32 {
-    unsafe connection.withUnsafeNativeDisplay { display in
-        _ = unsafe wl_display_roundtrip(display)
-        return unsafe wl_display_get_error(display)
+    guard let barrier = try? connection.synchronize() else { return EIO }
+    // This standalone fixture owns the pump. Bound its wait even if the
+    // peer stops responding or keeps sending unrelated events.
+    let deadline = ContinuousClock.now + .seconds(5)
+    while ContinuousClock.now < deadline {
+        switch barrier.result {
+        case .completed: return 0
+        case .failed(let error): return error
+        case .pending: break
+        }
+        guard let read = connection.prepareRead() else { return EIO }
+        var descriptor = pollfd(fd: read.fileDescriptor, events: read.events, revents: 0)
+        let ready = unsafe poll(&descriptor, 1, 100)
+        if ready < 0 {
+            let error = errno
+            read.cancel()
+            if error == EINTR { continue }
+            return error
+        }
+        if read.complete(revents: descriptor.revents) < 0 {
+            if case .failed(let error) = barrier.result { return error }
+            return EIO
+        }
     }
+    return ETIMEDOUT
 }
 
 @MainActor

@@ -124,6 +124,46 @@ private func makeOwnedRegistryProxy(
         #expect(connection.prepareRead() == nil)
     }
 
+    @Test func syncUsesThePreparedReadAndIgnoresAnAbandonedCallback() throws {
+        var sockets: [Int32] = [-1, -1]
+        try #require(unsafe socketpair(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0, &sockets) == 0)
+        defer { close(sockets[0]) }
+        let connection = try #require(WaylandConnection(fd: sockets[1]))
+        var abandoned: WaylandSync? = try connection.synchronize()
+        let barrier = try connection.synchronize()
+        #expect(abandoned?.result == .pending)
+        #expect(barrier.result == .pending)
+        let read = try #require(connection.prepareRead())
+        var requests = [UInt32](repeating: 0, count: 6)
+        try #require(unsafe recv(sockets[0], &requests, 24, Int32(MSG_DONTWAIT)) == 24)
+        try #require(requests[2] != requests[5])
+        abandoned = nil
+        // Reply to the cancelled request first. Both callbacks use opcode zero.
+        for id in [requests[2], requests[5]] {
+            let reply: [UInt32] = [id, 12 << 16, 1]
+            let sent = reply.withUnsafeBytes { unsafe write(sockets[0], $0.baseAddress, $0.count) }
+            try #require(sent == 12)
+            let turn = id == requests[2] ? read : try #require(connection.prepareRead())
+            try #require(turn.complete(revents: Int16(POLLIN)) >= 0)
+            #expect(barrier.result == (id == requests[2] ? .pending : .completed))
+        }
+    }
+
+    @Test func syncReportsPeerLossDuringDelivery() throws {
+        var sockets: [Int32] = [-1, -1]
+        try #require(unsafe socketpair(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0, &sockets) == 0)
+        let connection = try #require(WaylandConnection(fd: sockets[1]))
+        let barrier = try connection.synchronize()
+        let read = try #require(connection.prepareRead())
+        close(sockets[0])
+        #expect(read.complete(revents: Int16(POLLIN | POLLHUP)) < 0)
+        guard case .failed(let error) = barrier.result else {
+            Issue.record("outstanding sync must fail on disconnect")
+            return
+        }
+        #expect(error != 0)
+    }
+
     @Test func typedEventArrayViewCopiesAlignedValues() {
         var array = unsafe wl_array()
         unsafe wl_array_init(&array)

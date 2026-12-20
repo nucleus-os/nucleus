@@ -214,9 +214,8 @@ Keep frame callbacks, presentation feedback and buffer release distinct.
 Disconnect cancels protocol waits without authorizing premature GPU reuse.
 
 Migrate every consumer from Phase 1, including window-client conformance,
-session tools and the release fixture. Replace its native display roundtrip
-and error inspection with a typed barrier and terminal result. Delete
-withUnsafeNativeDisplay, withUnsafeNativeSurface and remaining proxy escapes.
+session tools and the release fixture. Preserve the fixture's typed sync
+barrier and terminal result. Remove remaining proxy escapes.
 
 Remove client C targets, listener mirrors, scanner output, marshaling
 bridges, library version clamps and obsolete tests as their behavioral
