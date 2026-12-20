@@ -1516,6 +1516,31 @@ The second latched 3.18 ms late after a 4.07 ms completion drain.
 Samples placed [staging destruction](../../backends/vulkan/Sources/RendererVulkan/ClientTransfers.swift)
 under [snapshot cache disconnect](../../bindings/wayland/Sources/WaylandServer/WaylandShmSnapshot.swift).
 
+The long delays did recur. In the 062742 UTC [transition run](render-benchmarking.md#physical-window-transition-control)
+the kernel woke the main thread on time for two flips and one timer. The
+main thread posted the completion within 5 µs and slept. The compositor
+resumed about 8 ms later, and each delay cost a refresh. The event passes
+through three dispatch worker threads before it returns to the main
+thread. In each case the last worker stayed on a processor for about
+8 ms. Perf took one sample there, at the switch, where other threads
+that ran as long took six or seven. The processor was assigned but barely
+executing. All three were efficiency cores. The cause is unknown.
+
+Count a completion whose handoff exceeds 1 ms. The request contract did
+not introduce it.
+
+| Trace (UTC) | Request contract | Completions | Over 1 ms |
+| --- | --- | ---: | ---: |
+| 051917, commit sweep | before | 2,050 | 4 |
+| 062542, transitions | before | 860 | 0 |
+| 062742, transitions | after | 1,124 | 5 |
+| 062952, commit sweep | after | 11,630 | 8 |
+
+**Open.** Let the [main run loop](../../platforms/linux/system/Sources/LinuxReactor/LinuxMainRunLoop.swift)
+wait on the ring's completion descriptor itself, so a completion crosses
+no worker thread. Compare this table again before choosing the display
+owner's reactor.
+
 ##### Staging destruction at output idle
 
 The December 20 runs at 042531 and 043048 UTC repeated the physical
@@ -3730,12 +3755,36 @@ never the totals. The keyed session missed more only because its clocks
 fell sooner. A key no longer changes the clocks.
 
 Board power averaged 70–72 W in the highest state and 23 W in the lowest.
-This is one traced run. It establishes the failure and its stage. Paired
-trials, an untraced control, changed rows and DMA-BUF clients remain
-unmeasured.
+This is one traced run. It establishes the failure and its stage.
 
-**Decision.** Keep this result as the control for render Phase 3 and
-resolve it in [display composition Phase 6](../desktop/compositor/display-composition-plan.md#phase-6--meet-deadlines-with-automatic-gpu-clocks).
+##### Changed rows and images the GPU drew
+
+Does the failure reach clients that upload little or nothing? The
+December 20 run at 062952 UTC repeated the sweep on the same output and
+driver with the [frame request contract](../architecture/nucleus-runtime-architecture.md#frame-requests)
+in place. It took 1,000 commits from each client, unkeyed and keyed. One
+repaints 64 rows of the 4K image. One clears a 4K image on the GPU, waits
+for it and shares it as a DMA-BUF. All 6,000 frames matched the trace.
+Decoder use was zero and perf skipped 111 samples with no reported trace
+loss. The table covers 405 MHz memory and link generation 1. Times are in
+ms, unkeyed / keyed.
+
+| Client | Frames | Missed | Transfer | Graphite GPU | Start to ready | Commit to flip |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Whole image | 794 / 778 | 794 / 778 | 10.10 / 10.10 | 3.96 / 3.94 | 15.04 / 15.08 | 21.76 / 21.72 |
+| 64 rows | 620 / 530 | 0 / 0 | 0.31 / 0.31 | 0.13 / 0.13 | 1.42 / 1.42 | 6.13 / 6.10 |
+| GPU image | 426 / 438 | 0 / 0 | none | 4.20 / 4.20 | 5.16 / 5.12 | 11.31 / 10.93 |
+
+Neither new client missed a refresh in any clock state. The failure
+belongs to large SHM uploads. The GPU image leaves little room: its
+slowest frame took 8.11 ms of an 8.33 ms refresh, and two frames were
+ready just past their target and still made the flip. A client that draws
+more than a clear shares those clocks with composition, and this run does
+not measure that. Paired trials and an untraced control remain unmeasured.
+
+**Decision.** Moving owners need not wait for a DMA-BUF deadline. Keep
+the whole image as the failing control for render Phase 3 and the other
+two as passing ones. Resolve the failure in [display composition Phase 6](../desktop/compositor/display-composition-plan.md#phase-6--meet-deadlines-with-automatic-gpu-clocks).
 
 ## Adoption record
 

@@ -183,8 +183,10 @@ Freeze only what moving an owner can change:
 
 Freeze them immediately before the first owner leaves the main actor. The
 [Phase 3 contract](#frame-requests-and-replies) changed the dispatch path
-these runs measure. Run the window transition control once on each side
-of commit `2cab6358c`, the last before it, so its own cost stays visible.
+these runs measure. The window transition control [cost the same](render-benchmarking.md#across-the-request-contract)
+on each side of it. First remove the [late reactor handoff](native-render-qualification.md#reactor-resume-after-idle)
+or bound how often it happens. It skips refreshes at random, so a freeze
+that includes it could hide or invent a regression.
 
 Every other baseline freezes before the phase that changes it. Drawing,
 paint and shell workloads precede Phase 4. Client promotion, device
@@ -209,11 +211,9 @@ per-frame pixel references and same-build allowances open.
 miss their refresh on the physical output once the driver lowers its
 clocks, with or without input. At the lowest link speed the upload alone
 outlasts a refresh, so Phase 3 cannot recover these frames by moving
-owners. Before the freeze, measure a DMA-BUF client and a client that
-changes a few rows in the lowest clock state. If both hold their refresh,
-the failure is limited to large SHM uploads. If the DMA-BUF client
-misses, resolve its deadline before moving owners. Compare the same
-clock state before and after the move. Carry the failure into [display composition Phase 6](../desktop/compositor/display-composition-plan.md#phase-6--meet-deadlines-with-automatic-gpu-clocks).
+owners. A DMA-BUF client and a client that changes a few rows [hold their refresh](native-render-qualification.md#changed-rows-and-images-the-gpu-drew)
+in the lowest clock state, so the failure is limited to large SHM
+uploads. Compare the same clock state before and after the move. Carry the failure into [display composition Phase 6](../desktop/compositor/display-composition-plan.md#phase-6--meet-deadlines-with-automatic-gpu-clocks).
 It does not justify a clock floor.
 
 Establish the [application and shell traces](render-benchmarking.md#application-and-shell-traces)
@@ -302,9 +302,9 @@ Retire shared buffers after the last output, capture or submission use.
 ## Phase 3 — Separate rendering, GPU submission and display ownership
 
 Work in this order. The request and outcome contract is in place on the
-existing executor. Finish the three ownership baselines in Phase 1 and
-freeze them. Move the render owner together with staging memory, then the
-display owner, then run the driver stall below.
+existing executor. Fix the reactor handoff, finish the three ownership
+baselines in Phase 1 and freeze them. Move the render owner together with
+staging memory, then the display owner, then run the driver stall below.
 
 ### Frame requests and replies
 
@@ -325,8 +325,8 @@ Each callback and feedback resolves once. Deliberately settling with the
 current lock, the current revision or any reply fails these tests. On
 December 19, 2026 the virtual KMS lanes passed on the RTX 4090. In one
 traced `fullImageComposition` run on each side of the change, desktop
-dispatch took 0.583 ms at the median on both. Physical cost awaits the
-window transition control.
+dispatch took 0.583 ms at the median on both. [Physical transitions](render-benchmarking.md#across-the-request-contract)
+cost the same too.
 
 That trace shows 503 of 1,042 requests finding nothing new, and 504 of
 1,045 before the contract. Each is the first request after a flip.

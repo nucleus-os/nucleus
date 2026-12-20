@@ -73,9 +73,9 @@ path on both sides.
 
 | Control | Freeze before | Evidence on the current executor | Still required |
 | --- | --- | --- | --- |
-| [Window transitions](#physical-window-transition-control) | Ownership transfer | Physical open, disconnect, resize and replacement have output watches. Virtual KMS checks settled pixels and a held recording slot. | Run once on each side of the request contract. Match changed pixels to the first two displayed responses, include scale and opacity on resident content, and force eviction with old readers through idle. |
+| [Window transitions](#physical-window-transition-control) | Ownership transfer | Physical open, disconnect, resize and replacement have output watches. Virtual KMS checks settled pixels and a held recording slot. One run on each side of the [request contract](#across-the-request-contract) costs the same. | Remove or bound the [late reactor handoff](native-render-qualification.md#reactor-resume-after-idle), which skips refreshes at random. Match changed pixels to the first two displayed responses, include scale and opacity on resident content, and force eviction with old readers through idle. |
 | [Input and Wayland response](#wayland-session-delivery) | Ownership transfer | The inspector joins native responses to flips. The native response pairs still have [unstable stage tails](#frame-inspector). | Pair at least ten independent same-build trials on fixed hardware with rendering under load. Preserve input, dispatch and presentation distributions, trace loss, drops, CPU and peak memory. Reject unstable allowances. |
-| [Sustained commits](native-render-qualification.md#sustained-full-image-commits-on-automatic-clocks) | Ownership transfer | One traced physical run on automatic clocks attributes the misses to the upload at the lowest link speed. | Measure changed rows and a DMA-BUF client in the lowest clock state. Pair independent trials in matched clock states and add an untraced control. |
+| [Sustained commits](native-render-qualification.md#sustained-full-image-commits-on-automatic-clocks) | Ownership transfer | Traced physical runs on automatic clocks attribute the misses to the upload at the lowest link speed. [Changed rows and GPU images](native-render-qualification.md#changed-rows-and-images-the-gpu-drew) miss none. | Pair independent trials in matched clock states and add an untraced control. |
 | [Application and shell](#application-and-shell-traces) | Render Phase 4 | Sparse tree controls bound visits. | Trace the Swift shell's own mutations, distinguish cold compilation, blocked UI and delayed release, and match pixels across the fixture matrix. |
 | [Frame attribution](native-render-qualification.md#frame-attribution-controls) | Render Phase 4 | Virtual controls distinguish producer, damage, acquire and overload. Physical traces separate transfer and drawing. | Replay cold and warm retained, paint, text, path, image burst and backdrop workloads. Track cache misses, queue depth and memory peaks. |
 | [Display paths](../desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases) | [Display composition](../desktop/compositor/display-composition-plan.md) Phases 4 to 6 | Composed and virtual retirement controls cover only part of the matrix. | Qualify client promotion on eligible hardware before Phase 4, forced device crossing before Phase 5 and idle power before Phase 6. Keep unsupported configurations unmeasured. |
@@ -403,6 +403,32 @@ the read as the wake time would hide the lead. Keep the two sessions
 as diagnostics. Neither establishes tracing cost or a noise allowance.
 Disconnect bounds the first output response. Verifying the departing
 snapshot's first changed pixels still requires a matched visual run.
+
+#### Across the request contract
+
+Does settling frames by [request](../architecture/nucleus-runtime-architecture.md#frame-requests)
+cost anything on a display? The December 20 runs at 062542 and 062742 UTC
+ran the open and close control on commit `2cab6358c`, the last before the
+contract, and on the contract. Both used the RTX 4090 at fixed 3840×2160
+120 Hz with driver 620.73.04, tracing and automatic clocks, at 405 MHz
+memory. Times are in ms, median / 95th percentile. First flips are ranges
+from the first buffer send when opening and from disconnect when closing.
+
+| | Before | After |
+| --- | ---: | ---: |
+| Frames | 674 | 673 |
+| Composition start to display commit | 0.517 / 0.775 | 0.520 / 0.827 |
+| Composition start to ready | 1.449 / 1.870 | 1.493 / 1.978 |
+| First flip, open | 7.87–15.71 | 7.82–15.23 |
+| First flip, close | 7.00–7.55 | 6.78–15.74 |
+| Ready after target | 9 | 10 |
+| Intervals over 12.5 ms | 0 | 3 |
+
+The contract adds no measurable cost per frame. The three long intervals
+come from a [late reactor handoff](native-render-qualification.md#reactor-resume-after-idle)
+that earlier traces also show. One run on each side sets no noise
+allowance. The raw log and trace of the run before the contract were not
+kept, so repeat that side to analyze it further.
 
 #### Resident window drag
 
