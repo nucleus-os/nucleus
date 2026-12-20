@@ -118,8 +118,10 @@ and compare the time from last use to release under turnover.
 Queue uploads by exact content generation. Admit the dependency closure
 of the target, including backdrop and capture readers. Hold an unrelated
 upload and prove it cannot delay a ready target. Replace a surface while
-an older reader is pending and check both images. Bound pending, resident
-and retiring storage by bytes and slots. Under continuous demand, fill
+an older reader is pending and check both images. Extend the staging
+bounds from [render Phase 3](render-concurrency-and-presentation-pipeline-plan.md#phase-3--separate-rendering-gpu-submission-and-display-ownership)
+to all pending, resident and retiring storage, by bytes and slots.
+Under continuous demand, fill
 each budget and verify bounded admission, progress of retirement and
 recovery after the last reader releases. Trace allocator waits alongside
 destruction even when cleanup runs on another thread.
@@ -189,8 +191,9 @@ the compositor fills in its own submission ahead of Graphite's frame,
 and a 4K upload then leaves the main actor. SHM client uploads
 [take that path](native-render-qualification.md#client-uploads-through-the-shared-texture):
 the copier process fills renderer staging, a transfer retires by its
-own fence, and only the transferred rows are damaged. Move its staging
-to worker-owned pools that hold only the changed rows. Compare several
+own fence, and only the transferred rows are damaged. The device owner
+has allocated and retired that staging since render Phase 3. Lease it in
+worker-owned pools that hold only the changed rows. Compare several
 busy clients, resizing and a directly driven display. Record the GPU
 performance state and the desktop's own GPU use in every light-load
 comparison.

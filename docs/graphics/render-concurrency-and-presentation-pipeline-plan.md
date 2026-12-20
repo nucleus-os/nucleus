@@ -189,6 +189,16 @@ the transfer separately from color conversion. The [resident drag](render-benchm
 isolates translation without new uploads. Keep [scale, opacity and eviction](native-render-qualification.md#window-transitions-and-resource-churn),
 per-frame pixel references and same-build allowances open.
 
+Rerun [sustained commits without input](../desktop/compositor/compositor-hardware-qualification.md#wayland-phase-sweep-at-120-hz)
+on the physical output with automatic clocks. The unkeyed 4K fixture
+[missed 270 of 500 refreshes](native-render-qualification.md#client-uploads-through-the-shared-texture)
+before the former lease covered sustained composition and one of 500
+afterward. Neither run describes the current clock policy or drawing
+cost. Keep the constant-color stimulus and the keyed control. Match each
+miss to its GPU time and clock state and freeze the result before Phase 3.
+Carry remaining misses into [display composition Phase 6](../desktop/compositor/display-composition-plan.md#phase-6--meet-deadlines-with-automatic-gpu-clocks).
+They do not justify a clock floor.
+
 Establish the [application and shell traces](render-benchmarking.md#application-and-shell-traces)
 with native fixtures. Freeze the workload inputs, image references and
 allowances before changing the renderer. Add React spans when the runtime
@@ -297,6 +307,18 @@ hold one display's credit and require another eligible output to advance.
 Keep this test independent of GPU speed. Measure service tails on physical
 outputs against the frozen workload separately.
 
+A suspended recorder holds no driver lock, so that test alone cannot
+prove independence. Destroying staging on a worker has already
+[overlapped an upload](native-render-qualification.md#staging-destruction-at-output-idle)
+with lock waits on the main thread. Repeat the stall with the render
+owner churning image and staging allocation, upload and destruction on
+the display GPU. Include one client whose commit needs new staging and
+one that reuses a slot. Confirm from the trace that driver waits on the
+render owner overlap the pending input, Wayland requests and flip.
+Require desktop and display service within the [service budgets](../desktop/desktop-handoff-qualification.md#service-budgets)
+throughout. Attribute any blocked atomic commit to its driver call and
+record a lock shared with the render owner as a measured limit.
+
 The [Web handoff review](../platforms/web/web-render-concurrency-plan.md#phase-2--transfer-immutable-revisions)
 passed on full Swift Wasm. Keep the immutable snapshot independent of
 worker transport. Return publication credit asynchronously after unlocking,
@@ -317,6 +339,29 @@ owner one submission ledger independent of the recording API. Start
 with the scheduler and serial recording on the render executor. Keep scheduling decisions
 independent of mutable GPU state. Phase 4 hands pure preparation to bounded
 workers. Phase 8 decides where independent recording pays for itself.
+
+Give the same owner the staging that client copiers fill. Today the
+[snapshot cache](../../bindings/wayland/Sources/WaylandServer/WaylandShmSnapshot.swift)
+allocates Vulkan memory on the main actor when no slot fits. Evicted
+memory waits until every output is idle, and under credit pressure the
+actor waits for its release. Moving the recorder alone would leave the
+desktop blocked inside the driver on each path.
+
+- The Wayland owner keeps the protocol charges and requests storage by
+  client, size and device generation. The device owner answers with a
+  grant or a refusal. Include the path that repacks an unaligned stride.
+  A commit waiting for a grant holds only its own transaction. Cancel
+  the request on disconnect and return a late grant to the device owner.
+- Bound granted, idle and retiring storage by bytes and slots. Exhaustion
+  delays the next grant and never drains on the main actor. Return a
+  charge only after its memory is released. Shutdown drains every use.
+- The device owner orders destruction with allocation and upload. Retire
+  in bounded batches that progress during continuous output work without
+  delaying an urgent frame. Remove the idle-only batch.
+
+Move allocation and release with the owner. Keep copiers, image layout,
+reuse rules and idle-only retirement fixed until the executor comparison
+is frozen. Then change the retirement policy and measure it alone.
 
 On Linux give each DRM display device a presentation owner with a dedicated
 reactor. Compare wakeup cost, cursor and input tails, CPU and idle power
@@ -434,7 +479,14 @@ while the UI actor or recording is stalled. Test one render device driving
 two outputs and a distinct display device importing via PRIME. Exercise
 rejection before commit, accepted commit followed by unplug and late
 completion after replacement. Verify no duplicate reactor registration
-or synchronous return path. Freeze the executor comparison here.
+or synchronous return path. Require no device memory allocation, release
+or drain on the main actor. Freeze the executor comparison here.
+
+Then let staging retire during continuous output work. Compare it with
+idle-only retirement under continuous resize, client turnover and full
+budgets. Require bounded storage, no added late frame beyond the frozen
+allowances and recovery after the last reader releases. Run the driver
+stall on the resulting policy.
 
 Finish this phase with [display composition](../desktop/compositor/display-composition-plan.md)
 Phases 2 and 3 in order. Separate reusable imports from commit uses,

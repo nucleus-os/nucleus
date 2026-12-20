@@ -216,8 +216,7 @@ the Phase 3 service budget and isolated draining fixes it. Move device open,
 pause, resume and close with the context. Keep seat authorization on its
 owner. Select one production implementation.
 
-Keep the existing lease timing through the input migration. Preserve
-the ordered activity and authorized interaction signals needed to
+Preserve the ordered activity and authorized interaction signals needed to
 [measure GPU demand](compositor/display-composition-plan.md#phase-6--meet-deadlines-with-automatic-gpu-clocks)
 later. Input acquisition makes no display or power decisions.
 
