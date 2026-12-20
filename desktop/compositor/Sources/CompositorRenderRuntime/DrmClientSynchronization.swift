@@ -33,8 +33,9 @@ extension DrmSyncobjTimeline: ClientTimeline {
         DrmSyncPoint(timeline: self, point: point).signal()
     }
 
-    package func fence(at point: UInt64) -> Int32? {
+    package func fence(at point: UInt64) -> RenderDescriptor? {
         DrmSyncPoint(timeline: self, point: point).exportSyncFile()
+            .map { RenderDescriptor(adopting: $0) }
     }
 
     package func readinessDescriptor(point: UInt64, deadlineNs: UInt64) -> Int32? {

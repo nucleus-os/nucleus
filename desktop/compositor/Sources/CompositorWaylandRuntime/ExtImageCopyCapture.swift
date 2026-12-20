@@ -384,9 +384,9 @@ private struct WeakImageCopyCaptureSession {
                 && shm.stride >= shm.width * 4
         }
         if let dmabuf = buffer.retainedSemanticOwner(as: DmabufBuffer.self) {
-            return formats.contains { $0.drm == dmabuf.attrs.format }
-                && UInt32(bitPattern: dmabuf.attrs.width) == constraints.width
-                && UInt32(bitPattern: dmabuf.attrs.height) == constraints.height
+            return formats.contains { $0.drm == dmabuf.contents.drmFormat }
+                && dmabuf.contents.width == constraints.width
+                && dmabuf.contents.height == constraints.height
         }
         return false
     }

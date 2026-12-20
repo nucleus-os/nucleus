@@ -85,20 +85,8 @@ extension RouterRenderDriver: DmabufDelegate {
         }
     }
 
-    func dmabufImport(_ attrs: DmabufAttrs) -> Bool {
-        guard let snapshot = DmabufProbeSnapshot(attrs) else { return false }
-        return server.renderService?.probeDmabuf(
-            RenderDmabufProbe(
-                width: snapshot.width,
-                height: snapshot.height,
-                drmFormat: snapshot.format,
-                modifier: snapshot.modifier,
-                planes: snapshot.planes.map {
-                    RenderDmabufPlane(
-                        fd: $0.fd,
-                        offset: $0.offset,
-                        stride: $0.stride)
-                })) ?? false
+    func dmabufIsImportable(_ buffer: RenderDmabuf) -> Bool {
+        server.renderService?.probeDmabuf(buffer) ?? false
     }
 }
 
@@ -246,17 +234,4 @@ extension RouterRenderDriver: ScreencopyDelegate {
     func screencopyCancelCapture(_ requestID: UInt64) {
         cancelOutputCapture(requestID)
     }
-
-    /// A client DMA-BUF as a frame copy's destination, planes in order.
-    static func renderDmabufDestination(_ attrs: DmabufAttrs) -> RenderDmabufDestination {
-        RenderDmabufDestination(
-            drmFormat: attrs.format,
-            modifier: attrs.modifier,
-            planes: attrs.planes.map { plane in
-                plane.withBorrowedDescriptor {
-                    RenderDmabufPlane(fd: $0.rawValue, offset: plane.offset, stride: plane.stride)
-                }
-            })
-    }
-
 }

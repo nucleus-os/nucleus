@@ -52,19 +52,18 @@ final class TestScenePublisher: CurrentScenePublisher {
 
 @MainActor
 final class RenderServiceSpy: CompositorRenderService {
-    struct ShmSnapshot: Equatable {
-        var previousClientSurfaceID: UInt32
-        var width: UInt32
-        var height: UInt32
-        var drmFormat: UInt32
-        var stride: UInt32
-        var pixels: [UInt8]
-    }
-
-    var shmSnapshot: ShmSnapshot?
+    /// The last upload's rows as they were when it arrived.
+    var shmPixels: [UInt8]?
     var heldShm: ClientUpload?
-    var dmabufImport: RenderDmabufImport?
-    var dmabufProbe: RenderDmabufProbe?
+    /// One DMA-BUF import, until the test ends it.
+    struct DmabufImport {
+        let request: RenderDmabufImport
+        let refused: @MainActor () -> Void
+        let retired: @MainActor () -> Void
+    }
+    /// The imports the renderer holds, oldest first.
+    var dmabufImports: [DmabufImport] = []
+    var releasedClientSurfaceIDs: [UInt32] = []
     var frameCopies:
         [(request: RenderFrameCopy, onEvent: @MainActor (RenderFrameCopyEvent) -> Void)] =
             []
@@ -88,43 +87,29 @@ final class RenderServiceSpy: CompositorRenderService {
         SpyStaging(byteCount: byteCount)
     }
 
-    func importShm(previousClientSurfaceID: UInt32, upload: ClientUpload, content: UInt64)
-        -> UInt32
-    {
+    func importShm(_: UInt32, upload: ClientUpload, content _: UInt64) {
         heldShm = upload
-        shmSnapshot = ShmSnapshot(
-            previousClientSurfaceID: previousClientSurfaceID,
-            width: UInt32(upload.width),
-            height: UInt32(upload.height),
-            drmFormat: upload.opaque ? DrmFourcc.xrgb8888 : DrmFourcc.argb8888,
-            stride: UInt32(upload.stride),
-            pixels: (upload.staging as? SpyStaging)?
-                .bytes(upload.stride * Int(upload.height)) ?? [])
-        return 41
+        shmPixels = (upload.staging as? SpyStaging)?.bytes(upload.stride * Int(upload.height))
     }
 
-    func importDmabuf(_ request: RenderDmabufImport, retired: @escaping @MainActor () -> Void)
-        -> UInt32
-    {
-        dmabufImport = request
-        onDmabufImport?(request)
-        if holdsDmabufs { heldDmabufs.append(retired) } else { retired() }
-        return 42
+    func importDmabuf(
+        _ request: RenderDmabufImport, refused: @escaping @MainActor () -> Void,
+        retired: @escaping @MainActor () -> Void
+    ) {
+        dmabufImports.append(DmabufImport(request: request, refused: refused, retired: retired))
     }
 
-    /// Observes each import while its descriptors are borrowed.
-    var onDmabufImport: (@MainActor (RenderDmabufImport) -> Void)?
-    /// Keeps reading imported buffers until `retireDmabufs`.
-    var holdsDmabufs = false
-    private var heldDmabufs: [@MainActor () -> Void] = []
+    /// The last reader of the oldest import finishes.
+    func retireDmabuf() { dmabufImports.removeFirst().retired() }
 
-    func retireDmabufs() {
-        let retired = heldDmabufs
-        heldDmabufs.removeAll()
-        for retire in retired { retire() }
+    /// The renderer could not show the oldest import.
+    func refuseDmabuf() {
+        let refused = dmabufImports.removeFirst()
+        refused.retired()
+        refused.refused()
     }
 
-    func releaseClientSurface(_: UInt32) {}
+    func releaseClientSurface(_ id: UInt32) { releasedClientSurfaceIDs.append(id) }
 
     /// Each surface's color space, as the router last set it.
     var surfaceColorSpaces: [UInt32: SurfaceColorSpace?] = [:]
@@ -133,10 +118,7 @@ final class RenderServiceSpy: CompositorRenderService {
         surfaceColorSpaces[id] = .some(space)
     }
 
-    func probeDmabuf(_ request: RenderDmabufProbe) -> Bool {
-        dmabufProbe = request
-        return true
-    }
+    func probeDmabuf(_: RenderDmabuf) -> Bool { true }
 
     func setNightLight(kelvin: Double?) -> Bool { false }
 
@@ -230,7 +212,7 @@ final class RenderServiceSpy: CompositorRenderService {
             Issue.record("snapshot import failed")
             return
         }
-        _ = spy.importShm(previousClientSurfaceID: 0, upload: upload, content: 1)
+        spy.importShm(1, upload: upload, content: 1)
     }
     try #require(ticket != nil)
     let deadline = ContinuousClock.now + .seconds(3)
@@ -239,7 +221,7 @@ final class RenderServiceSpy: CompositorRenderService {
     #expect(spy.heldShm?.stride == 4)
     #expect(spy.heldShm?.opaque == false)
     #expect(spy.heldShm?.rows == nil)
-    #expect(spy.shmSnapshot?.pixels == [1, 2, 3, 4, 7, 8, 9, 10])
+    #expect(spy.shmPixels == [1, 2, 3, 4, 7, 8, 9, 10])
     // The packed upload holds its own buffer. The original slot remains
     // charged until the actor receives the retirement completion.
     #expect(display.used[.snapshots] == 12)
@@ -275,7 +257,7 @@ final class RenderServiceSpy: CompositorRenderService {
             Issue.record("snapshot import failed")
             return
         }
-        _ = spy.importShm(previousClientSurfaceID: 0, upload: upload, content: 1)
+        spy.importShm(1, upload: upload, content: 1)
     }
     try #require(ticket != nil)
     let deadline = ContinuousClock.now + .seconds(3)
@@ -287,15 +269,17 @@ final class RenderServiceSpy: CompositorRenderService {
     #expect(spy.heldShm?.stride == 8)
     #expect(spy.heldShm?.rows == nil)
     #expect(
-        spy.shmSnapshot?.pixels == [1, 2, 3, 4, 0, 0, 0, 0, 9, 10, 11, 12, 0, 0, 0, 0])
+        spy.shmPixels == [1, 2, 3, 4, 0, 0, 0, 0, 9, 10, 11, 12, 0, 0, 0, 0])
     spy.heldShm = nil
     #expect(display.used[.snapshots] == 16)
     workers.snapshots.stop()
     #expect(display.used[.snapshots] == 0)
 }
 
+/// Clients are answered from the device's facts and the outputs' controls,
+/// and told of nothing before either is there.
 @MainActor
-@Test func typedRenderServicePreservesValuesAndBorrowedOwnership() {
+@Test func clientsAreAnsweredFromTheDevicesFactsAndTheOutputsControls() {
     let graph = WaylandTestGraph()
     let server = graph.server
 
@@ -304,97 +288,9 @@ final class RenderServiceSpy: CompositorRenderService {
     #expect(driver.dmabufSupportedFormats().isEmpty)
     #expect(driver.gammaRampSize(output: nil) == 0)
 
-    var firstPipe = [Int32](repeating: -1, count: 2)
-    var secondPipe = [Int32](repeating: -1, count: 2)
-    #expect(unsafe pipe(&firstPipe) == 0)
-    #expect(unsafe pipe(&secondPipe) == 0)
-    defer {
-        close(firstPipe[1])
-        close(secondPipe[1])
-    }
-
-    let attrs = DmabufAttrs(
-        width: 640,
-        height: 480,
-        format: 0x3432_5258,
-        modifier: 99,
-        planes: [
-            DmabufPlane(
-                consumingFd: firstPipe[0],
-                offset: 4,
-                stride: 2_560),
-            DmabufPlane(
-                consumingFd: secondPipe[0],
-                offset: 8,
-                stride: 1_280),
-        ])
-    #expect(!driver.dmabufImport(attrs))
-
-    let spy = RenderServiceSpy()
     let outputs = OutputControlsSpy()
-    server.renderService = spy
     server.renderDevice = RenderServiceSpy.deviceFacts
     server.outputControls = outputs
-
-    let staging = SpyStaging(byteCount: 8)!
-    staging.write([10, 20, 30, 40, 50, 60, 70, 80])
-    let shmID = spy.importShm(
-        previousClientSurfaceID: 37,
-        upload: ClientUpload(
-            staging: staging, width: 2, height: 1, stride: 8, format: .premultipliedBGRA,
-            rows: nil, lease: nil, receipt: ClientUploadReceipt())!,
-        content: 1)
-    #expect(shmID == 41)
-    #expect(
-        spy.shmSnapshot
-            == .init(
-                previousClientSurfaceID: 37,
-                width: 2,
-                height: 1,
-                drmFormat: 0x3432_5241,
-                stride: 8,
-                pixels: [10, 20, 30, 40, 50, 60, 70, 80]))
-
-    let importRequest = RouterSurfaceSceneDriver.renderDmabufImport(
-        previousClientSurfaceID: 38,
-        attrs: attrs,
-        content: 6,
-        acquireFence: firstPipe[1])
-    #expect(spy.importDmabuf(importRequest, retired: {}) == 42)
-    #expect(
-        spy.dmabufImport
-            == RenderDmabufImport(
-                identity: attrs.identity,
-                previousClientSurfaceID: 38,
-                width: 640,
-                height: 480,
-                drmFormat: 0x3432_5258,
-                modifier: 99,
-                planes: [
-                    RenderDmabufPlane(
-                        fd: firstPipe[0], offset: 4, stride: 2_560),
-                    RenderDmabufPlane(
-                        fd: secondPipe[0], offset: 8, stride: 1_280),
-                ],
-                content: 6,
-                acquireFence: firstPipe[1]))
-
-    #expect(driver.dmabufImport(attrs))
-    #expect(
-        spy.dmabufProbe
-            == RenderDmabufProbe(
-                width: 640,
-                height: 480,
-                drmFormat: 0x3432_5258,
-                modifier: 99,
-                planes: [
-                    RenderDmabufPlane(
-                        fd: firstPipe[0], offset: 4, stride: 2_560),
-                    RenderDmabufPlane(
-                        fd: secondPipe[0], offset: 8, stride: 1_280),
-                ]))
-    #expect(fcntl(firstPipe[0], F_GETFD) >= 0)
-    #expect(fcntl(secondPipe[0], F_GETFD) >= 0)
 
     #expect(driver.dmabufMainDevice() == 9)
     #expect(
@@ -417,18 +313,6 @@ final class RenderServiceSpy: CompositorRenderService {
                 blue: [5, 6]))
     driver.gammaClear(output: nil)
     #expect(outputs.clearedOutputID == 0)
-
-    #expect(
-        RouterRenderDriver.renderDmabufDestination(attrs)
-            == RenderDmabufDestination(
-                drmFormat: 0x3432_5258,
-                modifier: 99,
-                planes: [
-                    RenderDmabufPlane(
-                        fd: firstPipe[0], offset: 4, stride: 2_560),
-                    RenderDmabufPlane(
-                        fd: secondPipe[0], offset: 8, stride: 1_280),
-                ]))
 }
 
 @MainActor

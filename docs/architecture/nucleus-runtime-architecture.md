@@ -473,8 +473,15 @@ Destroying a window cancels its waiting transaction.
 - The desktop owns [client synchronization](../../desktop/compositor/Sources/CompositorServer/ClientSynchronization.swift)
   on its own opening of the render node. It imports clients' syncobj
   timelines, waits for their acquire points and signals their release
-  points. The renderer borrows a fence with each import and reports the end
-  of each use, so it never sees a timeline.
+  points. The renderer gets a fence with each import and reports the end of
+  each use, so it never sees a timeline.
+- The desktop names each surface's content and sends its
+  [buffers](../../desktop/compositor/Sources/CompositorServer/RenderDmabuf.swift)
+  to the renderer without waiting. An import shares ownership of the plane
+  descriptors, so the client may destroy the buffer meanwhile. The renderer
+  reports a buffer it could not import after the call that sent it. The
+  surface then shows nothing, unless a newer commit has replaced that
+  content.
 
 ## Rendering and presentation
 

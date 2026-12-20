@@ -286,9 +286,9 @@ extension ScreencopyBinding: ZwlrScreencopyManagerV1Requests {
         if let dmabuf = buffer.retainedSemanticOwner(
             as: DmabufBuffer.self)
         {
-            return dmabuf.attrs.format == p.drmFourcc
-                && UInt32(bitPattern: dmabuf.attrs.width) == p.width
-                && UInt32(bitPattern: dmabuf.attrs.height) == p.height
+            return dmabuf.contents.drmFormat == p.drmFourcc
+                && dmabuf.contents.width == p.width
+                && dmabuf.contents.height == p.height
         }
         return false
     }

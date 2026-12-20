@@ -116,12 +116,12 @@ import WaylandServerDispatch
 
     // MARK: render-state
     //
-    // The surface owns its render *resource* identity: the client surface id, a
-    // render-driver-allocated resource value it holds across commits (swapped-with-deferred-
-    // release on the render-driver side per upload). The runtime render driver performs the
-    // GPU upload on each commit and writes the resulting id back here, then
-    // publishes it as the surface's backing-layer content through the scene feeder —
-    // the author owns the surface→layer mapping, so the surface holds no layer ids.
+    // The surface owns its render *resource* identity: the client surface id the
+    // server made for its content, which it holds across commits, and 0 while it
+    // shows none. The scene driver sends each commit's content to the renderer
+    // under that id and publishes it as the surface's backing-layer content
+    // through the scene feeder — the author owns the surface→layer mapping, so
+    // the surface holds no layer ids.
     // Released through `CompositorRenderService` when the surface tears down.
     var renderClientSurfaceID: UInt32 {
         get { current.renderClientSurfaceID }
@@ -1069,8 +1069,7 @@ import WaylandServerDispatch
             as: DmabufBuffer.self)
         {
             return BufferPixelSize(
-                width: UInt32(max(0, dmabuf.attrs.width)),
-                height: UInt32(max(0, dmabuf.attrs.height)))
+                width: dmabuf.contents.width, height: dmabuf.contents.height)
         }
         return BufferPixelSize()
     }

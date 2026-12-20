@@ -71,11 +71,11 @@ extension VirtualDisplayTests {
                     buffer, width: Int32(side), height: Int32(side), color: fill,
                     blends: blends, core: client.core)
                 ready = signal
+                renderer.registerSurfaceDmabuf(
+                    imported, attachment: ClientAttachment(retired: {}),
+                    acquireFence: signal.syncFd, refused: {})
                 try requireTrue(
-                    renderer.registerSurfaceDmabuf(
-                        imported, attachment: ClientAttachment(retired: {}),
-                        acquireFence: signal.syncFd),
-                    "client import failed")
+                    renderer.core.clientContent(clientSurfaceID: 42) == 1, "client import failed")
                 update.content = .external(ClientSurfaceID(raw: 42))
             } else {
                 let base = PaintCommand(
@@ -140,7 +140,22 @@ extension VirtualDisplayTests {
                 #expect(acquire <= ready)
             }
         }
-        renderer.releaseSurfaceTexture(clientSurfaceID: 42)
+        // A buffer the renderer cannot import leaves the surface blank, not on
+        // what it showed, and the next poll says so once.
+        var refusals = 0
+        var retirements = 0
+        var broken = imported
+        broken.planes = []
+        renderer.registerSurfaceDmabuf(
+            broken, attachment: ClientAttachment(retired: { retirements += 1 }),
+            acquireFence: nil, refused: { refusals += 1 })
+        #expect(renderer.core.clientContent(clientSurfaceID: 42) == nil)
+        #expect(retirements == 1)
+        #expect(refusals == 0)
+        #expect(renderer.gpuWorkPollDelay == 0)
+        renderer.pollGpuWork()
+        renderer.pollGpuWork()
+        #expect(refusals == 1)
         #expect(presenter.prepareShutdown() == .complete)
     }
 }

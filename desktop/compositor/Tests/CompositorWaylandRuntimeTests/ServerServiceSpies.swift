@@ -22,7 +22,9 @@ final class ClientSynchronizationSpy: ClientSynchronization {
         isolated deinit { onRelease(index) }
 
         func signal(point: UInt64) { signaled.append(point) }
-        func fence(at _: UInt64) -> Int32? { fence.map { dup($0) } }
+        func fence(at _: UInt64) -> RenderDescriptor? {
+            fence.map { RenderDescriptor(adopting: dup($0)) }
+        }
         /// The client's rendering has always finished.
         func readinessDescriptor(point _: UInt64, deadlineNs _: UInt64) -> Int32? { nil }
     }

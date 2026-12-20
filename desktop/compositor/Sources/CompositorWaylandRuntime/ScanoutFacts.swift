@@ -87,10 +87,10 @@ extension RouterHost {
             let owner = buffer.retainedSemanticOwner(
                 as: DmabufBuffer.self)
         {
-            let attrs = owner.attrs
+            let contents = owner.contents
             dmabuf = ScanoutDmabufInfo(
-                format: attrs.format, modifier: attrs.modifier,
-                width: UInt32(bitPattern: attrs.width), height: UInt32(bitPattern: attrs.height))
+                format: contents.drmFormat, modifier: contents.modifier,
+                width: contents.width, height: contents.height)
         }
 
         return FullscreenRootFacts(

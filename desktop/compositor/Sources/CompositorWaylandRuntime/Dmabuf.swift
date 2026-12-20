@@ -3,11 +3,12 @@
 // scan out or sample directly. The router owns the params accumulation, the
 // structural validation + protocol errors, the created/failed handshake, and the
 // v4+ feedback (format table + tranches); the render side (delegate) supplies the
-// importable format/modifier set, the main device, and the actual import.
+// importable format/modifier set, the main device, and whether a buffer can be
+// shown.
 //
-// Advanced to the protocol's v5. The
-// delivered plane fds are owned by the server: held by the buffer once imported,
-// closed by the params/buffer owner otherwise.
+// Advanced to the protocol's v5. The server owns the delivered plane fds: the
+// params object holds them until they become a buffer, which every request to
+// the renderer then shares.
 
 import Glibc
 import Tracy
@@ -23,75 +24,12 @@ struct DmabufFormat: Hashable {
     var modifier: UInt64
 }
 
-/// One dmabuf plane plus its shared, single-close fd owner.
-struct DmabufPlane {
-    let fdOwner: LinuxSharedFileDescriptor
-    var offset: UInt32
-    var stride: UInt32
-
-    init(consumingFd fd: Int32, offset: UInt32, stride: UInt32) {
-        fdOwner = LinuxSharedFileDescriptor(adopting: fd)
-        self.offset = offset
-        self.stride = stride
-    }
-
+extension RenderDmabufPlane {
     /// The size of the buffer behind the plane's descriptor, or nil when the
     /// descriptor cannot report one.
-    borrowing func bufferSize() -> UInt64? {
-        fdOwner.withBorrowedDescriptor { descriptor in
-            let end = lseek(descriptor.rawValue, 0, SEEK_END)
-            return end < 0 ? nil : UInt64(end)
-        }
-    }
-
-    borrowing func withBorrowedDescriptor<Result: ~Copyable, Failure: Error>(
-        _ body: (borrowing LinuxBorrowedFileDescriptor) throws(Failure) -> Result
-    ) throws(Failure) -> Result {
-        try fdOwner.withBorrowedDescriptor(body)
-    }
-}
-
-/// A fully-specified dmabuf the render side is asked to import.
-struct DmabufAttrs {
-    let identity = RenderBufferIdentity()
-    // Monotonic within the Wayland global. Never trace addresses or descriptors.
-    var traceID: UInt64 = 0
-    let width: Int32
-    let height: Int32
-    let format: UInt32
-    let modifier: UInt64
-    let planes: [DmabufPlane]
-}
-
-struct DmabufProbePlane: Sendable {
-    let fd: Int32
-    let offset: UInt32
-    let stride: UInt32
-}
-
-struct DmabufProbeSnapshot: Sendable {
-    let width: UInt32
-    let height: UInt32
-    let format: UInt32
-    let modifier: UInt64
-    let planes: [DmabufProbePlane]
-
-    init?(_ attrs: DmabufAttrs) {
-        guard attrs.width > 0, attrs.height > 0, !attrs.planes.isEmpty else {
-            return nil
-        }
-        width = UInt32(attrs.width)
-        height = UInt32(attrs.height)
-        format = attrs.format
-        modifier = attrs.modifier
-        planes = attrs.planes.map { plane in
-            plane.withBorrowedDescriptor {
-                DmabufProbePlane(
-                    fd: $0.rawValue,
-                    offset: plane.offset,
-                    stride: plane.stride)
-            }
-        }
+    fileprivate var bufferSize: UInt64? {
+        let end = withExtendedLifetime(descriptor) { lseek(descriptor.rawValue, 0, SEEK_END) }
+        return end < 0 ? nil : UInt64(end)
     }
 }
 
@@ -103,14 +41,14 @@ struct DmabufScanoutTranche: Equatable {
 }
 
 /// The render seam. The router asks the delegate which formats/modifiers it can
-/// import, the GPU main device, each output's scanout layouts, and to import a
-/// fully-specified dmabuf.
+/// import, the GPU main device, each output's scanout layouts, and whether the
+/// renderer can show a fully-specified buffer.
 @MainActor
 protocol DmabufDelegate: AnyObject {
     func dmabufSupportedFormats() -> [DmabufFormat]
     func dmabufMainDevice() -> UInt64
     func dmabufScanoutTranche(outputID: UInt64) -> DmabufScanoutTranche?
-    func dmabufImport(_ attrs: DmabufAttrs) -> Bool
+    func dmabufIsImportable(_ buffer: RenderDmabuf) -> Bool
 }
 
 @MainActor
@@ -148,17 +86,21 @@ protocol DmabufDelegate: AnyObject {
 
     func supportedFormats() -> [DmabufFormat] { delegate?.dmabufSupportedFormats() ?? [] }
     fileprivate func mainDevice() -> UInt64 { delegate?.dmabufMainDevice() ?? 0 }
-    private var nextTraceID: UInt64 = 0
+    private var lastTraceID: UInt64 = 0
 
-    fileprivate func importDmabuf(_ attrs: inout DmabufAttrs) -> Bool {
-        nextTraceID &+= 1
-        attrs.traceID = nextTraceID
+    /// The next buffer's name in traces.
+    fileprivate func makeTraceID() -> UInt64 {
+        lastTraceID &+= 1
+        return lastTraceID
+    }
+
+    fileprivate func isImportable(_ buffer: RenderDmabuf) -> Bool {
         let zone = Trace.beginZone("desktop.buffer_probe")
         defer { zone.end() }
-        if Trace.enabled { Trace.plot("frame.buffer", attrs.traceID) }
-        let accepted = delegate?.dmabufImport(attrs) ?? false
-        if Trace.enabled { Trace.plot("frame.imported", UInt64(accepted ? 1 : 0)) }
-        return accepted
+        if Trace.enabled { Trace.plot("frame.buffer", buffer.traceID) }
+        let importable = delegate?.dmabufIsImportable(buffer) ?? false
+        if Trace.enabled { Trace.plot("frame.imported", UInt64(importable ? 1 : 0)) }
+        return importable
     }
 
     /// Record which surfaces are direct-scanout candidates, and on which
@@ -308,7 +250,7 @@ extension ZwpLinuxDmabuf: ZwpLinuxDmabufV1Requests {
 @safe final class ZwpLinuxBufferParams {
     private let resource: WaylandResourceHandle<ZwpLinuxBufferParamsV1Server>
     private weak var manager: ZwpLinuxDmabuf?
-    private var planes: [Int: DmabufPlane] = [:]
+    private var planes: [Int: RenderDmabufPlane] = [:]
     private var modifier: UInt64?
     private var used = false
 
@@ -320,14 +262,15 @@ extension ZwpLinuxDmabuf: ZwpLinuxDmabufV1Requests {
         self.manager = manager
     }
 
-    /// Validate the accumulated planes and assemble the attrs, or post the protocol
-    /// error. Returns nil on error (the params is left used).
+    /// Validate the accumulated planes and move them into a buffer, or post the
+    /// protocol error. Returns nil on error (the params is left used).
     private func assemble(
+        for manager: ZwpLinuxDmabuf,
         width: Int32,
         height: Int32,
         format: UInt32,
         flags: UInt32
-    ) -> DmabufAttrs? {
+    ) -> RenderDmabuf? {
         guard !used else {
             resource.postError(.alreadyUsed, message: "params already used")
             return nil
@@ -342,7 +285,7 @@ extension ZwpLinuxDmabuf: ZwpLinuxDmabufV1Requests {
                 })
             for (index, plane) in validated.enumerated() {
                 try DmabufLayoutValidator.validateExtent(
-                    plane, bufferSize: planes[index]!.bufferSize())
+                    plane, bufferSize: planes[index]!.bufferSize)
             }
             modifier = try DmabufLayoutValidator.explicitModifier(self.modifier)
         } catch {
@@ -350,18 +293,19 @@ extension ZwpLinuxDmabuf: ZwpLinuxDmabufV1Requests {
             resource.postError(protocolError, message: message)
             return nil
         }
-        let ordered = (0..<planes.count).map { planes[$0]! }
-        let supported =
-            manager?.supportedFormats().contains(
-                DmabufFormat(format: format, modifier: modifier)) ?? false
-        guard supported else {
+        guard
+            manager.supportedFormats().contains(DmabufFormat(format: format, modifier: modifier))
+        else {
             resource.postError(
                 .invalidFormat,
                 message: "format/modifier not supported")
             return nil
         }
-        return DmabufAttrs(
-            width: width, height: height, format: format, modifier: modifier, planes: ordered)
+        let ordered = (0..<planes.count).map { planes[$0]! }
+        planes = [:]
+        return RenderDmabuf(
+            width: UInt32(width), height: UInt32(height), drmFormat: format, modifier: modifier,
+            planes: ordered, traceID: manager.makeTraceID())
     }
 
     private static func protocolError(
@@ -421,8 +365,8 @@ extension ZwpLinuxBufferParams: ZwpLinuxBufferParamsV1Requests {
             return
         }
         modifier = incomingModifier
-        planes[Int(planeIdx)] = DmabufPlane(
-            consumingFd: fd.take(), offset: offset, stride: stride)
+        planes[Int(planeIdx)] = RenderDmabufPlane(
+            descriptor: RenderDescriptor(adopting: fd.take()), offset: offset, stride: stride)
     }
 
     // create(width, height, format, flags): async — created or failed.
@@ -430,22 +374,17 @@ extension ZwpLinuxBufferParams: ZwpLinuxBufferParamsV1Requests {
         _ request: WaylandRequest<ZwpLinuxBufferParamsV1Server>, width: Int32, height: Int32,
         format: UInt32, flags: ZwpLinuxBufferParamsV1Flags
     ) {
-        guard let manager = manager else { return }
-        guard
-            var attrs = assemble(
-                width: width, height: height, format: format,
-                flags: flags.rawValue)
-        else {
-            return  // protocol error already posted
-        }
-        planes = [:]  // fds transferred into the buffer
-        guard manager.importDmabuf(&attrs) else {
+        guard let manager,
+            let buffer = assemble(
+                for: manager, width: width, height: height, format: format, flags: flags.rawValue)
+        else { return }  // protocol error already posted
+        guard manager.isImportable(buffer) else {
             self.resource.sendFailed()
             return
         }
         _ = resource.createCreated(
             owner: { handle in
-                DmabufBuffer(resource: handle, attrs: attrs)
+                DmabufBuffer(resource: handle, contents: buffer)
             })
     }
 
@@ -455,39 +394,34 @@ extension ZwpLinuxBufferParams: ZwpLinuxBufferParamsV1Requests {
         buffer_id bufferId: WlNewId<WlBufferServer>,
         width: Int32, height: Int32, format: UInt32, flags: ZwpLinuxBufferParamsV1Flags
     ) {
-        guard let manager = manager else { return }
-        guard
-            var attrs = assemble(
-                width: width, height: height, format: format,
-                flags: flags.rawValue)
-        else {
-            return
-        }
-        planes = [:]
-        guard manager.importDmabuf(&attrs) else {
+        guard let manager,
+            let buffer = assemble(
+                for: manager, width: width, height: height, format: format, flags: flags.rawValue)
+        else { return }
+        guard manager.isImportable(buffer) else {
             request.postError(
                 .invalidWlBuffer,
                 message: "dmabuf import failed")
             return
         }
         _ = bufferId.create { handle in
-            DmabufBuffer(resource: handle, attrs: attrs)
+            DmabufBuffer(resource: handle, contents: buffer)
         }
     }
 }
 
-/// A dmabuf-backed wl_buffer (Rule 9). Owns its plane fds; closes them when the
-/// client destroys the buffer. The live surface importer reads its validated attrs.
+/// A dmabuf-backed wl_buffer (Rule 9). Its planes close once the client has
+/// destroyed the buffer, no surface holds it and no request on its way to the
+/// renderer names it.
 final class DmabufBuffer {
     let resource: WaylandResourceHandle<WlBufferServer>
-    let attrs: DmabufAttrs
+    let contents: RenderDmabuf
     /// Diagnose reuse while an earlier synchronized attachment still has readers.
     weak var lastUse: SurfaceBufferUse?
-    init(resource: WaylandResourceHandle<WlBufferServer>, attrs: DmabufAttrs) {
+    init(resource: WaylandResourceHandle<WlBufferServer>, contents: RenderDmabuf) {
         self.resource = resource
-        self.attrs = attrs
+        self.contents = contents
     }
-
 }
 
 @MainActor

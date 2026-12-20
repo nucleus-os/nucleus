@@ -19,6 +19,7 @@ package import RenderModel
 package import NucleusRendering
 package import Renderer
 package import RendererVulkan
+import Tracy
 internal import Vulkan
 internal import VulkanC
 
@@ -174,15 +175,28 @@ package struct ImportedClientBuffer {
         return CompositorRenderer(core: core, device: device, renderNodeID: deviceID)
     }
 
-    /// Allocate a fresh non-zero client surface id for a new client surface.
-    package func allocSurfaceId() -> UInt32 { core.allocSurfaceId() }
-
     // MARK: Client buffers
 
+    /// The imports refused since the last `pollGpuWork`, which reports them.
+    private var refusals: [@MainActor () -> Void] = []
+
     /// Show `buffer` from the next frame, once `acquireFence` signals when its
-    /// client synchronizes explicitly. The caller keeps the fence.
-    @discardableResult
+    /// client synchronizes explicitly. The caller keeps the fence. A buffer
+    /// the renderer cannot import leaves the surface without content, and the
+    /// next `pollGpuWork` calls `refused`.
     package func registerSurfaceDmabuf(
+        _ buffer: ImportedClientBuffer, attachment: ClientAttachment, acquireFence: Int32?,
+        refused: @escaping @MainActor () -> Void
+    ) {
+        let imported = importSurfaceDmabuf(
+            buffer, attachment: attachment, acquireFence: acquireFence)
+        if Trace.enabled { Trace.plot("frame.imported", UInt64(imported ? 1 : 0)) }
+        guard !imported else { return }
+        releaseSurfaceTexture(clientSurfaceID: buffer.clientSurfaceID)
+        refusals.append(refused)
+    }
+
+    private func importSurfaceDmabuf(
         _ buffer: ImportedClientBuffer, attachment: ClientAttachment, acquireFence: Int32?
     ) -> Bool {
         let id = buffer.clientSurfaceID
@@ -229,17 +243,13 @@ package struct ImportedClientBuffer {
 
     /// Show `upload`, generation `content` of `clientSurfaceID`'s content, from
     /// the next frame.
-    @discardableResult
     package func registerClientUpload(
         clientSurfaceID: UInt64, upload: ClientUpload, content: UInt64
-    ) -> Bool {
-        let registered = core.registerClientUpload(
+    ) {
+        pendingClientAcquireFenceDiagnostics[clientSurfaceID] = nil
+        presenter?.clientBufferReleased(clientSurfaceID)
+        core.registerClientUpload(
             clientSurfaceID: clientSurfaceID, upload: upload, content: content)
-        if registered {
-            pendingClientAcquireFenceDiagnostics[clientSurfaceID] = nil
-            presenter?.clientBufferReleased(clientSurfaceID)
-        }
-        return registered
     }
 
     /// Read `clientSurfaceID`'s buffers in `space`; nil reads them as sRGB.
@@ -351,10 +361,14 @@ package struct ImportedClientBuffer {
     /// Direct-to-direct flips, disconnects and late copies can retire
     /// imports without another composed frame to drive completion.
     package var gpuWorkPollDelay: UInt64? {
-        core.capturePollDelay ?? (core.gpu.hasRetiringClientImages ? 16_000_000 : nil)
+        guard refusals.isEmpty else { return 0 }
+        return core.capturePollDelay ?? (core.gpu.hasRetiringClientImages ? 16_000_000 : nil)
     }
     package var captureWorkStalled: Bool { core.captureWorkStalled }
     package func pollGpuWork() {
+        let refused = refusals
+        refusals.removeAll()
+        for report in refused { report() }
         core.pollCaptureWork()
         if core.gpu.hasRetiringClientImages { core.releaseRetiredGpuResources() }
     }

@@ -143,8 +143,7 @@ extension RouterRenderDriver {
         _ buffer: WaylandResourceReference<WlBufferServer>
     ) -> RenderFrameCopyDestination? {
         if let dmabuf = buffer.retainedSemanticOwner(as: DmabufBuffer.self) {
-            guard !dmabuf.attrs.planes.isEmpty else { return nil }
-            return .dmabuf(renderDmabufDestination(dmabuf.attrs))
+            return .dmabuf(dmabuf.contents)
         }
         return buffer.retainedSemanticOwner(as: WaylandShmBuffer.self) != nil ? .pixels : nil
     }

@@ -17,7 +17,7 @@ CREATE PERFETTO TABLE nucleus_events AS
 WITH stream AS (
   SELECT ts, upid, id, name, dur, NULL AS value FROM nucleus_spans
   WHERE name IN ('desktop.accept','desktop.flip','desktop.discard','desktop.sample',
-                 'desktop.surface_commit','desktop.apply','desktop.buffer_probe','desktop.buffer_import')
+                 'desktop.surface_commit','desktop.apply','desktop.buffer_probe','renderer.buffer_import')
   UNION ALL
   SELECT ts, upid, NULL, name, NULL, value FROM nucleus_points WHERE name GLOB 'frame.*'
 ), marked AS (
@@ -321,7 +321,7 @@ SELECT i.upid,i.buffer_id,i.use,i.ts,i.dur AS import_ns,i.imported,p.probe_ns,
        row_number() OVER (PARTITION BY i.upid,i.buffer_id ORDER BY i.ts) AS observed_use
 FROM nucleus_events i LEFT JOIN probes p
   ON p.upid=i.upid AND p.buffer_id=i.buffer_id AND p.probe_ts<i.ts
-WHERE i.name='desktop.buffer_import' AND i.buffer_id>0;
+WHERE i.name='renderer.buffer_import' AND i.buffer_id>0;
 
 -- Name only the first observed boundary beyond target. Later work may
 -- overlap. In particular, a late fence does not identify a slow shader.

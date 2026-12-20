@@ -1,0 +1,87 @@
+import Glibc
+
+/// A file descriptor handed to the renderer. It closes with its last
+/// reference, so a request holds everything it needs whenever the renderer
+/// reads it.
+package final class RenderDescriptor: Sendable {
+    package let rawValue: Int32
+
+    /// Take ownership of `rawValue`.
+    package init(adopting rawValue: Int32) {
+        self.rawValue = rawValue
+    }
+
+    deinit {
+        if rawValue >= 0 { close(rawValue) }
+    }
+}
+
+/// One DMA-BUF plane.
+package struct RenderDmabufPlane: Sendable {
+    package let descriptor: RenderDescriptor
+    package let offset: UInt32
+    package let stride: UInt32
+
+    package init(descriptor: RenderDescriptor, offset: UInt32, stride: UInt32) {
+        self.descriptor = descriptor
+        self.offset = offset
+        self.stride = stride
+    }
+}
+
+/// A client DMA-BUF: one immutable set of planes and their layout.
+///
+/// The object identifies the storage, so the renderer can show another commit
+/// of the buffer without importing it again. Descriptor and protocol numbers
+/// cannot: both are recycled while an earlier import still retires.
+package final class RenderDmabuf: Sendable, Equatable {
+    package let width: UInt32
+    package let height: UInt32
+    package let drmFormat: UInt32
+    package let modifier: UInt64
+    /// The planes in the format's order.
+    package let planes: [RenderDmabufPlane]
+    /// The buffer's name in traces, which must never hold an address or a
+    /// descriptor.
+    package let traceID: UInt64
+
+    package init(
+        width: UInt32, height: UInt32, drmFormat: UInt32, modifier: UInt64,
+        planes: [RenderDmabufPlane], traceID: UInt64
+    ) {
+        self.width = width
+        self.height = height
+        self.drmFormat = drmFormat
+        self.modifier = modifier
+        self.planes = planes
+        self.traceID = traceID
+    }
+
+    package static func == (lhs: RenderDmabuf, rhs: RenderDmabuf) -> Bool { lhs === rhs }
+}
+
+/// A commit's DMA-BUF on its way to the renderer.
+package struct RenderDmabufImport: Sendable {
+    /// The client surface that shows the buffer.
+    package let clientSurfaceID: UInt32
+    package let buffer: RenderDmabuf
+    /// The surface's generation of this content. A frame that reads it
+    /// reports it with its contribution.
+    package let content: UInt64
+    /// The sync_file that signals when the client finished drawing. Nil when
+    /// the buffer carries its own implicit fences.
+    package let acquireFence: RenderDescriptor?
+    /// The attachment's name in traces.
+    package let traceUse: UInt64
+
+    package init(
+        clientSurfaceID: UInt32, buffer: RenderDmabuf, content: UInt64,
+        acquireFence: RenderDescriptor?, traceUse: UInt64
+    ) {
+        self.clientSurfaceID = clientSurfaceID
+        self.buffer = buffer
+        self.content = content
+        self.acquireFence = acquireFence
+        self.traceUse = traceUse
+    }
+}

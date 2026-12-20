@@ -4,9 +4,8 @@
 @MainActor
 package protocol ClientTimeline: AnyObject, Sendable {
     func signal(point: UInt64)
-    /// The fence at `point` as a sync_file the caller owns. Nil when no fence
-    /// has reached it.
-    func fence(at point: UInt64) -> Int32?
+    /// The fence at `point` as a sync_file. Nil when no fence has reached it.
+    func fence(at point: UInt64) -> RenderDescriptor?
     /// A descriptor, owned by the caller, that turns readable once `point`
     /// signals. Nil when one cannot be made. A fence already at the point is
     /// asked to signal by `deadlineNs` on `CLOCK_MONOTONIC`.

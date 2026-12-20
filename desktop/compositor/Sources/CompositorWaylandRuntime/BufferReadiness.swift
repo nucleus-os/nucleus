@@ -60,11 +60,12 @@ extension WlCompositor {
         if let acquire {
             descriptor = acquire.timeline.readinessDescriptor(
                 point: acquire.point, deadlineNs: deadlineNs)
-        } else if let plane = buffer?.retainedSemanticOwner(as: DmabufBuffer.self)?.attrs.planes
+        } else if let plane = buffer?.retainedSemanticOwner(as: DmabufBuffer.self)?.contents.planes
             .first
         {
-            descriptor = plane.withBorrowedDescriptor {
-                scheduling.readinessDescriptor(dmabufPlane: $0.rawValue, deadlineNs: deadlineNs)
+            descriptor = withExtendedLifetime(plane) {
+                scheduling.readinessDescriptor(
+                    dmabufPlane: plane.descriptor.rawValue, deadlineNs: deadlineNs)
             }
         } else {
             descriptor = nil

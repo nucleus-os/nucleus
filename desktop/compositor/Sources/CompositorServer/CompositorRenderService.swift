@@ -2,90 +2,6 @@ package import NucleusRendering
 package import NucleusGraphics
 package import RenderModel
 
-/// One DMA-BUF plane. The file descriptor is borrowed for the synchronous
-/// service call; the render owner duplicates it before returning when retained.
-package struct RenderDmabufPlane: Equatable, Sendable {
-    package let fd: Int32
-    package let offset: UInt32
-    package let stride: UInt32
-
-    package init(fd: Int32, offset: UInt32, stride: UInt32) {
-        self.fd = fd
-        self.offset = offset
-        self.stride = stride
-    }
-}
-
-/// One immutable set of DMA-BUF planes. Descriptor and protocol numbers
-/// can both be recycled while a previous import is still retiring.
-package final class RenderBufferIdentity: Sendable, Equatable {
-    package init() {}
-    package static func == (lhs: RenderBufferIdentity, rhs: RenderBufferIdentity) -> Bool {
-        lhs === rhs
-    }
-}
-
-package struct RenderDmabufImport: Equatable, Sendable {
-    package let identity: RenderBufferIdentity
-    package let previousClientSurfaceID: UInt32
-    package let width: UInt32
-    package let height: UInt32
-    package let drmFormat: UInt32
-    package let modifier: UInt64
-    package let planes: [RenderDmabufPlane]
-    /// The surface's generation of this content. A frame that reads it
-    /// reports it with its contribution.
-    package let content: UInt64
-    /// The sync_file that signals when the client finished drawing, borrowed
-    /// for the call as the planes are. Nil when the buffer carries its own
-    /// implicit fences.
-    package let acquireFence: Int32?
-
-    package init(
-        identity: RenderBufferIdentity,
-        previousClientSurfaceID: UInt32,
-        width: UInt32,
-        height: UInt32,
-        drmFormat: UInt32,
-        modifier: UInt64,
-        planes: [RenderDmabufPlane],
-        content: UInt64,
-        acquireFence: Int32? = nil
-    ) {
-        self.identity = identity
-        self.previousClientSurfaceID = previousClientSurfaceID
-        self.width = width
-        self.height = height
-        self.drmFormat = drmFormat
-        self.modifier = modifier
-        self.planes = planes
-        self.content = content
-        self.acquireFence = acquireFence
-    }
-}
-
-package struct RenderDmabufProbe: Equatable, Sendable {
-    package let width: UInt32
-    package let height: UInt32
-    package let drmFormat: UInt32
-    package let modifier: UInt64
-    package let planes: [RenderDmabufPlane]
-
-    package init(
-        width: UInt32,
-        height: UInt32,
-        drmFormat: UInt32,
-        modifier: UInt64,
-        planes: [RenderDmabufPlane]
-    ) {
-        self.width = width
-        self.height = height
-        self.drmFormat = drmFormat
-        self.modifier = modifier
-        self.planes = planes
-    }
-}
-
 package struct RenderDmabufFormat: Equatable, Sendable {
     package let format: UInt32
     package let modifier: UInt64
@@ -141,23 +57,10 @@ package struct RenderCaptureRegion: Equatable, Sendable {
     }
 }
 
-/// A client DMA-BUF a frame copy draws into.
-package struct RenderDmabufDestination: Equatable, Sendable {
-    package let drmFormat: UInt32
-    package let modifier: UInt64
-    package let planes: [RenderDmabufPlane]
-
-    package init(drmFormat: UInt32, modifier: UInt64, planes: [RenderDmabufPlane]) {
-        self.drmFormat = drmFormat
-        self.modifier = modifier
-        self.planes = planes
-    }
-}
-
 /// Where a frame copy puts its BGRA pixels.
 package enum RenderFrameCopyDestination: Equatable, Sendable {
     /// A client DMA-BUF the frame's submission draws the copy into.
-    case dmabuf(RenderDmabufDestination)
+    case dmabuf(RenderDmabuf)
     /// Shared memory at `offset` in `fd`, rows `stride` bytes apart, which a
     /// worker writes once the GPU finishes. The renderer maps it for the
     /// copy's life; the caller keeps `fd`.
@@ -332,29 +235,36 @@ package struct RenderDeviceFacts: Sendable {
 /// The required render service used by the Wayland substrate. All ownership stays
 /// on the compositor main actor; GPU captures complete only when the host polls
 /// capture work between reactor waits.
+///
+/// The desktop names every client surface, so showing a commit asks the
+/// renderer for nothing. Content the renderer cannot show leaves its surface
+/// blank, never on what it showed before.
 @MainActor
 package protocol CompositorRenderService: AnyObject {
     /// Memory of `byteCount` bytes the Wayland display copies a client image
     /// into for `importShm`, or nil when the renderer stages none.
     func makeClientStaging(byteCount: Int) -> (any ClientStaging)?
-    /// Show `upload`, an image in staging this service made, from the next
-    /// frame. The renderer keeps the upload's lease until its transfer
-    /// completes, and its receipt says what became of it. `content` is the
-    /// surface's generation of the image, which a frame that reads it
-    /// reports with its contribution.
-    func importShm(previousClientSurfaceID: UInt32, upload: ClientUpload, content: UInt64)
-        -> UInt32
-    /// The final reader retires this exact attachment, including on
-    /// rejection. One surface can have several outstanding attachments.
+    /// Show `upload`, an image in staging this service made, on client surface
+    /// `id` from the next frame. The renderer keeps the upload's lease until
+    /// its transfer completes, and its receipt says what became of it.
+    /// `content` is the surface's generation of the image, which a frame that
+    /// reads it reports with its contribution.
+    func importShm(_ id: UInt32, upload: ClientUpload, content: UInt64)
+    /// Show `request`'s buffer from the next frame. `refused` reports that the
+    /// renderer cannot, and is never called from this call. `retired` reports
+    /// once, refused or not, when nothing reads this attachment any more: one
+    /// surface can have several outstanding.
     func importDmabuf(
-        _ request: RenderDmabufImport, retired: @escaping @MainActor () -> Void
-    ) -> UInt32
+        _ request: RenderDmabufImport, refused: @escaping @MainActor () -> Void,
+        retired: @escaping @MainActor () -> Void)
+    /// Forget client surface `id` and what it shows.
     func releaseClientSurface(_ id: UInt32)
     /// Read `id`'s buffers in `space`, from the one it shows now on. Nil, or
     /// a space the renderer cannot convert from, reads them as sRGB.
     func setSurfaceColorSpace(_ id: UInt32, _ space: SurfaceColorSpace?)
 
-    func probeDmabuf(_ request: RenderDmabufProbe) -> Bool
+    /// Whether the renderer can show `buffer`.
+    func probeDmabuf(_ buffer: RenderDmabuf) -> Bool
 
     /// Shift every output's white to `kelvin`, or stop shifting it for nil.
     /// Returns whether anything changed; the caller then requests frames.

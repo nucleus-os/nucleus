@@ -7,6 +7,7 @@ package import CompositorServer
 package import RenderModel
 package import Renderer
 internal import RendererVulkan
+import Tracy
 
 extension FrameCopyPixels: RenderFrameCopyPixels {}
 
@@ -25,42 +26,45 @@ extension NucleusCompositorServer {
     }
 }
 
+extension RenderDmabuf {
+    /// The planes as the renderer imports them, whose descriptors stay this
+    /// buffer's.
+    fileprivate var borrowedPlanes: [DmaBufPlane] {
+        planes.map {
+            DmaBufPlane(
+                fd: $0.descriptor.rawValue, offset: UInt64($0.offset),
+                rowPitch: UInt64($0.stride))
+        }
+    }
+}
+
 extension CompositorRenderer: CompositorRenderService {
-    package func importShm(
-        previousClientSurfaceID: UInt32, upload: ClientUpload, content: UInt64
-    ) -> UInt32 {
-        let id = previousClientSurfaceID != 0 ? previousClientSurfaceID : allocSurfaceId()
-        return registerClientUpload(
-            clientSurfaceID: UInt64(id), upload: upload, content: content) ? id : 0
+    package func importShm(_ id: UInt32, upload: ClientUpload, content: UInt64) {
+        registerClientUpload(clientSurfaceID: UInt64(id), upload: upload, content: content)
     }
 
     package func importDmabuf(
-        _ request: RenderDmabufImport, retired: @escaping @MainActor () -> Void
-    ) -> UInt32 {
-        let attachment = ClientAttachment(retired: retired)
-        guard let firstPlane = request.planes.first else { return 0 }
-        let id =
-            request.previousClientSurfaceID != 0
-            ? request.previousClientSurfaceID
-            : allocSurfaceId()
-        let planes = request.planes.map {
-            DmaBufPlane(
-                fd: $0.fd,
-                offset: UInt64($0.offset),
-                rowPitch: UInt64($0.stride))
+        _ request: RenderDmabufImport, refused: @escaping @MainActor () -> Void,
+        retired: @escaping @MainActor () -> Void
+    ) {
+        let zone = Trace.beginZone("renderer.buffer_import")
+        defer { zone.end() }
+        let buffer = request.buffer
+        if Trace.enabled {
+            Trace.plot("frame.buffer", buffer.traceID)
+            Trace.plot("frame.use", request.traceUse)
         }
-        return registerSurfaceDmabuf(
-            ImportedClientBuffer(
-                identity: request.identity,
-                clientSurfaceID: UInt64(id),
-                fd: firstPlane.fd,
-                width: request.width,
-                height: request.height,
-                drmFormat: request.drmFormat,
-                modifier: request.modifier,
-                planes: planes, content: request.content),
-            attachment: attachment, acquireFence: request.acquireFence
-        ) ? id : 0
+        withExtendedLifetime(request) {
+            let planes = buffer.borrowedPlanes
+            registerSurfaceDmabuf(
+                ImportedClientBuffer(
+                    identity: buffer, clientSurfaceID: UInt64(request.clientSurfaceID),
+                    fd: planes.first?.fd ?? -1, width: buffer.width, height: buffer.height,
+                    drmFormat: buffer.drmFormat, modifier: buffer.modifier, planes: planes,
+                    content: request.content),
+                attachment: ClientAttachment(retired: retired),
+                acquireFence: request.acquireFence?.rawValue, refused: refused)
+        }
     }
 
     package func releaseClientSurface(_ id: UInt32) {
@@ -73,20 +77,14 @@ extension CompositorRenderer: CompositorRenderService {
         _ = setClientSurfaceColorSpace(clientSurfaceID: UInt64(id), space)
     }
 
-    package func probeDmabuf(_ request: RenderDmabufProbe) -> Bool {
-        guard let firstPlane = request.planes.first else { return false }
-        return canImportSurfaceDmabuf(
-            fd: firstPlane.fd,
-            width: request.width,
-            height: request.height,
-            drmFormat: request.drmFormat,
-            modifier: request.modifier,
-            planes: request.planes.map {
-                DmaBufPlane(
-                    fd: $0.fd,
-                    offset: UInt64($0.offset),
-                    rowPitch: UInt64($0.stride))
-            })
+    package func probeDmabuf(_ buffer: RenderDmabuf) -> Bool {
+        withExtendedLifetime(buffer) {
+            let planes = buffer.borrowedPlanes
+            guard let first = planes.first else { return false }
+            return canImportSurfaceDmabuf(
+                fd: first.fd, width: buffer.width, height: buffer.height,
+                drmFormat: buffer.drmFormat, modifier: buffer.modifier, planes: planes)
+        }
     }
 
     package func requestFrameCopy(
@@ -160,15 +158,14 @@ extension CompositorRenderer: CompositorRenderService {
         _ destination: RenderFrameCopyDestination, width: UInt32, height: UInt32
     ) -> FrameCopyDestination<VulkanFrameTarget>? {
         switch destination {
-        case .dmabuf(let dmabuf):
-            guard let first = dmabuf.planes.first else { return nil }
-            return frameCopyTarget(
-                fd: first.fd, width: width, height: height,
-                drmFormat: dmabuf.drmFormat, modifier: dmabuf.modifier,
-                planes: dmabuf.planes.map {
-                    DmaBufPlane(
-                        fd: $0.fd, offset: UInt64($0.offset), rowPitch: UInt64($0.stride))
-                })
+        case .dmabuf(let buffer):
+            return withExtendedLifetime(buffer) {
+                let planes = buffer.borrowedPlanes
+                guard let first = planes.first else { return nil }
+                return frameCopyTarget(
+                    fd: first.fd, width: width, height: height,
+                    drmFormat: buffer.drmFormat, modifier: buffer.modifier, planes: planes)
+            }
         case .memory(let fd, let offset, let stride):
             return FrameCopyMemory(fd: fd, offset: offset, stride: stride, height: Int(height))
                 .map { .memory($0) }

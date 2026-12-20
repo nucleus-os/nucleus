@@ -190,28 +190,20 @@ final class RouterSurfaceSceneDriver {
             return
         }
 
+        guard let renderService = server.renderService else {
+            importFailed(surface)
+            return
+        }
         if let snapshot {
             let metadata = snapshot.metadata
             let receipt = ClientUploadReceipt()
             guard
                 let upload = snapshot.renderUpload(
                     since: surface.uploadedImage, receipt: receipt,
-                    makeStaging: { [server] in
-                        server.renderService?.makeClientStaging(byteCount: $0)
-                    })
+                    makeStaging: { renderService.makeClientStaging(byteCount: $0) })
             else { importFailed(surface); return }
-            let newId =
-                server.renderService?.importShm(
-                    previousClientSurfaceID: surface.renderClientSurfaceID, upload: upload,
-                    content: commit.bufferGeneration) ?? 0
-
-            guard newId != 0 else {
-                importFailed(surface)
-                return
-            }
-            // Rows change in place only in the texture the surface kept.
-            let changedRows = newId == surface.renderClientSurfaceID ? upload.rows : nil
-            surface.renderClientSurfaceID = newId
+            let id = clientSurfaceID(for: surface)
+            renderService.importShm(id, upload: upload, content: commit.bufferGeneration)
             surface.didUploadContent(
                 generation: commit.bufferGeneration, image: snapshot.generation, receipt: receipt)
             applyColorSpace(surface, commit: commit)
@@ -219,25 +211,22 @@ final class RouterSurfaceSceneDriver {
             surface.releaseCurrentBufferImmediately()
             if reportedImports.insert(surfaceId).inserted {
                 diagnostic(
-                    "surface=\(surfaceId) shm=\(metadata.width)x\(metadata.height) texture=\(newId) generation=\(surface.renderContentGeneration)"
+                    "surface=\(surfaceId) shm=\(metadata.width)x\(metadata.height) texture=\(id) generation=\(surface.renderContentGeneration)"
                 )
             }
             recordBufferSize(
                 surfaceId: surfaceId,
                 width: UInt32(metadata.width),
                 height: UInt32(metadata.height))
-            publishContent(surface, commit: commit, changedRows: changedRows)
+            publishContent(surface, commit: commit, changedRows: upload.rows)
             return
         }
 
         if let dmabuf = buffer.retainedSemanticOwner(
             as: DmabufBuffer.self)
         {
-            let attrs = dmabuf.attrs
-            // The plane fds are borrowed (owned by DmabufBuffer); the renderer
-            // duplicates them before this synchronous call returns.
-            guard let renderService = server.renderService, let use = surface.takeBufferUse()
-            else {
+            let contents = dmabuf.contents
+            guard let use = surface.takeBufferUse() else {
                 importFailed(surface)
                 return
             }
@@ -256,33 +245,53 @@ final class RouterSurfaceSceneDriver {
                 }
                 dmabuf.lastUse = use
             }
-            let zone = Trace.beginZone("desktop.buffer_import")
-            if Trace.enabled {
-                Trace.plot("frame.buffer", attrs.traceID)
-                Trace.plot("frame.use", use.serial)
+            var acquireFence: RenderDescriptor?
+            if let acquire = commit.aux.syncAcquire {
+                acquireFence = acquire.timeline.fence(at: acquire.point)
+                // Read without its fence, the buffer could show half drawn.
+                guard acquireFence != nil else {
+                    use.finish()
+                    importFailed(surface)
+                    return
+                }
             }
-            let newId = importDmabuf(
-                attrs, of: surface, commit: commit, use: use, into: renderService)
-            if Trace.enabled { Trace.plot("frame.imported", UInt64(newId != 0 ? 1 : 0)) }
-            zone.end()
-            guard newId != 0 else {
-                importFailed(surface)
-                return
-            }
-            surface.renderClientSurfaceID = newId
-            surface.didImportContent(generation: commit.bufferGeneration)
+            let id = clientSurfaceID(for: surface)
+            let content = commit.bufferGeneration
+            renderService.importDmabuf(
+                RenderDmabufImport(
+                    clientSurfaceID: id, buffer: contents, content: content,
+                    acquireFence: acquireFence, traceUse: use.serial),
+                refused: { [weak self, weak surface] in
+                    // A later commit has content of its own.
+                    guard let self, let surface, surface.renderClientSurfaceID == id,
+                        surface.renderContentGeneration == content
+                    else { return }
+                    self.importFailed(surface)
+                    self.requestRedraw(for: surface)
+                },
+                retired: { use.finish() })
+            surface.didImportContent(generation: content)
             applyColorSpace(surface, commit: commit)
             if reportedImports.insert(surfaceId).inserted {
                 diagnostic(
-                    "surface=\(surfaceId) dmabuf=\(attrs.width)x\(attrs.height) format=\(attrs.format) modifier=\(attrs.modifier) texture=\(newId) generation=\(surface.renderContentGeneration)"
+                    "surface=\(surfaceId) dmabuf=\(contents.width)x\(contents.height) format=\(contents.drmFormat) modifier=\(contents.modifier) texture=\(id) generation=\(surface.renderContentGeneration)"
                 )
             }
             recordBufferSize(
-                surfaceId: surfaceId, width: UInt32(attrs.width), height: UInt32(attrs.height))
+                surfaceId: surfaceId, width: contents.width, height: contents.height)
             publishContent(surface, commit: commit)
             return
         }
         importFailed(surface)
+    }
+
+    /// The name the renderer knows `surface`'s content by, made with its first
+    /// content and kept until it shows none.
+    private func clientSurfaceID(for surface: WlSurface) -> UInt32 {
+        if surface.renderClientSurfaceID == 0 {
+            surface.renderClientSurfaceID = server.makeClientSurfaceID()
+        }
+        return surface.renderClientSurfaceID
     }
 
     /// Read the surface's buffers in the color space its client declared
@@ -292,57 +301,8 @@ final class RouterSurfaceSceneDriver {
             surface.renderClientSurfaceID, commit.aux.colorSpace)
     }
 
-    /// Show the DMA-BUF `commit` attached, returning its client surface, or 0
-    /// when the renderer cannot. `use` ends with the buffer's last reader,
-    /// which is now when nothing reads it.
-    private func importDmabuf(
-        _ attrs: DmabufAttrs, of surface: WlSurface, commit: SurfaceCommit,
-        use: SurfaceBufferUse, into renderService: any CompositorRenderService
-    ) -> UInt32 {
-        var acquireFence: Int32?
-        if let acquire = commit.aux.syncAcquire {
-            acquireFence = acquire.timeline.fence(at: acquire.point)
-            guard acquireFence != nil else {
-                use.finish()
-                return 0
-            }
-        }
-        defer { if let acquireFence { close(acquireFence) } }
-        return renderService.importDmabuf(
-            Self.renderDmabufImport(
-                previousClientSurfaceID: surface.renderClientSurfaceID,
-                attrs: attrs, content: commit.bufferGeneration, acquireFence: acquireFence),
-            retired: { use.finish() })
-    }
-
-    /// Translate the Wayland-owned buffer snapshot into the neutral render-service
-    /// request. Plane descriptors remain in wire order.
-    static func renderDmabufImport(
-        previousClientSurfaceID: UInt32,
-        attrs: DmabufAttrs,
-        content: UInt64,
-        acquireFence: Int32?
-    ) -> RenderDmabufImport {
-        RenderDmabufImport(
-            identity: attrs.identity,
-            previousClientSurfaceID: previousClientSurfaceID,
-            width: UInt32(attrs.width),
-            height: UInt32(attrs.height),
-            drmFormat: attrs.format,
-            modifier: attrs.modifier,
-            planes: attrs.planes.map { plane in
-                plane.withBorrowedDescriptor {
-                    RenderDmabufPlane(
-                        fd: $0.rawValue,
-                        offset: plane.offset,
-                        stride: plane.stride)
-                }
-            },
-            content: content,
-            acquireFence: acquireFence)
-    }
-
-    /// Reject a committed buffer that could not become renderer content. Any old
+    /// Show nothing for a committed buffer that could not become renderer
+    /// content, at once or when the renderer reports it refused. Any old
     /// client surface is retired through the normal serial-safe renderer path, while the
     /// new wl_buffer is immediately reusable because no GPU submission references it.
     /// The scene is detached so stale pixels cannot masquerade as the failed commit.

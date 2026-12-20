@@ -496,6 +496,16 @@ package final class NucleusCompositorServer {
     package lazy var displayServer = DisplayServer(layout: layout)
 
     private var nextWindowID: WindowID = 1
+    private var lastClientSurfaceID: UInt32 = 0
+
+    /// A name for the content of a surface that shows none yet. The renderer
+    /// knows it from the first import that carries it, until
+    /// `releaseClientSurface`.
+    package func makeClientSurfaceID() -> UInt32 {
+        lastClientSurfaceID &+= 1
+        if lastClientSurfaceID == 0 { lastClientSurfaceID = 1 }
+        return lastClientSurfaceID
+    }
 
     // MARK: Observation
 
