@@ -31,9 +31,10 @@ import Glibc
     }
 
     /// Supplies the memory each client image is copied into, so that the
-    /// display's owner reads it where the copier wrote it. Nil, or a nil
-    /// result, keeps an image in a sealed file only the display reads.
-    package var shmStorage: (@MainActor (_ byteCount: Int) -> (any WaylandShmStorage)?)? {
+    /// display's owner reads it where the copier wrote it. An image waits for
+    /// its memory without holding up any other. Nil, or a nil answer, keeps
+    /// an image in a sealed file only the display reads.
+    package var shmStorage: WaylandShmStorageSupplier? {
         get { scheduler.shmStorage }
         set { scheduler.shmStorage = newValue }
     }

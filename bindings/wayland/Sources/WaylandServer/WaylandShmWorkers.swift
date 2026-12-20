@@ -85,7 +85,7 @@ final class ShmWorkers: WaylandScheduler.Source {
 
     struct Image: Sendable {
         let pixels: [UInt8]
-        fileprivate let charge: WaylandCharge
+        fileprivate let storage: ShmStorageHolding
     }
 
     private struct Completion: Sendable {
@@ -95,7 +95,7 @@ final class ShmWorkers: WaylandScheduler.Source {
 
     private struct Reservation {
         let operation: WaylandCharge
-        let storage: WaylandCharge
+        let storage: ShmStorageHolding
         let pool: ShmPool?
         let retire: @MainActor () -> Void
     }
@@ -167,13 +167,50 @@ final class ShmWorkers: WaylandScheduler.Source {
         }
     }
 
-    private struct Job {
+    @MainActor
+    private final class Job {
+        enum Storage {
+            /// Waits for credit that storage being freed returns.
+            case short(ShmStorageShortage)
+            /// Waits for the supplier's memory.
+            case asked(ShmStorageRequest)
+            case held(ShmStorageHolding)
+        }
+
+        let accounts: WaylandAccounts
         let client: ObjectIdentifier
-        let ticket: Ticket
-        let readsSnapshot: Bool
-        let reservation: Reservation
-        let work: ShmThread.Work
+        let need: ShmStorageNeed
+        let operation: WaylandCharge
+        let pool: ShmPool?
+        let ticket = Ticket()
+        let retire: @MainActor () -> Void
+        let work: @MainActor (ShmStorageHolding) -> ShmThread.Work
         let finish: @MainActor (Result<Image, ShmFailure>) -> Void
+        var storage = Storage.short(.client)
+
+        var readsImage: Bool {
+            if case .image = need { true } else { false }
+        }
+
+        init(
+            accounts: WaylandAccounts, need: ShmStorageNeed, operation: WaylandCharge,
+            pool: ShmPool?, retire: @escaping @MainActor () -> Void,
+            work: @escaping @MainActor (ShmStorageHolding) -> ShmThread.Work,
+            finish: @escaping @MainActor (Result<Image, ShmFailure>) -> Void
+        ) {
+            self.accounts = accounts
+            client = ObjectIdentifier(accounts)
+            self.need = need
+            self.operation = operation
+            self.pool = pool
+            self.work = work
+            self.finish = finish
+            self.retire = { [ticket] in
+                retire()
+                if ticket.cancelled { ticket.cancelledRetirement?() }
+                ticket.cancelledRetirement = nil
+            }
+        }
     }
 
     private let mailbox: Mailbox
@@ -204,14 +241,15 @@ final class ShmWorkers: WaylandScheduler.Source {
         }
         mailbox.scheduler = scheduler
         mailbox.token = token
+        snapshots.creditReturned = { [weak self] in self?.admitShort() }
     }
 
     /// An output can be idle while its next image is being copied. Active
     /// jobs include replies the actor has not yet taken from the mailbox.
     func releaseRetiredStorage() {
         guard snapshots.hasPendingRetirements else { return }
-        if active.values.contains(where: { $0.job.readsSnapshot })
-            || pending.contains(where: { $0.readsSnapshot })
+        if active.values.contains(where: { $0.job.readsImage })
+            || pending.contains(where: { $0.readsImage })
         {
             Trace.plot("Wayland staging deferred for read", Int64(1))
             return
@@ -219,34 +257,94 @@ final class ShmWorkers: WaylandScheduler.Source {
         snapshots.releaseRetiredStorage()
     }
 
+    /// Run `work`, whose client is charged `bytes` until `finish` lets go of
+    /// its result.
     func submit(
         accounts: WaylandAccounts, bytes: Int, pool: ShmPool? = nil,
-        readsSnapshot: Bool = false,
         retire: @escaping @MainActor () -> Void = {},
         work: @escaping @Sendable (ShmReader) -> Result<[UInt8], ShmFailure>,
         finish: @escaping @MainActor @Sendable (Result<Image, ShmFailure>) -> Void
     ) -> Ticket? {
-        guard !stopped, !accounts.disconnected, bytes >= 0,
+        guard bytes >= 0 else { return nil }
+        return enqueue(
+            .credit(bytes), for: accounts, pool: pool, retire: retire,
+            work: { _ in work }, finish: finish)
+    }
+
+    /// Copy the image of `layout` out of `pool` into the snapshot `work`
+    /// receives once there is memory for it.
+    func read(
+        _ layout: ShmLayout, from pool: ShmPool, retire: @escaping @MainActor () -> Void,
+        work:
+            @escaping @MainActor (WaylandShmSnapshot) ->
+            @Sendable (ShmReader) -> Result<
+                [UInt8], ShmFailure
+            >,
+        finish: @escaping @MainActor (Result<WaylandShmSnapshot, ShmFailure>) -> Void
+    ) -> Ticket? {
+        enqueue(
+            .image(layout), for: pool.accounts, pool: pool, retire: retire,
+            work: { work($0.image) }, finish: { finish($0.map { $0.storage.image }) })
+    }
+
+    private func enqueue(
+        _ need: ShmStorageNeed, for accounts: WaylandAccounts, pool: ShmPool?,
+        retire: @escaping @MainActor () -> Void,
+        work: @escaping @MainActor (ShmStorageHolding) -> ShmThread.Work,
+        finish: @escaping @MainActor (Result<Image, ShmFailure>) -> Void
+    ) -> Ticket? {
+        guard !stopped, !accounts.disconnected,
             let operation = WaylandCharge(accounts, .operations)
         else { return nil }
-        snapshots.reclaim(for: accounts, bytes: bytes)
-        guard let storage = WaylandCharge(accounts, .snapshots, bytes) else { return nil }
-        let client = ObjectIdentifier(accounts)
-        let ticket = Ticket()
-        ticket.workers = self
-        pending.append(
-            Job(
-                client: client, ticket: ticket, readsSnapshot: readsSnapshot,
-                reservation: Reservation(
-                    operation: operation, storage: storage, pool: pool,
-                    retire: {
-                        retire()
-                        if ticket.cancelled { ticket.cancelledRetirement?() }
-                        ticket.cancelledRetirement = nil
-                    }),
-                work: work, finish: finish))
+        let job = Job(
+            accounts: accounts, need: need, operation: operation, pool: pool, retire: retire,
+            work: work, finish: finish)
+        guard admit(job, behind: pending) else { return nil }
+        job.ticket.workers = self
+        pending.append(job)
         pump()
-        return ticket
+        return job.ticket
+    }
+
+    /// Get `job` its storage, or have it wait for that without holding up
+    /// the actor. Returns false when it can never have it.
+    private func admit(_ job: Job, behind earlier: [Job]) -> Bool {
+        let isBehind = earlier.contains {
+            guard case .short(let shortage) = $0.storage else { return false }
+            return shortage == .display || $0.client == job.client
+        }
+        switch snapshots.admit(job.need, for: job.accounts, mayTakeCredit: !isBehind) {
+        case .held(let holding): job.storage = .held(holding)
+        case .short(let shortage): job.storage = .short(shortage)
+        case .refused: return false
+        case .asked(let request):
+            job.storage = .asked(request)
+            request.answered = { [weak self, weak job] image in
+                job?.storage = .held(.image(image))
+                self?.pump()
+            }
+        }
+        return true
+    }
+
+    /// Freed storage returned credit. Offer it to the jobs that wait for
+    /// some, oldest first.
+    private func admitShort() {
+        var waiting: [Job] = []
+        var refused: [Job] = []
+        for job in pending {
+            if case .short = job.storage, !admit(job, behind: waiting) {
+                refused.append(job)
+            } else {
+                waiting.append(job)
+            }
+        }
+        pending = waiting
+        pump()
+        for job in refused {
+            job.retire()
+            job.finish(.failure(.exhausted))
+        }
     }
 
     /// The socket is gone. Invalidate its deliveries before incremental
@@ -261,8 +359,12 @@ final class ShmWorkers: WaylandScheduler.Source {
 
     private func cancelPending(_ ticket: Ticket) {
         guard let index = pending.firstIndex(where: { $0.ticket === ticket }) else { return }
-        let job = pending.remove(at: index)
-        job.reservation.retire()
+        giveUp(pending.remove(at: index))
+    }
+
+    private func giveUp(_ job: Job) {
+        if case .asked(let request) = job.storage { snapshots.abandon(request) }
+        job.retire()
     }
 
     /// Each copier caches one source and two alternating destinations.
@@ -282,17 +384,32 @@ final class ShmWorkers: WaylandScheduler.Source {
     /// One active job per connection preserves read/write order on a
     /// shared pool. Skip blocked clients while retaining global FIFO order.
     private func pump() {
-        while !idle.isEmpty,
-            let index = pending.firstIndex(where: { active[$0.client] == nil })
-        {
+        while !idle.isEmpty, let (index, holding) = nextJob() {
             let job = pending.remove(at: index)
-            let worker = takeWorker(for: job.reservation.pool)
+            let worker = takeWorker(for: job.pool)
             active[job.client] = (job, worker)
-            mailbox.reservations[job.client] = job.reservation
-            worker.submit(job.work) { [mailbox, client = job.client] result in
+            mailbox.reservations[job.client] = Reservation(
+                operation: job.operation, storage: holding, pool: job.pool, retire: job.retire)
+            worker.submit(job.work(holding)) { [mailbox, client = job.client] result in
                 mailbox.post(Completion(client: client, result: result))
             }
         }
+    }
+
+    /// The oldest job that can run. A read waiting for its storage lets the
+    /// same connection's later reads pass, since neither changes the pool.
+    /// A write passes nothing and nothing passes it.
+    private func nextJob() -> (index: Int, holding: ShmStorageHolding)? {
+        /// The connections with an older job that waits, and whether a read
+        /// may pass it.
+        var waiting: [ObjectIdentifier: Bool] = [:]
+        for (index, job) in pending.enumerated() where active[job.client] == nil {
+            let readsPass = waiting[job.client]
+            let mayRun = readsPass == nil || (readsPass == true && job.readsImage)
+            if mayRun, case .held(let holding) = job.storage { return (index, holding) }
+            waiting[job.client] = readsPass != false && job.readsImage
+        }
+        return nil
     }
 
     func service(readable: Bool, writable: Bool, turn: inout WaylandScheduler.Turn) throws
@@ -304,11 +421,13 @@ final class ShmWorkers: WaylandScheduler.Source {
                 return .input
             }
             turn.operations -= 1
-            guard let (job, worker) = active.removeValue(forKey: next.client) else { continue }
+            guard let (job, worker) = active.removeValue(forKey: next.client),
+                case .held(let holding) = job.storage
+            else { continue }
             idle.append(worker)
             mailbox.retire(next.client)
             if !job.ticket.cancelled && !stopped {
-                job.finish(next.result.map { Image(pixels: $0, charge: job.reservation.storage) })
+                job.finish(next.result.map { Image(pixels: $0, storage: holding) })
             }
             if stopped { return .closed }
             pump()
@@ -330,7 +449,7 @@ final class ShmWorkers: WaylandScheduler.Source {
         active.removeAll()
         for job in queued {
             job.ticket.cancel()
-            job.reservation.retire()
+            giveUp(job)
         }
         mailbox.closeDelivery()
     }

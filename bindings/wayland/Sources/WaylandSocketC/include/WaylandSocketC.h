@@ -28,9 +28,10 @@ int wayland_socket_send(int socket, const uint8_t *bytes, size_t size,
 // Private SOCK_SEQPACKET channel. Each job transfers two descriptors.
 // A packet with destination zero retires the named mapping without a reply.
 typedef struct { uint32_t first, end; } WaylandShmBand;
+// The destination's rows start destination_stride apart, at most the source's.
 typedef struct {
     uint64_t source, destination;
-    uint32_t offset, stride, row_bytes, height, count, measure;
+    uint32_t offset, stride, destination_stride, row_bytes, height, count, measure;
     WaylandShmBand bands[32];
 } WaylandShmRequest;
 // Both processes use CLOCK_MONOTONIC. Only destination acknowledges a copy.

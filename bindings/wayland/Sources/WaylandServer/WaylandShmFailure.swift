@@ -9,6 +9,8 @@ enum ShmRequestOrigin {
     case createBuffer(WaylandObjectIdentity)
 
     func fail(_ connection: WaylandServerConnection, _ failure: ShmFailure) {
+        // The client broke no rule of the pool; there is no room for its copy.
+        guard failure != .exhausted else { return connection.fail(.capacity) }
         let target: WaylandObjectIdentity
         let code: UInt32
         switch self {
@@ -39,7 +41,7 @@ enum ShmRequestOrigin {
             switch failure {
             case .format: "Unsupported SHM format"
             case .geometry: "Invalid SHM extent or layout"
-            case .backing, .interruptedTransfer: "SHM storage unavailable"
+            case .backing, .interruptedTransfer, .exhausted: "SHM storage unavailable"
             }
         connection.fail(.protocolError, object: target.id, code: code, message: message)
     }

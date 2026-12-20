@@ -3,43 +3,53 @@ import Glibc
 import Testing
 @testable import WaylandServer
 
-extension WaylandResourceOwnershipTests {
-    private final class Staging: WaylandShmStorage {
-        let descriptor: Int32
-        private let onRelease: @Sendable () -> Void
+/// Memory a supplier hands the cache.
+final class Staging: WaylandShmStorage {
+    let descriptor: Int32
+    private let onRelease: @Sendable () -> Void
 
-        init?(_ size: Int, onRelease: @escaping @Sendable () -> Void = {}) {
-            let fd = unsafe memfd_create("staging", UInt32(MFD_CLOEXEC))
-            guard fd >= 0 else { return nil }
-            guard ftruncate(fd, size) == 0 else {
-                _ = close(fd)
-                return nil
-            }
-            descriptor = fd
-            self.onRelease = onRelease
+    init?(_ size: Int, onRelease: @escaping @Sendable () -> Void = {}) {
+        let fd = unsafe memfd_create("staging", UInt32(MFD_CLOEXEC))
+        guard fd >= 0 else { return nil }
+        guard ftruncate(fd, size) == 0 else {
+            _ = close(fd)
+            return nil
         }
-
-        deinit {
-            onRelease()
-            _ = close(descriptor)
-        }
+        descriptor = fd
+        self.onRelease = onRelease
     }
 
+    deinit {
+        onRelease()
+        _ = close(descriptor)
+    }
+}
+
+extension ShmSnapshotCache {
+    /// The slot a job gets without waiting, or nil.
+    func acquire(_ accounts: WaylandAccounts, layout: ShmLayout) -> WaylandShmSnapshot? {
+        guard case .held(let holding) = admit(.image(layout), for: accounts) else { return nil }
+        return holding.image
+    }
+}
+
+extension WaylandResourceOwnershipTests {
     @Test func stagingEvictionReturnsBeforeDestructionAndKeepsCredit() async throws {
         let cache = ShmSnapshotCache()
         let client = WaylandAccounts()
         let entered = DispatchSemaphore(value: 0)
         let release = DispatchSemaphore(value: 0)
         defer { release.signal() }
-        cache.makeStorage = { size in
-            Staging(size) {
-                if size == 4 {
-                    entered.signal()
-                    if release.wait(timeout: .now() + 5) == .timedOut {
-                        Issue.record("eviction blocked the actor")
+        cache.supplier = { size, answer in
+            answer(
+                Staging(size) {
+                    if size == 4 {
+                        entered.signal()
+                        if release.wait(timeout: .now() + 5) == .timedOut {
+                            Issue.record("eviction blocked the actor")
+                        }
                     }
-                }
-            }
+                })
         }
         for width: Int32 in 1...3 {
             let layout = try ShmLayout(
@@ -63,21 +73,30 @@ extension WaylandResourceOwnershipTests {
         #expect(client.used[.snapshots] == 0)
     }
 
-    @Test func disconnectedStagingDrainsUnderPressureAndAtShutdown() throws {
+    @Test func disconnectedStagingIsFreedUnderPressureAndAtShutdown() async throws {
         let display = WaylandAccounts(limits: [.snapshotSlots: 1])
         let first = WaylandAccounts(parent: display)
         let second = WaylandAccounts(parent: display)
         let cache = ShmSnapshotCache()
         let destroyed = DispatchSemaphore(value: 0)
-        cache.makeStorage = { size in Staging(size) { destroyed.signal() } }
+        cache.supplier = { size, answer in answer(Staging(size) { destroyed.signal() }) }
         let layout = try ShmLayout(format: 0, offset: 0, width: 1, height: 1, stride: 4, extent: 4)
         try #require(cache.acquire(first, layout: layout) != nil)
         cache.disconnect(first)
         #expect(cache.idleBytes(for: first) == 0)
         #expect(display.used[.snapshotSlots] == 1)
-        try #require(cache.acquire(second, layout: layout) != nil)
+        // The pressure starts the release, and the credit follows it.
+        var returned = false
+        cache.creditReturned = { returned = true }
+        guard case .short(.display) = cache.admit(.image(layout), for: second) else {
+            Issue.record("the display's one slot was not on its way back")
+            return
+        }
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !returned && ContinuousClock.now < deadline { await Task.yield() }
         #expect(destroyed.wait(timeout: .now()) == .success)
         #expect(first.used[.snapshots] == 0)
+        try #require(cache.acquire(second, layout: layout) != nil)
         #expect(display.used[.snapshots] == 4)
         cache.stop()
         #expect(destroyed.wait(timeout: .now()) == .success)
@@ -88,7 +107,7 @@ extension WaylandResourceOwnershipTests {
     @Test(arguments: [false, true])
     func idleCleanupWaitsForSnapshotReads(queued: Bool) throws {
         let scheduler = try #require(WaylandScheduler())
-        scheduler.shmStorage = { Staging($0) }
+        scheduler.shmStorage = { size, answer in answer(Staging(size)) }
         let workers = try #require(scheduler.shmWorkers())
         let client = WaylandAccounts()
         let fd = unsafe memfd_create("retirement", UInt32(MFD_CLOEXEC))
@@ -134,7 +153,7 @@ extension WaylandResourceOwnershipTests {
 
     @Test func stagingReuseChargesCapacityAndPublishesOnlyTheCurrentImage() throws {
         let cache = ShmSnapshotCache()
-        cache.makeStorage = { Staging($0) }
+        cache.supplier = { size, answer in answer(Staging(size)) }
         let client = WaylandAccounts()
         let page = Int(getpagesize())
         let fd = unsafe memfd_create("resize-source", UInt32(MFD_CLOEXEC))

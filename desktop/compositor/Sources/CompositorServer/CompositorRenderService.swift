@@ -234,10 +234,13 @@ package struct RenderDeviceFacts: Sendable {
 /// it showed before.
 @MainActor
 package protocol CompositorRenderService: AnyObject {
-    /// Memory of `byteCount` bytes the Wayland display copies a client image
-    /// into for `importShm`, or nil when the renderer stages none.
-    func makeClientStaging(byteCount: Int) -> (any ClientStaging)?
-    /// Show `upload`, an image in staging this service made, on client surface
+    /// Grant memory of `byteCount` bytes the Wayland display copies a client
+    /// image into for `importShm`, or refuse with nil. Every request is
+    /// answered once, so a display that no longer needs the memory still
+    /// gets it to reuse or let go of.
+    func requestClientStaging(
+        byteCount: Int, answer: @escaping @MainActor ((any ClientStaging)?) -> Void)
+    /// Show `upload`, an image in staging this service granted, on client surface
     /// `id` from the next frame. The renderer keeps the upload's lease until
     /// its transfer completes, and its receipt says what became of it.
     /// `content` is the surface's generation of the image, which a frame that

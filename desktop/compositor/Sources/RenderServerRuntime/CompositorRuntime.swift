@@ -444,8 +444,12 @@ final class CompositorRuntime {
             } else if let retry = retirement.pauseRetryDeadlineNanoseconds {
                 let now = Self.monotonicNowNs()
                 timeout = now >= retry ? 0 : retry - now
+            } else if paused {
+                // Nothing is shown, but clients still wait for the renderer's
+                // answers.
+                timeout = desktop.backend.renderService?.nextTurnDelay
             } else {
-                timeout = paused ? nil : earliestDeadlineNanoseconds()
+                timeout = earliestDeadlineNanoseconds()
             }
             let waitZone = Trace.beginZone("runtime.ioring_wait", color: Trace.Color.blue)
             let batch: LinuxReactorBatch

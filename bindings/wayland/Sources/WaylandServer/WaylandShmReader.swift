@@ -101,6 +101,7 @@ final class ShmReader {
         job.destination = destination.bind(to: channel, sequence: &sequence)
         job.offset = UInt32(layout.offset)
         job.stride = UInt32(layout.metadata.stride)
+        job.destination_stride = UInt32(layout.stored.stride)
         job.row_bytes = UInt32(layout.rowBytes)
         job.height = UInt32(layout.metadata.height)
         job.count = UInt32(bands.count)

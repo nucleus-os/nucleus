@@ -151,6 +151,14 @@ package final class WaylandRouterTestFixture {
         }
     }
 
+    /// Take in what clients sent and hear the renderer's answers, without
+    /// composing. A client's first image waits for such an answer, since it
+    /// needs memory from the renderer.
+    package func dispatchClients() {
+        runtime.dispatchClientsNonBlocking()
+        desktop.backend.renderService?.takeTurn()
+    }
+
     /// Apply the content updates due at `nanoseconds` and hear the renderer's
     /// answers, as each turn of the session's loop does.
     private func serviceClients(nowNs nanoseconds: UInt64) {

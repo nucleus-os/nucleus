@@ -53,10 +53,10 @@ extension WaylandResourceOwnershipTests {
         let whole = try ShmLayout(format: 0, offset: 0, width: 4, height: 1, stride: 16, extent: 16)
         let bytes = try file.snapshot(whole)
         #expect(bytes == [99, 99, 1, 2, 3, 4, 99, 99, 7, 8, 9, 10, 99, 99, 99, 99])
-        let snapshot = try file.snapshot(layout)
-        #expect(snapshot == [1, 2, 3, 4, 0, 0, 7, 8, 9, 10, 0, 0])
+        // Rows that do not start on a pixel are stored packed.
+        #expect(try file.snapshot(layout) == [1, 2, 3, 4, 7, 8, 9, 10])
         try #require(fcntl(fd, F_SETFL, O_APPEND) == 0)
-        #expect(throws: ShmFailure.backing) { try file.capture(layout, pixels: snapshot) }
+        #expect(throws: ShmFailure.backing) { try file.capture(layout, pixels: Array(1...12)) }
         #expect(fcntl(fd, F_GETFL) & O_APPEND != 0)
         try #require(ftruncate(fd, 8) == 0)
         #expect(throws: ShmFailure.backing) { _ = try file.snapshot(layout) }

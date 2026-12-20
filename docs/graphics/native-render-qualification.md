@@ -3629,9 +3629,9 @@ stands whatever becomes of the frame after it.
 Snapshot slots stay keyed by client and hold complete images, so
 cursors and capture read them as before. Worker-owned pools with
 row-only staging remain the next change, measured on their own. An
-image whose stride leaves rows off a pixel boundary is packed on the
-main actor into staging of its own. Graphite's upload texture and the
-renderer's upload queue are gone.
+image whose stride leaves rows off a pixel boundary was packed on the
+main actor into staging of its own. The copier now packs it. Graphite's
+upload texture and the renderer's upload queue are gone.
 
 A GPU test transfers complete images and row lists with padded strides
 and reads the texture back through Graphite: unlisted rows persist,

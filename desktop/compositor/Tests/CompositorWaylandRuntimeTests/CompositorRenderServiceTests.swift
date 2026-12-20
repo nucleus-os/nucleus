@@ -91,8 +91,27 @@ final class RenderServiceSpy: CompositorRenderService {
         ],
         prepareColorSpace: { $0.preparedForRendering() })
 
-    func makeClientStaging(byteCount: Int) -> (any ClientStaging)? {
-        SpyStaging(byteCount: byteCount)
+    /// The staging clients wait for, in the order asked. A test grants it.
+    var stagingRequests: [(byteCount: Int, answer: @MainActor ((any ClientStaging)?) -> Void)] = []
+
+    func requestClientStaging(
+        byteCount: Int, answer: @escaping @MainActor ((any ClientStaging)?) -> Void
+    ) {
+        stagingRequests.append((byteCount, answer))
+    }
+
+    /// Grant every request that waits.
+    func grantStaging() {
+        let requests = stagingRequests
+        stagingRequests = []
+        for request in requests { request.answer(SpyStaging(byteCount: request.byteCount)) }
+    }
+
+    /// Supply the staging as the desktop's display does.
+    func supplyStorage(to scheduler: WaylandScheduler) {
+        scheduler.shmStorage = { [self] byteCount, answer in
+            requestClientStaging(byteCount: byteCount) { answer($0.map(RendererShmStorage.init)) }
+        }
     }
 
     func importShm(_: UInt32, upload: ClientUpload, content _: UInt64) {
@@ -176,8 +195,8 @@ final class RenderServiceSpy: CompositorRenderService {
     }
 }
 
-/// An image whose rows do not start on a pixel reaches the render service
-/// packed, in staging of its own, and the snapshot is released at once.
+/// An image whose rows do not start on a pixel is copied packed, so the
+/// render service reads it from the one staging it granted.
 @MainActor
 @Test func renderServiceReceivesOffPixelRowsPacked() async throws {
     let scheduler = try #require(WaylandScheduler())
@@ -191,12 +210,10 @@ final class RenderServiceSpy: CompositorRenderService {
     let buffer = try ShmBuffer(pool: pool, format: 0, offset: 0, width: 1, height: 2, stride: 6)
     try pool.file.capture(buffer.layout, pixels: Array(1...12))
     let spy = RenderServiceSpy()
-    scheduler.shmStorage = { spy.makeClientStaging(byteCount: $0).map(RendererShmStorage.init) }
+    spy.supplyStorage(to: scheduler)
     let ticket = buffer.snapshot(on: workers) { result in
         guard case .success(let snapshot) = result,
-            let upload = snapshot.renderUpload(
-                since: nil, receipt: ClientUploadReceipt(),
-                makeStaging: { spy.makeClientStaging(byteCount: $0) })
+            let upload = snapshot.renderUpload(since: nil, receipt: ClientUploadReceipt())
         else {
             Issue.record("snapshot import failed")
             return
@@ -204,22 +221,26 @@ final class RenderServiceSpy: CompositorRenderService {
         spy.importShm(1, upload: upload, content: 1)
     }
     try #require(ticket != nil)
+    #expect(spy.stagingRequests.map(\.byteCount) == [8])
+    spy.grantStaging()
     let deadline = ContinuousClock.now + .seconds(3)
     while spy.heldShm == nil && ContinuousClock.now < deadline { try scheduler.dispatch() }
     workers.cancelAll(client)
+    #expect(spy.stagingRequests.isEmpty)
     #expect(spy.heldShm?.stride == 4)
     #expect(spy.heldShm?.opaque == false)
     #expect(spy.heldShm?.rows == nil)
     #expect(spy.shmPixels == [1, 2, 3, 4, 7, 8, 9, 10])
-    // The packed upload holds its own buffer. The original slot remains
-    // charged until the actor receives the retirement completion.
-    #expect(display.used[.snapshots] == 12)
+    // The upload keeps its staging charged until the transfer lets go of it
+    // and the memory is freed.
+    #expect(display.used[.snapshots] == 8)
+    spy.heldShm = nil
     scheduler.releaseRetiredStorage()
+    #expect(display.used[.snapshots] == 8)
     while display.used[.snapshots] != 0 && ContinuousClock.now < deadline {
         await Task.yield()
     }
     #expect(display.used[.snapshots] == 0)
-    #expect(spy.heldShm != nil)
 }
 
 @MainActor
@@ -236,12 +257,10 @@ final class RenderServiceSpy: CompositorRenderService {
     try pool.file.capture(buffer.layout, pixels: Array(1...16))
     let spy = RenderServiceSpy()
     // The copier writes the image into the render service's staging.
-    scheduler.shmStorage = { spy.makeClientStaging(byteCount: $0).map(RendererShmStorage.init) }
+    spy.supplyStorage(to: scheduler)
     let ticket = buffer.snapshot(on: workers) { result in
         guard case .success(let snapshot) = result,
-            let upload = snapshot.renderUpload(
-                since: nil, receipt: ClientUploadReceipt(),
-                makeStaging: { spy.makeClientStaging(byteCount: $0) })
+            let upload = snapshot.renderUpload(since: nil, receipt: ClientUploadReceipt())
         else {
             Issue.record("snapshot import failed")
             return
@@ -249,6 +268,7 @@ final class RenderServiceSpy: CompositorRenderService {
         spy.importShm(1, upload: upload, content: 1)
     }
     try #require(ticket != nil)
+    spy.grantStaging()
     let deadline = ContinuousClock.now + .seconds(3)
     while spy.heldShm == nil && ContinuousClock.now < deadline { try scheduler.dispatch() }
     workers.cancelAll(client)

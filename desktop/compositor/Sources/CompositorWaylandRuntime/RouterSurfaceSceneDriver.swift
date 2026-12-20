@@ -16,7 +16,6 @@ internal import DmaBufLayout
 // SurfaceSceneDelegate calls here; `WlCompositor.sceneDelegate` stays wired to
 // RouterWindowDriver.
 
-import Glibc
 internal import CompositorServer
 internal import CompositorWindowManager
 import NucleusDiagnostics
@@ -53,42 +52,16 @@ extension WaylandShmSnapshot {
     /// when that is unknown. Nil when the image is not in renderer staging
     /// or not in a format the renderer transfers. The upload keeps the
     /// snapshot, and so its storage, until the transfer completes.
-    ///
-    /// The renderer transfers rows that start on a pixel. An image whose
-    /// stride leaves them elsewhere is packed, whole, into staging from
-    /// `makeStaging`, which the upload then keeps in the snapshot's place.
     func renderUpload(
-        since base: WaylandShmUpdate.Generation?, receipt: ClientUploadReceipt,
-        makeStaging: (_ byteCount: Int) -> (any ClientStaging)?
+        since base: WaylandShmUpdate.Generation?, receipt: ClientUploadReceipt
     ) -> ClientUpload? {
         guard let format = metadata.renderFormat,
             let storage = storage as? RendererShmStorage
         else { return nil }
-        guard !metadata.stride.isMultiple(of: 4) else {
-            return ClientUpload(
-                staging: storage.staging, width: metadata.width, height: metadata.height,
-                stride: metadata.stride, format: format, rows: rows(since: base), lease: self,
-                receipt: receipt)
-        }
-        let rowBytes = metadata.width * 4
-        let byteCount = rowBytes * metadata.height
-        guard let packed = makeStaging(byteCount) else { return nil }
-        let mapped = unsafe mmap(nil, byteCount, PROT_WRITE, MAP_SHARED, packed.descriptor, 0)
-        guard let mapped = unsafe mapped, unsafe mapped != MAP_FAILED else { return nil }
-        defer { unsafe munmap(mapped, byteCount) }
-        let stride = metadata.stride
-        let height = metadata.height
-        withPixels { pixels in
-            pixels.withUnsafeBufferPointer { source in
-                guard let base = source.baseAddress else { return }
-                for row in 0..<height {
-                    unsafe memcpy(mapped + row * rowBytes, base + row * stride, rowBytes)
-                }
-            }
-        }
         return ClientUpload(
-            staging: packed, width: metadata.width, height: metadata.height, stride: rowBytes,
-            format: format, rows: nil, lease: nil, receipt: receipt)
+            staging: storage.staging, width: metadata.width, height: metadata.height,
+            stride: metadata.stride, format: format, rows: rows(since: base), lease: self,
+            receipt: receipt)
     }
 }
 
@@ -199,8 +172,7 @@ final class RouterSurfaceSceneDriver {
             let receipt = ClientUploadReceipt()
             guard
                 let upload = snapshot.renderUpload(
-                    since: surface.uploadedImage, receipt: receipt,
-                    makeStaging: { renderService.makeClientStaging(byteCount: $0) })
+                    since: surface.uploadedImage, receipt: receipt)
             else { importFailed(surface); return }
             let id = clientSurfaceID(for: surface)
             renderService.importShm(id, upload: upload, content: commit.bufferGeneration)

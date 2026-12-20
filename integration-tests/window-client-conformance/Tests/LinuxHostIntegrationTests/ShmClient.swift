@@ -30,7 +30,7 @@ enum ShmClientFailure: Error { case mapping }
             NucleusDesktopConnection(connectedFileDescriptor: sockets[1]))
         for _ in 0..<32 {
             _ = Self.read(connection)
-            fixture.runtime.dispatchClientsNonBlocking()
+            fixture.dispatchClients()
         }
         window = try connection.createWindow(
             configuration: NucleusDesktopWindowConfiguration(
@@ -106,10 +106,10 @@ enum ShmClientFailure: Error { case mapping }
         let deadline = ContinuousClock.now + .seconds(3)
         for _ in 0..<64 {
             _ = Self.read(connection)
-            fixture.runtime.dispatchClientsNonBlocking()
+            fixture.dispatchClients()
             while fixture.runtime.hasPendingStorage && ContinuousClock.now < deadline {
                 usleep(100)
-                fixture.runtime.dispatchClientsNonBlocking()
+                fixture.dispatchClients()
             }
             _ = Self.read(connection)
             if done() { return }

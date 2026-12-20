@@ -3,7 +3,9 @@ import Testing
 @testable import WaylandServer
 
 extension WaylandResourceOwnershipTests {
-    @Test(arguments: [0, 8])
+    /// Six bytes of padding put every other row off a pixel's start, so those
+    /// snapshots are packed.
+    @Test(arguments: [0, 6, 8])
     func alternatingSnapshotsMatchEveryByteOfAFullImage(padding: Int) throws {
         let scheduler = try #require(WaylandScheduler())
         let workers = try #require(scheduler.shmWorkers())
@@ -70,8 +72,13 @@ extension WaylandResourceOwnershipTests {
             while result == nil && ContinuousClock.now < deadline { try scheduler.dispatch() }
             let next = try #require(result).get()
             withExtendedLifetime(current) {
+                let stored = next.metadata.stride
+                #expect(stored == (padding == 6 ? width * 4 : stride))
                 let equal = next.withPixels { pixels in
-                    pixels.indices.allSatisfy { pixels[$0] == oracle[$0] }
+                    pixels.count == height * stored
+                        && pixels.indices.allSatisfy {
+                            pixels[$0] == oracle[$0 / stored * stride + $0 % stored]
+                        }
                 }
                 #expect(equal)
                 let expectedRows =

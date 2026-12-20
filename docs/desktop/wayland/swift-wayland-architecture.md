@@ -74,7 +74,9 @@ threads serve at most one operation a connection at a time.
 The server reads checked rows into a fixed-size
 [destination](../../../bindings/wayland/Sources/WaylandServer/WaylandShmSnapshot.swift).
 One worker writes it, zeroes padding and publishes only a complete image.
-Each storage thread starts a [copier](../../../bindings/wayland/Sources/WaylandShmWorker/Worker.swift)
+Rows keep the client's stride while it is a multiple of four bytes.
+Otherwise the copier packs them, because the renderer transfers only rows
+that start on a pixel. Each storage thread starts a [copier](../../../bindings/wayland/Sources/WaylandShmWorker/Worker.swift)
 on its first read. The compositor maps only its own size-sealed snapshot,
 read-only. Send both descriptors over a private packet socket. A lifetime
 token identifies each mapping within that copier. Retire it on migration
@@ -92,12 +94,15 @@ a replacement socket. Never hold this lock while copying or reaping.
 The [scheduler](../../../bindings/wayland/Sources/WaylandServer/WaylandShmWorkers.swift)
 selects the first eligible job before choosing one of two to four workers
 under the [desktop service budgets](../desktop-handoff-qualification.md#service-budgets). Serialize pool
-access per connection. Prefer an idle worker that last served the same
-connection, then an unclaimed one, then the most recently idle worker.
-The preference is weak and never reserves a thread or guarantees a mapping
-hit. Release the worker's transfer closure before posting the result.
-Once the actor drains that completion it can retire the pool and reuse
-its descriptor and storage credits immediately.
+access per connection. A read waiting for its [memory](#memory-for-a-snapshot)
+lets later reads of its connection pass. A write passes nothing and nothing
+passes it, so a write never changes an image that an older read still
+waits to copy. Prefer an idle worker that last served the same connection,
+then an unclaimed one, then the most recently idle worker. The preference
+is weak and never reserves a thread or guarantees a mapping hit. Release
+the worker's transfer closure before posting the result. Once the actor
+drains that completion it can retire the pool and reuse its descriptor
+and storage credits immediately.
 
 Each worker can publish one result before the actor returns its slot.
 The first result in an empty mailbox signals its eventfd. Retry interruption
@@ -134,10 +139,35 @@ one connection. Prefer the most recent exact fit. Otherwise choose
 the smallest idle renderer allocation that fits and holds at most four
 times the requested bytes. This covers halving both dimensions without
 retaining an arbitrarily large buffer for a tiny image. Sealed-file
-destinations require an exact fit. Allocate the requested size on a miss.
+destinations require an exact fit. Request the needed size on a miss.
 Expose only the completed image's stride times height, never the unused
 tail. Disconnect and scheduler shutdown remove idle slots and prevent
 later returns from repopulating the cache.
+
+### Memory for a snapshot
+
+The actor never waits for memory, whether it is being allocated or freed.
+A slot's [credit](../../../bindings/wayland/Sources/WaylandServer/WaylandShmStorageRequest.swift)
+covers its bytes and its descriptor from the request until the memory is
+freed. When no idle slot fits, the cache takes the credit and asks its
+supplier, which answers each request once, at once or later. In the
+compositor the supplier is the renderer. Without memory the slot uses a
+sealed file. The renderer cannot show that image, so it counts as a
+failed import and the client keeps running.
+
+Cancelling a read ends its job at once. The credit stays taken until the
+memory arrives. The connection can then reuse that memory, and a departed
+connection's is freed.
+
+A read short of credit waits only while memory on its way back covers it:
+slots set aside or being freed, and memory owed to cancelled reads. The
+shortage starts their release. Short jobs take returned credit in order.
+One short under its connection's limit holds back that connection alone,
+one short under the display's limit every connection, and a read that can
+reuse an idle slot waits behind neither. When that memory cannot cover
+the request, the connection ends with `no_memory`.
+
+### Returning memory
 
 The [snapshot cache](../../../bindings/wayland/Sources/WaylandServer/WaylandShmSnapshot.swift)
 sets aside renderer slots on eviction, disconnect and storage supplier
@@ -154,10 +184,10 @@ the destination mapping and its backing storage together. The Vulkan
 buffer retains its device.
 Release both resources before notifying the main actor to return the
 byte and slot charges. These limits bound outstanding retirements.
-The queue never waits for the actor. Under credit pressure the actor
-drains pending retirements before reclaiming additional idle slots
-synchronously. Shutdown drains queued destruction. Neither path waits
-for a client file or takes a slot from a reader.
+A shortage of credit starts a batch at once, beside output work and
+reads. Short jobs are considered again when the batch completes. Only
+shutdown waits for the queue, which never waits for the actor or for a
+client file. No path takes a slot from a reader.
 
 An idle slot can supply unchanged rows only when its last successful
 [generation](../../../bindings/wayland/Sources/WaylandServer/WaylandShmUpdate.swift)

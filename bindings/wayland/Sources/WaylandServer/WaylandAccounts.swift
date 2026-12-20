@@ -66,11 +66,16 @@ package final class WaylandAccounts {
     }
 
     func credit(_ item: Item) -> Int {
-        min(localCredit(item), parent?.credit(item) ?? .max)
+        min(localCredit(item), sharedCredit(item))
     }
 
     func localCredit(_ item: Item) -> Int {
         limits[item] - used[item]
+    }
+
+    /// What every client's accounts together leave.
+    func sharedCredit(_ item: Item) -> Int {
+        parent?.credit(item) ?? .max
     }
 
     func reserve(_ item: Item, _ amount: Int = 1) -> Bool {

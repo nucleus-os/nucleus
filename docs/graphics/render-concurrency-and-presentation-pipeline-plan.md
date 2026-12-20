@@ -350,14 +350,16 @@ also one it knows at once. The [desktop's side of the service](../../desktop/com
 keeps who asked and hears the answers in the desktop's turn. That turn also
 polls the GPU, which becomes the render owner's own work when it moves.
 
-Two things still tie the renderer to the main actor. Remove each before
-the render owner moves, in this order:
+Staging for client copies follows the same contract. The Wayland display
+[asks for it](../desktop/wayland/swift-wayland-architecture.md#memory-for-a-snapshot)
+and a commit that waits for the grant holds only its own transaction. No
+call to the [render service](../../desktop/compositor/Sources/CompositorServer/CompositorRenderService.swift)
+waits for the renderer.
 
-1. Staging for client copies is the one call to the [render service](../../desktop/compositor/Sources/CompositorServer/CompositorRenderService.swift)
-   that still waits for an answer. Grant it as [described below](#move-each-owner).
-2. The [render core](../../backends/skia/Sources/Renderer/render/RenderCore.swift)
-   and its GPU backends are declared on the main actor, for every host. Let
-   whoever creates a renderer own it on its own executor.
+One thing still ties the renderer to the main actor. The
+[render core](../../backends/skia/Sources/Renderer/render/RenderCore.swift)
+and its GPU backends are declared on it, for every host. Let whoever
+creates a renderer own it on its own executor before the render owner moves.
 
 ### Move each owner
 
@@ -401,24 +403,19 @@ with the scheduler and serial recording on the render executor. Keep scheduling 
 independent of mutable GPU state. Phase 4 hands pure preparation to bounded
 workers. Phase 8 decides where independent recording pays for itself.
 
-Give the same owner the staging that client copiers fill. Today the
-[snapshot cache](../../bindings/wayland/Sources/WaylandServer/WaylandShmSnapshot.swift)
-allocates Vulkan memory on the main actor when no slot fits. Evicted
-memory waits until every output is idle, and under credit pressure the
-actor waits for its release. Moving the recorder alone would leave the
-desktop blocked inside the driver on each path.
+Give the same owner the staging that client copiers fill. The Wayland
+owner already keeps the charges and requests each slot, bounds granted,
+idle and retiring storage by bytes and slots, and waits for none of it
+while the desktop runs. Two parts remain:
 
-- The Wayland owner keeps the protocol charges and requests storage by
-  client, size and device generation. The device owner answers with a
-  grant or a refusal. Include the path that repacks an unaligned stride.
-  A commit waiting for a grant holds only its own transaction. Cancel
-  the request on disconnect and return a late grant to the device owner.
-- Bound granted, idle and retiring storage by bytes and slots. Exhaustion
-  delays the next grant and never drains on the main actor. Return a
-  charge only after its memory is released. Shutdown drains every use.
-- The device owner orders destruction with allocation and upload. Retire
-  in bounded batches that progress during continuous output work without
-  delaying an urgent frame. Remove the idle-only batch.
+- The [render service](../../desktop/compositor/Sources/CompositorRenderRuntime/DesktopRenderService.swift)
+  still allocates the Vulkan memory on the main actor when the request
+  arrives. The device owner allocates it and answers.
+- The [snapshot cache](../../bindings/wayland/Sources/WaylandServer/WaylandShmSnapshot.swift)
+  destroys memory on its own queue, once every output is idle or credit
+  is short. The device owner orders destruction with allocation and
+  upload. Retire in bounded batches that progress during continuous
+  output work without delaying an urgent frame. Remove the idle-only batch.
 
 Move allocation and release with the owner. Keep copiers, image layout,
 reuse rules and idle-only retirement fixed until the executor comparison

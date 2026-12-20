@@ -3,6 +3,8 @@ import WaylandSocketC
 
 enum ShmFailure: Error, Equatable {
     case format, geometry, backing, interruptedTransfer
+    /// The client holds too much to copy this beside it.
+    case exhausted
 }
 
 /// XML arguments are signed 32-bit. Widen before arithmetic. Both products
@@ -12,6 +14,16 @@ struct ShmLayout: Sendable {
     let metadata: WaylandShmMetadata
     var rowBytes: Int { metadata.width * 4 }
     var end: Int { offset + metadata.byteCount }
+
+    /// The image as a snapshot holds it. Rows keep the client's stride, which
+    /// readers rely on to start each one on a pixel. A stride that leaves them
+    /// elsewhere is dropped and the rows packed.
+    var stored: WaylandShmMetadata {
+        guard !metadata.stride.isMultiple(of: 4) else { return metadata }
+        return WaylandShmMetadata(
+            format: metadata.format, width: metadata.width, height: metadata.height,
+            stride: rowBytes, byteCount: rowBytes * metadata.height)
+    }
 
     init(format: UInt32, offset: Int32, width: Int32, height: Int32, stride: Int32, extent: Int32)
         throws(ShmFailure)

@@ -4,6 +4,7 @@ package import NucleusGraphics
 package import NucleusRendering
 package import RenderModel
 internal import Renderer
+import Tracy
 
 /// The desktop's side of the renderer. It passes on what the desktop asks and
 /// keeps who asked. What the renderer answers waits here for the desktop's
@@ -59,8 +60,13 @@ package final class DesktopRenderService {
 }
 
 extension DesktopRenderService: CompositorRenderService {
-    package func makeClientStaging(byteCount: Int) -> (any ClientStaging)? {
-        renderer.makeClientStaging(byteCount: byteCount)
+    package func requestClientStaging(
+        byteCount: Int, answer: @escaping @MainActor ((any ClientStaging)?) -> Void
+    ) {
+        let staging = Trace.zone("Wayland snapshot allocation") {
+            renderer.makeClientStaging(byteCount: byteCount)
+        }
+        answers.add { answer(staging) }
     }
 
     package func importShm(_ id: UInt32, upload: ClientUpload, content: UInt64) {

@@ -486,8 +486,12 @@ Destroying a window cancels its waiting transaction.
   to the renderer and never waits for its outcome. The renderer takes
   requests in the order made and answers each once. The answers wait for
   the desktop's next turn, when its [side of the service](../../desktop/compositor/Sources/CompositorRenderRuntime/DesktopRenderService.swift)
-  gives them in the order the renderer knew them. A cancelled request gets
-  none. This covers frame and window copies, cursor reads, snapshots,
+  gives them in the order the renderer knew them. The turns continue while
+  the session is paused, because clients still wait for answers then. A
+  cancelled request gets none. One for memory cannot be cancelled: the
+  Wayland display holds [credit](../desktop/wayland/swift-wayland-architecture.md#memory-for-a-snapshot)
+  for it and reuses or frees what arrives. This covers the memory client
+  images are copied into, frame and window copies, cursor reads, snapshots,
   returned client buffers and the trial import behind a
   `zwp_linux_dmabuf_v1` buffer. `create` answers the client when the renderer
   does. `create_immed` gives the client its buffer at once and reports only a
@@ -1007,8 +1011,9 @@ everything in the frame is sampled at that presentation's time.
   are flags in the clocks. A frame that draws nothing new therefore never
   strands an animation. When all clocks are idle after arming and no
   Wayland SHM snapshot read is queued or active, dispatch
-  [retired staging storage](../desktop/wayland/swift-wayland-architecture.md#shm-snapshot-ownership)
-  for destruction. Credit pressure and shutdown can force an earlier drain.
+  [retired staging storage](../desktop/wayland/swift-wayland-architecture.md#returning-memory)
+  for destruction. A shortage of credit starts it at once, and only shutdown
+  waits for it.
 - **The platform supplies every target.** The compositor's output clock
   reads DRM page flips and the mode's timings, and latches client commits
   at its repaint deadline: the vblank less the slowest composition of the

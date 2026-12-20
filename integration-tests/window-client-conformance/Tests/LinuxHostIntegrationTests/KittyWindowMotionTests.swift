@@ -113,7 +113,7 @@ struct KittyWindowMotionTests {
     ) throws {
         let deadline = monotonicNanoseconds() + forNs
         while !done(), kitty.exitStatus == nil, monotonicNanoseconds() < deadline {
-            fixture.runtime.dispatchClientsNonBlocking()
+            fixture.dispatchClients()
             if fixture.serveFrames() {
                 try frame()
             } else {

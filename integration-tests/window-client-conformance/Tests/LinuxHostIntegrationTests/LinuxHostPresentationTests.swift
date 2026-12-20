@@ -745,7 +745,7 @@ struct LinuxHostPresentationTests {
         func run(until done: () -> Bool, pollMicroseconds: UInt32 = 2_000, _ pass: () -> Void) {
             let deadline = monotonicNanoseconds() + 60_000_000_000
             while !done(), exitStatus == nil, monotonicNanoseconds() < deadline {
-                fixture.runtime.dispatchClientsNonBlocking()
+                fixture.dispatchClients()
                 pass()
                 process.poll()
                 if exitStatus == nil { usleep(pollMicroseconds) }

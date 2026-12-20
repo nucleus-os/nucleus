@@ -66,25 +66,21 @@ struct ShmBuffer {
         retire: @escaping @MainActor () -> Void = {},
         finish: @escaping @MainActor @Sendable (Result<WaylandShmSnapshot, ShmFailure>) -> Void
     ) -> ShmWorkers.Ticket? {
-        guard update == nil || update?.metadata == layout.metadata,
-            let image = workers.snapshots.acquire(pool.accounts, layout: layout)
-        else {
-            return nil
-        }
-        let rows = image.begin(update)
-        return workers.submit(
-            accounts: pool.accounts, bytes: 0, pool: pool, readsSnapshot: true,
-            // The mailbox holds the reservation across scheduler shutdown.
-            retire: { withExtendedLifetime(image) { retire() } },
-            work: { [file = pool.file, layout, destination = image.destination] reader in
-                do throws(ShmFailure) {
-                    try file.snapshot(layout, into: destination, reader: reader, rows: rows)
-                    return .success([])
-                } catch { return .failure(error) }
+        guard update == nil || update?.metadata == layout.metadata else { return nil }
+        return workers.read(
+            layout, from: pool, retire: retire,
+            work: { [file = pool.file, layout] image in
+                let rows = image.begin(update)
+                return { [destination = image.destination] reader in
+                    do throws(ShmFailure) {
+                        try file.snapshot(layout, into: destination, reader: reader, rows: rows)
+                        return .success([])
+                    } catch { return .failure(error) }
+                }
             },
             finish: { result in
                 finish(
-                    result.map { _ in
+                    result.map { image in
                         image.filled(update)
                         return image
                     })

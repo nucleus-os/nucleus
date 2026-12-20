@@ -42,12 +42,14 @@ private struct Copier {
         }
         let offset = Int(job.offset)
         let stride = Int(job.stride)
+        let outputStride = Int(job.destination_stride)
         let width = Int(job.row_bytes)
         let height = Int(job.height)
-        guard width > 0, width <= stride, height > 0,
+        guard width > 0, width <= outputStride, outputStride <= stride, height > 0,
             height <= (Int(Int32.max) - offset) / stride
         else { return false }
         let size = height * stride
+        let outputSize = height * outputStride
         if source?.token != job.source || (source?.size ?? 0) < offset + size {
             source = Mapping(job.source, fd: input, size: offset + size, writable: false)
         }
@@ -58,8 +60,8 @@ private struct Copier {
         }
         // A different worker may first have used this storage for a
         // larger image. Grow this process's mapping on demand.
-        if (current?.size ?? 0) < size {
-            current = Mapping(job.destination, fd: output, size: size, writable: true)
+        if (current?.size ?? 0) < outputSize {
+            current = Mapping(job.destination, fd: output, size: outputSize, writable: true)
         }
         guard let source, let current else { return false }
         // The parent has checked file type, access and extent. The bounded
@@ -73,9 +75,9 @@ private struct Copier {
                     dst.advanced(by: start), src.advanced(by: start), (end - first) * stride)
             } else {
                 for row in first..<end {
-                    let start = row * stride
-                    unsafe memcpy(dst.advanced(by: start), src.advanced(by: start), width)
-                    unsafe memset(dst.advanced(by: start + width), 0, stride - width)
+                    let start = row * outputStride
+                    unsafe memcpy(dst.advanced(by: start), src.advanced(by: row * stride), width)
+                    unsafe memset(dst.advanced(by: start + width), 0, outputStride - width)
                 }
             }
         }

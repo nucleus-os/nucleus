@@ -49,7 +49,7 @@ package protocol WaylandShmStorage: AnyObject, Sendable {
         _ layout: ShmLayout, fd: Int32, source: ShmMapping, reader: ShmReader,
         rows: [Range<Int>]? = nil
     ) throws(ShmFailure) {
-        precondition(capacity >= layout.metadata.byteCount)
+        precondition(capacity >= layout.stored.byteCount)
         filledBytes = 0
         if unsafe bytes == nil {
             // Only this size-sealed, compositor-owned file is visible here.
@@ -66,7 +66,7 @@ package protocol WaylandShmStorage: AnyObject, Sendable {
         }
         try reader.copy(
             layout, rows: rows, from: fd, source: source, to: descriptor, destination: mapping)
-        filledBytes = layout.metadata.byteCount
+        filledBytes = layout.stored.byteCount
     }
 
     func withPixels<T>(_ body: (borrowing Span<UInt8>) -> T) -> T {
@@ -80,14 +80,22 @@ package protocol WaylandShmStorage: AnyObject, Sendable {
 @MainActor
 final class ShmSnapshotCache {
     struct Slot {
-        let accounts: WaylandAccounts
-        let charge: WaylandCharge
-        let storage: WaylandCharge
-        let capacity: Int
+        let credit: ShmStorageCredit
         /// The supplied memory the destination writes, nil for a sealed file.
         let memory: (any WaylandShmStorage)?
         let destination: ShmDestination
         var generation: WaylandShmUpdate.Generation?
+        var accounts: WaylandAccounts { credit.accounts }
+        var capacity: Int { credit.bytes }
+
+        @MainActor
+        init(credit: ShmStorageCredit, memory: (any WaylandShmStorage)?) {
+            self.credit = credit
+            self.memory = memory
+            destination =
+                memory.map { ShmDestination(capacity: credit.bytes, supplied: $0.descriptor) }
+                ?? ShmDestination(capacity: credit.bytes)
+        }
     }
 
     private var idle: [Slot] = []
@@ -95,27 +103,32 @@ final class ShmSnapshotCache {
     var hasPendingRetirements: Bool { !pending.isEmpty }
     private let retirement = DispatchQueue(label: "org.nucleus.wayland.snapshot-retirement")
     private var sequence: UInt64 = 0
-    private var retiring: [UInt64: [(WaylandCharge, WaylandCharge)]] = [:]
+    private var retiring: [UInt64: [ShmStorageCredit]] = [:]
+    /// Requests whose job was cancelled before the supplier answered.
+    private var abandoned: [ShmStorageRequest] = []
     private var stopped = false
-    /// Supplies the memory of each new slot; nil, or a nil result, keeps the
+    /// Supplies the memory of each new slot; nil, or a nil answer, keeps the
     /// slot in a sealed file. Idle slots hold memory from the previous
     /// supplier, so a change drops them.
-    var makeStorage: (@MainActor (_ byteCount: Int) -> (any WaylandShmStorage)?)? {
+    var supplier: WaylandShmStorageSupplier? {
         didSet { discardIdle() }
     }
+    /// Storage was freed, so a job that was short may have room now.
+    var creditReturned: (@MainActor () -> Void)?
 
     private func retire(_ slot: Slot) {
         if slot.memory != nil { pending.append(slot) }
     }
 
     /// Device memory destruction can contend with the next upload even
-    /// off the main thread. Start it between bursts of output work. Keep
-    /// both charges on the actor to bound queued and in-progress storage.
+    /// off the main thread. Start it between bursts of output work, or at
+    /// once for a job short of credit. Keep the credit on the actor to bound
+    /// queued and in-progress storage.
     func releaseRetiredStorage() {
         guard !pending.isEmpty else { return }
         sequence += 1
         let id = sequence
-        retiring[id] = pending.map { ($0.charge, $0.storage) }
+        retiring[id] = pending.map(\.credit)
         // Clear the payload explicitly before posting completion. Dispatch
         // may retain the work item's captures after its body returns.
         let payload = Lock(pending.map { ($0.destination, $0.memory) })
@@ -124,8 +137,12 @@ final class ShmSnapshotCache {
             Trace.zone("Wayland staging destruction") {
                 payload.withLock { $0.removeAll() }
             }
-            DispatchQueue.main.async { [weak self] in
+            // A task runs on the actor, so dropping the charges gives them
+            // back before the notice. Their release could otherwise be put
+            // off past it.
+            Task { @MainActor [weak self] in
                 self?.retiring[id] = nil
+                self?.creditReturned?()
             }
         }
     }
@@ -134,8 +151,9 @@ final class ShmSnapshotCache {
         while let slot = idle.popLast() { retire(slot) }
     }
 
-    /// The serial queue never waits for the actor. Completion callbacks
-    /// arriving after a drain cannot release a newer slot's charges.
+    /// Only shutdown waits for the queue, which never waits for the actor.
+    /// Completion callbacks arriving after a drain cannot release a newer
+    /// slot's charges.
     private func drainRetirements() {
         releaseRetiredStorage()
         guard !retiring.isEmpty else { return }
@@ -155,48 +173,130 @@ final class ShmSnapshotCache {
         idle.reduce(0) { $0 + ($1.accounts === accounts ? $1.capacity : 0) }
     }
 
-    func reclaim(for accounts: WaylandAccounts, bytes: Int, slots: Int = 0) {
-        func needsSpace() -> Bool {
-            accounts.credit(.snapshots) < bytes || accounts.credit(.snapshotSlots) < slots
-        }
-        guard needsSpace() else { return }
-        drainRetirements()
-        // A request over its own limit cannot evict a different client's slots.
-        while needsSpace(),
-            let index = idle.firstIndex(where: { $0.accounts === accounts })
-        {
-            idle.remove(at: index)
-        }
-        guard accounts.localCredit(.snapshots) >= bytes,
-            accounts.localCredit(.snapshotSlots) >= slots
-        else { return }
-        while !idle.isEmpty && needsSpace() {
-            idle.removeFirst()
+    /// Credit that returns without a reader letting go of its image: storage
+    /// set aside or being freed, and memory owed to cancelled jobs.
+    private func returning(to accounts: WaylandAccounts?) -> (bytes: Int, slots: Int) {
+        let credits =
+            pending.map(\.credit) + retiring.values.joined() + abandoned.compactMap(\.credit)
+        return credits.reduce(into: (bytes: 0, slots: 0)) { total, credit in
+            guard accounts == nil || credit.accounts === accounts else { return }
+            total.bytes += credit.bytes
+            total.slots += 1
         }
     }
 
-    func acquire(_ accounts: WaylandAccounts, layout: ShmLayout) -> WaylandShmSnapshot? {
-        guard !stopped, !accounts.disconnected, accounts.credit(.operations) > 0 else { return nil }
-        let size = layout.metadata.byteCount
-        let slot: Slot
-        if let index = reusableSlot(for: accounts, size: size) {
-            slot = idle.remove(at: index)
-            if Trace.enabled { Trace.plot("Wayland snapshot reused bytes", Int64(slot.capacity)) }
-        } else {
-            reclaim(for: accounts, bytes: size, slots: 1)
-            guard let charge = WaylandCharge(accounts, .snapshots, size),
-                let storage = WaylandCharge(accounts, .snapshotSlots)
-            else { return nil }
-            let memory = Trace.zone("Wayland snapshot allocation") { makeStorage?(size) }
-            if Trace.enabled { Trace.plot("Wayland snapshot allocated bytes", Int64(size)) }
-            slot = Slot(
-                accounts: accounts, charge: charge, storage: storage, capacity: size,
-                memory: memory,
-                destination: memory.map {
-                    ShmDestination(capacity: size, supplied: $0.descriptor)
-                } ?? ShmDestination(capacity: size))
+    private enum Room { case free, short(ShmStorageShortage), refused }
+
+    /// Make room for `bytes` in `slots` new slots, setting idle storage aside
+    /// when credit is short. Freeing that storage takes time the actor never
+    /// waits for; `creditReturned` follows it.
+    private func room(for accounts: WaylandAccounts, bytes: Int, slots: Int) -> Room {
+        func fits(
+            _ credit: @MainActor (WaylandAccounts.Item) -> Int,
+            _ returning: (bytes: Int, slots: Int) = (0, 0)
+        ) -> Bool {
+            credit(.snapshots) >= bytes - returning.bytes
+                && credit(.snapshotSlots) >= slots - returning.slots
         }
-        return WaylandShmSnapshot(slot: slot, cache: self, metadata: layout.metadata)
+        if fits(accounts.credit) { return .free }
+        // A request over its own limit cannot evict a different client's slots.
+        while !fits(accounts.localCredit, returning(to: accounts)),
+            let index = idle.firstIndex(where: { $0.accounts === accounts })
+        {
+            retire(idle.remove(at: index))
+        }
+        guard fits(accounts.localCredit, returning(to: accounts)) else { return .refused }
+        while !fits(accounts.sharedCredit, returning(to: nil)), !idle.isEmpty {
+            retire(idle.removeFirst())
+        }
+        guard fits(accounts.sharedCredit, returning(to: nil)) else { return .refused }
+        // A sealed file returned its credit when it was set aside.
+        if fits(accounts.credit) { return .free }
+        releaseRetiredStorage()
+        return .short(fits(accounts.localCredit) ? .display : .client)
+    }
+
+    /// Give a job what it needs or say what it waits for. A job behind
+    /// another that is short leaves returning credit to it, so it may reuse
+    /// an idle slot but not take credit.
+    func admit(
+        _ need: ShmStorageNeed, for accounts: WaylandAccounts, mayTakeCredit: Bool = true
+    ) -> ShmStorageAdmission {
+        guard !stopped, !accounts.disconnected else { return .refused }
+        let bytes: Int
+        let slots: Int
+        switch need {
+        case .credit(let count):
+            bytes = count
+            slots = 0
+        case .image(let layout):
+            bytes = layout.stored.byteCount
+            slots = 1
+            if let index = reusableSlot(for: accounts, size: bytes) {
+                let slot = idle.remove(at: index)
+                if Trace.enabled {
+                    Trace.plot("Wayland snapshot reused bytes", Int64(slot.capacity))
+                }
+                return .held(
+                    .image(WaylandShmSnapshot(slot: slot, cache: self, metadata: layout.stored)))
+            }
+        }
+        guard mayTakeCredit || bytes == 0 else { return .short(.client) }
+        switch room(for: accounts, bytes: bytes, slots: slots) {
+        case .refused: return .refused
+        case .short(let shortage): return .short(shortage)
+        case .free: break
+        }
+        switch need {
+        case .credit:
+            return WaylandCharge(accounts, .snapshots, bytes).map { .held(.credit($0)) } ?? .refused
+        case .image(let layout):
+            guard let credit = ShmStorageCredit(accounts, bytes: bytes) else { return .refused }
+            return ask(credit, for: layout.stored)
+        }
+    }
+
+    private func ask(
+        _ credit: ShmStorageCredit, for metadata: WaylandShmMetadata
+    ) -> ShmStorageAdmission {
+        if Trace.enabled { Trace.plot("Wayland snapshot allocated bytes", Int64(credit.bytes)) }
+        guard let supplier else {
+            let slot = Slot(credit: credit, memory: nil)
+            return .held(.image(WaylandShmSnapshot(slot: slot, cache: self, metadata: metadata)))
+        }
+        let request = ShmStorageRequest(credit: credit, metadata: metadata)
+        supplier(credit.bytes) { [weak self] memory in self?.answer(request, with: memory) }
+        guard let image = request.image else { return .asked(request) }
+        request.image = nil
+        return .held(.image(image))
+    }
+
+    private func answer(_ request: ShmStorageRequest, with memory: (any WaylandShmStorage)?) {
+        guard let credit = request.credit.take() else {
+            preconditionFailure("snapshot memory was answered twice")
+        }
+        if let index = abandoned.firstIndex(where: { $0 === request }) {
+            abandoned.remove(at: index)
+            // Keep no reference: a slot nobody can use gives its credit back
+            // before the notice.
+            recycle(Slot(credit: consume credit, memory: memory))
+            creditReturned?()
+            return
+        }
+        let slot = Slot(credit: consume credit, memory: memory)
+        let image = WaylandShmSnapshot(slot: slot, cache: self, metadata: request.metadata)
+        if let answered = request.answered.take() {
+            answered(image)
+        } else {
+            request.image = image
+        }
+    }
+
+    /// The job that asked is gone. Its client can still use the memory, and
+    /// the credit stays taken until that arrives and is freed.
+    func abandon(_ request: ShmStorageRequest) {
+        request.answered = nil
+        abandoned.append(request)
     }
 
     /// Prefer the most recent exact match, then the smallest renderer
