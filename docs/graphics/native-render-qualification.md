@@ -1603,6 +1603,56 @@ batch and 20.28 ms in Vulkan image memory allocation. Closing spent
 15.08 ms freeing memory. Trace these calls against driver clock changes
 and resource reuse before assigning the misses to cold GPU execution.
 
+##### Window texture lifetime during clock changes
+
+Repeat the 480×300 SHM open and disconnect on the physical RTX 4090
+at 3840×2160, fixed 120 Hz. Keep the 4K progress window behind it.
+Wait eight seconds after each progress redraw. In one session run
+cold, advance, advance, cold, cold, advance pairs. For advance, strike
+Shift 250 ms before each transition. In a separate test build start
+the compositor with the lease unavailable and run three unkeyed pairs.
+The service logged both floors set 56–114 ms after cold transitions,
+207–216 ms before advance transitions and no requests in the control.
+At 250 ms sampling, from two seconds to 260 ms before each transition
+graphics/memory were 210/405 MHz. Sampled GPU utilization reached 10%
+and decoder utilization was zero in those windows.
+
+Bracket the device-local texture allocation, bind, image destruction
+and memory free in [ClientTransfers](../../backends/vulkan/Sources/RendererVulkan/ClientTransfers.swift)
+with monotonic timestamps. Match opening feedback to the first flip,
+and departure to the first closing frame. Use the [allocation query](#allocation-cost-at-window-opening)
+for Skia and the dispatch thread's blocked time separately. All first
+dispatches had complete scheduler coverage. Count intervals over
+12.5 ms among consecutive flips in the first 300 ms from each first
+flip, excluding the interval into that flip.
+
+| Lease timing | Client allocation ms | Client free ms | First frames late | First to second closing flip ms | Long intervals |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| At animation | 4.17–21.67 | 17.51–31.98 | 6/6 | 25.01–41.65 | 4/206 |
+| In advance | 0.14–0.16 | 0.10–0.11 | 0/6 | 8.30–8.35 | 0/214 |
+| Unavailable | 0.16–0.44 | 0.12–0.13 | 6/6 | 16.60–17.01 | 95/115 |
+
+Each new surface allocated once. Binding and image destruction each
+took under 0.01 ms. In the first cold opening dispatch Skia allocations
+took another 46.91 ms. The dispatch blocked for 51.41 of 53.61 ms,
+overlapping the allocator calls. Skia frees took 12.17 ms in the first
+cold closing dispatch. Later cold pairs had no Skia allocation or free
+in either first dispatch. The client texture still incurred both costs.
+Its free began 0.05–0.09 ms **after** the first cold closing flip and
+ended before the next latch. It delayed the second frame. The first
+closing frame itself spent 16.71–17.10 ms on the GPU.
+
+The large host stalls coincided with requesting clocks during the
+transition. Neither session identifies a driver lock. With the lease
+unavailable, first-frame GPU execution still took 16.73–17.35 ms.
+Keep the lease. Before adding a cross-client texture pool, compare
+requesting animation-only demand immediately after first submission
+with demand at scene commit. Preserve earlier input demand. Check
+whether blocking moves to the next dispatch or retirement and compare
+first readiness, first two flips and subsequent cadence. Any texture
+reuse must wait for the last sampling submission and all transfer
+writers and require a full upload before another surface can sample it.
+
 ### Moving the physical output
 
 Move the monitor to the RTX 4090 while keeping Niri's renderer on the

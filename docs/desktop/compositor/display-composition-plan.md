@@ -361,6 +361,9 @@ and check its first-second power cost. Compare advance notice
 of animation with redraws that have no advance signal. Use the
 [scheduled updates and window transitions](../../graphics/native-render-qualification.md#advance-notice-after-idle)
 to separate GPU execution from allocation stalls and early flips.
+Compare [clock requests during window texture allocation and retirement](../../graphics/native-render-qualification.md#window-texture-lifetime-during-clock-changes)
+at scene commit and after first submission. Check both opening and
+closing through the second flip and sustained animation.
 Repeat [sustained updates without input](../../graphics/native-render-qualification.md#input-and-gpu-performance)
 on each placement through lease expiry. Correlate readiness with link
 speed and clocks. A faster link can coincide with higher GPU clocks,
