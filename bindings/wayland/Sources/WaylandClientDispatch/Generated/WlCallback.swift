@@ -31,6 +31,10 @@ package extension WlCallbackClient {
     private static let done_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, callback_data in
         let _context = unsafe WaylandClientListenerContext.recover(data!)
         let _v_callback_data: UInt32 = callback_data
+        if let render = _context.target.render {
+            render(_context.target.identity, .tick);
+            return
+        }
         let target = _context.target
         _context.native.post(bytes: 0, rights: 0) { session in
             guard let h = target.owner as? any WlCallbackEvents else {

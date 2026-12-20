@@ -1426,6 +1426,45 @@ package enum SwiftWaylandGenerator {
                             }
                         }
                         source.add(DeclSyntax(requests))
+                        // Only these requests can originate on the renderer.
+                        // Both encoders use the same XML argument and lifetime rules.
+                        let renderRequests: [String: Set<String>] = [
+                            "wl_surface": [
+                                "frame", "commit", "attach", "damage_buffer", "set_opaque_region",
+                            ],
+                            "wl_compositor": ["create_region"],
+                            "wl_region": ["add", "destroy"],
+                            "wp_presentation": ["feedback"],
+                            "wp_commit_timer_v1": ["set_timestamp"],
+                            "wp_color_management_surface_v1": ["set_image_description"],
+                            "zwp_linux_dmabuf_v1": ["create_params"],
+                            "zwp_linux_buffer_params_v1": ["add", "create_immed", "destroy"],
+                            "wp_linux_drm_syncobj_manager_v1": ["import_timeline"],
+                            "wp_linux_drm_syncobj_surface_v1": [
+                                "set_acquire_point", "set_release_point",
+                            ],
+                        ]
+                        if let names = renderRequests[iface.name] {
+                            let members = iface.requests.filter { names.contains($0.name) }.map {
+                                clientDeclaration(
+                                    clientRequestDeclaration($0, in: iface).map {
+                                        $0.replacingOccurrences(
+                                            of: "WaylandProxy<", with: "WaylandRenderProxy<"
+                                        )
+                                        .replacingOccurrences(
+                                            of: "ClientRoute(version: self.version)",
+                                            with:
+                                                "ClientRoute(version: self.version, render: session.receive)"
+                                        )
+                                    })
+                            }
+                            let render = try ExtensionDeclSyntax(
+                                "package extension WaylandRenderProxy where Interface == \(raw: P)Client"
+                            ) {
+                                for member in members { member }
+                            }
+                            source.add(DeclSyntax(render))
+                        }
                     }
 
                     if iface.events.isEmpty || iface.name == "wl_display" {
@@ -1570,6 +1609,26 @@ package enum SwiftWaylandGenerator {
                                     "        return",
                                     "    }",
                                 ]
+                            }
+                            let renderEvent: String?
+                            switch (iface.name, e.name) {
+                            case ("wl_callback", "done"): renderEvent = ".tick"
+                            case ("wl_buffer", "release"): renderEvent = ".released"
+                            case ("wp_presentation_feedback", "discarded"):
+                                renderEvent = ".discarded"
+                            case ("wp_presentation_feedback", "presented"):
+                                renderEvent =
+                                    ".presented(tv_sec_hi, tv_sec_lo, tv_nsec, refresh, flags)"
+                            case ("wp_presentation_feedback", "sync_output"):
+                                descriptors.append(
+                                    "    if _context.target.render != nil { return }")
+                                renderEvent = nil
+                            default: renderEvent = nil
+                            }
+                            if let renderEvent {
+                                descriptors.append(
+                                    "    if let render = _context.target.render { render(_context.target.identity, \(renderEvent)); return }"
+                                )
                             }
                             if e.name == "configure",
                                 [

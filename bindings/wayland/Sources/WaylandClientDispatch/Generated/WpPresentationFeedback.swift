@@ -39,6 +39,9 @@ package extension WpPresentationFeedbackClient {
             return
         }
         let _v_output: WaylandBorrowedProxy<WlOutputClient> = WaylandBorrowedProxy<WlOutputClient>(_object_output)
+        if _context.target.render != nil {
+            return
+        }
         let target = _context.target
         _context.native.post(bytes: 0, rights: 0) { session in
             guard let h = target.owner as? any WpPresentationFeedbackEvents else {
@@ -56,6 +59,10 @@ package extension WpPresentationFeedbackClient {
         let _v_seq_hi: UInt32 = seq_hi
         let _v_seq_lo: UInt32 = seq_lo
         let _v_flags: WpPresentationFeedbackKind = WpPresentationFeedbackKind(rawValue: flags)
+        if let render = _context.target.render {
+            render(_context.target.identity, .presented(tv_sec_hi, tv_sec_lo, tv_nsec, refresh, flags));
+            return
+        }
         let target = _context.target
         _context.native.post(bytes: 0, rights: 0) { session in
             guard let h = target.owner as? any WpPresentationFeedbackEvents else {
@@ -66,6 +73,10 @@ package extension WpPresentationFeedbackClient {
     }
     private static let discarded_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
         let _context = unsafe WaylandClientListenerContext.recover(data!)
+        if let render = _context.target.render {
+            render(_context.target.identity, .discarded);
+            return
+        }
         let target = _context.target
         _context.native.post(bytes: 0, rights: 0) { session in
             guard let h = target.owner as? any WpPresentationFeedbackEvents else {

@@ -56,4 +56,18 @@ package extension WaylandProxy where Interface == WlCompositorClient {
         invalidate()
     }
 }
+package extension WaylandRenderProxy where Interface == WlCompositorClient {
+    func createRegion() throws(WaylandProxyError) -> WaylandRenderProxy<WlRegionClient> {
+        let _key = try checkedID(in: session)
+        let _route = ClientRoute(version: self.version, render: session.receive)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            guard let _created = unsafe swift_wayland_client_request_wl_compositor_create_region(_proxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, WlRegionClient.self)
+        }
+        return WaylandRenderProxy<WlRegionClient>(session: session, route: _route, retaining: [self])
+    }
+}
 #endif

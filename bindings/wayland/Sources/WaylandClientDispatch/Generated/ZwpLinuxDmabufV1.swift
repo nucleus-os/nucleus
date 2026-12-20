@@ -76,6 +76,20 @@ package extension WaylandProxy where Interface == ZwpLinuxDmabufV1Client {
             })
     }
 }
+package extension WaylandRenderProxy where Interface == ZwpLinuxDmabufV1Client {
+    func createParams() throws(WaylandProxyError) -> WaylandRenderProxy<ZwpLinuxBufferParamsV1Client> {
+        let _key = try checkedID(in: session)
+        let _route = ClientRoute(version: self.version, render: session.receive)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            guard let _created = unsafe swift_wayland_client_request_zwp_linux_dmabuf_v1_create_params(_proxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, ZwpLinuxBufferParamsV1Client.self)
+        }
+        return WaylandRenderProxy<ZwpLinuxBufferParamsV1Client>(session: session, route: _route, retaining: [self])
+    }
+}
 @MainActor
 package protocol ZwpLinuxDmabufV1Events: AnyObject {
     func format(_ proxy: WaylandBorrowedProxy<ZwpLinuxDmabufV1Client>, format: UInt32)

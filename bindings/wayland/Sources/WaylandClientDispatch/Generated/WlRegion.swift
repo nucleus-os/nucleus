@@ -44,4 +44,26 @@ package extension WaylandProxy where Interface == WlRegionClient {
         }
     }
 }
+package extension WaylandRenderProxy where Interface == WlRegionClient {
+    func destroy() throws(WaylandProxyError) {
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
+            unsafe swift_wayland_client_request_wl_region_destroy(_proxy)
+            return
+        }
+        invalidate()
+    }
+    func add(x: Int32, y: Int32, width: Int32, height: Int32) throws(WaylandProxyError) {
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_wl_region_add(_proxy, x, y, width, height)
+            return
+        }
+    }
+}
 #endif

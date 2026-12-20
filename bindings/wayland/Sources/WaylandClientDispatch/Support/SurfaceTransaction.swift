@@ -227,20 +227,47 @@ extension WaylandProxy where Interface == WlSurfaceClient {
             try body()
             try encodeCommit()
         }
-        let ack = state.acknowledgement
-        state.properties.removeAll { $0.1.applied.withLock { $0 } }
-        let properties = state.properties
-        let bytes = properties.reduce(packet.bytes) { $0 + $1.1.packet.bytes }
+        let batch = snapshot(permit)
         let receipt = SurfaceReceipt(identity, completion)
         let wake = session.notification
-        try session.send(bytes: bytes, deferrable: true) {
-            (native: NativeClient) throws(WaylandProxyError) in
-            let generation = permit.generation
-            var outcome = WaylandCommitOutcome.superseded
-            defer {
+        try session.send(
+            bytes: batch.bytes + packet.bytes, deferrable: true,
+            batch.request(packet) { outcome in
                 receipt.result.withLock { $0 = outcome }
                 wake.signal()
-            }
+            })
+        session.receipts.append(receipt)
+    }
+
+    package var renderState: WaylandRenderState? {
+        presentationPermit.map { snapshot($0) }
+    }
+
+    private func snapshot(_ permit: WaylandSurfacePermit) -> WaylandRenderState {
+        state.properties.removeAll { $0.1.applied.withLock { $0 } }
+        return WaylandRenderState(
+            permit: permit, ack: state.acknowledgement, properties: state.properties)
+    }
+}
+
+package struct WaylandRenderState: Sendable {
+    fileprivate let permit: WaylandSurfacePermit
+    fileprivate let ack: PendingState?
+    fileprivate let properties: [(WaylandSurfaceProperty, PendingState)]
+    fileprivate var bytes: Int { properties.reduce(0) { $0 + $1.1.packet.bytes } }
+    package var current: Bool { permit.current }
+
+    package func attached(_ attachment: WaylandSurfaceAttachment) -> Self {
+        Self(permit: permit.forAttachment(attachment), ack: ack, properties: properties)
+    }
+
+    fileprivate func request(
+        _ packet: SurfacePacket, finish: @escaping @Sendable (WaylandCommitOutcome) -> Void
+    ) -> Request {
+        { (native: NativeClient) throws(WaylandProxyError) in
+            let generation = permit.generation
+            var outcome = WaylandCommitOutcome.superseded
+            defer { finish(outcome) }
             guard permit.current, native.contains(generation.surface),
                 generation.role.map({ native.contains($0.identity) }) ?? true
             else { return }
@@ -257,7 +284,27 @@ extension WaylandProxy where Interface == WlSurfaceClient {
             try packet.run(native)
             outcome = .committed
         }
-        session.receipts.append(receipt)
+    }
+}
+
+extension WaylandRenderProxy where Interface == WlSurfaceClient {
+    package func submit(
+        _ state: WaylandRenderState, token: UInt,
+        _ body: () throws(WaylandProxyError) -> Void
+    ) throws(WaylandProxyError) {
+        guard session.encoding == nil else { throw .nestedTransaction }
+        guard state.current, state.permit.generation.surface == identity else {
+            throw .staleSurface
+        }
+        session.encoding = SurfacePacket(surface: identity)
+        defer { session.encoding = nil }
+        try body()
+        try encodeCommit()
+        let packet = session.encoding!
+        let receive = session.receive
+        let request = state.request(packet) { receive(token, .submission($0)) }
+        guard session.channel.requests.append(request, bytes: state.bytes + packet.bytes, rights: 0)
+        else { throw .queueFull }
     }
 }
 #endif

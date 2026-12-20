@@ -88,7 +88,11 @@ final class ClientRoute: Sendable {
     let latestConfigure = Lock<SurfaceConfigure?>(nil)
     @MainActor var deliveredConfigure: SurfaceConfigure?
 
-    init(version: UInt32) { self.version = version }
+    let render: WaylandRenderReceiver?
+    init(version: UInt32, render: WaylandRenderReceiver? = nil) {
+        self.version = version
+        self.render = render
+    }
 }
 
 /// Transfers one descriptor through a copyable message. Dropping the last

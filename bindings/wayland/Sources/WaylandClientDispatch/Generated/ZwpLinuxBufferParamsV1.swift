@@ -80,6 +80,49 @@ package extension WaylandProxy where Interface == ZwpLinuxBufferParamsV1Client {
         }
     }
 }
+package extension WaylandRenderProxy where Interface == ZwpLinuxBufferParamsV1Client {
+    func destroy() throws(WaylandProxyError) {
+        let _key = try checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            defer {
+                native.forget(_key)
+            }
+            unsafe swift_wayland_client_request_zwp_linux_buffer_params_v1_destroy(_proxy)
+            return
+        }
+        invalidate()
+    }
+    func add(fd: consuming WaylandClientOwnedFileDescriptor, plane_idx: UInt32, offset: UInt32, stride: UInt32, modifier_hi: UInt32, modifier_lo: UInt32) throws(WaylandProxyError) {
+        let _key = try checkedID(in: session)
+        let _fdRight = ClientRight(fd.take())
+        try session.send(bytes: 0, rights: 1) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _fdDescriptor = _fdRight.take()
+            defer {
+                WaylandClientOwnedFileDescriptor.closeTransferred(_fdDescriptor)
+            }
+            unsafe swift_wayland_client_request_zwp_linux_buffer_params_v1_add(_proxy, _fdDescriptor, plane_idx, offset, stride, modifier_hi, modifier_lo)
+            return
+        }
+    }
+    func createImmed(width: Int32, height: Int32, format: UInt32, flags: ZwpLinuxBufferParamsV1Flags) throws(WaylandProxyError) -> WaylandRenderProxy<WlBufferClient> {
+        guard version >= 2 else {
+            throw .unsupportedVersion(
+                required: 2, actual: version)
+        }
+        let _key = try checkedID(in: session)
+        let _route = ClientRoute(version: self.version, render: session.receive)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            guard let _created = unsafe swift_wayland_client_request_zwp_linux_buffer_params_v1_create_immed(_proxy, width, height, format, flags.rawValue) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, WlBufferClient.self)
+        }
+        return WaylandRenderProxy<WlBufferClient>(session: session, route: _route, retaining: [self])
+    }
+}
 @MainActor
 package protocol ZwpLinuxBufferParamsV1Events: AnyObject {
     func created(_ proxy: WaylandBorrowedProxy<ZwpLinuxBufferParamsV1Client>, buffer: WaylandProxy<WlBufferClient>)

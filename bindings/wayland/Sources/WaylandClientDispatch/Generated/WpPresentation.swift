@@ -47,6 +47,27 @@ package extension WaylandProxy where Interface == WpPresentationClient {
             })
     }
 }
+package extension WaylandRenderProxy where Interface == WpPresentationClient {
+    func feedback(surface: WaylandRenderProxy<WlSurfaceClient>) throws(WaylandProxyError) -> WaylandRenderProxy<WpPresentationFeedbackClient> {
+        let _key = try checkedID(in: session)
+        let _surfaceKey = try surface.checkedID(in: session)
+        guard session.encoding?.surface == _surfaceKey else {
+            throw .staleSurface
+        }
+        let _route = ClientRoute(version: self.version, render: session.receive)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _surfaceProxy = try unsafe native.proxy(_surfaceKey)
+            guard let _created = unsafe swift_wayland_client_request_wp_presentation_feedback(_proxy, _surfaceProxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, WpPresentationFeedbackClient.self)
+        }
+        return WaylandRenderProxy<WpPresentationFeedbackClient>(session: session, route: _route, retaining: [self] + ([surface] as [AnyObject?]).compactMap {
+                $0
+            })
+    }
+}
 @MainActor
 package protocol WpPresentationEvents: AnyObject {
     func clockId(_ proxy: WaylandBorrowedProxy<WpPresentationClient>, clk_id: UInt32)

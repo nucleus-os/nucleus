@@ -179,6 +179,70 @@ package extension WaylandProxy where Interface == WlSurfaceClient {
         return WaylandProxy<WlCallbackClient>(session: session, route: _route, retaining: [self])
     }
 }
+package extension WaylandRenderProxy where Interface == WlSurfaceClient {
+    func attach(buffer: WaylandRenderProxy<WlBufferClient>?, x: Int32, y: Int32) throws(WaylandProxyError) {
+        let _key = try checkedID(in: session)
+        guard session.encoding?.surface == _key else {
+            throw .staleSurface
+        }
+        let _bufferKey = try buffer?.checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _bufferProxy = try unsafe native.proxy(_bufferKey)
+            unsafe swift_wayland_client_request_wl_surface_attach(_proxy, _bufferProxy, x, y)
+            return
+        }
+    }
+    func frame() throws(WaylandProxyError) -> WaylandRenderProxy<WlCallbackClient> {
+        let _key = try checkedID(in: session)
+        guard session.encoding?.surface == _key else {
+            throw .staleSurface
+        }
+        let _route = ClientRoute(version: self.version, render: session.receive)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            guard let _created = unsafe swift_wayland_client_request_wl_surface_frame(_proxy) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, WlCallbackClient.self)
+        }
+        return WaylandRenderProxy<WlCallbackClient>(session: session, route: _route, retaining: [self])
+    }
+    func setOpaqueRegion(region: WaylandRenderProxy<WlRegionClient>?) throws(WaylandProxyError) {
+        let _key = try checkedID(in: session)
+        guard session.encoding?.surface == _key else {
+            throw .staleSurface
+        }
+        let _regionKey = try region?.checkedID(in: session)
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _regionProxy = try unsafe native.proxy(_regionKey)
+            unsafe swift_wayland_client_request_wl_surface_set_opaque_region(_proxy, _regionProxy)
+            return
+        }
+    }
+    internal func encodeCommit() throws(WaylandProxyError) {
+        let key = try checkedID(in: session)
+        try session.send { (native: NativeClient) throws(WaylandProxyError) in
+            unsafe swift_wayland_client_request_wl_surface_commit(try native.proxy(key))
+        }
+    }
+    func damageBuffer(x: Int32, y: Int32, width: Int32, height: Int32) throws(WaylandProxyError) {
+        guard version >= 4 else {
+            throw .unsupportedVersion(
+                required: 4, actual: version)
+        }
+        let _key = try checkedID(in: session)
+        guard session.encoding?.surface == _key else {
+            throw .staleSurface
+        }
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_wl_surface_damage_buffer(_proxy, x, y, width, height)
+            return
+        }
+    }
+}
 @MainActor
 package protocol WlSurfaceEvents: AnyObject {
     func enter(_ proxy: WaylandBorrowedProxy<WlSurfaceClient>, output: WaylandBorrowedProxy<WlOutputClient>)

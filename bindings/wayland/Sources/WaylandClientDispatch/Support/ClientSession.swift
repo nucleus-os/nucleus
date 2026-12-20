@@ -90,7 +90,7 @@ final class ClientChannel: Sendable {
 /// and never retains the session through the delivery queue.
 @MainActor
 package final class ClientSession {
-    private let channel = ClientChannel()
+    let channel = ClientChannel()
     private let route = ClientRoute(version: 1)
     private var delivering = false
     var encoding: SurfacePacket?

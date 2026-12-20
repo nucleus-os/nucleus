@@ -44,6 +44,10 @@ package extension WlBufferClient {
     }
     private static let release_impl: @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
         let _context = unsafe WaylandClientListenerContext.recover(data!)
+        if let render = _context.target.render {
+            render(_context.target.identity, .released);
+            return
+        }
         let target = _context.target
         _context.native.post(bytes: 0, rights: 0) { session in
             guard let h = target.owner as? any WlBufferEvents else {

@@ -37,4 +37,15 @@ package extension WaylandProxy where Interface == WpCommitTimerV1Client {
         invalidate()
     }
 }
+package extension WaylandRenderProxy where Interface == WpCommitTimerV1Client {
+    func setTimestamp(tv_sec_hi: UInt32, tv_sec_lo: UInt32, tv_nsec: UInt32) throws(WaylandProxyError) {
+        let _key = try checkedID(in: session)
+        try requireSurfaceBatch()
+        try session.send(bytes: 0, rights: 0) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            unsafe swift_wayland_client_request_wp_commit_timer_v1_set_timestamp(_proxy, tv_sec_hi, tv_sec_lo, tv_nsec)
+            return
+        }
+    }
+}
 #endif

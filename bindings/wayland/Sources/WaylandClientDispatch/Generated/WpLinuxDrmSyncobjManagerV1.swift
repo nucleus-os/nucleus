@@ -61,4 +61,23 @@ package extension WaylandProxy where Interface == WpLinuxDrmSyncobjManagerV1Clie
         return WaylandProxy<WpLinuxDrmSyncobjTimelineV1Client>(session: session, route: _route, retaining: [self])
     }
 }
+package extension WaylandRenderProxy where Interface == WpLinuxDrmSyncobjManagerV1Client {
+    func importTimeline(fd: consuming WaylandClientOwnedFileDescriptor) throws(WaylandProxyError) -> WaylandRenderProxy<WpLinuxDrmSyncobjTimelineV1Client> {
+        let _key = try checkedID(in: session)
+        let _fdRight = ClientRight(fd.take())
+        let _route = ClientRoute(version: self.version, render: session.receive)
+        try session.send(bytes: 0, rights: 1) { (native: NativeClient) throws(WaylandProxyError) in
+            let _proxy = try unsafe native.proxy(_key)
+            let _fdDescriptor = _fdRight.take()
+            defer {
+                WaylandClientOwnedFileDescriptor.closeTransferred(_fdDescriptor)
+            }
+            guard let _created = unsafe swift_wayland_client_request_wp_linux_drm_syncobj_manager_v1_import_timeline(_proxy, _fdDescriptor) else {
+                throw WaylandProxyError.proxyCreationFailed
+            }
+            try unsafe native.adopt(_created, _route, WpLinuxDrmSyncobjTimelineV1Client.self)
+        }
+        return WaylandRenderProxy<WpLinuxDrmSyncobjTimelineV1Client>(session: session, route: _route, retaining: [self])
+    }
+}
 #endif
