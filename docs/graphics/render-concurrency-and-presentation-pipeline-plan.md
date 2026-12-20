@@ -4,7 +4,7 @@ Status: active. Phase 2 is complete. The [frame inspector](render-benchmarking.m
 connects native responses and 4K presentation to the renderer. Phase 3 is
 active. [Application stage 3A](#3a--freeze-text-replay) is complete.
 [Stage 3B](#3b--move-linux-connection-ownership) is complete. [Stage 3C](#3c--order-surface-transactions-and-outcomes)
-is complete. [Stage 3D](#3d--move-linux-application-rendering) is next. The
+is complete. [Stage 3D](#3d--move-linux-application-rendering) is active. The
 [request and outcome contract](#frame-requests-and-replies) is
 in place, and the compositor's [renderer](#the-render-owner) and
 [display](#the-display-owner) each run on a thread of their own. The
@@ -653,6 +653,11 @@ the first awaited a configure decision and again while its result queue
 was full.
 
 #### 3D — Move Linux application rendering
+
+Active. First bind each UI turn to immutable surface targets so publication
+and recording agree even if the clock advances. Then separate publication
+and result settlement from GPU ownership. Move surface traffic to the
+render owner before testing progress with each owner stalled.
 
 Move the [render engine](../../platforms/linux/window-client/Sources/WindowClientRender/NucleusWindowClientRenderEngine.swift),
 frame selection, recording, Vulkan submission and retirement to the render

@@ -1173,7 +1173,11 @@ Startup awaits one sync after requesting the registry and another after
 publishing bindings and queueing dependent requests. Both share a
 five-second deadline. Cancellation, timeout and peer loss prevent renderer
 creation. Dropping a sync stops observation independently of socket service.
-Frame and presentation events still reach UI-owned rendering.
+Frame and presentation events still reach UI-owned rendering. Both Linux
+hosts sample due targets before scene callbacks. The shell chooses the
+earliest target and breaks ties by output identity. The standalone host
+uses each window's own target. Recording, commit timing and feedback
+accounting use the same target that the scene received.
 
 The [surface transaction](../../bindings/wayland/Sources/WaylandClientDispatch/Support/SurfaceTransaction.swift)
 binds one generation, clock attachment and configure decision. Receipt

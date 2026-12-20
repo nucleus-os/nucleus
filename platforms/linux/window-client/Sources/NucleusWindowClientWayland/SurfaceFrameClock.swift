@@ -86,13 +86,12 @@ package final class NucleusSurfaceFrameClock: PresentationClock {
     /// The frame callback and feedback are part of the same request as the
     /// attachment. A refused batch cannot leave a request on a later commit.
     package func commitFrame(
-        _ permit: WaylandSurfacePermit, use: NucleusSurfaceUse, aimingAt targetNanoseconds: UInt64?,
+        _ permit: WaylandSurfacePermit, use: NucleusSurfaceUse, aimingAt admitted: FrameTarget?,
         completion: @escaping @MainActor (WaylandCommitOutcome) -> Void,
         encode: () throws(WaylandProxyError) -> Void
     ) throws(WaylandProxyError) {
         guard isDue, callback == nil else { throw .staleSurface }
-        var target = nextTarget()
-        if let targetNanoseconds { target.presentationNanoseconds = targetNanoseconds }
+        let target = admitted ?? nextTarget()
         do {
             try surface.submit(
                 permit.forAttachment(attachment),

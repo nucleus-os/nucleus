@@ -18,6 +18,7 @@ internal import NucleusGraphics
 
 #if os(Linux)
 import Dispatch
+internal import NucleusPresentation
 import Glibc
 internal import NucleusRendering
 import NucleusDiagnostics
@@ -176,7 +177,7 @@ import WaylandProtocolTypes
     var frameClock: NucleusSurfaceFrameClock?
     /// The presentation the frame being rendered aims at, which its commit
     /// asks the compositor to wait for; nil presents as soon as it is ready.
-    var targetPresentationNanoseconds: UInt64?
+    var frameTarget: FrameTarget?
     /// Whether presentation failed beyond recovery: the device or the
     /// compositor connection is gone.
     private(set) var failed = false
@@ -353,8 +354,8 @@ import WaylandProtocolTypes
             return .refused
         }
         self.frame = nil
-        let target = targetPresentationNanoseconds
-        targetPresentationNanoseconds = nil
+        let target = frameTarget
+        frameTarget = nil
         let release = frame.buffer.nextPoint()
         let image = frame.buffer.image
         let use = NucleusSurfaceUse(
@@ -380,7 +381,7 @@ import WaylandProtocolTypes
                         timeline: timeline, point_hi: UInt32(release.point >> 32),
                         point_lo: UInt32(truncatingIfNeeded: release.point))
                 }
-                if let target, let commitTimer {
+                if let target = target?.presentationNanoseconds, let commitTimer {
                     let seconds = target / 1_000_000_000
                     try commitTimer.setTimestamp(
                         tv_sec_hi: UInt32(seconds >> 32),

@@ -291,14 +291,19 @@ final class NucleusLinuxHost: PlatformAppHost {
     /// clock for the next tick, so it advances at the rate it is shown.
     private func renderFrameIfDue() {
         let renderer = desktop.renderer
-        let due = controllers.values.filter { $0.needsFrame && $0.isDue }
+        let targets = renderer.frameTargets()
+        let due = controllers.values.filter { controller in
+            controller.needsFrame
+                && (controller.presentedOutputID.map { targets[$0] != nil } ?? true)
+        }
         guard !due.isEmpty else { return }
         // Each scene runs its frame at its own window's target, where the
         // renderer also evaluates its layer animations. A scene without a
         // rendered surface yet presents as soon as it can.
         let now = NucleusWindowClientMonotonicClock.nowNanoseconds()
         for controller in due {
-            controller.prepareFrame(target: controller.target ?? .immediate(now))
+            controller.prepareFrame(
+                target: controller.presentedOutputID.flatMap { targets[$0] } ?? .immediate(now))
         }
         accessibilityBridge.publish()
         // Retained-layer animations and external frames awaiting release
@@ -308,7 +313,7 @@ final class NucleusLinuxHost: PlatformAppHost {
         }
         let ticking = controllers.values.filter(\.needsFrame)
             .compactMap(\.presentedOutputID).map { Set([$0]) }
-        renderer.renderDueSurfaces(ticking: ticking)
+        renderer.renderDueSurfaces(targets: targets, ticking: ticking)
         if renderer.deviceLost {
             stop(status: 1, "the Vulkan device was lost")
         }

@@ -308,26 +308,10 @@ package enum WindowClientImageResidency: Sendable, Equatable {
         frameClocks[id]?.inputLatency
     }
 
-    /// The target of surface `id`'s latest tick, while it is due.
-    package func target(of id: UInt64) -> FrameTarget? {
-        frameClocks[id]?.target
-    }
-
-    /// The earliest target among due surfaces: the presentation a scene's
-    /// per-frame work samples before its surfaces render.
-    package var earliestDueTarget: FrameTarget? {
-        earliestDue?.target
-    }
-
-    /// The due surface whose target is earliest: the one a scene spanning
-    /// several surfaces runs its frame for.
-    package var earliestDueSurfaceID: UInt64? {
-        earliestDue?.id
-    }
-
-    private var earliestDue: (id: UInt64, target: FrameTarget)? {
-        frameClocks.compactMap { id, clock in clock.target.map { (id, $0) } }
-            .min { $0.1.presentationNanoseconds < $1.1.presentationNanoseconds }
+    /// Freeze the targets before scene callbacks can advance the clock or
+    /// replace a surface. Output identities never repeat within an engine.
+    package func frameTargets() -> [UInt64: FrameTarget] {
+        frameClocks.compactMapValues(\.target)
     }
 
     /// Render every due surface with damage, each with the retained tree's
@@ -341,7 +325,9 @@ package enum WindowClientImageResidency: Sendable, Equatable {
     /// the work advances at the rate the compositor shows it. Returns the
     /// surfaces that presented.
     @discardableResult
-    package func renderDueSurfaces(ticking: [Set<UInt64>] = []) -> Set<UInt64> {
+    package func renderDueSurfaces(
+        targets admitted: [UInt64: FrameTarget], ticking: [Set<UInt64>] = []
+    ) -> Set<UInt64> {
         Trace.zone("shell.renderer.frame", color: Trace.Color.green) {
             if startupFrameDiagnosticsRemaining > 0 {
                 Self.log(
@@ -349,25 +335,25 @@ package enum WindowClientImageResidency: Sendable, Equatable {
                         + "revision=\(scene.store.revision) "
                         + "damage=\(scene.store.hasPendingDamage)")
             }
-            let now = Self.monotonicNanoseconds()
-            let targets = presenters.keys.map { outputID in
-                (outputID, frameClocks[outputID].map(\.target) ?? .immediate(now))
+            // Publication can create an output. Give only those new
+            // surfaces their initial opportunity during this turn.
+            var targets = admitted
+            for (id, clock) in frameClocks where targets[id] == nil {
+                targets[id] = clock.target
             }
             var postedOutputIDs = Set<UInt64>()
             for (outputID, target) in targets.sorted(by: {
-                ($0.1?.presentationNanoseconds ?? .max) < ($1.1?.presentationNanoseconds ?? .max)
+                ($0.value.presentationNanoseconds, $0.key) < (
+                    $1.value.presentationNanoseconds, $1.key
+                )
             }) {
-                // A surface that is not due renders nothing this frame.
-                guard let target, let presenter = presenters[outputID] else { continue }
+                guard let presenter = presenters[outputID], isDue(outputID) else { continue }
                 scene.store.evaluateAnimations(atPresentationNs: target.presentationNanoseconds)
-                // A surface with a clock aims at a presentation, and its frame
-                // waits for it; one without presents as soon as it is ready.
-                presenter.targetPresentationNanoseconds =
-                    frameClocks[outputID] != nil ? target.presentationNanoseconds : nil
+                presenter.frameTarget = target
                 if scene.renderReady(backend: presenter) {
                     postedOutputIDs.insert(outputID)
                 }
-                presenter.targetPresentationNanoseconds = nil
+                presenter.frameTarget = nil
             }
             for group in ticking where group.isDisjoint(with: postedOutputIDs) {
                 let clock = group.sorted().lazy.compactMap { self.frameClocks[$0] }

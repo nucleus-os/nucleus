@@ -81,7 +81,18 @@ extension ShellHost {
     /// renders a surface at most once per presentation the compositor makes
     /// of it, and not at all while the compositor shows it nowhere.
     func renderFrameIfDue(counters: inout ShellLoopCounters) {
-        guard renderWorkDue, let target = engine.earliestDueTarget else {
+        guard renderWorkDue else {
+            counters.recordIdleWake()
+            return
+        }
+        let targets = engine.frameTargets()
+        guard
+            let (surface, target) = targets.min(by: {
+                ($0.value.presentationNanoseconds, $0.key) < (
+                    $1.value.presentationNanoseconds, $1.key
+                )
+            })
+        else {
             counters.recordIdleWake()
             return
         }
@@ -99,9 +110,7 @@ extension ShellHost {
                         deadlineNanoseconds: target.deadlineNanoseconds,
                         refreshIntervalNanoseconds: target.refreshIntervalNanoseconds))
                 surfaceRegistry?.updatePublishedScene(frame.published)
-                if let surface = engine.earliestDueSurfaceID {
-                    engine.noteFrameInput(frame.inputTimestampsNanoseconds, forSurface: surface)
-                }
+                engine.noteFrameInput(frame.inputTimestampsNanoseconds, forSurface: surface)
                 _ = accessibilityBridge?.publish()
                 if startupFrameDiagnosticsRemaining > 0 {
                     Self.log.info(
@@ -121,6 +130,7 @@ extension ShellHost {
             renderWorkDue = true
         }
         let postedOutputIDs = engine.renderDueSurfaces(
+            targets: targets,
             ticking: renderWorkDue ? [engine.surfaceIDs] : [])
         if engine.deviceLost {
             Self.log.error(

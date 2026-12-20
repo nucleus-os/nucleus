@@ -162,18 +162,6 @@ final class LinuxSceneController {
         needsFrame = true
     }
 
-    /// Whether the scene's window may present a new frame now: before its
-    /// rendered surface exists the scene publishes freely, and after, its frame
-    /// clock decides.
-    var isDue: Bool {
-        renderOutput.map { renderer.isDue($0.id) } ?? true
-    }
-
-    /// The target of the window's due frame, once its rendered surface exists.
-    var target: FrameTarget? {
-        renderOutput.flatMap { renderer.target(of: $0.id) }
-    }
-
     /// Run the scene's frame at `target` and route the window's root to its
     /// surface, handing the input the frame shows to the surface's clock,
     /// whose presentation feedback closes its latency. The scene asks for its
