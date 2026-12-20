@@ -247,8 +247,7 @@ Collider builds, runs, and tests on Windows:
   pinned Swift toolchain when a task executes. A host without the role's
   toolchains derives the declared keys, so it fetches what CI built. The build
   jobs use a checkout on the system drive, for the reason above. A task any
-  role can run never falls to this one. `.github/workflows/windows.yml` runs
-  the same steps for the role's branch and goes when the branch lands.
+  role can run never falls to this one.
 
   Closing both Program Files directories to containers takes five to eleven
   minutes on a hosted runner, so the `windows-role` action does it in the
