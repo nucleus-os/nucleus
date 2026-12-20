@@ -153,8 +153,9 @@ Require no destruction of borrowed handles, leaks or duplicate releases.
 Use the existing renderer and host fixtures with validation enabled.
 Hold render completion, copy completion, client release and scanout
 retirement independently. Verify that reuse waits for all relevant uses
-and unrelated targets progress. Include headless validation, Linux
-cross-device copy and Android swapchain replacement where applicable.
+and unrelated targets progress. Include headless validation, the Linux
+copy into a virtual display and Android swapchain replacement where
+applicable.
 Repeat owner movement and shutdown under thread sanitization.
 
 Run the [borrow checks](#dispatch-and-borrowing) and add

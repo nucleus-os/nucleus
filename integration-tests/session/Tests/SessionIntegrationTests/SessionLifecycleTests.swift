@@ -30,6 +30,23 @@ extension SessionTests {
             Self.expectNothingRemains(connectors: 1, cycle: 0)
         }
 
+        /// A device the compositor refuses ends the session before it takes
+        /// the seat, and whoever ran `nucomp session` reads why on its
+        /// terminal.
+        @Test func aRefusedRenderDeviceEndsTheSessionWithItsReason() async throws {
+            // vkms has no GPU of its own, so its primary node renders nothing.
+            var named = ""
+            let refused = try await TestSession.refusedStart { display in
+                named = display
+                return display
+            }
+            #expect(refused.termination != "exited 0", "\(refused.output)")
+            #expect(
+                refused.output.contains("cannot start: \(named) is not a GPU's DRM render node"),
+                "\(refused.output)")
+            Self.expectNothingRemains(connectors: 1, cycle: 0)
+        }
+
         @Test func theControlSocketObservesTheRunningSession() async throws {
             try await TestSession.run(connectors: 2) { session in
                 let frames = try await Self.firstPresentation(of: session)

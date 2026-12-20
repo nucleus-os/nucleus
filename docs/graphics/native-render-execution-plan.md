@@ -259,8 +259,8 @@ active scanout, pending readback or external consumer.
 
 Exercise the compositor cases in the [production matrix](native-render-qualification.md#production-matrix)
 before replacing an operation. Freeze the selected operations and costs
-for display composition Phases 4 and 5. Then calibrate scheduling and
-complete display composition Phase 6. Repeat the matrix with the resulting
+for display composition Phase 4. Then calibrate scheduling and
+complete display composition Phase 5. Repeat the matrix with the resulting
 assignments and clock policy, including an unexpected fallback to GPU
 composition, before late sampling.
 If no native operation qualified, prove the same matrix on the retained

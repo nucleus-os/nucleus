@@ -1211,7 +1211,7 @@ and 16), then GPU work stayed within 0.43–0.55 ms. Both runs sampled
 2535/10501 MHz. Samples cannot date the clock transition precisely.
 The faster first replacement versus 57.16 ms under a cold lease came
 with only 35 flips versus 59. Preserve the shipped policy until the
-[automatic clock gate](../desktop/compositor/display-composition-plan.md#phase-6--meet-deadlines-with-automatic-gpu-clocks)
+[automatic clock gate](../desktop/compositor/display-composition-plan.md#phase-5--meet-deadlines-with-automatic-gpu-clocks)
 passes. These observations establish neither a driver threshold nor
 an energy advantage.
 
@@ -1274,7 +1274,8 @@ compares a rewrapped XRGB8888 image with a full draw after intervening
 changes. The [history tests](../../desktop/compositor/Tests/CompositorRendererLinuxTests/FinalPassTests.swift)
 check skipped slots, abandoned recordings, pipeline changes and full
 invalidation. Keep ten-bit equality and same-device KMS pixel validation
-open. Virtual KMS writeback exercises the cross-device path.
+open. Virtual KMS writeback exercises the copy into a display without a
+GPU.
 
 #### Physical resize with per-image repair
 
@@ -1743,7 +1744,7 @@ disabled.
 | Padded SHM, arbitrary X, premultiplied alpha, DMA-BUF and external textures | Correct channels, acquire before use, bounded uploads and release after the final reader |
 | SDR, wide gamut, HDR, night light, profile and output replacement | Match the [color contract](../architecture/nucleus-runtime-architecture.md#output-color), including quantization, dithering and the capture point |
 | Screen and window capture, exclusion changes, lock during queued work | Correct authorization, cursor, timestamps and completion, no stale pixels in exports or reused storage |
-| Mixed refresh, PRIME, saturation, held acquire or flip, hot unplug and device loss | Independent progress, bounded storage, no early or duplicate retirement, cleanup after partial submission |
+| Mixed refresh, a virtual display's copy, saturation, held acquire or flip, hot unplug and device loss | Independent progress, bounded storage, no early or duplicate retirement, cleanup after partial submission |
 | Drawable starvation, Android surface recreation and application shutdown | No blocked UI owner, stale target access or leaked device children |
 
 Check exact pixels for byte-preserving operations. For filtered edges and
@@ -1771,7 +1772,7 @@ with transfer destination usage. At Skia `8545bf8ac90e` this excludes
 host image copy. `Recorder::updateBackendTexture` stages the full image
 in a mapped transfer buffer and records a buffer-to-texture copy. A
 reused texture still incurs that work. On vkms the
-[PRIME copy](../../backends/vulkan/Sources/RendererVulkan/DmaBufImageCopy.swift)
+[display copy](../../backends/vulkan/Sources/RendererVulkan/DmaBufImageCopy.swift)
 then moves the rendered output into linear memory. Its semaphore signals
 the KMS fence. Capture after presentation has a separate readback and
 worker write.
@@ -1829,8 +1830,9 @@ read, staging, Graphite GPU time and display copy were 3.66, 1.97, 6.47
 and 4.89 ms respectively. The read finished at least 3.33 ms before
 composition. The eight misses spent 7.93 ms in Graphite and 5.67 ms in
 the display copy at the median. A subsequent run without the temporary
-probes missed 22 of 500 targets. Keep both counts as diagnostics. Compare
-on a native output before applying this cost to a device without PRIME.
+probes missed 22 of 500 targets. Keep both counts as diagnostics. A
+native output copies nothing: compare on one before applying this cost
+to it.
 
 ### Input and GPU performance
 
@@ -2388,9 +2390,9 @@ before the key even as readiness improved from 19.33 to 6.75 ms.
 Graphite and the display copy account for the largest timing changes.
 The RTX 4070 Ti regressed at full link speed while the host desktop
 spanned both GPUs. These runs cannot separate clock changes from
-contention or establish the cause of the host's input delays. Repeat
-the [GPU placement comparison](../desktop/compositor/compositor-hardware-qualification.md#gpu-placement)
-on an exclusive physical seat before drawing hardware conclusions.
+contention or establish the cause of the host's input delays, and they
+support no hardware conclusion. Nucleus renders only on the
+[GPU that drives the display](../desktop/compositor/compositor-hardware-qualification.md#gpu-placement).
 
 ### Rendering and displaying on the RTX 4090
 
@@ -2810,7 +2812,7 @@ images and preserve transition captures, release and rollback.
 For fully changing images compare bounded preparation before the latch
 with the current single recording. Charge storage until the last GPU
 reader retires. Measure discarded work, input latency and presentation
-together. For [GPU policy](../desktop/compositor/display-composition-plan.md#phase-6--meet-deadlines-with-automatic-gpu-clocks)
+together. For [GPU policy](../desktop/compositor/display-composition-plan.md#phase-5--meet-deadlines-with-automatic-gpu-clocks)
 include sustained client updates without input, the first frame and
 return to idle. Require power and idle measurements before changing policy.
 Backend replacement and desktop qualification still require their
@@ -3811,7 +3813,7 @@ untraced control remain unmeasured.
 
 **Decision.** Moving owners need not wait for a DMA-BUF deadline. Keep
 the whole image as the failing control for render Phase 3 and the other
-two as passing ones. Resolve the failure in [display composition Phase 6](../desktop/compositor/display-composition-plan.md#phase-6--meet-deadlines-with-automatic-gpu-clocks).
+two as passing ones. Resolve the failure in [display composition Phase 5](../desktop/compositor/display-composition-plan.md#phase-5--meet-deadlines-with-automatic-gpu-clocks).
 
 ## Adoption record
 

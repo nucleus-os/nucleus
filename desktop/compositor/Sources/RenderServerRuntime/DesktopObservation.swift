@@ -234,7 +234,7 @@ package final class DesktopObservation: DesktopModelObserver {
             plane.cursorPlane = decision.cursorPlane
             plane.planeConversion = decision.planeConversion
             plane.linkLimit = decision.linkLimit
-            plane.transfer = plane.direct ? "client" : (decision.copy ? "prime-copy" : "shared")
+            plane.transfer = plane.direct ? "client" : (decision.copy ? "copy" : "shared")
         }
         records[id]?.pending = (submission.submissionID, plane)
         records[id]?.path?.accepted &+= 1

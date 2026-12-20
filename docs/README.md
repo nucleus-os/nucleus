@@ -144,7 +144,8 @@ verification below.
    qualify the cursor plane independently of frame recording and repeat
    the software fallback checks.
 9. Complete render concurrency Phases 4 through 7 in order.
-   - Open Phase 4 with Swift Vulkan Phase 5 on the cross-device copy.
+   - Open Phase 4 with Swift Vulkan Phase 5 on the copy into a display
+     without a GPU.
      Complete incremental rendering Phases 2 and 3, native render execution
      Phase 2 and visual primitives Phase 2. Represent display planes and
      authorized copies in the same graph. Qualify draw encoding in
@@ -154,14 +155,14 @@ verification below.
    - Evaluate presentation relationships per target in Phase 5.
    - In Phase 6 complete incremental rendering Phase 4 and visual primitives
      Phase 3. Select GPU operations in native execution Phase 4. Complete
-     display composition Phases 4 and 5 for hardware planes and cross-GPU
-     scanout. Calibrate scheduling, complete display composition Phase 6
+     display composition Phase 4 for hardware planes. Calibrate
+     scheduling, complete display composition Phase 5
      for power and close native execution Phase 4 on the integrated paths.
    - Qualify delegated continuous interaction and late sampling in Phase 7.
 10. Complete desktop concurrency Phases 6 and 7. Prove shutdown, secure
     revocation and [responsiveness under contention](graphics/render-benchmarking.md#desktop-responsiveness).
     Complete desktop memory safety Phase 3 with desktop concurrency Phase 6.
-    Run display composition Phase 7 across these two desktop phases.
+    Run display composition Phase 6 across these two desktop phases.
 11. Resume [view pixel alignment](frameworks/ui/view-pixel-alignment-plan.md) at Phase 5.
     Complete painted layers, Xwayland, cursors, capture and view alignment.
     Complete visual primitives Phase 4 with pixel alignment Phase 9.

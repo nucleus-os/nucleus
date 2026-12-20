@@ -709,10 +709,10 @@ The desktop's tests fall in the three tiers of the
 - **KMS** tests run `session-kms` and the `gpu-drm` lane where a GPU render
   node is, since the renderer's device contract needs
   `VK_EXT_physical_device_drm`, which hosted runners' lavapipe lacks. A
-  behavior gets a KMS test when only the executables, DRM commits, PRIME,
-  libinput, or supervision reach it. Each session takes the test seat in
-  turn, so a test takes only the samples its checks need. It judges
-  behavior and reports no GPU time or frame pacing.
+  behavior gets a KMS test when only the executables, DRM commits, the
+  copy into a virtual display, libinput, or supervision reach it. Each
+  session takes the test seat in turn, so a test takes only the samples its
+  checks need. It judges behavior and reports no GPU time or frame pacing.
 - **Seat** tests run `session-seat` only on a developer's machine, at its
   own request, for what vkms cannot model: real scanout and planes, VRR,
   HDR links, hotplug and VT switching. They also take every

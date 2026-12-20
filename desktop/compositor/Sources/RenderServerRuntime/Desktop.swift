@@ -398,7 +398,7 @@ extension Desktop: OutputPresentationSink {
             Trace.plot("frame.revision", frame.revision)
             Trace.plot("frame.in_flight", UInt64(acceptedFrames.count))
             Trace.plot("frame.direct", UInt64(submission.directScanout ? 1 : 0))
-            Trace.plot("frame.prime", UInt64(reply.decision?.copy == true ? 1 : 0))
+            Trace.plot("frame.copy", UInt64(reply.decision?.copy == true ? 1 : 0))
             Trace.plot("frame.pipelines", submission.compiledPipelines)
             Trace.plot("frame.views", UInt64(submission.contributions.count))
             if let timing = display?.clock.composing, timing.request == reply.request {

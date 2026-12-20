@@ -620,7 +620,7 @@ internal import VulkanC
                 return nil
             }
             return SlotDrawing(ScanoutSlot(buffer: buffer, framebuffer: framebuffer))
-        case .prime(let render):
+        case .copied(let render):
             // The GPU renders in its own memory and layout, then copies the
             // frame into linear system memory the display device reads.
             guard

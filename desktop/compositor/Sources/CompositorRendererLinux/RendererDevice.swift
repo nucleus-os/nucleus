@@ -201,10 +201,11 @@ enum ScanoutAllocation: Sendable {
     /// scanout on the display device, in any layout both take, and clients'
     /// buffers can be scanned out directly.
     case native(GbmDeviceLifetime)
-    /// Another device displays the renderer's frames, as a virtual display or
-    /// a panel wired to another GPU does: buffers are allocated linear on the
-    /// render GPU and imported into the display device (PRIME).
-    case prime(render: GbmDeviceLifetime)
+    /// A display device with no GPU of its own, such as a virtual display or a
+    /// USB dock, shows copies of the renderer's frames: buffers are allocated
+    /// linear on the render GPU and imported into the display device. Another
+    /// GPU's display is never one; device resolution refuses it.
+    case copied(render: GbmDeviceLifetime)
 }
 
 /// Why KMS presentation of a GPU's frames could not come up.
@@ -240,8 +241,9 @@ extension DRMScanoutPresenter {
     /// of its frames on the primary node `displayFd` at `displayPath`, which
     /// the presenter adopts, each on a thread of its own. `close` ends that
     /// node on the main actor, after the last object using it is released: once
-    /// `end` returned and the presenter is gone, or when bring-up fails. When
-    /// the renderer's GPU is not the display device's own, each frame is copied
+    /// `end` returned and the presenter is gone, or when bring-up fails. The
+    /// display device is the renderer's GPU, or a device with no GPU of its
+    /// own, which device resolution alone admits: each frame is then copied
     /// into a linear DMA-BUF the display device imports.
     ///
     /// `answers` carries what the renderer and the display have to say.
@@ -321,18 +323,18 @@ extension ScanoutAllocation {
         guard let render = GbmDeviceLifetime(drm: renderer.device) else {
             throw .noGBM(device: renderPath)
         }
-        self = .prime(render: render)
+        self = .copied(render: render)
     }
 
     /// Whether scanout buffers cross from the render GPU to the display.
     var crossesDevices: Bool {
-        if case .prime = self { true } else { false }
+        if case .copied = self { true } else { false }
     }
 
     var name: String {
         switch self {
         case .native: "native"
-        case .prime: "prime"
+        case .copied: "copy"
         }
     }
 }

@@ -217,7 +217,7 @@ pause, resume and close with the context. Keep seat authorization on its
 owner. Select one production implementation.
 
 Preserve the ordered activity and authorized interaction signals needed to
-[measure GPU demand](compositor/display-composition-plan.md#phase-6--meet-deadlines-with-automatic-gpu-clocks)
+[measure GPU demand](compositor/display-composition-plan.md#phase-5--meet-deadlines-with-automatic-gpu-clocks)
 later. Input acquisition makes no display or power decisions.
 
 Preserve key, modifier, button, gesture, touch, tablet, device and pointer
@@ -301,7 +301,7 @@ output. Keep new or recovered outputs blank or secured until covered.
 Preserve the locked state across shell failure. Treat inability to establish
 secure coverage as failure and never report a successful lock prematurely.
 
-Start [display composition Phase 7](compositor/display-composition-plan.md#phase-7--qualify-the-combined-policy)
+Start [display composition Phase 6](compositor/display-composition-plan.md#phase-6--qualify-the-combined-policy)
 here. Interrupt each combination of pending and front planes, GPU reads
 and copies during renderer replacement. Verify every plane is replaced
 or disabled before secure acknowledgement. Reject old display offers

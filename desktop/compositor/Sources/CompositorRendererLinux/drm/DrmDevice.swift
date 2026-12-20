@@ -119,6 +119,12 @@ package enum DrmSelectionError: Error, Equatable, CustomStringConvertible {
     /// The named display device has no GPU of its own to render on, as a
     /// virtual display does not: a render device must be named with it.
     case displayHasNoRenderNode(String)
+    /// The named display device belongs to the GPU of `gpu`, and another GPU
+    /// was named to render: a GPU renders only for the displays it drives.
+    case displayBelongsToAnotherGPU(display: String, gpu: String, render: String)
+    /// The named GPU drives no display while the GPUs of `displayGPUs` do: a
+    /// GPU renders only for the displays it drives.
+    case renderGPUDrivesNoDisplay(render: String, displayGPUs: [String])
 
     package var description: String {
         switch self {
@@ -130,6 +136,13 @@ package enum DrmSelectionError: Error, Equatable, CustomStringConvertible {
         case .noPrimaryNode(let render): "the GPU of \(render) has no primary node to display on"
         case .displayHasNoRenderNode(let display):
             "\(display) has no GPU of its own; name the GPU to render on with --render-device"
+        case .displayBelongsToAnotherGPU(let display, let gpu, let render):
+            "\(display) is driven by the GPU of \(gpu), not by \(render). Nucleus renders on "
+                + "the GPU that drives the display: name --render-device \(gpu) or leave it out"
+        case .renderGPUDrivesNoDisplay(let render, let displayGPUs):
+            "the GPU of \(render) drives no display; the GPU of "
+                + "\(displayGPUs.joined(separator: " and of ")) does. Nucleus renders on the GPU "
+                + "that drives the display: name that GPU with --render-device or leave it out"
         }
     }
 }
@@ -155,10 +168,15 @@ func selectDrmDevice(
 }
 
 /// Resolve the device a session displays on and the GPU it renders on from
-/// what the configuration names, as canonical node paths:
-/// - both named: the render node must be a GPU's; the display device is any
-///   KMS device, such as a virtual display;
-/// - only the render node: that GPU displays too;
+/// what the configuration names, as canonical node paths. A GPU renders only
+/// for the displays it drives itself, or for a display device with no GPU of
+/// its own, such as a virtual display or a USB dock, which takes a copy of
+/// each frame. Rendering for another GPU's display is refused here, before
+/// the session takes its seat:
+/// - both named: the render node must be a GPU's, and the display device
+///   that GPU's own or one with no GPU;
+/// - only the render node: that GPU displays too, and must drive a display
+///   when another GPU does;
 /// - only the display device: it must be a GPU, which renders too;
 /// - neither: the selection policy chooses the GPU, which does both.
 func resolveDrmDevices(
@@ -170,7 +188,24 @@ func resolveDrmDevices(
         guard let named = candidates.first(where: { $0.renderPath == render }) else {
             return .failure(.notAGPURenderNode(render))
         }
-        if let display { return .success(DrmDiscovery(primaryPath: display, renderPath: render)) }
+        if let display {
+            if let owner = candidates.first(where: { $0.primaryPath == display }),
+                owner.renderPath != render
+            {
+                return .failure(
+                    .displayBelongsToAnotherGPU(
+                        display: display, gpu: owner.renderPath, render: render))
+            }
+            return .success(DrmDiscovery(primaryPath: display, renderPath: render))
+        }
+        if named.connectedDisplayCount == 0 {
+            let displayGPUs = candidates.filter { ($0.connectedDisplayCount ?? 0) > 0 }
+            if !displayGPUs.isEmpty {
+                return .failure(
+                    .renderGPUDrivesNoDisplay(
+                        render: render, displayGPUs: displayGPUs.map(\.renderPath)))
+            }
+        }
         gpu = named
     } else if let display {
         guard let owner = candidates.first(where: { $0.primaryPath == display }) else {

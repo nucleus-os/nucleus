@@ -213,7 +213,7 @@ import Testing
         try requireTrue(presented == 1, "the first frame never flipped")
 
         // Reject two recordings before the next real commit. Both must
-        // get the spare slot, including its PRIME destination.
+        // get the spare slot, including its copy's destination.
         let generation = try requireValue(presenter.outputs[id], "missing binding").generation
         let cancel: @Sendable (ScanoutRenderer) throws -> UInt32 = { frames in
             _ = try requireValue(frames.acquireTarget(id), "no spare target")
@@ -251,7 +251,7 @@ import Testing
             #expect(revoked)
         }
 
-        // Withdraw the binding's authority after the GPU and PRIME copy were
+        // Withdraw the binding's authority after the GPU work and its copy were
         // submitted.
         do {
             let current = try requireValue(store.publishScene(), "no room for the scene")

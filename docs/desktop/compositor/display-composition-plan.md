@@ -4,8 +4,12 @@ Status: active. Phase 1 is open. Output queries distinguish accepted and
 displayed paths. Finish each [hardware control](compositor-hardware-qualification.md#presentation-failure-cases)
 before the phase here that changes its path.
 Complete Phases 2 and 3 here at the end of Phase 3 of [render concurrency](../../graphics/render-concurrency-and-presentation-pipeline-plan.md).
-Use the execution graph built in render Phase 4. Complete Phases 4–6
-here in render Phase 6 and Phase 7 in desktop concurrency Phases 6 and 7.
+Use the execution graph built in render Phase 4. Complete Phases 4 and 5
+here during render Phase 6, and Phase 6 here during desktop concurrency
+Phases 6 and 7.
+The GPU that drives each output renders for it; a display without a GPU
+of its own takes a copy. Nothing here composes on one GPU for another's
+display.
 The [execution order](../../README.md#compositor-responsiveness-and-display-correctness)
 owns the sequence across plans.
 
@@ -56,8 +60,7 @@ cached import cannot override either decision.
 Moving the render and display owners does not wait for these [display measurements](../../graphics/render-benchmarking.md#compare-display-paths).
 Freeze each control before the phase that changes its path. The client
 pool and its imports precede Phase 2. Plane promotion, shared bandwidth
-and link depth precede Phase 4. Device crossing precedes Phase 5 and
-idle power precedes Phase 6.
+and link depth precede Phase 4, and idle power precedes Phase 5.
 
 Trace a rotating client pool from buffer creation through attachment,
 acquire, display, capture and final release. Separate the cost of probing
@@ -68,15 +71,14 @@ Establish the current [single-plane](direct-scanout.md) and composed
 controls. Replay the [presentation failure cases](compositor-hardware-qualification.md#presentation-failure-cases)
 before optimizing them and on each new path. Trace a game through a
 volume change, video under subtitles, floating video over a static
-desktop, a forced PRIME copy and a first drag after idle. Record the
+desktop and a first drag after idle. Record the
 actual surface tree and candidate rejection reason. A video flattened
 into a client's image has no separate surface to promote. Use independent
 RGB fixtures for each separable case.
 
-Establish a [same-GPU baseline](compositor-hardware-qualification.md#gpu-placement)
-before forcing a split. Record which GPU rendered, which drove the
-connector and where each buffer crossed devices. Include input dispatch
-delays during continuous updates even when the output keeps its mode.
+Record the GPU that rendered and drove each connector. Include input
+dispatch delays during continuous updates even when the output keeps its
+mode.
 
 ### Explain the active display path
 
@@ -305,40 +307,7 @@ the display can blend the layer correctly. Preserve playback timing and
 HDR through composition when it cannot. Compare forced rejection, capture
 and lock transitions with full composition under the hardware procedure.
 
-## Phase 5 — Avoid the cross-device copy where it pays
-
-Prefer composition on the GPU driving each output when it supports the
-scene and meets the deadline. Today [device discovery](../../../desktop/compositor/Sources/CompositorRendererLinux/drm/DrmDevice.swift)
-chooses one pair at session startup and pairs a physical display with
-its own GPU by default. Reevaluate placement when a connector moves
-between GPUs. Respect explicit device selections. If a move changes
-the renderer, apply Phase 3's resource and lifetime rules. Compare the
-cost of importing client buffers locally with transferring the completed
-output, including contention on the other GPU.
-
-Keep the [qualified PRIME copy](../../graphics/swift-vulkan-bindings-plan.md#phase-5--prove-command-encoding-on-a-real-copy)
-as the control. Today [output setup](../../../desktop/compositor/Sources/CompositorRendererLinux/RendererTopology.swift)
-withholds direct scanout when render and display devices differ.
-Evaluate the actual client allocation on the display device. Start with
-one fullscreen image. Extend to Phase 4 assignments only after that passes.
-
-Offer a scanout tranche for the display device only for explicit layouts
-the plane accepts and the render device can sample for fallback and
-capture. Prove actual import, fence transfer and atomic acceptance for
-each candidate. Keep handles local to their device. Revoke stale feedback
-on topology changes and avoid reallocating client pools for transient
-overlay changes. Preserve independent display and copy retirement.
-
-**Gate.** On a physical device pair compare local composition, the PRIME
-copy and direct import for the same fullscreen workload. Require zero
-compositor transfer copies and composition submissions when an eligible
-uncaptured frame scans out directly. Measure remote reads, client
-rendering, power and latency where observable. Reject a
-route that shifts a greater cost elsewhere. Exercise a rejected modifier,
-late fence, capture, return to composition, hot unplug and loss of either
-device. Keep virtual KMS evidence separate from physical savings.
-
-## Phase 6 — Meet deadlines with automatic GPU clocks
+## Phase 5 — Meet deadlines with automatic GPU clocks
 
 Target responsive presentation without a privileged clock floor.
 Keep idle outputs quiescent. Never submit dummy work, poll the GPU
@@ -385,7 +354,7 @@ misses after idle, no regression during sustained work and prompt return
 to idle. Removing the privileged service did not establish these limits.
 Recalibrate deadlines and repeat the integrated native execution comparison.
 
-## Phase 7 — Qualify the combined policy
+## Phase 6 — Qualify the combined policy
 
 Run [lifecycle qualification](../desktop-concurrency-plan.md#phase-6--prove-cancellation-revocation-and-shutdown)
 after late sampling. Interrupt promotion, rejection, capture and recovery

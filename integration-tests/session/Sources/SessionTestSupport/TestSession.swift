@@ -188,14 +188,9 @@ package final class TestSession {
         self.runtime = runtime
         self.connectors = connectors
 
-        sessionID = String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(8))
-        directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("nucleus-test-session-\(sessionID)")
-        for path in ["", "home", "state"] {
-            try FileManager.default.createDirectory(
-                at: directory.appendingPathComponent(path), withIntermediateDirectories: true,
-                attributes: [.posixPermissions: 0o700])
-        }
+        let made = try Self.makeSessionDirectory()
+        sessionID = made.id
+        directory = made.directory
         Self.copyPipelineCaches(
             from: Self.keptPipelineCaches, to: Self.pipelineCaches(in: directory), as: sessionID)
         let configurationFile = directory.appendingPathComponent(
@@ -219,19 +214,11 @@ package final class TestSession {
             "session", "--status-file", directory.appendingPathComponent("status").path,
             "--wallpaper", wallpaper.path, "--xwayland", "/usr/bin/Xwayland",
         ]
-        var variables = environment
+        var variables = Self.sessionVariables(
+            environment, directory: directory, sessionID: sessionID)
         if let shell {
             arguments += ["--shell", shell]
             variables["NUCLEUS_SESSION_FIXTURE_DIRECTORY"] = directory.path
-        }
-        variables["XDG_RUNTIME_DIR"] = directory.path
-        variables["HOME"] = directory.appendingPathComponent("home").path
-        variables["NUCLEUS_SESSION_STATE_ROOT"] = directory.appendingPathComponent("state").path
-        variables["NUCLEUS_SESSION_ID"] = sessionID
-        for name in [
-            "WAYLAND_DISPLAY", "DISPLAY", "NUCLEUS_SESSION_RUNTIME_DIR", "NUCLEUS_CONTROL_SOCKET",
-        ] {
-            variables[name] = nil
         }
 
         switch tier {
@@ -300,6 +287,91 @@ package final class TestSession {
             try? await stop()
             throw error
         }
+    }
+
+    /// A new session's identity and the directory that holds its runtime
+    /// files, home and state, each open to its owner alone.
+    private static func makeSessionDirectory() throws -> (id: String, directory: URL) {
+        let id = String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(8))
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("nucleus-test-session-\(id)")
+        for path in ["", "home", "state"] {
+            try FileManager.default.createDirectory(
+                at: directory.appendingPathComponent(path), withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700])
+        }
+        return (id, directory)
+    }
+
+    /// The environment `nucomp session` runs in: the test's own, with the
+    /// session's runtime directory, home and state in `directory`, and
+    /// nothing that points at the developer's desktop.
+    private static func sessionVariables(
+        _ environment: [String: String], directory: URL, sessionID: String
+    ) -> [String: String] {
+        var variables = environment
+        variables["XDG_RUNTIME_DIR"] = directory.path
+        variables["HOME"] = directory.appendingPathComponent("home").path
+        variables["NUCLEUS_SESSION_STATE_ROOT"] = directory.appendingPathComponent("state").path
+        variables["NUCLEUS_SESSION_ID"] = sessionID
+        for name in [
+            "WAYLAND_DISPLAY", "DISPLAY", "NUCLEUS_SESSION_RUNTIME_DIR", "NUCLEUS_CONTROL_SOCKET",
+        ] {
+            variables[name] = nil
+        }
+        return variables
+    }
+
+    /// How `nucomp session` ended when it did not start, and what it printed.
+    package struct RefusedStart {
+        /// `exited N` or `killed by signal N`.
+        package let termination: String
+        /// The supervisor's and the compositor's output, as a terminal shows it.
+        package let output: String
+    }
+
+    /// Run `nucomp session` on a vkms device of one connector, naming
+    /// `renderDevice(displayNode)` to render for it, and wait for the session
+    /// to end on its own, as one does whose devices the compositor refuses.
+    /// A session still running after 60 s is stopped and fails the call. The
+    /// vkms device is gone when this returns or throws. KMS tier only.
+    package static func refusedStart(
+        renderDevice: (_ displayNode: String) -> String
+    ) async throws -> RefusedStart {
+        let environment = ProcessInfo.processInfo.environment
+        guard let runtime = environment["NUCLEUS_TEST_SESSION_RUNTIME"] else {
+            throw TestSessionFailure(
+                "NUCLEUS_TEST_SESSION_RUNTIME is not set; session tests run in Collider's "
+                    + "session-kms lane")
+        }
+        let (sessionID, directory) = try makeSessionDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let log = directory.appendingPathComponent("session.log")
+        let displayNode = try await startVirtualDisplay(connectors: 1)
+        var variables = sessionVariables(environment, directory: directory, sessionID: sessionID)
+        variables["LIBSEAT_BACKEND"] = "noop"
+        let process: TestProcess
+        do {
+            process = try TestProcess(
+                executable: runtime + "/bin/nucomp",
+                arguments: [
+                    "session", "--display-device", displayNode,
+                    "--render-device", renderDevice(displayNode), "--seat", seat,
+                    "--startup-timeout-seconds", "60", "--", runtime + "/bin/NucleusCompositor",
+                ],
+                environment: variables, log: log)
+        } catch {
+            try? await stopVirtualDisplay(connectors: 1)
+            throw error
+        }
+        let ended = await process.wait(seconds: 60)
+        if !ended { await process.stop(grace: 20) }
+        let output = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
+        try await stopVirtualDisplay(connectors: 1)
+        guard ended, let termination = process.termination else {
+            throw TestSessionFailure("the session ran for 60 s instead of refusing:\n\(output)")
+        }
+        return RefusedStart(termination: termination, output: output)
     }
 
     /// Wait until the compositor added the session's keyboard and pointer,

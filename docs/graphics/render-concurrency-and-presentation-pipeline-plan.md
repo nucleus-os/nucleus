@@ -198,9 +198,9 @@ Earlier builds passed them through worker threads, which skipped
 refreshes at random.
 
 Every other baseline freezes before the phase that changes it. Drawing,
-paint and shell workloads precede Phase 4. Client promotion, device
-crossing and idle power precede [display composition](../desktop/compositor/display-composition-plan.md)
-Phases 4, 5 and 6 in that order. [Native execution Phase 1](native-render-execution-plan.md#phase-1--attribute-the-existing-frame)
+paint and shell workloads precede Phase 4. Client promotion and idle
+power precede [display composition](../desktop/compositor/display-composition-plan.md)
+Phases 4 and 5 in that order. [Native execution Phase 1](native-render-execution-plan.md#phase-1--attribute-the-existing-frame)
 and [display composition Phase 1](../desktop/compositor/display-composition-plan.md#phase-1--measure-the-work-behind-each-presentation)
 own those controls. Preserve the same scene and workload identities
 through the later encoder and display comparisons.
@@ -223,7 +223,7 @@ outlasts a refresh, so Phase 3 cannot recover these frames by moving
 owners. A DMA-BUF client and a client that changes a few rows [hold their refresh](native-render-qualification.md#changed-rows-and-images-the-gpu-drew)
 in the lowest clock state, so the failure is limited to large SHM
 uploads. Compare the same clock state before and after the move. Carry
-the failure into [display composition Phase 6](../desktop/compositor/display-composition-plan.md#phase-6--meet-deadlines-with-automatic-gpu-clocks).
+the failure into [display composition Phase 5](../desktop/compositor/display-composition-plan.md#phase-5--meet-deadlines-with-automatic-gpu-clocks).
 It does not justify a clock floor.
 
 Establish the [application and shell traces](render-benchmarking.md#application-and-shell-traces)
@@ -261,9 +261,10 @@ scanout-only pass perform composition work.
 Apply the [desktop measurement protocol](render-benchmarking.md#desktop-responsiveness)
 after isolation work. Vary total retained nodes independently of changed
 nodes. Include cursor-only motion, a one-window drag, one dirty leaf in
-a large stable tree, full invalidation, output replacement and multi-device
-PRIME copies. Attribute cost to queue wait, computation, allocation, lock
-contention, scheduler delay or external waits. Include cold and warm runs.
+a large stable tree, full invalidation, output replacement and the copy
+into a display without a GPU. Attribute cost to queue wait, computation,
+allocation, lock contention, scheduler delay or external waits. Include
+cold and warm runs.
 
 Use [Wayland delivery](render-benchmarking.md#wayland-session-delivery)
 as a simultaneous foreground probe. Measure input to handler, handler to
@@ -563,8 +564,8 @@ without serializing unrelated frame preparation.
    sampled content, damage, synchronization and scanout or composition
    resources. Use typed handles to owned allocations. A direct frame skips
    composition and can bypass GPU submission entirely. A copy adds a
-   separate GPU use. For PRIME, track the render image, transferred image
-   and display import separately.
+   separate GPU use. For a display without a GPU, track the render image,
+   its copy and the display import separately.
 4. The display owner validates authorization and generations immediately
    before commit. Serialize cursor, primary and overlay planes, writeback,
    VRR and modeset changes on the same CRTC. Keep topology changes coherent
@@ -646,8 +647,8 @@ sanitizer tests. Exercise repeated bring-up and shutdown and device-loss failure
 paths. Use Collider's runtime, GPU and Android lanes for the affected hosts.
 
 Require page-flip processing, owner-local retirement and cursor service
-while the UI actor or recording is stalled. Test one render device driving
-two outputs and a distinct display device importing via PRIME. Exercise
+while the UI actor or recording is stalled. Test one GPU driving two
+outputs, and a virtual display taking its copies. Exercise
 rejection before commit, accepted commit followed by unplug and late
 completion after replacement. Verify no duplicate reactor registration
 or synchronous return path. Require no device memory allocation, release
@@ -669,7 +670,8 @@ new baseline before desktop concurrency Phases 4 and 5.
 ## Phase 4 — Schedule outputs independently and split frame stages
 
 First complete [Swift Vulkan Phase 5](swift-vulkan-bindings-plan.md#phase-5--prove-command-encoding-on-a-real-copy)
-on the existing cross-device copy and refresh the measurement control.
+on the existing copy into a display without a GPU and refresh the
+measurement control.
 
 Complete [incremental rendering](incremental-scene-rendering-plan.md)
 Phases 2 and 3 here, then [native execution Phase 2](native-render-execution-plan.md#phase-2--give-nucleus-control-of-execution)
@@ -836,8 +838,8 @@ Complete [residency and scheduling](incremental-scene-rendering-plan.md)
 Phase 4, then [materials](visual-primitives-and-materials-plan.md) Phase 3.
 Select operations in [native execution Phase 4](native-render-execution-plan.md#phase-4--qualify-production-desktop-composition)
 on those workloads. Hold the encoder fixed through [display composition](../desktop/compositor/display-composition-plan.md)
-Phases 4 and 5. Qualify plane assignment, then cross-device import.
-Calibrate the following policy on the resulting paths.
+Phase 4. Qualify plane assignment and calibrate the following policy on
+the resulting paths.
 
 Every output presentation request carries its clock's `FrameTarget` (the
 target presentation, submission deadline, and refresh interval or variable
@@ -850,14 +852,15 @@ one or two frames as the presentation policy declares.
 
 Calculate the latest useful preparation start by subtracting measured
 preparation, recording, queue delay and a safety margin from the submission
-deadline. Use a separate estimate per output and path, including PRIME and
-capture. Track prediction error. Define a bounded cold-start estimate,
-reset stale samples after a mode or device change and avoid counting
-the same margin twice. Respect a variable-refresh target's actual window.
-Finish speculative work only if it cannot delay a more urgent eligible
-frame. Preserve the existing commit latch even if preparation starts
-earlier. Incorporate a newly eligible commit by invalidating affected work
-at the latch. Never silently advance the client cutoff.
+deadline. Use a separate estimate per output and path, including the copy
+into a display without a GPU and capture. Track prediction error. Define a
+bounded cold-start estimate, reset stale samples after a mode or device
+change and avoid counting the same margin twice. Respect a
+variable-refresh target's actual window. Finish speculative work only if
+it cannot delay a more urgent eligible frame. Preserve the existing commit
+latch even if preparation starts earlier. Incorporate a newly eligible
+commit by invalidating affected work at the latch. Never silently advance
+the client cutoff.
 
 Coalesce unpublished snapshots and reject obsolete prepared frames. When work
 cannot meet its deadline, prefer the newest semantically complete frame and
@@ -872,7 +875,7 @@ Measure the cold GPU cost of useful work separately from contention
 under the current [clock policy](../architecture/nucleus-runtime-architecture.md#gpu-clocks).
 Include atomic validation, rejection and the cost of switching to composition
 in the latest safe start. Keep fence deadlines. After calibrating each path,
-complete [display composition Phase 6](../desktop/compositor/display-composition-plan.md#phase-6--meet-deadlines-with-automatic-gpu-clocks)
+complete [display composition Phase 5](../desktop/compositor/display-composition-plan.md#phase-5--meet-deadlines-with-automatic-gpu-clocks)
 and close native execution Phase 4 with the integrated comparison.
 
 Gate this phase with deterministic scheduler tests for fixed refresh, variable

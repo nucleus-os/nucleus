@@ -147,7 +147,8 @@ generations in use and they may finish in either order.
 Each binding owns an [output buffer pool](../../../backends/skia/Sources/Renderer/render/OutputBuffer.swift).
 Only a free slot can be reserved. Cancellation before submission returns
 it immediately. GPU submission retains the reservation through render
-and PRIME transfer completion, including on export failure or rejection.
+completion and that of any copy into a display without a GPU, including
+on export failure or rejection.
 A refused transfer leaves its binary signal with that frame. The next
 writer gets a fresh semaphore. KMS independently retains each accepted
 reservation through the replacing flip or confirmed disablement.

@@ -39,7 +39,7 @@ and respect each host's device restrictions.
 | --- | --- | --- |
 | KWin with Plasma and Mutter with GNOME | Daily workflows, pacing, scale, capture, power and recovery | Include their normal shell and services in desktop runs. |
 | Sway with wlroots | Input, tiling, mixed outputs and fullscreen | Compare common actions and declare differences in decoration and effects. |
-| niri with Smithay | Drag reversals, mixed-refresh pacing, fractional scale and GPU placement | Match client motion across displays. Record native scrolling transitions separately from common window operations. |
+| niri with Smithay | Drag reversals, mixed-refresh pacing and fractional scale | Match client motion across displays. Record native scrolling transitions separately from common window operations. |
 | Umbriel with wlroots and UmbrielFX | Animated windows, translucent surfaces, fullscreen overlays and sharing | Include Noctalia for desktop workflows. Record its version and keep native shell interactions separate from the common client workload. |
 | Gamescope | Fullscreen pacing, input latency, scaling and gaming overhead | Record standalone and nested sessions separately. Name the outer compositor for every nested run. |
 | Hyprland | Animation interruption, blur, shadows and frame pacing under GPU pressure | Limit the comparison to motion and effects. Record the affected area, duration and visible effect. |
@@ -80,9 +80,10 @@ result.
 Pin reference packages, identify the actual executables, record package
 sources and hashes and acquire dependencies on the host. Record resolved
 Smithay and wlroots versions, the UmbrielFX revision, downstream patches,
-renderer, shell and portal backend. Verify [GPU placement](compositor/compositor-hardware-qualification.md#gpu-placement)
-from the running session. Separate same-device results from transfers
-between GPUs, including after a hotplug or restart.
+renderer, shell and portal backend. Verify from the running session that
+every desktop renders on the [GPU that drives the display](compositor/compositor-hardware-qualification.md#gpu-placement),
+as Nucleus does, including after a hotplug or restart. Exclude a run that
+moves frames between GPUs.
 
 Use isolated session directories, profiles and buses. Keep other desktops' settings,
 credentials and running sessions untouched. Serialize physical runs on
@@ -130,7 +131,7 @@ synchronization and queue depth. Label the result as an end-to-end path
 difference when presentation backends differ. Never infer compositor CPU
 cost by subtracting two frame rates. Verify scanout with independent
 evidence. Separate single-plane, multi-plane, mixed and fully composed
-frames. Identify cross-device copies independently. Match the visible
+frames. Match the visible
 overlay and its timing even where desktops use different plane assignments.
 
 **Gate.** Run the applicable matched cases on KWin, Mutter, Sway, niri,

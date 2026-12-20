@@ -132,4 +132,58 @@ import Testing
             resolveDrmDevices(from: [headless], display: nil, render: nil)
                 == .failure(.noPrimaryNode(render: "/dev/dri/renderD130")))
     }
+
+    /// A GPU renders only for the displays it drives, or for a display device
+    /// with no GPU: naming one GPU to render for another's display fails
+    /// before anything opens, naming the GPU that drives it.
+    @Test func aGPURendersOnlyForTheDisplaysItDrives() {
+        let display = Self.candidate(
+            "/dev/dri/renderD128", primary: "/dev/dri/card1", connectedDisplays: 1)
+        let other = Self.candidate(
+            "/dev/dri/renderD129", primary: "/dev/dri/card2", connectedDisplays: 0)
+        let gpus = [display, other]
+
+        #expect(
+            resolveDrmDevices(from: gpus, display: "/dev/dri/card1", render: "/dev/dri/renderD129")
+                == .failure(
+                    .displayBelongsToAnotherGPU(
+                        display: "/dev/dri/card1", gpu: "/dev/dri/renderD128",
+                        render: "/dev/dri/renderD129")))
+        #expect(
+            resolveDrmDevices(from: gpus, display: nil, render: "/dev/dri/renderD129")
+                == .failure(
+                    .renderGPUDrivesNoDisplay(
+                        render: "/dev/dri/renderD129", displayGPUs: ["/dev/dri/renderD128"])))
+
+        // The GPU that drives the display, named either way, does both.
+        let own = DrmDiscovery(primaryPath: "/dev/dri/card1", renderPath: "/dev/dri/renderD128")
+        #expect(
+            resolveDrmDevices(from: gpus, display: "/dev/dri/card1", render: "/dev/dri/renderD128")
+                == .success(own))
+        #expect(
+            resolveDrmDevices(from: gpus, display: nil, render: "/dev/dri/renderD128")
+                == .success(own))
+        #expect(resolveDrmDevices(from: gpus, display: nil, render: nil) == .success(own))
+
+        // A display device with no GPU of its own, such as vkms, takes the
+        // frames of whichever GPU is named.
+        #expect(
+            resolveDrmDevices(from: gpus, display: "/dev/dri/card0", render: "/dev/dri/renderD129")
+                == .success(
+                    DrmDiscovery(primaryPath: "/dev/dri/card0", renderPath: "/dev/dri/renderD129")))
+
+        // With no display connected anywhere, as before one is plugged in, any
+        // GPU may be named.
+        let dark = [
+            display, Self.candidate("/dev/dri/renderD129", primary: "/dev/dri/card2"),
+        ].map { candidate in
+            var candidate = candidate
+            candidate.connectedDisplayCount = 0
+            return candidate
+        }
+        #expect(
+            resolveDrmDevices(from: dark, display: nil, render: "/dev/dri/renderD129")
+                == .success(
+                    DrmDiscovery(primaryPath: "/dev/dri/card2", renderPath: "/dev/dri/renderD129")))
+    }
 }

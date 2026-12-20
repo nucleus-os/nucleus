@@ -36,7 +36,11 @@ struct Session: ParsableCommand {
     @Option(help: "The DRM primary node to display on, such as /dev/dri/card1.")
     var displayDevice: String?
 
-    @Option(help: "The DRM render node of the GPU to render on, such as /dev/dri/renderD128.")
+    @Option(
+        help: """
+            The DRM render node of the GPU to render on, such as /dev/dri/renderD128. \
+            It must be the GPU that drives the display, unless the display has no GPU of its own.
+            """)
     var renderDevice: String?
 
     @Option(help: "The udev seat whose display and input devices the session takes.")

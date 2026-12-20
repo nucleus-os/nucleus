@@ -319,7 +319,8 @@ concurrently.
 A submitted use outlives the call that encoded it. Direct drawing retains
 each resource in its recording slot through queue timeline completion.
 Graphite retains submitted backings through its completion serial. A
-cross-device copy retains its images and semaphores through its own fence.
+copy into a display without a GPU retains its images and semaphores
+through its own fence.
 Only the issuing copy slot can authenticate the ticket. The presenter
 also holds the display reservation through scanout retirement. A client
 release alone cannot retire GPU work. Drain work on the submitting owner
@@ -1033,8 +1034,9 @@ sRGB carries wide-gamut and EDR values.
   Only a successful submission establishes contents. Rejected frames
   invalidate the accumulator and force full repair on the next draw.
   Redraw in full on unknown history, full damage, modeset, return from
-  direct scanout or a change of conversion. Cross-device copies retain
-  their full draw. Capture continues to read the cursor-free accumulator.
+  direct scanout or a change of conversion. A copy into a display without
+  a GPU retains its full draw. Capture continues to read the cursor-free
+  accumulator.
 - **Scanout depth follows the link.** `ABGR2101010` when the link carries
   ten bits and plane and renderer share the layout, `XRGB8888` otherwise; a
   connector's `max bpc` is set to its top. HDR10 scans out ten bits only.
@@ -1548,7 +1550,7 @@ no test-only build, protocol, or hook inside the compositor.
 | Tier | Runs | Proves |
 |---|---|---|
 | Fixture | The desktop in-process over the virtual output backend, in virtual time | Protocol, scene, transaction, and motion behavior, deterministically |
-| KMS | `nucomp session` on vkms connectors, rendering on the GPU, with uinput devices on a test seat | The executables, supervision, DRM atomic commits and the order of their flips, PRIME, libinput, and the pixels the display controller scans out |
+| KMS | `nucomp session` on vkms connectors, rendering on the GPU, with uinput devices on a test seat | The executables, supervision, DRM atomic commits and the order of their flips, the copy into a display without a GPU, libinput, and the pixels the display controller scans out |
 | Seat | `nucomp session` on the machine's own connectors and `seat0`, from a VT | Real scanout and planes, VRR, HDR links, hotplug, VT switching, and every measurement: latency, GPU work and pacing at the display's own resolution and refresh |
 
 [CI architecture](../collider/ci-architecture.md#session-testing) says which tier a test
@@ -1556,16 +1558,22 @@ belongs in and where each runs.
 
 ### Devices and seats
 
+The GPU that drives a display renders for it. Rendering on one GPU for a
+display another GPU drives is not supported: the compositor refuses the
+pair before it takes the seat, naming the GPU that drives the display. A
+display device with no GPU of its own, such as vkms or a USB dock, takes
+copies from the GPU named to render for it.
+
 A session names its display device, render device, and seat
 (`--display-device`, `--render-device`, `--seat`), or discovers them: the
-display device, its own GPU, and `seat0`. The renderer always opens the GPU's
-render node; the presenter owns the display device's primary node. When the
-two differ, each output's frame renders in the GPU's own tiled image and is
-copied once into a linear DMA-BUF in host-cached system memory, which the
-display device imports through PRIME and commits behind the copy's sync file.
-A display device that cannot import it fails bring-up naming both devices.
-Off `seat0`, devices open through libseat's `noop` backend and libinput binds
-the named seat.
+GPU driving a connected display, which renders too, and `seat0`. The
+renderer always opens the GPU's render node; the presenter owns the display
+device's primary node. For a display device with no GPU, each output's frame
+renders in the GPU's own tiled image and is copied once into a linear
+DMA-BUF in host-cached system memory, which the display device imports and
+commits behind the copy's sync file. A display device that cannot import it
+fails bring-up naming both devices. Off `seat0`, devices open through
+libseat's `noop` backend and libinput binds the named seat.
 
 `tools/session-testing/install` sets a machine up once, as root, and
 `collider setup --install` runs it:

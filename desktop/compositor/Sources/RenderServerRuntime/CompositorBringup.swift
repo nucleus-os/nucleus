@@ -9,6 +9,7 @@ import CompositorServerTypes
 internal import CompositorWaylandRuntime
 internal import CompositorWindowScene
 internal import NucleusConfig
+import NucleusDiagnostics
 import RenderHost
 import Renderer
 internal import NucleusSessionProtocol
@@ -41,7 +42,7 @@ extension CompositorRuntime {
         {
         case .success(let devices): drmDevice = devices
         case .failure(let error):
-            logRuntime("DRM device discovery failed: \(error)")
+            NucleusLogger(subsystem: "compositor-runtime").error("cannot start: \(error)")
             return false
         }
 

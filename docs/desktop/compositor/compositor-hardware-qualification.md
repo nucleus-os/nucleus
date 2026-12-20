@@ -85,12 +85,13 @@ front. Use a stable image with small changing markers on a physical seat.
 The output fixtures cover reservation and release order, delayed copies,
 mixed outcomes, bounded retry, cursor storage and lock acknowledgement.
 Run `collider test gpu-drm.linux-x86_64 --filter VirtualDisplayTests`
-for the PRIME path. On 2026-12-13 with Vulkan validation, an RTX 4090
-and vkms passed pre-submit cancellation, refusal after GPU and transfer
-submission, reuse of the spare after completion and writeback of the
-replacement. Refusal used withdrawn presentation authority. Driver
-rejection, failed fence export and physical cursor scanout still need
-device evidence. No performance conclusion follows from this run.
+for the copy into a display without a GPU. On 2026-12-13 with Vulkan
+validation, an RTX 4090 and vkms passed pre-submit cancellation, refusal
+after GPU and transfer submission, reuse of the spare after completion
+and writeback of the replacement. Refusal used withdrawn presentation
+authority. Driver rejection, failed fence export and physical cursor
+scanout still need device evidence. No performance conclusion follows
+from this run.
 
 Run `collider test gpu-drm.linux-x86_64 --filter gpuDRM_lateCopyPinsTheAcceptedAttachment`
 for the copy side of case 3. On 2026-12-13 an RTX 4090 with a test
@@ -149,7 +150,8 @@ and recovery still need device evidence.
 
 1. **Rejected replacement.** Display A from a two-slot pool. Acquire B
    and separately fail recording, fence export and atomic submission.
-   Where submitted, hold B's GPU completion and any PRIME transfer.
+   Where submitted, hold B's GPU completion and any copy into a display
+   without a GPU.
    Request another frame.
    A must remain untouched and B must wait for its outstanding uses.
    Complete B's uses, retry, then hold the replacing flip. Only after
@@ -423,7 +425,7 @@ discards. The 1,404 consecutive zero-copy intervals had median 8.333 ms,
 p95 8.418 ms, p99 8.480 ms and maximum 8.566 ms. The observer reported
 stable motion and normal colors. This qualifies that device and allocation.
 It does not establish the cause of the earlier cast or validate NVIDIA
-plane conversion, other drivers, physical HDR or cross-device promotion.
+plane conversion, other drivers or physical HDR.
 
 The published SDK 0.24.0
 passed [clean consumer checks](https://github.com/nucleus-os/nucleus/actions/runs/49946042318)
@@ -580,14 +582,7 @@ Keep physical pixel evidence open if only the compositor copy was checked.
    available. Force a shared-plane conflict, exhaustion and real commit
    rejection after a successful test in fixtures. Verify removal of
    every obsolete plane on fallback, lock and output replacement.
-4. **Separate devices.** Run the [GPU placement comparison](#gpu-placement)
-   on a physical pair with known import capabilities. Compare the qualified
-   PRIME copy with direct import under the same client workload. Check the
-   negotiated tranche, actual device handles, synchronization and release
-   through a rejected import and display removal. Repeat with capture on
-   a second output. A virtual display exercises the copy and rejection
-   paths only.
-5. **Power.** Fix brightness, mode, cooling and measurement boundary.
+4. **Power.** Fix brightness, mode, cooling and measurement boundary.
    After ten seconds idle, move only the hardware cursor over a static
    client. Follow with a drag, a shortcut starting motion, scrolling and
    sustained animation. Repeat each interaction directly from idle.
@@ -621,21 +616,14 @@ once eligible. Report unsupported plane combinations separately.
 
 ## GPU placement
 
-Keep the monitor on one GPU. Render first on that GPU, then on the
-other GPU, then repeat the first run. Repeat with the cable on the
-other GPU where supported. Hold mode, scale, client placement, scene
-and power policy fixed. Verify the actual render node, connector owner
-and scanout path in each run. Test a live cable move separately from a
-fresh session. Preserving the monitor's mode and scale says nothing
-about where composition runs.
-
-On an exclusive seat, compare cursor motion, dragging and typing during
-continuous full-output updates. Trace input dispatch, composition, copy
-and fence completion through the flip. Record missed refreshes and tail
-latency alongside PCIe width, negotiated speed, traffic in each direction
-and GPU clocks. Repeat through idle, wake and return to idle. For vkms,
-also record the host desktop's GPU pair and activity. Both workloads
-can compete for the same link even on separate seats.
+The GPU that drives a display renders for it; Nucleus never renders on
+one GPU for another's display. Record the render node and the GPU that
+drives each connector in every run, and confirm they match. On a machine
+with two GPUs, start a session that names the other GPU's render node,
+with and without the display device: it must exit before taking the seat
+with an error naming the GPU that drives the display. For vkms, also
+record the host desktop's GPU and activity. Both workloads can compete
+for the same link even on separate seats.
 
 ## Evidence record
 
@@ -820,8 +808,8 @@ the actual revision and hardware before making product claims.
   pixel at four bytes per pixel each refresh would carry 3.98 GB/s in one
   direction. Actual traffic depends on damage, buffer placement and
   scanout. The cost of transfers and synchronization remains unmeasured.
-  Run the [placement comparison](#gpu-placement) on Nucleus before
-  applying this observation to its display policy.
+  Nucleus renders only on the GPU that drives the display, so the
+  observation bears on no [placement](#gpu-placement) of its own.
 - The ten-case seat run on an RTX 4070 Ti with a 4K 120 Hz VRR display
   covered VT return, formats and modifiers, fullscreen kitty scanout,
   slow-client VRR, delegated session ownership, supervision and plain
