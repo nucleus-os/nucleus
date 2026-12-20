@@ -52,18 +52,8 @@ Both platforms use Swift 6.4 and `swift build`, and an application compiles
 none of Nucleus. A target needs `.interoperabilityMode(.Cxx)` only for C++
 of its own.
 
-- macOS 27 on Apple silicon with Xcode uses dynamic XCFrameworks. SwiftPM
-  places them beside command-line products. Give the executable target
-  this linker setting so dyld finds them there. App bundles should embed
-  and sign the frameworks under `Contents/Frameworks` and use the corresponding
-  runpath.
-
-  ```swift
-  linkerSettings: [
-      .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path"], .when(platforms: [.macOS]))
-  ]
-  ```
-
+- macOS 27 on Apple silicon with Xcode uses one prebuilt static archive. An
+  application needs no linker setting and has no framework to embed or sign.
 - Linux on x86_64 with glibc 2.43 or newer (Ubuntu 26.04 LTS or newer) uses the official
   swift.org toolchain and one prebuilt static archive. It needs no
   development package beyond those the toolchain's own installation names.

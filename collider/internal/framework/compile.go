@@ -550,6 +550,7 @@ func (c compilation) compileSwift(ctx context.Context, env *task.Env, chain tool
 	args = append(args, chain.swiftTarget...)
 	args = append(args, c.swiftFlags(env.Workspace)...)
 	args = append(args, chain.swiftMap...)
+	args = append(args, chain.swiftCodegen...)
 	if testing {
 		args = append(args, chain.testing...)
 	}

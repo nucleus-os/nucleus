@@ -49,19 +49,9 @@ type Configuration struct {
 	// public frameworks under a module name of Nucleus's own. A program
 	// that links Nucleus can then hold a module or package of the same name.
 	PrivateNames bool
-	// Layout resolves a unit's installed paths before key derivation.
-	Layout func(unit string) LibraryLayout
 	// Sanitizer is the sanitizer the configuration instruments with.
 	Sanitizer string
 	Group     string
-}
-
-// LibraryLayout describes a bundled dynamic library. A zero value uses
-// the development library search paths and the default install name.
-type LibraryLayout struct {
-	InstallName string `json:"installName,omitempty"`
-	Runpath     string `json:"runpath,omitempty"`
-	Symbols     string `json:"symbols,omitempty"`
 }
 
 // Release serves tests, benchmarks and editors. Deployed serves the

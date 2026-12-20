@@ -19,13 +19,13 @@ import (
 // takes.
 type toolchain struct {
 	swiftc, clang string
-	// dsymutil is the Mac's debug information bundler.
-	dsymutil  string
-	variables []string
+	variables     []string
 	// swiftMap and clangMap name Xcode's developer directory, which a
 	// Mac's compilers are given by path, as its usual place in what a
 	// compile writes.
 	swiftMap, clangMap []string
+	// swiftCodegen are the code generator options of a Swift compile.
+	swiftCodegen []string
 	// swiftTarget and clangTarget name the platform and its code
 	// generation: the macOS target and SDK; on Linux, whose toolchain targets
 	// its host, frame pointers, which arm64 Apple platforms always keep and
@@ -112,6 +112,10 @@ func macToolchain(env *task.Env, writable ...string) (toolchain, error) {
 	// can apply no second one.
 	chain.swiftTarget = append(chain.swiftTarget, "-disable-sandbox")
 	chain.swiftMap = []string{"-debug-prefix-map", xcode.Map()}
+	// LLVM's early if-conversion chooses between a branch and a select by a
+	// trace estimate that differs between runs of one compiler on one input.
+	// Without it the compiler writes the same bytes every time.
+	chain.swiftCodegen = []string{"-Xllvm", "-aarch64-enable-early-ifcvt=false"}
 	chain.clangMap = []string{"-ffile-prefix-map=" + xcode.Map()}
 	return chain, nil
 }
@@ -121,7 +125,7 @@ func macToolchain(env *task.Env, writable ...string) (toolchain, error) {
 // name them.
 func xcodeToolchain(xcode macroot.Xcode) (toolchain, error) {
 	tools := map[string]string{}
-	for _, name := range []string{"swiftc", "clang", "dsymutil"} {
+	for _, name := range []string{"swiftc", "clang"} {
 		path, err := xcode.Tool(name)
 		if err != nil {
 			return toolchain{}, err
@@ -131,7 +135,7 @@ func xcodeToolchain(xcode macroot.Xcode) (toolchain, error) {
 	frameworks := filepath.Join(xcode.Platform, "Developer", "Library", "Frameworks")
 	libraries := filepath.Join(xcode.Platform, "Developer", "usr", "lib")
 	return toolchain{
-		swiftc: tools["swiftc"], clang: tools["clang"], dsymutil: tools["dsymutil"],
+		swiftc: tools["swiftc"], clang: tools["clang"],
 		swiftTarget:      []string{"-target", macroot.Target, "-sdk", xcode.SDK},
 		clangTarget:      []string{"-target", macroot.Target, "-isysroot", xcode.SDK},
 		include:          filepath.Join(xcode.Toolchain(), "include"),

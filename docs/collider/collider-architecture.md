@@ -776,19 +776,17 @@ Use Swift tools 6.4 for first-party packages. Target macOS 27 in
 framework builds, the SDK, the documentation host
 and their SwiftPM consumers. The deployment target controls access to
 the Swift runtime even with the same compiler.
-The catalog declares one `sdk` configuration for both native roles. Linux
-builds its objects and links no library. macOS resolves each link unit's
-layout. Compile and link keys read these values independently. Its
+The catalog declares one `sdk` configuration for both native roles. Each
+builds its objects and links no library. Its
 `PrivateNames` compiles each module outside the public frameworks under an
 ABI name of its own. The `internal/applesdk` recipe packages macOS and
-`internal/linuxsdk` Linux, and neither imports the other.
+`internal/linuxsdk` Linux, and neither imports the other. What they share,
+the selection of objects and names, is `internal/sdkarchive`.
 Package optimization for first-party Swift keys those compiles on
-imported binary modules. The macOS SDK build links
-framework install names, collecting dSYMs while the objects are available.
-Each macOS product lists its complete link closure. Only public
-frameworks include textual interfaces. The separate source export for
-DocC stays out of the macOS distribution. Linux ships
-[one archive](../distribution/swift-sdk-distribution.md#linux-sdk).
+imported binary modules. Each role ships
+[one archive](../distribution/swift-sdk-distribution.md#macos-sdk) and the
+public frameworks' textual interfaces. The separate source export for
+DocC stays out of the macOS distribution.
 Its development prefixes install public
 interfaces beside the libraries selected for each prefix.
 Each release role runs `sdk.surface` over the public textual interfaces

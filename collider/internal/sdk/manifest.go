@@ -76,7 +76,7 @@ func render(graph framework.Graph, module framework.Module, platform framework.P
 	// The documentation's sources link Skia through a binary target; a root
 	// package links Skia's archives itself, so it has no such target.
 	if module.Unit == framework.SkiaUnit && !root {
-		edges = append(edges, ".target(name: "+strconv.Quote(MacOS.Target)+")")
+		edges = append(edges, ".target(name: "+strconv.Quote(Skia.Target)+")")
 	}
 	args := []string{"name: " + quoted, "dependencies: [" + strings.Join(edges, ", ") + "]"}
 	var excludes []string

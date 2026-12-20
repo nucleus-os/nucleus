@@ -223,7 +223,7 @@ record holds the matrix and the rows no protected run has shown yet.
    verified the renamed implementation against that baseline on both native hosts.
 3. [Native SDK delivery](collider/collider-build-qualification.md#native-sdk-delivery)
    established the first macOS binary baseline and Linux source release
-   at 0.8.0. Run the executable swap through the last dynamic macOS SDK.
+   at 0.8.0.
    Preserve each downstream project's independent pin and qualification.
 4. Follow the [prebuilt Swift SDK plan](distribution/prebuilt-swift-sdk-plan.md)
    to ship one static XCFramework per platform, so an application compiles

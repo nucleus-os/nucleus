@@ -2,10 +2,15 @@
 import Metal
 #endif
 import Nucleus
+import Renderer
 
 @main
 struct SDKConsumer: App {
     private let title = TextRun(text: "Nucleus SDK Consumer", font: .systemFont(ofSize: 14))
+
+    init() {
+        precondition(FrameDriver(frames: 3).frames == 3)
+    }
 
     var body: some Scene {
         WindowGroup(title.text) {

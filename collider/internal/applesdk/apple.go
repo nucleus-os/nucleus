@@ -1,4 +1,6 @@
-// Package applesdk stages the binary macOS SDK.
+// Package applesdk stages the prebuilt macOS SDK: one XCFramework that holds
+// the public interfaces and one static archive of Nucleus, Skia and their
+// bridges.
 package applesdk
 
 import (
@@ -12,75 +14,101 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/nucleus-os/nucleus/collider/internal/macroot"
 	"github.com/nucleus-os/nucleus/collider/internal/notices"
+	"github.com/nucleus-os/nucleus/collider/internal/process"
+	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/sdk"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkarchive"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
-// Each SwiftPM product must list its complete link closure. Binary targets
-// cannot declare dependencies of their own. Shared C++ units appear once.
-type applePackage struct {
-	products []string
-	units    []string
-	public   map[string]bool
-	targets  map[string][]string
-}
+// linkTarget is the source target every product also lists. A binary target
+// cannot declare the system libraries the archive needs.
+const linkTarget = "NucleusLink"
 
-func appleClosure(build framework.Build) applePackage {
-	p := applePackage{products: sdk.Products(build.Graph, framework.MacOS), public: map[string]bool{}, targets: map[string][]string{}}
-	for _, root := range p.products {
-		units := append(build.RuntimeLibraries([]string{root}), root)
-		p.targets[root] = units
-		for _, u := range units {
-			if !slices.Contains(p.units, u) {
-				p.units = append(p.units, u)
-				p.public[u] = build.Graph.Declared(u) && build.Graph.Module(u).Public
+// platform is the slice's directory, and library its archive.
+var (
+	platform = "macos-arm64"
+	library  = "lib" + sdk.MacOS.Target + ".a"
+)
+
+// info declares the library.
+var info = fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>AvailableLibraries</key><array><dict>
+<key>BinaryPath</key><string>%[1]s</string>
+<key>LibraryIdentifier</key><string>%[2]s</string>
+<key>LibraryPath</key><string>%[1]s</string>
+<key>SupportedArchitectures</key><array><string>arm64</string></array>
+<key>SupportedPlatform</key><string>macos</string>
+</dict></array>
+<key>CFBundlePackageType</key><string>XFWK</string>
+<key>XCFrameworkFormatVersion</key><string>1.0</string>
+</dict></plist>
+`, library, platform)
+
+// systemLinks are the linker flags of the system libraries and frameworks
+// the modules of products and Skia call.
+func systemLinks(graph framework.Graph, products []string) ([]string, error) {
+	flags := append([]string{"-lc++"}, framework.SkiaSystemLink(framework.MacOS)...)
+	for _, name := range graph.Closure(products, framework.MacOS) {
+		for _, setting := range graph.Module(name).Link {
+			if len(setting.Platforms) == 0 || slices.Contains(setting.Platforms, framework.MacOS) {
+				flags = append(flags, setting.Values...)
 			}
 		}
 	}
-	return p
+	var links []string
+	for i := 0; i < len(flags); i++ {
+		link := []string{flags[i]}
+		if flags[i] == "-framework" && i+1 < len(flags) {
+			i++
+			link = append(link, flags[i])
+		} else if !strings.HasPrefix(flags[i], "-l") {
+			return nil, fmt.Errorf("SwiftPM cannot carry linker flag %q in a dependency", flags[i])
+		}
+		if joined := strings.Join(link, " "); !slices.Contains(links, joined) {
+			links = append(links, joined)
+		}
+	}
+	return links, nil
 }
 
-// section declares the package's binaries: in place without checksums, and
-// otherwise as the downloads whose checksums these are, by file name.
-func (p applePackage) section(checksums map[string]string) string {
-	var products, targets []string
-	for _, root := range p.products {
-		products = append(products, fmt.Sprintf(".library(name: %q, targets: [%s])", root, sdk.QuotedList(p.targets[root])))
+// section declares the package for its binary.
+func section(products, links []string, binary string) string {
+	var declared, settings []string
+	for _, product := range products {
+		declared = append(declared, fmt.Sprintf(".library(name: %q, targets: [%q, %q])", product, sdk.MacOS.Target, linkTarget))
 	}
-	for _, u := range p.units {
-		target := sdk.MacOS
-		target.Target = u
-		target.Bundle = u + ".xcframework"
-		if checksums == nil {
-			targets = append(targets, target.LocalBinary())
+	for _, link := range links {
+		if name, ok := strings.CutPrefix(link, "-framework "); ok {
+			settings = append(settings, fmt.Sprintf(".linkedFramework(%q)", name))
 		} else {
-			targets = append(targets, target.RemoteBinary(checksums[target.Asset()]))
+			settings = append(settings, fmt.Sprintf(".linkedLibrary(%q)", strings.TrimPrefix(link, "-l")))
 		}
 	}
-	return fmt.Sprintf("let sdkProducts: [Product] = [%s]\nlet sdkDependencies: [Package.Dependency] = []\nlet sdkTargets: [Target] = [\n    %s\n]\n", strings.Join(products, ", "), strings.Join(targets, ",\n    "))
+	return fmt.Sprintf("let sdkProducts: [Product] = [%s]\nlet sdkDependencies: [Package.Dependency] = []\nlet sdkTargets: [Target] = [\n    %s,\n    .target(name: %q, linkerSettings: [%s])\n]\n",
+		strings.Join(declared, ", "), binary, linkTarget, strings.Join(settings, ", "))
 }
 
-// Slice packages only linked code and reviewed public interfaces.
-// The source snapshot used to generate documentation stays out of the SDK.
-func Slice(build framework.Build, name string) task.Task {
-	p := appleClosure(build)
-	var links, interfaces []string
-	for _, u := range p.units {
-		links = append(links, build.LinkTask(u))
-		if p.public[u] {
-			interfaces = append(interfaces, build.CompileTask(u))
-		}
-	}
+// Slice assembles the macOS SDK package from build's objects, the public
+// interfaces and the Skia prebuilt that task prebuilt produces.
+func Slice(build framework.Build, name, prebuilt string) task.Task {
+	products := sdk.Products(build.Graph, framework.MacOS)
+	objects, interfaces := sdkarchive.Producers(build, products)
 	sources := func(ctx context.Context, env *task.Env) (sdk.SourcePackage, error) {
-		if err := notices.CheckSDK(env.Workspace, build.Graph, framework.MacOS, p.products); err != nil {
+		if err := notices.CheckSDK(env.Workspace, build.Graph, framework.MacOS, products); err != nil {
 			return sdk.SourcePackage{}, err
 		}
 		return sdk.ResolveSourcePackage(ctx, env.Workspace, build.Graph, framework.MacOS, nil, []string{sdk.PackageFiles})
 	}
-	return task.Task{Name: name, Recipe: identity.Module + "/internal/applesdk", Needs: slices.Concat(links, interfaces), Outputs: []string{"package", "assets", "section"},
+	return task.Task{
+		Name: name, Role: role.MacOS, Recipe: identity.Module + "/internal/applesdk", Tools: []string{"xcode"},
+		Needs: append(sdkarchive.Union(objects, interfaces), prebuilt), Outputs: []string{"package", "assets", "section"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
-			src, err := sources(ctx, env)
+			source, err := sources(ctx, env)
 			if err != nil {
 				return identity.Inputs{}, err
 			}
@@ -88,126 +116,137 @@ func Slice(build framework.Build, name string) task.Task {
 			if err != nil {
 				return identity.Inputs{}, err
 			}
+			links, err := systemLinks(build.Graph, products)
+			if err != nil {
+				return identity.Inputs{}, err
+			}
 			consumed := map[string]string{}
-			if err := framework.Consume(env, consumed, "tree", links...); err != nil {
-				return identity.Inputs{}, err
+			for slot, producers := range map[string][]string{"objects": objects, "interface": interfaces, "tree": {prebuilt}} {
+				if err := framework.Consume(env, consumed, slot, producers...); err != nil {
+					return identity.Inputs{}, err
+				}
 			}
-			if err := framework.Consume(env, consumed, "interface", interfaces...); err != nil {
-				return identity.Inputs{}, err
-			}
-			return identity.Inputs{Sources: append(src.Sources, terms...), Consumed: consumed, Arguments: []string{p.section(nil)}}, nil
+			return identity.Inputs{
+				Sources: append(source.Sources, terms...), Consumed: consumed,
+				Arguments: []string{section(products, links, sdk.MacOS.LocalBinary())},
+			}, nil
 		},
-		Run: func(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {
+		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
 			source, err := sources(ctx, env)
 			if err != nil {
 				return nil, err
 			}
-			pkg, assets := filepath.Join(dir, "package"), filepath.Join(dir, "assets")
-			if err := source.Stage(pkg, []byte(sdk.Manifest([]sdk.Part{{OS: sdk.MacOS.OS, Section: p.section(nil)}}))); err != nil {
+			links, err := systemLinks(build.Graph, products)
+			if err != nil {
+				return nil, err
+			}
+			pkg, assets := filepath.Join(directory, "package"), filepath.Join(directory, "assets")
+			local := section(products, links, sdk.MacOS.LocalBinary())
+			if err := source.Stage(pkg, []byte(sdk.Manifest([]sdk.Part{{OS: sdk.MacOS.OS, Section: local}}))); err != nil {
 				return nil, err
 			}
 			if err := notices.Install(env.Workspace, pkg, notices.SDK); err != nil {
 				return nil, err
 			}
+			bundle := filepath.Join(pkg, sdk.MacOS.Bundle)
+			contents := filepath.Join(bundle, platform)
+			if err := os.MkdirAll(contents, 0755); err != nil {
+				return nil, err
+			}
+			if err := os.WriteFile(filepath.Join(bundle, "Info.plist"), []byte(info), 0644); err != nil {
+				return nil, err
+			}
+			for _, producer := range interfaces {
+				if err := sdkarchive.PlaceInterface(ctx, env, producer, filepath.Join(directory, "interfaces", producer), contents); err != nil {
+					return nil, err
+				}
+			}
+			held, err := sdkarchive.Collect(ctx, env, objects, prebuilt, directory, readObject)
+			if err != nil {
+				return nil, err
+			}
+			if err := link(ctx, env, name, held, links, directory, filepath.Join(contents, library)); err != nil {
+				return nil, err
+			}
 			if err := os.Mkdir(assets, 0755); err != nil {
 				return nil, err
 			}
-			sums := map[string]string{}
-			for _, u := range p.units {
-				tree, err := env.Tree(ctx, build.LinkTask(u))
-				if err != nil {
-					return nil, err
-				}
-				var api string
-				if p.public[u] {
-					input, err := env.Fetch(ctx, build.CompileTask(u), "interface")
-					if err != nil {
-						return nil, err
-					}
-					path := filepath.Join(dir, "interface-"+u)
-					if err := archive.Extract(input, path); err != nil {
-						return nil, err
-					}
-					api = filepath.Join(path, u+".swiftinterface")
-				}
-				bundle := u + ".xcframework"
-				if err := stageFramework(pkg, u, tree, api); err != nil {
-					return nil, fmt.Errorf("%s: %w", u, err)
-				}
-				zip := filepath.Join(assets, bundle+".zip")
-				if err := archive.WriteZip(filepath.Join(pkg, bundle), zip); err != nil {
-					return nil, err
-				}
-				sums[filepath.Base(zip)], err = sdk.SHA256File(zip)
-				if err != nil {
-					return nil, err
-				}
-			}
-			section := filepath.Join(dir, "section")
-			if err := os.WriteFile(section, []byte(p.section(sums)), 0644); err != nil {
+			asset := filepath.Join(assets, sdk.MacOS.Asset())
+			if err := archive.WriteZip(bundle, asset); err != nil {
 				return nil, err
 			}
-			return sdk.PackageOutputs(pkg, assets, section)
-		}}
+			checksum, err := sdk.SHA256File(asset)
+			if err != nil {
+				return nil, err
+			}
+			remote := filepath.Join(directory, "section")
+			if err := os.WriteFile(remote, []byte(section(products, links, sdk.MacOS.RemoteBinary(checksum))), 0644); err != nil {
+				return nil, err
+			}
+			return sdk.PackageOutputs(pkg, assets, remote)
+		},
+	}
 }
 
-const plistHeader = `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>`
-
-func stageFramework(pkg, unit, tree, api string) error {
-	xc := filepath.Join(pkg, unit+".xcframework")
-	slice := filepath.Join(xc, "macos-arm64")
-	fw := filepath.Join(slice, unit+".framework")
-	if err := os.MkdirAll(fw, 0755); err != nil {
+// link writes the archive of objects under names an application's own code
+// cannot share, and links all of it once with no symbol left over, so any
+// part an application reaches resolves.
+func link(ctx context.Context, env *task.Env, name string, objects []sdkarchive.Object, links []string, directory, output string) error {
+	staging := filepath.Join(directory, "members")
+	if err := os.Mkdir(staging, 0755); err != nil {
 		return err
 	}
-	binary := filepath.Join(fw, unit)
-	lib := "lib" + unit + ".dylib"
-	if err := sdk.CopyFile(filepath.Join(tree, "lib", lib), binary); err != nil {
-		return err
+	renamed := map[string]string{}
+	for _, symbol := range sdkarchive.SharedNames(objects) {
+		renamed[symbol] = "nucleus_sdk_" + symbol
 	}
-	if err := os.Chmod(binary, 0755); err != nil {
-		return err
-	}
-	symbols := unit + ".framework.dSYM"
-	dest := filepath.Join(slice, "dSYMs", symbols)
-	if err := os.CopyFS(dest, os.DirFS(filepath.Join(tree, symbols))); err != nil {
-		return err
-	}
-	dwarf := filepath.Join(dest, "Contents", "Resources", "DWARF")
-	if err := os.Rename(filepath.Join(dwarf, lib), filepath.Join(dwarf, unit)); err != nil {
-		return err
-	}
-	if api != "" {
-		module := filepath.Join(fw, "Modules", unit+".swiftmodule")
-		if err := os.MkdirAll(module, 0755); err != nil {
-			return err
+	for i, o := range objects {
+		data, err := rename(o.Data, renamed)
+		if err != nil {
+			return fmt.Errorf("%s: %w", o.Name, err)
 		}
-		if err := sdk.CopyFile(api, filepath.Join(module, "arm64-apple-macos.swiftinterface")); err != nil {
-			return err
-		}
+		objects[i].Data = data
 	}
-	info := fmt.Sprintf(plistHeader+`
-<key>CFBundleExecutable</key><string>%s</string>
-<key>CFBundleIdentifier</key><string>org.nucleus-os.%s</string>
-<key>CFBundlePackageType</key><string>FMWK</string>
-<key>CFBundleVersion</key><string>1</string>
-<key>MinimumOSVersion</key><string>27.0</string>
-</dict></plist>`, unit, strings.ReplaceAll(unit, "_", "-"))
-	if err := os.WriteFile(filepath.Join(fw, "Info.plist"), []byte(info), 0644); err != nil {
+	members, err := sdkarchive.WriteMembers(objects, staging)
+	if err != nil {
 		return err
 	}
-	metadata := fmt.Sprintf(plistHeader+`
-<key>CFBundlePackageType</key><string>XFWK</string>
-<key>XCFrameworkFormatVersion</key><string>1.0</string>
-<key>AvailableLibraries</key><array><dict>
-<key>LibraryIdentifier</key><string>macos-arm64</string>
-<key>LibraryPath</key><string>%[1]s.framework</string>
-<key>BinaryPath</key><string>%[1]s.framework/%[1]s</string>
-<key>DebugSymbolsPath</key><string>dSYMs</string>
-<key>SupportedArchitectures</key><array><string>arm64</string></array>
-<key>SupportedPlatform</key><string>macos</string>
-</dict></array></dict></plist>`, unit)
-	return os.WriteFile(filepath.Join(xc, "Info.plist"), []byte(metadata), 0644)
+	list := filepath.Join(staging, "members")
+	if err := os.WriteFile(list, []byte(strings.Join(members, "\n")+"\n"), 0644); err != nil {
+		return err
+	}
+	xcode, err := macroot.Role(env.Baseline.MacOS.Xcode)
+	if err != nil {
+		return err
+	}
+	root, variables, err := xcode.Action(directory)
+	if err != nil {
+		return err
+	}
+	// Apple's archivers stamp member times unless ZERO_AR_DATE is set.
+	variables = append(variables, "ZERO_AR_DATE=1")
+	command := func(program string, args ...string) (process.Command, error) {
+		path, err := xcode.Tool(program)
+		return process.Command{Path: path, Args: args, Dir: staging, Env: variables, Isolated: true, Root: root}, err
+	}
+	merge, err := command("libtool", "-static", "-no_warning_for_no_symbols", "-o", output, "-filelist", list)
+	if err != nil {
+		return err
+	}
+	args := []string{
+		"-target", macroot.Target, "-isysroot", xcode.SDK, "-dynamiclib", "-o", filepath.Join(directory, "check.dylib"),
+		"-L" + filepath.Join(xcode.Toolchain(), "lib", "swift", "macosx"), "-L" + filepath.Join(xcode.SDK, "usr", "lib", "swift"),
+		"-Wl,-force_load," + output,
+	}
+	for _, link := range links {
+		args = append(args, strings.Split(link, " ")...)
+	}
+	check, err := command("clang++", args...)
+	if err != nil {
+		return err
+	}
+	return env.Execute(ctx, []task.Action{
+		{Name: name + ".archive", Command: merge},
+		{Name: name + ".check", After: []string{name + ".archive"}, Command: check},
+	})
 }

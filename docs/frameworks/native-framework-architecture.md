@@ -69,15 +69,14 @@ that applications, engine users, and third-party developers build against.
   static archives link into the framework that wraps them: Skia links once
   into the `NucleusSkia` library, which every Skia client links.
 - **Distribution follows the platform.**
-  - On macOS the SDK ships each public framework as an XCFramework of its
-    `sdk` build with its public `.swiftinterface`, a remote `binaryTarget`
-    in the SDK's package: an application compiles none of Nucleus and bundles its matching runtime.
+  - The SDK ships the public `.swiftinterface` files with one static archive
+    of every module's `sdk` build for [macOS](../distribution/swift-sdk-distribution.md#macos-sdk)
+    and for [Linux](../distribution/swift-sdk-distribution.md#linux-sdk), a remote
+    `binaryTarget` in the SDK's package: an application compiles none of
+    Nucleus and links it into its program.
   - Linux development prefixes include public interfaces beside the
     libraries the session and shell load. Independently installed
     applications resolve their own [SDK dependencies](../distribution/swift-sdk-distribution.md#runtime-compatibility).
-  - On Linux the SDK ships the same interfaces with
-    [one static archive](../distribution/swift-sdk-distribution.md#linux-sdk)
-    of every module, which an application links into its program.
   - GPU consumers build against `NucleusGPU`.
     Engine-specific code stays outside the platform SDK.
   - [Aufbau](../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutSolver.swift)

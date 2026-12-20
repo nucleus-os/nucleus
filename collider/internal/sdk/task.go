@@ -37,12 +37,17 @@ type Platform struct {
 }
 
 // Platforms are the SDK's slices, and Slang the shader compiler the Linux
-// one downloads beside its own binary.
+// one downloads beside its own binary. Skia is the binary the
+// documentation's sources link, which no slice ships.
 var (
+	Skia = Platform{
+		Name: "macos", OS: "macOS", Platform: framework.MacOS,
+		Target: "NucleusSkia", Bundle: sdklayout.SkiaXCFramework,
+	}
 	Slang = Platform{Name: "linux", OS: "Linux", Platform: framework.Linux, Target: "slangc", Bundle: slang.Bundle}
 	MacOS = Platform{
 		Name: "macos", OS: "macOS", Platform: framework.MacOS,
-		Target: "NucleusSkia", Bundle: sdklayout.SkiaXCFramework,
+		Target: "NucleusMacOS", Bundle: "NucleusMacOS.xcframework",
 	}
 	Linux = Platform{
 		Name: "linux", OS: "Linux", Platform: framework.Linux,
@@ -104,7 +109,7 @@ func DocumentationSources(graph framework.Graph, name string) task.Task {
 			if err != nil {
 				return identity.Inputs{}, err
 			}
-			section, err := section(graph, MacOS)
+			section, err := section(graph, Skia)
 			return identity.Inputs{Arguments: []string{section}, Sources: append(source.Sources, terms...), Consumed: map[string]string{"binary": binary}}, err
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
@@ -117,7 +122,7 @@ func DocumentationSources(graph framework.Graph, name string) task.Task {
 				return nil, err
 			}
 			pkg := filepath.Join(directory, "package")
-			section, err := section(graph, MacOS)
+			section, err := section(graph, Skia)
 			if err != nil {
 				return nil, err
 			}
@@ -129,9 +134,9 @@ func DocumentationSources(graph framework.Graph, name string) task.Task {
 			}
 			staging := filepath.Join(directory, "binary")
 			if err := archive.Extract(binary, staging); err != nil {
-				return nil, fmt.Errorf("unpack %s: %w", MacOS.Bundle, err)
+				return nil, fmt.Errorf("unpack %s: %w", Skia.Bundle, err)
 			}
-			if err := os.Rename(filepath.Join(staging, MacOS.Bundle), filepath.Join(pkg, MacOS.Bundle)); err != nil {
+			if err := os.Rename(filepath.Join(staging, Skia.Bundle), filepath.Join(pkg, Skia.Bundle)); err != nil {
 				return nil, err
 			}
 			output := pkg + ".tar"

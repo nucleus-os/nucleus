@@ -58,10 +58,9 @@ func TestPublishedSDK(t *testing.T) {
 	}
 }
 
-// buildAndRunClients builds the resolved consumer as its lockfile pins it,
-// runs this host's headless clients and returns the directory that holds
-// them.
-func buildAndRunClients(t *testing.T, command func(op string, args ...string) *exec.Cmd) string {
+// buildAndRunClients builds the resolved consumer as its lockfile pins it
+// and runs this host's headless clients.
+func buildAndRunClients(t *testing.T, command func(op string, args ...string) *exec.Cmd) {
 	t.Helper()
 	build := command("build", "--disable-automatic-resolution")
 	build.Stdout, build.Stderr = os.Stdout, os.Stderr
@@ -80,18 +79,11 @@ func buildAndRunClients(t *testing.T, command func(op string, args ...string) *e
 		clients = append(clients, "DesktopConsumer")
 	}
 	for _, name := range clients {
-		runClient(t, bin, name)
-	}
-	return bin
-}
-
-// runClient runs one built client beside the frameworks it loads.
-func runClient(t *testing.T, bin, name string) {
-	t.Helper()
-	cmd := exec.CommandContext(t.Context(), filepath.Join(bin, name))
-	cmd.Dir, cmd.Stdout, cmd.Stderr = bin, os.Stdout, os.Stderr
-	if err := cmd.Run(); err != nil {
-		t.Fatalf("%s: %v", name, err)
+		cmd := exec.CommandContext(t.Context(), filepath.Join(bin, name))
+		cmd.Dir, cmd.Stdout, cmd.Stderr = bin, os.Stdout, os.Stderr
+		if err := cmd.Run(); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
 	}
 }
 

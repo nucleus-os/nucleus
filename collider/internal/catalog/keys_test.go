@@ -271,46 +271,27 @@ func TestCatalogKeys(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, edit := range []string{"compile", "link"} {
-			edited := func(owner string) framework.Configuration {
-				config := sdkConfiguration(owner)
-				layout := config.Layout
-				if edit == "compile" {
-					config.PackageOptimization = nil
-				} else if layout != nil {
-					config.Layout = func(unit string) framework.LibraryLayout {
-						l := layout(unit)
-						if unit == "Nucleus" {
-							l.Runpath = "@loader_path/../Frameworks"
-						}
-						return l
-					}
-				}
-				return config
-			}
-			after, err := plan.Keys(ctx, workspace, fromConfigurations(Graph(), framework.Release, edited), plan.EveryOutputFollowsItsKey)
-			if err != nil {
-				t.Fatal(err)
-			}
-			names := changed(derived, after)
-			t.Logf("%s changed %d of %d task keys", edit, len(names), len(derived))
-			for _, name := range names {
-				switch name {
-				case "sdk.release", "sdk.package.macos", "sdk.slice.macos", "sdk.release-check.macos-arm64", "sdk.consumer.macos-arm64":
-				case "sdk.surface.macos-arm64", "sdk.surface.linux-x86_64", "sdk.slice.linux", "sdk.release-check.linux-x86_64", "sdk.consumer.linux-x86_64", "sdk.package.linux":
-					if edit == "link" {
-						t.Errorf("link layout reached %s", name)
-					}
-				default:
-					if !strings.Contains(name, ".sdk.") || edit == "link" && name != "framework.Nucleus.library.sdk.macos-arm64" {
-						t.Errorf("%s reached %s", edit, name)
-					}
+		edited := sdkConfiguration
+		edited.PackageOptimization = nil
+		after, err := plan.Keys(ctx, workspace, fromConfigurations(Graph(), framework.Release, edited), plan.EveryOutputFollowsItsKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		names := changed(derived, after)
+		t.Logf("changed %d of %d task keys", len(names), len(derived))
+		for _, name := range names {
+			switch name {
+			case "sdk.release", "sdk.package.macos", "sdk.slice.macos", "sdk.release-check.macos-arm64", "sdk.consumer.macos-arm64", "sdk.surface.macos-arm64",
+				"sdk.package.linux", "sdk.slice.linux", "sdk.release-check.linux-x86_64", "sdk.consumer.linux-x86_64", "sdk.surface.linux-x86_64":
+			default:
+				if !strings.Contains(name, ".sdk.") {
+					t.Errorf("the edit reached %s", name)
 				}
 			}
-			for _, name := range []string{"framework.Nucleus.library.sdk.macos-arm64", "sdk.slice.macos", "sdk.package.macos", "sdk.release"} {
-				if !slices.Contains(names, name) {
-					t.Errorf("%s missed %s", edit, name)
-				}
+		}
+		for _, name := range []string{"framework.Nucleus.sdk.macos-arm64", "sdk.slice.macos", "sdk.package.macos", "sdk.slice.linux", "sdk.release"} {
+			if !slices.Contains(names, name) {
+				t.Errorf("the edit missed %s", name)
 			}
 		}
 	})

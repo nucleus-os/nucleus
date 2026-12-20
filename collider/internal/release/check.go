@@ -79,10 +79,7 @@ func Check(slice Slice, report task.Task) task.Task {
 			if err := os.WriteFile(filepath.Join(pkg, "Package.swift"), []byte(manifest), 0644); err != nil {
 				return nil, err
 			}
-			bundles, err := filepath.Glob(filepath.Join(pkg, "*.xcframework"))
-			if err != nil {
-				return nil, err
-			}
+			bundles := []string{filepath.Join(pkg, slice.Platform.Bundle)}
 			if slice.Platform == sdk.Linux {
 				bundles = append(bundles, filepath.Join(pkg, sdk.Slang.Bundle))
 			}

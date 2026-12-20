@@ -1,8 +1,7 @@
 # Prebuilt Swift SDK plan
 
-Status: active. Phases 1 and 2 are complete and Phase 3 is next. The [published SDK](swift-sdk-distribution.md)
-keeps its macOS frameworks until Phase 3 replaces them, and its Linux
-sources until the next version.
+Status: active. Phases 1 to 3 are complete and Phase 4 is next. The [published SDK](swift-sdk-distribution.md)
+keeps its macOS frameworks and Linux sources until the next version.
 
 ## Invariant
 
@@ -146,23 +145,33 @@ SDK uses.
 
 ## Phase 3 — Ship the macOS archive
 
-Replace the dynamic frameworks with one static XCFramework. Delete the
-dynamic framework layout, dSYM collection, the runpath instructions and the
-executable swap, which tests replacing a library no client loads any longer.
-Keep the public API and ABI reports, because `collider ci changes` reads breaks from them.
-Rename the archive's C symbols as the Linux recipe does, since a static
-archive loses the separation that frameworks gave them. The `sdk`
-configuration already gives internal Swift modules private names on macOS.
+Complete. The [macOS SDK](swift-sdk-distribution.md#macos-sdk) is one static
+archive with its interfaces. It replaced 40 dynamic frameworks, and with them
+their dSYMs, the runpath each client set and the test that ran older
+executables beside newer frameworks. The
+[`internal/applesdk`](../../collider/internal/applesdk/apple.go) recipe
+assembles it and fails if any symbol in it stays undefined.
 
-The [trial](#evidence) found no runtime or launch regression and large launch
-and size gains. Repeat it on the `sdk` configuration's objects with the windowed
-client on screen, whose launch is unmeasured. Find what enlarged the download and
-reduce it. Symbolize a release client's crash, which the trial could not.
+The trial's larger download came from carrying all of Skia. The archive holds
+only the Skia objects Nucleus can reach.
 
-**Gate.** The static form shows no unexplained runtime or launch regression
-against the dynamic one. The consumer builds and runs from the command line and from Xcode
-with no linker settings. An application bundle signs and launches with
-no embedded Nucleus framework.
+**Gate evidence.** On an M2 Ultra with Xcode 27.3, on 2026-12-19, against the
+dynamic SDK of the revision before:
+
+| Check | Result |
+| --- | --- |
+| Consumer, no linker settings | A clean build takes 8.3 s in debug and 5.7 s in release. Every headless client passes in both and loads only the system's libraries. |
+| Xcode | Builds the windowed client in Debug and Release. |
+| Application bundle | Signed ad hoc with the hardened runtime, it verifies, opens its window and contains no framework. |
+| Windowed launch to the first window on screen, medians | 224 against 242 ms over four warm launches. First launches of three fresh copies take 471 to 501 ms against 490 to 520 ms, and one dynamic launch took 4.6 s. |
+| Public API benchmark | 0.97 of the dynamic SDK's time over 20 alternating rounds. No operation is slower. |
+| Application with its own `Renderer` module and libpng, FreeType, HarfBuzz, zlib and expat functions | Links and runs in debug and release. |
+| Crash through NucleusUI in a stripped release program | Its dSYM names Nucleus files and lines in the system's crash report. |
+| Download | 22 MB, as before. |
+
+Both forms ended at launch on a display link's frame-rate range until
+`MacHost` asked for one AppKit accepts. The launch comparison corrects the range in
+both. No hosted job opens a window, so no check had shown it.
 
 ## Phase 4 — Hold the package to its toolchains and release it
 

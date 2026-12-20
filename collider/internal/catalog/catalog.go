@@ -158,7 +158,7 @@ func From(graph framework.Graph, test framework.Configuration) []task.Task {
 	return fromConfigurations(graph, test, sdkConfiguration)
 }
 
-func fromConfigurations(graph framework.Graph, test framework.Configuration, sdkBuild func(owner string) framework.Configuration) []task.Task {
+func fromConfigurations(graph framework.Graph, test framework.Configuration, sdkBuild framework.Configuration) []task.Task {
 	linuxPrebuilt := skia.Prebuilt(skia.Linux)
 	macOSPrebuilt := skia.Prebuilt(skia.MacOS)
 	androidPrebuilt := skia.Prebuilt(skia.Android)
@@ -289,12 +289,12 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 	}
 	if test.Name == framework.Release.Name {
 		applecontract.Attach(tasks, framework.Build{Graph: graph, Role: role.MacOS, Configuration: test})
-		apple := framework.Build{Graph: graph, Role: role.MacOS, Configuration: sdkBuild(role.MacOS), Skia: macOSPrebuilt.Name}
-		linux := framework.Build{Graph: graph, Role: role.Linux, Configuration: sdkBuild(role.Linux), Skia: linuxPrebuilt.Name}
+		apple := framework.Build{Graph: graph, Role: role.MacOS, Configuration: sdkBuild, Skia: macOSPrebuilt.Name}
+		linux := framework.Build{Graph: graph, Role: role.Linux, Configuration: sdkBuild, Skia: linuxPrebuilt.Name}
 		tasks = append(tasks, apple.Tasks(sdk.Products(graph, framework.MacOS))...)
 		tasks = Merge(tasks, linux.Tasks(sdk.Products(graph, framework.Linux)))
 		tasks = append(tasks,
-			applesdk.Slice(apple, macOSSlice.Task), fixture.Consumer("sdk.consumer.macos-arm64", role.MacOS, macOSSlice.Task),
+			applesdk.Slice(apple, macOSSlice.Task, macOSPrebuilt.Name), fixture.Consumer("sdk.consumer.macos-arm64", role.MacOS, macOSSlice.Task),
 			linuxsdk.Slice(linux, linuxSlice.Task, linuxPrebuilt.Name), fixture.Consumer("sdk.consumer.linux-x86_64", role.Linux, linuxSlice.Task))
 		macOSReport := surface.Report(apple)
 		linuxReport := surface.Report(linux)

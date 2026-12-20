@@ -288,7 +288,7 @@ func TestAVersionHasOneRelease(t *testing.T) {
 spec = importlib.util.spec_from_file_location("publisher", sys.argv[1])
 publisher = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(publisher)
-record = {"repository": "nucleus-os/nucleus-sdk", "assets": [{"name": "Nucleus.xcframework.zip"}, {"name": "NucleusLinux.xcframework.zip"}]}
+record = {"repository": "nucleus-os/nucleus-sdk", "assets": [{"name": "NucleusMacOS.xcframework.zip"}, {"name": "NucleusLinux.xcframework.zip"}]}
 if sys.argv[3] == "draft":
     publisher.draft_release(record, pathlib.Path("/bundle"), "0.2.0", sys.argv[2], "token")
 else:
@@ -318,7 +318,7 @@ else:
 		return string(calls)
 	}
 
-	const apple, linux = "/bundle/Nucleus.xcframework.zip\n", "/bundle/NucleusLinux.xcframework.zip\n"
+	const apple, linux = "/bundle/NucleusMacOS.xcframework.zip\n", "/bundle/NucleusLinux.xcframework.zip\n"
 	const draft, public = `{"isDraft": true}`, `{"isDraft": false}`
 	const create, remove, edit = "release\ncreate\n0.2.0\n", "release\ndelete\n0.2.0\n", "release\nedit\n0.2.0\n--draft=false\n--latest\n"
 	created := released("draft", "", true)

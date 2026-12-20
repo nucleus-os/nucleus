@@ -10,20 +10,12 @@ let linuxTargets: [Target] = [
             "Renderer",
             .product(name: "NucleusDesktop", package: "nucleus-sdk"),
             .product(name: "NucleusSessionProtocol", package: "nucleus-sdk"),
-        ]),
-    // An application's module can share its name with one inside Nucleus.
-    .target(name: "Renderer"),
+        ])
 ]
 #else
 let shaderPlugins: [Target.PluginUsage] = []
 let linuxTargets: [Target] = []
 #endif
-
-// SwiftPM places dynamic frameworks beside command-line products.
-let runtime: [LinkerSetting] = [
-    .unsafeFlags(
-        ["-Xlinker", "-rpath", "-Xlinker", "@executable_path"], .when(platforms: [.macOS]))
-]
 
 let package = Package(
     name: "SDKConsumer",
@@ -34,24 +26,21 @@ let package = Package(
     targets: [
         .executableTarget(
             name: "RetainedLayoutConsumer",
-            dependencies: [
-                .product(name: "Nucleus", package: "nucleus-sdk")
-            ],
-            linkerSettings: runtime),
+            dependencies: [.product(name: "Nucleus", package: "nucleus-sdk")]),
         .executableTarget(
             name: "FoundationConsumer",
-            dependencies: [.product(name: "NucleusFoundation", package: "nucleus-sdk")],
-            linkerSettings: runtime),
+            dependencies: [.product(name: "NucleusFoundation", package: "nucleus-sdk")]),
         .target(
             name: "PortableAuthoringClient",
             dependencies: [.product(name: "Nucleus", package: "nucleus-sdk")]),
         .executableTarget(
             name: "SDKConsumer",
-            dependencies: [.product(name: "Nucleus", package: "nucleus-sdk")],
-            linkerSettings: runtime),
+            dependencies: ["Renderer", .product(name: "Nucleus", package: "nucleus-sdk")]),
+        // An application's module can share its name with one inside Nucleus.
+        .target(name: "Renderer"),
         .executableTarget(
             name: "GPUConsumer",
             dependencies: [.product(name: "NucleusGPU", package: "nucleus-sdk")],
             exclude: ["Shaders"],
-            linkerSettings: runtime, plugins: shaderPlugins),
+            plugins: shaderPlugins),
     ] + linuxTargets)

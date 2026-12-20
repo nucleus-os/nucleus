@@ -27,7 +27,6 @@ type member struct {
 // run reads of the declarations.
 type linkage struct {
 	variant
-	LibraryLayout
 	Unit    string   `json:"unit"`
 	Members []member `json:"members"`
 	// Swift links with the Swift driver, which adds the Swift runtime.
@@ -48,9 +47,6 @@ func (build Build) linkage(unit string) linkage {
 	l := linkage{
 		variant: build.variant(), Unit: unit, Sanitizer: build.Configuration.Sanitizer,
 		Swift: build.Graph.Module(names[0]).Kind == Library,
-	}
-	if layout := build.Configuration.Layout; layout != nil {
-		l.LibraryLayout = layout(unit)
 	}
 	var dependencies []string
 	for _, name := range names {
@@ -177,7 +173,7 @@ func (l linkage) run(ctx context.Context, env *task.Env, directory string) (map[
 		}
 		testing = testing || facts.Testing
 	}
-	linked, err := linkFlags(ctx, env, chain, l.variant, l.Runpath, l.Units, l.System, own)
+	linked, err := linkFlags(ctx, env, chain, l.variant, l.Units, l.System, own)
 	if err != nil {
 		return nil, err
 	}
@@ -204,11 +200,7 @@ func (l linkage) run(ctx context.Context, env *task.Env, directory string) (map[
 	}
 	args = append(args, "-o", filepath.Join("tree", "lib", file))
 	if chain.platform == MacOS {
-		install := l.InstallName
-		if install == "" {
-			install = "@rpath/" + file
-		}
-		args = append(args, "-Xlinker", "-install_name", "-Xlinker", install)
+		args = append(args, "-Xlinker", "-install_name", "-Xlinker", "@rpath/"+file)
 	} else {
 		args = append(args, "-Xlinker", "-soname="+file)
 	}
@@ -230,17 +222,6 @@ func (l linkage) run(ctx context.Context, env *task.Env, directory string) (map[
 	if err := requireProcessor(chain.platform, filepath.Join(directory, "tree", "lib", file)); err != nil {
 		return nil, err
 	}
-	if l.Symbols != "" {
-		// dsymutil reads the objects the debug map names, from the
-		// directory the map names them in and before they disappear. The
-		// bundle records the library's path as given.
-		if err := env.Execute(ctx, []task.Action{{
-			Name: name + ".symbols", Class: task.Link,
-			Command: chain.command(chain.dsymutil, directory, filepath.Join("tree", "lib", file), "-o", filepath.Join("tree", l.Symbols)),
-		}}); err != nil {
-			return nil, err
-		}
-	}
 	output := filepath.Join(directory, "tree.tar")
 	return map[string]string{"tree": output}, archive.Write(tree, output)
 }
@@ -249,7 +230,7 @@ func (l linkage) run(ctx context.Context, env *task.Env, directory string) (map[
 // The linker's debug map names every object it read and when that file last
 // changed, and the image's UUID and signature cover the map. -reproducible
 // drops the times and -oso_prefix the task's directory, so the map names
-// the objects from the directory every link and dsymutil run in. An ELF
+// the objects from the directory every link runs in. An ELF
 // link records neither.
 func debugMap(platform Platform, directory string) []string {
 	if platform != MacOS {
@@ -300,15 +281,12 @@ func sanitizerLink(sanitizer, owner string, swift bool) []string {
 // relative to the linked file: beside it once installed, and from its
 // content-addressed tree while the products run where Collider extracts
 // them, every tree under one directory named by its digest.
-func linkFlags(ctx context.Context, env *task.Env, chain toolchain, v variant, runpath string, units, system, own []string) ([]string, error) {
+func linkFlags(ctx context.Context, env *task.Env, chain toolchain, v variant, units, system, own []string) ([]string, error) {
 	origin := "$ORIGIN"
 	if chain.platform == MacOS {
 		origin = "@loader_path"
 	}
 	flags := []string{"-Xlinker", "-rpath", "-Xlinker", origin, "-Xlinker", "-rpath", "-Xlinker", origin + "/../lib"}
-	if runpath != "" {
-		flags = []string{"-Xlinker", "-rpath", "-Xlinker", runpath}
-	}
 	if chain.platform == Linux {
 		// Every library and executable binds its symbols at load and maps
 		// its relocations read-only.
@@ -320,13 +298,11 @@ func linkFlags(ctx context.Context, env *task.Env, chain toolchain, v variant, r
 			return nil, err
 		}
 		flags = append(flags, "-L", filepath.Join(tree, "lib"), "-l"+unit)
-		if runpath == "" {
-			digest, err := env.Digest(v.linkTask(unit), "tree")
-			if err != nil {
-				return nil, err
-			}
-			flags = append(flags, "-Xlinker", "-rpath", "-Xlinker", origin+"/../../"+short(digest)+"/lib")
+		digest, err := env.Digest(v.linkTask(unit), "tree")
+		if err != nil {
+			return nil, err
 		}
+		flags = append(flags, "-Xlinker", "-rpath", "-Xlinker", origin+"/../../"+short(digest)+"/lib")
 	}
 	found, err := systemFlags(ctx, chain, system, "--libs")
 	if err != nil {
@@ -517,7 +493,7 @@ func (p program) run(ctx context.Context, env *task.Env, directory string) (map[
 		}
 		own = append(own, "-L", overlays)
 	}
-	linked, err := linkFlags(ctx, env, chain, p.variant, "", p.Units, p.System, own)
+	linked, err := linkFlags(ctx, env, chain, p.variant, p.Units, p.System, own)
 	if err != nil {
 		return nil, err
 	}

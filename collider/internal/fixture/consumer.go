@@ -5,6 +5,7 @@ package fixture
 import (
 	"context"
 	"debug/elf"
+	"debug/macho"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -87,6 +88,26 @@ func holdsSwift(path string) error {
 	return nil
 }
 
+// loadsOnlyTheSystem requires the macOS program at path to load nothing an
+// application would have to embed and sign.
+func loadsOnlyTheSystem(path string) error {
+	file, err := macho.Open(path)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	libraries, err := file.ImportedLibraries()
+	if err != nil {
+		return err
+	}
+	for _, library := range libraries {
+		if !strings.HasPrefix(library, "/usr/lib/") && !strings.HasPrefix(library, "/System/Library/") {
+			return fmt.Errorf("%s loads %s", path, library)
+		}
+	}
+	return nil
+}
+
 // checksProcessor requires the program at path to hold the SDK's check of
 // the processor it starts on.
 func checksProcessor(path string) error {
@@ -109,8 +130,9 @@ func checksProcessor(path string) error {
 
 // Consumer resolves the platform's SDK slice as the published package,
 // builds the consumer fixture against it with the role's plain
-// swift build, and runs the headless clients. On Linux nothing reaches the
-// network, and a second, release build holds the Swift runtime. It runs on
+// swift build, debug and release, and runs the headless clients of each. On
+// Linux nothing reaches the network, and the release build holds the Swift
+// runtime. It runs on
 // the host itself, as an application developer's build does: on Linux with
 // the stock toolchain of the Swift tree, the host's own installation of what
 // that toolchain asks of a host, and the system libraries a desktop has.
@@ -214,18 +236,19 @@ func Consumer(name, owner, slice string) task.Task {
 				after = action
 			}
 			release := filepath.Join(work, ".build", "release")
+			// The programs an application ships.
+			shipped := []string{"-c", "release"}
 			if owner == role.Linux {
-				// The programs an application ships.
+				shipped = append(shipped, staticRuntime...)
+			}
+			actions = append(actions, task.Action{
+				Name: name + ".build-release", After: []string{after}, Exclusive: true, Command: build(shipped...),
+			})
+			for _, client := range clients {
 				actions = append(actions, task.Action{
-					Name: name + ".build-release", After: []string{after}, Exclusive: true,
-					Command: build(append([]string{"-c", "release"}, staticRuntime...)...),
+					Name: name + ".run-release." + client, After: []string{name + ".build-release"},
+					Command: process.Command{Path: filepath.Join(release, client), Dir: release, Env: variables, Isolated: owner == role.Linux},
 				})
-				for _, client := range clients {
-					actions = append(actions, task.Action{
-						Name: name + ".run-release." + client, After: []string{name + ".build-release"},
-						Command: process.Command{Path: filepath.Join(release, client), Dir: release, Env: variables, Isolated: true},
-					})
-				}
 			}
 			if err := env.Execute(ctx, actions); err != nil {
 				return nil, err
@@ -241,6 +264,13 @@ func Consumer(name, owner, slice string) task.Task {
 				// by either linker and however little of Nucleus it uses.
 				for _, configuration := range []string{"debug", "release"} {
 					if err := checksProcessor(filepath.Join(work, ".build", configuration, "FoundationConsumer")); err != nil {
+						return nil, err
+					}
+				}
+			}
+			if owner == role.MacOS {
+				for _, client := range append(slices.Clone(clients), application) {
+					if err := loadsOnlyTheSystem(filepath.Join(release, client)); err != nil {
 						return nil, err
 					}
 				}

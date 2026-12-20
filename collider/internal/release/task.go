@@ -153,10 +153,6 @@ func Package(name string, slice Slice, report string) task.Task {
 					return nil, err
 				}
 				target := platform
-				if platform == sdk.MacOS {
-					target.Bundle = strings.TrimSuffix(filename, ".zip")
-					target.Target = strings.TrimSuffix(target.Bundle, ".xcframework")
-				}
 				if platform == sdk.Linux && filename == sdk.Slang.Asset() {
 					target = sdk.Slang
 				}

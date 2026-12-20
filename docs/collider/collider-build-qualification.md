@@ -223,22 +223,6 @@ tag among the SDK repository's
 [Samples runs](https://github.com/nucleus-os/nucleus-sdk/actions/workflows/samples.yml),
 each named for its version.
 
-The macOS binary Swift candidate holds each version to the one before it. It builds
-only the GPU and Foundation executable products against the newest public
-version, in a resolution of its own, saves those two executables and
-removes that build. It then builds the full consumer package against the
-candidate, so new application APIs need no historical counterpart, and
-runs the saved executables beside the candidate's frameworks without
-rebuilding them. A candidate whose tree the newest version already holds
-is held to that same version. The first version has none before it, and its
-candidate runs no older executable. `lastUnrelated` in the consumer fixture
-names the newest version whose executables the next need not run, and is
-zero while there is none. A deliberate break of the interface the two
-executables link names the newest public version there in the same change.
-Compare framework checksums before attributing a pass to binary changes.
-Phase 3 of the [prebuilt SDK plan](../distribution/prebuilt-swift-sdk-plan.md)
-retires this test with the dynamic frameworks it swaps.
-
 For [SDK documentation](../distribution/swift-sdk-distribution.md#sdk-documentation),
 follow the Pages root to the newest site. Check the declaration tokens
 in `data/documentation/nucleusui/rect.json`, resolve the referenced
@@ -781,6 +765,20 @@ reproduced the hosted rebuild. The macOS tree kept its bytes under the new
 key. To attribute such a difference, extract the same member from both
 copies under the run's `differences/` directory, compare the objects byte
 for byte and read `readelf -p .comment` from each.
+
+A compiler can also differ from itself. In
+[run 50556218680](https://github.com/nucleus-os/nucleus/actions/runs/50556218680)
+`framework.NucleusUI.sdk.macos-arm64` did not reproduce: one function of one
+object held branches where the stored copy held conditional selects. About
+one full compile in 16 differed. Swift's output before LLVM and the optimized
+IR were identical over 96 runs each, so the difference arose in code
+generation. LLVM's early if-conversion makes that choice, from a trace
+estimate. On one fixed input, 9 of 100 runs differed with the pass and none
+of 160 without it. The macOS Swift compiles turn it off, which
+costs the public API benchmark nothing. Restore it when an Xcode's compiler
+writes one output over as many runs. To find such a pass, repeat each half of
+the compile, `-emit-irgen`, `-emit-ir` and then the code generator alone on
+the saved IR, and read `-print-after-all` for the function that differs.
 
 The Linux build relocates. A clone at another path, with a cache holding
 only acquired sources, executed the full Linux selection to equal keys and

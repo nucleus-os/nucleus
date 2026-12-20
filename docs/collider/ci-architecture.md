@@ -319,10 +319,8 @@ delivered since: retry with the same command.
   is public. The release's package stands in
   for the public repository through a SwiftPM mirror, and each binary is the
   release's own, placed where SwiftPM keeps what it downloaded and checked
-  against the manifest. The application builds and runs,
-  and on macOS the executables linked with the newest public version then
-  run unchanged beside the candidate's frameworks. A failure on either role
-  publishes no version. This is the version's only build. The Linux
+  against the manifest. The application builds and runs.
+  A failure on either role publishes no version. This is the version's only build. The Linux
   candidate also runs `collider ci changes`, which compares the release's
   interfaces for every platform with those of the newest public version and
   lists the commits since it.

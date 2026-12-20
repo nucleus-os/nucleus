@@ -14,10 +14,9 @@ optional device features. Qualify the Wasm artifact against its own
 loader, entry points and imports.
 
 The [native API and ABI checks](../architecture/system-architecture-qualification.md#baseline-review)
-and macOS executable swap still apply to binary Swift releases. The
-[prebuilt SDK plan](prebuilt-swift-sdk-plan.md) replaces the macOS dynamic
-frameworks and the Linux sources with one static archive per platform and
-then retires the swap. Keep the public API review on every platform.
+still apply: they read what a version breaks for source clients. The
+[prebuilt SDK plan](prebuilt-swift-sdk-plan.md) ships one static archive
+per platform. Keep the public API review on every platform.
 
 ## Invariant
 
@@ -33,8 +32,8 @@ on the command line.
   every platform's downloads.
 - Its manifest declares only the public products. It carries no
   `unsafeFlags`, so SwiftPM accepts it as a version-pinned remote dependency.
-- macOS consumes verified dynamic XCFrameworks and Linux one static XCFramework.
-  Neither compiles Nucleus. Verify every downloaded
+- Each platform consumes one verified static XCFramework and compiles none of
+  Nucleus. Verify every downloaded
   asset by digest before making its version available.
 
 ### Web distribution
@@ -93,14 +92,24 @@ qualification proceed on their existing gates.
   no version requirement. A SwiftPM mirror does, so the exports Collider's
   own fixtures mirror, versioned `0.9999.<n>`, satisfy `from:` alone.
 
-## macOS binary frameworks
+## macOS SDK
 
-Ship each framework as an XCFramework with its dynamic library and debug
-symbols. Include public Swift interfaces for supported modules. Omit
-interfaces for implementation dependencies. SwiftPM resolves remote
-binary targets by URL and checksum. Clients compile against public
-interfaces and embed the matching frameworks. Command-line clients
-use `@executable_path` for the frameworks SwiftPM places beside them.
+`NucleusMacOS.xcframework` holds the public modules' textual interfaces and
+one arm64 static library: every module's `sdk` objects and the Skia
+objects they can reach, with debug information. Each product lists it and
+`NucleusLink`, a source target whose linker settings name the system
+libraries and frameworks Nucleus and Skia call. They come from the module
+declarations. An application needs no setting of its own, loads only the
+system's libraries, and has no framework to embed or sign.
+
+The [private names](#linux-sdk) of the Linux archive apply here too. Xcode
+has no tool that renames a symbol in an object, so Collider rewrites each
+object's symbol table itself. The slice links the whole archive once with no
+symbol left undefined.
+
+Archive the dSYM of a release build: Xcode writes one, and `dsymutil` makes
+one from a SwiftPM build on the machine that linked it. It names Nucleus's
+files and lines in a crash report of the stripped program.
 
 ## Publication contract
 
@@ -134,16 +143,6 @@ on a native version.
   declared Xcode. A candidate that fails on either publishes nothing, and
   this is the version's only build: nothing builds it again once it is
   public.
-- On macOS the candidate also holds binary compatibility with the version
-  it follows. The GPU and Foundation executables are linked with the
-  newest public version and then run, unchanged, beside the candidate's
-  frameworks. A candidate that breaks them publishes nothing. Those two
-  executables use only what the preceding version has, and the rest of
-  the consumer exercises what a release adds. A change that deliberately
-  breaks the interface they link names the newest public version as the
-  last unrelated one, in the consumer fixture and in the same change. The
-  version it becomes then has no predecessor, and the one after it is held
-  to it.
 - The tree is pushed to `nucleus-os/nucleus-sdk` as one commit on `main`
   and an annotated tag `0.N.P`. The commit replaces the whole tree, so a file
   or directory the package no longer carries leaves the repository with it
@@ -311,8 +310,8 @@ repository as macOS.
 
 - **Slices.** Each platform's SDK is a slice its own role produces and tests
   without the other. Each slice supplies a resolved manifest section and the
-  payload for its own platform. The macOS section names binary frameworks,
-  and the Linux section one archive and the Slang compiler.
+  payload for its own platform. Each section names its archive, and
+  the Linux one the Slang compiler too.
   A slice has two forms: its binary in place, which the role's consumer
   test resolves, and its binary as a checksummed download, which the
   release carries. Verify each slice in its own role before joining them:
@@ -360,8 +359,7 @@ repository as macOS.
   `--static-swift-stdlib` links the Swift runtime in as well. It requires LLD,
   because the default linker leaves the static Foundation's symbols
   undefined. The [package README](../../sdk/package/README.md) gives the
-  command. A macOS program loads the XCFrameworks and the system's runtime
-  until the [macOS archive](prebuilt-swift-sdk-plan.md#phase-3--ship-the-macos-archive) ships.
+  command. A macOS program loads the system's Swift runtime.
 - **Products.** `Nucleus` and `NucleusFoundation` carry their Linux closure,
   with `LinuxHost` as the default host. Linux also exports
   `NucleusDesktop` and `NucleusSessionProtocol`. `NucleusGPU` on Linux
@@ -371,7 +369,8 @@ repository as macOS.
   builds it offline on the host with the stock toolchain, and declares no
   development package of a library the SDK uses. It runs the GPU, foundation
   and layout clients on both hosts and the desktop and session client on Linux,
-  where a second, release build holds the Swift runtime.
+  in debug and release. On Linux the release build holds the Swift runtime.
+  On macOS the release programs may load only the system's libraries.
 - **Samples.** The [native samples workflow](https://github.com/nucleus-os/samples/actions/workflows/samples.yml)
   builds each supported package with ordinary SwiftPM on Ubuntu and macOS.
   Repository changes exercise tracked pins. Release runs resolve the

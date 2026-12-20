@@ -75,10 +75,8 @@ jobs:
   # A fresh application on each role resolves the version's candidate before
   # anything of it is public: the release's package as the repository the
   # public URL mirrors to, and each binary from the release itself, where
-  # SwiftPM would have put its download. On macOS the executables linked with
-  # the newest public version, the one the candidate follows, then run
-  # unchanged beside the candidate's frameworks. A release that fails on
-  # either host never becomes a version.
+  # SwiftPM would have put its download. A release that fails on either host
+  # never becomes a version.
   candidate:
     needs: select
     if: needs.select.outputs.release != ''

@@ -20,6 +20,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/sdk"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkarchive"
 	"github.com/nucleus-os/nucleus/collider/internal/sdklayout"
 	"github.com/nucleus-os/nucleus/collider/internal/slang"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
@@ -105,23 +106,8 @@ func section(products []string, binaries ...string) string {
 // interfaces and the Skia prebuilt that task prebuilt produces.
 func Slice(build framework.Build, name, prebuilt string) task.Task {
 	products := sdk.Products(build.Graph, framework.Linux)
-	var objects, interfaces []string
-	for _, unit := range build.Graph.Closure(products, framework.Linux) {
-		module := build.Graph.Module(unit)
-		producer := build.CompileTask(unit)
-		if module.Kind != framework.SystemLibrary {
-			objects = append(objects, producer)
-		}
-		if module.Public {
-			interfaces = append(interfaces, producer)
-		}
-	}
-	needs := slices.Clone(objects)
-	for _, producer := range interfaces {
-		if !slices.Contains(needs, producer) {
-			needs = append(needs, producer)
-		}
-	}
+	objects, interfaces := sdkarchive.Producers(build, products)
+	needs := sdkarchive.Union(objects, interfaces)
 	local := section(products, sdk.Linux.LocalBinary(), sdk.Slang.LocalBinary())
 	sources := func(ctx context.Context, env *task.Env) (sdk.SourcePackage, error) {
 		if err := notices.CheckSDK(env.Workspace, build.Graph, framework.Linux, products); err != nil {
@@ -175,11 +161,11 @@ func Slice(build framework.Build, name, prebuilt string) task.Task {
 				return nil, err
 			}
 			for _, producer := range interfaces {
-				if err := placeInterface(ctx, env, producer, filepath.Join(directory, "interfaces", producer), contents); err != nil {
+				if err := sdkarchive.PlaceInterface(ctx, env, producer, filepath.Join(directory, "interfaces", producer), contents); err != nil {
 					return nil, err
 				}
 			}
-			held, err := collect(ctx, env, objects, prebuilt, directory)
+			held, err := sdkarchive.Collect(ctx, env, objects, prebuilt, directory, readObject)
 			if err != nil {
 				return nil, err
 			}
@@ -222,94 +208,6 @@ func Slice(build framework.Build, name, prebuilt string) task.Task {
 	})
 }
 
-// placeInterface copies a public module's textual interface, the only form
-// of a module the SDK carries.
-func placeInterface(ctx context.Context, env *task.Env, producer, staging, contents string) error {
-	tree, err := env.Fetch(ctx, producer, "interface")
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(staging), 0755); err != nil {
-		return err
-	}
-	if err := archive.Extract(tree, staging); err != nil {
-		return err
-	}
-	found, err := filepath.Glob(filepath.Join(staging, "*.swiftinterface"))
-	if err != nil {
-		return err
-	}
-	placed := false
-	for _, path := range found {
-		name := filepath.Base(path)
-		if strings.HasSuffix(name, ".package.swiftinterface") || strings.HasSuffix(name, ".private.swiftinterface") {
-			continue
-		}
-		if err := sdk.CopyFile(path, filepath.Join(contents, name)); err != nil {
-			return err
-		}
-		placed = true
-	}
-	if !placed {
-		return fmt.Errorf("%s has no public interface", producer)
-	}
-	return nil
-}
-
-// collect reads every object of the frameworks and what they reach of Skia.
-func collect(ctx context.Context, env *task.Env, producers []string, prebuilt, directory string) ([]object, error) {
-	var frameworks, skia []object
-	for _, producer := range producers {
-		tree, err := env.Fetch(ctx, producer, "objects")
-		if err != nil {
-			return nil, err
-		}
-		staging := filepath.Join(directory, "objects", producer)
-		if err := os.MkdirAll(filepath.Dir(staging), 0755); err != nil {
-			return nil, err
-		}
-		if err := archive.Extract(tree, staging); err != nil {
-			return nil, err
-		}
-		paths, err := filepath.Glob(filepath.Join(staging, "*.o"))
-		if err != nil {
-			return nil, err
-		}
-		module := strings.Split(producer, ".")[1]
-		for _, path := range paths {
-			data, err := os.ReadFile(path)
-			if err != nil {
-				return nil, err
-			}
-			o, err := readObject(module+"-"+filepath.Base(path), data)
-			if err != nil {
-				return nil, err
-			}
-			frameworks = append(frameworks, o)
-		}
-	}
-	tree, err := env.Fetch(ctx, prebuilt, "tree")
-	if err != nil {
-		return nil, err
-	}
-	staging := filepath.Join(directory, "skia")
-	if err := archive.Extract(tree, staging); err != nil {
-		return nil, fmt.Errorf("unpack the Skia prebuilt: %w", err)
-	}
-	archives, err := filepath.Glob(filepath.Join(staging, "lib", "*.a"))
-	if err != nil || len(archives) == 0 {
-		return nil, fmt.Errorf("the Skia prebuilt has no static archives")
-	}
-	for _, path := range archives {
-		members, err := readArchive(path)
-		if err != nil {
-			return nil, err
-		}
-		skia = append(skia, members...)
-	}
-	return append(frameworks, reachable(frameworks, skia)...), nil
-}
-
 // systemLibrary is the host path of the library a link name leads to. The
 // native layer holds the link, and the runtime layer some of the libraries.
 func systemLibrary(ctx context.Context, env *task.Env, name string) (string, error) {
@@ -338,20 +236,14 @@ func systemLibrary(ctx context.Context, env *task.Env, name string) (string, err
 // link writes what the linker script names into contents/link and links all
 // of it once with no symbol left over, so any part an application reaches
 // resolves.
-func link(ctx context.Context, env *task.Env, name string, objects []object, directory, contents string) error {
+func link(ctx context.Context, env *task.Env, name string, objects []sdkarchive.Object, directory, contents string) error {
 	staging, destination := filepath.Join(directory, "members"), filepath.Join(contents, "link")
 	if err := os.Mkdir(staging, 0755); err != nil {
 		return err
 	}
-	var members []string
-	for _, o := range objects {
-		if slices.Contains(members, o.name) {
-			return fmt.Errorf("two objects are named %s", o.name)
-		}
-		members = append(members, o.name)
-		if err := os.WriteFile(filepath.Join(staging, o.name), o.data, 0644); err != nil {
-			return err
-		}
+	members, err := sdkarchive.WriteMembers(objects, staging)
+	if err != nil {
+		return err
 	}
 	write := func(name, text string) (string, error) {
 		path := filepath.Join(staging, name)
@@ -367,7 +259,7 @@ func link(ctx context.Context, env *task.Env, name string, objects []object, dir
 		return err
 	}
 	var renamed strings.Builder
-	for _, symbol := range sharedNames(objects) {
+	for _, symbol := range sdkarchive.SharedNames(objects) {
 		fmt.Fprintf(&renamed, "%s nucleus_sdk_%s\n", symbol, symbol)
 	}
 	renames, err := write("renames", renamed.String())
@@ -391,7 +283,7 @@ func link(ctx context.Context, env *task.Env, name string, objects []object, dir
 	}
 	ready := []string{name + ".rename"}
 
-	needed := unresolved(objects)
+	needed := sdkarchive.Unresolved(objects)
 	for _, system := range systemLibraries {
 		path, err := systemLibrary(ctx, env, system)
 		if err != nil {

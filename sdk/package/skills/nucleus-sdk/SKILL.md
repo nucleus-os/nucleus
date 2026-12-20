@@ -39,8 +39,8 @@ from a gesture and observe `isFullScreen` or `onFullScreenChange` for confirmati
 The API reference is at <https://nucleus-os.github.io/nucleus-sdk/>, one site per published
 version. See <https://github.com/nucleus-os/samples> for examples of controls,
 animation, gestures, persistence and GPU rendering. The SDK is prebuilt on both platforms: one
-static archive on Linux and dynamic XCFrameworks on macOS. Read the public `.swiftinterface`
-files in the resolved version's XCFrameworks under `.build/artifacts` for exact declarations.
+static archive each. Read the public `.swiftinterface`
+files in the resolved version's XCFramework under `.build/artifacts` for exact declarations.
 
 ## Depending on the SDK
 
@@ -67,17 +67,13 @@ let package = Package(
                 .product(name: "Nucleus", package: "nucleus-sdk"),
                 .product(name: "NucleusGPU", package: "nucleus-sdk"),  // for 3D work
             ],
-            swiftSettings: [.swiftLanguageMode(.v6)],
-            linkerSettings: [
-                .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path"], .when(platforms: [.macOS]))
-            ])
+            swiftSettings: [.swiftLanguageMode(.v6)])
     ]
 )
 ```
 
-- The runpath belongs on the command-line executable. SwiftPM places
-  frameworks beside it. For an app bundle, embed and sign the matching
-  frameworks under `Contents/Frameworks` and use `@executable_path/../Frameworks`.
+- Nucleus is linked into the program. Add no linker setting or runpath, and embed no Nucleus
+  framework in an app bundle. Remove both from a project written for version 0.0.1.
 - One package serves macOS 27 on Apple silicon (Xcode's Swift 6.4) and Linux on x86_64 with glibc
   2.43 or newer, such as Ubuntu 26.04 LTS (the official swift.org Swift 6.4 toolchain). Linux builds
   need no development package beyond the toolchain's own. A desktop has the system libraries an app
@@ -99,12 +95,11 @@ let package = Package(
 - To move to a version that breaks the API, read what it breaks in its release notes and in those of
   each breaking version between, change the requirement, then fix the code:
   `gh release view <version> --repo nucleus-os/nucleus-sdk`.
-- On Linux SwiftPM links Nucleus into the program.
-  `swift build -c release --static-swift-stdlib -Xswiftc -use-ld=lld` links the Swift runtime in as
-  well, so the program runs without a Swift installation. Without LLD that link fails on undefined
-  CoreFoundation symbols. On macOS Nucleus is dynamic frameworks.
-- Ship the matching runtime from the resolved SDK. Use Swift availability for OS APIs. It cannot
-  check a Nucleus version.
+- On Linux `swift build -c release --static-swift-stdlib -Xswiftc -use-ld=lld` links the Swift
+  runtime in as well, so the program runs without a Swift installation. Without LLD that link fails
+  on undefined CoreFoundation symbols.
+- On macOS keep the dSYM of each release build. It names Nucleus's files and lines in crash reports.
+- Use Swift availability for OS APIs. It cannot check a Nucleus version.
 - Developing against a local Nucleus checkout: `swift package edit nucleus-sdk --path <export>` builds
   the app with an unpacked local SDK export, whatever version the manifest requires.
   `swift package unedit nucleus-sdk` returns to the published version.

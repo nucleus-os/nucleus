@@ -25,9 +25,8 @@ import (
 // Exercise the host's actual compiler and linker, including Clang imports,
 // source locations emitted by Testing, a native __FILE__ string and a
 // header's checked arithmetic, whose report a sanitizer names by the
-// header's path. A Mach-O link also writes a debug map, and a library with
-// symbols a bundle beside it, which must carry neither the checkout nor the
-// time its objects were extracted. A second resolution of the checkout,
+// header's path. A Mach-O link also writes a debug map, which must carry
+// neither the checkout nor the time its objects were extracted. A second resolution of the checkout,
 // beside the plan it keeps open, and a resolution of a second checkout
 // both write the bytes the first wrote.
 func TestReproduceFrameworkObjects(t *testing.T) {
@@ -49,10 +48,7 @@ func TestReproduceFrameworkObjects(t *testing.T) {
 		}
 		trees = filepath.Join(account, environment.Section)
 	case "darwin":
-		symbols := Release
-		symbols.Name = "symbols"
-		symbols.Layout = func(unit string) LibraryLayout { return LibraryLayout{Symbols: unit + ".dSYM"} }
-		owner, configurations = role.MacOS, []Configuration{Release, symbols}
+		owner, configurations = role.MacOS, []Configuration{Release}
 	default:
 		t.Skip("no role builds on this host")
 	}
