@@ -28,6 +28,9 @@ package final class DRMOutputBackend: OutputBackend {
     private let server: NucleusCompositorServer
     package let time = DesktopTimeSource()
     private var presenter: DRMScanoutPresenter?
+    /// The server's render service, once brought up. The session's loop gives
+    /// it a turn.
+    package private(set) var renderService: DesktopRenderService?
     private var telemetryCorrelator = PresentationTelemetryCorrelator()
     package weak var presentationSink: (any OutputPresentationSink)?
     private var renderNode: String?
@@ -78,7 +81,9 @@ package final class DRMOutputBackend: OutputBackend {
         self.renderNode = renderNode
         self.displayNode = displayNode
         presenter = runtime
-        server.install(device, synchronization: synchronization)
+        let service = DesktopRenderService(renderer: device)
+        renderService = service
+        server.install(service, over: device, synchronization: synchronization)
         installPresentationReports(runtime)
     }
 

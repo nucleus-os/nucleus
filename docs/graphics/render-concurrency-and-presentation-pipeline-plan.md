@@ -346,14 +346,18 @@ The desktop answers clients from the render device's fixed facts and owns
 itself. It names client surfaces, snapshots and copies, and every request
 reaches the renderer without an answer. The renderer takes requests in the
 order made and [reports each outcome later](../architecture/nucleus-runtime-architecture.md#compositor-ownership),
-also one it knows at once.
+also one it knows at once. The [desktop's side of the service](../../desktop/compositor/Sources/CompositorRenderRuntime/DesktopRenderService.swift)
+keeps who asked and hears the answers in the desktop's turn. That turn also
+polls the GPU, which becomes the render owner's own work when it moves.
 
-Two calls to the [render service](../../desktop/compositor/Sources/CompositorServer/CompositorRenderService.swift)
-still wait for an answer. Remove each wait before the render owner moves,
-in this order:
+Two things still tie the renderer to the main actor. Remove each before
+the render owner moves, in this order:
 
-1. Polling for GPU completion, which becomes the owner's own work.
-2. Staging for client copies, granted as [described below](#move-each-owner).
+1. Staging for client copies is the one call to the [render service](../../desktop/compositor/Sources/CompositorServer/CompositorRenderService.swift)
+   that still waits for an answer. Grant it as [described below](#move-each-owner).
+2. The [render core](../../backends/skia/Sources/Renderer/render/RenderCore.swift)
+   and its GPU backends are declared on the main actor, for every host. Let
+   whoever creates a renderer own it on its own executor.
 
 ### Move each owner
 

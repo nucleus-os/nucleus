@@ -71,11 +71,12 @@ extension VirtualDisplayTests {
                     buffer, width: Int32(side), height: Int32(side), color: fill,
                     blends: blends, core: client.core)
                 ready = signal
-                renderer.registerSurfaceDmabuf(
-                    imported, attachment: ClientAttachment(retired: {}),
-                    acquireFence: signal.syncFd, refused: {})
                 try requireTrue(
-                    renderer.core.clientContent(clientSurfaceID: 42) == 1, "client import failed")
+                    renderer.registerSurfaceDmabuf(
+                        imported, attachment: ClientAttachment(retired: {}),
+                        acquireFence: signal.syncFd),
+                    "client import failed")
+                #expect(renderer.core.clientContent(clientSurfaceID: 42) == 1)
                 update.content = .external(ClientSurfaceID(raw: 42))
             } else {
                 let base = PaintCommand(
@@ -141,53 +142,16 @@ extension VirtualDisplayTests {
             }
         }
         // A buffer the renderer cannot import leaves the surface blank, not on
-        // what it showed, and the next poll says so once.
-        var refusals = 0
+        // what it showed.
         var retirements = 0
         var broken = imported
         broken.planes = []
-        renderer.registerSurfaceDmabuf(
-            broken, attachment: ClientAttachment(retired: { retirements += 1 }),
-            acquireFence: nil, refused: { refusals += 1 })
+        #expect(
+            !renderer.registerSurfaceDmabuf(
+                broken, attachment: ClientAttachment(retired: { retirements += 1 }),
+                acquireFence: nil))
         #expect(renderer.core.clientContent(clientSurfaceID: 42) == nil)
         #expect(retirements == 1)
-        #expect(refusals == 0)
-        #expect(renderer.gpuWorkPollDelay == 0)
-        renderer.pollGpuWork()
-        renderer.pollGpuWork()
-        #expect(refusals == 1)
-
-        // Requests the renderer refuses are answered in the order made, at the
-        // poll after them. A cancelled one is not answered at all.
-        var answers: [String] = []
-        let unattached = FrameCopyRequest<VulkanFrameTarget>(
-            outputID: 99, width: 8, height: 8, destination: .pixels)
-        for id in UInt64(1)...3 {
-            renderer.requestFrameCopy(id, unattached) { event in
-                if case .failed = event {
-                    answers.append("copy \(id)")
-                    renderer.cancelFrameCopy(3)
-                }
-            }
-        }
-        renderer.beginReadSurfaceTextureBGRA(4, clientSurfaceID: 42) {
-            answers.append($0 == nil ? "no pixels" : "pixels")
-        }
-        renderer.beginReadSurfaceTextureBGRA(5, clientSurfaceID: 42) { _ in
-            answers.append("cancelled read")
-        }
-        let snapshots = scene.store.resourceHost.snapshots
-        let snapshot = snapshots.reserve()
-        renderer.captureSurfaceSnapshot(snapshot, of: 42) { answers.append("no snapshot") }
-        renderer.cancelFrameCopy(1)
-        renderer.cancelReadSurface(5)
-        #expect(answers.isEmpty)
-        #expect(renderer.gpuWorkPollDelay == 0)
-        renderer.pollGpuWork()
-        renderer.pollGpuWork()
-        #expect(answers == ["copy 2", "no pixels", "no snapshot"])
-        #expect(snapshots.resolve(snapshot) == nil)
-        snapshots.release(snapshot)
         #expect(presenter.prepareShutdown() == .complete)
     }
 }

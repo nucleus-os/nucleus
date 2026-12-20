@@ -90,23 +90,6 @@ package struct ImportedClientBuffer {
     /// Shift every output's white to `kelvin`, or stop for nil.
     package func setNightLight(kelvin: Double?) { core.setNightLight(kelvin: kelvin) }
 
-    /// Answers already known while their requests were being made, which the
-    /// next `pollGpuWork` gives in order.
-    private var answers: [(request: UInt64?, give: @MainActor () -> Void)] = []
-
-    /// Answer a request once the call that made it has returned: the next
-    /// `pollGpuWork` calls `give`, unless the request named `request` is
-    /// cancelled before.
-    package func answerLater(
-        _ request: UInt64? = nil, _ give: @escaping @MainActor () -> Void
-    ) {
-        answers.append((request, give))
-    }
-
-    private func dropAnswer(to request: UInt64) {
-        answers.removeAll { $0.request == request }
-    }
-
     /// Diagnostic duplicates of the acquire sync_files installed in the core.
     private var pendingClientAcquireFenceDiagnostics: [UInt64: DiagnosticSyncFile] = [:]
 
@@ -192,19 +175,17 @@ package struct ImportedClientBuffer {
     // MARK: Client buffers
 
     /// Show `buffer` from the next frame, once `acquireFence` signals when its
-    /// client synchronizes explicitly. The caller keeps the fence. A buffer
-    /// the renderer cannot import leaves the surface without content, and the
-    /// next `pollGpuWork` calls `refused`.
+    /// client synchronizes explicitly. The caller keeps the fence. Returns
+    /// false for a buffer the renderer cannot import, which leaves the surface
+    /// without content.
     package func registerSurfaceDmabuf(
-        _ buffer: ImportedClientBuffer, attachment: ClientAttachment, acquireFence: Int32?,
-        refused: @escaping @MainActor () -> Void
-    ) {
+        _ buffer: ImportedClientBuffer, attachment: ClientAttachment, acquireFence: Int32?
+    ) -> Bool {
         let imported = importSurfaceDmabuf(
             buffer, attachment: attachment, acquireFence: acquireFence)
         if Trace.enabled { Trace.plot("frame.imported", UInt64(imported ? 1 : 0)) }
-        guard !imported else { return }
-        releaseSurfaceTexture(clientSurfaceID: buffer.clientSurfaceID)
-        answerLater(nil, refused)
+        if !imported { releaseSurfaceTexture(clientSurfaceID: buffer.clientSurfaceID) }
+        return imported
     }
 
     private func importSurfaceDmabuf(
@@ -313,32 +294,24 @@ package struct ImportedClientBuffer {
     // MARK: Captures and snapshots
 
     /// Copy `request.outputID`'s next frame; see `RenderCore.requestFrameCopy`.
-    /// A refused copy reports `failed`.
     package func requestFrameCopy(
         _ id: UInt64, _ request: FrameCopyRequest<VulkanFrameTarget>,
         onEvent: @escaping @MainActor (FrameCopyEvent) -> Void
-    ) {
-        if !core.requestFrameCopy(id, request, onEvent: onEvent) {
-            answerLater(id) { onEvent(.failed) }
-        }
+    ) -> Bool {
+        core.requestFrameCopy(id, request, onEvent: onEvent)
     }
 
     /// Stop the copy `id`'s events; see `RenderCore.cancelFrameCopy`.
-    package func cancelFrameCopy(_ id: UInt64) {
-        dropAnswer(to: id)
-        core.cancelFrameCopy(id)
-    }
+    package func cancelFrameCopy(_ id: UInt64) { core.cancelFrameCopy(id) }
 
     /// Draw layers of the adopted `publication` into a copy; see
-    /// `RenderCore.copyLayers`. A copy that could not start reports `failed`.
+    /// `RenderCore.copyLayers`.
     package func copyLayers(
         _ id: UInt64, _ request: LayerCopyRequest<VulkanFrameTarget>,
         adopted publication: ScenePublication,
         onEvent: @escaping @MainActor (FrameCopyEvent) -> Void
-    ) {
-        if !core.copyLayers(id, request, adopted: publication, onEvent: onEvent) {
-            answerLater(id) { onEvent(.failed) }
-        }
+    ) -> Bool {
+        core.copyLayers(id, request, adopted: publication, onEvent: onEvent)
     }
 
     /// Make a copy waiting for a change take its output's next frame; see
@@ -366,51 +339,25 @@ package struct ImportedClientBuffer {
             planes: planes)
     }
 
-    /// Read back what `clientSurfaceID` shows; nil when the renderer cannot.
+    /// Read back what `clientSurfaceID` shows; see
+    /// `RenderCore.beginReadSurfaceTextureBGRA`.
     package func beginReadSurfaceTextureBGRA(
         _ id: UInt64, clientSurfaceID: UInt32,
         completion: @escaping @MainActor (RenderCorePixelCapture?) -> Void
-    ) {
-        if !core.beginReadSurfaceTextureBGRA(
+    ) -> Bool {
+        core.beginReadSurfaceTextureBGRA(
             id, clientSurfaceID: UInt64(clientSurfaceID), completion: completion)
-        {
-            answerLater(id) { completion(nil) }
-        }
     }
 
     /// Drop the completion of the read `id`.
-    package func cancelReadSurface(_ id: UInt64) {
-        dropAnswer(to: id)
-        core.cancelCapture(id)
-    }
-
-    /// Direct-to-direct flips, disconnects and late copies can retire
-    /// imports without another composed frame to drive completion.
-    package var gpuWorkPollDelay: UInt64? {
-        guard answers.isEmpty else { return 0 }
-        return core.capturePollDelay ?? (core.gpu.hasRetiringClientImages ? 16_000_000 : nil)
-    }
-    package var captureWorkStalled: Bool { core.captureWorkStalled }
-    package func pollGpuWork() {
-        // An answer can cancel a later one, or make a request whose answer
-        // joins the list. One poll gives no more than it started with.
-        for _ in 0..<answers.count {
-            guard !answers.isEmpty else { break }
-            answers.removeFirst().give()
-        }
-        core.pollCaptureWork()
-        if core.gpu.hasRetiringClientImages { core.releaseRetiredGpuResources() }
-    }
+    package func cancelReadSurface(_ id: UInt64) { core.cancelCapture(id) }
 
     /// Fill `snapshot` with what `clientSurfaceID` shows now; see
     /// `RenderCore.captureSurfaceSnapshot`.
     package func captureSurfaceSnapshot(
-        _ snapshot: SnapshotHandle, of clientSurfaceID: UInt32,
-        failed: @escaping @MainActor () -> Void
-    ) {
-        if !core.captureSurfaceSnapshot(snapshot, of: UInt64(clientSurfaceID)) {
-            answerLater(nil, failed)
-        }
+        _ snapshot: SnapshotHandle, of clientSurfaceID: UInt32
+    ) -> Bool {
+        core.captureSurfaceSnapshot(snapshot, of: UInt64(clientSurfaceID))
     }
 
     // MARK: Frames
@@ -432,6 +379,25 @@ package struct ImportedClientBuffer {
     }
 
     // MARK: GPU
+
+    /// How long until `pollGpuWork` next has something to look for; nil while
+    /// nothing waits on the GPU. Direct-to-direct flips, disconnects and late
+    /// copies can retire imports without another composed frame to notice
+    /// that the GPU is done with them.
+    package var gpuWorkPollDelay: UInt64? {
+        core.capturePollDelay ?? (core.gpu.hasRetiringClientImages ? 16_000_000 : nil)
+    }
+
+    /// Complete the copies and reads the GPU finished, and release the client
+    /// images it no longer reads.
+    package func pollGpuWork() {
+        core.pollCaptureWork()
+        if core.gpu.hasRetiringClientImages { core.releaseRetiredGpuResources() }
+    }
+
+    /// Whether the GPU stopped finishing copies and reads. The renderer failed
+    /// those waiting and refuses new ones from then on.
+    package var captureWorkStalled: Bool { core.captureWorkStalled }
 
     /// Wait for the device to finish every submission.
     package func waitForGpuIdle() { core.waitForGpuIdle() }

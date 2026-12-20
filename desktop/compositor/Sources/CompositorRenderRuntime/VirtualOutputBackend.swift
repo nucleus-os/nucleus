@@ -151,6 +151,9 @@ package final class VirtualOutputBackend: OutputBackend {
     /// The offscreen presenter frames composite through, once brought up on
     /// a render node.
     package private(set) var presenter: OffscreenPresenter?
+    /// The server's render service, once brought up. Whoever drives the
+    /// desktop gives it a turn.
+    package private(set) var renderService: DesktopRenderService?
     private var declared: [UInt64: Output] = [:]
     private var attached: [UInt64: Attached] = [:]
     private var applied: Set<UInt64> = []
@@ -270,7 +273,9 @@ package final class VirtualOutputBackend: OutputBackend {
             return false
         }
         self.presenter = presenter
-        server.install(renderer, synchronization: synchronization)
+        let service = DesktopRenderService(renderer: renderer)
+        renderService = service
+        server.install(service, over: renderer, synchronization: synchronization)
         return true
     }
 

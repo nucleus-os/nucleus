@@ -484,12 +484,15 @@ Destroying a window cancels its waiting transaction.
   content.
 - The desktop names every [request](../../desktop/compositor/Sources/CompositorServer/CompositorRenderService.swift)
   to the renderer and never waits for its outcome. The renderer takes
-  requests in the order made and answers each once, after the call that
-  made it has returned. A cancelled request gets no answer. This covers
-  frame and window copies, cursor reads, snapshots and the trial import
-  behind a `zwp_linux_dmabuf_v1` buffer. `create` answers the client when
-  the renderer does. `create_immed` gives the client its buffer at once and
-  reports only a refusal.
+  requests in the order made and answers each once. The answers wait for
+  the desktop's next turn, when its [side of the service](../../desktop/compositor/Sources/CompositorRenderRuntime/DesktopRenderService.swift)
+  gives them in the order the renderer knew them. A cancelled request gets
+  none. This covers frame and window copies, cursor reads, snapshots,
+  returned client buffers and the trial import behind a
+  `zwp_linux_dmabuf_v1` buffer. `create` answers the client when the renderer
+  does. `create_immed` gives the client its buffer at once and reports only a
+  refusal. How a frame showed the copies it took is part of that frame, so it
+  arrives ahead of the frame's reply.
 - A [snapshot](../../frameworks/rendering/Sources/RenderModel/RenderSnapshot.swift)
   has a name before it has a picture. A closing or resizing window's layers
   show the name from the moment the transition starts, and draw nothing for

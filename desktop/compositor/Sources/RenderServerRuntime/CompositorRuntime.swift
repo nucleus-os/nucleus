@@ -263,19 +263,6 @@ final class CompositorRuntime {
                 mode: mode))
     }
 
-    private func appendLinuxSource<Source: LinuxReactorSource>(
-        _ kind: LoopKind,
-        source: Source?,
-        to interests: inout [LinuxReactorInterest]
-    ) {
-        guard let source else { return }
-        appendInterest(
-            kind,
-            fileDescriptor: source.fileDescriptor,
-            events: source.pollEvents,
-            to: &interests)
-    }
-
     /// Rebuild the desired descriptor set from live owners each turn. The
     /// reactor diffs this keyed snapshot, cancels replaced registrations, and
     /// rejects completions from their old kernel contexts.
@@ -508,18 +495,15 @@ final class CompositorRuntime {
                 refreshNightLight()
             }
             desktop.wayland.serviceContentUpdates(nowNs: desktop.server.layout.now())
-            if let renderService =
-                desktop.server.renderService
-            {
-                renderService.pollGpuWork()
-                if renderService.captureWorkStalled {
+            if let renderService = desktop.backend.renderService {
+                renderService.takeTurn()
+                if renderService.hasStalled, !exitRequested {
                     logRuntime(
                         "capture: GPU completion made no progress; shutting down renderer safely")
                     exitRequested = true
                 }
             }
             desktop.wayland.flushClients(until: interactionEnd)
-            processDueLinuxReactorSources()
 
             // Post-drain: always dispatch libseat after the reactor batch.
             desktop.wayland.dispatchSeat()
@@ -582,7 +566,7 @@ final class CompositorRuntime {
     }
 
     /// The wait ceiling until the next frame is due: the earliest repaint deadline armed on any
-    /// output, the idle timer, or the capture poll. Zero composes at once when a deadline has
+    /// output, the idle timer, or the renderer's next turn. Zero composes at once when a deadline has
     /// passed. Idle and in-flight outputs contribute no timeout.
     private func earliestDeadlineNanoseconds() -> UInt64? {
         let now = Self.monotonicNowNs()
@@ -596,11 +580,8 @@ final class CompositorRuntime {
         if let clipboardDeadline = desktop.wayland.xwaylandClipboardDeadlineNs {
             earliest = min(earliest, clipboardDeadline)
         }
-        if let gpuDelay = desktop.server.renderService?.gpuWorkPollDelay {
-            let gpuPoll = now.addingReportingOverflow(gpuDelay)
-            earliest = min(
-                earliest,
-                gpuPoll.overflow ? UInt64.max : gpuPoll.partialValue)
+        if let renderDelay = desktop.backend.renderService?.nextTurnDelay {
+            earliest = min(earliest, now + renderDelay)
         }
         if let tick = desktop.nextTickNs() {
             earliest = min(earliest, tick)
@@ -771,48 +752,6 @@ final class CompositorRuntime {
         logRuntime(
             "required descriptor kind=\(kind.rawValue) failed: \(result)")
         exitRequested = true
-    }
-
-    private func addLinuxReactorDeadline<Source: LinuxReactorSource>(
-        source: Source?,
-        nowNanoseconds: UInt64,
-        earliest: inout UInt64
-    ) {
-        guard let microseconds = source?.timeoutMicroseconds() else { return }
-        let delta = microseconds.multipliedReportingOverflow(by: 1_000)
-        guard !delta.overflow else { return }
-        let addition = nowNanoseconds.addingReportingOverflow(
-            delta.partialValue)
-        earliest = min(
-            earliest,
-            addition.overflow ? UInt64.max : addition.partialValue)
-    }
-
-    private func processLinuxSource<Source: LinuxReactorSource>(
-        _ source: Source?,
-        pollResult: LinuxPollResult,
-        failureOperation: String
-    ) {
-        guard let source else { return }
-        if pollResult.isTerminal {
-            source.transportDidFail(operation: failureOperation)
-            return
-        }
-        if pollResult.returnedEvents != 0, source.process() {
-            desktop.frameDemand.requestFrame()
-        }
-    }
-
-    private func processDueLinuxSource<Source: LinuxReactorSource>(
-        _ source: Source?
-    ) {
-        guard let source else { return }
-        if source.timeoutMicroseconds() == 0, source.process() {
-            desktop.frameDemand.requestFrame()
-        }
-    }
-
-    private func processDueLinuxReactorSources() {
     }
 
     /// Give the DRM backend what only it uses before it renders: the

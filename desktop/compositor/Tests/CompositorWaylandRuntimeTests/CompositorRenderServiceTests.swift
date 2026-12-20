@@ -174,10 +174,6 @@ final class RenderServiceSpy: CompositorRenderService {
     ) {
         snapshotRequests.append((snapshot, clientSurfaceID, failed))
     }
-
-    var gpuWorkPollDelay: UInt64? { nil }
-    var captureWorkStalled: Bool { false }
-    func pollGpuWork() {}
 }
 
 /// An image whose rows do not start on a pixel reaches the render service

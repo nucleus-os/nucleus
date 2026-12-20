@@ -143,9 +143,9 @@ package protocol RenderFrameCopyPixels: AnyObject, Sendable {
 }
 
 /// What became of a frame copy: how its frame showed, then `copied` or
-/// `failed`; or `failed` alone, for a copy the renderer refuses too.
-@MainActor
-package enum RenderFrameCopyEvent {
+/// `failed`; or `failed` alone, for a copy the renderer refuses too. How the
+/// frame showed arrives ahead of the reply to that frame's request.
+package enum RenderFrameCopyEvent: Sendable {
     /// The copy holds a frame the backend accepted. `frame` numbers the
     /// output's frames, one more than the frame before, and the reply to the
     /// request that frame answers carries the same number; `damage` is what
@@ -223,13 +223,12 @@ package struct RenderDeviceFacts: Sendable {
     }
 }
 
-/// The required render service used by the Wayland substrate. All ownership stays
-/// on the compositor main actor; GPU captures complete only when the host polls
-/// capture work between reactor waits.
+/// What the desktop asks of the renderer.
 ///
 /// The desktop names every client surface, snapshot and request, so it never
 /// waits for the renderer. The renderer takes requests in the order they were
-/// made. It reports each outcome later, and never from the call that asked.
+/// made. The desktop hears each outcome in a later turn, and never from the
+/// call that asked.
 ///
 /// Content the renderer cannot show leaves its surface blank, never on what
 /// it showed before.
@@ -299,8 +298,4 @@ package protocol CompositorRenderService: AnyObject {
     func captureSurfaceSnapshot(
         _ snapshot: SnapshotHandle, of clientSurfaceID: UInt32,
         failed: @escaping @MainActor () -> Void)
-
-    var gpuWorkPollDelay: UInt64? { get }
-    var captureWorkStalled: Bool { get }
-    func pollGpuWork()
 }

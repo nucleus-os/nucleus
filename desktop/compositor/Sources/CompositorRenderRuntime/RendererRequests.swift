@@ -1,30 +1,17 @@
-package import NucleusRendering
+internal import CompositorRendererLinux
+internal import CompositorServer
 internal import DmaBufLayout
-package import NucleusGraphics
 internal import FramePlanning
-package import CompositorRendererLinux
-package import CompositorServer
-package import RenderModel
+internal import NucleusGraphics
+internal import RenderModel
 package import Renderer
 internal import RendererVulkan
 import Tracy
 
-extension FrameCopyPixels: RenderFrameCopyPixels {}
+// The desktop's requests in the renderer's terms. Each call says whether the
+// renderer took the request; one it refused is never heard of again.
 
-extension NucleusCompositorServer {
-    /// Give the desktop `renderer`, what its device can do, and client
-    /// synchronization on the same render node.
-    func install(_ renderer: CompositorRenderer, synchronization: DrmClientSynchronization) {
-        renderService = renderer
-        renderDevice = RenderDeviceFacts(
-            mainDevice: renderer.renderNodeID,
-            sampledFormats: renderer.dmabufSupportedFormats().map {
-                RenderDmabufFormat(format: $0.format, modifier: $0.modifier)
-            },
-            prepareColorSpace: { $0.preparedForRendering() })
-        clientSynchronization = synchronization
-    }
-}
+extension FrameCopyPixels: RenderFrameCopyPixels {}
 
 extension RenderDmabuf {
     /// The planes as the renderer imports them, whose descriptors stay this
@@ -38,15 +25,10 @@ extension RenderDmabuf {
     }
 }
 
-extension CompositorRenderer: CompositorRenderService {
-    package func importShm(_ id: UInt32, upload: ClientUpload, content: UInt64) {
-        registerClientUpload(clientSurfaceID: UInt64(id), upload: upload, content: content)
-    }
-
-    package func importDmabuf(
-        _ request: RenderDmabufImport, refused: @escaping @MainActor () -> Void,
-        retired: @escaping @MainActor () -> Void
-    ) {
+extension CompositorRenderer {
+    func importDmabuf(
+        _ request: RenderDmabufImport, retired: @escaping @MainActor () -> Void
+    ) -> Bool {
         let zone = Trace.beginZone("renderer.buffer_import")
         defer { zone.end() }
         let buffer = request.buffer
@@ -54,32 +36,21 @@ extension CompositorRenderer: CompositorRenderService {
             Trace.plot("frame.buffer", buffer.traceID)
             Trace.plot("frame.use", request.traceUse)
         }
-        withExtendedLifetime(request) {
+        return withExtendedLifetime(request) {
             let planes = buffer.borrowedPlanes
-            registerSurfaceDmabuf(
+            return registerSurfaceDmabuf(
                 ImportedClientBuffer(
                     identity: buffer, clientSurfaceID: UInt64(request.clientSurfaceID),
                     fd: planes.first?.fd ?? -1, width: buffer.width, height: buffer.height,
                     drmFormat: buffer.drmFormat, modifier: buffer.modifier, planes: planes,
                     content: request.content),
                 attachment: ClientAttachment(retired: retired),
-                acquireFence: request.acquireFence?.rawValue, refused: refused)
+                acquireFence: request.acquireFence?.rawValue)
         }
     }
 
-    package func releaseClientSurface(_ id: UInt32) {
-        guard id != 0 else { return }
-        releaseSurfaceTexture(clientSurfaceID: UInt64(id))
-    }
-
-    package func setSurfaceColorSpace(_ id: UInt32, _ space: SurfaceColorSpace?) {
-        guard id != 0 else { return }
-        _ = setClientSurfaceColorSpace(clientSurfaceID: UInt64(id), space)
-    }
-
-    package func probeDmabuf(
-        _ buffer: RenderDmabuf, answer: @escaping @MainActor (Bool) -> Void
-    ) {
+    /// Whether the renderer can show `buffer`.
+    func canImport(_ buffer: RenderDmabuf) -> Bool {
         let zone = Trace.beginZone("renderer.buffer_probe")
         defer { zone.end() }
         if Trace.enabled { Trace.plot("frame.buffer", buffer.traceID) }
@@ -91,22 +62,22 @@ extension CompositorRenderer: CompositorRenderService {
                 drmFormat: buffer.drmFormat, modifier: buffer.modifier, planes: planes)
         }
         if Trace.enabled { Trace.plot("frame.imported", UInt64(importable ? 1 : 0)) }
-        answerLater { answer(importable) }
+        return importable
     }
 
-    package func requestFrameCopy(
+    func copyFrame(
         _ id: UInt64, _ copy: RenderFrameCopy,
         onEvent: @escaping @MainActor (RenderFrameCopyEvent) -> Void
-    ) {
+    ) -> Bool {
         guard let width = Int32(exactly: copy.width), let height = Int32(exactly: copy.height),
             width > 0, height > 0,
             let destination = frameCopyDestination(
                 copy.destination, width: copy.width, height: copy.height)
-        else { return answerLater(id) { onEvent(.failed) } }
+        else { return false }
         let source = copy.sourceRegion.map {
             FrameCopyRegion(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
         }
-        requestFrameCopy(
+        return requestFrameCopy(
             id,
             FrameCopyRequest(
                 outputID: copy.outputID, source: source, width: width, height: height,
@@ -115,19 +86,18 @@ extension CompositorRenderer: CompositorRenderService {
         ) { onEvent(RenderFrameCopyEvent($0)) }
     }
 
-    package func requestLayerCopy(
-        _ id: UInt64, _ copy: RenderLayerCopy, of publication: ScenePublication,
+    /// Copy layers as `publication`, which the renderer has adopted, holds
+    /// them.
+    func copyLayers(
+        _ id: UInt64, _ copy: RenderLayerCopy, adopted publication: ScenePublication,
         onEvent: @escaping @MainActor (RenderFrameCopyEvent) -> Void
-    ) {
-        // Also for a copy refused below: the next publication carries only
-        // the damage since this one.
-        adopt(publication)
+    ) -> Bool {
         guard let width = Int32(exactly: copy.width), let height = Int32(exactly: copy.height),
             width > 0, height > 0,
             let destination = frameCopyDestination(
                 copy.destination, width: copy.width, height: copy.height)
-        else { return answerLater(id) { onEvent(.failed) } }
-        copyLayers(
+        else { return false }
+        return copyLayers(
             id,
             LayerCopyRequest(
                 contextID: copy.contextID, rootLayerID: copy.rootLayerID,
@@ -164,10 +134,10 @@ extension CompositorRenderer: CompositorRenderService {
         }
     }
 
-    package func beginReadSurface(
+    func readSurface(
         _ id: UInt64, clientSurfaceID: UInt32,
         completion: @escaping @MainActor (RenderPixelCapture?) -> Void
-    ) {
+    ) -> Bool {
         beginReadSurfaceTextureBGRA(id, clientSurfaceID: clientSurfaceID) { capture in
             completion(
                 capture.map {
