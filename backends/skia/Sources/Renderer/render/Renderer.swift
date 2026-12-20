@@ -65,16 +65,16 @@ struct RenderResult {
         return drawn
     }
 
-    /// Composite `ops` onto `canvas` in order. A backdrop samples `snapshot()`:
+    /// Composite `ops` onto the surface in order. A backdrop samples
     /// exactly the content composited before it. Returns the draws and the
     /// backdrop draws made.
     static func composite(
-        ops: [PlanOp], onto canvas: nucleus.skia.Canvas,
-        snapshot: () -> nucleus.skia.Image,
+        ops: [PlanOp], onto surface: nucleus.skia.Surface,
         resolveTexture: (PlanTextureReference) -> nucleus.skia.Image?,
         resolveShadow: (UInt64) -> nucleus.skia.Image?
     ) -> (drawn: Int, backdropDraws: Int) {
         var drawn = 0
+        let canvas = unsafe surface.getCanvas()
         var backdropDraws = 0
         for op in ops {
             if case .backdrop(let spec) = op {
@@ -88,9 +88,7 @@ struct RenderResult {
                     }
                     continue
                 }
-                let source = unsafe snapshot()
-                backdropDraws += unsafe Backdrop.execute(
-                    spec, liveSnapshot: source, prefix: source, onto: canvas)
+                backdropDraws += unsafe Backdrop.draw(spec, on: surface, onto: canvas)
             } else {
                 drawn += unsafe composite(
                     op: op, onto: canvas, resolveTexture: resolveTexture,
@@ -230,12 +228,11 @@ struct RenderResult {
         unsafe canvas.clear(background)
 
         let (composited, backdropDraws) = unsafe composite(
-            ops: plan.ops, onto: canvas,
-            snapshot: { unsafe surface.snapshotImage() },
+            ops: plan.ops, onto: surface,
             resolveTexture: resolveTexture, resolveShadow: { _ in nil })
         let drawn = composited + backdropDraws
 
-        let image = unsafe surface.snapshotImage()
+        let image = unsafe surface.imageView()
         let recording = unsafe recorder.snapRecording()
         let result = unsafe context.submitAsync(recording, submissionSerial)
 

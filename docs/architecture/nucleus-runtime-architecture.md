@@ -688,8 +688,14 @@ different target and submit it before the next frame writes the source.
 A software cursor blends onto a separate surface whose finished pixels
 the shader reads under the same rule. The image handle retains the surface
 but does not freeze its pixels. Backdrops and capture use independent
-`SkSurfaces::AsImageCopy` images. Keep legacy cached snapshots off these
-surfaces.
+`SkSurfaces::AsImageCopy` images. Capture copies the full output. Each
+[sampled backdrop](../../backends/skia/Sources/Renderer/render/Backdrop.swift)
+copies its source region immediately before drawing, including pixels
+outside the damage clip. Round the copy bounds outward to whole pixels
+and intersect them with the surface. Subtract the copy origin from the
+fractional source rectangle. Keep the destination, shape and tint in
+output coordinates. Clear blur uses the canvas backdrop filter directly.
+Keep legacy cached snapshots off these surfaces.
 
 A failed recording, finalization or presentation invalidates the affected
 accumulator. A copy fails while that accumulator holds unaccepted pixels.

@@ -745,6 +745,7 @@ public:
     /// snapshotImage on the same surface.
     Image imageView() const noexcept;
     Image imageCopy() const noexcept;
+    Image imageCopy(int32_t x, int32_t y, int32_t width, int32_t height) const noexcept;
     /// Read the surface's pixels as tightly-packed (or `rowBytes`-strided)
     /// RGBA8888 premultiplied. Valid for CPU raster surfaces; a GPU-backed
     /// surface uses `GraphiteContext::beginSurfaceReadbackRGBA` instead.

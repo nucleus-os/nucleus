@@ -7,6 +7,7 @@
 internal import FramePlanning
 internal import RenderModel
 import SkiaGraphiteBridge
+import Tracy
 
 enum Backdrop {
     static func rectF(_ r: PlanRect) -> nucleus.skia.RectF {
@@ -86,11 +87,39 @@ enum Backdrop {
         }
     }
 
+    /// Strict image sampling confines the input to the region. Round out only
+    /// the storage bounds, keeping fractional sampling and clipping in phase.
+    static func draw(
+        _ spec: ExecSpec, on surface: nucleus.skia.Surface, onto canvas: nucleus.skia.Canvas
+    ) -> Int {
+        let r = spec.region
+        guard spec.enabled, r.w > 0, r.h > 0,
+            let left = Int32(exactly: max(0, r.x.rounded(.down))),
+            let top = Int32(exactly: max(0, r.y.rounded(.down))),
+            let right = Int32(
+                exactly: min(Float(unsafe surface.width()), (r.x + r.w).rounded(.up))),
+            let bottom = Int32(
+                exactly: min(Float(unsafe surface.height()), (r.y + r.h).rounded(.up))),
+            right > left, bottom > top
+        else { return 0 }
+        let source = unsafe Trace.zone("renderer.backdrop_snapshot") {
+            if Trace.enabled {
+                Trace.plot(
+                    "swift.renderer.backdrop_copy_pixels",
+                    UInt64(right - left) * UInt64(bottom - top))
+            }
+            return unsafe surface.imageCopy(left, top, right - left, bottom - top)
+        }
+        return unsafe execute(
+            spec, liveSnapshot: source, prefix: source, originX: left, originY: top, onto: canvas)
+    }
+
     /// Execute one backdrop command at its exact position in the frame stream.
     /// `liveSnapshot` is the accumulator immediately before this command;
     /// `prefix` is an optional explicit behind-window source.
     static func execute(
         _ spec: ExecSpec, liveSnapshot: nucleus.skia.Image, prefix: nucleus.skia.Image?,
+        originX: Int32 = 0, originY: Int32 = 0,
         onto canvas: nucleus.skia.Canvas
     ) -> Int {
         guard spec.enabled else { return 0 }
@@ -109,7 +138,14 @@ enum Backdrop {
         blurPaint.saturation = spec.saturation
         blurPaint.alpha = spec.alpha
         // Sample the same region of the source and composite it back blurred.
-        unsafe canvas.drawImageRect(source, region, region, blurPaint)
+        var sample = region
+        // SkRect constructs its far edges in Float. Translate both edges
+        // after that rounding so the draw remains an exact translation.
+        sample.width = (region.x + region.width) - region.x
+        sample.height = (region.y + region.height) - region.y
+        sample.x -= Float(originX)
+        sample.y -= Float(originY)
+        unsafe canvas.drawImageRect(source, sample, region, blurPaint)
 
         if spec.tintBlend > 0 {
             var tint = nucleus.skia.Paint()

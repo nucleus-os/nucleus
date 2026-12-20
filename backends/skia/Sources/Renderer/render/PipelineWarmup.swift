@@ -179,8 +179,7 @@ import Darwin
                 black.a = 1
                 unsafe canvas.clear(black)
                 _ = unsafe FramePlanRenderer.composite(
-                    ops: isTagged ? contentOps : ops, onto: canvas,
-                    snapshot: { unsafe accumulator.snapshotImage() },
+                    ops: isTagged ? contentOps : ops, onto: accumulator,
                     resolveTexture: { reference in
                         reference.role == .shadow ? unsafe shadows.first : unsafe image
                     },
@@ -196,7 +195,7 @@ import Darwin
                         white, alpha)
                 }
                 if damaged { unsafe canvas.restore() }
-                if index == 0 { unsafe composited.append(accumulator.snapshotImage()) }
+                if index == 0 { unsafe composited.append(accumulator.imageView()) }
             }
         }
 

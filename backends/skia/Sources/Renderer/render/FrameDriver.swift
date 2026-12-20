@@ -516,11 +516,10 @@ struct FrameRenderResult {
         transparent.a = 0
         unsafe canvas.clear(transparent)
         _ = unsafe FramePlanRenderer.composite(
-            ops: plan.ops, onto: canvas,
-            snapshot: { unsafe surface.snapshotImage() },
+            ops: plan.ops, onto: surface,
             resolveTexture: { unsafe resolved[$0] },
             resolveShadow: { unsafe shadows[$0] })
-        return unsafe (surface.snapshotImage(), acquired)
+        return unsafe (surface.imageView(), acquired)
     }
 
     /// Render a planned frame into `scanout`. The stable resolver is

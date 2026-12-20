@@ -1177,9 +1177,16 @@ Image Surface::imageView() const noexcept {
 }
 
 Image Surface::imageCopy() const noexcept {
+    return imageCopy(0, 0, width(), height());
+}
+
+Image Surface::imageCopy(int32_t x, int32_t y, int32_t w, int32_t h) const noexcept {
     return interopOr(Image(nullptr), [&] {
         if (!isValid() || !impl_->recorder) return Image(nullptr);
-        return wrapImage(SkSurfaces::AsImageCopy(impl_->surface), impl_);
+        if (x < 0 || y < 0 || w <= 0 || h <= 0 || w > width() - x || h > height() - y)
+            return Image(nullptr);
+        const auto subset = SkIRect::MakeXYWH(x, y, w, h);
+        return wrapImage(SkSurfaces::AsImageCopy(impl_->surface, &subset), impl_);
     });
 }
 

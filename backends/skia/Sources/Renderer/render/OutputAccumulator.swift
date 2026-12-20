@@ -1,7 +1,6 @@
 internal import NucleusGraphics
 internal import FramePlanning
 import SkiaGraphiteBridge
-import Tracy
 
 /// Pure resize + invalidation bookkeeping, mirroring `PersistentOutput`'s
 /// `redrawn_gen` discipline: a freshly allocated accumulator (or one whose
@@ -121,10 +120,7 @@ struct AccumulatorState: Equatable {
         }
         unsafe canvas.clear(background)
         let result = unsafe FramePlanRenderer.composite(
-            ops: plan.ops, onto: canvas,
-            snapshot: {
-                unsafe Trace.zone("renderer.backdrop_snapshot") { unsafe self.snapshotImage() }
-            },
+            ops: plan.ops, onto: surface,
             resolveTexture: { unsafe textures[$0] }, resolveShadow: { unsafe shadows[$0] })
         if damage.full {
             markRedrawn()
@@ -140,7 +136,7 @@ struct AccumulatorState: Equatable {
         unsafe surface.imageView()
     }
 
-    /// Independent pixels for backdrop sampling and cursor-free capture.
+    /// Independent full-output pixels for cursor-free capture.
     func snapshotImage() -> nucleus.skia.Image {
         unsafe surface.imageCopy()
     }

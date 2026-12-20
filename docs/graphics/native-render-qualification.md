@@ -1429,14 +1429,52 @@ coalescing, last-reader retirement and the committed texture on failure.
 
 The [accumulator](../../backends/skia/Sources/Renderer/render/OutputAccumulator.swift)
 recorded two `renderer.backdrop_snapshot` slices per resize and 95 across
-32 replacement frames. Each requests an independent full-image copy.
+32 replacement frames. Each requested an independent full-image copy.
 At 3840 × 2160 in RGBA16F the two requests cover 126.56 MiB of source
-pixels per resize. Slice duration measures CPU recording only. Measure
-GPU execution with copies restricted to each effect's source region next.
-Keep the [sample rectangle](../../backends/skia/Sources/Renderer/render/Backdrop.swift)
-aligned to the original output coordinates, including fractional edges.
-Check overlapping effects, damage clips and cursor-free capture against
-full snapshots before another physical comparison.
+pixels per resize. Slice duration measures CPU recording only.
+
+##### Regional backdrop copies
+
+Compare [regional sampling](../../backends/skia/Sources/Renderer/render/Backdrop.swift)
+against a full copy byte for byte. The headless and RTX 4090
+[backdrop tests](../../desktop/compositor/Tests/CompositorRendererLinuxTests/BackdropTests.swift)
+cover the 28/29/28-row sequence with overlapping effects, a damage clip,
+output edges and cold and primed scratch. Compute the far edges in output
+coordinates before translating. Recomputing the height in local coordinates
+changed one pixel by one RGB level in the third headless frame. The corrected
+draw matched both references. The 4K capture and accumulator ordering
+checks passed.
+
+The December 20 run at 041013 UTC repeated the 034728 physical test with
+the same output, shader, automatic clocks and staging reuse. All 65 flips
+and ready margins matched. The trace reported no data loss or clock
+requests and skipped 10 perf samples. The service logged no floor changes.
+Samples every 250 ms showed 210/405 MHz around both actions, zero decoder
+use and 1% GPU use before each trigger. GPU use reached 24% during
+replacement. Background GPU use was lower before both triggers than in
+the earlier run. The timing comparison is directional.
+
+| Action and copy | Median GPU ms | First flip ms | Last flip ms | Late frames | Intervals over 12.5 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Resize, full | 7.17 | 16.06 | 141.14 | 6/8 | 6/7 |
+| Resize, regional | 0.72 | 7.42 | 73.98 | 1/8 | 1/7 |
+| Replacement, full | 10.80 | 23.69 | 540.35 | 31/32 | 30/31 |
+| Replacement, regional | 0.65 | 8.16 | 491.21 | 1/57 | 1/56 |
+
+Sum `swift.renderer.backdrop_copy_pixels` from trigger through last flip.
+The 16 resize requests covered 1,021,440 pixels, averaging 0.97 MiB per
+frame, down 99.2%. Final-pass coverage averaged 20% in both sweeps.
+Replacement requested 7,614,881 pixels across 170 copies. Its animation
+produced more frames, so compare cadence and per-frame work separately.
+These counts measure requested pixels, excluding internal GPU traffic.
+
+Investigate wake scheduling before changing clock policy. The final resize
+waited 16.05 ms from request to latch, including 9.67 ms in
+`runtime.ioring_wait`, then used 0.61 ms of GPU time. The first replacement
+frame missed readiness by 1.03 ms. The separate 25.36 ms flip interval
+ended at submission 133, which waited 24.20 ms before latch including
+a 20.08 ms ring wait. Trace the armed deadline, wake reason and actual
+return time together to distinguish a late timer from a late wake.
 
 Separate a direct composition trial from client direct scanout. The current
 [accumulator](../../backends/skia/Sources/Renderer/render/OutputAccumulator.swift)
