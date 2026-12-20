@@ -73,7 +73,7 @@ let package = Package(
 ```
 
 - Nucleus is linked into the program. Add no linker setting or runpath, and embed no Nucleus
-  framework in an app bundle. Remove both from a project written for version 0.0.1.
+  framework in an app bundle. Remove both from a project that still has them.
 - One package serves macOS 27 on Apple silicon (Xcode's Swift 6.4) and Linux on x86_64 with glibc
   2.43 or newer, such as Ubuntu 26.04 LTS (the official swift.org Swift 6.4 toolchain). Linux builds
   need no development package beyond the toolchain's own. A desktop has the system libraries an app

@@ -186,10 +186,16 @@ on a native version.
 - Numbering starts at 0.0.1. The 40 versions published before it, through
   0.40.0, were deleted with their tags, downloads and documentation. A
   version above 0.0.1 that another document records as evidence is one of
-  those unless it was published later. Their commits stay in the SDK
-  repository's `main`, and their promotions, from 0.29.0, stay in the product
-  store. A promotion exists once for a number, so delete the old ones before
-  the numbering reaches 0.29.0 again.
+  those unless it was published later. Their promotions, from 0.29.0, stay
+  in the product store. A promotion exists once for a number, so delete the
+  old ones before the numbering reaches 0.29.0 again.
+- The owner replaced 0.0.1 once, on 2026-12-20, with the first prebuilt SDK,
+  and began the SDK repository's history again at that commit. The first
+  0.0.1, at `c2f0ec6b8979` from nucleus-os/nucleus@bd07ed6ec24a, is in no
+  branch and its promotion is deleted. SwiftPM refuses the new one where it
+  recorded the first: delete `nucleus-sdk-*.json` from its
+  `security/fingerprints` directory and resolve again. This is no
+  procedure: a version still never moves.
 - Only a delivery publishes, and only the newest revision of `main` that
   qualified. Deliveries take turns and no push cancels one, so a version
   never goes back to an earlier tree. Dispatch the delivery workflow again

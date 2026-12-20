@@ -1,7 +1,7 @@
 # Prebuilt Swift SDK plan
 
 Status: active. Phases 1 to 3 are complete and Phase 4 is next. The [published SDK](swift-sdk-distribution.md)
-keeps its macOS frameworks and Linux sources until the next version.
+is the prebuilt form on macOS and Linux, as 0.0.1.
 
 ## Invariant
 
