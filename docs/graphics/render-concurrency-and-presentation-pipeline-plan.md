@@ -341,6 +341,19 @@ The cursor image, scanout candidates and client imports still reach the
 backend outside the request, so a frame shows the newest of each. Give
 them an order against requests when the render owner moves.
 
+The desktop answers clients from the render device's fixed facts and owns
+[client synchronization](../architecture/nucleus-runtime-architecture.md#compositor-ownership)
+itself. Its other calls to the [render service](../../desktop/compositor/Sources/CompositorServer/CompositorRenderService.swift)
+still wait for an answer. Remove each wait before the render owner moves,
+in this order:
+
+1. Client imports and color spaces. The desktop names the client surface,
+   and a refusal arrives later as a failure of that content.
+2. Copies, snapshots, night light and the DMA-BUF probe. The desktop names
+   the request, and its outcome arrives later.
+3. Polling for GPU completion, which becomes the owner's own work.
+4. Staging for client copies, granted as [described below](#move-each-owner).
+
 ### Move each owner
 
 After the move, stall recording with input, a Wayland request and an

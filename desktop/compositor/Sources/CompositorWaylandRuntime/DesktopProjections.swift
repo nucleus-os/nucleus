@@ -44,8 +44,8 @@ extension NucleusCompositorServer: ToplevelInventory, CaptureSources {
         RenderBridge.screencopyParams(server: self, outputId: outputID)
     }
 
-    var captureFormats: [RenderDmabufFormat] { renderService?.dmabufFormats() ?? [] }
-    var captureDevice: UInt64 { renderService?.dmabufMainDevice ?? 0 }
+    var captureFormats: [RenderDmabufFormat] { renderDevice?.sampledFormats ?? [] }
+    var captureDevice: UInt64 { renderDevice?.mainDevice ?? 0 }
 }
 
 enum WorkspaceRequest {

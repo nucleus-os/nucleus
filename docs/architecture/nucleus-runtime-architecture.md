@@ -402,12 +402,12 @@ owns duplication and close. A failed duplication creates no owner.
 - **Dependencies point one way.** A component receives the siblings it
   depends on through its constructor and holds them strongly. A reference
   against that direction is `weak` and handles absence: the compositor
-  server's policy, input control, session control, and cursor plane, and a
-  host's callbacks into the runtime that owns it. `unowned` appears only
-  where the referent strictly owns the referrer and nothing else retains it.
-  The compositor's server owns its render service, and the service holds no
-  reference back, so every syncobj, buffer, and snapshot release reaches a
-  live renderer.
+  server's policy, input control, session control, cursor plane, and output
+  controls, and a host's callbacks into the runtime that owns it. `unowned`
+  appears only where the referent strictly owns the referrer and nothing else
+  retains it. The compositor's server owns its render service, and the
+  service holds no reference back, so every buffer and snapshot release
+  reaches a live renderer.
 - **Lifecycle methods are protocol actions.** An explicit lifecycle method
   exists only for a transition visible outside the process with its own
   protocol: disabling CRTCs, revoking a DRM device when the session pauses or
@@ -463,8 +463,18 @@ Destroying a window cancels its waiting transaction.
   exposes timing, placement, readiness and transaction queries. Desktop
   protocol objects read [projections](../../desktop/compositor/Sources/CompositorWaylandRuntime/DesktopProjections.swift)
   and submit requests by identity. Cursor images and upload descriptors
-  live in `NucleusRendering`. The active render service checks client color
-  conversion support.
+  live in `NucleusRendering`.
+- The server keeps what the render device can do: its main device, the
+  DMA-BUF layouts it samples and the client color spaces it converts. They
+  are fixed at bring-up, so the desktop advertises them and checks clients
+  against them without asking the renderer. Each output's
+  [controls](../../desktop/compositor/Sources/CompositorServer/OutputControls.swift)
+  belong to the output backend.
+- The desktop owns [client synchronization](../../desktop/compositor/Sources/CompositorServer/ClientSynchronization.swift)
+  on its own opening of the render node. It imports clients' syncobj
+  timelines, waits for their acquire points and signals their release
+  points. The renderer borrows a fence with each import and reports the end
+  of each use, so it never sees a timeline.
 
 ## Rendering and presentation
 

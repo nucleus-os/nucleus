@@ -1,4 +1,4 @@
-package import DmaBufLayout
+internal import DmaBufLayout
 package import NucleusGraphics
 package import NucleusRendering
 // The offscreen presenter: puts a `CompositorRenderer`'s frames on virtual
@@ -212,20 +212,12 @@ internal import VulkanC
     package func pauseSession() {}
     package func resumeSession() {}
 
-}
-
-extension OffscreenPresenter: RendererPresenter {
-    package var presentationClockID: UInt32 { UInt32(CLOCK_MONOTONIC) }
-
-    /// A virtual output has no planes to scan a client buffer out on.
-    package func scanoutFormats(
-        outputID: UInt64
-    ) -> (device: UInt64, formats: [DmaBufFormatModifier])? { nil }
-
+    /// The entries of `outputID`'s gamma ramp; 0 when it has none.
     package func gammaRampSize(outputID: UInt64) -> UInt32 {
         targets[outputID] == nil ? 0 : UInt32(OutputGammaRamp.size)
     }
 
+    /// Stage a gamma ramp on `outputID`; false when the output has none.
     package func applyGamma(
         outputID: UInt64, red: [UInt16], green: [UInt16], blue: [UInt16]
     ) -> Bool {
@@ -237,10 +229,13 @@ extension OffscreenPresenter: RendererPresenter {
         core.setOutputGammaRamp(outputID: outputID, nil)
     }
 
+    /// Present `outputID` on the next frame even with nothing new to draw.
     package func forcePresent(outputID: UInt64) {
         if targets[outputID] != nil { forced.insert(outputID) }
     }
+}
 
+extension OffscreenPresenter: RendererPresenter {
     package func clientBufferImported(
         _ buffer: ImportedClientBuffer, attachment: ClientAttachment, acquireFenceFD: Int32
     ) {

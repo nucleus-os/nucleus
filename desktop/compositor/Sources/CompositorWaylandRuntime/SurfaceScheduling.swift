@@ -79,11 +79,8 @@ struct SurfaceScheduling {
             ?? layout.now()
     }
 
-    func readinessDescriptor(acquire: RenderSyncPoint, deadlineNs: UInt64) -> Int32? {
-        server.renderService?.readinessDescriptor(acquire: acquire, deadlineNs: deadlineNs)
-    }
-
     func readinessDescriptor(dmabufPlane: Int32, deadlineNs: UInt64) -> Int32? {
-        server.renderService?.readinessDescriptor(dmabufPlane: dmabufPlane, deadlineNs: deadlineNs)
+        server.clientSynchronization?.readinessDescriptor(
+            dmabufPlane: dmabufPlane, deadlineNs: deadlineNs)
     }
 }

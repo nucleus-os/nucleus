@@ -24,11 +24,12 @@ private struct LifecycleTestWakeSink: AsyncRenderWakeSink {
             displayNode: "/nonexistent/card999",
             displayFd: -1,
             closeDisplay: { closed.descriptors.append($0) },
-            dmabufMainDevice: 0,
             enableValidation: false,
             resourceHost: SwiftResourceHost(),
             asyncRenderWakeSink: LifecycleTestWakeSink())
     }
     #expect(server.renderService == nil)
+    #expect(server.renderDevice == nil)
+    #expect(server.clientSynchronization == nil)
     #expect(closed.descriptors == [-1], "the adopted node closes with the failed bring-up")
 }

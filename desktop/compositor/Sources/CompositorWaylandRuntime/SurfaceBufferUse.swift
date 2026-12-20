@@ -33,7 +33,7 @@ final class SurfaceBufferUses {
 
     func begin(
         _ buffer: WaylandResourceReference<WlBufferServer>,
-        callbacks: [WaylandResourceReference<WlCallbackServer>], releasePoint: RenderSyncPoint?
+        callbacks: [WaylandResourceReference<WlCallbackServer>], releasePoint: ClientSyncPoint?
     ) -> SurfaceBufferUse {
         guard let client = buffer.clientID, let object = buffer.objectID else {
             return SurfaceBufferUse(callbacks: callbacks, releasePoint: releasePoint, release: {})
@@ -73,12 +73,12 @@ final class SurfaceBufferUse {
     private(set) var read: WaylandShmRead?
     private var callbacks: [WaylandResourceReference<WlCallbackServer>]
     private var release: (() -> Void)?
-    let releasePoint: RenderSyncPoint?
+    let releasePoint: ClientSyncPoint?
     var isReleased: Bool { release == nil }
 
     fileprivate init(
         serial: UInt64 = 0, groupID: UInt64 = 0,
-        callbacks: [WaylandResourceReference<WlCallbackServer>], releasePoint: RenderSyncPoint?,
+        callbacks: [WaylandResourceReference<WlCallbackServer>], releasePoint: ClientSyncPoint?,
         release: @escaping () -> Void
     ) {
         self.serial = serial

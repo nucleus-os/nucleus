@@ -261,7 +261,7 @@ package final class VirtualOutputBackend: OutputBackend {
         enableValidation: Bool = false
     ) -> Bool {
         guard presenter == nil else { return true }
-        guard
+        guard let synchronization = DrmClientSynchronization(renderNode: path),
             let renderer = CompositorRenderer.create(
                 renderNode: path, enableValidation: enableValidation,
                 resourceHost: resourceHost, asyncRenderWakeSink: PolledRenderWork())
@@ -269,10 +269,8 @@ package final class VirtualOutputBackend: OutputBackend {
         guard let presenter = OffscreenPresenter.create(renderer: renderer) else {
             return false
         }
-        var device = stat()
-        if unsafe stat(path, &device) == 0 { renderer.dmabufMainDevice = UInt64(device.st_rdev) }
         self.presenter = presenter
-        server.renderService = renderer
+        server.install(renderer, synchronization: synchronization)
         return true
     }
 
@@ -595,6 +593,28 @@ package final class VirtualOutputBackend: OutputBackend {
         cursorCommits.append(
             CursorCommit(outputID: outputID, commitNs: nowNs, presentationNs: nil, x: x, y: y))
         return true
+    }
+
+    // MARK: Output controls
+
+    /// A virtual output has no planes to scan a client buffer out on.
+    package func scanoutTranche(outputID: UInt64) -> RenderDmabufScanoutTranche? { nil }
+
+    package func gammaRampSize(outputID: UInt64) -> UInt32 {
+        presenter?.gammaRampSize(outputID: outputID) ?? 0
+    }
+
+    package func applyGamma(_ ramp: RenderGammaRamp) -> Bool {
+        presenter?.applyGamma(
+            outputID: ramp.outputID, red: ramp.red, green: ramp.green, blue: ramp.blue) ?? false
+    }
+
+    package func clearGamma(outputID: UInt64) {
+        presenter?.clearGamma(outputID: outputID)
+    }
+
+    package func forcePresent(outputID: UInt64) {
+        presenter?.forcePresent(outputID: outputID)
     }
 
     // MARK: The clock

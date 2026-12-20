@@ -44,20 +44,19 @@ package final class DRMOutputBackend: OutputBackend {
     /// Bring up the renderer on the GPU of `renderNode` and KMS presentation on
     /// the display device `displayFd`, a primary node the presenter adopts;
     /// `closeDisplay` ends it once the last object using it is released,
-    /// including when bring-up fails. Returns false when the GPU or the
-    /// display device is unavailable.
+    /// including when bring-up fails. Throws when the GPU or the display
+    /// device is unavailable.
     package func bringUp(
         renderNode: String,
         displayNode: String,
         displayFd: Int32,
         closeDisplay: @escaping (Int32) -> Void,
-        dmabufMainDevice: UInt64,
         enableValidation: Bool,
         resourceHost: SwiftResourceHost,
         asyncRenderWakeSink: any AsyncRenderWakeSink
     ) throws(OutputBackendBringUpFailure) {
         precondition(presenter == nil, "the render runtime is already up")
-        guard
+        guard let synchronization = DrmClientSynchronization(renderNode: renderNode),
             let device = CompositorRenderer.create(
                 renderNode: renderNode,
                 enableValidation: enableValidation,
@@ -76,11 +75,10 @@ package final class DRMOutputBackend: OutputBackend {
             throw .display(error)
         }
         telemetryCorrelator = PresentationTelemetryCorrelator()
-        device.dmabufMainDevice = dmabufMainDevice
         self.renderNode = renderNode
         self.displayNode = displayNode
         presenter = runtime
-        server.renderService = device
+        server.install(device, synchronization: synchronization)
         installPresentationReports(runtime)
     }
 
@@ -485,6 +483,33 @@ package final class DRMOutputBackend: OutputBackend {
         guard presenter.commitCursor(outputID: outputID) else { return false }
         presentationSink?.outputCursorSubmitted(outputID: outputID)
         return true
+    }
+
+    package func scanoutTranche(outputID: UInt64) -> RenderDmabufScanoutTranche? {
+        presenter?.scanoutFormats(outputID: outputID).map { scanout in
+            RenderDmabufScanoutTranche(
+                device: scanout.device,
+                formats: scanout.formats.map {
+                    RenderDmabufFormat(format: $0.format, modifier: $0.modifier)
+                })
+        }
+    }
+
+    package func gammaRampSize(outputID: UInt64) -> UInt32 {
+        presenter?.gammaRampSize(outputID: outputID) ?? 0
+    }
+
+    package func applyGamma(_ ramp: RenderGammaRamp) -> Bool {
+        presenter?.applyGamma(
+            outputID: ramp.outputID, red: ramp.red, green: ramp.green, blue: ramp.blue) ?? false
+    }
+
+    package func clearGamma(outputID: UInt64) {
+        presenter?.clearGamma(outputID: outputID)
+    }
+
+    package func forcePresent(outputID: UInt64) {
+        presenter?.forcePresent(outputID: outputID)
     }
 }
 

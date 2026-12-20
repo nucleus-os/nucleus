@@ -52,13 +52,14 @@ extension WlCompositor {
     /// they name none, so a driver that implements fence deadlines raises
     /// its clocks for the frame the buffer is committed to.
     func bufferReadiness(
-        of buffer: WaylandResourceReference<WlBufferServer>?, acquire: RenderSyncPoint?,
+        of buffer: WaylandResourceReference<WlBufferServer>?, acquire: ClientSyncPoint?,
         outputIDs: Set<UInt64>
     ) -> BufferReadiness? {
         let deadlineNs = scheduling.nextLatchNs(outputIDs: outputIDs)
         let descriptor: Int32?
         if let acquire {
-            descriptor = scheduling.readinessDescriptor(acquire: acquire, deadlineNs: deadlineNs)
+            descriptor = acquire.timeline.readinessDescriptor(
+                point: acquire.point, deadlineNs: deadlineNs)
         } else if let plane = buffer?.retainedSemanticOwner(as: DmabufBuffer.self)?.attrs.planes
             .first
         {

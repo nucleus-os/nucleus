@@ -3,8 +3,8 @@
 // names an acquire point (the compositor waits for it before sampling the buffer)
 // and a release point (the compositor signals it when done). The acquire/release
 // points are double-buffered, latched on wl_surface.commit. The router owns the
-// protocol mechanics + validation; the DRM side (delegate) imports timelines and
-// materializes the fences.
+// protocol mechanics + validation; the server's `ClientSynchronization` imports
+// timelines and materializes the fences.
 //
 // One syncobj surface per wl_surface
 // (surface_exists); commit-time validation enforces no_buffer / no_acquire_point /
@@ -16,18 +16,14 @@ import WaylandProtocolTypes
 import WaylandServer
 import WaylandServerDispatch
 
-/// The DRM seam. importTimeline turns a syncobj fd into the renderer's
-/// timeline (nil = invalid); applied surface transactions hand materialized
-/// acquire/release points to the renderer import and retirement paths.
-@MainActor
-protocol DrmSyncobjDelegate: AnyObject {
-    func importSyncobjTimeline(fd: Int32) -> (any RenderSyncobjTimeline)?
-}
-
 @MainActor
 @safe final class WpLinuxDrmSyncobjManager {
-    weak var delegate: (any DrmSyncobjDelegate)?
+    /// Imports the timelines clients name; nil before a render node is up.
+    private let synchronization: () -> (any ClientSynchronization)?
 
+    init(synchronization: @escaping () -> (any ClientSynchronization)?) {
+        self.synchronization = synchronization
+    }
 }
 
 extension WpLinuxDrmSyncobjManager: WpLinuxDrmSyncobjManagerV1Requests {
@@ -38,7 +34,7 @@ extension WpLinuxDrmSyncobjManager: WpLinuxDrmSyncobjManagerV1Requests {
         fd: consuming WaylandOwnedFileDescriptor
     ) {
         let rawFD = fd.take()
-        let timeline = delegate?.importSyncobjTimeline(fd: rawFD)
+        let timeline = synchronization()?.importTimeline(fd: rawFD)
         if rawFD >= 0 { close(rawFD) }  // the import consumes the fd; DRM holds the handle
         guard let timeline else {
             request.postError(
@@ -80,17 +76,17 @@ extension WpLinuxDrmSyncobjManager: WpLinuxDrmSyncobjManagerV1Requests {
     }
 }
 
-/// wp_linux_drm_syncobj_timeline_v1 owner (Rule 9): the renderer's timeline,
+/// wp_linux_drm_syncobj_timeline_v1 owner (Rule 9): the imported timeline,
 /// which outlives the protocol object for as long as a sync point uses it.
 @MainActor
 @safe final class WpDrmSyncobjTimeline {
     private let resource: WaylandResourceHandle<WpLinuxDrmSyncobjTimelineV1Server>
-    let timeline: any RenderSyncobjTimeline
+    let timeline: any ClientTimeline
 
     init(
         resource:
             WaylandResourceHandle<WpLinuxDrmSyncobjTimelineV1Server>,
-        timeline: any RenderSyncobjTimeline
+        timeline: any ClientTimeline
     ) {
         self.resource = resource
         self.timeline = timeline
@@ -103,8 +99,8 @@ extension WpLinuxDrmSyncobjManager: WpLinuxDrmSyncobjManagerV1Requests {
 @safe final class WpDrmSyncobjSurface: WlSurfaceCommitObserver {
     private weak let surface: WlSurface?
     private let resource: WaylandResourceHandle<WpLinuxDrmSyncobjSurfaceV1Server>
-    private var pendingAcquire: RenderSyncPoint?
-    private var pendingRelease: RenderSyncPoint?
+    private var pendingAcquire: ClientSyncPoint?
+    private var pendingRelease: ClientSyncPoint?
 
     init(
         resource:
@@ -183,7 +179,7 @@ extension WpDrmSyncobjSurface: WpLinuxDrmSyncobjSurfaceV1Requests {
             return
         }
         guard let timeline = timelineRes.owner(as: WpDrmSyncobjTimeline.self) else { return }
-        pendingAcquire = RenderSyncPoint(
+        pendingAcquire = ClientSyncPoint(
             timeline: timeline.timeline, point: (UInt64(hi) << 32) | UInt64(lo))
     }
 
@@ -198,7 +194,7 @@ extension WpDrmSyncobjSurface: WpLinuxDrmSyncobjSurfaceV1Requests {
             return
         }
         guard let timeline = timelineRes.owner(as: WpDrmSyncobjTimeline.self) else { return }
-        pendingRelease = RenderSyncPoint(
+        pendingRelease = ClientSyncPoint(
             timeline: timeline.timeline, point: (UInt64(hi) << 32) | UInt64(lo))
     }
 }

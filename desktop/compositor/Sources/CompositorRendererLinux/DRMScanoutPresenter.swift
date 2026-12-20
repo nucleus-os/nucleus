@@ -46,9 +46,6 @@ internal import VulkanC
     var drmDeviceFd: Int32 { drmDevice.fileDescriptor }
     let drmCaps: DrmCaps
     let presentationClock: DrmPresentationClock
-    package var presentationClockID: UInt32 {
-        DrmPresentationClock.clockID
-    }
 
     var bindings: [UInt64: RenderOutputBinding] = [:]
     package var bindingGenerations: [UInt64: UInt64] { bindings.mapValues(\.generation) }

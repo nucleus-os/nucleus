@@ -97,6 +97,7 @@ private final class SolidPixels: RenderFrameCopyPixels {
         init() throws {
             router = try #require(NucleusWaylandRouter())
             graph.server.renderService = service
+            graph.server.renderDevice = RenderServiceSpy.deviceFacts
             graph.server.scenePublisher = publisher
             var mode = WireDisplayMode()
             mode.pixelWidth = UInt32(ExtImageCopyCaptureTests.width)

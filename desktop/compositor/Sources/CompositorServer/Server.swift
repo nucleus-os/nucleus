@@ -468,9 +468,16 @@ package final class NucleusCompositorServer {
     /// host's VT enable/disable + exit reach it through here).
     package weak var sessionControl: (any CompositorSessionControl)?
     /// The render service installed after successful GPU bring-up. The server
-    /// retains it, and it holds no reference back, so every syncobj, buffer,
-    /// and snapshot release reaches a live renderer while the server lives.
+    /// retains it, and it holds no reference back, so every buffer and
+    /// snapshot release reaches a live renderer while the server lives.
     package var renderService: (any CompositorRenderService)?
+    /// What the render device can do, installed with the render service.
+    package var renderDevice: RenderDeviceFacts?
+    /// Client synchronization on the render node, installed with the render
+    /// service and independent of it.
+    package var clientSynchronization: (any ClientSynchronization)?
+    /// The backend's per-output controls, once its outputs can come up.
+    package weak var outputControls: (any OutputControls)?
     /// Publishes the scene for the render requests no frame carries.
     package weak var scenePublisher: (any CurrentScenePublisher)?
     /// The backend's hardware cursor planes, once outputs are up.

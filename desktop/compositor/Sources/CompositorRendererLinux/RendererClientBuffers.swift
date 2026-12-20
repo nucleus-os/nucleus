@@ -9,6 +9,9 @@ internal import RendererVulkan
 // buffer a plane still holds.
 @MainActor
 extension DRMScanoutPresenter: RendererPresenter {
+    /// The `dev_t` of the device `outputID` scans out from and the client
+    /// layouts its planes scan out that the renderer also samples; nil when
+    /// the output cannot scan out a client buffer.
     package func scanoutFormats(
         outputID: UInt64
     ) -> (device: UInt64, formats: [DmaBufFormatModifier])? {

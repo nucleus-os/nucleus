@@ -16,29 +16,6 @@ package struct RenderDmabufPlane: Equatable, Sendable {
     }
 }
 
-/// A client's DRM syncobj timeline as the renderer imported it. The kernel
-/// handle is destroyed with the last reference, and every sync point on the
-/// timeline retains it, so a point can always be waited on or signaled.
-@MainActor
-package protocol RenderSyncobjTimeline: AnyObject, Sendable {
-    func signal(point: UInt64)
-}
-
-/// A point on an imported syncobj timeline.
-package struct RenderSyncPoint: Equatable, Sendable {
-    package let timeline: any RenderSyncobjTimeline
-    package let point: UInt64
-
-    package init(timeline: any RenderSyncobjTimeline, point: UInt64) {
-        self.timeline = timeline
-        self.point = point
-    }
-
-    package static func == (lhs: RenderSyncPoint, rhs: RenderSyncPoint) -> Bool {
-        lhs.timeline === rhs.timeline && lhs.point == rhs.point
-    }
-}
-
 /// One immutable set of DMA-BUF planes. Descriptor and protocol numbers
 /// can both be recycled while a previous import is still retiring.
 package final class RenderBufferIdentity: Sendable, Equatable {
@@ -59,8 +36,10 @@ package struct RenderDmabufImport: Equatable, Sendable {
     /// The surface's generation of this content. A frame that reads it
     /// reports it with its contribution.
     package let content: UInt64
-    package let acquire: RenderSyncPoint?
-    package let release: RenderSyncPoint?
+    /// The sync_file that signals when the client finished drawing, borrowed
+    /// for the call as the planes are. Nil when the buffer carries its own
+    /// implicit fences.
+    package let acquireFence: Int32?
 
     package init(
         identity: RenderBufferIdentity,
@@ -71,8 +50,7 @@ package struct RenderDmabufImport: Equatable, Sendable {
         modifier: UInt64,
         planes: [RenderDmabufPlane],
         content: UInt64,
-        acquire: RenderSyncPoint? = nil,
-        release: RenderSyncPoint? = nil
+        acquireFence: Int32? = nil
     ) {
         self.identity = identity
         self.previousClientSurfaceID = previousClientSurfaceID
@@ -82,8 +60,7 @@ package struct RenderDmabufImport: Equatable, Sendable {
         self.modifier = modifier
         self.planes = planes
         self.content = content
-        self.acquire = acquire
-        self.release = release
+        self.acquireFence = acquireFence
     }
 }
 
@@ -331,6 +308,27 @@ package protocol CurrentScenePublisher: AnyObject {
     func publishCurrentScene() -> ScenePublication?
 }
 
+/// What the render device can do. It is fixed when the renderer comes up, so
+/// the desktop keeps it and answers clients without asking the renderer.
+package struct RenderDeviceFacts: Sendable {
+    /// The `dev_t` of the render node clients allocate on.
+    package let mainDevice: UInt64
+    /// The DMA-BUF layouts the renderer samples.
+    package let sampledFormats: [RenderDmabufFormat]
+    /// A client's color space as the renderer converts from it; nil when it
+    /// cannot. It runs on any thread.
+    package let prepareColorSpace: @Sendable (SurfaceColorSpace) -> SurfaceColorSpace?
+
+    package init(
+        mainDevice: UInt64, sampledFormats: [RenderDmabufFormat],
+        prepareColorSpace: @escaping @Sendable (SurfaceColorSpace) -> SurfaceColorSpace?
+    ) {
+        self.mainDevice = mainDevice
+        self.sampledFormats = sampledFormats
+        self.prepareColorSpace = prepareColorSpace
+    }
+}
+
 /// The required render service used by the Wayland substrate. All ownership stays
 /// on the compositor main actor; GPU captures complete only when the host polls
 /// capture work between reactor waits.
@@ -352,42 +350,15 @@ package protocol CompositorRenderService: AnyObject {
         _ request: RenderDmabufImport, retired: @escaping @MainActor () -> Void
     ) -> UInt32
     func releaseClientSurface(_ id: UInt32)
-    var prepareColorSpace: @Sendable (SurfaceColorSpace) -> SurfaceColorSpace? { get }
-    /// Read `id`'s buffers in `space`, from the one it shows now on; nil
-    /// reads them as sRGB. Returns false, reading them as sRGB, when the
-    /// renderer cannot convert from `space`.
-    @discardableResult
-    func setSurfaceColorSpace(_ id: UInt32, _ space: SurfaceColorSpace?) -> Bool
+    /// Read `id`'s buffers in `space`, from the one it shows now on. Nil, or
+    /// a space the renderer cannot convert from, reads them as sRGB.
+    func setSurfaceColorSpace(_ id: UInt32, _ space: SurfaceColorSpace?)
 
-    func dmabufFormats() -> [RenderDmabufFormat]
-    var dmabufMainDevice: UInt64 { get }
-    /// The primary-plane layouts of `outputID` the renderer also samples, so a
-    /// buffer in one composites when direct scanout is blocked; nil when the
-    /// output has no attached plane or they share none.
-    func dmabufScanoutTranche(outputID: UInt64) -> RenderDmabufScanoutTranche?
     func probeDmabuf(_ request: RenderDmabufProbe) -> Bool
 
-    var presentationClockID: UInt32 { get }
-    func gammaRampSize(outputID: UInt64) -> UInt32
-    func applyGamma(_ ramp: RenderGammaRamp) -> Bool
-    func clearGamma(outputID: UInt64)
-    func forcePresent(outputID: UInt64)
     /// Shift every output's white to `kelvin`, or stop shifting it for nil.
     /// Returns whether anything changed; the caller then requests frames.
     func setNightLight(kelvin: Double?) -> Bool
-
-    /// Import a client's syncobj timeline; nil when `fd` is not one.
-    func importSyncobjTimeline(fd: Int32) -> (any RenderSyncobjTimeline)?
-    /// A descriptor, owned by the caller, that turns readable once `acquire`
-    /// signals: the client's rendering into the buffer committed with it has
-    /// finished. Nil when one cannot be made. The fence is asked to signal by
-    /// `deadlineNs` on `CLOCK_MONOTONIC`, the latch it must make.
-    func readinessDescriptor(acquire: RenderSyncPoint, deadlineNs: UInt64) -> Int32?
-    /// A descriptor, owned by the caller, that turns readable once the
-    /// writes the DMA-BUF `planeFD`'s implicit reservation holds have
-    /// finished. Nil when one cannot be made. Its fences are asked to signal
-    /// by `deadlineNs` on `CLOCK_MONOTONIC`, the latch they must make.
-    func readinessDescriptor(dmabufPlane planeFD: Int32, deadlineNs: UInt64) -> Int32?
 
     /// Copy `copy.outputID`'s next frame, which renders for it even when
     /// nothing on the output changed, unless the copy waits for a change.

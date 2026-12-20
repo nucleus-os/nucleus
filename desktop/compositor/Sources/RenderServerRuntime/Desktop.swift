@@ -132,6 +132,7 @@ package final class Desktop<Backend: OutputBackend> {
             backend: backend, frameDemand: frameDemand, waylandRuntime: wayland)
         backend.presentationSink = self
         server.cursorPlane = backend
+        server.outputControls = backend
         server.scenePublisher = self
     }
 

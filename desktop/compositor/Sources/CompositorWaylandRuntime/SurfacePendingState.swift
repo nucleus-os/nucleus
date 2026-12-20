@@ -65,8 +65,8 @@ struct SurfaceAuxState: Equatable, Sendable {
     /// The color space the client declared for the surface's content; nil
     /// when it declared none, which reads as sRGB.
     var colorSpace: SurfaceColorSpace?
-    var syncAcquire: RenderSyncPoint?
-    var syncRelease: RenderSyncPoint?
+    var syncAcquire: ClientSyncPoint?
+    var syncRelease: ClientSyncPoint?
 }
 
 enum SurfaceAuxKind: Hashable {
@@ -156,8 +156,8 @@ struct SurfacePendingState {
         bufferUse: SurfaceBufferUse?,
         commitID: UInt64,
         isInitial: Bool,
-        syncAcquire: RenderSyncPoint?,
-        syncRelease: RenderSyncPoint?,
+        syncAcquire: ClientSyncPoint?,
+        syncRelease: ClientSyncPoint?,
         readiness: BufferReadiness?,
         effects: [() -> Void],
         roleState: SurfaceRoleState,

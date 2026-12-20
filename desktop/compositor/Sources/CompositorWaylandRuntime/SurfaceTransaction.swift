@@ -37,8 +37,8 @@ struct SurfaceTransaction {
     let auxAlphaMultiplierSet: Bool
     let auxColorSpace: SurfaceColorSpace?
     let auxColorSpaceSet: Bool
-    let syncAcquire: RenderSyncPoint?
-    let syncRelease: RenderSyncPoint?
+    let syncAcquire: ClientSyncPoint?
+    let syncRelease: ClientSyncPoint?
     /// Whether the attached buffer may be shown yet; nil when it may.
     let readiness: BufferReadiness?
     let effects: [() -> Void]

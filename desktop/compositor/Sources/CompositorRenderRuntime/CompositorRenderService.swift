@@ -2,43 +2,30 @@ package import NucleusRendering
 internal import DmaBufLayout
 package import NucleusGraphics
 internal import FramePlanning
-import Drm
-import Glibc
 package import CompositorRendererLinux
 package import CompositorServer
 package import RenderModel
 package import Renderer
 internal import RendererVulkan
 
-extension DrmSyncobjTimeline: RenderSyncobjTimeline {
-    package func signal(point: UInt64) {
-        DrmSyncPoint(timeline: self, point: point).signal()
+extension FrameCopyPixels: RenderFrameCopyPixels {}
+
+extension NucleusCompositorServer {
+    /// Give the desktop `renderer`, what its device can do, and client
+    /// synchronization on the same render node.
+    func install(_ renderer: CompositorRenderer, synchronization: DrmClientSynchronization) {
+        renderService = renderer
+        renderDevice = RenderDeviceFacts(
+            mainDevice: renderer.renderNodeID,
+            sampledFormats: renderer.dmabufSupportedFormats().map {
+                RenderDmabufFormat(format: $0.format, modifier: $0.modifier)
+            },
+            prepareColorSpace: { $0.preparedForRendering() })
+        clientSynchronization = synchronization
     }
 }
 
-extension FrameCopyPixels: RenderFrameCopyPixels {}
-
 extension CompositorRenderer: CompositorRenderService {
-    package func importSyncobjTimeline(fd: Int32) -> (any RenderSyncobjTimeline)? {
-        syncobjTimeline(importing: fd)
-    }
-
-    package func readinessDescriptor(acquire: RenderSyncPoint, deadlineNs: UInt64) -> Int32? {
-        guard let timeline = acquire.timeline as? DrmSyncobjTimeline else { return nil }
-        let point = DrmSyncPoint(timeline: timeline, point: acquire.point)
-        point.setDeadline(deadlineNs)
-        return point.signalDescriptor()?.release()
-    }
-
-    package func readinessDescriptor(dmabufPlane planeFD: Int32, deadlineNs: UInt64) -> Int32? {
-        guard
-            let fd = DmaBufSync.exportSyncFile(dmabufFd: planeFD, flags: DmaBufSync.read)?
-                .release()
-        else { return nil }
-        DmaBufSync.setDeadline(syncFile: fd, deadlineNs)
-        return fd
-    }
-
     package func importShm(
         previousClientSurfaceID: UInt32, upload: ClientUpload, content: UInt64
     ) -> UInt32 {
@@ -51,16 +38,7 @@ extension CompositorRenderer: CompositorRenderService {
         _ request: RenderDmabufImport, retired: @escaping @MainActor () -> Void
     ) -> UInt32 {
         let attachment = ClientAttachment(retired: retired)
-        guard let firstPlane = request.planes.first,
-            (request.acquire == nil) == (request.release == nil)
-        else { return 0 }
-        // Every timeline a client names was imported by this renderer.
-        func syncPoint(_ point: RenderSyncPoint?) -> DrmSyncPoint?? {
-            guard let point else { return .some(nil) }
-            guard let timeline = point.timeline as? DrmSyncobjTimeline else { return nil }
-            return DrmSyncPoint(timeline: timeline, point: point.point)
-        }
-        guard let acquire = syncPoint(request.acquire) else { return 0 }
+        guard let firstPlane = request.planes.first else { return 0 }
         let id =
             request.previousClientSurfaceID != 0
             ? request.previousClientSurfaceID
@@ -81,7 +59,7 @@ extension CompositorRenderer: CompositorRenderService {
                 drmFormat: request.drmFormat,
                 modifier: request.modifier,
                 planes: planes, content: request.content),
-            attachment: attachment, acquire: acquire
+            attachment: attachment, acquireFence: request.acquireFence
         ) ? id : 0
     }
 
@@ -90,28 +68,9 @@ extension CompositorRenderer: CompositorRenderService {
         releaseSurfaceTexture(clientSurfaceID: UInt64(id))
     }
 
-    package var prepareColorSpace: @Sendable (SurfaceColorSpace) -> SurfaceColorSpace? {
-        { $0.preparedForRendering() }
-    }
-
-    package func setSurfaceColorSpace(_ id: UInt32, _ space: SurfaceColorSpace?) -> Bool {
-        guard id != 0 else { return true }
-        return setClientSurfaceColorSpace(clientSurfaceID: UInt64(id), space)
-    }
-
-    package func dmabufFormats() -> [RenderDmabufFormat] {
-        dmabufSupportedFormats().map {
-            RenderDmabufFormat(format: $0.format, modifier: $0.modifier)
-        }
-    }
-
-    package func dmabufScanoutTranche(outputID: UInt64) -> RenderDmabufScanoutTranche? {
-        guard let scanout = presenter?.scanoutFormats(outputID: outputID) else { return nil }
-        return RenderDmabufScanoutTranche(
-            device: scanout.device,
-            formats: scanout.formats.map {
-                RenderDmabufFormat(format: $0.format, modifier: $0.modifier)
-            })
+    package func setSurfaceColorSpace(_ id: UInt32, _ space: SurfaceColorSpace?) {
+        guard id != 0 else { return }
+        _ = setClientSurfaceColorSpace(clientSurfaceID: UInt64(id), space)
     }
 
     package func probeDmabuf(_ request: RenderDmabufProbe) -> Bool {
@@ -128,30 +87,6 @@ extension CompositorRenderer: CompositorRenderService {
                     offset: UInt64($0.offset),
                     rowPitch: UInt64($0.stride))
             })
-    }
-
-    package var presentationClockID: UInt32 {
-        presenter?.presentationClockID ?? UInt32(CLOCK_MONOTONIC)
-    }
-
-    package func gammaRampSize(outputID: UInt64) -> UInt32 {
-        presenter?.gammaRampSize(outputID: outputID) ?? 0
-    }
-
-    package func clearGamma(outputID: UInt64) {
-        presenter?.clearGamma(outputID: outputID)
-    }
-
-    package func forcePresent(outputID: UInt64) {
-        presenter?.forcePresent(outputID: outputID)
-    }
-
-    package func applyGamma(_ ramp: RenderGammaRamp) -> Bool {
-        presenter?.applyGamma(
-            outputID: ramp.outputID,
-            red: ramp.red,
-            green: ramp.green,
-            blue: ramp.blue) ?? false
     }
 
     package func requestFrameCopy(

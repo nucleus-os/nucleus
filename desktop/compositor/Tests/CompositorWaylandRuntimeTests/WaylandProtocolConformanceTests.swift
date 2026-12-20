@@ -106,40 +106,6 @@ private func feedbackUpdates(_ events: [WireMessage], feedbackID: UInt32) -> [[F
     return updates
 }
 
-/// Records which imported timelines have been released, by import order.
-@MainActor
-private final class RecordingSyncobjDelegate: DrmSyncobjDelegate {
-    final class Timeline: RenderSyncobjTimeline {
-        let index: Int
-        private(set) var signaled: [UInt64] = []
-        func signal(point: UInt64) { signaled.append(point) }
-        let onRelease: (Int) -> Void
-        init(index: Int, onRelease: @escaping (Int) -> Void) {
-            self.index = index
-            self.onRelease = onRelease
-        }
-        isolated deinit { onRelease(index) }
-    }
-
-    private(set) var imported: [Timeline] = []
-    var released: [Int] = []
-
-    func importSyncobjTimeline(fd: Int32) -> (any RenderSyncobjTimeline)? {
-        let timeline = Timeline(index: imported.count) { [weak self] in
-            self?.released.append($0)
-        }
-        imported.append(timeline)
-        return timeline
-    }
-
-    /// Stop holding the timelines, so only protocol objects and sync points
-    /// keep them.
-    func forgetImported() -> [ObjectIdentifier] {
-        defer { imported.removeAll() }
-        return imported.map { ObjectIdentifier($0) }
-    }
-}
-
 @MainActor @Suite(.serialized)
 struct WaylandProtocolConformanceTests {
     let graph = WaylandTestGraph()
@@ -1962,9 +1928,8 @@ struct WaylandProtocolConformanceTests {
         dmabuf.delegate = dmabufDelegate
         dmabuf.register(in: router)
 
-        let syncobj = WpLinuxDrmSyncobjManager()
-        let syncobjDelegate = RecordingSyncobjDelegate()
-        syncobj.delegate = syncobjDelegate
+        let synchronization = ClientSynchronizationSpy()
+        let syncobj = WpLinuxDrmSyncobjManager { synchronization }
         syncobj.register(in: router)
 
         let client = try #require(WaylandTestClient(display: router.display))
@@ -2025,7 +1990,7 @@ struct WaylandProtocolConformanceTests {
         }
 
         try importTimeline(firstTimelineID)
-        let firstTimeline = try #require(syncobjDelegate.forgetImported().first)
+        let firstTimeline = try #require(synchronization.forgetImported().first)
         var createSyncobjSurface = WireBuilder()
         createSyncobjSurface.message(object: syncobjManagerID, opcode: 1) {
             $0.newId(syncobjSurfaceID)
@@ -2070,10 +2035,10 @@ struct WaylandProtocolConformanceTests {
         destroyFirstTimeline.message(object: firstTimelineID, opcode: 0) { _ in }
         #expect(client.send(destroyFirstTimeline))
         client.pump()
-        #expect(syncobjDelegate.released.isEmpty)
+        #expect(synchronization.released.isEmpty)
 
         let attachment = try #require(surface.takeBufferUse())
-        let timeline = try #require(release.timeline as? RecordingSyncobjDelegate.Timeline)
+        let timeline = try #require(release.timeline as? ClientSynchronizationSpy.Timeline)
         #expect(timeline.signaled.isEmpty)
         attachment.finish()
         attachment.finish()
@@ -2106,12 +2071,12 @@ struct WaylandProtocolConformanceTests {
 
     @Test func aCommitWaitsUntilItsBufferFinishesRendering() throws {
         let router = try #require(NucleusWaylandRouter())
-        let service = RenderServiceSpy()
+        let synchronization = ClientSynchronizationSpy()
         // The buffer's rendering finishes when the pipe turns readable.
         var rendering: [Int32] = [-1, -1]
         #expect(unsafe pipe(&rendering) == 0)
         defer { rendering.forEach { _ = close($0) } }
-        service.dmabufReadiness = rendering[0]
+        synchronization.dmabufReadiness = rendering[0]
         let compositor = graph.compositor()
         compositor.register(in: router)
         let dmabuf = ZwpLinuxDmabuf()
@@ -2165,7 +2130,7 @@ struct WaylandProtocolConformanceTests {
         graph.server.layout.time = DesktopTimeSource(steppedFrom: 1_000_000_000)
         graph.server.applyDisplay(OutputState(id: 1, name: "Test", mode: mode), primary: true)
         let display = try #require(graph.server.layout.display(id: 1))
-        graph.server.renderService = service
+        graph.server.clientSynchronization = synchronization
         var commit = WireBuilder()
         commit.message(object: surfaceID, opcode: 1) {
             $0.object(bufferID)
@@ -2178,8 +2143,8 @@ struct WaylandProtocolConformanceTests {
         #expect(WireError.first(client.drainEvents()) == nil)
         // Its fences were asked to signal by the frame it is committed to:
         // the next latch of the output it will show on.
-        let deadline = try #require(service.readinessDeadlines.first)
-        #expect(service.readinessDeadlines.count == 1)
+        let deadline = try #require(synchronization.readinessDeadlines.first)
+        #expect(synchronization.readinessDeadlines.count == 1)
         #expect(deadline == display.nextLatchNs)
         #expect(deadline >= graph.server.layout.now())
 

@@ -74,16 +74,6 @@ extension CompositorRuntime {
         installShellPolicyPublication()
 
         // ── Swift render runtime ──────────────────────────────────────────
-        var renderNodeStat = stat()
-        let renderMainDevice = drmDevice.renderPath.withCString {
-            unsafe stat($0, &renderNodeStat) == 0
-                ? UInt64(renderNodeStat.st_rdev)
-                : 0
-        }
-        guard renderMainDevice != 0 else {
-            logRuntime("render runtime: failed to stat selected render node")
-            return false
-        }
         let primaryFd = drmDevice.primaryPath.withCString {
             unsafe drmSession.open(path: $0)
         }
@@ -99,7 +89,6 @@ extension CompositorRuntime {
                 displayNode: drmDevice.primaryPath,
                 displayFd: primaryFd,
                 closeDisplay: { [drmSession] _ in drmSession.close() },
-                dmabufMainDevice: renderMainDevice,
                 enableValidation: configuration.enableVulkanValidation,
                 resourceHost: desktop.resourceHost,
                 asyncRenderWakeSink: renderWake)

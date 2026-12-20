@@ -134,6 +134,33 @@ import Testing
         #expect(Self.isReadable(wakeup.fd))
     }
 
+    /// A buffer's release point can outlive everything else that uses the
+    /// node, as when the compositor shuts down with the buffer on screen.
+    @Test func gpuDRM_aHeldPointKeepsItsDeviceAndSignals() throws {
+        let (client, compositor) = try Self.renderNodes()
+        let created = try requireValue(
+            DrmSyncobjTimeline(creatingOn: client), "could not create a timeline")
+        guard let exported = created.exportDescriptor() else {
+            Issue.record("could not export the timeline")
+            return
+        }
+        var owner: DrmDeviceLifetime? = consume compositor
+        weak let device = owner
+        var release: DrmSyncPoint? = DrmSyncPoint(
+            timeline: try requireValue(
+                owner.flatMap { DrmSyncobjTimeline(device: $0, importing: exported.fd) },
+                "could not import it"),
+            point: 1)
+        owner = nil
+        #expect(device != nil)
+
+        release?.signal()
+        #expect(created.signaledPoint == 1)
+
+        release = nil
+        #expect(device == nil, "the node closes with the last point on it")
+    }
+
     @Test func gpuDRM_aPointTakesASyncFilesFence() throws {
         let (client, compositor) = try Self.renderNodes()
         let source = try requireValue(

@@ -156,7 +156,7 @@ package protocol OutputPresentationSink: AnyObject {
 /// headless runs. The output topology owner works only through this contract,
 /// and every output's clock reads the backend's time.
 @MainActor
-package protocol OutputBackend: CursorPlane {
+package protocol OutputBackend: CursorPlane, OutputControls {
     /// The backend's time on `CLOCK_MONOTONIC`: the session's, or a test's
     /// stepped time. The composition installs it as the layout's.
     var time: DesktopTimeSource { get }

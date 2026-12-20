@@ -1,9 +1,8 @@
 import Glibc
 
-/// Converts kernel DRM event timestamps into the one clock domain Nucleus
-/// advertises to Wayland clients.
+/// Converts kernel DRM event timestamps to `CLOCK_MONOTONIC`, the one clock
+/// domain Nucleus advertises to Wayland clients.
 struct DrmPresentationClock: Sendable, Equatable {
-    static let clockID = UInt32(CLOCK_MONOTONIC)
     let kernelUsesMonotonic: Bool
 
     func normalize(_ kernelTimestampNs: UInt64) -> UInt64? {

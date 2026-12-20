@@ -11,20 +11,11 @@ import Glibc
 import WaylandServer
 import WaylandServerDispatch
 
-/// The presentation seam. The clock id is the CLOCK_* domain the compositor stamps
-/// presentation times in (CLOCK_MONOTONIC by default).
-@MainActor
-protocol PresentationDelegate: AnyObject {
-    var presentationClockId: UInt32 { get }
-}
-
 @MainActor
 @safe final class WpPresentation {
-    weak var delegate: (any PresentationDelegate)?
-    var clockId: UInt32 {
-        delegate?.presentationClockId ?? UInt32(CLOCK_MONOTONIC)
-    }
-
+    /// The clock presentation times are on, which every output backend
+    /// reports them in.
+    static let clockID = UInt32(CLOCK_MONOTONIC)
 }
 
 extension WpPresentation: WpPresentationRequests {

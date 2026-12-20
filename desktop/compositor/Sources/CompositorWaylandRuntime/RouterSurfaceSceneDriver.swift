@@ -261,13 +261,8 @@ final class RouterSurfaceSceneDriver {
                 Trace.plot("frame.buffer", attrs.traceID)
                 Trace.plot("frame.use", use.serial)
             }
-            let newId = renderService.importDmabuf(
-                Self.renderDmabufImport(
-                    previousClientSurfaceID: surface.renderClientSurfaceID,
-                    attrs: attrs, content: commit.bufferGeneration,
-                    acquire: commit.aux.syncAcquire,
-                    release: use.releasePoint),
-                retired: { use.finish() })
+            let newId = importDmabuf(
+                attrs, of: surface, commit: commit, use: use, into: renderService)
             if Trace.enabled { Trace.plot("frame.imported", UInt64(newId != 0 ? 1 : 0)) }
             zone.end()
             guard newId != 0 else {
@@ -297,14 +292,36 @@ final class RouterSurfaceSceneDriver {
             surface.renderClientSurfaceID, commit.aux.colorSpace)
     }
 
+    /// Show the DMA-BUF `commit` attached, returning its client surface, or 0
+    /// when the renderer cannot. `use` ends with the buffer's last reader,
+    /// which is now when nothing reads it.
+    private func importDmabuf(
+        _ attrs: DmabufAttrs, of surface: WlSurface, commit: SurfaceCommit,
+        use: SurfaceBufferUse, into renderService: any CompositorRenderService
+    ) -> UInt32 {
+        var acquireFence: Int32?
+        if let acquire = commit.aux.syncAcquire {
+            acquireFence = acquire.timeline.fence(at: acquire.point)
+            guard acquireFence != nil else {
+                use.finish()
+                return 0
+            }
+        }
+        defer { if let acquireFence { close(acquireFence) } }
+        return renderService.importDmabuf(
+            Self.renderDmabufImport(
+                previousClientSurfaceID: surface.renderClientSurfaceID,
+                attrs: attrs, content: commit.bufferGeneration, acquireFence: acquireFence),
+            retired: { use.finish() })
+    }
+
     /// Translate the Wayland-owned buffer snapshot into the neutral render-service
-    /// request. Plane descriptors and sync points remain in wire order.
+    /// request. Plane descriptors remain in wire order.
     static func renderDmabufImport(
         previousClientSurfaceID: UInt32,
         attrs: DmabufAttrs,
         content: UInt64,
-        acquire: RenderSyncPoint?,
-        release: RenderSyncPoint?
+        acquireFence: Int32?
     ) -> RenderDmabufImport {
         RenderDmabufImport(
             identity: attrs.identity,
@@ -322,8 +339,7 @@ final class RouterSurfaceSceneDriver {
                 }
             },
             content: content,
-            acquire: acquire,
-            release: release)
+            acquireFence: acquireFence)
     }
 
     /// Reject a committed buffer that could not become renderer content. Any old

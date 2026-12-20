@@ -10,12 +10,6 @@ import Testing
 @testable import CompositorWaylandRuntime
 @testable import WaylandServer
 
-@MainActor
-final class SpyTimeline: RenderSyncobjTimeline {
-    private(set) var signaled: [UInt64] = []
-    func signal(point: UInt64) { signaled.append(point) }
-}
-
 /// Staging the spy hands the display: a file the copier writes and the spy
 /// reads back.
 @MainActor
@@ -71,10 +65,6 @@ final class RenderServiceSpy: CompositorRenderService {
     var heldShm: ClientUpload?
     var dmabufImport: RenderDmabufImport?
     var dmabufProbe: RenderDmabufProbe?
-    var gammaRamp: RenderGammaRamp?
-    var clearedOutputID: UInt64?
-    var forcedOutputIDs: [UInt64] = []
-    var importedTimelineDescriptors: [Int32] = []
     var frameCopies:
         [(request: RenderFrameCopy, onEvent: @MainActor (RenderFrameCopyEvent) -> Void)] =
             []
@@ -84,8 +74,14 @@ final class RenderServiceSpy: CompositorRenderService {
     var onSnapshotRelease: (@MainActor (UInt64) -> Void)?
     var capturedSnapshotClientSurfaceIDs: [UInt32] = []
 
-    var presentationClockID: UInt32 = 7
-    var dmabufMainDevice: UInt64 = 9
+    /// What the device of a server the spy renders for can do.
+    static let deviceFacts = RenderDeviceFacts(
+        mainDevice: 9,
+        sampledFormats: [
+            RenderDmabufFormat(format: 0x3432_5258, modifier: 11),
+            RenderDmabufFormat(format: 0x3432_5241, modifier: 12),
+        ],
+        prepareColorSpace: { $0.preparedForRendering() })
     var liveSnapshotCount: Int = 0
 
     func makeClientStaging(byteCount: Int) -> (any ClientStaging)? {
@@ -111,8 +107,21 @@ final class RenderServiceSpy: CompositorRenderService {
         -> UInt32
     {
         dmabufImport = request
-        retired()
+        onDmabufImport?(request)
+        if holdsDmabufs { heldDmabufs.append(retired) } else { retired() }
         return 42
+    }
+
+    /// Observes each import while its descriptors are borrowed.
+    var onDmabufImport: (@MainActor (RenderDmabufImport) -> Void)?
+    /// Keeps reading imported buffers until `retireDmabufs`.
+    var holdsDmabufs = false
+    private var heldDmabufs: [@MainActor () -> Void] = []
+
+    func retireDmabufs() {
+        let retired = heldDmabufs
+        heldDmabufs.removeAll()
+        for retire in retired { retire() }
     }
 
     func releaseClientSurface(_: UInt32) {}
@@ -120,26 +129,8 @@ final class RenderServiceSpy: CompositorRenderService {
     /// Each surface's color space, as the router last set it.
     var surfaceColorSpaces: [UInt32: SurfaceColorSpace?] = [:]
 
-    var prepareColorSpace: @Sendable (SurfaceColorSpace) -> SurfaceColorSpace? {
-        { $0.preparedForRendering() }
-    }
-
-    func setSurfaceColorSpace(_ id: UInt32, _ space: SurfaceColorSpace?) -> Bool {
+    func setSurfaceColorSpace(_ id: UInt32, _ space: SurfaceColorSpace?) {
         surfaceColorSpaces[id] = .some(space)
-        return space?.isConvertible ?? true
-    }
-
-    var scanoutTranches: [UInt64: RenderDmabufScanoutTranche] = [:]
-
-    func dmabufScanoutTranche(outputID: UInt64) -> RenderDmabufScanoutTranche? {
-        scanoutTranches[outputID]
-    }
-
-    func dmabufFormats() -> [RenderDmabufFormat] {
-        [
-            RenderDmabufFormat(format: 0x3432_5258, modifier: 11),
-            RenderDmabufFormat(format: 0x3432_5241, modifier: 12),
-        ]
     }
 
     func probeDmabuf(_ request: RenderDmabufProbe) -> Bool {
@@ -147,41 +138,7 @@ final class RenderServiceSpy: CompositorRenderService {
         return true
     }
 
-    func gammaRampSize(outputID _: UInt64) -> UInt32 { 256 }
-
-    func applyGamma(_ ramp: RenderGammaRamp) -> Bool {
-        gammaRamp = ramp
-        return true
-    }
-
-    func clearGamma(outputID: UInt64) {
-        clearedOutputID = outputID
-    }
-
     func setNightLight(kelvin: Double?) -> Bool { false }
-
-    func forcePresent(outputID: UInt64) {
-        forcedOutputIDs.append(outputID)
-    }
-
-    func importSyncobjTimeline(fd: Int32) -> (any RenderSyncobjTimeline)? {
-        importedTimelineDescriptors.append(fd)
-        return SpyTimeline()
-    }
-
-    /// What a buffer's readiness waits on: a duplicate of it is handed out
-    /// for every DMA-BUF commit; nil reports nothing to wait for.
-    var dmabufReadiness: Int32?
-    /// The deadline each readiness asked its fences to signal by.
-    var readinessDeadlines: [UInt64] = []
-    func readinessDescriptor(acquire: RenderSyncPoint, deadlineNs: UInt64) -> Int32? {
-        readinessDeadlines.append(deadlineNs)
-        return nil
-    }
-    func readinessDescriptor(dmabufPlane planeFD: Int32, deadlineNs: UInt64) -> Int32? {
-        readinessDeadlines.append(deadlineNs)
-        return dmabufReadiness.map { dup($0) }
-    }
 
     var releasedFrameCopies: [(id: UInt64, cursor: OutputCursor?)] = []
     var layerCopies:
@@ -344,9 +301,8 @@ final class RenderServiceSpy: CompositorRenderService {
 
     let driver = RouterRenderDriver(
         server: server, frameCopies: FrameCopyScheduler(server: server))
-    #expect(driver.presentationClockId == UInt32(CLOCK_MONOTONIC))
     #expect(driver.dmabufSupportedFormats().isEmpty)
-    #expect(driver.importSyncobjTimeline(fd: 17) == nil)
+    #expect(driver.gammaRampSize(output: nil) == 0)
 
     var firstPipe = [Int32](repeating: -1, count: 2)
     var secondPipe = [Int32](repeating: -1, count: 2)
@@ -375,7 +331,10 @@ final class RenderServiceSpy: CompositorRenderService {
     #expect(!driver.dmabufImport(attrs))
 
     let spy = RenderServiceSpy()
+    let outputs = OutputControlsSpy()
     server.renderService = spy
+    server.renderDevice = RenderServiceSpy.deviceFacts
+    server.outputControls = outputs
 
     let staging = SpyStaging(byteCount: 8)!
     staging.write([10, 20, 30, 40, 50, 60, 70, 80])
@@ -396,14 +355,11 @@ final class RenderServiceSpy: CompositorRenderService {
                 stride: 8,
                 pixels: [10, 20, 30, 40, 50, 60, 70, 80]))
 
-    let acquireTimeline = SpyTimeline()
-    let releaseTimeline = SpyTimeline()
     let importRequest = RouterSurfaceSceneDriver.renderDmabufImport(
         previousClientSurfaceID: 38,
         attrs: attrs,
         content: 6,
-        acquire: RenderSyncPoint(timeline: acquireTimeline, point: 102),
-        release: RenderSyncPoint(timeline: releaseTimeline, point: 202))
+        acquireFence: firstPipe[1])
     #expect(spy.importDmabuf(importRequest, retired: {}) == 42)
     #expect(
         spy.dmabufImport
@@ -421,8 +377,7 @@ final class RenderServiceSpy: CompositorRenderService {
                         fd: secondPipe[0], offset: 8, stride: 1_280),
                 ],
                 content: 6,
-                acquire: RenderSyncPoint(timeline: acquireTimeline, point: 102),
-                release: RenderSyncPoint(timeline: releaseTimeline, point: 202)))
+                acquireFence: firstPipe[1]))
 
     #expect(driver.dmabufImport(attrs))
     #expect(
@@ -441,7 +396,6 @@ final class RenderServiceSpy: CompositorRenderService {
     #expect(fcntl(firstPipe[0], F_GETFD) >= 0)
     #expect(fcntl(secondPipe[0], F_GETFD) >= 0)
 
-    #expect(driver.presentationClockId == 7)
     #expect(driver.dmabufMainDevice() == 9)
     #expect(
         driver.dmabufSupportedFormats() == [
@@ -455,16 +409,14 @@ final class RenderServiceSpy: CompositorRenderService {
         green: [3, 4],
         blue: [5, 6])
     #expect(
-        spy.gammaRamp
+        outputs.gammaRamp
             == RenderGammaRamp(
                 outputID: 0,
                 red: [1, 2],
                 green: [3, 4],
                 blue: [5, 6]))
     driver.gammaClear(output: nil)
-    #expect(spy.clearedOutputID == 0)
-    #expect(driver.importSyncobjTimeline(fd: 17) is SpyTimeline)
-    #expect(spy.importedTimelineDescriptors == [17])
+    #expect(outputs.clearedOutputID == 0)
 
     #expect(
         RouterRenderDriver.renderDmabufDestination(attrs)
@@ -490,8 +442,8 @@ final class RenderServiceSpy: CompositorRenderService {
         releasedService = service
         server?.renderService = service
     }
-    // Every syncobj, buffer, and snapshot release reaches it while the
-    // server lives, whoever else let go.
+    // Every buffer and snapshot release reaches it while the server lives,
+    // whoever else let go.
     #expect(releasedService != nil)
     #expect(server?.renderService === releasedService)
 

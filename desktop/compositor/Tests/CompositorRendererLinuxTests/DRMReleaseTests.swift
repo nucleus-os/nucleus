@@ -28,12 +28,9 @@ import Vulkan
         case attachedOutput
         /// A frame rendered into the output and left in flight.
         case frameInFlight
-        /// A client's syncobj timeline imported, with a release point held.
-        case clientTimeline
     }
 
-    /// Which owner releases first: the presenter retains the renderer, and a
-    /// timeline retains the DRM device without either.
+    /// Which owner releases first: the presenter retains the renderer.
     enum Order: Sendable, Codable, CaseIterable {
         case presenterFirst
         case rendererFirst
@@ -68,7 +65,7 @@ import Vulkan
         let report = try requireValue(
             built.renderer?.core.gpu.device.instance.validation,
             "the validation layer is not reporting")
-        try release(built, in: order)
+        release(built, in: order)
 
         #expect(renderer == nil, "the renderer ends with its last owner")
         #expect(vulkan == nil, "the Vulkan device ends with the last object using it")
@@ -82,8 +79,6 @@ import Vulkan
     final class Built {
         var renderer: CompositorRenderer?
         var presenter: OffscreenPresenter?
-        var timeline: DrmSyncobjTimeline?
-        var releasePoint: DrmSyncPoint?
         init() {}
     }
 
@@ -97,28 +92,6 @@ import Vulkan
             "no renderer on the provisioned render node")
         built.renderer = renderer
         if stage == .renderer { return built }
-
-        if stage == .clientTimeline {
-            // A client creates the timeline on its own descriptor of the node
-            // and sends it; the renderer imports it on its own.
-            let client = try requireValue(
-                DrmDeviceLifetime(openingNode: renderPath), "could not open the node as a client")
-            var created: UInt32 = 0
-            try requireTrue(
-                unsafe drmSyncobjCreate(client.fileDescriptor, 0, &created) == 0,
-                "could not create a syncobj")
-            defer { _ = drmSyncobjDestroy(client.fileDescriptor, created) }
-            var shared: Int32 = -1
-            try requireTrue(
-                unsafe drmSyncobjHandleToFD(client.fileDescriptor, created, &shared) == 0,
-                "could not export the syncobj")
-            defer { close(shared) }
-            let timeline = try requireValue(
-                renderer.syncobjTimeline(importing: shared), "could not import the timeline")
-            built.timeline = timeline
-            built.releasePoint = DrmSyncPoint(timeline: timeline, point: 1)
-            return built
-        }
 
         let presenter = try requireValue(
             OffscreenPresenter.create(renderer: renderer), "no GBM device on the render node")
@@ -141,7 +114,7 @@ import Vulkan
         return built
     }
 
-    private static func release(_ built: Built, in order: Order) throws {
+    private static func release(_ built: Built, in order: Order) {
         switch order {
         case .presenterFirst:
             built.presenter = nil
@@ -150,19 +123,6 @@ import Vulkan
             built.renderer = nil
             built.presenter = nil
         }
-        // The sync point outlives the renderer and still signals.
-        if let releasePoint = built.releasePoint {
-            releasePoint.signal()
-            var handle = releasePoint.timeline.handle
-            var point: UInt64 = 0
-            try requireTrue(
-                unsafe drmSyncobjQuery(
-                    releasePoint.timeline.device.fileDescriptor, &handle, &point, 1) == 0
-                    && point == 1,
-                "a held release point signals after its renderer is gone")
-        }
-        built.releasePoint = nil
-        built.timeline = nil
     }
 
     private static func openDescriptorCount() -> Int {

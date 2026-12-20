@@ -27,14 +27,12 @@ enum RenderBridge {
         if outputId != 0 {
             guard let display = layout.display(id: outputId)
             else { return }
-            server.renderService?
-                .forcePresent(outputID: outputId)
+            server.outputControls?.forcePresent(outputID: outputId)
             display.requestRedraw(reason)
             return
         }
         for display in layout.displays {
-            server.renderService?
-                .forcePresent(outputID: display.id)
+            server.outputControls?.forcePresent(outputID: display.id)
             display.requestRedraw(reason)
         }
     }

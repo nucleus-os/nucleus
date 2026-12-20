@@ -42,8 +42,6 @@ extension VirtualDisplayTests {
                 DmaBufPlane(offset: UInt64($0.offset), rowPitch: UInt64($0.stride))
             },
             content: 1)
-        let timeline = try requireValue(
-            DrmSyncobjTimeline(creatingOn: client.drm), "no client timeline")
         var flipped: UInt64?
         var fences: CompositeFenceTelemetry?
         presenter.onOutputPresented = { _, _, _, frame, _, _, _, sample in
@@ -73,11 +71,10 @@ extension VirtualDisplayTests {
                     buffer, width: Int32(side), height: Int32(side), color: fill,
                     blends: blends, core: client.core)
                 ready = signal
-                let point = DrmSyncPoint(timeline: timeline, point: 1)
-                try requireTrue(point.importSyncFile(signal.syncFd), "no acquire fence")
                 try requireTrue(
                     renderer.registerSurfaceDmabuf(
-                        imported, attachment: ClientAttachment(retired: {}), acquire: point),
+                        imported, attachment: ClientAttachment(retired: {}),
+                        acquireFence: signal.syncFd),
                     "client import failed")
                 update.content = .external(ClientSurfaceID(raw: 42))
             } else {

@@ -117,8 +117,8 @@ extension WpPresentation {
             WpPresentationServer.global(
                 implementation: self,
                 advertisedVersion: 3,
-                installed: { presentation, handle in
-                    handle.sendClockId(clk_id: presentation.clockId)
+                installed: { _, handle in
+                    handle.sendClockId(clk_id: WpPresentation.clockID)
                 }))
     }
 }

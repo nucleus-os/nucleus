@@ -1,9 +1,9 @@
 package import DmaBufLayout
 package import NucleusGraphics
 // The compositor's render device: the agnostic `RenderCore` over the Vulkan
-// device a DRM node selects, the client buffers it samples with their explicit
-// acquire and release points, snapshots, and captures. Where a frame goes is a
-// presenter's concern: `DRMScanoutPresenter` scans out to KMS connectors and
+// device a DRM node selects, the client buffers it samples once their fences
+// signal, snapshots, and captures. Where a frame goes is a presenter's
+// concern: `DRMScanoutPresenter` scans out to KMS connectors and
 // `OffscreenPresenter` renders virtual outputs into offscreen targets, both
 // over this renderer's core.
 //
@@ -25,20 +25,6 @@ internal import VulkanC
 /// What the renderer asks of the presenter that puts its frames on outputs.
 @MainActor
 package protocol RendererPresenter: AnyObject {
-    /// The `dev_t` of the device `outputID` scans out from and the client
-    /// layouts its planes scan out that the renderer also samples; nil when
-    /// the output cannot scan out a client buffer.
-    func scanoutFormats(outputID: UInt64) -> (device: UInt64, formats: [DmaBufFormatModifier])?
-    /// The clock presentation timestamps are on.
-    var presentationClockID: UInt32 { get }
-    /// The entries of `outputID`'s gamma ramp; 0 when it has none.
-    func gammaRampSize(outputID: UInt64) -> UInt32
-    /// Stage a gamma ramp on `outputID`; false when the output has none.
-    func applyGamma(outputID: UInt64, red: [UInt16], green: [UInt16], blue: [UInt16]) -> Bool
-    /// Drop `outputID`'s gamma ramp.
-    func clearGamma(outputID: UInt64)
-    /// Present `outputID` on the next frame even with nothing new to draw.
-    func forcePresent(outputID: UInt64)
     /// Retain this explicitly synchronized attachment for potential
     /// scanout. The presenter takes ownership of the acquire descriptor.
     func clientBufferImported(
@@ -94,9 +80,10 @@ package struct ImportedClientBuffer {
 @MainActor
 @safe package final class CompositorRenderer {
     let core: RenderCore<VulkanRenderGPU>
-    /// The render node of the renderer's GPU. Its syncobj timelines carry the
-    /// clients' acquire and release points.
+    /// The render node of the renderer's GPU.
     let device: DrmDeviceLifetime
+    /// The render node's `dev_t`, which names it to clients.
+    package let renderNodeID: UInt64
     package weak var presenter: (any RendererPresenter)?
 
     /// Shift every output's white to `kelvin`, or stop for nil; whether
@@ -104,8 +91,6 @@ package struct ImportedClientBuffer {
     package func setNightLight(kelvin: Double?) -> Bool {
         core.setNightLight(kelvin: kelvin)
     }
-    /// Render-node `dev_t` advertised through linux-dmabuf feedback.
-    package var dmabufMainDevice: UInt64 = 0
 
     /// Diagnostic duplicates of the acquire sync_files installed in the core.
     private var pendingClientAcquireFenceDiagnostics: [UInt64: DiagnosticSyncFile] = [:]
@@ -114,9 +99,12 @@ package struct ImportedClientBuffer {
     package var deviceDescription: String { String(describing: core.gpu.deviceIdentity) }
     package var clientUploadStats: RenderCoreClientUploadStats { core.clientUploadStats }
 
-    private init(core: RenderCore<VulkanRenderGPU>, device: DrmDeviceLifetime) {
+    private init(
+        core: RenderCore<VulkanRenderGPU>, device: DrmDeviceLifetime, renderNodeID: UInt64
+    ) {
         self.core = core
         self.device = device
+        self.renderNodeID = renderNodeID
     }
 
     /// Bring up the render device of the DRM render node at `path`, which the
@@ -183,7 +171,7 @@ package struct ImportedClientBuffer {
             return nil
         }
         core.prepareBackdropScratch()
-        return CompositorRenderer(core: core, device: device)
+        return CompositorRenderer(core: core, device: device, renderNodeID: deviceID)
     }
 
     /// Allocate a fresh non-zero client surface id for a new client surface.
@@ -191,20 +179,24 @@ package struct ImportedClientBuffer {
 
     // MARK: Client buffers
 
+    /// Show `buffer` from the next frame, once `acquireFence` signals when its
+    /// client synchronizes explicitly. The caller keeps the fence.
     @discardableResult
     package func registerSurfaceDmabuf(
-        _ buffer: ImportedClientBuffer, attachment: ClientAttachment, acquire: DrmSyncPoint?
+        _ buffer: ImportedClientBuffer, attachment: ClientAttachment, acquireFence: Int32?
     ) -> Bool {
         let id = buffer.clientSurfaceID
         let acquireFenceFD: Int32
-        if let acquire {
-            guard let exported = acquire.exportSyncFile() else { return false }
-            acquireFenceFD = exported
+        if let acquireFence {
+            acquireFenceFD = fcntl(acquireFence, F_DUPFD_CLOEXEC, 0)
+            // Read without its fence, the buffer could show half drawn.
+            guard acquireFenceFD >= 0 else { return false }
         } else {
             acquireFenceFD = -1
         }
         let diagnostic = DiagnosticSyncFile(duplicating: acquireFenceFD)
-        let presenterFence = acquireFenceFD >= 0 ? dup(acquireFenceFD) : -1
+        let presenterFence =
+            acquireFenceFD >= 0 ? fcntl(acquireFenceFD, F_DUPFD_CLOEXEC, 0) : -1
         guard
             core.registerSurfaceTexture(
                 clientSurfaceID: id, fd: buffer.fd, width: buffer.width, height: buffer.height,
@@ -394,13 +386,6 @@ package struct ImportedClientBuffer {
     /// GPU pipelines compiled while recording the latest composed frame.
     package var lastFrameCompiledPipelines: UInt64 {
         core.lastFrameTelemetry.compiledPipelines
-    }
-
-    // MARK: Explicit synchronization
-
-    /// Import a client's syncobj timeline on this renderer's device.
-    package func syncobjTimeline(importing fd: Int32) -> DrmSyncobjTimeline? {
-        DrmSyncobjTimeline(device: device, importing: fd)
     }
 
     // MARK: GPU

@@ -112,7 +112,7 @@ package final class WaylandRouterRuntime {
         let fractionalScale = WpFractionalScaleManager()
         let alphaModifier = WpAlphaModifierManager()
         let colorManager = WpColorManager { [weak server] in
-            server?.renderService?.prepareColorSpace ?? { _ in nil }
+            server?.renderDevice?.prepareColorSpace ?? { _ in nil }
         }
         let colorRepresentation = WpColorRepresentationManager()
         let idle = IdleManager()
@@ -120,7 +120,7 @@ package final class WaylandRouterRuntime {
         let backgroundEffect = ExtBackgroundEffectManager()
         let presentation = WpPresentation()
         let dmabuf = ZwpLinuxDmabuf()
-        let syncobj = WpLinuxDrmSyncobjManager()
+        let syncobj = WpLinuxDrmSyncobjManager { [weak server] in server?.clientSynchronization }
         let fifo = WpFifoManager()
         let commitTiming = WpCommitTimingManager()
         let screencopy = ScreencopyManager()
@@ -187,9 +187,7 @@ package final class WaylandRouterRuntime {
         xdgActivation.delegate = windowDriver
         xdgActivation.seat = seat
         xdgForeign.delegate = windowDriver
-        presentation.delegate = renderDriver
         dmabuf.delegate = renderDriver
-        syncobj.delegate = renderDriver
         screencopy.delegate = renderDriver
         imageCopyCapture.capture = renderDriver
         imageCopyCapture.windowLayers = { [weak feeder] in feeder?.captureLayers(ofWindow: $0) }
@@ -290,8 +288,8 @@ package final class WaylandRouterRuntime {
             WpPresentationServer.global(
                 implementation: presentation,
                 advertisedVersion: 3,
-                installed: { presentation, handle in
-                    handle.sendClockId(clk_id: presentation.clockId)
+                installed: { _, handle in
+                    handle.sendClockId(clk_id: WpPresentation.clockID)
                 }))
         dmabuf.register(in: router)
         router.addGlobal(

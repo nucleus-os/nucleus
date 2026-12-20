@@ -1,5 +1,6 @@
 // The render/DRM execution driver. Router protocol delegates call the Swift
-// server's typed render service. `RenderBridge` retains only compositor-owned
+// server's typed render service and output controls, and answer what the render
+// device can do from its facts. `RenderBridge` retains only compositor-owned
 // redraw and output-intersection policy.
 //
 // Libwayland request entry is isolated by the generated dispatch boundary; these
@@ -25,19 +26,9 @@ final class RouterRenderDriver {
     }
 }
 
-// wp_presentation: advertise the renderer-selected normalized clock domain.
-extension RouterRenderDriver: PresentationDelegate {
-    var presentationClockId: UInt32 {
-        server.renderService?
-            .presentationClockID ?? UInt32(CLOCK_MONOTONIC)
-    }
-}
-
 extension RouterRenderDriver: GammaControlDelegate {
     func gammaRampSize(output: WlOutput?) -> UInt32 {
-        let outputID = output?.outputId ?? 0
-        return server.renderService?
-            .gammaRampSize(outputID: outputID) ?? 0
+        server.outputControls?.gammaRampSize(outputID: output?.outputId ?? 0) ?? 0
     }
 
     func gammaApply(
@@ -47,7 +38,7 @@ extension RouterRenderDriver: GammaControlDelegate {
         blue: [UInt16]
     ) {
         let outputID = output?.outputId ?? 0
-        if server.renderService?.applyGamma(
+        if server.outputControls?.applyGamma(
             RenderGammaRamp(
                 outputID: outputID,
                 red: red,
@@ -63,8 +54,8 @@ extension RouterRenderDriver: GammaControlDelegate {
 
     func gammaClear(output: WlOutput?) {
         let outputID = output?.outputId ?? 0
-        guard let renderService = server.renderService else { return }
-        renderService.clearGamma(outputID: outputID)
+        guard let outputControls = server.outputControls else { return }
+        outputControls.clearGamma(outputID: outputID)
         RenderBridge.requestFrame(
             server: server,
             outputId: outputID,
@@ -77,22 +68,15 @@ extension RouterRenderDriver: GammaControlDelegate {
 // commit-time import still handles device loss and allocation failure.
 extension RouterRenderDriver: DmabufDelegate {
     func dmabufSupportedFormats() -> [DmabufFormat] {
-        server.renderService?
-            .dmabufFormats()
-            .map {
-                DmabufFormat(
-                    format: $0.format,
-                    modifier: $0.modifier)
-            } ?? []
+        server.renderDevice?.sampledFormats.map {
+            DmabufFormat(format: $0.format, modifier: $0.modifier)
+        } ?? []
     }
 
-    func dmabufMainDevice() -> UInt64 {
-        server.renderService?
-            .dmabufMainDevice ?? 0
-    }
+    func dmabufMainDevice() -> UInt64 { server.renderDevice?.mainDevice ?? 0 }
 
     func dmabufScanoutTranche(outputID: UInt64) -> DmabufScanoutTranche? {
-        server.renderService?.dmabufScanoutTranche(outputID: outputID).map {
+        server.outputControls?.scanoutTranche(outputID: outputID).map {
             DmabufScanoutTranche(
                 device: $0.device,
                 formats: $0.formats.map {
@@ -116,16 +100,6 @@ extension RouterRenderDriver: DmabufDelegate {
                         stride: $0.stride)
                 })) ?? false
     }
-}
-
-// wp_linux_drm_syncobj: import a client timeline fd into a renderer-owned kernel
-// handle. Per-commit acquire/release points latch onto the surface aux state in
-// Syncobj.swift, then travel with the committed DMABUF upload to the renderer.
-extension RouterRenderDriver: DrmSyncobjDelegate {
-    func importSyncobjTimeline(fd: Int32) -> (any RenderSyncobjTimeline)? {
-        server.renderService?.importSyncobjTimeline(fd: fd)
-    }
-
 }
 
 extension ScreencopyResult {
