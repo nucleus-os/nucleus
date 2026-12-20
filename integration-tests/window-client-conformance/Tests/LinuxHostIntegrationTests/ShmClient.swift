@@ -1,5 +1,7 @@
 #if os(Linux)
 import Glibc
+import NucleusPresentation
+import NucleusSynchronization
 import RenderServerTestSupport
 import NucleusWindowClientContracts
 import NucleusWindowClientWayland
@@ -15,7 +17,23 @@ enum ShmClientFailure: Error { case mapping }
 @safe final class ShmClient {
     let connection: NucleusDesktopConnection
     let window: NucleusDesktopWindow
-    var clock: NucleusSurfaceFrameClock?
+    private var clock: NucleusSurfaceFrameClock?
+    private var endpoint: WaylandRenderEndpoint?
+    private let events = Lock<[(UInt, WaylandRenderEvent)]>([])
+
+    func startClock(_ presentation: WaylandProxy<WpPresentationClient>) -> NucleusSurfaceFrameClock
+    {
+        let surface = WaylandRenderReference(window.surface)
+        let endpoint = WaylandRenderEndpoint(surface: surface) { [events] id, event in
+            events.withLock { $0.append((id, event)) }
+        }
+        self.endpoint = endpoint
+        let clock = NucleusSurfaceFrameClock(
+            surface: endpoint.borrow(surface),
+            presentation: endpoint.borrow(.init(presentation)))
+        self.clock = clock
+        return clock
+    }
     /// Each surface's last pool and buffer, kept alive while it shows them.
     private var buffers:
         [ObjectIdentifier: (WaylandProxy<WlShmPoolClient>, WaylandProxy<WlBufferClient>)] = [:]
@@ -103,10 +121,16 @@ enum ShmClientFailure: Error { case mapping }
             try surface.attach(buffer: buffer, x: 0, y: 0)
             try surface.damageBuffer(x: 0, y: 0, width: width, height: height)
         }
-        if let clock, surface === window.surface {
+        if let clock, let endpoint, surface === window.surface {
             let use = NucleusSurfaceUse(bufferID: buffer.identity, releasePoint: 0)
-            try clock.commitFrame(
-                permit, use: use, aimingAt: nil, completion: { _ in }, encode: encode)
+            let image = endpoint.borrow(WaylandRenderReference(buffer))
+            try clock.commit(
+                try #require(surface.renderState), use: use, target: FrameTarget.immediate(0),
+                completion: { _ in }
+            ) { () throws(WaylandProxyError) in
+                try clock.surface.attach(buffer: image, x: 0, y: 0)
+                try clock.surface.damageBuffer(x: 0, y: 0, width: width, height: height)
+            }
         } else {
             try surface.submit(permit, completion: { _ in }, encode)
         }
@@ -123,6 +147,11 @@ enum ShmClientFailure: Error { case mapping }
                 fixture.dispatchClients()
             }
             _ = connection.dispatchEvents()
+            let batch = events.withLock { current in
+                defer { current.removeAll() }
+                return current
+            }
+            for (id, event) in batch { clock?.receive(id, event) }
             if done() { return }
         }
     }

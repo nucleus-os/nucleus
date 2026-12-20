@@ -1141,7 +1141,7 @@ Recheck these observations when the draw vocabulary or driver changes.
 
 ### Presentation clocks
 
-The current hosts still deliver ticks on the UI path. macOS uses a view
+Linux delivers surface ticks directly to rendering. macOS uses a view
 display link on the main run loop. Android enters main-actor rendering
 from its JNI frame callback. The [application handoffs](#application-frame-handoffs)
 below specify the contract as each host moves.
@@ -1157,7 +1157,7 @@ continue while the UI actor is busy.
 The application and shell register only a delivery eventfd with their
 UI reactors. Generated requests carry logical identities. Native callbacks
 copy borrowed data and adopt descriptors and child proxies before queueing
-typed events. Delivery looks up the weak receiver on the UI actor. A
+typed events. Policy delivery looks up the weak receiver on the UI actor. A
 destroyed handle cannot receive a queued event or be confused with a
 reused wire ID. A nested drain cannot deliver another callback.
 
@@ -1173,11 +1173,31 @@ Startup awaits one sync after requesting the registry and another after
 publishing bindings and queueing dependent requests. Both share a
 five-second deadline. Cancellation, timeout and peer loss prevent renderer
 creation. Dropping a sync stops observation independently of socket service.
-Frame and presentation events still reach UI-owned rendering. Both Linux
-hosts sample due targets before scene callbacks. The shell chooses the
+
+The [render owner](../../platforms/linux/window-client/Sources/WindowClientRender/RenderOwner.swift)
+creates and releases the Vulkan device, GBM pools and renderer on one
+private thread. Generated render requests use the connection's ordered
+queue. Callback, feedback and release routes send identities to the
+renderer without entering UI dispatch. The render clock samples a target
+at callback delivery. Both Linux hosts drain a finite input snapshot
+before running the UI frame, including on a render-only wake. The shell chooses the
 earliest target and breaks ties by output identity. The standalone host
 uses each window's own target. Recording, commit timing and feedback
 accounting use the same target that the scene received.
+
+UI publication carries immutable surface state, geometry, roots and a
+leased scene. The render owner adopts revisions in order and keeps the
+newest scene for eligible outputs. While UI delivery is pending, a tick
+can sample retained animations on a private tree copy. Only the UI store
+commits animation lifecycle events. Feedback, retirement and presentation
+continue independently. The render inbox charges up to 4096 commands
+including the active batch. The host admits 128 surfaces. Each keeps one
+pending frame, one callback, up to eight feedback records and at most 256
+input timestamps per frame. The UI receives a single scheduled drain with
+the latest unclaimed target and commit report per surface. External images
+reserve 64 separate releases, each with up to four plane descriptors and
+one acquire fence. Shutdown closes admission, releases GPU resources
+on the render thread and resumes the host asynchronously before exit.
 
 The [surface transaction](../../bindings/wayland/Sources/WaylandClientDispatch/Support/SurfaceTransaction.swift)
 binds one generation, clock attachment and configure decision. Receipt

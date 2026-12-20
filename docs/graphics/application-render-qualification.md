@@ -140,4 +140,26 @@ Filling one surface's eight results left another surface able to commit.
 The peer also checked child commit order, parent placement and stacking,
 and detachment during submission. The [outcome tests](../../integration-tests/window-client-conformance/Tests/WindowClientInputIntegrationTests/SurfaceOutcomeTests.swift)
 delivered feedback and release in either order across replacement.
-Independent recording and platform presentation stalls remain open.
+The [render fixture](../../integration-tests/window-client-conformance/Fixtures/WindowClientReleaseFixture/RenderQualification.swift)
+runs the shared Linux engine with a mapped xdg toplevel and a shell layer
+surface. Run `gpuDRM_renderOwnersRecoverFromIndependentStalls` with
+[the virtual seat peer](../../integration-tests/window-client-conformance/Tests/LinuxHostIntegrationTests/LinuxHostPresentationTests.swift).
+Resolve the activation configure before holding UI delivery. The peer
+injected pointer motion separately during recording and before GPU
+retirement. Each hold ended only after UI input delivery and display sync.
+Three commits showed the same published revision while the UI executor
+could not take another job. The renderer then showed the newest revision
+after repeated animation replacements. The validation report and final
+protocol sync were clean. The [mailbox tests](../../platforms/linux/window-client/Tests/WindowClientRenderTests/RenderMailboxTests.swift)
+cover demand arriving during delivery, in-flight admission charges and
+overflow. The [animation test](../../frameworks/rendering/Tests/RenderModelTests/RenderAnimationTests.swift)
+samples a retained copy through completion without changing the UI model.
+
+The first virtual runs exposed process exit during GPU teardown. Both
+hosts now await the renderer's completion asynchronously. The list and
+standalone fixtures exited cleanly and all four release orders passed.
+The virtual DRM lane passed all 48 Linux host tests. The independent
+holds used the shared desktop host with each surface role. Separate
+virtual KMS tests exercised the deployed shell through startup and
+relaunch while applications remained connected. The other platform
+stalls and combined qualification remain open.

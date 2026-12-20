@@ -17,7 +17,7 @@ package import NucleusPresentation
 ///
 /// Each feedback carries its output's refresh, so a surface that moves to an
 /// output with another rate re-anchors with its first feedback there.
-package struct PresentationGrid: Equatable {
+package struct PresentationGrid: Sendable, Equatable {
     /// The latest presentation fed back, in monotonic nanoseconds.
     package private(set) var lastPresentation: UInt64?
     /// Its refresh interval, or zero when the compositor reported none.

@@ -1,238 +1,122 @@
 #if os(Linux)
+import Glibc
 package import NucleusPresentation
 package import WaylandClientDispatch
-package import WaylandProtocolTypes
+import WaylandProtocolTypes
 
-/// A Wayland surface's presentation clock: its `wl_surface.frame` callbacks,
-/// with targets on the refresh grid its `wp_presentation` feedback reports.
-///
-/// The surface is *due* from a tick until it presents a frame; the present
-/// carries a frame request, and the request's completion is the next tick. A
-/// due surface targets the next available refresh. A callback can precede
-/// the flip, so a pending presentation may already occupy the next slot.
-/// A surface the compositor shows nowhere stays armed and renders nothing,
-/// while the process keeps serving its connection. A new surface is due
-/// at once because it cannot be shown before its first frame.
-@MainActor
-package final class NucleusSurfaceFrameClock: PresentationClock {
-    package var onTick: ((FrameTarget) -> Void)?
-    /// Whether the surface has a tick it has not presented for.
-    private var due = true
-    private var attachment = WaylandSurfaceAttachment()
-    package var isDue: Bool {
-        due && feedbacks.count < 8 && surface.presentationPermit != nil
-    }
-    /// Frames whose presentation came later than their target.
-    package private(set) var missedFrames: UInt64 = 0
+package func renderNow() -> UInt64 {
+    var now = timespec()
+    guard unsafe clock_gettime(CLOCK_MONOTONIC, &now) == 0 else { return 0 }
+    return UInt64(now.tv_sec) * 1_000_000_000 + UInt64(now.tv_nsec)
+}
+
+/// One callback slot and eight outstanding feedback records per output.
+/// Only the renderer mutates the grid. A tick hands the UI a value.
+package final class NucleusSurfaceFrameClock {
+    package let surface: WaylandRenderProxy<WlSurfaceClient>
+    private let presentation: WaylandRenderProxy<WpPresentationClient>?
+    private var callback: WaylandRenderProxy<WlCallbackClient>?
+    private var submission: ((WaylandCommitOutcome) -> Void)?
     package private(set) var grid = PresentationGrid()
-    /// Latency from input to the presentation that showed it.
-    package private(set) var inputLatency = InputLatencyLog()
-    /// When the input the next present shows occurred.
-    private var pendingInput: [UInt64] = []
-
-    private let surface: WaylandProxy<WlSurfaceClient>
-    /// The presentation-time global, when the compositor's presentation
-    /// clock is the monotonic clock frames are timed by.
-    private let presentation: WaylandProxy<WpPresentationClient>?
-    private let now: () -> UInt64
-    private var callback: WaylandProxy<WlCallbackClient>?
-    private var earlyCallback: UInt64?
-    private var callbackUse: NucleusSurfaceUse?
     private var feedbacks:
-        [(
-            proxy: WaylandProxy<WpPresentationFeedbackClient>, target: FrameTarget,
-            input: [UInt64], use: NucleusSurfaceUse
-        )] = []
+        [UInt: (
+            WaylandRenderProxy<WpPresentationFeedbackClient>, FrameTarget, [UInt64],
+            NucleusSurfaceUse
+        )] = [:]
+    package private(set) var target: FrameTarget?
+    package private(set) var latency = InputLatencyLog()
+    package var input: [UInt64] = []
+    package var ready: Bool { callback == nil && feedbacks.count < 8 }
 
     package init(
-        surface: WaylandProxy<WlSurfaceClient>,
-        presentation: WaylandProxy<WpPresentationClient>?,
-        now: @escaping () -> UInt64
+        surface: WaylandRenderProxy<WlSurfaceClient>,
+        presentation: WaylandRenderProxy<WpPresentationClient>?
     ) {
         self.surface = surface
         self.presentation = presentation
-        self.now = now
     }
 
-    isolated deinit { disarm() }
-
-    /// The frame target of a due surface.
-    package var target: FrameTarget? {
-        isDue ? nextTarget() : nil
+    package func takeTarget() -> FrameTarget? {
+        defer { target = nil }
+        return target
     }
 
-    private func nextTarget() -> FrameTarget {
-        grid.target(tickedAt: now(), earlyCallback: earlyCallback)
-    }
-
-    /// The frame about to render shows input that occurred at `timestamps`.
-    package func noteFrameInput(_ timestamps: [UInt64]) {
-        pendingInput.append(contentsOf: timestamps)
-    }
-
-    /// Request the next tick. A due surface has its tick already, and an
-    /// armed one has its request outstanding.
-    package func arm() {
-        guard !due, callback == nil else { return }
-        commitRequest()
-    }
-
-    package func requestTick() {
-        guard isDue else { return }
-        pendingInput.removeAll()
-        commitRequest()
-    }
-
-    /// The frame callback and feedback are part of the same request as the
-    /// attachment. A refused batch cannot leave a request on a later commit.
-    package func commitFrame(
-        _ permit: WaylandSurfacePermit, use: NucleusSurfaceUse, aimingAt admitted: FrameTarget?,
-        completion: @escaping @MainActor (WaylandCommitOutcome) -> Void,
+    package func commit(
+        _ state: WaylandRenderState, use: NucleusSurfaceUse?, target: FrameTarget,
+        completion: @escaping (WaylandCommitOutcome) -> Void,
         encode: () throws(WaylandProxyError) -> Void
     ) throws(WaylandProxyError) {
-        guard isDue, callback == nil else { throw .staleSurface }
-        let target = admitted ?? nextTarget()
+        guard ready else { throw .queueFull }
+        // One in flight per surface makes the surface itself the receipt key.
         do {
-            try surface.submit(
-                permit.forAttachment(attachment),
-                completion: { [weak self] outcome in
-                    use.submitted(outcome)
-                    if outcome != .committed { self?.refused(use) }
-                    completion(outcome)
-                }
-            ) { () throws(WaylandProxyError) in
-                try requestFrame()
-                callbackUse = use
-                if let presentation {
-                    let feedback = try presentation.feedback(surface: surface)
-                    try feedback.installListener(self)
-                    feedbacks.append((feedback, target, pendingInput, use))
+            try surface.submit(state, token: surface.identity) { () throws(WaylandProxyError) in
+                callback = try surface.frame()
+                if let use, let presentation {
+                    let proxy = try presentation.feedback(surface: surface)
+                    feedbacks[proxy.identity] = (proxy, target, input, use)
                 } else {
-                    use.finishFeedback(.cancelled)
+                    use?.finishFeedback(.cancelled)
                 }
                 try encode()
             }
-            pendingInput.removeAll()
-            due = false
         } catch {
-            use.submitted(.superseded)
-            refused(use)
+            cancel(use)
             throw error
+        }
+        input.removeAll()
+        self.target = nil
+        submission = { [weak self] outcome in
+            use?.submitted(outcome)
+            if outcome != .committed { self?.cancel(use) }
+            completion(outcome)
         }
     }
 
-    private func refused(_ use: NucleusSurfaceUse) {
-        guard callbackUse === use else { return }
-        callbackUse = nil
+    private func cancel(_ use: NucleusSurfaceUse?) {
         callback = nil
-        if let index = feedbacks.firstIndex(where: { $0.use === use }) {
-            let feedback = feedbacks.remove(at: index)
-            if !due { pendingInput.insert(contentsOf: feedback.input, at: 0) }
+        use?.submitted(.superseded)
+        if let key = feedbacks.first(where: { $0.value.3 === use })?.key {
+            feedbacks[key] = nil
         }
-        due = true
+    }
+
+    package func receive(_ id: UInt, _ event: WaylandRenderEvent) {
+        switch event {
+        case .submission(let outcome):
+            let finish = submission
+            submission = nil
+            finish?(outcome)
+        case .tick:
+            guard callback?.identity == id else { return }
+            callback = nil
+            let now = renderNow()
+            target = grid.target(tickedAt: now, earlyCallback: feedbacks.isEmpty ? nil : now)
+        case .presented(let hi, let lo, let ns, let refresh, let flags):
+            guard let (_, aimed, timestamps, use) = feedbacks.removeValue(forKey: id) else {
+                return
+            }
+            let time = (UInt64(hi) << 32 | UInt64(lo)) &* 1_000_000_000 &+ UInt64(ns)
+            let kinds = WpPresentationFeedbackKind(rawValue: flags)
+            let variable = kinds.contains(.variableRate)
+            let known = (presentation?.version ?? 0) < 3 || variable || kinds.contains(.fixedRate)
+            grid.presented(
+                at: time, refreshNanoseconds: known ? UInt64(refresh) : 0,
+                variableRate: variable, target: aimed)
+            latency.presented(timestamps, atNanoseconds: time)
+            use.finishFeedback(.presented)
+        case .discarded:
+            feedbacks.removeValue(forKey: id)?.3.finishFeedback(.discarded)
+        case .released: break
+        }
     }
 
     package func disarm() {
-        attachment.detach()
-        attachment = WaylandSurfaceAttachment()
+        submission?(.disconnected)
+        submission = nil
         callback = nil
-        callbackUse = nil
-        for feedback in feedbacks { feedback.use.finishFeedback(.cancelled) }
+        for entry in feedbacks.values { entry.3.finishFeedback(.cancelled) }
         feedbacks.removeAll()
-        pendingInput.removeAll()
-        due = false
     }
-
-    private func requestFrame() throws(WaylandProxyError) {
-        let callback = try surface.frame()
-        try callback.installListener(self)
-        self.callback = callback
-    }
-
-    private func commitRequest() {
-        guard let permit = surface.presentationPermit else { return }
-        do {
-            weak var request: WaylandProxy<WlCallbackClient>?
-            try surface.submit(
-                permit.forAttachment(attachment),
-                completion: { [weak self] outcome in
-                    guard outcome != .committed, let self, let request, callback === request else {
-                        return
-                    }
-                    callback = nil
-                    due = true
-                }
-            ) { () throws(WaylandProxyError) in
-                try requestFrame()
-                request = callback
-            }
-            due = false
-        } catch {
-            callback = nil
-            due = true
-        }
-    }
-
-    private func takeFeedback(
-        _ proxy: WaylandBorrowedProxy<WpPresentationFeedbackClient>,
-        outcome: NucleusSurfaceUse.Feedback
-    ) -> (target: FrameTarget, input: [UInt64])? {
-        guard let index = feedbacks.firstIndex(where: { $0.proxy.identity == proxy.identity })
-        else { return nil }
-        let feedback = feedbacks.remove(at: index)
-        feedback.use.finishFeedback(outcome)
-        if feedbacks.isEmpty { earlyCallback = nil }
-        return (feedback.target, feedback.input)
-    }
-}
-
-extension NucleusSurfaceFrameClock: WlCallbackEvents {
-    // swift-format-ignore: AlwaysUseLowerCamelCase
-    package func done(
-        _ proxy: WaylandBorrowedProxy<WlCallbackClient>,
-        callback_data callbackData: UInt32
-    ) {
-        guard let callback, callback.identity == proxy.identity else { return }
-        self.callback = nil
-        callbackUse = nil
-        earlyCallback = feedbacks.isEmpty ? nil : now()
-        due = true
-        onTick?(nextTarget())
-    }
-}
-
-extension NucleusSurfaceFrameClock: WpPresentationFeedbackEvents {
-    package func syncOutput(
-        _ proxy: WaylandBorrowedProxy<WpPresentationFeedbackClient>,
-        output: WaylandBorrowedProxy<WlOutputClient>
-    ) {}
-
-    // swift-format-ignore: AlwaysUseLowerCamelCase
-    package func presented(
-        _ proxy: WaylandBorrowedProxy<WpPresentationFeedbackClient>,
-        tv_sec_hi: UInt32, tv_sec_lo: UInt32, tv_nsec: UInt32, refresh: UInt32,
-        seq_hi: UInt32, seq_lo: UInt32, flags: WpPresentationFeedbackKind
-    ) {
-        guard let (target, input) = takeFeedback(proxy, outcome: .presented) else { return }
-        let seconds = UInt64(tv_sec_hi) << 32 | UInt64(tv_sec_lo)
-        let presented = seconds &* 1_000_000_000 &+ UInt64(tv_nsec)
-        // Version 3 can advertise a nominal interval without promising
-        // either a fixed grid or client-driven variable refresh.
-        let variable = flags.contains(.variableRate)
-        let known = (presentation?.version ?? 0) < 3 || flags.contains(.fixedRate) || variable
-        if grid.presented(
-            at: presented, refreshNanoseconds: known ? UInt64(refresh) : 0,
-            variableRate: variable, target: target)
-        {
-            missedFrames &+= 1
-        }
-        inputLatency.presented(input, atNanoseconds: presented)
-    }
-
-    /// A discarded frame never reached the display, so the grid keeps the
-    /// frames that did.
-    package func discarded(_ proxy: WaylandBorrowedProxy<WpPresentationFeedbackClient>) {
-        _ = takeFeedback(proxy, outcome: .discarded)
-    }
+    deinit { disarm() }
 }
 #endif

@@ -31,6 +31,8 @@ extension ShellHost {
         else {
             Self.log.error("nucleus-shell: native runtime bring-up failed")
             endScene()
+            engine.stop()
+            await engine.termination.wait()
             return
         }
 
@@ -39,6 +41,8 @@ extension ShellHost {
         self.readinessReporter = readinessReporter
         running = true
         await loop()
+        engine.stop()
+        await engine.termination.wait()
     }
 
     /// End the shell's scene: the lifecycle event its views observe. Everything

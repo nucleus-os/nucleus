@@ -163,6 +163,12 @@ final class NucleusLinuxHost: PlatformAppHost {
         return exitStatus
     }
 
+    func shutdown() async {
+        detach()
+        desktop.renderer.stop()
+        await desktop.renderer.termination.wait()
+    }
+
     func tearDownScenes() {
         running = false
         desktop.wayland.onGlobalChanged = nil
@@ -258,8 +264,10 @@ final class NucleusLinuxHost: PlatformAppHost {
                 break
             }
         }
+        // Include input preceding a render tick even when only the render
+        // wake made the readiness snapshot. Delivery takes one finite batch.
         if displayEvents & Int16(POLLERR | POLLHUP | POLLNVAL) != 0
-            || (displayEvents != 0 && client.dispatchEvents() < 0)
+            || client.dispatchEvents() < 0
         {
             client.markCompositorDisconnected()
             stop(status: 1, "the Wayland compositor disconnected")
@@ -291,6 +299,11 @@ final class NucleusLinuxHost: PlatformAppHost {
     /// clock for the next tick, so it advances at the rate it is shown.
     private func renderFrameIfDue() {
         let renderer = desktop.renderer
+        if renderer.deviceLost {
+            stop(status: 1, "the Vulkan device was lost")
+            return
+        }
+        guard controllers.values.contains(where: \.needsFrame) else { return }
         let targets = renderer.frameTargets()
         let due = controllers.values.filter { controller in
             controller.needsFrame
@@ -314,9 +327,6 @@ final class NucleusLinuxHost: PlatformAppHost {
         let ticking = controllers.values.filter(\.needsFrame)
             .compactMap(\.presentedOutputID).map { Set([$0]) }
         renderer.renderDueSurfaces(targets: targets, ticking: ticking)
-        if renderer.deviceLost {
-            stop(status: 1, "the Vulkan device was lost")
-        }
     }
 
     private func stop(status: Int32, _ reason: String?) {

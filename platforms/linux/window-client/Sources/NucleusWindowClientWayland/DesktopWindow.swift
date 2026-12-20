@@ -14,9 +14,7 @@ public final class NucleusDesktopWindow {
     private let toplevel: WaylandProxy<XdgToplevelClient>
     private weak var connection: NucleusDesktopConnection?
     private var destination: (width: Int32, height: Int32)?
-    private var opaqueBacking = false
     private var fullOpacity = true
-    private var declaredOpaqueSize: (width: Int32, height: Int32)?
     private var alpha: WaylandProxy<WpAlphaModifierSurfaceV1Client>?
     private var surfaceScale: NucleusDesktopSurfaceScale?
     package private(set) var isFullScreen = false
@@ -140,39 +138,16 @@ public final class NucleusDesktopWindow {
         do {
             try surfaceScale.setLogicalSize(width: width, height: height)
             destination = (width, height)
-            try updateOpaqueRegion()
+            try surface.stage(.coverage) { () throws(WaylandProxyError) in
+                try surface.setOpaqueRegion(region: nil)
+            }
         } catch {
             throw .protocolFailure
         }
     }
 
-    /// Only the renderer of this root can guarantee its final alpha.
-    /// Unmanaged buffers and child surfaces start without coverage.
-    package func setOpaqueBacking(_ opaque: Bool) throws(WaylandProxyError) {
-        opaqueBacking = opaque
-        try updateOpaqueRegion()
-    }
-
-    private func updateOpaqueRegion() throws(WaylandProxyError) {
-        guard fullOpacity, opaqueBacking, let destination,
-            let compositor = connection?.compositor
-        else {
-            if declaredOpaqueSize != nil {
-                try surface.stage(.coverage) { () throws(WaylandProxyError) in
-                    try surface.setOpaqueRegion(region: nil)
-                }
-                declaredOpaqueSize = nil
-            }
-            return
-        }
-        if let previous = declaredOpaqueSize, previous == destination { return }
-        try surface.stage(.coverage) { () throws(WaylandProxyError) in
-            let region = try compositor.createRegion()
-            defer { try? region.destroy() }
-            try region.add(x: 0, y: 0, width: destination.width, height: destination.height)
-            try surface.setOpaqueRegion(region: region)
-        }
-        declaredOpaqueSize = destination
+    package var opaqueDestination: (width: Int32, height: Int32)? {
+        fullOpacity ? destination : nil
     }
 
     /// Queue a standard compositor-side alpha multiplier. Call `commit()` to
@@ -196,7 +171,9 @@ public final class NucleusDesktopWindow {
                 try alpha.setMultiplier(factor: factor)
             }
             fullOpacity = factor == UInt32.max
-            try updateOpaqueRegion()
+            try surface.stage(.coverage) { () throws(WaylandProxyError) in
+                try surface.setOpaqueRegion(region: nil)
+            }
         } catch {
             throw .protocolFailure
         }

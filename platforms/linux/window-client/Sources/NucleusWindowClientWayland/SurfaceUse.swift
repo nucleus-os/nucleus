@@ -3,7 +3,6 @@ package import WaylandClientDispatch
 
 /// A single attachment, retained independently by the clock and the buffer.
 /// The same proxy may be used again only after its own release point signals.
-@MainActor
 package final class NucleusSurfaceUse {
     package enum Feedback: Equatable { case presented, discarded, cancelled }
     package enum Release: Equatable { case signalled, unsubmitted, detached }
@@ -29,7 +28,7 @@ package final class NucleusSurfaceUse {
         }
     }
 
-    func finishFeedback(_ outcome: Feedback) {
+    package func finishFeedback(_ outcome: Feedback) {
         if feedback == nil { feedback = outcome }
     }
 

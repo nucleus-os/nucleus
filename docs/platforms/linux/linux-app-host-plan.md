@@ -38,7 +38,7 @@ for both hosts.
 ## Phase 1 — Present scenes as xdg-shell windows
 
 Status: complete. `LinuxHostPresentationTests` passed the gate, including every
-frame running on the main thread, in protected-main run 47876933885 on `6f231fa7`.
+UI frame running on the main thread, in protected-main run 47876933885 on `6f231fa7`.
 `collider test gpu-drm.linux-x86_64` passes on both render nodes of an Ubuntu
 26.10 developer machine with NVIDIA's 620 driver, and the presentation test
 passes 22 consecutive runs, 12 of them with an empty shader cache.
@@ -64,7 +64,10 @@ macOS. It hard-requires xdg-shell, `wp_viewporter`, and
   exits when its last window closes, on a signal, or when the compositor
   goes away.
 - Rendering uses `NucleusWindowClientRenderEngine` on Vulkan, as the shell
-  does. Use the [per-buffer synchronization contract](../../architecture/nucleus-runtime-architecture.md)
+  does. Both publish immutable scenes to a dedicated render thread. Frame
+  callbacks, feedback and release events go directly from the connection
+  to this thread. Both hosts await shutdown before process exit.
+  Use the [per-buffer synchronization contract](../../architecture/nucleus-runtime-architecture.md)
   on the compositor's main device. A Wayland host needs DMA-BUF feedback
   and either explicit syncobj points or DMA-BUF reservation fence transfer.
   The shell and the host share the render wake and the signal
@@ -134,10 +137,11 @@ of that pool. A producer's release follows its last reader even when the
 window it appears in is still on screen. Preserve the separate ownership
 prerequisite below.
 
-Complete [Linux application render ownership](../../graphics/render-concurrency-and-presentation-pipeline-plan.md#3d--move-linux-application-rendering)
-before extending producer imports. The GPU owner imports and retires external images. Dispatch
-release notifications asynchronously to the producer's declared owner.
-Bound outstanding imports and release reservations per producer.
+The [Linux application render owner](../../graphics/render-concurrency-and-presentation-pipeline-plan.md#3d--move-linux-application-rendering)
+imports and retires producer buffers. Admission takes copies of up to four
+plane descriptors and one optional acquire fence. The host reserves at most
+64 external frame handlers and returns them on the UI actor. Qualify
+producer-specific admission and release before extending imports.
 
 `ExternalImageView` presents frames a producer renders outside NucleusUI as
 DMA-BUF imports with explicit synchronization, the Linux counterpart of the

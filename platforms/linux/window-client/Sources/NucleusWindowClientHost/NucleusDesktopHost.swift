@@ -167,7 +167,7 @@ public final class NucleusDesktopHost {
         let applicationHost = NucleusAppHostBundle(
             resourceHost: resourceHost)
         guard
-            let renderer = NucleusWindowClientRenderEngine(
+            let renderer = await NucleusWindowClientRenderEngine(
                 connection: wayland,
                 enableValidation: configuration.enableVulkanValidation,
                 store: retainedStore,

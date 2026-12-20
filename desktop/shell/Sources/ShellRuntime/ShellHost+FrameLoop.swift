@@ -81,6 +81,7 @@ extension ShellHost {
     /// renders a surface at most once per presentation the compositor makes
     /// of it, and not at all while the compositor shows it nowhere.
     func renderFrameIfDue(counters: inout ShellLoopCounters) {
+        guard !engine.deviceLost else { running = false; return }
         guard renderWorkDue else {
             counters.recordIdleWake()
             return
@@ -129,7 +130,12 @@ extension ShellHost {
         if engine.externalImages.awaitingRelease || retainedStore.hasActiveAnimations {
             renderWorkDue = true
         }
-        let postedOutputIDs = engine.renderDueSurfaces(
+        if readinessReporter != nil {
+            engine.watchImages(
+                Set(wallpaperSurfaces.values.compactMap { $0.product.imageView.image?.id }))
+        }
+        engine.onPosted = { [weak self] ids in self?.noteStartupPresentations(ids) }
+        engine.renderDueSurfaces(
             targets: targets,
             ticking: renderWorkDue ? [engine.surfaceIDs] : [])
         if engine.deviceLost {
@@ -137,13 +143,6 @@ extension ShellHost {
                 "nucleus-shell: renderer device lost; terminating client")
             running = false
             return
-        }
-        noteStartupPresentations(postedOutputIDs)
-        if startupFrameDiagnosticsRemaining > 0 {
-            startupFrameDiagnosticsRemaining -= 1
-            Self.log.info(
-                "nucleus-shell: render turn posted_outputs="
-                    + "\(postedOutputIDs.sorted())")
         }
         counters.recordRenderedFrame()
     }

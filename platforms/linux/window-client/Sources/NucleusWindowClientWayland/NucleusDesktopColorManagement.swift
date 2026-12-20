@@ -275,7 +275,7 @@ private final class ImageDescriptionInformation: WpImageDescriptionInfoV1Events 
 @safe
 package final class NucleusDesktopSurfaceColor: WpColorManagementSurfaceFeedbackV1Events {
     private let manager: NucleusDesktopColorManager
-    private let surface: WaylandProxy<WpColorManagementSurfaceV1Client>
+    package let surface: WaylandProxy<WpColorManagementSurfaceV1Client>
     private let feedback: WaylandProxy<WpColorManagementSurfaceFeedbackV1Client>
     /// sRGB, the space the client draws in unless it follows the
     /// preferred description.

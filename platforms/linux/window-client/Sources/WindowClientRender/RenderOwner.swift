@@ -1,0 +1,377 @@
+#if os(Linux)
+import Dispatch
+import Glibc
+import Tracy
+internal import Drm
+internal import Gbm
+internal import NucleusDmaBuf
+internal import NucleusPresentation
+internal import NucleusWindowClientWayland
+internal import NucleusRendering
+internal import NucleusSynchronization
+internal import RenderModel
+internal import Renderer
+internal import RendererVulkan
+internal import Vulkan
+internal import WaylandClientDispatch
+
+struct RenderStartup: Sendable {
+    let target: DmaBufTarget
+    let validation: VulkanValidationReport?
+}
+
+struct SurfaceFrame: Sendable {
+    let id: UInt64
+    let routes: SurfaceRoutes
+    let state: WaylandRenderState
+    let config: SurfaceConfiguration
+    let geometry: UInt64
+    var target: FrameTarget
+    var input: [UInt64]
+    var retained = false
+    let ticking: Bool
+    let watched: Set<UInt64>
+}
+
+/// Qualification barriers run only on the renderer, outside mailbox locks.
+package enum WindowRenderMilestone: Sendable {
+    case recording(UInt64)
+    case retiring(UInt64)
+    case committed(UInt64)
+}
+
+enum RenderCommand: Sendable {
+    case observe(@Sendable (WindowRenderMilestone) -> Void)
+    case frame([SurfaceFrame], ScenePublication)
+    case remove(UInt64)
+    case event(UInt64, UInt, WaylandRenderEvent)
+    case image(ExternalFrame)
+    case release(UInt64)
+    case baseline
+    case poll
+}
+
+enum RenderReply: Sendable {
+    case due(UInt64, FrameTarget, InputLatencyLog)
+    case idle(UInt64)
+    case posted(UInt64, [UInt64: RenderImageResidency])
+    case settled(UInt64)
+    case lost
+    case released(UInt64)
+}
+
+/// A dedicated thread is the only consumer. Producers signal once on the
+/// empty transition. A finite snapshot prevents a callback extending its turn.
+final class RenderMailbox: AsyncRenderWakeSink {
+    private struct State {
+        var messages: [RenderCommand] = []
+        var stopped = false
+        var polling = false
+        var executing = 0
+    }
+    private let state = Lock(State())
+    private let wake = DispatchSemaphore(value: 0)
+    private let reply: @Sendable (RenderReply) -> Void
+    let uiWake: any AsyncRenderWakeSink
+
+    init(wake: any AsyncRenderWakeSink, reply: @escaping @Sendable (RenderReply) -> Void) {
+        uiWake = wake
+        self.reply = reply
+    }
+
+    func report(_ result: RenderReply) { reply(result) }
+
+    func send(_ message: RenderCommand) {
+        let signal = state.withLock { state -> Bool? in
+            guard !state.stopped else { return false }
+            if case .poll = message {
+                if state.polling { return false }
+                state.polling = true
+            }
+            if state.messages.count + state.executing >= 4096 {
+                state.stopped = true
+                return nil
+            }
+            state.messages.append(message)
+            return state.messages.count == 1
+        }
+        if signal == nil { report(.lost) }
+        if signal != false { wake.signal() }
+    }
+
+    func signalRenderWork() {
+        send(.poll)
+        uiWake.signalRenderWork()
+    }
+
+    func stop() {
+        state.withLock { $0.stopped = true }
+        wake.signal()
+    }
+
+    func next() -> [RenderCommand]? {
+        state.withLock { $0.executing = 0 }
+        wake.wait()
+        return state.withLock {
+            if $0.stopped { return nil }
+            $0.executing = $0.messages.count
+            defer { $0.messages = []; $0.polling = false }
+            return $0.messages
+        }
+    }
+
+    private final class Entry: Sendable {
+        let run: @Sendable () -> Void
+        init(_ run: @escaping @Sendable () -> Void) { self.run = run }
+    }
+
+    func start(
+        device: UInt64, validation: Bool, resources: SwiftResourceHost,
+        finished: @escaping @Sendable () -> Void
+    ) async -> RenderStartup? {
+        await withCheckedContinuation { continuation in
+            let entry = Entry { [self] in
+                defer { finished() }
+                guard
+                    let renderer = RenderOwner(
+                        mainDevice: device, enableValidation: validation,
+                        resourceHost: resources, mailbox: self)
+                else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                continuation.resume(returning: renderer.startup)
+                renderer.run()
+            }
+            // The thread takes this one retained reference on entry.
+            let retained = unsafe Unmanaged.passRetained(entry)
+            var thread = pthread_t()
+            let error = unsafe pthread_create(
+                &thread, nil,
+                { pointer in
+                    let entry = unsafe Unmanaged<Entry>.fromOpaque(pointer!).takeRetainedValue()
+                    entry.run()
+                    return nil
+                }, retained.toOpaque())
+            guard error == 0 else {
+                unsafe retained.release()
+                continuation.resume(returning: nil)
+                return
+            }
+            pthread_detach(thread)
+        }
+    }
+}
+
+/// Constructed, run and released on the same private pthread.
+private final class RenderOwner {
+    let startup: RenderStartup
+    private let core: RenderCore<VulkanRenderGPU>
+    private let gbm: GbmDevice
+    private let drmDevice: DrmDeviceLifetime
+    private let mailbox: RenderMailbox
+    private let thread = pthread_self()
+    private var outputs: [UInt64: WaylandBufferPresenter] = [:]
+    private var geometry: [UInt64: UInt64] = [:]
+    private var pending: [UInt64: SurfaceFrame] = [:]
+    private var submitted: [UInt64: UInt64] = [:]
+    private var plans: [UInt64: SurfaceFrame] = [:]
+    private var latest: ScenePublication?
+    private var observe: (@Sendable (WindowRenderMilestone) -> Void)?
+    private var images: Set<UInt64> = []
+
+    init?(
+        mainDevice: UInt64, enableValidation: Bool, resourceHost: SwiftResourceHost,
+        mailbox: RenderMailbox
+    ) {
+        guard let drmDevice = DrmDeviceLifetime(renderNodeOf: mainDevice),
+            let renderNode = drmDevice.deviceID, let gbm = GbmDevice(drmDevice)
+        else {
+            return nil
+        }
+        guard
+            let bootstrap = VulkanBootstrap.create(
+                applicationName: "Nucleus Window Client", pipelineCache: .user(),
+                presentation: .dmaBuf,
+                enableValidation: enableValidation),
+            let core = unsafe RenderCore<VulkanRenderGPU>.create(
+                bootstrap: bootstrap,
+                qualification: .platformProbe { getProperties, physicalDevice, _ in
+                    unsafe physicalDeviceMatchesRenderDevice(
+                        physicalDevice,
+                        matchesRenderDevice: renderNode,
+                        getProperties: getProperties)
+                },
+                resourceHost: resourceHost,
+                asyncRenderWakeSink: mailbox
+            )
+        else { return nil }
+
+        self.core = core
+        self.gbm = gbm
+        self.drmDevice = drmDevice
+        self.mailbox = mailbox
+        startup = RenderStartup(
+            target: DmaBufTarget(
+                renderDevice: renderNode,
+                formats: core.dmabufSupportedFormats().map {
+                    DmaBufFormat(fourcc: $0.format, modifier: $0.modifier)
+                }),
+            validation: core.gpu.device.instance.validation)
+        core.onSurfaceReleaseSync = { id in mailbox.report(.released(id)) }
+    }
+
+    func run() {
+        Trace.setThreadName("client-render")
+        while let batch = mailbox.next() {
+            precondition(pthread_equal(thread, pthread_self()) != 0)
+            for command in batch { consume(command) }
+            for frame in pending.values.sorted(by: {
+                ($0.target.presentationNanoseconds, $0.id) < (
+                    $1.target.presentationNanoseconds, $1.id
+                )
+            }) {
+                Trace.zone("window-client.renderer.frame", color: Trace.Color.green) { draw(frame) }
+            }
+            core.releaseRetiredGpuResources()
+            if outputs.values.contains(where: \.failed) { mailbox.report(.lost); break }
+        }
+        mailbox.stop()
+        core.gpu.waitForIdle()
+        outputs.removeAll()
+    }
+
+    private func consume(_ command: RenderCommand) {
+        switch command {
+        case .observe(let observer): observe = observer
+        case .frame(let frames, let publication):
+            for frame in frames {
+                let id = frame.id
+                if outputs[id] == nil {
+                    outputs[id] = WaylandBufferPresenter(
+                        gpu: core.gpu, outputID: id, routes: frame.routes,
+                        drmDevice: drmDevice, gbm: gbm, releaseWake: mailbox
+                    ) { [weak mailbox] key, event in
+                        mailbox?.send(.event(id, key, event))
+                    }
+                }
+                images = frame.watched
+                let c = frame.config
+                if geometry[id] != frame.geometry {
+                    core.attachOutputGeometry(
+                        outputID: id, logicalX: c.x, logicalY: c.y,
+                        logicalWidth: c.logicalWidth, logicalHeight: c.logicalHeight,
+                        pixelWidth: UInt32(c.width), pixelHeight: UInt32(c.height),
+                        fractionalScale: c.scale)
+                    geometry[id] = frame.geometry
+                }
+                if let color = c.color {
+                    core.setOutputColor(outputID: id, color: color, targetBits: 8)
+                } else {
+                    core.clearOutputColor(outputID: id)
+                }
+                core.setOutputHeadroom(outputID: id, headroom: c.headroom)
+                pending[id] = frame
+                var plan = frame
+                plan.input = []
+                plan.retained = true
+                plans[id] = plan
+            }
+            core.adopt(publication)
+            latest = publication
+        case .remove(let id):
+            plans[id] = nil
+            outputs[id] = nil
+            geometry[id] = nil
+            pending[id] = nil
+            submitted[id] = nil
+            core.detachOutputGeometry(outputID: id)
+            if outputs.isEmpty { latest = nil; core.releaseSceneBaseline() }
+        case .event(let id, let key, let event):
+            guard let presenter = outputs[id] else { return }
+            presenter.receive(key, event)
+            let clock = presenter.frameClock
+            if case .submission(let outcome) = event {
+                if let revision = submitted.removeValue(forKey: id) {
+                    if outcome == .committed {
+                        observe?(.committed(revision))
+                        mailbox.report(
+                            .posted(
+                                id,
+                                Dictionary(
+                                    uniqueKeysWithValues: images.map {
+                                        ($0, core.imageResidency(for: $0))
+                                    })))
+                        settle(revision)
+                    } else {
+                        geometry[id] = nil
+                        mailbox.report(.idle(id))
+                        mailbox.uiWake.signalRenderWork()
+                    }
+                }
+            }
+            if clock.ready, let target = clock.takeTarget() {
+                if pending[id] == nil {
+                    mailbox.report(.due(id, target, clock.latency))
+                    if var plan = plans[id], plan.state.current, latest != nil {
+                        plan.target = target
+                        pending[id] = plan
+                    }
+                }
+            }
+        case .image(let image):
+            if !image.install(core) { mailbox.report(.lost); mailbox.stop() }
+        case .release(let id): core.releaseSurfaceTexture(clientSurfaceID: id)
+        case .baseline:
+            if pending.isEmpty { latest = nil; core.releaseSceneBaseline() }
+        case .poll: break
+        }
+    }
+
+    private func settle(_ revision: UInt64) {
+        if submitted.isEmpty && core.everyOutputShows(revision) {
+            mailbox.report(.settled(revision))
+        }
+    }
+
+    private func draw(_ frame: SurfaceFrame) {
+        let id = frame.id
+        guard let presenter = outputs[id], presenter.frameClock.ready else { return }
+        pending[id] = nil
+        guard frame.state.current, let latest else {
+            if !frame.retained { mailbox.report(.idle(id)); mailbox.uiWake.signalRenderWork() }
+            return
+        }
+        let sample = latest.scene.samplingAnimations(at: frame.target.presentationNanoseconds)
+        let publication = sample.map { ScenePublication(scene: $0, elapsedNs: 0) } ?? latest
+        presenter.sampling = sample != nil
+        presenter.configure(frame.config)
+        presenter.state = frame.state
+        presenter.frameTarget = frame.target
+        presenter.frameClock.input = frame.input
+        guard presenter.isReadyToPresent(id) else { pending[id] = frame; return }
+        observe?(.recording(publication.scene.revision))
+        if core.renderReady(backend: presenter, adopted: publication) {
+            submitted[id] = publication.scene.revision
+            observe?(.retiring(publication.scene.revision))
+            return
+        }
+        if frame.retained { return }
+        settle(publication.scene.revision)
+        if frame.ticking {
+            do {
+                try presenter.frameClock.commit(
+                    frame.state, use: nil, target: frame.target,
+                    completion: { [mailbox] outcome in
+                        if outcome != .committed {
+                            mailbox.report(.idle(id)); mailbox.uiWake.signalRenderWork()
+                        }
+                    }
+                ) {}
+                return
+            } catch { mailbox.uiWake.signalRenderWork() }
+        }
+        mailbox.report(.idle(id))
+    }
+}
+#endif

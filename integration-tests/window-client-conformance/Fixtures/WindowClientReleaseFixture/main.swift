@@ -71,7 +71,7 @@ func build() async -> (Held, NucleusDesktopConnection, VulkanValidationReport) {
             configuration: .init(enableVulkanValidation: true), asyncRenderWakeSink: wake)
     else { fail("no desktop host") }
     let connection = host.wayland
-    guard let validation = host.renderer.core.gpu.device.instance.validation else {
+    guard let validation = host.renderer.validation else {
         fail("the validation layer is not reporting")
     }
     let renderer = host.renderer
@@ -220,15 +220,20 @@ func roundtrip(_ connection: NucleusDesktopConnection) -> Int32 {
 
 @MainActor
 func run() async -> Int32 {
+    if let role = ProcessInfo.processInfo.environment["NUCLEUS_RENDER_ROLE"] {
+        return await qualifyRendering(layer: role == "layer")
+    }
     guard let order = ProcessInfo.processInfo.environment["NUCLEUS_RELEASE_ORDER"] else {
         fail("NUCLEUS_RELEASE_ORDER is not set")
     }
     let (held, connection, validation) = await build()
     guard roundtrip(connection) == 0 else { fail("the compositor rejected the setup") }
 
+    let termination = held.host?.renderer.termination
     for name in order.split(separator: ",") {
         guard held.release(name) else { fail("unknown object \(name)") }
     }
+    await termination?.wait()
     let protocolError = roundtrip(connection)
     print(
         "released \(order) validation=\(validation.errorCount) protocol=\(protocolError)")

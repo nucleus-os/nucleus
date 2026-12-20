@@ -4,7 +4,8 @@ Status: active. Phase 2 is complete. The [frame inspector](render-benchmarking.m
 connects native responses and 4K presentation to the renderer. Phase 3 is
 active. [Application stage 3A](#3a--freeze-text-replay) is complete.
 [Stage 3B](#3b--move-linux-connection-ownership) is complete. [Stage 3C](#3c--order-surface-transactions-and-outcomes)
-is complete. [Stage 3D](#3d--move-linux-application-rendering) is active. The
+is complete. [Stage 3D](#3d--move-linux-application-rendering) is complete.
+[Stage 3E](#3e--move-macos-presentation) is next. The
 [request and outcome contract](#frame-requests-and-replies) is
 in place, and the compositor's [renderer](#the-render-owner) and
 [display](#the-display-owner) each run on a thread of their own. The
@@ -625,8 +626,8 @@ Complete. One [connection reactor](../../bindings/wayland/Sources/WaylandClientD
 owns the display, registry, native proxies and generated callbacks for
 each application or shell connection. The [desktop adapter](../../platforms/linux/window-client/Sources/NucleusWindowClientWayland/NucleusDesktopConnection.swift)
 and both UI reactors consume bounded deliveries. The compositor's server
-dispatch and the UI renderer retain their owners. Keep this division
-through 3C. Move rendering and the destination of frame events in 3D.
+dispatch retains its owner. [Stage 3D](#3d--move-linux-application-rendering)
+routes frame events to the application renderer.
 
 **Gate.** The scripted peer advertised a global and received its bind and
 three pongs with the UI actor held. Only the owner polls the display.
@@ -654,21 +655,20 @@ was full.
 
 #### 3D — Move Linux application rendering
 
-Active. First bind each UI turn to immutable surface targets so publication
-and recording agree even if the clock advances. Then separate publication
-and result settlement from GPU ownership. Move surface traffic to the
-render owner before testing progress with each owner stalled.
+Complete. The [render owner](../../platforms/linux/window-client/Sources/WindowClientRender/RenderOwner.swift)
+selects frames, records, submits and retires GPU work for the standalone
+host and shell. The connection sends callback, feedback and release
+identities directly to rendering. The UI actor owns text queries, scene
+callbacks and publication. Each admitted frame keeps its original
+`FrameTarget`. A retained animation sample can reach the display while
+the UI actor is busy. Phase 5 extends the operations available to sample.
 
-Move the [render engine](../../platforms/linux/window-client/Sources/WindowClientRender/NucleusWindowClientRenderEngine.swift),
-frame selection, recording, Vulkan submission and retirement to the render
-executor. Keep UI text queries, scene callbacks and publication on the UI
-actor. Deliver surface ticks, feedback and release identities directly
-from the connection to rendering. Send each admitted UI frame its original
-`FrameTarget`. Apply the same contract to the shell and standalone host.
-
-**Gate.** Exercise the independent stalls and recovery on both hosts.
-Present eligible work from retained state without a UI round trip.
-Phase 5 extends the animation and scroll operations available to sample.
+**Gate passed.** The [Linux fixture](application-render-qualification.md#evidence)
+held recording and retirement independently for a toplevel and a shell
+layer. Both serviced input and sync, committed retained frames without
+another UI turn and recovered the newest revision. The standalone process
+and virtual shell session passed their integration checks. Both hosts
+await GPU teardown asynchronously before exit.
 
 #### 3E — Move macOS presentation
 

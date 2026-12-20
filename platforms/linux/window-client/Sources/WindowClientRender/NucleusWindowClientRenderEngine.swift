@@ -1,17 +1,19 @@
 #if os(Linux)
 package import NucleusPresentation
 package import NucleusRendering
+internal import NucleusSynchronization
 import NucleusDiagnostics
 package import NucleusUI
 import TextBackend
 package import RenderModel
 package import Renderer
-package import RendererVulkan
+internal import RendererVulkan
 internal import Drm
 internal import Gbm
 package import NucleusWindowClientWayland
-import Tracy
 import VulkanC
+package import Vulkan
+internal import NucleusGraphics
 package import WaylandClientDispatch
 
 #if canImport(Glibc)
@@ -31,7 +33,7 @@ func linuxDeviceNumbers(_ deviceID: UInt64) -> (
     )
 }
 
-@unsafe private func physicalDeviceMatchesRenderDevice(
+@unsafe func physicalDeviceMatchesRenderDevice(
     _ physicalDevice: VkPhysicalDevice,
     matchesRenderDevice deviceID: UInt64,
     getProperties: PFN_vkGetPhysicalDeviceProperties2
@@ -52,360 +54,351 @@ func linuxDeviceNumbers(_ deviceID: UInt64) -> (
     return matches
 }
 
-// Owns the shared render core and one buffer presenter per desktop surface, and drives the
-// per-frame record/present. Each desktop surface (bar, dock, lock, window, …) is its own
-// presentable output with its own pool of client-allocated DMA-BUFs, all sharing one
-// RenderCore on the compositor's main device.
-//
-// Native WindowScene publication commits into the engine-owned store through
-// the runtime's RenderCommitSink. Each frame the engine ticks animations, then calls
-// RenderCore.renderReady per presenter, which composites the retained tree into that surface's
-// acquired client backing-store image and commits it.
+@MainActor
+private final class ClientSurface {
+    let routes: SurfaceRoutes
+    let proxy: WaylandProxy<WlSurfaceClient>
+    let attachment = WaylandSurfaceAttachment()
+    weak var window: NucleusDesktopWindow?
+    var feedback: NucleusDesktopDmaBufFeedback?
+    let color: NucleusDesktopSurfaceColor?
+    var config: SurfaceConfiguration
+    var geometry: UInt64 = 1
+    var target: FrameTarget?
+    var busy = false
+    var requested = false
+    var input: [UInt64] = []
+    var latency = InputLatencyLog()
 
-package enum WindowClientImageResidency: Sendable, Equatable {
-    case unknown
-    case pending
-    case resident
-    case failed
+    init?(
+        surface: WaylandProxy<WlSurfaceClient>, connection: NucleusDesktopConnection,
+        window: NucleusDesktopWindow?, width: Int32, height: Int32, scale: Double
+    ) {
+        guard let dmaBuf = connection.dmaBuf else { return nil }
+        proxy = surface
+        self.window = window
+        let timed = connection.presentationClockID == UInt32(CLOCK_MONOTONIC)
+        color = NucleusDesktopSurfaceColor(surface: surface, connection: connection)
+        do {
+            let sync = try connection.drmSyncobj?.getSurface(surface: surface)
+            let timer = timed ? try connection.commitTiming?.getTimer(surface: surface) : nil
+            routes = SurfaceRoutes(
+                surface: .init(surface), dmaBuf: .init(dmaBuf),
+                syncobj: connection.drmSyncobj.map(WaylandRenderReference.init),
+                syncSurface: sync.map(WaylandRenderReference.init),
+                timer: timer.map(WaylandRenderReference.init),
+                presentation: timed
+                    ? connection.presentation.map(WaylandRenderReference.init) : nil,
+                compositor: window == nil
+                    ? nil : connection.compositor.map(WaylandRenderReference.init),
+                color: color.map { .init($0.surface) })
+        } catch { return nil }
+        config = SurfaceConfiguration(
+            width: max(1, width), height: max(1, height),
+            logicalWidth: Double(width) / scale, logicalHeight: Double(height) / scale,
+            scale: scale, tranches: connection.dmaBufTranches)
+    }
+
+    var due: FrameTarget? {
+        guard !busy, proxy.presentationPermit != nil else { return nil }
+        return target ?? .immediate(renderNow())
+    }
 }
 
+/// One scheduled delivery, even while the UI is occupied for many ticks.
+/// A newer opportunity replaces only an unclaimed one. Buffer retirement
+/// notifications are never coalesced and have their own admission credits.
+private final class RenderReceiver: Sendable {
+    @MainActor weak var engine: NucleusWindowClientRenderEngine?
+    private struct Batch {
+        var clocks: [UInt64: RenderReply] = [:]
+        var posted: [UInt64: RenderReply] = [:]
+        var settled: RenderReply?
+        var retired: [UInt64] = []
+        var lost = false
+        var scheduled = false
+    }
+    private let pending = Lock(Batch())
+
+    func post(_ reply: RenderReply) {
+        let schedule = pending.withLock { batch in
+            switch reply {
+            case .due(let id, _, _), .idle(let id): batch.clocks[id] = reply
+            case .posted(let id, _): batch.posted[id] = reply
+            case .settled: batch.settled = reply
+            case .released(let id): batch.retired.append(id)
+            case .lost: batch.lost = true
+            }
+            defer { batch.scheduled = true }
+            return !batch.scheduled
+        }
+        if schedule { Task { @MainActor in deliver() } }
+    }
+
+    @MainActor private func deliver() {
+        let batch = pending.withLock { current in
+            defer { current = Batch() }
+            return current
+        }
+        guard let engine else { return }
+        if batch.lost { engine.receive(.lost) }
+        for id in batch.retired { engine.receive(.released(id)) }
+        if let settled = batch.settled { engine.receive(settled) }
+        for result in batch.posted.values { engine.receive(result) }
+        for clock in batch.clocks.values { engine.receive(clock) }
+    }
+}
+
+/// Process hosts await this after closing admission. The UI executor
+/// remains available for callbacks and release handlers during shutdown.
+@MainActor
+package final class WindowRenderShutdown {
+    private var completed = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+    package func wait() async {
+        if completed { return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+    fileprivate func finish() {
+        completed = true
+        for waiter in waiters { waiter.resume() }
+        waiters.removeAll()
+    }
+}
+
+/// The UI owns window policy and publishes immutable scenes. No device,
+/// image or presenter enters a UI callback.
 @MainActor
 @safe package final class NucleusWindowClientRenderEngine {
+    package let termination = WindowRenderShutdown()
     package let textSystem = TextSystem()
-    package let core: RenderCore<VulkanRenderGPU>
-    /// Publishes the scene each surface shows its root of.
-    private let scene: ScenePublisher<VulkanRenderGPU>
-    /// The surfaces `ExternalImageView`s present DMA-BUF frames into.
-    package let externalImages: WindowClientExternalImages
-    private var presenters: [UInt64: WaylandBufferPresenter] = [:]
-    /// Each surface's `onDisplayHeadroomChange`.
-    fileprivate var headroomHandlers: [UInt64: (Float) -> Void] = [:]
-    /// Each surface's presentation clock, which paces its presenter.
-    private var frameClocks: [UInt64: NucleusSurfaceFrameClock] = [:]
-    private var presentationContextIDByOutput: [UInt64: UInt32] = [:]
-    private var presentationRootLayerIDByOutput: [UInt64: UInt64] = [:]
+    package let externalImages = WindowClientExternalImages()
+    package let validation: VulkanValidationReport?
+    private let store: RetainedTreeStore
     private let connection: NucleusDesktopConnection
-    /// The render node of the compositor's main device, which each
-    /// surface's syncobj timeline lives on.
-    private let gbm: GbmDevice
-    private let drmDevice: DrmDeviceLifetime
-    private let releaseWake: any AsyncRenderWakeSink
+    private let mailbox: RenderMailbox
+    private var outputs: [UInt64: ClientSurface] = [:]
+    private var contexts: [UInt64: [RenderModel.ContextID]] = [:]
+    private var roots: [UInt64: [UInt64]] = [:]
     private var nextOutputID: UInt64 = 1
-    private var startupFrameDiagnosticsRemaining = 8
+    fileprivate var headroomHandlers: [UInt64: (Float) -> Void] = [:]
+    private var residency: [UInt64: RenderImageResidency] = [:]
+    package var onPosted: ((Set<UInt64>) -> Void)?
+    private var stopped = false
     package private(set) var deviceLost = false
 
     package init?(
-        connection: NucleusDesktopConnection,
-        enableValidation: Bool = false,
-        store: RetainedTreeStore,
-        resourceHost: SwiftResourceHost,
+        connection: NucleusDesktopConnection, enableValidation: Bool = false,
+        store: RetainedTreeStore, resourceHost: SwiftResourceHost,
         asyncRenderWakeSink: any AsyncRenderWakeSink
-    ) {
-        let log = NucleusLogger(subsystem: "window-client-render")
-        guard SkiaTextLayoutBackend.install(in: textSystem) else {
-            log.error("conflicting Graphite text borrow provider")
-            return nil
-        }
-        guard connection.dmaBuf != nil else {
-            log.error(
-                "the compositor lacks zwp_linux_dmabuf_v1, "
-                    + "which presenting requires")
-            return nil
-        }
-        guard let mainDevice = connection.dmaBufMainDevice, mainDevice != 0 else {
-            log.error("the compositor names no main DMA-BUF device")
-            return nil
-        }
-        guard let drmDevice = DrmDeviceLifetime(renderNodeOf: mainDevice),
-            let renderNode = drmDevice.deviceID, let gbm = GbmDevice(drmDevice)
-        else {
-            log.error("cannot open the render node of the compositor's main device")
-            return nil
-        }
-        guard
-            let bootstrap = VulkanBootstrap.create(
-                applicationName: "Nucleus Window Client", pipelineCache: .user(),
-                presentation: .dmaBuf,
-                enableValidation: enableValidation),
-            let core = unsafe RenderCore<VulkanRenderGPU>.create(
-                bootstrap: bootstrap,
-                qualification: .platformProbe { getProperties, physicalDevice, _ in
-                    unsafe physicalDeviceMatchesRenderDevice(
-                        physicalDevice,
-                        matchesRenderDevice: renderNode,
-                        getProperties: getProperties)
-                },
-                resourceHost: resourceHost,
-                asyncRenderWakeSink: asyncRenderWakeSink
-            )
+    ) async {
+        guard SkiaTextLayoutBackend.install(in: textSystem), connection.dmaBuf != nil,
+            let device = connection.dmaBufMainDevice, device != 0
         else { return nil }
-        self.core = core
-        self.scene = ScenePublisher(store: store, core: core, wake: asyncRenderWakeSink)
+        let receiver = RenderReceiver()
+        let mailbox = RenderMailbox(wake: asyncRenderWakeSink) { reply in
+            receiver.post(reply)
+        }
+        let images = externalImages
+        let termination = termination
+        guard
+            let startup = await mailbox.start(
+                device: device, validation: enableValidation,
+                resources: resourceHost,
+                finished: {
+                    Task { @MainActor in
+                        images.invalidate(); termination.finish()
+                    }
+                })
+        else { return nil }
+        self.mailbox = mailbox
         self.connection = connection
-        self.drmDevice = drmDevice
-        self.gbm = gbm
-        self.releaseWake = asyncRenderWakeSink
-        let externalImages = WindowClientExternalImages(
-            core: core, renderDevice: renderNode)
-        self.externalImages = externalImages
-        core.onSurfaceReleaseSync = { [weak externalImages] surfaceID in
-            externalImages?.surfaceReleased(surfaceID)
+        self.store = store
+        validation = startup.validation
+        receiver.engine = self
+        images.activate(mailbox, startup.target)
+        store.publicationWake = { asyncRenderWakeSink.signalRenderWork() }
+    }
+
+    isolated deinit { stop() }
+
+    package func stop() {
+        guard !stopped else { return }
+        stopped = true
+        onPosted = nil
+        for output in outputs.values { output.attachment.detach() }
+        mailbox.stop()
+    }
+
+    fileprivate func receive(_ reply: RenderReply) {
+        guard !stopped else { return }
+        switch reply {
+        case .due(let id, let target, let latency):
+            guard let output = outputs[id] else { return }
+            output.busy = false
+            output.target = target
+            output.latency = latency
+            mailbox.uiWake.signalRenderWork()
+        case .idle(let id):
+            guard let output = outputs[id] else { return }
+            output.busy = false
+            if output.requested { mailbox.uiWake.signalRenderWork() }
+        case .posted(let id, let statuses):
+            guard outputs[id] != nil else { return }
+            for (key, status) in statuses where residency[key] != nil { residency[key] = status }
+            onPosted?([id])
+        case .lost:
+            deviceLost = true
+            mailbox.uiWake.signalRenderWork()
+        case .settled(let revision):
+            if revision == store.revision { store.markPresented() }
+        case .released(let id):
+            externalImages.surfaceReleased(id)
         }
     }
 
-    /// Register a surface as a presentable output and build its buffer
-    /// presenter. Call once per surface, after its first configure reports a
-    /// size. The returned output owns the presenter: releasing it releases
-    /// the surface's buffers as the compositor returns them.
     package func addSurface(
         waylandSurface: WaylandProxy<WlSurfaceClient>,
-        window: NucleusDesktopWindow? = nil,
-        width: Int32,
-        height: Int32,
-        scale: Double,
+        window: NucleusDesktopWindow? = nil, width: Int32, height: Int32, scale: Double,
         presentationContextID: UInt32
     ) -> NucleusWindowClientRenderOutput? {
+        guard !stopped, outputs.count < 128,
+            let output = ClientSurface(
+                surface: waylandSurface, connection: connection,
+                window: window?.surface.identity == waylandSurface.identity ? window : nil,
+                width: width, height: height, scale: scale)
+        else { return nil }
         let id = nextOutputID
-        nextOutputID &+= 1
-        Self.log(
-            "window-client-render: add surface output=\(id) extent=\(width)x\(height)")
-        // Feedback times frames on the compositor's presentation clock; a
-        // frame aims at a presentation, and asks the compositor to wait for
-        // it, only when that is the monotonic clock frames are timed by.
-        let monotonicPresentation =
-            connection.presentationClockID == UInt32(CLOCK_MONOTONIC)
-        guard
-            let presenter = WaylandBufferPresenter(
-                gpu: core.gpu,
-                outputID: id,
-                surface: waylandSurface,
-                connection: connection,
-                drmDevice: drmDevice, gbm: gbm,
-                timedCommits: monotonicPresentation,
-                releaseWake: releaseWake)
-        else {
-            Self.log("window-client-render: output=\(id) presenter creation failed")
-            return nil
+        nextOutputID += 1
+        outputs[id] = output
+        contexts[id] = presentationContextID == 0 ? [] : [.init(raw: presentationContextID)]
+        roots[id] = []
+        if let dmaBuf = connection.dmaBuf, dmaBuf.version >= 4,
+            let proxy = try? dmaBuf.getSurfaceFeedback(surface: waylandSurface)
+        {
+            let feedback = NucleusDesktopDmaBufFeedback(
+                proxy: proxy,
+                onTranchesChanged: { [weak output] in output?.config.tranches = $0 },
+                onMainDeviceChanged: { [weak self] device in
+                    guard let self, device != self.connection.dmaBufMainDevice else { return }
+                    self.receive(.lost)
+                })
+            if feedback.start() { output.feedback = feedback }
         }
-        presenter.window = window?.surface.identity == waylandSurface.identity ? window : nil
-        presenter.configure(width: width, height: height)
-        presenter.onDisplayHeadroomChanged = { [weak self] headroom in
-            self?.core.setOutputHeadroom(outputID: id, headroom: headroom)
-            self?.headroomHandlers[id]?(headroom)
-        }
-        presenter.onTargetColorChanged = { [weak self] color in
-            guard let self else { return }
-            if let color {
-                self.core.setOutputColor(outputID: id, color: color, targetBits: 8)
-            } else {
-                self.core.clearOutputColor(outputID: id)
+        output.color?.onPreferredChanged = { [weak self, weak output] in
+            guard let self, let output, let preferred = output.color?.preferred else { return }
+            let headroom = Float(preferred.description.headroom)
+            output.config.color = OutputColorState(preferred: preferred.description)
+            NucleusLogger(subsystem: "window-client-present").info(
+                "output \(id) renders to " + (output.config.color.map { $0.summary } ?? "sRGB")
+                    + " for the compositor")
+            if output.config.headroom != headroom {
+                output.config.headroom = headroom
+                self.headroomHandlers[id]?(headroom)
             }
+            self.mailbox.uiWake.signalRenderWork()
         }
-        let clock = NucleusSurfaceFrameClock(
-            surface: waylandSurface,
-            presentation: monotonicPresentation ? connection.presentation : nil,
-            now: Self.monotonicNanoseconds)
-        presenter.frameClock = clock
-        presenters[id] = presenter
-        frameClocks[id] = clock
-        presentationContextIDByOutput[id] = presentationContextID
-        attachGeometry(of: presenter, logicalX: 0, logicalY: 0, scale: scale)
-        scene.setOutputRoots(
-            outputID: id,
-            contextID: presentationContextID,
-            rootLayerIDs: []
-        )
         return NucleusWindowClientRenderOutput(id: id, engine: self)
     }
 
-    private func attachGeometry(
-        of presenter: WaylandBufferPresenter, logicalX: Double, logicalY: Double, scale: Double
-    ) {
-        core.attachOutputGeometry(
-            outputID: presenter.outputID, logicalX: logicalX, logicalY: logicalY,
-            logicalWidth: Double(presenter.pixelWidth) / scale,
-            logicalHeight: Double(presenter.pixelHeight) / scale,
-            pixelWidth: UInt32(max(0, presenter.pixelWidth)),
-            pixelHeight: UInt32(max(0, presenter.pixelHeight)),
-            fractionalScale: scale)
+    package func setSurfaceRoot(_ rootLayerID: UInt64?, forSurface id: UInt64, label: String) {
+        guard outputs[id] != nil else { return }
+        roots[id] = rootLayerID.map { $0 == 0 ? [] : [$0] } ?? []
     }
 
-    /// Route one Wayland backing store to the exact window root published for its
-    /// Wayland surface. A missing root intentionally blanks the target until
-    /// publication catches up with surface configuration.
-    package func setSurfaceRoot(
-        _ rootLayerID: UInt64?,
-        forSurface id: UInt64,
-        label: String
-    ) {
-        guard presenters[id] != nil,
-            let contextID = presentationContextIDByOutput[id]
-        else { return }
-        let normalizedRootLayerID = rootLayerID ?? 0
-        guard presentationRootLayerIDByOutput[id] != normalizedRootLayerID
-        else { return }
-        presentationRootLayerIDByOutput[id] = normalizedRootLayerID
-        Self.log(
-            "window-client-render: route output=\(id) context=\(contextID) "
-                + "root=\(normalizedRootLayerID) label=\(label)")
-        scene.setOutputRoots(
-            outputID: id,
-            contextID: contextID,
-            rootLayerIDs: rootLayerID.map { [$0] } ?? [])
-    }
-
-    /// Place a surface's target rectangle within the desktop client's shared logical
-    /// coordinate space. Content identity is selected independently by
-    /// `setSurfaceRoot`; geometry controls projection, never surface routing.
     package func placeSurface(
-        _ id: UInt64,
-        logicalX: Double, logicalY: Double,
-        logicalWidth: Double, logicalHeight: Double,
-        scale: Double
+        _ id: UInt64, logicalX: Double, logicalY: Double,
+        logicalWidth: Double, logicalHeight: Double, scale: Double
     ) {
-        guard let presenter = presenters[id] else { return }
-        core.attachOutputGeometry(
-            outputID: id, logicalX: logicalX, logicalY: logicalY,
-            logicalWidth: logicalWidth, logicalHeight: logicalHeight,
-            pixelWidth: UInt32(max(0, presenter.pixelWidth)),
-            pixelHeight: UInt32(max(0, presenter.pixelHeight)),
-            fractionalScale: scale)
+        guard let output = outputs[id] else { return }
+        output.config.x = logicalX
+        output.config.y = logicalY
+        output.config.logicalWidth = logicalWidth
+        output.config.logicalHeight = logicalHeight
+        output.config.scale = scale
+        output.geometry += 1
     }
 
-    /// Size a surface's buffers after a configure; its pool reallocates
-    /// before the next frame.
     package func resizeSurface(_ id: UInt64, width: Int32, height: Int32, scale: Double) {
-        guard let presenter = presenters[id] else { return }
-        presenter.configure(width: width, height: height)
-        attachGeometry(of: presenter, logicalX: 0, logicalY: 0, scale: scale)
+        guard let output = outputs[id] else { return }
+        output.config.width = max(1, width)
+        output.config.height = max(1, height)
+        placeSurface(
+            id, logicalX: 0, logicalY: 0, logicalWidth: Double(width) / scale,
+            logicalHeight: Double(height) / scale, scale: scale)
     }
 
     fileprivate func removeSurface(_ id: UInt64) {
-        presenters[id] = nil
+        outputs.removeValue(forKey: id)?.attachment.detach()
+        roots[id] = nil
+        contexts[id] = nil
         headroomHandlers[id] = nil
-        frameClocks[id]?.disarm()
-        frameClocks[id] = nil
-        presentationContextIDByOutput[id] = nil
-        presentationRootLayerIDByOutput[id] = nil
-        scene.detachOutput(id)
+        mailbox.send(.remove(id))
     }
 
-    /// Whether surface `id` may present a new frame now.
-    package func isDue(_ id: UInt64) -> Bool {
-        frameClocks[id]?.isDue ?? false
-    }
-
-    /// The frame about to render on surface `id` shows input that occurred
-    /// at `timestamps`; the surface's presentation feedback closes their
-    /// latency.
     package func noteFrameInput(_ timestamps: [UInt64], forSurface id: UInt64) {
-        guard !timestamps.isEmpty else { return }
-        frameClocks[id]?.noteFrameInput(timestamps)
+        guard let output = outputs[id] else { return }
+        output.input = Array(
+            (output.input + timestamps.suffix(InputLatencyLog.capacity)).suffix(
+                InputLatencyLog.capacity))
     }
 
-    /// Input-to-presentation latency on surface `id`.
-    package func inputLatency(of id: UInt64) -> InputLatencyLog? {
-        frameClocks[id]?.inputLatency
-    }
+    package func inputLatency(of id: UInt64) -> InputLatencyLog? { outputs[id]?.latency }
 
-    /// Freeze the targets before scene callbacks can advance the clock or
-    /// replace a surface. Output identities never repeat within an engine.
     package func frameTargets() -> [UInt64: FrameTarget] {
-        frameClocks.compactMapValues(\.target)
+        for output in outputs.values where output.busy { output.requested = true }
+        return outputs.compactMapValues(\.due)
     }
 
-    /// Render every due surface with damage, each with the retained tree's
-    /// animations evaluated at that surface's own target, earliest first, and
-    /// committed for that target: the compositor holds a frame finished early
-    /// until then. A surface without a
-    /// clock yet presents as soon as it can. Each group in
-    /// `ticking` is work that continues past this
-    /// frame, such as a running animation: when none of its surfaces
-    /// presented, its first due surface asks its clock for the next tick, so
-    /// the work advances at the rate the compositor shows it. Returns the
-    /// surfaces that presented.
-    @discardableResult
-    package func renderDueSurfaces(
-        targets admitted: [UInt64: FrameTarget], ticking: [Set<UInt64>] = []
-    ) -> Set<UInt64> {
-        Trace.zone("shell.renderer.frame", color: Trace.Color.green) {
-            if startupFrameDiagnosticsRemaining > 0 {
-                Self.log(
-                    "window-client-render: frame begin presenters=\(presenters.count) "
-                        + "revision=\(scene.store.revision) "
-                        + "damage=\(scene.store.hasPendingDamage)")
-            }
-            // Publication can create an output. Give only those new
-            // surfaces their initial opportunity during this turn.
-            var targets = admitted
-            for (id, clock) in frameClocks where targets[id] == nil {
-                targets[id] = clock.target
-            }
-            var postedOutputIDs = Set<UInt64>()
-            for (outputID, target) in targets.sorted(by: {
-                ($0.value.presentationNanoseconds, $0.key) < (
-                    $1.value.presentationNanoseconds, $1.key
-                )
-            }) {
-                guard let presenter = presenters[outputID], isDue(outputID) else { continue }
-                scene.store.evaluateAnimations(atPresentationNs: target.presentationNanoseconds)
-                presenter.frameTarget = target
-                if scene.renderReady(backend: presenter) {
-                    postedOutputIDs.insert(outputID)
-                }
-                presenter.frameTarget = nil
-            }
-            for group in ticking where group.isDisjoint(with: postedOutputIDs) {
-                let clock = group.sorted().lazy.compactMap { self.frameClocks[$0] }
-                    .first { $0.isDue }
-                clock?.requestTick()
-            }
-            // A replaced external frame is released once the composition that
-            // last sampled it completes, which an idle frame never polls.
-            if externalImages.awaitingRelease {
-                core.releaseRetiredGpuResources()
-            }
-            deviceLost = presenters.values.contains(where: \.failed)
-            if startupFrameDiagnosticsRemaining > 0 {
-                startupFrameDiagnosticsRemaining -= 1
-                Self.log(
-                    "window-client-render: frame end posted_outputs="
-                        + "\(postedOutputIDs.sorted())")
-            }
-            return postedOutputIDs
+    package func renderDueSurfaces(targets: [UInt64: FrameTarget], ticking: [Set<UInt64>] = []) {
+        guard !stopped else { return }
+        let due = targets.merging(outputs.compactMapValues(\.due)) { original, _ in original }
+        guard let first = due.values.map(\.presentationNanoseconds).min() else { return }
+        store.evaluateAnimations(atPresentationNs: first)
+        guard let publication = store.publishScene(rootContexts: contexts, rootLayers: roots) else {
+            if store.snapshotUsage.pending == 0 { mailbox.send(.baseline) }
+            return
         }
-    }
-
-    /// Every surface the engine presents.
-    package var surfaceIDs: Set<UInt64> { Set(presenters.keys) }
-
-    package func imageResidency(
-        for handle: UInt64
-    ) -> WindowClientImageResidency {
-        switch core.imageResidency(for: handle) {
-        case .unknown: .unknown
-        case .pending: .pending
-        case .resident: .resident
-        case .failed: .failed
+        var frames: [SurfaceFrame] = []
+        for (id, target) in due.sorted(by: {
+            ($0.value.presentationNanoseconds, $0.key) < ($1.value.presentationNanoseconds, $1.key)
+        }) {
+            guard let output = outputs[id], !output.busy, let state = output.proxy.renderState
+            else { continue }
+            output.config.opaque = output.window?.opaqueDestination
+            let description =
+                output.config.color == nil ? output.color?.sRGB : output.color?.preferred?.object
+            output.config.description = description.flatMap {
+                $0.identity == nil ? nil : .init($0.proxy)
+            }
+            output.requested = false
+            output.busy = true
+            output.target = nil
+            frames.append(
+                SurfaceFrame(
+                    id: id, routes: output.routes,
+                    state: state.attached(output.attachment), config: output.config,
+                    geometry: output.geometry,
+                    target: target, input: output.input,
+                    ticking: ticking.contains { $0.contains(id) }, watched: Set(residency.keys)))
+            output.input.removeAll()
         }
+        mailbox.send(.frame(frames, publication))
     }
 
-    private static func log(_ message: String) {
-        NucleusLogger(subsystem: "window-client-render").info(message)
+    package var surfaceIDs: Set<UInt64> { Set(outputs.keys) }
+
+    package func observeRendering(_ observer: @escaping @Sendable (WindowRenderMilestone) -> Void) {
+        mailbox.send(.observe(observer))
     }
 
-    /// Releasing the engine stops its frame clocks and hands every external
-    /// image back to its producer. Its presenters, the core, and the device
-    /// release by ownership: each GPU object retains the device.
-    isolated deinit {
-        for clock in frameClocks.values { clock.disarm() }
-        externalImages.invalidate()
+    package func watchImages(_ handles: Set<UInt64>) {
+        residency = Dictionary(
+            uniqueKeysWithValues: handles.map { ($0, residency[$0] ?? .unknown) })
     }
 
-    static func monotonicNanoseconds() -> UInt64 {
-        var now = timespec(tv_sec: 0, tv_nsec: 0)
-        guard unsafe clock_gettime(CLOCK_MONOTONIC, &now) == 0 else { return 0 }
-        return UInt64(now.tv_sec) * 1_000_000_000 + UInt64(now.tv_nsec)
+    package func imageResidency(for handle: UInt64) -> RenderImageResidency {
+        return residency[handle] ?? .unknown
     }
 }
 

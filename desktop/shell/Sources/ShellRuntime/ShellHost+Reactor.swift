@@ -147,7 +147,9 @@ extension ShellHost {
         }
         let displayResult = NucleusWindowClientPollResult(revents: displayReturnedEvents)
 
-        let displayDispatch = displayReturnedEvents == 0 ? 0 : client.dispatchEvents()
+        // A render wake can win the poll race with input preceding its
+        // tick. Claim one ordered delivery snapshot before the UI frame.
+        let displayDispatch = client.dispatchEvents()
         if displayResult.isTerminal || displayDispatch < 0 {
             client.markCompositorDisconnected()
             Self.log.error("nucleus-shell: Wayland dispatch failed")

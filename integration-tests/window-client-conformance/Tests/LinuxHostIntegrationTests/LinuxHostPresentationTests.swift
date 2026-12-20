@@ -59,6 +59,38 @@ struct LinuxHostPresentationTests {
         try expectCleanExit(app, transcript)
     }
 
+    /// Exercise the shared application renderer with both standalone
+    /// window policy and the layer role used by the shell.
+    @Test(arguments: ["window", "layer"])
+    func gpuDRM_renderOwnersRecoverFromIndependentStalls(_ role: String) throws {
+        let app = try LaunchedApp(
+            test: self, executable: "WindowClientReleaseFixture",
+            environment: ["NUCLEUS_RENDER_ROLE=\(role)"])
+        let wayland = app.fixture.desktop.wayland
+        wayland.declareVirtualDevices(pointer: true, keyboard: true, touch: false)
+        var sent = Set<String>()
+        app.run(until: { app.exitStatus != nil }) {
+            app.serve()
+            for stage in ["recording", "retirement"]
+            where !sent.contains(stage) && app.transcript.contains("held " + stage) {
+                let events = app.fixture.desktop.server.events
+                let x = stage == "recording" ? 960.0 : 965.0
+                let y = role == "layer" ? 20.0 : 540.0
+                let dx = (x - events.cursorX).bitPattern
+                let dy = (y - events.cursorY).bitPattern
+                wayland.dispatchInputEvent(
+                    WireEventRecord(
+                        kind: .mouseMoved,
+                        timestampNs: app.fixture.nowNs, x: x, y: y, data0: dx, data1: dy,
+                        data2: dx, data3: dy), pointerFrame: true)
+                sent.insert(stage)
+            }
+        }
+        let transcript = app.finish()
+        #expect(sent.count == 2 && transcript.contains("render gate passed"), "\(transcript)")
+        try expectCleanExit(app, transcript)
+    }
+
     private func checkListNavigation(_ app: LaunchedApp) {
         guard
             let window = app.fixture.desktop.server.windows.windows.first(where: {

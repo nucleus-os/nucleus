@@ -65,6 +65,11 @@ The lock screen uses the same native scene and surface registry as the bar. PAM
 runs in `NucleusShellPamHelper`, keeping arbitrary PAM modules outside the
 Wayland/Vulkan shell process.
 
+The shell publishes at the earliest due target. The [application render owner](../../../platforms/linux/window-client/Sources/WindowClientRender/RenderOwner.swift)
+selects and draws each output on its own clock. Startup readiness consumes
+commit replies and image residency from that owner. The shell awaits GPU
+teardown before leaving its main loop.
+
 Each presenter selects its own window root from the shared scene. Overlap
 between wallpaper, bar and lock geometry cannot select a sibling's content.
 When an image becomes GPU-resident, each consuming output repaints before

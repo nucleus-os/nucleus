@@ -1,5 +1,7 @@
 #if os(Linux)
 import Glibc
+import NucleusPresentation
+import NucleusSynchronization
 import NucleusWindowClientWayland
 import Testing
 import WaylandClient
@@ -31,6 +33,14 @@ private final class BufferReceiver: WlBufferEvents {
         let registry = try client.getRegistry()
         let presentation = try registry.bind(name: 1, version: 1, as: WpPresentationClient.self)
         let compositor = try registry.bind(name: 2, version: 5, as: WlCompositorClient.self)
+
+        let deliveries = Lock<[(UInt, WaylandRenderEvent)]>([])
+        var clocks: [UInt: NucleusSurfaceFrameClock] = [:]
+        func endpoint(_ surface: WaylandProxy<WlSurfaceClient>) -> WaylandRenderEndpoint {
+            WaylandRenderEndpoint(surface: .init(surface)) { id, event in
+                deliveries.withLock { $0.append((id, event)) }
+            }
+        }
 
         func readWords(_ count: Int) throws -> [UInt32] {
             var words = [UInt32](repeating: 0, count: count)
@@ -71,6 +81,17 @@ private final class BufferReceiver: WlBufferEvents {
                         try #require(client.dispatchEvents() >= 0)
                     }
                     try #require(barrier.result == .completed)
+                    let batch = deliveries.withLock { current in
+                        defer { current.removeAll() }
+                        return current
+                    }
+                    for (id, event) in batch {
+                        if case .submission = event {
+                            clocks[id]?.receive(id, event)
+                        } else {
+                            for clock in clocks.values { clock.receive(id, event) }
+                        }
+                    }
                     return requests
                 }
                 requests.append([header[0], header[1] & 65535] + body)
@@ -80,17 +101,20 @@ private final class BufferReceiver: WlBufferEvents {
 
         let surface = try compositor.createSurface()
         let buffer = try registry.bind(name: 3, version: 1, as: WlBufferClient.self)
+        let clockEndpoint = endpoint(surface)
         let clock = NucleusSurfaceFrameClock(
-            surface: surface, presentation: presentation, now: { 0 })
+            surface: clockEndpoint.borrow(.init(surface)),
+            presentation: clockEndpoint.borrow(.init(presentation)))
+        clocks[surface.identity] = clock
         let use = NucleusSurfaceUse(bufferID: buffer.identity, releasePoint: 2)
         let receiver = BufferReceiver(use)
         try buffer.installListener(receiver)
         var results: [WaylandCommitOutcome] = []
-        try clock.commitFrame(
-            try #require(surface.presentationPermit), use: use, aimingAt: nil,
+        try clock.commit(
+            try #require(surface.renderState), use: use, target: FrameTarget.immediate(0),
             completion: { results.append($0) }
         ) { () throws(WaylandProxyError) in
-            try surface.attach(buffer: buffer, x: 0, y: 0)
+            try clock.surface.attach(buffer: clockEndpoint.borrow(.init(buffer)), x: 0, y: 0)
         }
         let wire = try exchange([])
         let surfaceID = try #require(surface.wireID)
@@ -99,9 +123,9 @@ private final class BufferReceiver: WlBufferEvents {
         let callback = try #require(wire.first { $0[0] == surfaceID && $0[1] == 3 }?.last)
         let feedback = try #require(wire.first { $0[0] == presentationID && $0[1] == 1 }?.last)
         #expect(results == [.committed])
-        #expect(!clock.isDue)
+        #expect(!clock.ready)
         _ = try exchange([callback, 12 << 16, 1])
-        #expect(clock.isDue)
+        #expect(clock.ready)
         #expect(use.feedback == nil && use.release == nil)
         let released: [UInt32] = [bufferID, 8 << 16]
         let discarded: [UInt32] = [feedback, 8 << 16 | 2]
@@ -113,18 +137,21 @@ private final class BufferReceiver: WlBufferEvents {
         // Replace the surface while the old use still has one obligation.
         surface.revokeSurface()
         let replacement = try compositor.createSurface()
+        let nextEndpoint = endpoint(replacement)
         let next = NucleusSurfaceFrameClock(
-            surface: replacement, presentation: presentation, now: { 0 })
+            surface: nextEndpoint.borrow(.init(replacement)),
+            presentation: nextEndpoint.borrow(.init(presentation)))
+        clocks[replacement.identity] = next
         let nextBuffer = try registry.bind(name: 4, version: 1, as: WlBufferClient.self)
         let nextUse = NucleusSurfaceUse(bufferID: nextBuffer.identity, releasePoint: 4)
         let nextReceiver = BufferReceiver(nextUse)
         try nextBuffer.installListener(nextReceiver)
         var nextResults: [WaylandCommitOutcome] = []
-        try next.commitFrame(
-            try #require(replacement.presentationPermit), use: nextUse, aimingAt: nil,
+        try next.commit(
+            try #require(replacement.renderState), use: nextUse, target: FrameTarget.immediate(0),
             completion: { nextResults.append($0) }
         ) { () throws(WaylandProxyError) in
-            try replacement.attach(buffer: nextBuffer, x: 0, y: 0)
+            try next.surface.attach(buffer: nextEndpoint.borrow(.init(nextBuffer)), x: 0, y: 0)
         }
         _ = try exchange([])
         #expect(nextResults == [.committed])

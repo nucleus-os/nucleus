@@ -29,14 +29,16 @@ package enum LinuxApplicationAssembly {
             else {
                 return 1
             }
-            defer { host.detach() }
             do {
                 try NucleusAppRuntime.start(type, on: host)
             } catch {
                 NucleusLogger(subsystem: "linux-host").error("cannot start application: \(error)")
+                await host.shutdown()
                 return 1
             }
-            return await host.serve()
+            let result = await host.serve()
+            await host.shutdown()
+            return result
         }
     }
 
@@ -63,6 +65,8 @@ package enum LinuxApplicationAssembly {
             desktop.capability(for: $0)?.isValid != true
         }
         guard missing.isEmpty else {
+            desktop.renderer.stop()
+            await desktop.renderer.termination.wait()
             close(exitSignalFileDescriptor)
             log.error(
                 "the compositor lacks "

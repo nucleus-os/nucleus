@@ -33,8 +33,7 @@ import WaylandProtocolTypes
 /// Presents one Wayland surface from a pool of client-allocated DMA-BUFs with
 /// per-buffer timelines. The compositor either signals a timeline point
 /// directly or returns a buffer whose reservation supplies the release fence.
-@MainActor
-@safe final class WaylandBufferPresenter: @MainActor PresentationBackend {
+@safe final class WaylandBufferPresenter: PresentationBackend {
 
     /// The buffers a surface keeps: one the compositor shows, one queued, one
     /// rendering.
@@ -46,15 +45,14 @@ import WaylandProtocolTypes
     /// earlier one, and one timeline shared by several buffers would report a
     /// buffer released when the next frame's rendering ends, while the
     /// compositor still reads it.
-    @MainActor
-    private final class PoolBuffer: WlBufferEvents {
+    private final class PoolBuffer {
         let image: GbmRenderTarget
-        let buffer: WaylandProxy<WlBufferClient>
+        let buffer: WaylandRenderProxy<WlBufferClient>
         // Export consumes the binary payload. Keep the semaphore itself alive
         // until the release point permits another submission to this buffer.
         let completion: RenderCompletionSemaphore
         let timeline: DrmSyncobjTimeline
-        let timelineProxy: WaylandProxy<WpLinuxDrmSyncobjTimelineV1Client>?
+        let timelineProxy: WaylandRenderProxy<WpLinuxDrmSyncobjTimelineV1Client>?
         /// The point the compositor signals once it no longer reads the
         /// buffer; nil until the buffer is first committed.
         var releasePoint: DrmSyncPoint?
@@ -62,9 +60,9 @@ import WaylandProtocolTypes
         private var lastPoint: UInt64 = 0
 
         init(
-            image: GbmRenderTarget, buffer: WaylandProxy<WlBufferClient>,
+            image: GbmRenderTarget, buffer: WaylandRenderProxy<WlBufferClient>,
             completion: RenderCompletionSemaphore, timeline: DrmSyncobjTimeline,
-            timelineProxy: WaylandProxy<WpLinuxDrmSyncobjTimelineV1Client>?
+            timelineProxy: WaylandRenderProxy<WpLinuxDrmSyncobjTimelineV1Client>?
         ) {
             self.completion = completion
             self.image = image
@@ -77,9 +75,9 @@ import WaylandProtocolTypes
 
         // A Wayland release ends the compositor's ownership. Include all
         // submitted reads and writes in the fence before granting reuse.
-        func release(_ proxy: WaylandBorrowedProxy<WlBufferClient>) {
+        func release(_ identity: UInt) {
             guard timelineProxy == nil, let releasePoint, let presenter, let use,
-                use.receiveRelease(bufferID: proxy.identity, point: releasePoint.point)
+                use.receiveRelease(bufferID: identity, point: releasePoint.point)
             else { return }
             guard
                 let fence = DmaBufSync.exportSyncFile(
@@ -106,20 +104,17 @@ import WaylandProtocolTypes
             return DrmSyncPoint(timeline: timeline, point: lastPoint)
         }
 
-        isolated deinit {
+        deinit {
             use?.finishRelease(.detached)
-            try? buffer.destroy()
-            try? timelineProxy?.destroy()
         }
     }
 
     /// The buffer one frame renders into, from acquire to commit.
-    @MainActor
     private struct Frame {
         let buffer: PoolBuffer
-        let permit: WaylandSurfacePermit
+        let permit: WaylandRenderState
         /// The description the frame renders in; nil for sRGB.
-        let description: NucleusDesktopImageDescriptionObject?
+        let description: WaylandRenderProxy<WpImageDescriptionV1Client>?
         var acquirePoint: DrmSyncPoint?
     }
 
@@ -137,44 +132,34 @@ import WaylandProtocolTypes
 
     let outputID: UInt64
     private let gpu: VulkanRenderGPU
-    private let surface: WaylandProxy<WlSurfaceClient>
-    private let dmaBuf: WaylandProxy<ZwpLinuxDmabufV1Client>
-    private let syncobj: WaylandProxy<WpLinuxDrmSyncobjManagerV1Client>?
-    private let syncobjSurface: WaylandProxy<WpLinuxDrmSyncobjSurfaceV1Client>?
+    private let surface: WaylandRenderProxy<WlSurfaceClient>
+    private let dmaBuf: WaylandRenderProxy<ZwpLinuxDmabufV1Client>
+    private let syncobj: WaylandRenderProxy<WpLinuxDrmSyncobjManagerV1Client>?
+    private let syncobjSurface: WaylandRenderProxy<WpLinuxDrmSyncobjSurfaceV1Client>?
     private let gbm: GbmDevice
     private let drmDevice: DrmDeviceLifetime
-    private let commitTimer: WaylandProxy<WpCommitTimerV1Client>?
+    private let commitTimer: WaylandRenderProxy<WpCommitTimerV1Client>?
     private let releaseWake: any AsyncRenderWakeSink
-    private var surfaceFeedback: NucleusDesktopDmaBufFeedback?
-    /// The surface's color management, when the compositor offers it.
-    private var surfaceColor: NucleusDesktopSurfaceColor?
-    /// The description frames render in from now on, the compositor's
-    /// preference when it is a display's SDR space; nil renders sRGB.
-    private var targetDescription: NucleusDesktopImageDescriptionObject?
-    /// Told the color frames render to from now on: the preferred
-    /// description's, or nil for sRGB.
-    var onTargetColorChanged: ((OutputColorState?) -> Void)?
-    /// The headroom of the display the compositor prefers the surface for:
-    /// the largest extended-sRGB component it shows.
-    private var displayHeadroom: Float = 1
-    /// Told when that headroom changes.
-    var onDisplayHeadroomChanged: ((Float) -> Void)?
-    /// The surface's feedback, most preferred first: its own once the
-    /// compositor sends it, the compositor's default until then.
+    private let endpoint: WaylandRenderEndpoint
+    private let surfaceColor: WaylandRenderProxy<WpColorManagementSurfaceV1Client>?
+    private let compositor: WaylandRenderProxy<WlCompositorClient>?
+    private var targetDescription: WaylandRenderProxy<WpImageDescriptionV1Client>?
+    private var extended = false
+    private var opaqueSize: (width: Int32, height: Int32)?
+    var state: WaylandRenderState?
     private var tranches: [NucleusDesktopDmaBufTranche]
     private var feedbackDirty = true
     private let log = NucleusLogger(subsystem: "window-client-present")
 
-    weak var window: NucleusDesktopWindow?
     private var opaqueBacking = false
 
     func prepareSurfaceHints(_ frame: PlannedOutputFrame) {
-        guard window != nil, outputID == frame.outputID else { return }
+        guard outputID == frame.outputID else { return }
         opaqueBacking = frame.isOpaque
     }
 
     /// The clock that paces the surface's frames.
-    var frameClock: NucleusSurfaceFrameClock?
+    let frameClock: NucleusSurfaceFrameClock
     /// The presentation the frame being rendered aims at, which its commit
     /// asks the compositor to wait for; nil presents as soon as it is ready.
     var frameTarget: FrameTarget?
@@ -194,78 +179,62 @@ import WaylandProtocolTypes
     /// wakes the run loop and cancels them all.
     private var releaseWatches: [any DispatchSourceRead] = []
 
-    /// A presenter for `surface`, or nil when the compositor or the device
-    /// cannot share synchronized buffers.
-    init?(
-        gpu: VulkanRenderGPU,
-        outputID: UInt64,
-        surface: WaylandProxy<WlSurfaceClient>,
-        connection: NucleusDesktopConnection,
-        drmDevice: DrmDeviceLifetime, gbm: GbmDevice,
-        timedCommits: Bool,
-        releaseWake: any AsyncRenderWakeSink
+    init(
+        gpu: VulkanRenderGPU, outputID: UInt64, routes: SurfaceRoutes,
+        drmDevice: DrmDeviceLifetime, gbm: GbmDevice, releaseWake: any AsyncRenderWakeSink,
+        receive: @escaping WaylandRenderReceiver
     ) {
-        let log = NucleusLogger(subsystem: "window-client-present")
-        let syncobj = connection.drmSyncobj
-        guard let dmaBuf = connection.dmaBuf else {
-            log.error(
-                "the compositor lacks zwp_linux_dmabuf_v1")
-            return nil
-        }
-        do {
-            self.syncobjSurface = try syncobj?.getSurface(surface: surface)
-            self.commitTimer =
-                timedCommits ? try connection.commitTiming?.getTimer(surface: surface) : nil
-        } catch {
-            log.error("output \(outputID): explicit synchronization setup failed: \(error)")
-            return nil
-        }
+        let endpoint = WaylandRenderEndpoint(surface: routes.surface, receive: receive)
+        self.endpoint = endpoint
         self.gpu = gpu
         self.outputID = outputID
-        self.surface = surface
-        self.dmaBuf = dmaBuf
-        self.syncobj = syncobj
+        surface = endpoint.borrow(routes.surface)
+        dmaBuf = endpoint.borrow(routes.dmaBuf)
+        syncobj = routes.syncobj.map(endpoint.borrow)
+        syncobjSurface = routes.syncSurface.map(endpoint.borrow)
+        commitTimer = routes.timer.map(endpoint.borrow)
+        surfaceColor = routes.color.map(endpoint.borrow)
+        compositor = routes.compositor.map(endpoint.borrow)
+        frameClock = NucleusSurfaceFrameClock(
+            surface: surface, presentation: routes.presentation.map(endpoint.borrow))
         self.drmDevice = drmDevice
         self.gbm = gbm
         self.releaseWake = releaseWake
-        self.tranches = []
-        feedbackChanged(connection.dmaBufTranches)
-        if dmaBuf.version >= 4, let proxy = try? dmaBuf.getSurfaceFeedback(surface: surface) {
-            let feedback = NucleusDesktopDmaBufFeedback(
-                proxy: proxy,
-                onTranchesChanged: { [weak self] tranches in
-                    self?.feedbackChanged(tranches)
-                },
-                onMainDeviceChanged: { [weak self] id in
-                    guard let self, id.map(self.drmDevice.matches) != true else { return }
-                    self.log.error("surface moved away from the selected DRM device")
-                    self.failed = true
-                    self.releaseWake.signalRenderWork()
-                })
-            if feedback.start() { surfaceFeedback = feedback }
-        }
-        surfaceColor = NucleusDesktopSurfaceColor(surface: surface, connection: connection)
-        surfaceColor?.onPreferredChanged = { [weak self] in self?.preferredColorChanged() }
+        tranches = []
     }
 
-    isolated deinit {
+    func receive(_ id: UInt, _ event: WaylandRenderEvent) {
+        if case .released = event {
+            (pool + retiring).first { $0.buffer.identity == id }?.release(id)
+        } else {
+            frameClock.receive(id, event)
+        }
+    }
+
+    deinit {
         for watch in releaseWatches { watch.cancel() }
         // The exported signal can precede the end of the submission that
         // references the image and semaphore. Drain the producer queue on
         // final surface teardown only, never between frames or on resize.
         if !pool.isEmpty || !retiring.isEmpty { gpu.waitForIdle() }
-        try? commitTimer?.destroy()
-        try? syncobjSurface?.destroy()
     }
 
     /// Size the surface's buffers in device pixels. The pool reallocates
     /// before the next frame.
-    func configure(width: Int32, height: Int32) {
-        pixelWidth = max(1, width)
-        pixelHeight = max(1, height)
+    func configure(_ config: SurfaceConfiguration) {
+        pixelWidth = max(1, config.width)
+        pixelHeight = max(1, config.height)
+        targetDescription = config.description.map(endpoint.borrow)
+        extended = config.color == nil
+        opaqueSize = config.opaque
+        if tranches != config.tranches { feedbackChanged(config.tranches) }
     }
 
     // MARK: PresentationBackend
+
+    var defersGpuResourceRetirement: Bool { true }
+    var sampling = false
+    func wantsPresent(_ outputID: UInt64) -> Bool { sampling && self.outputID == outputID }
 
     func presentableOutputIDs() -> [UInt64] {
         failed ? [] : [outputID]
@@ -273,7 +242,7 @@ import WaylandProtocolTypes
 
     func isReadyToPresent(_ outputID: UInt64) -> Bool {
         guard outputID == self.outputID, !failed, frame == nil,
-            frameClock?.isDue ?? true
+            frameClock.ready, state?.current == true
         else { return false }
         retiring.removeAll { $0.isReleased }
         if pool.count + retiring.count < Self.poolCapacity || availableBuffer() != nil {
@@ -296,7 +265,7 @@ import WaylandProtocolTypes
 
     func acquireTarget(_ outputID: UInt64) -> VulkanFrameTarget? {
         guard outputID == self.outputID, !failed, frame == nil,
-            let permit = surface.presentationPermit
+            let permit = state, permit.current
         else { return nil }
         retiring.removeAll { $0.isReleased }
         guard let layout = currentLayout() else { return nil }
@@ -361,10 +330,9 @@ import WaylandProtocolTypes
         let use = NucleusSurfaceUse(
             bufferID: frame.buffer.buffer.identity, releasePoint: release.point)
         do {
-            guard let frameClock else { throw WaylandProxyError.staleSurface }
-            try window?.setOpaqueBacking(opaqueBacking)
-            try frameClock.commitFrame(
-                frame.permit, use: use, aimingAt: target,
+            guard let target else { throw WaylandProxyError.staleSurface }
+            try frameClock.commit(
+                frame.permit, use: use, target: target,
                 completion: {
                     [weak self, weak buffer = frame.buffer] outcome in
                     guard outcome != .committed, let buffer, buffer.use === use else { return }
@@ -381,15 +349,27 @@ import WaylandProtocolTypes
                         timeline: timeline, point_hi: UInt32(release.point >> 32),
                         point_lo: UInt32(truncatingIfNeeded: release.point))
                 }
-                if let target = target?.presentationNanoseconds, let commitTimer {
+                if let commitTimer {
+                    let target = target.presentationNanoseconds
                     let seconds = target / 1_000_000_000
                     try commitTimer.setTimestamp(
                         tv_sec_hi: UInt32(seconds >> 32),
                         tv_sec_lo: UInt32(truncatingIfNeeded: seconds),
                         tv_nsec: UInt32(target % 1_000_000_000))
                 }
-                if let surfaceColor, let description = frame.description ?? surfaceColor.sRGB {
-                    try surfaceColor.declare(description)
+                if let surfaceColor, let description = frame.description {
+                    try surfaceColor.setImageDescription(
+                        image_description: description, render_intent: .perceptual)
+                }
+                if let compositor {
+                    if opaqueBacking, let size = opaqueSize {
+                        let region = try compositor.createRegion()
+                        try region.add(x: 0, y: 0, width: size.width, height: size.height)
+                        try surface.setOpaqueRegion(region: region)
+                        try region.destroy()
+                    } else {
+                        try surface.setOpaqueRegion(region: nil)
+                    }
                 }
                 try surface.attach(buffer: frame.buffer.buffer, x: 0, y: 0)
                 try surface.damageBuffer(
@@ -438,24 +418,6 @@ import WaylandProtocolTypes
     /// Render to the compositor's preferred description when it is an SDR
     /// space the final pass encodes, so the surface shows without
     /// conversion; otherwise to sRGB, which the compositor converts.
-    private func preferredColorChanged() {
-        guard let preferred = surfaceColor?.preferred else { return }
-        let headroom = Float(preferred.description.headroom)
-        if headroom != displayHeadroom {
-            displayHeadroom = headroom
-            onDisplayHeadroomChanged?(headroom)
-        }
-        let color = OutputColorState(preferred: preferred.description)
-        let next = color == nil ? nil : preferred.object
-        guard next !== targetDescription else { return }
-        targetDescription = next
-        log.info(
-            "output \(outputID) renders to "
-                + (color.map { $0.summary } ?? "sRGB") + " for the compositor")
-        onTargetColorChanged?(color)
-        releaseWake.signalRenderWork()
-    }
-
     /// The layout the next frame's buffer has: the format that holds the
     /// content's colors and the modifiers of the surface's most preferred
     /// tranche that offers it and that the device renders to.
@@ -463,7 +425,7 @@ import WaylandProtocolTypes
         // A frame rendered to the compositor's preference is encoded for its
         // display: eight bits hold it.
         let preferred =
-            contentRange == .extended && targetDescription == nil
+            contentRange == .extended && extended
             ? DrmFourcc.abgr16161616f : DrmFourcc.argb8888
         if !feedbackDirty, var current = layout, current.drmFormat == preferred {
             current.width = pixelWidth
@@ -552,13 +514,11 @@ import WaylandProtocolTypes
             guard let timeline = DrmSyncobjTimeline(creatingOn: drmDevice),
                 let completion = RenderCompletionSemaphore(device: gpu.device)
             else {
-                try? buffer.destroy()
                 throw WaylandProxyError.destroyed
             }
-            let proxy: WaylandProxy<WpLinuxDrmSyncobjTimelineV1Client>?
+            let proxy: WaylandRenderProxy<WpLinuxDrmSyncobjTimelineV1Client>?
             if let syncobj {
                 guard let exported = timeline.exportDescriptor() else {
-                    try? buffer.destroy()
                     throw WaylandProxyError.destroyed
                 }
                 proxy = try syncobj.importTimeline(
@@ -571,7 +531,6 @@ import WaylandProtocolTypes
                 timelineProxy: proxy)
             if proxy == nil {
                 slot.presenter = self
-                try buffer.installListener(slot)
             }
             return slot
         } catch {
@@ -623,7 +582,7 @@ import WaylandProtocolTypes
 extension OutputColorState {
     /// The display state a preferred description describes, when it is an
     /// SDR space other than sRGB that the final pass encodes; nil otherwise.
-    fileprivate init?(preferred description: NucleusDesktopImageDescription) {
+    init?(preferred description: NucleusDesktopImageDescription) {
         let transfer: OutputTransferFunction
         switch description.transfer {
         case .named(.compoundPower24), .named(.srgb), .named(.extSrgb): transfer = .sRGB

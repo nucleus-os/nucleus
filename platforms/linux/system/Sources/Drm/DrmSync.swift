@@ -39,8 +39,8 @@ package struct FenceFd: ~Copyable {
 
 /// A DRM syncobj timeline on a device. It retains the device and destroys
 /// its handle with its last reference; every sync point on it retains it.
-@MainActor
-@safe package final class DrmSyncobjTimeline {
+/// The handle is immutable. The kernel serializes syncobj operations.
+@safe package final class DrmSyncobjTimeline: Sendable {
     package let device: DrmDeviceLifetime
     package let handle: UInt32
 
@@ -65,7 +65,7 @@ package struct FenceFd: ~Copyable {
         self.handle = handle
     }
 
-    isolated deinit {
+    deinit {
         _ = drmSyncobjDestroy(device.fileDescriptor, handle)
     }
 
@@ -91,8 +91,7 @@ package struct FenceFd: ~Copyable {
 /// A point on a syncobj timeline: an acquire point a consumer waits for
 /// before reading a buffer, or a release point the consumer signals when it
 /// is done.
-@MainActor
-package struct DrmSyncPoint {
+package struct DrmSyncPoint: Sendable {
     package let timeline: DrmSyncobjTimeline
     package let point: UInt64
 

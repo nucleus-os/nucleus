@@ -65,11 +65,7 @@ struct ClientSurfaceCompositionTests {
         // SHM has no pending acquire fence. Its next sampled commit must
         // still receive feedback from the offscreen presenter.
         let presentation = try #require(client.connection.presentation)
-        let clock = NucleusSurfaceFrameClock(
-            surface: client.window.surface,
-            presentation: presentation,
-            now: { 0 })
-        client.clock = clock
+        let clock = client.startClock(presentation)
         let pixelWidth = Int32((Double(logicalWidth) * preferred).rounded())
         let pixelHeight = Int32((Double(logicalHeight) * preferred).rounded())
         try client.present(
