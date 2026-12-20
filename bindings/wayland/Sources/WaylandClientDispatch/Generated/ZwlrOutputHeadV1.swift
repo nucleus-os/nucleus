@@ -105,10 +105,11 @@ package extension ZwlrOutputHeadV1Client {
             return
         }
         let listenerContext = unsafe WaylandClientListenerContext.recover(data)
+        let _child_mode: WaylandProxy<ZwlrOutputModeV1Client> = unsafe WaylandProxy<ZwlrOutputModeV1Client>(adopting: mode!, connectionLifetime: listenerContext.connectionLifetime)
         guard let h = handler(listenerContext) else {
             return
         }
-        unsafe h.mode(WaylandBorrowedProxy<ZwlrOutputHeadV1Client>(proxy), mode: WaylandProxy<ZwlrOutputModeV1Client>(adopting: mode!, connectionLifetime: listenerContext.connectionLifetime))
+        unsafe h.mode(WaylandBorrowedProxy<ZwlrOutputHeadV1Client>(proxy), mode: _child_mode)
     }
     private static let enabled_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32) -> Void = { data, proxy, enabled in
         guard let data = unsafe data, let proxy = unsafe proxy else {

@@ -47,6 +47,7 @@ package extension ZwpInputMethodKeyboardGrabV2Client {
         context.owner as? any ZwpInputMethodKeyboardGrabV2Events
     }
     private static let keymap_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, Int32, UInt32) -> Void = { data, proxy, format, fd, size in
+        let _owned_fd = WaylandClientOwnedFileDescriptor(fd)
         guard let data = unsafe data, let proxy = unsafe proxy else {
             return
         }
@@ -54,7 +55,7 @@ package extension ZwpInputMethodKeyboardGrabV2Client {
         guard let h = handler(listenerContext) else {
             return
         }
-        unsafe h.keymap(WaylandBorrowedProxy<ZwpInputMethodKeyboardGrabV2Client>(proxy), format: WlKeyboardKeymapFormat(rawValue: format), fd: WaylandClientOwnedFileDescriptor(fd), size: size)
+        unsafe h.keymap(WaylandBorrowedProxy<ZwpInputMethodKeyboardGrabV2Client>(proxy), format: WlKeyboardKeymapFormat(rawValue: format), fd: _owned_fd, size: size)
     }
     private static let key_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UInt32, UInt32, UInt32) -> Void = { data, proxy, serial, time, key, state in
         guard let data = unsafe data, let proxy = unsafe proxy else {

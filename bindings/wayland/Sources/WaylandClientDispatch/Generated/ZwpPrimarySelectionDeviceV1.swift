@@ -52,10 +52,11 @@ package extension ZwpPrimarySelectionDeviceV1Client {
             return
         }
         let listenerContext = unsafe WaylandClientListenerContext.recover(data)
+        let _child_offer: WaylandProxy<ZwpPrimarySelectionOfferV1Client> = unsafe WaylandProxy<ZwpPrimarySelectionOfferV1Client>(adopting: offer!, connectionLifetime: listenerContext.connectionLifetime)
         guard let h = handler(listenerContext) else {
             return
         }
-        unsafe h.dataOffer(WaylandBorrowedProxy<ZwpPrimarySelectionDeviceV1Client>(proxy), offer: WaylandProxy<ZwpPrimarySelectionOfferV1Client>(adopting: offer!, connectionLifetime: listenerContext.connectionLifetime))
+        unsafe h.dataOffer(WaylandBorrowedProxy<ZwpPrimarySelectionDeviceV1Client>(proxy), offer: _child_offer)
     }
     private static let selection_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, OpaquePointer?) -> Void = { data, proxy, id in
         guard let data = unsafe data, let proxy = unsafe proxy else {

@@ -607,6 +607,13 @@ settled before submission can run independently of window policy. Apply
 that frame contract to the macOS run loop next, then to Android together
 with device ownership so detach drains work on the submitting looper.
 
+Client dispatch now checks the connection thread and adopts incoming
+resources before resolving a weak listener. Client and loopback tests
+pass, including a dropped descriptor receiver and registry destruction
+from a callback with another event queued. The thread is still the UI
+thread. Moving ownership requires replacing the synchronous proxy access
+in application and shell callers together.
+
 Presentation clocks move with render authority, so a surface keeps presenting
 while its main actor is busy:
 

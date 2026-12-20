@@ -14,7 +14,10 @@ import Glibc
 /// serializes all access to the connection and any prepared read.
 @MainActor
 @safe package final class WaylandConnection {
-    package let display: OpaquePointer
+    package var display: OpaquePointer {
+        connectionLifetime.checkOwner()
+        return unsafe connectionLifetime.display
+    }
     package let connectionLifetime: WaylandClientConnectionLifetime
     private let displayProxy: WaylandProxy<WlDisplayClient>
     private weak var activeRead: WaylandPreparedRead?
@@ -31,7 +34,6 @@ import Glibc
         guard let d = unsafe connected else {
             return nil
         }
-        unsafe display = d
         let lifetime = unsafe WaylandClientConnectionLifetime(
             adopting: d)
         connectionLifetime = lifetime
@@ -46,7 +48,6 @@ import Glibc
     /// to libwayland (closed on disconnect).
     package init?(fd: Int32) {
         guard let d = unsafe wl_display_connect_to_fd(fd) else { return nil }
-        unsafe display = d
         let lifetime = unsafe WaylandClientConnectionLifetime(
             adopting: d)
         connectionLifetime = lifetime

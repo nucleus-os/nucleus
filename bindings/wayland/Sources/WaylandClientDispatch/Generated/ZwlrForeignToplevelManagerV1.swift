@@ -42,10 +42,11 @@ package extension ZwlrForeignToplevelManagerV1Client {
             return
         }
         let listenerContext = unsafe WaylandClientListenerContext.recover(data)
+        let _child_toplevel: WaylandProxy<ZwlrForeignToplevelHandleV1Client> = unsafe WaylandProxy<ZwlrForeignToplevelHandleV1Client>(adopting: toplevel!, connectionLifetime: listenerContext.connectionLifetime)
         guard let h = handler(listenerContext) else {
             return
         }
-        unsafe h.toplevel(WaylandBorrowedProxy<ZwlrForeignToplevelManagerV1Client>(proxy), toplevel: WaylandProxy<ZwlrForeignToplevelHandleV1Client>(adopting: toplevel!, connectionLifetime: listenerContext.connectionLifetime))
+        unsafe h.toplevel(WaylandBorrowedProxy<ZwlrForeignToplevelManagerV1Client>(proxy), toplevel: _child_toplevel)
     }
     private static let finished_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
         guard let data = unsafe data, let proxy = unsafe proxy else {

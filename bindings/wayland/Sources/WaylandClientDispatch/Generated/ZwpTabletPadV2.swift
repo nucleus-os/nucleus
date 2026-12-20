@@ -66,10 +66,11 @@ package extension ZwpTabletPadV2Client {
             return
         }
         let listenerContext = unsafe WaylandClientListenerContext.recover(data)
+        let _child_pad_group: WaylandProxy<ZwpTabletPadGroupV2Client> = unsafe WaylandProxy<ZwpTabletPadGroupV2Client>(adopting: pad_group!, connectionLifetime: listenerContext.connectionLifetime)
         guard let h = handler(listenerContext) else {
             return
         }
-        unsafe h.group(WaylandBorrowedProxy<ZwpTabletPadV2Client>(proxy), pad_group: WaylandProxy<ZwpTabletPadGroupV2Client>(adopting: pad_group!, connectionLifetime: listenerContext.connectionLifetime))
+        unsafe h.group(WaylandBorrowedProxy<ZwpTabletPadV2Client>(proxy), pad_group: _child_pad_group)
     }
     private static let path_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UnsafePointer<CChar>?) -> Void = { data, proxy, path in
         guard let data = unsafe data, let proxy = unsafe proxy else {

@@ -63,6 +63,7 @@ package extension ZwpLinuxDmabufFeedbackV1Client {
         unsafe h.done(WaylandBorrowedProxy<ZwpLinuxDmabufFeedbackV1Client>(proxy))
     }
     private static let formatTable_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32, UInt32) -> Void = { data, proxy, fd, size in
+        let _owned_fd = WaylandClientOwnedFileDescriptor(fd)
         guard let data = unsafe data, let proxy = unsafe proxy else {
             return
         }
@@ -70,7 +71,7 @@ package extension ZwpLinuxDmabufFeedbackV1Client {
         guard let h = handler(listenerContext) else {
             return
         }
-        unsafe h.formatTable(WaylandBorrowedProxy<ZwpLinuxDmabufFeedbackV1Client>(proxy), fd: WaylandClientOwnedFileDescriptor(fd), size: size)
+        unsafe h.formatTable(WaylandBorrowedProxy<ZwpLinuxDmabufFeedbackV1Client>(proxy), fd: _owned_fd, size: size)
     }
     private static let mainDevice_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UnsafeMutablePointer<wl_array>?) -> Void = { data, proxy, device in
         guard let data = unsafe data, let proxy = unsafe proxy else {

@@ -1139,6 +1139,11 @@ Recheck these observations when the draw vocabulary or driver changes.
 
 ### Presentation clocks
 
+Linux client proxy access and callback entry check the thread that adopted
+the display. A callback takes ownership of descriptors and child proxies
+even if its receiver has gone away. The application and shell still
+prepare reads and dispatch events on the UI actor.
+
 Before a layout crosses to a presentation owner, the text backend records
 its paint operations once into an immutable Skia picture. The UI queries
 the original paragraph. Recorders borrow only the picture and layout width.

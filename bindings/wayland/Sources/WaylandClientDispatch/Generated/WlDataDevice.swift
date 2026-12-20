@@ -72,10 +72,11 @@ package extension WlDataDeviceClient {
             return
         }
         let listenerContext = unsafe WaylandClientListenerContext.recover(data)
+        let _child_id: WaylandProxy<WlDataOfferClient> = unsafe WaylandProxy<WlDataOfferClient>(adopting: id!, connectionLifetime: listenerContext.connectionLifetime)
         guard let h = handler(listenerContext) else {
             return
         }
-        unsafe h.dataOffer(WaylandBorrowedProxy<WlDataDeviceClient>(proxy), id: WaylandProxy<WlDataOfferClient>(adopting: id!, connectionLifetime: listenerContext.connectionLifetime))
+        unsafe h.dataOffer(WaylandBorrowedProxy<WlDataDeviceClient>(proxy), id: _child_id)
     }
     private static let enter_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, OpaquePointer?, wl_fixed_t, wl_fixed_t, OpaquePointer?) -> Void = { data, proxy, serial, surface, x, y, id in
         guard let data = unsafe data, let proxy = unsafe proxy else {

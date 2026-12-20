@@ -79,6 +79,7 @@ package extension WlDataSourceClient {
             })
     }
     private static let send_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UnsafePointer<CChar>?, Int32) -> Void = { data, proxy, mime_type, fd in
+        let _owned_fd = WaylandClientOwnedFileDescriptor(fd)
         guard let data = unsafe data, let proxy = unsafe proxy else {
             return
         }
@@ -86,7 +87,7 @@ package extension WlDataSourceClient {
         guard let h = handler(listenerContext) else {
             return
         }
-        unsafe h.send(WaylandBorrowedProxy<WlDataSourceClient>(proxy), mime_type: unsafe String(cString: mime_type!), fd: WaylandClientOwnedFileDescriptor(fd))
+        unsafe h.send(WaylandBorrowedProxy<WlDataSourceClient>(proxy), mime_type: unsafe String(cString: mime_type!), fd: _owned_fd)
     }
     private static let cancelled_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
         guard let data = unsafe data, let proxy = unsafe proxy else {

@@ -62,10 +62,11 @@ package extension ExtDataControlDeviceV1Client {
             return
         }
         let listenerContext = unsafe WaylandClientListenerContext.recover(data)
+        let _child_id: WaylandProxy<ExtDataControlOfferV1Client> = unsafe WaylandProxy<ExtDataControlOfferV1Client>(adopting: id!, connectionLifetime: listenerContext.connectionLifetime)
         guard let h = handler(listenerContext) else {
             return
         }
-        unsafe h.dataOffer(WaylandBorrowedProxy<ExtDataControlDeviceV1Client>(proxy), id: WaylandProxy<ExtDataControlOfferV1Client>(adopting: id!, connectionLifetime: listenerContext.connectionLifetime))
+        unsafe h.dataOffer(WaylandBorrowedProxy<ExtDataControlDeviceV1Client>(proxy), id: _child_id)
     }
     private static let selection_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, OpaquePointer?) -> Void = { data, proxy, id in
         guard let data = unsafe data, let proxy = unsafe proxy else {

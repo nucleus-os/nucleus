@@ -5,6 +5,7 @@ import WaylandClientC
 import WaylandClientDispatch
 
 private final class RegistryEventReceiver: WlRegistryEvents {
+    var onRemove: ((UInt32) -> Void)?
     func global(
         _ proxy: WaylandBorrowedProxy<WlRegistryClient>,
         name: UInt32,
@@ -15,7 +16,20 @@ private final class RegistryEventReceiver: WlRegistryEvents {
     func globalRemove(
         _ proxy: WaylandBorrowedProxy<WlRegistryClient>,
         name: UInt32
-    ) {}
+    ) {
+        onRemove?(name)
+    }
+}
+
+private final class LeaseReceiver: WpDrmLeaseV1Events {
+    func leaseFd(
+        _ proxy: WaylandBorrowedProxy<WpDrmLeaseV1Client>,
+        leased_fd: consuming WaylandClientOwnedFileDescriptor
+    ) {
+        Issue.record("unexpected lease after teardown")
+    }
+
+    func finished(_ proxy: WaylandBorrowedProxy<WpDrmLeaseV1Client>) {}
 }
 
 private enum ClientFixtureError: Error {
@@ -203,6 +217,56 @@ private func makeOwnedRegistryProxy(
         }
 
         try registry.destroyLocally()
+    }
+
+    @Test
+    func droppedListenerClosesIncomingDescriptor() throws {
+        var sockets: [Int32] = [0, 0]
+        try #require(unsafe socketpair(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0, &sockets) == 0)
+        defer { close(sockets[0]) }
+        let (registry, _) = try makeOwnedRegistryProxy(fd: sockets[1])
+        let lease = try registry.bind(name: 1, version: 1, as: WpDrmLeaseV1Client.self)
+        var receiver: LeaseReceiver? = LeaseReceiver()
+        try lease.installListener(try #require(receiver))
+        receiver = nil
+        let fd = dup(sockets[0])
+        try #require(fd >= 0)
+        // Invoke the actual installed C trampoline with a transferred descriptor.
+        try unsafe lease.withUnsafeNativeProxy { proxy in
+            let listener = unsafe wl_proxy_get_listener(proxy)!
+                .assumingMemoryBound(to: swift_wayland_wp_drm_lease_v1_events.self)
+            unsafe listener.pointee.lease_fd!(wl_proxy_get_user_data(proxy), proxy, fd)
+        }
+        #expect(fcntl(fd, F_GETFD) == -1)
+        #expect(errno == EBADF)
+    }
+
+    @Test
+    func destroyingRegistryDuringDispatchSuppressesQueuedCallbacks() throws {
+        var sockets: [Int32] = [0, 0]
+        try #require(unsafe socketpair(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0, &sockets) == 0)
+        defer { close(sockets[0]) }
+        let connection = try #require(WaylandConnection(fd: sockets[1]))
+        let registry = try connection.getRegistry()
+        let receiver = RegistryEventReceiver()
+        var delivered: [UInt32] = []
+        receiver.onRemove = { name in
+            delivered.append(name)
+            try? registry.destroyLocally()
+            _ = connection.flush()
+        }
+        try registry.installListener(receiver)
+        let id = try unsafe registry.withUnsafeNativeProxy { unsafe wl_proxy_get_id($0) }
+        // Two wl_registry.global_remove events in one socket read.
+        let events: [UInt32] = [id, 12 << 16 | 1, 42, id, 12 << 16 | 1, 43]
+        let sent = events.withUnsafeBytes { unsafe write(sockets[0], $0.baseAddress, $0.count) }
+        try #require(sent == 24)
+        let preparation = try #require(connection.prepareRead())
+        withExtendedLifetime(receiver) {
+            #expect(preparation.read.complete(readable: true) >= 0)
+        }
+        #expect(delivered == [42])
+        #expect(!registry.isLive)
     }
 
     @Test

@@ -35,10 +35,11 @@ package extension ZwpInputMethodV1Client {
             return
         }
         let listenerContext = unsafe WaylandClientListenerContext.recover(data)
+        let _child_id: WaylandProxy<ZwpInputMethodContextV1Client> = unsafe WaylandProxy<ZwpInputMethodContextV1Client>(adopting: id!, connectionLifetime: listenerContext.connectionLifetime)
         guard let h = handler(listenerContext) else {
             return
         }
-        unsafe h.activate(WaylandBorrowedProxy<ZwpInputMethodV1Client>(proxy), id: WaylandProxy<ZwpInputMethodContextV1Client>(adopting: id!, connectionLifetime: listenerContext.connectionLifetime))
+        unsafe h.activate(WaylandBorrowedProxy<ZwpInputMethodV1Client>(proxy), id: _child_id)
     }
     private static let deactivate_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, OpaquePointer?) -> Void = { data, proxy, context in
         guard let data = unsafe data, let proxy = unsafe proxy else {

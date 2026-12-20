@@ -51,10 +51,11 @@ package extension ExtForeignToplevelListV1Client {
             return
         }
         let listenerContext = unsafe WaylandClientListenerContext.recover(data)
+        let _child_toplevel: WaylandProxy<ExtForeignToplevelHandleV1Client> = unsafe WaylandProxy<ExtForeignToplevelHandleV1Client>(adopting: toplevel!, connectionLifetime: listenerContext.connectionLifetime)
         guard let h = handler(listenerContext) else {
             return
         }
-        unsafe h.toplevel(WaylandBorrowedProxy<ExtForeignToplevelListV1Client>(proxy), toplevel: WaylandProxy<ExtForeignToplevelHandleV1Client>(adopting: toplevel!, connectionLifetime: listenerContext.connectionLifetime))
+        unsafe h.toplevel(WaylandBorrowedProxy<ExtForeignToplevelListV1Client>(proxy), toplevel: _child_toplevel)
     }
     private static let finished_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
         guard let data = unsafe data, let proxy = unsafe proxy else {

@@ -85,10 +85,11 @@ package extension ZwpLinuxBufferParamsV1Client {
             return
         }
         let listenerContext = unsafe WaylandClientListenerContext.recover(data)
+        let _child_buffer: WaylandProxy<WlBufferClient> = unsafe WaylandProxy<WlBufferClient>(adopting: buffer!, connectionLifetime: listenerContext.connectionLifetime)
         guard let h = handler(listenerContext) else {
             return
         }
-        unsafe h.created(WaylandBorrowedProxy<ZwpLinuxBufferParamsV1Client>(proxy), buffer: WaylandProxy<WlBufferClient>(adopting: buffer!, connectionLifetime: listenerContext.connectionLifetime))
+        unsafe h.created(WaylandBorrowedProxy<ZwpLinuxBufferParamsV1Client>(proxy), buffer: _child_buffer)
     }
     private static let failed_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
         guard let data = unsafe data, let proxy = unsafe proxy else {

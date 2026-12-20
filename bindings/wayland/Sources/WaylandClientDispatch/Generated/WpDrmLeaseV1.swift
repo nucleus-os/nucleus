@@ -42,6 +42,7 @@ package extension WpDrmLeaseV1Client {
         context.owner as? any WpDrmLeaseV1Events
     }
     private static let leaseFd_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32) -> Void = { data, proxy, leased_fd in
+        let _owned_leased_fd = WaylandClientOwnedFileDescriptor(leased_fd)
         guard let data = unsafe data, let proxy = unsafe proxy else {
             return
         }
@@ -49,7 +50,7 @@ package extension WpDrmLeaseV1Client {
         guard let h = handler(listenerContext) else {
             return
         }
-        unsafe h.leaseFd(WaylandBorrowedProxy<WpDrmLeaseV1Client>(proxy), leased_fd: WaylandClientOwnedFileDescriptor(leased_fd))
+        unsafe h.leaseFd(WaylandBorrowedProxy<WpDrmLeaseV1Client>(proxy), leased_fd: _owned_leased_fd)
     }
     private static let finished_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
         guard let data = unsafe data, let proxy = unsafe proxy else {

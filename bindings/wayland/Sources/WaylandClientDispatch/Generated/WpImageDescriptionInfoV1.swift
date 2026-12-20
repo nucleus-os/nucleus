@@ -60,6 +60,7 @@ package extension WpImageDescriptionInfoV1Client {
         unsafe h.done(WaylandBorrowedProxy<WpImageDescriptionInfoV1Client>(proxy))
     }
     private static let iccFile_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32, UInt32) -> Void = { data, proxy, icc, icc_size in
+        let _owned_icc = WaylandClientOwnedFileDescriptor(icc)
         guard let data = unsafe data, let proxy = unsafe proxy else {
             return
         }
@@ -67,7 +68,7 @@ package extension WpImageDescriptionInfoV1Client {
         guard let h = handler(listenerContext) else {
             return
         }
-        unsafe h.iccFile(WaylandBorrowedProxy<WpImageDescriptionInfoV1Client>(proxy), icc: WaylandClientOwnedFileDescriptor(icc), icc_size: icc_size)
+        unsafe h.iccFile(WaylandBorrowedProxy<WpImageDescriptionInfoV1Client>(proxy), icc: _owned_icc, icc_size: icc_size)
     }
     private static let primaries_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32) -> Void = { data, proxy, r_x, r_y, g_x, g_y, b_x, b_y, w_x, w_y in
         guard let data = unsafe data, let proxy = unsafe proxy else {

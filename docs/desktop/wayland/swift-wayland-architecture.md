@@ -271,6 +271,9 @@ library lane. The scanner binary digest enters the generator's inputs.
 The client builds against distribution headers and limits core binds to
 the loaded interface version. Compile-time assertions check the listener
 ABI including the common prefix of older core listeners.
+Client callbacks adopt transferred descriptors and child proxies before
+looking up their weak receiver. A receiver that disappears during teardown
+leaves the callback responsible for releasing those resources.
 
 The baseline and current lanes load Wayland 1.24 and 1.26 respectively.
 They run the client loopback and independent wire oracle. A focused 1.25

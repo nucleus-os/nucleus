@@ -1460,6 +1460,9 @@ package enum SwiftWaylandGenerator {
                             + e.args.map { clientEventCType($0) }).joined(separator: ", ")
                         let cp = (["data", "proxy"] + e.args.map { esc($0.name) }).joined(
                             separator: ", ")
+                        // Events transfer ownership even when the weak receiver has gone away.
+                        var descriptors: [String] = []
+                        var children: [String] = []
                         let call = e.args.map { argument in
                             let label = esc(argument.name)
                             let name = label
@@ -1493,12 +1496,19 @@ package enum SwiftWaylandGenerator {
                                         : "WaylandBorrowedProxy<\(type)Client>(\(name)!)"
                                 case "new_id":
                                     let type = upperCamel(argument.interface ?? "")
-                                    value =
+                                    let adoption =
                                         argument.allowNull
                                         ? "\(name) == nil ? nil : .some(WaylandProxy<\(type)Client>(adopting: \(name)!, connectionLifetime: listenerContext.connectionLifetime))"
                                         : "WaylandProxy<\(type)Client>(adopting: \(name)!, connectionLifetime: listenerContext.connectionLifetime)"
+                                    value = "_child_\(argument.name)"
+                                    children.append(
+                                        "    let \(value): WaylandProxy<\(type)Client>\(argument.allowNull ? "?" : "") = unsafe \(adoption)"
+                                    )
                                 case "fd":
-                                    value = "WaylandClientOwnedFileDescriptor(\(name))"
+                                    value = "_owned_\(argument.name)"
+                                    descriptors.append(
+                                        "    let \(value) = WaylandClientOwnedFileDescriptor(\(name))"
+                                    )
                                 default:
                                     value = name
                                 }
@@ -1511,9 +1521,11 @@ package enum SwiftWaylandGenerator {
                         clientMembers.append(
                             clientDeclaration(
                                 [
-                                    "private static let \(vname): @MainActor @Sendable @convention(c) (\(cparams)) -> Void = { \(cp) in",
+                                    "private static let \(vname): @MainActor @Sendable @convention(c) (\(cparams)) -> Void = { \(cp) in"
+                                ] + descriptors + [
                                     "    guard let data = unsafe data, let proxy = unsafe proxy else { return }",
                                     "    let listenerContext = unsafe WaylandClientListenerContext.recover(data)",
+                                ] + children + [
                                     "    guard let h = handler(listenerContext) else { return }",
                                     "    unsafe h.\(esc(lowerCamel(e.name)))(\(args))",
                                     "}",

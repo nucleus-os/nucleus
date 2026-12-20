@@ -67,12 +67,20 @@ package enum WaylandProxyError: Error, Equatable {
 /// created from it have been released.
 @safe package final class WaylandClientConnectionLifetime {
     @unsafe package let display: OpaquePointer
+    private let thread = pthread_self()
+
+    package func checkOwner() {
+        precondition(
+            pthread_equal(thread, pthread_self()) != 0,
+            "Wayland client used off its connection thread")
+    }
 
     @unsafe package init(adopting display: OpaquePointer) {
         unsafe self.display = display
     }
 
     deinit {
+        checkOwner()
         unsafe wl_display_disconnect(display)
     }
 }
@@ -80,8 +88,8 @@ package enum WaylandProxyError: Error, Equatable {
 /// Retained userdata installed on one native proxy.
 ///
 /// Libwayland borrows the userdata pointer. `WaylandProxy` owns this context
-/// until it destroys or invalidates the native proxy, keeping both the event
-/// handler and display connection alive for every callback.
+/// until it destroys or invalidates the native proxy. The receiver is weak.
+/// A callback promotes it only for the duration of delivery.
 @safe final class WaylandClientListenerContext {
     weak var owner: AnyObject?
     let connectionLifetime: WaylandClientConnectionLifetime
@@ -97,9 +105,11 @@ package enum WaylandProxyError: Error, Equatable {
     @unsafe static func recover(
         _ pointer: UnsafeMutableRawPointer
     ) -> WaylandClientListenerContext {
-        unsafe Unmanaged<WaylandClientListenerContext>
+        let context = unsafe Unmanaged<WaylandClientListenerContext>
             .fromOpaque(pointer)
             .takeUnretainedValue()
+        context.connectionLifetime.checkOwner()
+        return context
     }
 }
 
@@ -134,6 +144,7 @@ package final class WaylandProxy<
         destroysNativeProxyLocally: Bool = true,
         retaining parents: [AnyObject] = []
     ) {
+        connectionLifetime.checkOwner()
         unsafe self.nativeProxy = nativeProxy
         self.connectionLifetime = connectionLifetime
         self.destroysNativeProxyLocally = destroysNativeProxyLocally
@@ -168,6 +179,7 @@ package final class WaylandProxy<
     >(
         _ body: (OpaquePointer) throws(Failure) -> Result
     ) throws -> Result {
+        connectionLifetime.checkOwner()
         guard let proxy = unsafe nativeProxy else {
             throw WaylandProxyError.destroyed
         }
@@ -181,6 +193,7 @@ package final class WaylandProxy<
             UnsafeMutableRawPointer
         ) -> Int32
     ) throws(WaylandProxyError) {
+        connectionLifetime.checkOwner()
         guard listenerContext == nil else {
             throw .listenerAlreadyInstalled
         }
@@ -217,6 +230,7 @@ package final class WaylandProxy<
     @unsafe package func requireNativeProxy()
         throws(WaylandProxyError) -> OpaquePointer
     {
+        connectionLifetime.checkOwner()
         guard let nativeProxy = unsafe nativeProxy else {
             throw .destroyed
         }
@@ -236,6 +250,7 @@ package final class WaylandProxy<
     }
 
     @unsafe private func takeNativeProxy() -> OpaquePointer? {
+        connectionLifetime.checkOwner()
         defer { unsafe nativeProxy = nil }
         return unsafe nativeProxy
     }

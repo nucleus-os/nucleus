@@ -50,6 +50,7 @@ package extension WpDrmLeaseDeviceV1Client {
         context.owner as? any WpDrmLeaseDeviceV1Events
     }
     private static let drmFd_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32) -> Void = { data, proxy, fd in
+        let _owned_fd = WaylandClientOwnedFileDescriptor(fd)
         guard let data = unsafe data, let proxy = unsafe proxy else {
             return
         }
@@ -57,17 +58,18 @@ package extension WpDrmLeaseDeviceV1Client {
         guard let h = handler(listenerContext) else {
             return
         }
-        unsafe h.drmFd(WaylandBorrowedProxy<WpDrmLeaseDeviceV1Client>(proxy), fd: WaylandClientOwnedFileDescriptor(fd))
+        unsafe h.drmFd(WaylandBorrowedProxy<WpDrmLeaseDeviceV1Client>(proxy), fd: _owned_fd)
     }
     private static let connector_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, OpaquePointer?) -> Void = { data, proxy, id in
         guard let data = unsafe data, let proxy = unsafe proxy else {
             return
         }
         let listenerContext = unsafe WaylandClientListenerContext.recover(data)
+        let _child_id: WaylandProxy<WpDrmLeaseConnectorV1Client> = unsafe WaylandProxy<WpDrmLeaseConnectorV1Client>(adopting: id!, connectionLifetime: listenerContext.connectionLifetime)
         guard let h = handler(listenerContext) else {
             return
         }
-        unsafe h.connector(WaylandBorrowedProxy<WpDrmLeaseDeviceV1Client>(proxy), id: WaylandProxy<WpDrmLeaseConnectorV1Client>(adopting: id!, connectionLifetime: listenerContext.connectionLifetime))
+        unsafe h.connector(WaylandBorrowedProxy<WpDrmLeaseDeviceV1Client>(proxy), id: _child_id)
     }
     private static let done_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
         guard let data = unsafe data, let proxy = unsafe proxy else {

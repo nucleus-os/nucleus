@@ -66,20 +66,22 @@ package extension ZwpTabletPadGroupV2Client {
             return
         }
         let listenerContext = unsafe WaylandClientListenerContext.recover(data)
+        let _child_ring: WaylandProxy<ZwpTabletPadRingV2Client> = unsafe WaylandProxy<ZwpTabletPadRingV2Client>(adopting: ring!, connectionLifetime: listenerContext.connectionLifetime)
         guard let h = handler(listenerContext) else {
             return
         }
-        unsafe h.ring(WaylandBorrowedProxy<ZwpTabletPadGroupV2Client>(proxy), ring: WaylandProxy<ZwpTabletPadRingV2Client>(adopting: ring!, connectionLifetime: listenerContext.connectionLifetime))
+        unsafe h.ring(WaylandBorrowedProxy<ZwpTabletPadGroupV2Client>(proxy), ring: _child_ring)
     }
     private static let strip_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, OpaquePointer?) -> Void = { data, proxy, strip in
         guard let data = unsafe data, let proxy = unsafe proxy else {
             return
         }
         let listenerContext = unsafe WaylandClientListenerContext.recover(data)
+        let _child_strip: WaylandProxy<ZwpTabletPadStripV2Client> = unsafe WaylandProxy<ZwpTabletPadStripV2Client>(adopting: strip!, connectionLifetime: listenerContext.connectionLifetime)
         guard let h = handler(listenerContext) else {
             return
         }
-        unsafe h.strip(WaylandBorrowedProxy<ZwpTabletPadGroupV2Client>(proxy), strip: WaylandProxy<ZwpTabletPadStripV2Client>(adopting: strip!, connectionLifetime: listenerContext.connectionLifetime))
+        unsafe h.strip(WaylandBorrowedProxy<ZwpTabletPadGroupV2Client>(proxy), strip: _child_strip)
     }
     private static let modes_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, modes in
         guard let data = unsafe data, let proxy = unsafe proxy else {
@@ -116,10 +118,11 @@ package extension ZwpTabletPadGroupV2Client {
             return
         }
         let listenerContext = unsafe WaylandClientListenerContext.recover(data)
+        let _child_dial: WaylandProxy<ZwpTabletPadDialV2Client> = unsafe WaylandProxy<ZwpTabletPadDialV2Client>(adopting: dial!, connectionLifetime: listenerContext.connectionLifetime)
         guard let h = handler(listenerContext) else {
             return
         }
-        unsafe h.dial(WaylandBorrowedProxy<ZwpTabletPadGroupV2Client>(proxy), dial: WaylandProxy<ZwpTabletPadDialV2Client>(adopting: dial!, connectionLifetime: listenerContext.connectionLifetime))
+        unsafe h.dial(WaylandBorrowedProxy<ZwpTabletPadGroupV2Client>(proxy), dial: _child_dial)
     }
 }
 package extension WaylandProxy where Interface == ZwpTabletPadGroupV2Client {

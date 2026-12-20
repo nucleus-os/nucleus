@@ -51,20 +51,22 @@ package extension ExtWorkspaceManagerV1Client {
             return
         }
         let listenerContext = unsafe WaylandClientListenerContext.recover(data)
+        let _child_workspace_group: WaylandProxy<ExtWorkspaceGroupHandleV1Client> = unsafe WaylandProxy<ExtWorkspaceGroupHandleV1Client>(adopting: workspace_group!, connectionLifetime: listenerContext.connectionLifetime)
         guard let h = handler(listenerContext) else {
             return
         }
-        unsafe h.workspaceGroup(WaylandBorrowedProxy<ExtWorkspaceManagerV1Client>(proxy), workspace_group: WaylandProxy<ExtWorkspaceGroupHandleV1Client>(adopting: workspace_group!, connectionLifetime: listenerContext.connectionLifetime))
+        unsafe h.workspaceGroup(WaylandBorrowedProxy<ExtWorkspaceManagerV1Client>(proxy), workspace_group: _child_workspace_group)
     }
     private static let workspace_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, OpaquePointer?) -> Void = { data, proxy, workspace in
         guard let data = unsafe data, let proxy = unsafe proxy else {
             return
         }
         let listenerContext = unsafe WaylandClientListenerContext.recover(data)
+        let _child_workspace: WaylandProxy<ExtWorkspaceHandleV1Client> = unsafe WaylandProxy<ExtWorkspaceHandleV1Client>(adopting: workspace!, connectionLifetime: listenerContext.connectionLifetime)
         guard let h = handler(listenerContext) else {
             return
         }
-        unsafe h.workspace(WaylandBorrowedProxy<ExtWorkspaceManagerV1Client>(proxy), workspace: WaylandProxy<ExtWorkspaceHandleV1Client>(adopting: workspace!, connectionLifetime: listenerContext.connectionLifetime))
+        unsafe h.workspace(WaylandBorrowedProxy<ExtWorkspaceManagerV1Client>(proxy), workspace: _child_workspace)
     }
     private static let done_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
         guard let data = unsafe data, let proxy = unsafe proxy else {

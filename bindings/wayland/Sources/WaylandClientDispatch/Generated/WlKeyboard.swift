@@ -55,6 +55,7 @@ package extension WlKeyboardClient {
         context.owner as? any WlKeyboardEvents
     }
     private static let keymap_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, Int32, UInt32) -> Void = { data, proxy, format, fd, size in
+        let _owned_fd = WaylandClientOwnedFileDescriptor(fd)
         guard let data = unsafe data, let proxy = unsafe proxy else {
             return
         }
@@ -62,7 +63,7 @@ package extension WlKeyboardClient {
         guard let h = handler(listenerContext) else {
             return
         }
-        unsafe h.keymap(WaylandBorrowedProxy<WlKeyboardClient>(proxy), format: WlKeyboardKeymapFormat(rawValue: format), fd: WaylandClientOwnedFileDescriptor(fd), size: size)
+        unsafe h.keymap(WaylandBorrowedProxy<WlKeyboardClient>(proxy), format: WlKeyboardKeymapFormat(rawValue: format), fd: _owned_fd, size: size)
     }
     private static let enter_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, OpaquePointer?, UnsafeMutablePointer<wl_array>?) -> Void = { data, proxy, serial, surface, keys in
         guard let data = unsafe data, let proxy = unsafe proxy else {

@@ -31,6 +31,7 @@ package extension ZwpLinuxBufferReleaseV1Client {
         context.owner as? any ZwpLinuxBufferReleaseV1Events
     }
     private static let fencedRelease_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32) -> Void = { data, proxy, fence in
+        let _owned_fence = WaylandClientOwnedFileDescriptor(fence)
         guard let data = unsafe data, let proxy = unsafe proxy else {
             return
         }
@@ -38,7 +39,7 @@ package extension ZwpLinuxBufferReleaseV1Client {
         guard let h = handler(listenerContext) else {
             return
         }
-        unsafe h.fencedRelease(WaylandBorrowedProxy<ZwpLinuxBufferReleaseV1Client>(proxy), fence: WaylandClientOwnedFileDescriptor(fence))
+        unsafe h.fencedRelease(WaylandBorrowedProxy<ZwpLinuxBufferReleaseV1Client>(proxy), fence: _owned_fence)
     }
     private static let immediateRelease_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
         guard let data = unsafe data, let proxy = unsafe proxy else {

@@ -48,30 +48,33 @@ package extension ZwpTabletSeatV2Client {
             return
         }
         let listenerContext = unsafe WaylandClientListenerContext.recover(data)
+        let _child_id: WaylandProxy<ZwpTabletV2Client> = unsafe WaylandProxy<ZwpTabletV2Client>(adopting: id!, connectionLifetime: listenerContext.connectionLifetime)
         guard let h = handler(listenerContext) else {
             return
         }
-        unsafe h.tabletAdded(WaylandBorrowedProxy<ZwpTabletSeatV2Client>(proxy), id: WaylandProxy<ZwpTabletV2Client>(adopting: id!, connectionLifetime: listenerContext.connectionLifetime))
+        unsafe h.tabletAdded(WaylandBorrowedProxy<ZwpTabletSeatV2Client>(proxy), id: _child_id)
     }
     private static let toolAdded_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, OpaquePointer?) -> Void = { data, proxy, id in
         guard let data = unsafe data, let proxy = unsafe proxy else {
             return
         }
         let listenerContext = unsafe WaylandClientListenerContext.recover(data)
+        let _child_id: WaylandProxy<ZwpTabletToolV2Client> = unsafe WaylandProxy<ZwpTabletToolV2Client>(adopting: id!, connectionLifetime: listenerContext.connectionLifetime)
         guard let h = handler(listenerContext) else {
             return
         }
-        unsafe h.toolAdded(WaylandBorrowedProxy<ZwpTabletSeatV2Client>(proxy), id: WaylandProxy<ZwpTabletToolV2Client>(adopting: id!, connectionLifetime: listenerContext.connectionLifetime))
+        unsafe h.toolAdded(WaylandBorrowedProxy<ZwpTabletSeatV2Client>(proxy), id: _child_id)
     }
     private static let padAdded_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, OpaquePointer?) -> Void = { data, proxy, id in
         guard let data = unsafe data, let proxy = unsafe proxy else {
             return
         }
         let listenerContext = unsafe WaylandClientListenerContext.recover(data)
+        let _child_id: WaylandProxy<ZwpTabletPadV2Client> = unsafe WaylandProxy<ZwpTabletPadV2Client>(adopting: id!, connectionLifetime: listenerContext.connectionLifetime)
         guard let h = handler(listenerContext) else {
             return
         }
-        unsafe h.padAdded(WaylandBorrowedProxy<ZwpTabletSeatV2Client>(proxy), id: WaylandProxy<ZwpTabletPadV2Client>(adopting: id!, connectionLifetime: listenerContext.connectionLifetime))
+        unsafe h.padAdded(WaylandBorrowedProxy<ZwpTabletSeatV2Client>(proxy), id: _child_id)
     }
 }
 package extension WaylandProxy where Interface == ZwpTabletSeatV2Client {
