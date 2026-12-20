@@ -118,10 +118,9 @@ verification below.
    Phase 3 still needs physical mixed-display checks. Phase 4
    needs separate render ownership and the Phase 6 overload policy below.
    Then qualify view ownership and compositor integration in order.
-   Phase 2 is complete on the existing executor. Land the Phase 3 request
-   and outcome contract there next. Then freeze the [ownership baselines](graphics/render-benchmarking.md#render-ownership-baseline)
-   for window transitions, input and Wayland response under load, and
-   sustained commits. Repeat them after the ownership move. The other
+   Phase 2 is complete. In Phase 3 the renderer and the display have their
+   own threads, and the [runs on each side of that move](graphics/render-benchmarking.md#across-the-ownership-move)
+   are frozen. Change the staging retirement policy next. The other
    controls in Phase 1 of [native render execution](graphics/native-render-execution-plan.md)
    and [display composition](desktop/compositor/display-composition-plan.md)
    freeze before the phase that changes them.

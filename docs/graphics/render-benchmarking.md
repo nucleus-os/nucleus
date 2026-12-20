@@ -81,9 +81,9 @@ rendering commands, clock policy and presentation path on both sides.
 
 | Control | Freeze before | Evidence on the current executor | Still required |
 | --- | --- | --- | --- |
-| [Window transitions](#physical-window-transition-control) | Ownership transfer | Physical open, disconnect, resize and replacement have output watches. Virtual KMS checks settled pixels and a held recording slot. One run on each side of the [request contract](#across-the-request-contract) costs the same. | Match changed pixels to the first two displayed responses, include scale and opacity on resident content, and force eviction with old readers through idle. |
-| [Input and Wayland response](#wayland-session-delivery) | Ownership transfer | The inspector joins native responses to flips. The native response pairs still have [unstable stage tails](#frame-inspector). | Pair at least ten independent same-build trials on fixed hardware with rendering under load. Measure them on the physical display. The trials so far ran on a virtual one. Preserve input, dispatch and presentation distributions, trace loss, drops, CPU and peak memory. Reject unstable allowances. |
-| [Sustained commits](native-render-qualification.md#sustained-full-image-commits-on-automatic-clocks) | Ownership transfer | Traced physical runs on automatic clocks attribute the misses to the upload at the lowest link speed. [Changed rows and GPU images](native-render-qualification.md#changed-rows-and-images-the-gpu-drew) miss none. | Pair independent trials in matched clock states and add an untraced control. |
+| [Window transitions](#physical-window-transition-control) | Ownership transfer | Physical open, disconnect, resize and replacement have output watches. Virtual KMS checks settled pixels and a held recording slot. One run on each side of the [request contract](#across-the-request-contract) and of the [ownership move](#across-the-ownership-move) costs the same. | Match changed pixels to the first two displayed responses, include scale and opacity on resident content, and force eviction with old readers through idle. |
+| [Input and Wayland response](#wayland-session-delivery) | Ownership transfer | The inspector joins native responses to flips. The native response pairs still have [unstable stage tails](#frame-inspector). One physical run on each side of the [ownership move](#across-the-ownership-move) costs the same, and the [driver stall](#driver-stall) measures both builds under rendering load. | Pair at least ten independent same-build trials on the physical display before judging a difference smaller than one run's spread. Preserve input, dispatch and presentation distributions, trace loss, drops, CPU and peak memory. Reject unstable allowances. |
+| [Sustained commits](native-render-qualification.md#sustained-full-image-commits-on-automatic-clocks) | Ownership transfer | Traced physical runs on automatic clocks attribute the misses to the upload at the lowest link speed. [Changed rows and GPU images](native-render-qualification.md#changed-rows-and-images-the-gpu-drew) miss none. Untraced runs on each side of the [ownership move](#across-the-ownership-move) miss the same. | Pair independent trials in matched clock states. |
 | [Application and shell](#application-and-shell-traces) | Render Phase 4 | Sparse tree controls bound visits. | Trace the Swift shell's own mutations, distinguish cold compilation, blocked UI and delayed release, and match pixels across the fixture matrix. |
 | [Frame attribution](native-render-qualification.md#frame-attribution-controls) | Render Phase 4 | Virtual controls distinguish producer, damage, acquire and overload. Physical traces separate transfer and drawing. | Replay cold and warm retained, paint, text, path, image burst and backdrop workloads. Track cache misses, queue depth and memory peaks. |
 | [Display paths](../desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases) | [Display composition](../desktop/compositor/display-composition-plan.md) Phases 4 to 6 | Composed and virtual retirement controls cover only part of the matrix. | Qualify client promotion on eligible hardware before Phase 4, forced device crossing before Phase 5 and idle power before Phase 6. Keep unsupported configurations unmeasured. |
@@ -91,6 +91,41 @@ rendering commands, clock policy and presentation path on both sides.
 Review each missing result against the [Phase 1 gate](render-concurrency-and-presentation-pipeline-plan.md#phase-1--establish-complete-frame-stage-evidence).
 Do not infer a passing baseline from a single clean run or substitute
 virtual timing for missing hardware.
+
+### Across the ownership move
+
+What did giving the renderer and the display their own threads change? The
+December 20, 2026 runs from 1942 to 1957 UTC ran each workload once on
+`ac1bd41a1` and once on `00ba8aa97`, in alternating order. Both used the
+RTX 4090 at fixed 3840×2160 120 Hz with driver 620.73.04 and automatic
+clocks, beside the user's browser. The window, drag and click runs were
+traced. Every logged flip is in its trace, with no reported data loss.
+Times are in ms, median / 95th percentile / longest.
+
+| Workload | Measure | One thread | Three threads |
+| --- | --- | ---: | ---: |
+| Open and close | Composition start to display commit | 0.54 / 0.72 / 1.93 | 0.55 / 0.76 / 2.18 |
+| | Composition start to ready | 1.46 / 2.17 / 7.69 | 1.43 / 2.12 / 8.07 |
+| | Ready after target | 7 of 676 | 9 of 675 |
+| Resize and replace | Composition start to display commit | 0.71 / 1.35 / 1.98 | 0.71 / 1.48 / 1.80 |
+| | Composition start to ready | 1.90 / 4.03 / 7.37 | 1.90 / 4.17 / 7.58 |
+| | Ready after target | 2 of 138 | 4 of 138 |
+| Drag | Composition start to display commit | 0.53 / 0.66 / 1.42 | 0.58 / 0.73 / 1.05 |
+| | Ready after target | 0 of 61 | 0 of 61 |
+| Small window | Key to flip | 4.05 / 8.34 / 16.44 | 4.57 / 8.48 / 12.52 |
+| Small window, busy clients | Key to flip | 7.52 / 11.93 / 16.35 | 6.69 / 12.14 / 12.38 |
+| 4K SHM image | Commit to flip | 20.89 / 25.87 / 27.48 | 20.97 / 25.78 / 34.57 |
+| | Missed deadlines, with keys and without | 1,593 of 2,006 | 1,585 of 2,001 |
+| 4K, changed rows | Commit to flip | 6.24 / 10.10 / 12.35 | 5.98 / 9.91 / 11.13 |
+| 4K, GPU image | Commit to flip | 8.94 / 14.48 / 16.37 | 8.74 / 14.33 / 16.25 |
+
+Handing a frame between threads costs at most a few hundredths of a
+millisecond. No open, close or resize on either build has an interval over
+12.5 ms. The move gains nothing when the renderer has little to do, and it
+cannot help a 4K SHM image, whose upload alone outlasts a refresh. It gains
+where the renderer is busy: the [driver stall](#driver-stall) delays keys by
+up to 11 ms on one thread and by under 1 ms on three. One run on each side
+sets no noise allowance, so read nothing into the smaller differences.
 
 ## Application and shell traces
 
@@ -666,8 +701,32 @@ GROUP BY 1,2,3,4 ORDER BY longest_ns DESC;
 Require `Running` rows for each zone, which show that the work overlapped
 at all. A sleep in a zone is a wait. Read its stack to name the driver's call
 and the thread that held it up. A virtual display's commits never enter the
-GPU's driver, so only the physical run can show one waiting. That run is
-outstanding.
+GPU's driver, so only the physical run can show one waiting.
+
+The runs of December 20, 2026 used the RTX 4090 with driver 620.73.04 at
+3840×2160 and 120 Hz, on automatic clocks beside the user's browser. The
+fixture ran once untraced on `00ba8aa97` and once on `ac1bd41a1`, whose
+renderer shares the desktop's thread. Each side has 500 samples:
+
+| Under the load, ms | One thread, median / p99 / longest | Three threads |
+| --- | --- | --- |
+| Key delivery | 0.21 / 8.36 / 10.92 | 0.16 / 0.41 / 0.98 |
+| Reply to a request | 0.06 / 6.68 / 8.40 | 0.03 / 0.20 / 0.31 |
+| Commit to flip | 19.30 / 35.88 / 38.76 | 15.61 / 25.14 / 32.27 |
+| Key to flip | 21.32 / 36.49 / 39.37 | 16.13 / 25.76 / 32.54 |
+
+Without the load both builds deliver keys in 0.08 ms at the median, flip
+8.0 ms after the commit and miss no deadline. Under it the three threads
+presented 1,374 frames and missed 183 deadlines. The one thread presented
+1,166 and missed 129. The renderer is as busy on either build, so a frame
+still waits for its uploads.
+
+The traced run of the three threads overlapped 1,007 allocations and as many
+frees with input, requests and commits. No thread slept in the driver for
+another: neither a desktop zone nor a `display.commit` holds a sleep. The
+longest commit took 0.43 ms. Commits took 0.13 ms on average beside driver
+work and 0.08 ms otherwise. On the one thread, allocation and drawing with
+its uploads took 5.1 s of the desktop's time, up to 7.7 ms for one allocation.
 
 ### Leaf line sweep
 

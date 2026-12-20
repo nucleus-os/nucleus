@@ -4,8 +4,9 @@ Status: active. Phase 2 is complete. The [frame inspector](render-benchmarking.m
 connects native responses and 4K presentation to the renderer. Phase 3 is
 active. Its [request and outcome contract](#frame-requests-and-replies) is
 in place, and the compositor's [renderer](#the-render-owner) and
-[display](#the-display-owner) each run on a thread of their own. Measure the
-Phase 1 baselines from the [last build before both moves](render-benchmarking.md#render-ownership-baseline).
+[display](#the-display-owner) each run on a thread of their own. The
+[runs on each side of both moves](render-benchmarking.md#across-the-ownership-move)
+cost the same, and a busy renderer no longer delays input.
 [Desktop concurrency](../desktop/desktop-concurrency-plan.md)
 Phase 3 is complete. Recheck the [service budgets](../desktop/desktop-handoff-qualification.md#service-budgets)
 as each owner moves.
@@ -186,9 +187,10 @@ Freeze only what moving an owner can change:
 - Input and Wayland response under render load.
 - Sustained commits in each clock state.
 
-Freeze them on the [last build](render-benchmarking.md#render-ownership-baseline)
-whose owners all share the main actor. The renderer has moved since, so
-check that build out to measure it. It carries the [Phase 3 contract](#frame-requests-and-replies),
+They are frozen on the [last build](render-benchmarking.md#render-ownership-baseline)
+whose owners all share the main actor and [compared](render-benchmarking.md#across-the-ownership-move)
+with the first build whose owners do not. That last build carries the
+[Phase 3 contract](#frame-requests-and-replies),
 which changed the dispatch path these runs measure. The window transition
 control [cost the same](render-benchmarking.md#across-the-request-contract)
 on each side of that contract. Its main run loop [waits for events itself](native-render-qualification.md#reactor-resume-after-idle).
@@ -311,9 +313,10 @@ Retire shared buffers after the last output, capture or submission use.
 
 The request and outcome contract is in place. The [renderer](#the-render-owner)
 and the [display](#the-display-owner) each run on their own thread, and each
-of them and the desktop goes on while another is stopped. Run the
-[driver stall](render-benchmarking.md#driver-stall) on the display GPU next.
-Finish the three ownership baselines in Phase 1 before comparing executors.
+of them and the desktop goes on while another is stopped. Neither the desktop
+nor the display waits in the GPU's driver for a [busy renderer](render-benchmarking.md#driver-stall).
+The [executor comparison](render-benchmarking.md#across-the-ownership-move) is
+frozen. Let staging retire during continuous output work next.
 
 ### Frame requests and replies
 
@@ -485,12 +488,12 @@ cannot prove independence. Destroying staging on a worker of its own
 with lock waits on the main thread. The [driver stall](render-benchmarking.md#driver-stall)
 keeps the render owner allocating, filling and freeing staging and images,
 for one client whose commit needs new staging and one that reuses a slot.
-Virtual sessions serve every key, request and frame meanwhile. Measure it
-on the display GPU. Confirm from the trace that driver waits on the
-render owner overlap the pending input, Wayland requests and flip.
-Require desktop and display service within the [service budgets](../desktop/desktop-handoff-qualification.md#service-budgets)
-throughout. Attribute any blocked atomic commit to its driver call and
-record a lock shared with the render owner as a measured limit.
+On the display GPU that work overlaps input, Wayland requests and atomic
+commits, and neither the desktop nor the display sleeps in the driver for it.
+Keys arrive within 1 ms, where the shared thread took up to 11 ms. No lock
+shared with the render owner limits a commit. Run it again when an owner
+gains driver work, and keep service within the
+[service budgets](../desktop/desktop-handoff-qualification.md#service-budgets).
 
 The [Web handoff review](../platforms/web/web-render-concurrency-plan.md#phase-2--transfer-immutable-revisions)
 passed on full Swift Wasm. Keep the immutable snapshot independent of
