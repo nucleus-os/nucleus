@@ -1247,7 +1247,34 @@ replacement comparison and draw no conclusion about the shader's
 isolated duration from the difference in medians. Even the fastest
 copy-path frame exceeded the 8.33 ms budget.
 
-Measure the full-target transfer next. Compare per-slot damage repair
+#### Rotating scanout image repair
+
+The December 20 render-node diagnostic on the RTX 4090 compared the
+same final shader on three rotating 128 × 96 AB30 GBM images and a
+fourth full-draw reference. Replay slots 0, 1, 2, 0, 2, 1, 0, 2, 1, 0,
+1, 2, 0. Grow a window over a gradient, move a synthetic cursor and
+remove it at frame 10. Switch to 3500 K at frame 7, counting from zero.
+Draw each slot in full on first use and on its first use after the
+color change. Otherwise clip in output coordinates to the window growth
+and cursor changes since that slot's last draw.
+
+Start fresh images in Vulkan's undefined layout. Submit each draw
+with a transition to general, wait for completion and rewrap the image
+in general on reuse. Replay each prefix ending at frames 3 through 12
+separately so readback never changes the layout of an image needed later.
+All ten RGBA8 readbacks matched the full draw byte for byte. Seven
+partial draws covered 581–1,239 of 12,288 pixels each. Restricting
+repair to the latest frame's changes left 835–3,140 differing bytes
+on every partial draw. All three full repairs still matched.
+
+This temporary check establishes preservation across Graphite wraps
+on the graphics queue. It leaves ten-bit equality, KMS handoff, real
+cursor composition, capture and performance open. The current
+[DRM acquisition](../../desktop/compositor/Sources/CompositorRendererLinux/RendererSubmission.swift)
+starts every image in undefined layout. Before clipping the final draw,
+establish a preserved layout across reuse and track repair per slot.
+
+Measure the full-target transfer on physical output. Compare per-slot damage repair
 against the full draw with identical conversion. Separate a direct
 composition trial from client direct scanout. The current
 [accumulator](../../backends/skia/Sources/Renderer/render/OutputAccumulator.swift)
