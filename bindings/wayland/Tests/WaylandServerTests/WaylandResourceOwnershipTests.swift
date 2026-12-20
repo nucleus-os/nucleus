@@ -4,8 +4,11 @@ import WaylandServerDispatch
 
 @testable import WaylandServer
 
+/// Serialized because every test runs on the main actor and several bound how
+/// long they wait for a worker: run together, one test's wait would also count
+/// the time the others hold the actor.
 @MainActor
-@Suite
+@Suite(.serialized)
 struct WaylandResourceOwnershipTests {
     private final class Owner {}
     private final class ChildOwner {
