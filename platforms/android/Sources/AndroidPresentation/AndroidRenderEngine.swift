@@ -68,7 +68,7 @@ package final class AndroidRenderEngine {
                 applicationName: "Nucleus Android",
                 pipelineCache: cacheDirectory.map {
                     VulkanPipelineCache(directory: $0 + "/nucleus/pipelines")
-                }, presentation: .androidSwapchain),
+                }, presentation: .swapchain),
             let surface = unsafe bootstrap.createSurface(
                 over: AndroidNativeWindowReference(acquiring: window),
                 { instance, dispatch in

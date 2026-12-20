@@ -44,6 +44,9 @@ type toolchain struct {
 	testingArchive string
 	// runtime is the Swift runtime's library directory on Linux.
 	runtime string
+	// linker is the role's linker, on Windows LLD's lld-link, which also
+	// makes import libraries.
+	linker string
 	// swiftLibrary are the flags of a Swift library's compile alone.
 	swiftLibrary []string
 	// link are the flags of every program's link.
@@ -108,7 +111,7 @@ func windowsToolchain(ctx context.Context, env *task.Env, writable ...string) (t
 	}
 	root.Read(env.Workspace).Write(writable...)
 	root.Binds = append(root.Binds, wincross.Bind(env.Workspace))
-	layout := wincross.Layout(env.Baseline)
+	layout := wincross.Layout()
 	static := layout.SDK + "/usr/lib/swift_static/windows"
 	link, err := windowsStatic(filepath.Join(env.Workspace, wincross.Directory, strings.TrimPrefix(layout.SDK, wincross.Mount+"/")))
 	if err != nil {
@@ -116,7 +119,7 @@ func windowsToolchain(ctx context.Context, env *task.Env, writable ...string) (t
 	}
 	swiftc := linuxroot.SwiftBin + "/swiftc"
 	return toolchain{
-		swiftc: swiftc, clang: linuxroot.SwiftBin + "/clang",
+		swiftc: swiftc, clang: linuxroot.SwiftBin + "/clang", linker: linuxroot.SwiftBin + "/lld-link",
 		variables: []string{
 			"HOME=" + process.Home,
 			"PATH=" + linuxroot.SwiftBin + ":/usr/bin",

@@ -2,7 +2,7 @@
 // These are generic Swift-Vulkan utilities — not tied to any particular
 // application's instance/device creation contracts.
 
-#if os(Linux) || os(Android)
+#if os(Linux) || os(Android) || os(Windows)
 package import VulkanC
 
 // MARK: - Base dispatch bootstrap
@@ -12,6 +12,15 @@ extension VK {
     /// cannot satisfy a version requirement by sorting after Vulkan.
     package static func supportsVersion(_ reported: UInt32, minimum: UInt32) -> Bool {
         reported >> 29 == minimum >> 29 && reported >= minimum
+    }
+
+    /// A Vulkan C enumerant as the `uint32_t` that Vulkan's structures, masks
+    /// and the renderer bridge hold. Clang imports C enumerations as signed
+    /// on Windows and unsigned elsewhere.
+    @inlinable
+    package static func bits<Enumerant: RawRepresentable>(_ value: Enumerant) -> UInt32
+    where Enumerant.RawValue: FixedWidthInteger {
+        UInt32(truncatingIfNeeded: value.rawValue)
     }
 
     /// Bootstrap the base dispatch table from the process-linked

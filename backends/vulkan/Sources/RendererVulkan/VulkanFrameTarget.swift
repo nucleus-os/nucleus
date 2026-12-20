@@ -3,7 +3,7 @@
 // signals. `VulkanRenderGPU` wraps it as a Graphite surface and submits against
 // it according to its kind.
 
-#if os(Linux) || os(Android)
+#if os(Linux) || os(Android) || os(Windows)
 package import Vulkan
 package import VulkanC
 

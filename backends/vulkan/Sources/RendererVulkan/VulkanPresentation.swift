@@ -1,4 +1,4 @@
-#if os(Linux) || os(Android)
+#if os(Linux) || os(Android) || os(Windows)
 package import Vulkan
 package import VulkanC
 
@@ -77,17 +77,32 @@ package final class VulkanBootstrap {
     }
 
     /// Create a platform `VkSurfaceKHR` over the native surface `nativeOwner`
-    /// owns; the surface retains it.
+    /// owns; the surface retains it. Android creates its one surface before
+    /// device selection; Windows creates one for each window, after it.
     package func createSurface(
         over nativeOwner: AnyObject,
         _ factory: (VkInstance, borrowing VK.InstanceDispatch) -> VkSurfaceKHR?
     ) -> VulkanSurface? {
-        guard !finalized, contract.presentation == .androidSwapchain,
+        guard contract.presentation == .swapchain,
             let destroy = unsafe instance.dispatch.vkDestroySurfaceKHR,
             let handle = unsafe factory(instance.handle, instance.dispatch)
         else { return nil }
         return unsafe VulkanSurface(
             instance: instance, handle: handle, nativeOwner: nativeOwner, destroy: destroy)
     }
+
+    #if os(Windows)
+    /// Qualify each queue family by whether it presents to the windows of
+    /// this process, which Windows answers before any window has a surface.
+    package func win32Presentation() -> VulkanPresentationQualification? {
+        guard
+            let supports = unsafe instance.dispatch
+                .vkGetPhysicalDeviceWin32PresentationSupportKHR
+        else { return nil }
+        return unsafe .platformProbe { _, device, family in
+            unsafe supports(device, family) == VkBool32(VK_TRUE)
+        }
+    }
+    #endif
 }
 #endif

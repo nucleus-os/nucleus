@@ -20,6 +20,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/nucleus-os/nucleus/collider/internal/wincross"
 )
 
 // Platform is one Skia prebuilt configuration. GN and Ninja fail on a missing
@@ -30,7 +31,10 @@ type Platform struct {
 	Role         string
 	Dependencies []string
 	Archives     []string
-	GN, Ninja    acquire.Tool
+	// Runtime is the build's files a program that links Skia ships beside
+	// itself. The tree holds them in bin.
+	Runtime   []string
+	GN, Ninja acquire.Tool
 	// Arguments receives the real directories, which the compiler maps out
 	// of its outputs.
 	Arguments func(Directories) []string
@@ -46,6 +50,9 @@ type Platform struct {
 	// NDK is where the environment mounts the Android NDK, for a platform
 	// that compiles with it.
 	NDK string
+	// Windows builds from the trees wincross holds, which the build sees
+	// and keys on.
+	Windows bool
 }
 
 // Directories are the paths a build reads that differ between hosts.
@@ -182,6 +189,57 @@ var Android = Platform{
 	},
 }
 
+// Windows renders through Vulkan and takes fonts and glyphs from
+// DirectWrite. The Linux role compiles it with clang-cl against the trees
+// wincross holds, for the C runtime DLL the Swift runtime's objects load.
+var Windows = Platform{
+	Name: "windows-x86_64",
+	Role: role.Linux,
+	Dependencies: []string{
+		"third_party/externals/dng_sdk", "third_party/externals/expat",
+		"third_party/externals/harfbuzz", "third_party/externals/icu",
+		"third_party/externals/libjpeg-turbo", "third_party/externals/libpng",
+		"third_party/externals/libwebp", "third_party/externals/piex",
+		"third_party/externals/vulkanmemoryallocator",
+		"third_party/externals/wuffs", "third_party/externals/zlib",
+	},
+	// Skia's Windows build reads raw images without the DNG SDK.
+	Archives: []string{
+		"expat.lib", "harfbuzz.lib", "icu.lib", "libjpeg.lib", "libjpeg12.lib", "libjpeg16.lib",
+		"libpng.lib", "libwebp.lib", "libwebp_sse41.lib", "skcms.lib", "skia.lib", "skparagraph.lib",
+		"skresources.lib", "skshaper.lib", "skunicode_core.lib", "skunicode_icu.lib", "svg.lib",
+		"wuffs.lib", "zlib.lib",
+	},
+	// Skia's Windows ICU maps its data from beside the program.
+	Runtime:     []string{"icudtl.dat"},
+	GN:          LinuxGN,
+	Ninja:       LinuxNinja,
+	Environment: &linuxroot.System,
+	Windows:     true,
+	Arguments: func(directories Directories) []string {
+		layout := wincross.Layout()
+		flags := []string{`"/MD"`, `"/Brepro"`,
+			fmt.Sprintf(`"/clang:-ffile-prefix-map=%s=."`, directories.Source),
+			fmt.Sprintf(`"/clang:-ffile-prefix-map=%s=out"`, directories.Build)}
+		// Skia's ICU and Foundation's both define these private helpers
+		// without ICU's version suffix, and a Windows program links both
+		// statically.
+		for _, name := range []string{"uprv_getDefaultCodepage", "uprv_detectWindowsTimeZone", "uprv_getWindowsTimeZoneInfo"} {
+			flags = append(flags, fmt.Sprintf(`"/D%s=skia_%s"`, name, name))
+		}
+		return append([]string{
+			`target_os="win"`, `target_cpu="x64"`,
+			`clang_win="/usr/lib/llvm-21"`, `clang_win_version="21"`,
+			fmt.Sprintf(`win_vc="%s"`, layout.VC()), fmt.Sprintf(`win_toolchain_version="%s"`, layout.ToolsetVersion),
+			fmt.Sprintf(`win_sdk="%s"`, layout.Kit), fmt.Sprintf(`win_sdk_version="%s"`, layout.KitVersion),
+			"skia_use_partition_alloc=false", "skia_use_fontconfig=false",
+			"skia_use_gl=false", "skia_use_direct3d=false", "skia_use_xps=false",
+			`extra_cflags=[` + strings.Join(flags, ",") + `]`,
+			"skia_use_vulkan=true", "skia_use_freetype=false",
+		}, sharedGNArguments...)
+	},
+}
+
 // AndroidAPI is the oldest Android API level Nucleus runs on, the Android
 // host's minSdk.
 const AndroidAPI = "33"
@@ -204,7 +262,8 @@ func (platform Platform) KeyArguments() []string {
 	arguments := append(platform.Arguments(Directories{Source: KeySource, Build: KeyBuild, NDK: KeyNDK, Xcode: macroot.Key}), "--")
 	arguments = append(append(arguments, NinjaTargets...), "--")
 	arguments = append(append(arguments, platform.Dependencies...), "--")
-	return append(arguments, platform.Archives...)
+	arguments = append(append(arguments, platform.Archives...), "--")
+	return append(arguments, platform.Runtime...)
 }
 
 func prefixMap(directories Directories) string {
@@ -275,10 +334,16 @@ func Prebuilt(platform Platform) task.Task {
 			if _, err := commit(sources); err != nil {
 				return identity.Inputs{}, err
 			}
+			tools := map[string]string{"gn": platform.GN.SHA256, "ninja": platform.Ninja.SHA256}
+			if platform.Windows {
+				if tools["windows-sdk"], err = wincross.Digest(env.Workspace); err != nil {
+					return identity.Inputs{}, err
+				}
+			}
 			return identity.Inputs{
 				Arguments: platform.KeyArguments(),
 				Sources:   sources,
-				Tools:     map[string]string{"gn": platform.GN.SHA256, "ninja": platform.Ninja.SHA256},
+				Tools:     tools,
 			}, nil
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
@@ -321,6 +386,9 @@ func Prebuilt(platform Platform) task.Task {
 					return nil, err
 				}
 				root.Write(directory)
+				if platform.Windows {
+					root.Binds = append(root.Binds, wincross.Bind(env.Workspace))
+				}
 			}
 			if platform.Role == role.MacOS {
 				// A Mac's build runs under a profile that shows the role's
@@ -361,7 +429,7 @@ func Prebuilt(platform Platform) task.Task {
 				}
 			}
 			stage := filepath.Join(directory, "stage")
-			if err := packageTree(source, build, platform.Archives, stage); err != nil {
+			if err := packageTree(source, build, platform.Archives, platform.Runtime, stage); err != nil {
 				return nil, err
 			}
 			tree := filepath.Join(directory, "tree")
@@ -433,13 +501,22 @@ func holdsCode(path string) (bool, error) {
 	return false, nil
 }
 
-func packageTree(source, build string, archives []string, tree string) error {
+func packageTree(source, build string, archives, runtime []string, tree string) error {
 	library := filepath.Join(tree, "lib")
 	if err := os.MkdirAll(library, 0755); err != nil {
 		return err
 	}
 	for _, name := range archives {
 		if err := copyFile(filepath.Join(build, name), filepath.Join(library, name)); err != nil {
+			built, _ := filepath.Glob(filepath.Join(build, "*"+filepath.Ext(name)))
+			for i := range built {
+				built[i] = filepath.Base(built[i])
+			}
+			return fmt.Errorf("export %s: %w; the build made %s", name, err, strings.Join(built, ", "))
+		}
+	}
+	for _, name := range runtime {
+		if err := copyFile(filepath.Join(build, name), filepath.Join(tree, "bin", name)); err != nil {
 			return fmt.Errorf("export %s: %w", name, err)
 		}
 	}

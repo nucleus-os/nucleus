@@ -8,7 +8,7 @@
 // agnostic: at the cutover the VkImage is the GBM-scanout-BO image from the
 // attachment VkImage works.
 
-#if os(Linux) || os(Android)
+#if os(Linux) || os(Android) || os(Windows)
 import SkiaGraphiteBridge
 package import Vulkan
 package import VulkanC
@@ -80,7 +80,7 @@ package enum ScanoutSurface {
     /// No GPU access — the hardware-independent unit. `VkImage`/`VkDeviceMemory`
     /// handles marshal to the descriptor's `void *` fields the same way device
     /// handles do (`UnsafeMutableRawPointer(handle)`); the `VkFormat` /
-    /// `VkImageTiling` / `VkImageLayout` C enums lower to their `rawValue`.
+    /// `VkImageTiling` / `VkImageLayout` C enums lower to their `uint32_t` bits.
     package static func descriptor(_ params: ScanoutImageParams)
         -> nucleus.skia.VulkanImageDescriptor
     {
@@ -92,11 +92,11 @@ package enum ScanoutSurface {
             unsafe desc.memory = UnsafeMutableRawPointer(memory)
         }
         unsafe desc.allocSize = params.allocSize
-        unsafe desc.format = params.format.rawValue
+        unsafe desc.format = VK.bits(params.format)
         unsafe desc.width = params.width
         unsafe desc.height = params.height
-        unsafe desc.imageTiling = params.tiling.rawValue
-        unsafe desc.imageLayout = params.initialLayout.rawValue
+        unsafe desc.imageTiling = VK.bits(params.tiling)
+        unsafe desc.imageLayout = VK.bits(params.initialLayout)
         unsafe desc.imageUsageFlags = params.usageFlags.rawValue
         unsafe desc.sampleCount = params.sampleCount
         unsafe desc.queueFamilyIndex = params.queueFamilyIndex

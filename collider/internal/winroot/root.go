@@ -276,6 +276,12 @@ func (installation Installation) Layout() Layout {
 	}
 }
 
+// VC is Visual Studio's VC directory, which holds the toolset under
+// Tools/MSVC.
+func (layout Layout) VC() string {
+	return filepath.Dir(filepath.Dir(filepath.Dir(layout.Toolset)))
+}
+
 // SwiftFlags name the target and the trees to swiftc, which finds the C
 // runtime's modules only in a toolset and an SDK it is told of.
 func (layout Layout) SwiftFlags() []string {

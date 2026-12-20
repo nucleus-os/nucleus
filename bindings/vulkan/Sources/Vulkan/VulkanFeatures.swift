@@ -1,4 +1,4 @@
-#if os(Linux) || os(Android)
+#if os(Linux) || os(Android) || os(Windows)
 package import VulkanC
 
 /// VulkanGen checks the common input and output roots and supplies the
@@ -37,13 +37,13 @@ package protocol VulkanFeatureNode {
     ) rethrows -> R {
         guard enabled else { return try body(&self) }
         let tag = Node.featureTag
-        precondition(tags.insert(tag.rawValue).inserted, "duplicate Vulkan feature")
+        precondition(tags.insert(VK.bits(tag)).inserted, "duplicate Vulkan feature")
         node.sType = tag
         let previous = unsafe head.pointee.pNext
         unsafe node.linkFeature(previous)
         defer {
             unsafe node.linkFeature(nil)
-            tags.remove(tag.rawValue)
+            tags.remove(VK.bits(tag))
         }
         return try withUnsafeMutablePointer(to: &node) { pointer in
             unsafe head.pointee.pNext = UnsafeMutableRawPointer(pointer)

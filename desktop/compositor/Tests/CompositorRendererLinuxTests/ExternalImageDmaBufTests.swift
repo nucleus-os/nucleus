@@ -1126,8 +1126,9 @@ private final class CopyLog {
             DrmRenderSync(device: core.gpu.device),
             "could not create an exportable producer semaphore")
         core.frameSerial += 1
-        let signal = unsafe UInt(bitPattern: UnsafeMutableRawPointer(ready.semaphore.handle.raw))
-        let waits: [UInt] = []
+        let signal = unsafe UInt64(
+            UInt(bitPattern: UnsafeMutableRawPointer(ready.semaphore.handle.raw)))
+        let waits: [UInt64] = []
         let recording = unsafe recorder.snapRecording()
         let submission = unsafe producerContext.submitWithSemaphores(
             recording, waits.span, signal, core.frameSerial, false)

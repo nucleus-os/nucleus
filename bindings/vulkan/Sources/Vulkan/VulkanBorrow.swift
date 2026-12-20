@@ -1,4 +1,4 @@
-#if os(Linux) || os(Android)
+#if os(Linux) || os(Android) || os(Windows)
 
 /// Only the synchronous C call may consume the address. The view cannot
 /// outlive the stack that holds the root and its extensions.

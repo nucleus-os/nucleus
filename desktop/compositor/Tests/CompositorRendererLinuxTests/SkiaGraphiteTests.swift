@@ -275,7 +275,7 @@ import VulkanC
             presentation: .headless,
             applicationName: "Nucleus timing-ring"
         ) { _, context, recorder in
-            let waits: [UInt] = []
+            let waits: [UInt64] = []
             for serial in 1...257 {
                 let surface = unsafe recorder.makeOffscreenSurface(1, 1, .standard)
                 let surfaceIsValid = unsafe surface.isValid()

@@ -889,13 +889,18 @@ public:
     /// thread.
     void syncPipelineData() const noexcept;
 #if !defined(__APPLE__)
+    /// A borrowed `VkSemaphore`'s handle bits. Spelled `unsigned long long`
+    /// because Swift imports that as `UInt64` on every platform, where a
+    /// span of `uintptr_t` would import as `UInt` on Linux and `UInt64` on
+    /// Windows.
+    using SemaphoreHandle = unsigned long long;
     /// Insert exactly one recording, signal the borrowed Vulkan binary
     /// semaphore, and submit without waiting on the CPU. The Linux DRM backend
     /// exports that semaphore as a sync_file for KMS IN_FENCE_FD.
     SubmissionResult submitWithSemaphores(
         const Recording &recording,
-        std::span<const uintptr_t> waitSemaphores [[clang::noescape]],
-        uintptr_t signalSemaphore,
+        std::span<const SemaphoreHandle> waitSemaphores [[clang::noescape]],
+        SemaphoreHandle signalSemaphore,
         uint64_t submissionSerial, bool requestGpuTiming) const noexcept;
     /// Submit a recording that renders into `targetSurface` and hand its image
     /// on: the GPU work waits on `waitSemaphores`, transitions the image to
@@ -908,8 +913,8 @@ public:
     /// patterns (zero skips the signal). Returns ok on success.
     SubmissionResult submitTransitioningTarget(
         const Surface &targetSurface, const Recording &recording,
-        std::span<const uintptr_t> waitSemaphores [[clang::noescape]],
-        uintptr_t signalSemaphore, uint32_t finalLayout, uint32_t queueFamily,
+        std::span<const SemaphoreHandle> waitSemaphores [[clang::noescape]],
+        SemaphoreHandle signalSemaphore, uint32_t finalLayout, uint32_t queueFamily,
         uint64_t submissionSerial, bool requestGpuTiming) const noexcept;
 #endif
 #if defined(__APPLE__)

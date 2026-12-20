@@ -4,7 +4,7 @@
 // from their producers' sync_files. Linux (DRM/KMS, Wayland clients) and Android
 // render through it.
 
-#if os(Linux) || os(Android)
+#if os(Linux) || os(Android) || os(Windows)
 import NucleusDiagnostics
 #if os(Linux)
 package import NucleusRendering
@@ -265,7 +265,11 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         let context = unsafe device.makeGraphiteContext(
             contract: selection.contract, pipelineCachePath: pipelineCachePath,
             pipelineCacheSource: pipelineCacheSource)
-        guard unsafe context.isValid() else { return nil }
+        guard unsafe context.isValid() else {
+            NucleusLogger(subsystem: "vulkan-device").error(
+                "Graphite cannot record on \(selection.identity)")
+            return nil
+        }
         NucleusLogger(subsystem: "vulkan-device").info(
             "selected \(selection.identity); pipeline cache "
                 + (pipelineCachePath.map { path in
@@ -328,46 +332,47 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         #if os(Linux)
         var waits = clientAcquireWaits(clientSurfaceIDs)
         #else
-        var waits: [UInt] = []
+        var waits: [UInt64] = []
         #endif
         let result: nucleus.skia.SubmissionResult
         switch target.kind {
         case .swapchainColor:
             if let wait = target.waitSemaphore {
-                unsafe waits.append(UInt(bitPattern: UnsafeMutableRawPointer(wait.handle.raw)))
+                unsafe waits.append(
+                    UInt64(UInt(bitPattern: UnsafeMutableRawPointer(wait.handle.raw))))
             }
             let signal =
                 target.signalSemaphore.map {
-                    unsafe UInt(bitPattern: UnsafeMutableRawPointer($0.handle.raw))
+                    unsafe UInt64(UInt(bitPattern: UnsafeMutableRawPointer($0.handle.raw)))
                 } ?? 0
             result = unsafe graphiteContext.submitTransitioningTarget(
                 surface, recording, waits.span, signal,
-                VK_IMAGE_LAYOUT_PRESENT_SRC_KHR.rawValue, target.queueFamily,
+                VK.bits(VK_IMAGE_LAYOUT_PRESENT_SRC_KHR), target.queueFamily,
                 submissionSerial, true)
         case .drmScanoutCopySource:
             guard let signalSemaphore = target.signalSemaphore else {
                 return nucleus.skia.SubmissionResult()
             }
-            let signal = unsafe UInt(
-                bitPattern: UnsafeMutableRawPointer(signalSemaphore.handle.raw))
+            let signal = unsafe UInt64(
+                UInt(bitPattern: UnsafeMutableRawPointer(signalSemaphore.handle.raw)))
             result = unsafe graphiteContext.submitTransitioningTarget(
                 surface, recording, waits.span, signal,
-                VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL.rawValue, target.queueFamily,
+                VK.bits(VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL), target.queueFamily,
                 submissionSerial, true)
         case .drmScanout:
             guard let signalSemaphore = target.signalSemaphore else {
                 return nucleus.skia.SubmissionResult()
             }
-            let signal = unsafe UInt(
-                bitPattern: UnsafeMutableRawPointer(signalSemaphore.handle.raw))
+            let signal = unsafe UInt64(
+                UInt(bitPattern: UnsafeMutableRawPointer(signalSemaphore.handle.raw)))
             // The next reservation rewraps this image with the same layout.
             result = unsafe graphiteContext.submitTransitioningTarget(
                 surface, recording, waits.span, signal,
-                VK_IMAGE_LAYOUT_GENERAL.rawValue, target.queueFamily, submissionSerial, true)
+                VK.bits(VK_IMAGE_LAYOUT_GENERAL), target.queueFamily, submissionSerial, true)
         case .clientBackingStore:
             let signal =
                 target.signalSemaphore.map {
-                    unsafe UInt(bitPattern: UnsafeMutableRawPointer($0.handle.raw))
+                    unsafe UInt64(UInt(bitPattern: UnsafeMutableRawPointer($0.handle.raw)))
                 } ?? 0
             #if os(Linux)
             // The compositor can sample or scan out the exclusive DMA-BUF.
@@ -376,7 +381,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
             if let backing = target.clientBacking {
                 result = unsafe graphiteContext.submitTransitioningTarget(
                     surface, recording, waits.span, signal,
-                    VK_IMAGE_LAYOUT_GENERAL.rawValue, VK_QUEUE_FAMILY_FOREIGN_EXT,
+                    VK.bits(VK_IMAGE_LAYOUT_GENERAL), VK_QUEUE_FAMILY_FOREIGN_EXT,
                     submissionSerial, false)
                 if result.isOk() {
                     submittedBackings.append((submissionSerial, backing.image, backing.signal))
@@ -406,7 +411,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         #if os(Linux)
         let waits = clientAcquireWaits(clientSurfaceIDs)
         #else
-        let waits: [UInt] = []
+        let waits: [UInt64] = []
         #endif
         let result = unsafe graphiteContext.submitWithSemaphores(
             recording, waits.span, 0, submissionSerial, false)
@@ -421,10 +426,10 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
     #if os(Linux)
     /// The opaque bit patterns of the pending acquire semaphores of
     /// `clientSurfaceIDs`, borrowed for one submission.
-    private func clientAcquireWaits(_ clientSurfaceIDs: [UInt64]) -> [UInt] {
+    private func clientAcquireWaits(_ clientSurfaceIDs: [UInt64]) -> [UInt64] {
         clientSurfaceIDs.compactMap { id in
             guard let acquire = importedSurfaceImages[id]?.acquire else { return nil }
-            return unsafe UInt(bitPattern: UnsafeMutableRawPointer(acquire.semaphore))
+            return unsafe UInt64(UInt(bitPattern: UnsafeMutableRawPointer(acquire.semaphore)))
         }
     }
 
@@ -648,9 +653,10 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         guard let backing = importedSurfaceImages[clientSurfaceID] else { return nil }
         if let source = backing.source { return source }
         let source = unsafe ScanoutSource { [self, backing] recording, serial in
-            var waits: [UInt] = []
+            var waits: [UInt64] = []
             if let acquire = backing.acquire {
-                waits.append(unsafe UInt(bitPattern: UnsafeMutableRawPointer(acquire.semaphore)))
+                waits.append(
+                    unsafe UInt64(UInt(bitPattern: UnsafeMutableRawPointer(acquire.semaphore))))
             }
             let result = unsafe graphiteContext.submitWithSemaphores(
                 recording, waits.span, 0, serial, false)

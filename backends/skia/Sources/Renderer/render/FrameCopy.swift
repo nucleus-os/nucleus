@@ -117,6 +117,10 @@ package struct TakenFrameCopies: Sendable, Equatable {
         guard !rows.overflow else { return nil }
         let length = offset.addingReportingOverflow(rows.partialValue)
         guard !length.overflow else { return nil }
+        #if os(Windows)
+        // Windows has no descriptor-backed shared memory to copy into.
+        return nil
+        #else
         // Glibc imports the result as optional and Bionic as not, and Bionic
         // does not import `MAP_FAILED`: (void *)-1 on both.
         let result: UnsafeMutableRawPointer? = unsafe mmap(
@@ -129,6 +133,7 @@ package struct TakenFrameCopies: Sendable, Equatable {
         self.offset = offset
         self.stride = stride
         self.height = height
+        #endif
     }
 
     deinit {
@@ -137,7 +142,9 @@ package struct TakenFrameCopies: Sendable, Equatable {
 
     private func unmap() {
         guard let mapping = unsafe mapping else { return }
+        #if !os(Windows)
         unsafe munmap(mapping, mappedLength)
+        #endif
         unsafe self.mapping = nil
     }
 

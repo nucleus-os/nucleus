@@ -56,7 +56,7 @@ func product(name string) task.Task {
 			if len(sources) != len(patches) {
 				return identity.Inputs{}, fmt.Errorf("missing Dispatch patch for %s", name)
 			}
-			sdk, err := wincross.Digest(env.Workspace, env.Baseline)
+			sdk, err := wincross.Digest(env.Workspace)
 			if err != nil {
 				return identity.Inputs{}, err
 			}
@@ -116,7 +116,7 @@ func buildProduct(ctx context.Context, env *task.Env, dir, name string, patches 
 	for _, patch := range patches {
 		step(filepath.Base(patch), task.Generate, "/usr/bin/patch", "--batch", "--fuzz=0", "-p1", "-i", "/"+filepath.Base(patch))
 	}
-	layout := wincross.Layout(env.Baseline)
+	layout := wincross.Layout()
 	flags, ld := "/Brepro", "/manifest:no /Brepro"
 	for _, dir := range layout.Headers() {
 		flags += " -imsvc \"" + dir + "\""

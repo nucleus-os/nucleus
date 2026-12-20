@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/nucleus-os/nucleus/collider/internal/process"
-	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/winroot"
 )
 
@@ -29,13 +28,20 @@ const (
 	Mount = "/windows"
 )
 
+// Toolset and Kit are the versions of the C++ toolset and the Windows SDK
+// that TestWindowsProvision unpacks, which name their directories.
+const (
+	Toolset = "14.44.17.14"
+	Kit     = "10.0.26100.0"
+)
+
 // Layout is the trees as an action sees them, laid out as their installers
-// lay them out on Windows, under the versions the Windows role declares.
-func Layout(baseline role.Baseline) winroot.Layout {
+// lay them out on Windows.
+func Layout() winroot.Layout {
 	return winroot.Layout{
 		SDK: Mount + "/sdk", Resources: Mount + "/sdk/usr/lib/swift",
-		Toolset: Mount + "/toolset", ToolsetVersion: baseline.Windows.Toolset.Version,
-		Kit: Mount + "/kit", KitVersion: baseline.Windows.SDK.Version,
+		Toolset: Mount + "/ms/VC/Tools/MSVC/" + Toolset, ToolsetVersion: Toolset,
+		Kit: Mount + "/kit", KitVersion: Kit,
 	}
 }
 
@@ -46,8 +52,8 @@ func Bind(workspace string) process.Bind {
 
 // Read are the directories of the trees that an action reads, relative to
 // Directory.
-func Read(baseline role.Baseline) []string {
-	layout := Layout(baseline)
+func Read() []string {
+	layout := Layout()
 	var read []string
 	for _, dir := range append(append([]string{layout.SDK}, layout.Headers()...), layout.Libraries()...) {
 		read = append(read, strings.TrimPrefix(filepath.ToSlash(dir), Mount+"/"))
@@ -68,7 +74,7 @@ var files sync.Map
 // case aliases included: a repair of the local trees changes the key even
 // where their versions stay fixed. A file is read again only once its size
 // or time changed.
-func Digest(workspace string, baseline role.Baseline) (string, error) {
+func Digest(workspace string) (string, error) {
 	root := filepath.Join(workspace, Directory)
 	trees, err := os.OpenRoot(root)
 	if err != nil {
@@ -76,7 +82,7 @@ func Digest(workspace string, baseline role.Baseline) (string, error) {
 	}
 	defer trees.Close()
 	hash := sha256.New()
-	for _, dir := range Read(baseline) {
+	for _, dir := range Read() {
 		err = fs.WalkDir(trees.FS(), dir, func(name string, entry fs.DirEntry, err error) error {
 			if err != nil || entry.IsDir() {
 				return err

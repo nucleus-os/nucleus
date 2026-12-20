@@ -5,7 +5,9 @@ internal import RenderModel
 import SkiaGraphiteBridge
 import Synchronization
 
-#if canImport(Glibc)
+#if os(Windows)
+import WinSDK
+#elseif canImport(Glibc)
 import Glibc
 #elseif canImport(Android)
 import Android
@@ -362,16 +364,31 @@ import Darwin
         return ops
     }
 
-    /// The joinable warm-up thread. Darwin spells `pthread_t` as a pointer and
-    /// Glibc/Bionic as an integer; the handle is only ever joined.
+    /// The joinable warm-up thread. Darwin spells `pthread_t` as a pointer,
+    /// Glibc/Bionic as an integer and Windows has its own threads; the
+    /// handle is only ever joined.
     @safe private struct WorkerThread {
+        #if os(Windows)
+        private let handle: HANDLE
+        #else
         private let handle: pthread_t
+        #endif
 
         /// Start a worker running the `State` retained at `retainedState`,
         /// taking over that retain. Returns nil, leaving the retain with the
         /// caller, when no thread starts.
         static func start(retainedState: UnsafeMutableRawPointer) -> WorkerThread? {
-            #if canImport(Darwin)
+            #if os(Windows)
+            guard
+                let thread = unsafe CreateThread(
+                    nil, 0,
+                    { pointer in
+                        unsafe PipelineWarmup.WorkerThread.run(retainedState: pointer)
+                        return 0
+                    }, retainedState, 0, nil)
+            else { return nil }
+            return unsafe WorkerThread(handle: thread)
+            #elseif canImport(Darwin)
             var thread: pthread_t?
             let created = unsafe pthread_create(
                 &thread, nil,
@@ -400,7 +417,11 @@ import Darwin
         }
 
         func join() {
-            #if canImport(Darwin)
+            #if os(Windows)
+            let result = unsafe WaitForSingleObject(handle, INFINITE)
+            precondition(result == WAIT_OBJECT_0)
+            unsafe CloseHandle(handle)
+            #elseif canImport(Darwin)
             unsafe pthread_join(handle, nil)
             #else
             pthread_join(handle, nil)

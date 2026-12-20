@@ -5,6 +5,17 @@ static SDK needs the downstream engine core. Linux already cross-compiles
 and runs the [development experiments](../../graphics/native-render-qualification.md#windows-graphics-experiments)
 under Proton. The [native role](#builder) builds every Windows product.
 
+The Linux cross-build already reaches a running application ahead of the
+native role. `framework.WindowsHostFixtureApp.deployed.windows.linux-x86_64`
+links one static executable from the Windows Skia prebuilt, the shared
+Vulkan backend and `WindowsHost`, beside the `icudtl.dat` that Skia's
+Windows ICU maps from the executable's directory. Under Proton on the RTX
+4090 it opens a per-monitor-DPI `HWND`, presents through a Win32 surface
+swapchain at the monitor's refresh, and delivers pointer and key input to
+the fixture's button. Pacing uses a high-resolution waitable timer at the
+monitor's refresh; compositor-clock pacing stays with Phase 3. Phases 2–4
+judge this path against their gates once the native role builds it.
+
 ## Invariant
 
 A Nucleus application builds for Windows 11 on x86_64 from the same `App`,

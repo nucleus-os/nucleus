@@ -362,7 +362,7 @@ func (build Build) built(t task.Task) task.Task {
 			if err != nil {
 				return in, err
 			}
-			digest, err := wincross.Digest(env.Workspace, env.Baseline)
+			digest, err := wincross.Digest(env.Workspace)
 			if err != nil {
 				return in, err
 			}

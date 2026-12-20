@@ -8,7 +8,7 @@ private let header = """
     // shadow Swift stdlib or other modules; dispatch tables are typed against
     // the raw `PFN_vk*` function-pointer typedefs imported from VulkanC.
 
-    #if os(Linux) || os(Android)
+    #if os(Linux) || os(Android) || os(Windows)
     package import VulkanC
 
     /// Cast a loader-returned void function pointer to a typed PFN. Returns nil
@@ -384,6 +384,7 @@ final class Emitter {
             switch ext.protection {
             case nil: condition = ""
             case "VK_USE_PLATFORM_ANDROID_KHR": condition = "os(Android)"
+            case "VK_USE_PLATFORM_WIN32_KHR": condition = "os(Windows)"
             default: continue
             }
             for name in ext.requires.flatMap(\.commands) where guards[name] != "" {

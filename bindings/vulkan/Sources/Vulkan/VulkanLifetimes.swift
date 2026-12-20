@@ -3,7 +3,7 @@
 // destroyed only after the last child: no order of releases can reach a
 // destroyed parent.
 
-#if os(Linux) || os(Android)
+#if os(Linux) || os(Android) || os(Windows)
 import Synchronization
 package import VulkanC
 
@@ -75,13 +75,13 @@ package import VulkanC
         var info = unsafe VkDebugUtilsMessengerCreateInfoEXT()
         unsafe info.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT
         unsafe info.messageSeverity =
-            VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT.rawValue
-            | VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT.rawValue
+            VK.bits(VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT)
+            | VK.bits(VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT)
         // The layer's own findings; the loader's general messages about the
         // drivers it scans are not validation results.
         unsafe info.messageType =
-            VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT.rawValue
-            | VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT.rawValue
+            VK.bits(VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT)
+            | VK.bits(VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT)
         unsafe info.pfnUserCallback = { severity, _, data, user in
             guard let user = unsafe user else { return 0 }
             let report = unsafe Unmanaged<VulkanValidationReport>.fromOpaque(user)

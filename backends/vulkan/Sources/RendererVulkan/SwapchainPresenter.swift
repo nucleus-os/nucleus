@@ -1,5 +1,5 @@
 package import NucleusGraphics
-#if os(Linux) || os(Android)
+#if os(Linux) || os(Android) || os(Windows)
 import NucleusDiagnostics
 package import Renderer
 import Vulkan
@@ -273,7 +273,7 @@ package enum SwapchainStatus: Sendable {
 
         let wantPremultiplied =
             hasAlpha
-            && (caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR.rawValue)
+            && (caps.supportedCompositeAlpha & VK.bits(VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR))
                 != 0
         var info = unsafe VkSwapchainCreateInfoKHR()
         unsafe info.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR
@@ -295,8 +295,8 @@ package enum SwapchainStatus: Sendable {
         let timed = unsafe presentsAtAbsoluteTime && surfacePresentsAtAbsoluteTime(surface)
         if timed {
             unsafe info.flags |=
-                VK_SWAPCHAIN_CREATE_PRESENT_TIMING_BIT_EXT.rawValue
-                | VK_SWAPCHAIN_CREATE_PRESENT_ID_2_BIT_KHR.rawValue
+                VK.bits(VK_SWAPCHAIN_CREATE_PRESENT_TIMING_BIT_EXT)
+                | VK.bits(VK_SWAPCHAIN_CREATE_PRESENT_ID_2_BIT_KHR)
         }
 
         var handle: VkSwapchainKHR? = nil
@@ -528,11 +528,11 @@ package enum SwapchainStatus: Sendable {
         var timingInfo = unsafe VkPresentTimingInfoEXT()
         unsafe timingInfo.sType = VK_STRUCTURE_TYPE_PRESENT_TIMING_INFO_EXT
         unsafe timingInfo.flags =
-            VK_PRESENT_TIMING_INFO_PRESENT_AT_NEAREST_REFRESH_CYCLE_BIT_EXT.rawValue
+            VK.bits(VK_PRESENT_TIMING_INFO_PRESENT_AT_NEAREST_REFRESH_CYCLE_BIT_EXT)
         unsafe timingInfo.targetTime = targetTime
         unsafe timingInfo.timeDomainId = domain.id
         unsafe timingInfo.targetTimeDomainPresentStage =
-            VK_PRESENT_STAGE_IMAGE_FIRST_PIXEL_OUT_BIT_EXT.rawValue
+            VK.bits(VK_PRESENT_STAGE_IMAGE_FIRST_PIXEL_OUT_BIT_EXT)
         return withUnsafePointer(to: &presentID) { idPointer in
             var ids = unsafe VkPresentId2KHR()
             unsafe ids.swapchainCount = info.swapchainCount
@@ -562,7 +562,7 @@ package enum SwapchainStatus: Sendable {
         }
         var stage = unsafe VkSwapchainCalibratedTimestampInfoEXT()
         unsafe stage.swapchain = swapchain
-        unsafe stage.presentStage = VK_PRESENT_STAGE_IMAGE_FIRST_PIXEL_OUT_BIT_EXT.rawValue
+        unsafe stage.presentStage = VK.bits(VK_PRESENT_STAGE_IMAGE_FIRST_PIXEL_OUT_BIT_EXT)
         unsafe stage.timeDomainId = domain.id
         var timestamps: [UInt64] = [0, 0]
         var deviation: UInt64 = 0
@@ -679,7 +679,7 @@ package enum SwapchainStatus: Sendable {
             if result == VK_ERROR_DEVICE_LOST { slot.state = .failed }
         } else if !acquired.completionEnqueued {
             var waitSemaphore: VkSemaphore? = unsafe slot.acquireSemaphore
-            var waitStage = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT.rawValue
+            var waitStage = VK.bits(VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT)
             let submitted = withUnsafePointer(to: &waitSemaphore) { waitPointer in
                 withUnsafePointer(to: &waitStage) { stagePointer in
                     var info = unsafe VkSubmitInfo()

@@ -12,10 +12,16 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <utility>
+#if defined(_WIN32)
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#else
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#include <utility>
+#endif
 #include <vector>
 
 #if !defined(__APPLE__)
@@ -32,6 +38,8 @@
 #elif defined(__ANDROID__)
 #include "include/ports/SkFontMgr_android.h"
 #include "include/ports/SkFontScanner_FreeType.h"
+#elif defined(_WIN32)
+#include "include/ports/SkTypeface_win.h"
 #else
 #include "include/ports/SkFontMgr_fontconfig.h"
 #include "include/ports/SkFontScanner_FreeType.h"
@@ -310,6 +318,127 @@ skgpu::VulkanGetProc makeVulkanGetProc() {
 
 namespace {
 
+/// One open file of the pipeline cache, closed when it goes. Paths are
+/// UTF-8.
+class File {
+public:
+    File(const File &) = delete;
+    File &operator=(const File &) = delete;
+    File(File &&other) noexcept : handle_(other.handle_) { other.handle_ = invalid(); }
+    ~File() { close(); }
+
+#if defined(_WIN32)
+    using Handle = HANDLE;
+    static Handle invalid() { return INVALID_HANDLE_VALUE; }
+
+    static std::wstring wide(const std::string &path) {
+        int count = MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, nullptr, 0);
+        if (count <= 0) return {};
+        std::wstring result(static_cast<size_t>(count), L'\0');
+        MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, result.data(), count);
+        result.resize(static_cast<size_t>(count - 1));
+        return result;
+    }
+
+    static File read(const std::string &path) {
+        return File(CreateFileW(wide(path).c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                                OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+    }
+    static File create(const std::string &path) {
+        return File(CreateFileW(wide(path).c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                                FILE_ATTRIBUTE_NORMAL, nullptr));
+    }
+    uint64_t size() const {
+        LARGE_INTEGER size{};
+        if (!isOpen() || !GetFileSizeEx(handle_, &size) || size.QuadPart < 0) return 0;
+        return static_cast<uint64_t>(size.QuadPart);
+    }
+    bool readAll(char *bytes, size_t count) {
+        while (count > 0) {
+            DWORD chunk = static_cast<DWORD>(std::min<size_t>(count, 1u << 30));
+            DWORD n = 0;
+            if (!ReadFile(handle_, bytes, chunk, &n, nullptr) || n == 0) return false;
+            bytes += n;
+            count -= n;
+        }
+        return true;
+    }
+    bool writeAll(const uint8_t *bytes, size_t count) {
+        while (count > 0) {
+            DWORD chunk = static_cast<DWORD>(std::min<size_t>(count, 1u << 30));
+            DWORD n = 0;
+            if (!WriteFile(handle_, bytes, chunk, &n, nullptr) || n == 0) return false;
+            bytes += n;
+            count -= n;
+        }
+        return true;
+    }
+    bool flush() { return FlushFileBuffers(handle_) != 0; }
+    static bool replace(const std::string &from, const std::string &to) {
+        return MoveFileExW(wide(from).c_str(), wide(to).c_str(),
+                           MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+    }
+    static void remove(const std::string &path) { DeleteFileW(wide(path).c_str()); }
+    static unsigned long processID() { return GetCurrentProcessId(); }
+    bool isOpen() const { return handle_ != INVALID_HANDLE_VALUE; }
+
+private:
+    void close() {
+        if (isOpen()) CloseHandle(handle_);
+        handle_ = invalid();
+    }
+#else
+    using Handle = int;
+    static Handle invalid() { return -1; }
+
+    static File read(const std::string &path) {
+        return File(::open(path.c_str(), O_RDONLY | O_CLOEXEC));
+    }
+    static File create(const std::string &path) {
+        return File(::open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600));
+    }
+    uint64_t size() const {
+        struct stat info {};
+        if (!isOpen() || ::fstat(handle_, &info) != 0 || info.st_size < 0) return 0;
+        return static_cast<uint64_t>(info.st_size);
+    }
+    bool readAll(char *bytes, size_t count) {
+        while (count > 0) {
+            ssize_t n = ::read(handle_, bytes, count);
+            if (n <= 0) return false;
+            bytes += n;
+            count -= static_cast<size_t>(n);
+        }
+        return true;
+    }
+    bool writeAll(const uint8_t *bytes, size_t count) {
+        while (count > 0) {
+            ssize_t n = ::write(handle_, bytes, count);
+            if (n <= 0) return false;
+            bytes += n;
+            count -= static_cast<size_t>(n);
+        }
+        return true;
+    }
+    bool flush() { return ::fsync(handle_) == 0; }
+    static bool replace(const std::string &from, const std::string &to) {
+        return ::rename(from.c_str(), to.c_str()) == 0;
+    }
+    static void remove(const std::string &path) { ::unlink(path.c_str()); }
+    static long processID() { return static_cast<long>(::getpid()); }
+    bool isOpen() const { return handle_ >= 0; }
+
+private:
+    void close() {
+        if (isOpen()) ::close(handle_);
+        handle_ = invalid();
+    }
+#endif
+
+    explicit File(Handle handle) : handle_(handle) {}
+    Handle handle_;
+};
+
 /// A pipeline cache kept in one file. A store writes a sibling file and
 /// renames it over the cache, so a reader, another process included, sees
 /// the old cache or the new one whole. The driver validates what loads, so a
@@ -321,43 +450,31 @@ public:
 
     sk_sp<SkData> load() override {
         if (source_.empty()) return nullptr;
-        int fd = ::open(source_.c_str(), O_RDONLY | O_CLOEXEC);
-        if (fd < 0) return nullptr;
-        struct stat info {};
-        sk_sp<SkData> data;
         // A cache past this is not one Graphite wrote.
-        constexpr off_t limit = 256 << 20;
-        if (::fstat(fd, &info) == 0 && info.st_size > 0 && info.st_size <= limit) {
-            auto size = static_cast<size_t>(info.st_size);
-            sk_sp<SkData> read = SkData::MakeUninitialized(size);
-            size_t done = 0;
-            while (done < size) {
-                ssize_t n = ::read(fd, static_cast<char *>(read->writable_data()) + done,
-                                   size - done);
-                if (n <= 0) break;
-                done += static_cast<size_t>(n);
+        constexpr uint64_t limit = 256 << 20;
+        sk_sp<SkData> data;
+        File file = File::read(source_);
+        uint64_t size = file.size();
+        if (size > 0 && size <= limit) {
+            sk_sp<SkData> read = SkData::MakeUninitialized(static_cast<size_t>(size));
+            if (file.readAll(static_cast<char *>(read->writable_data()), read->size())) {
+                data = std::move(read);
             }
-            if (done == size) data = std::move(read);
         }
-        ::close(fd);
         loaded = data ? data->size() : 0;
         return data;
     }
 
     void store(const SkData &data) override {
-        std::string temporary = path_ + "." + std::to_string(::getpid()) + ".tmp";
-        int fd = ::open(temporary.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
-        if (fd < 0) return;
-        size_t done = 0;
-        while (done < data.size()) {
-            ssize_t n = ::write(fd, data.bytes() + done, data.size() - done);
-            if (n <= 0) break;
-            done += static_cast<size_t>(n);
+        std::string temporary = path_ + "." + std::to_string(File::processID()) + ".tmp";
+        bool written = false;
+        {
+            File file = File::create(temporary);
+            if (!file.isOpen()) return;
+            written = file.writeAll(data.bytes(), data.size()) && file.flush();
         }
-        bool written = done == data.size() && ::fsync(fd) == 0;
-        ::close(fd);
-        if (!written || ::rename(temporary.c_str(), path_.c_str()) != 0) {
-            ::unlink(temporary.c_str());
+        if (!written || !File::replace(temporary, path_)) {
+            File::remove(temporary);
         }
     }
 
@@ -734,6 +851,8 @@ sk_sp<SkFontMgr> svgFontManager() {
 #elif defined(__ANDROID__)
     static sk_sp<SkFontMgr> manager =
         SkFontMgr_New_Android(nullptr, SkFontScanner_Make_FreeType());
+#elif defined(_WIN32)
+    static sk_sp<SkFontMgr> manager = SkFontMgr_New_DirectWrite();
 #else
     static sk_sp<SkFontMgr> manager =
         SkFontMgr_New_FontConfig(nullptr, SkFontScanner_Make_FreeType());
@@ -1590,8 +1709,8 @@ SubmissionResult GraphiteContext::submitWaitingOnEvents(
 #if !defined(__APPLE__)
 SubmissionResult GraphiteContext::submitWithSemaphores(
     const Recording &recording,
-    std::span<const uintptr_t> waitSemaphores [[clang::noescape]],
-    uintptr_t signalSemaphore,
+    std::span<const SemaphoreHandle> waitSemaphores [[clang::noescape]],
+    SemaphoreHandle signalSemaphore,
     uint64_t submissionSerial, bool requestGpuTiming) const noexcept {
     return interopOr(SubmissionResult{
         .status = Status::submitFailed,
@@ -1611,7 +1730,7 @@ SubmissionResult GraphiteContext::submitWithSemaphores(
 
     std::vector<skgpu::graphite::BackendSemaphore> waits;
     waits.reserve(waitSemaphores.size());
-    for (uintptr_t waitSemaphore : waitSemaphores) {
+    for (SemaphoreHandle waitSemaphore : waitSemaphores) {
         if (waitSemaphore != 0) waits.push_back(
             skgpu::graphite::BackendSemaphores::MakeVulkan(
                 reinterpret_cast<VkSemaphore>(waitSemaphore)));
@@ -1642,8 +1761,8 @@ SubmissionResult GraphiteContext::submitWithSemaphores(
 
 SubmissionResult GraphiteContext::submitTransitioningTarget(
     const Surface &targetSurface, const Recording &recording,
-    std::span<const uintptr_t> waitSemaphores [[clang::noescape]],
-    uintptr_t signalSemaphore, uint32_t finalLayout, uint32_t queueFamily,
+    std::span<const SemaphoreHandle> waitSemaphores [[clang::noescape]],
+    SemaphoreHandle signalSemaphore, uint32_t finalLayout, uint32_t queueFamily,
     uint64_t submissionSerial, bool requestGpuTiming) const noexcept {
     return interopOr(SubmissionResult{
         .status = Status::submitFailed,
@@ -1676,7 +1795,7 @@ SubmissionResult GraphiteContext::submitTransitioningTarget(
     std::vector<skgpu::graphite::BackendSemaphore> waits;
     skgpu::graphite::BackendSemaphore signalSem;
     waits.reserve(waitSemaphores.size());
-    for (uintptr_t waitSemaphore : waitSemaphores) {
+    for (SemaphoreHandle waitSemaphore : waitSemaphores) {
         if (waitSemaphore != 0) waits.push_back(
             skgpu::graphite::BackendSemaphores::MakeVulkan(
                 reinterpret_cast<VkSemaphore>(waitSemaphore)));

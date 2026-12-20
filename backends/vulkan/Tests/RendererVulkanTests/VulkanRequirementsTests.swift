@@ -64,7 +64,7 @@ struct VulkanRequirementsTests {
                         queried = true
                         return supported
                     }
-                    let eligible = mode == .androidSwapchain && available == timing
+                    let eligible = mode == .swapchain && available == timing
                     let enabled = eligible && supported
                     #expect(queried == eligible)
                     #expect(selected.presentsAtAbsoluteTime == enabled)
@@ -152,9 +152,12 @@ struct VulkanRequirementsTests {
         arguments: VkRequirements.PresentationMode.allCases)
     func featureSelection(mode: VkRequirements.PresentationMode) {
         let contract = VkRequirements.contract(for: mode)
-        let android = mode == .androidSwapchain
-        #expect(contract.instanceExtensions.contains("VK_KHR_android_surface") == android)
-        #expect(contract.deviceExtensions.contains("VK_KHR_swapchain") == android)
+        let swapchain = mode == .swapchain
+        #expect(contract.instanceExtensions.contains("VK_KHR_surface") == swapchain)
+        #expect(
+            VkRequirements.nativeSurface.allSatisfy(contract.instanceExtensions.contains)
+                == (swapchain || VkRequirements.nativeSurface.isEmpty))
+        #expect(contract.deviceExtensions.contains("VK_KHR_swapchain") == swapchain)
         #expect(
             contract.deviceExtensions.contains("VK_EXT_external_memory_dma_buf")
                 == (mode == .dmaBuf))
@@ -185,7 +188,7 @@ struct VulkanRequirementsTests {
             #expect(!missing.contains(.synchronization2))
             #expect(missing.contains(.timelineSemaphore) == (bits & 2 == 0))
             #expect(missing.contains(.samplerYcbcrConversion) == (bits & 4 == 0))
-            #expect(missing.contains(.swapchainMaintenance1) == (android && bits & 8 == 0))
+            #expect(missing.contains(.swapchainMaintenance1) == (swapchain && bits & 8 == 0))
         }
     }
 

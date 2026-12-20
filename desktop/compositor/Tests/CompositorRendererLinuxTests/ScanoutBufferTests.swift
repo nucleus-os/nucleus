@@ -141,7 +141,7 @@ import VulkanC
                     unsafe pass.draw(
                         source, onto: surface, outputID: 1, pipeline: pipeline, repair: repair),
                     "conversion failed")
-                let waits = [UInt]()
+                let waits = [UInt64]()
                 let serial = UInt64(index + 1)
                 try requireTrue(
                     unsafe context.submitTransitioningTarget(

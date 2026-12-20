@@ -1,4 +1,4 @@
-#if os(Linux) || os(Android)
+#if os(Linux) || os(Android) || os(Windows)
 import Vulkan
 package import VulkanC
 
@@ -32,7 +32,7 @@ package struct VulkanDeviceIdentity: Sendable, Equatable, CustomStringConvertibl
         deviceName = unsafe fixedString(&properties.deviceName)
         vendorID = properties.vendorID
         deviceID = properties.deviceID
-        driverID = unsafe driver.driverID.rawValue
+        driverID = unsafe VK.bits(driver.driverID)
         driverName = unsafe fixedString(&driver.driverName)
         driverInfo = unsafe fixedString(&driver.driverInfo)
         driverVersion = properties.driverVersion

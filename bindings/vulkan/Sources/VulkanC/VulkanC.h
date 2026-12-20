@@ -27,6 +27,21 @@
 #include "vulkan/vulkan_android.h"
 #endif
 
+// On Windows the presentation backend is a Vulkan swapchain over an HWND.
+// The Win32 WSI declarations name Windows' own types.
+// Under modules the Windows types come from Swift's WinSDK module, which
+// Swift code imports for them too: <windows.h> is textual there, and the
+// WinSDK submodule that first includes each of its headers keeps the
+// declarations to itself.
+#if defined(_WIN32)
+#if __has_feature(modules)
+#pragma clang module import WinSDK
+#else
+#include <windows.h>
+#endif
+#include "vulkan/vulkan_win32.h"
+#endif
+
 // Import the Wayland WSI declarations when requested by a consumer. The platform header
 // forward-declares `struct wl_display` and `struct wl_surface`, so consumers may provide
 // their definitions by importing the Wayland client headers alongside this module.

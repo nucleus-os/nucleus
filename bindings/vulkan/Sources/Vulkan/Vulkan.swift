@@ -4,7 +4,7 @@
 // shadow Swift stdlib or other modules; dispatch tables are typed against
 // the raw `PFN_vk*` function-pointer typedefs imported from VulkanC.
 
-#if os(Linux) || os(Android)
+#if os(Linux) || os(Android) || os(Windows)
 package import VulkanC
 
 /// Cast a loader-returned void function pointer to a typed PFN. Returns nil
@@ -7080,6 +7080,12 @@ package enum VK {
             case vkGetPhysicalDeviceSurfaceCapabilitiesKHR
             case vkGetPhysicalDeviceSurfaceFormatsKHR
             case vkGetPhysicalDeviceSurfacePresentModesKHR
+            #if os(Windows)
+            case vkCreateWin32SurfaceKHR
+            #endif
+            #if os(Windows)
+            case vkGetPhysicalDeviceWin32PresentationSupportKHR
+            #endif
             case vkCreateDebugReportCallbackEXT
             case vkDestroyDebugReportCallbackEXT
             case vkDebugReportMessageEXT
@@ -7105,6 +7111,12 @@ package enum VK {
             case vkGetPhysicalDeviceExternalFenceProperties
             case vkGetPhysicalDeviceExternalFencePropertiesKHR
             case vkReleaseDisplayEXT
+            #if os(Windows)
+            case vkAcquireWinrtDisplayNV
+            #endif
+            #if os(Windows)
+            case vkGetWinrtDisplayNV
+            #endif
             case vkGetPhysicalDeviceSurfaceCapabilities2EXT
             case vkEnumeratePhysicalDeviceGroups
             case vkEnumeratePhysicalDeviceGroupsKHR
@@ -7122,6 +7134,9 @@ package enum VK {
             case vkDestroyDebugUtilsMessengerEXT
             case vkSubmitDebugUtilsMessageEXT
             case vkGetPhysicalDeviceCooperativeMatrixPropertiesNV
+            #if os(Windows)
+            case vkGetPhysicalDeviceSurfacePresentModes2EXT
+            #endif
             case vkEnumeratePhysicalDeviceQueueFamilyPerformanceQueryCountersKHR
             case vkGetPhysicalDeviceQueueFamilyPerformanceQueryPassesKHR
             case vkCreateHeadlessSurfaceEXT
@@ -7192,6 +7207,13 @@ package enum VK {
             PFN_vkGetPhysicalDeviceSurfaceFormatsKHR?
         package private(set) var vkGetPhysicalDeviceSurfacePresentModesKHR:
             PFN_vkGetPhysicalDeviceSurfacePresentModesKHR?
+        #if os(Windows)
+        package private(set) var vkCreateWin32SurfaceKHR: PFN_vkCreateWin32SurfaceKHR?
+        #endif
+        #if os(Windows)
+        package private(set) var vkGetPhysicalDeviceWin32PresentationSupportKHR:
+            PFN_vkGetPhysicalDeviceWin32PresentationSupportKHR?
+        #endif
         package private(set) var vkCreateDebugReportCallbackEXT: PFN_vkCreateDebugReportCallbackEXT?
         package private(set) var vkDestroyDebugReportCallbackEXT:
             PFN_vkDestroyDebugReportCallbackEXT?
@@ -7237,6 +7259,12 @@ package enum VK {
         package private(set) var vkGetPhysicalDeviceExternalFencePropertiesKHR:
             PFN_vkGetPhysicalDeviceExternalFencePropertiesKHR?
         package private(set) var vkReleaseDisplayEXT: PFN_vkReleaseDisplayEXT?
+        #if os(Windows)
+        package private(set) var vkAcquireWinrtDisplayNV: PFN_vkAcquireWinrtDisplayNV?
+        #endif
+        #if os(Windows)
+        package private(set) var vkGetWinrtDisplayNV: PFN_vkGetWinrtDisplayNV?
+        #endif
         package private(set) var vkGetPhysicalDeviceSurfaceCapabilities2EXT:
             PFN_vkGetPhysicalDeviceSurfaceCapabilities2EXT?
         package private(set) var vkEnumeratePhysicalDeviceGroups:
@@ -7268,6 +7296,10 @@ package enum VK {
         package private(set) var vkSubmitDebugUtilsMessageEXT: PFN_vkSubmitDebugUtilsMessageEXT?
         package private(set) var vkGetPhysicalDeviceCooperativeMatrixPropertiesNV:
             PFN_vkGetPhysicalDeviceCooperativeMatrixPropertiesNV?
+        #if os(Windows)
+        package private(set) var vkGetPhysicalDeviceSurfacePresentModes2EXT:
+            PFN_vkGetPhysicalDeviceSurfacePresentModes2EXT?
+        #endif
         package private(set) var vkEnumeratePhysicalDeviceQueueFamilyPerformanceQueryCountersKHR:
             PFN_vkEnumeratePhysicalDeviceQueueFamilyPerformanceQueryCountersKHR?
         package private(set) var vkGetPhysicalDeviceQueueFamilyPerformanceQueryPassesKHR:
@@ -7405,6 +7437,16 @@ package enum VK {
                 case .vkGetPhysicalDeviceSurfacePresentModesKHR:
                     unsafe self.vkGetPhysicalDeviceSurfacePresentModesKHR = vkLoad(
                         address, as: PFN_vkGetPhysicalDeviceSurfacePresentModesKHR.self)
+                #if os(Windows)
+                case .vkCreateWin32SurfaceKHR:
+                    unsafe self.vkCreateWin32SurfaceKHR = vkLoad(
+                        address, as: PFN_vkCreateWin32SurfaceKHR.self)
+                #endif
+                #if os(Windows)
+                case .vkGetPhysicalDeviceWin32PresentationSupportKHR:
+                    unsafe self.vkGetPhysicalDeviceWin32PresentationSupportKHR = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceWin32PresentationSupportKHR.self)
+                #endif
                 case .vkCreateDebugReportCallbackEXT:
                     unsafe self.vkCreateDebugReportCallbackEXT = vkLoad(
                         address, as: PFN_vkCreateDebugReportCallbackEXT.self)
@@ -7480,6 +7522,16 @@ package enum VK {
                 case .vkReleaseDisplayEXT:
                     unsafe self.vkReleaseDisplayEXT = vkLoad(
                         address, as: PFN_vkReleaseDisplayEXT.self)
+                #if os(Windows)
+                case .vkAcquireWinrtDisplayNV:
+                    unsafe self.vkAcquireWinrtDisplayNV = vkLoad(
+                        address, as: PFN_vkAcquireWinrtDisplayNV.self)
+                #endif
+                #if os(Windows)
+                case .vkGetWinrtDisplayNV:
+                    unsafe self.vkGetWinrtDisplayNV = vkLoad(
+                        address, as: PFN_vkGetWinrtDisplayNV.self)
+                #endif
                 case .vkGetPhysicalDeviceSurfaceCapabilities2EXT:
                     unsafe self.vkGetPhysicalDeviceSurfaceCapabilities2EXT = vkLoad(
                         address, as: PFN_vkGetPhysicalDeviceSurfaceCapabilities2EXT.self)
@@ -7531,6 +7583,11 @@ package enum VK {
                 case .vkGetPhysicalDeviceCooperativeMatrixPropertiesNV:
                     unsafe self.vkGetPhysicalDeviceCooperativeMatrixPropertiesNV = vkLoad(
                         address, as: PFN_vkGetPhysicalDeviceCooperativeMatrixPropertiesNV.self)
+                #if os(Windows)
+                case .vkGetPhysicalDeviceSurfacePresentModes2EXT:
+                    unsafe self.vkGetPhysicalDeviceSurfacePresentModes2EXT = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceSurfacePresentModes2EXT.self)
+                #endif
                 case .vkEnumeratePhysicalDeviceQueueFamilyPerformanceQueryCountersKHR:
                     unsafe self.vkEnumeratePhysicalDeviceQueueFamilyPerformanceQueryCountersKHR =
                         vkLoad(
@@ -7802,6 +7859,9 @@ package enum VK {
             case vkCmdDebugMarkerBeginEXT
             case vkCmdDebugMarkerEndEXT
             case vkCmdDebugMarkerInsertEXT
+            #if os(Windows)
+            case vkGetMemoryWin32HandleNV
+            #endif
             case vkCmdExecuteGeneratedCommandsNV
             case vkCmdPreprocessGeneratedCommandsNV
             case vkCmdBindPipelineShaderGroupNV
@@ -7821,11 +7881,29 @@ package enum VK {
             case vkCmdPushDescriptorSetKHR
             case vkTrimCommandPool
             case vkTrimCommandPoolKHR
+            #if os(Windows)
+            case vkGetMemoryWin32HandleKHR
+            #endif
+            #if os(Windows)
+            case vkGetMemoryWin32HandlePropertiesKHR
+            #endif
             case vkGetMemoryFdKHR
             case vkGetMemoryFdPropertiesKHR
             case vkGetMemoryRemoteAddressNV
+            #if os(Windows)
+            case vkGetSemaphoreWin32HandleKHR
+            #endif
+            #if os(Windows)
+            case vkImportSemaphoreWin32HandleKHR
+            #endif
             case vkGetSemaphoreFdKHR
             case vkImportSemaphoreFdKHR
+            #if os(Windows)
+            case vkGetFenceWin32HandleKHR
+            #endif
+            #if os(Windows)
+            case vkImportFenceWin32HandleKHR
+            #endif
             case vkGetFenceFdKHR
             case vkImportFenceFdKHR
             case vkDisplayPowerControlEXT
@@ -7981,6 +8059,15 @@ package enum VK {
             case vkGetImageViewHandle64NVX
             case vkGetImageViewAddressNVX
             case vkGetDeviceCombinedImageSamplerIndexNVX
+            #if os(Windows)
+            case vkGetDeviceGroupSurfacePresentModes2EXT
+            #endif
+            #if os(Windows)
+            case vkAcquireFullScreenExclusiveModeEXT
+            #endif
+            #if os(Windows)
+            case vkReleaseFullScreenExclusiveModeEXT
+            #endif
             case vkAcquireProfilingLockKHR
             case vkReleaseProfilingLockKHR
             case vkGetImageDrmFormatModifierPropertiesEXT
@@ -8479,6 +8566,9 @@ package enum VK {
         package private(set) var vkCmdDebugMarkerBeginEXT: PFN_vkCmdDebugMarkerBeginEXT?
         package private(set) var vkCmdDebugMarkerEndEXT: PFN_vkCmdDebugMarkerEndEXT?
         package private(set) var vkCmdDebugMarkerInsertEXT: PFN_vkCmdDebugMarkerInsertEXT?
+        #if os(Windows)
+        package private(set) var vkGetMemoryWin32HandleNV: PFN_vkGetMemoryWin32HandleNV?
+        #endif
         package private(set) var vkCmdExecuteGeneratedCommandsNV:
             PFN_vkCmdExecuteGeneratedCommandsNV?
         package private(set) var vkCmdPreprocessGeneratedCommandsNV:
@@ -8512,11 +8602,31 @@ package enum VK {
         package private(set) var vkCmdPushDescriptorSetKHR: PFN_vkCmdPushDescriptorSetKHR?
         package private(set) var vkTrimCommandPool: PFN_vkTrimCommandPool?
         package private(set) var vkTrimCommandPoolKHR: PFN_vkTrimCommandPoolKHR?
+        #if os(Windows)
+        package private(set) var vkGetMemoryWin32HandleKHR: PFN_vkGetMemoryWin32HandleKHR?
+        #endif
+        #if os(Windows)
+        package private(set) var vkGetMemoryWin32HandlePropertiesKHR:
+            PFN_vkGetMemoryWin32HandlePropertiesKHR?
+        #endif
         package private(set) var vkGetMemoryFdKHR: PFN_vkGetMemoryFdKHR?
         package private(set) var vkGetMemoryFdPropertiesKHR: PFN_vkGetMemoryFdPropertiesKHR?
         package private(set) var vkGetMemoryRemoteAddressNV: PFN_vkGetMemoryRemoteAddressNV?
+        #if os(Windows)
+        package private(set) var vkGetSemaphoreWin32HandleKHR: PFN_vkGetSemaphoreWin32HandleKHR?
+        #endif
+        #if os(Windows)
+        package private(set) var vkImportSemaphoreWin32HandleKHR:
+            PFN_vkImportSemaphoreWin32HandleKHR?
+        #endif
         package private(set) var vkGetSemaphoreFdKHR: PFN_vkGetSemaphoreFdKHR?
         package private(set) var vkImportSemaphoreFdKHR: PFN_vkImportSemaphoreFdKHR?
+        #if os(Windows)
+        package private(set) var vkGetFenceWin32HandleKHR: PFN_vkGetFenceWin32HandleKHR?
+        #endif
+        #if os(Windows)
+        package private(set) var vkImportFenceWin32HandleKHR: PFN_vkImportFenceWin32HandleKHR?
+        #endif
         package private(set) var vkGetFenceFdKHR: PFN_vkGetFenceFdKHR?
         package private(set) var vkImportFenceFdKHR: PFN_vkImportFenceFdKHR?
         package private(set) var vkDisplayPowerControlEXT: PFN_vkDisplayPowerControlEXT?
@@ -8739,6 +8849,18 @@ package enum VK {
         package private(set) var vkGetImageViewAddressNVX: PFN_vkGetImageViewAddressNVX?
         package private(set) var vkGetDeviceCombinedImageSamplerIndexNVX:
             PFN_vkGetDeviceCombinedImageSamplerIndexNVX?
+        #if os(Windows)
+        package private(set) var vkGetDeviceGroupSurfacePresentModes2EXT:
+            PFN_vkGetDeviceGroupSurfacePresentModes2EXT?
+        #endif
+        #if os(Windows)
+        package private(set) var vkAcquireFullScreenExclusiveModeEXT:
+            PFN_vkAcquireFullScreenExclusiveModeEXT?
+        #endif
+        #if os(Windows)
+        package private(set) var vkReleaseFullScreenExclusiveModeEXT:
+            PFN_vkReleaseFullScreenExclusiveModeEXT?
+        #endif
         package private(set) var vkAcquireProfilingLockKHR: PFN_vkAcquireProfilingLockKHR?
         package private(set) var vkReleaseProfilingLockKHR: PFN_vkReleaseProfilingLockKHR?
         package private(set) var vkGetImageDrmFormatModifierPropertiesEXT:
@@ -9606,6 +9728,11 @@ package enum VK {
                 case .vkCmdDebugMarkerInsertEXT:
                     unsafe self.vkCmdDebugMarkerInsertEXT = vkLoad(
                         address, as: PFN_vkCmdDebugMarkerInsertEXT.self)
+                #if os(Windows)
+                case .vkGetMemoryWin32HandleNV:
+                    unsafe self.vkGetMemoryWin32HandleNV = vkLoad(
+                        address, as: PFN_vkGetMemoryWin32HandleNV.self)
+                #endif
                 case .vkCmdExecuteGeneratedCommandsNV:
                     unsafe self.vkCmdExecuteGeneratedCommandsNV = vkLoad(
                         address, as: PFN_vkCmdExecuteGeneratedCommandsNV.self)
@@ -9662,6 +9789,16 @@ package enum VK {
                 case .vkTrimCommandPoolKHR:
                     unsafe self.vkTrimCommandPoolKHR = vkLoad(
                         address, as: PFN_vkTrimCommandPoolKHR.self)
+                #if os(Windows)
+                case .vkGetMemoryWin32HandleKHR:
+                    unsafe self.vkGetMemoryWin32HandleKHR = vkLoad(
+                        address, as: PFN_vkGetMemoryWin32HandleKHR.self)
+                #endif
+                #if os(Windows)
+                case .vkGetMemoryWin32HandlePropertiesKHR:
+                    unsafe self.vkGetMemoryWin32HandlePropertiesKHR = vkLoad(
+                        address, as: PFN_vkGetMemoryWin32HandlePropertiesKHR.self)
+                #endif
                 case .vkGetMemoryFdKHR:
                     unsafe self.vkGetMemoryFdKHR = vkLoad(address, as: PFN_vkGetMemoryFdKHR.self)
                 case .vkGetMemoryFdPropertiesKHR:
@@ -9670,12 +9807,32 @@ package enum VK {
                 case .vkGetMemoryRemoteAddressNV:
                     unsafe self.vkGetMemoryRemoteAddressNV = vkLoad(
                         address, as: PFN_vkGetMemoryRemoteAddressNV.self)
+                #if os(Windows)
+                case .vkGetSemaphoreWin32HandleKHR:
+                    unsafe self.vkGetSemaphoreWin32HandleKHR = vkLoad(
+                        address, as: PFN_vkGetSemaphoreWin32HandleKHR.self)
+                #endif
+                #if os(Windows)
+                case .vkImportSemaphoreWin32HandleKHR:
+                    unsafe self.vkImportSemaphoreWin32HandleKHR = vkLoad(
+                        address, as: PFN_vkImportSemaphoreWin32HandleKHR.self)
+                #endif
                 case .vkGetSemaphoreFdKHR:
                     unsafe self.vkGetSemaphoreFdKHR = vkLoad(
                         address, as: PFN_vkGetSemaphoreFdKHR.self)
                 case .vkImportSemaphoreFdKHR:
                     unsafe self.vkImportSemaphoreFdKHR = vkLoad(
                         address, as: PFN_vkImportSemaphoreFdKHR.self)
+                #if os(Windows)
+                case .vkGetFenceWin32HandleKHR:
+                    unsafe self.vkGetFenceWin32HandleKHR = vkLoad(
+                        address, as: PFN_vkGetFenceWin32HandleKHR.self)
+                #endif
+                #if os(Windows)
+                case .vkImportFenceWin32HandleKHR:
+                    unsafe self.vkImportFenceWin32HandleKHR = vkLoad(
+                        address, as: PFN_vkImportFenceWin32HandleKHR.self)
+                #endif
                 case .vkGetFenceFdKHR:
                     unsafe self.vkGetFenceFdKHR = vkLoad(address, as: PFN_vkGetFenceFdKHR.self)
                 case .vkImportFenceFdKHR:
@@ -10125,6 +10282,21 @@ package enum VK {
                 case .vkGetDeviceCombinedImageSamplerIndexNVX:
                     unsafe self.vkGetDeviceCombinedImageSamplerIndexNVX = vkLoad(
                         address, as: PFN_vkGetDeviceCombinedImageSamplerIndexNVX.self)
+                #if os(Windows)
+                case .vkGetDeviceGroupSurfacePresentModes2EXT:
+                    unsafe self.vkGetDeviceGroupSurfacePresentModes2EXT = vkLoad(
+                        address, as: PFN_vkGetDeviceGroupSurfacePresentModes2EXT.self)
+                #endif
+                #if os(Windows)
+                case .vkAcquireFullScreenExclusiveModeEXT:
+                    unsafe self.vkAcquireFullScreenExclusiveModeEXT = vkLoad(
+                        address, as: PFN_vkAcquireFullScreenExclusiveModeEXT.self)
+                #endif
+                #if os(Windows)
+                case .vkReleaseFullScreenExclusiveModeEXT:
+                    unsafe self.vkReleaseFullScreenExclusiveModeEXT = vkLoad(
+                        address, as: PFN_vkReleaseFullScreenExclusiveModeEXT.self)
+                #endif
                 case .vkAcquireProfilingLockKHR:
                     unsafe self.vkAcquireProfilingLockKHR = vkLoad(
                         address, as: PFN_vkAcquireProfilingLockKHR.self)

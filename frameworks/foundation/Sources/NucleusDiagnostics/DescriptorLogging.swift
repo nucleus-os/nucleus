@@ -1,7 +1,9 @@
-#if canImport(Glibc) || canImport(Android) || canImport(Darwin)
+#if canImport(Glibc) || canImport(Android) || canImport(Darwin) || os(Windows)
 internal import NucleusSynchronization
 
-#if canImport(Glibc)
+#if os(Windows)
+import ucrt
+#elseif canImport(Glibc)
 import Glibc
 #elseif canImport(Android)
 import Android
@@ -39,15 +41,22 @@ extension NucleusLogging {
                 guard var cursor = buffer.baseAddress else { return }
                 var remaining = buffer.count
                 while remaining > 0 {
+                    #if os(Windows)
+                    // The C runtime's descriptors, where 2 is standard error.
+                    let written = Int(
+                        unsafe _write(descriptor, cursor, UInt32(clamping: remaining)))
+                    #else
                     let written = unsafe write(descriptor, cursor, remaining)
-                    if written > 0 {
-                        unsafe cursor = unsafe cursor.advanced(by: written)
-                        remaining -= written
-                    } else if written < 0 && errno == EINTR {
-                        continue
-                    } else {
+                    #endif
+                    guard written > 0 else {
+                        #if !os(Windows)
+                        // Windows writes are not interrupted by signals.
+                        if written < 0 && errno == EINTR { continue }
+                        #endif
                         return
                     }
+                    unsafe cursor = unsafe cursor.advanced(by: written)
+                    remaining -= written
                 }
             }
         }

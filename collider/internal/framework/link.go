@@ -341,6 +341,10 @@ type program struct {
 	Sanitizer string   `json:"sanitizer,omitempty"`
 	Units     []string `json:"units,omitempty"`
 	System    []string `json:"system,omitempty"`
+	// Loaders are the system libraries of a Windows program, whose import
+	// libraries the link makes from the module definitions beside their
+	// module maps.
+	Loaders []string `json:"loaders,omitempty"`
 	// Members are the libraries a static program links by their objects,
 	// in place of Units.
 	Members []member `json:"members,omitempty"`
@@ -367,6 +371,13 @@ func (build Build) program(module Module) program {
 		Swift: build.Configuration.Swift, Cxx: module.Cxx, Sanitizer: build.Configuration.Sanitizer,
 		Units: build.units(dependencies), System: build.system(dependencies),
 		Executables: build.executables(module),
+	}
+	if build.Platform() == Windows {
+		for _, name := range dependencies {
+			if build.Graph.Module(name).Kind == SystemLibrary {
+				p.Loaders = append(p.Loaders, name)
+			}
+		}
 	}
 	if build.Configuration.Static {
 		p.Units, p.LTO, p.Static = nil, build.Configuration.LTO, build.Configuration.Link
@@ -396,6 +407,9 @@ func (build Build) product(module Module) task.Task {
 	for _, member := range p.Members {
 		needs = append(needs, p.compileTask(member.Module))
 	}
+	for _, loader := range p.Loaders {
+		needs = append(needs, p.compileTask(loader))
+	}
 	for _, tree := range []string{p.Skia, p.Testing} {
 		if tree != "" {
 			needs = append(needs, tree)
@@ -419,6 +433,11 @@ func (build Build) product(module Module) task.Task {
 			}
 			for _, member := range p.Members {
 				if err := Consume(env, consumed, "objects", p.compileTask(member.Module)); err != nil {
+					return identity.Inputs{}, err
+				}
+			}
+			for _, loader := range p.Loaders {
+				if err := Consume(env, consumed, "interface", p.compileTask(loader)); err != nil {
 					return identity.Inputs{}, err
 				}
 			}
@@ -503,6 +522,11 @@ func (p program) run(ctx context.Context, env *task.Env, directory string) (map[
 		}
 		own = append(own, "-L", overlays)
 	}
+	loaders, err := p.importLibraries(ctx, env, chain, directory)
+	if err != nil {
+		return nil, err
+	}
+	own = append(own, loaders...)
 	linked, err := linkFlags(ctx, env, chain, p.variant, p.Units, p.System, own)
 	if err != nil {
 		return nil, err
@@ -556,6 +580,12 @@ func (p program) run(ctx context.Context, env *task.Env, directory string) (map[
 		tree, err := env.Tree(ctx, p.Skia)
 		if err != nil {
 			return nil, err
+		}
+		// What Skia reads at run time from beside the program.
+		if runtime := filepath.Join(tree, "bin"); exists(runtime) {
+			if err := os.CopyFS(bin, os.DirFS(runtime)); err != nil {
+				return nil, err
+			}
 		}
 		// swiftc moves plain -l options ahead of the archives' group.
 		for _, flag := range skiaLink(chain.platform, filepath.Join(tree, "lib")) {
@@ -734,3 +764,50 @@ import Glibc
     _exit(128 + SIGABRT)
 }
 `
+
+// importLibraries makes the import library of each of the program's system
+// libraries that names its DLL's exports in a module definition: a module
+// map names the library its importers link, and Windows links a DLL through
+// an import library, which neither Windows nor its SDK supplies for every
+// DLL a program loads. The flags reach the libraries made.
+func (p program) importLibraries(ctx context.Context, env *task.Env, chain toolchain, directory string) ([]string, error) {
+	if len(p.Loaders) == 0 {
+		return nil, nil
+	}
+	made := filepath.Join(directory, "loaders")
+	var actions []task.Action
+	for _, loader := range p.Loaders {
+		path, err := env.Fetch(ctx, p.compileTask(loader), "interface")
+		if err != nil {
+			return nil, err
+		}
+		extracted := filepath.Join(directory, "loaders", p.compileTask(loader))
+		if err := os.MkdirAll(filepath.Dir(extracted), 0755); err != nil {
+			return nil, err
+		}
+		if err := archive.Extract(path, extracted); err != nil {
+			return nil, err
+		}
+		definitions, err := filepath.Glob(filepath.Join(extracted, "*.def"))
+		if err != nil {
+			return nil, err
+		}
+		for _, definition := range definitions {
+			if err := os.MkdirAll(made, 0755); err != nil {
+				return nil, err
+			}
+			library := filepath.Join(made, strings.TrimSuffix(filepath.Base(definition), ".def")+".lib")
+			actions = append(actions, task.Action{
+				Name: p.productTask(p.Module) + ".loader." + filepath.Base(definition), Class: task.Link,
+				Command: chain.command(chain.linker, directory, "/lib", "/machine:x64", "/def:"+definition, "/out:"+library),
+			})
+		}
+	}
+	if len(actions) == 0 {
+		return nil, nil
+	}
+	if err := env.Execute(ctx, actions); err != nil {
+		return nil, err
+	}
+	return []string{"-L", made}, nil
+}

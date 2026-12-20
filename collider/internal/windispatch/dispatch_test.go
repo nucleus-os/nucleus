@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
-	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 	"github.com/nucleus-os/nucleus/collider/internal/wincross"
 )
@@ -30,7 +29,7 @@ func TestDispatchInvalidation(t *testing.T) {
 		}
 	}
 	const sdk = wincross.Directory + "/"
-	read := wincross.Read(role.Baseline{})
+	read := wincross.Read()
 	for _, dir := range read {
 		write(sdk+dir+"/input", "original")
 	}

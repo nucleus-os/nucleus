@@ -25,6 +25,13 @@ var skiaThirdParty = []string{
 	"expat", "zlib", "wuffs", "dng_sdk", "piex",
 }
 
+// skiaWindowsThirdParty are the third-party libraries of the Windows
+// prebuilt, which reads raw images without the DNG SDK.
+var skiaWindowsThirdParty = []string{
+	"harfbuzz", "icu", "libpng", "libjpeg", "libjpeg12", "libjpeg16", "libwebp", "libwebp_sse41",
+	"expat", "zlib", "wuffs",
+}
+
 func libraries(names []string) []string {
 	flags := make([]string, len(names))
 	for i, name := range names {
@@ -38,6 +45,18 @@ func libraries(names []string) []string {
 // whole, so whatever Skia symbol a client of the unit reaches, the unit
 // defines it once.
 func skiaLink(platform Platform, lib string) []string {
+	if platform == Windows {
+		// A Windows program links Skia into itself, and lld-link searches
+		// every archive until nothing new resolves, so their order is free
+		// and each object loads once. Skia's module archives repeat the core
+		// objects they depend on, which a whole load would define twice.
+		// Windows names some archives with a lib prefix.
+		var flags []string
+		for _, name := range append(append([]string{skiaWhole}, others()...), skiaWindowsThirdParty...) {
+			flags = append(flags, filepath.Join(lib, name+".lib"))
+		}
+		return append(flags, SkiaSystemLink(platform)...)
+	}
 	if platform == MacOS {
 		flags := []string{"-Xlinker", "-force_load", "-Xlinker", filepath.Join(lib, "lib"+skiaWhole+".a"), "-L", lib}
 		return append(append(append(flags, libraries(others())...), libraries(skiaThirdParty)...), SkiaSystemLink(platform)...)
@@ -51,6 +70,13 @@ func skiaLink(platform Platform, lib string) []string {
 // on platform, which whatever links Skia, a framework or an SDK client,
 // links too.
 func SkiaSystemLink(platform Platform) []string {
+	if platform == Windows {
+		var flags []string
+		for _, name := range []string{"dwrite", "user32", "gdi32", "ole32", "advapi32"} {
+			flags = append(flags, "-Xlinker", "/defaultlib:"+name+".lib")
+		}
+		return flags
+	}
 	if platform == MacOS {
 		return []string{"-framework", "Metal", "-framework", "Foundation", "-framework", "CoreFoundation",
 			"-framework", "CoreGraphics", "-framework", "CoreText", "-framework", "ApplicationServices",

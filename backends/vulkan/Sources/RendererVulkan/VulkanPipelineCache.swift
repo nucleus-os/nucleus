@@ -1,10 +1,12 @@
-#if os(Linux) || os(Android)
+#if os(Linux) || os(Android) || os(Windows)
 import NucleusDiagnostics
 
 #if canImport(Glibc)
 import Glibc
 #elseif canImport(Android)
 import Android
+#elseif os(Windows)
+import WinSDK
 #endif
 
 /// Where a process keeps the renderer's Vulkan pipeline caches between runs:
@@ -21,9 +23,16 @@ package struct VulkanPipelineCache: Sendable, Equatable {
     }
 
     /// The user's cache directory: `$XDG_CACHE_HOME/nucleus/pipelines`, or
-    /// `~/.cache/nucleus/pipelines` without it. Nil when neither variable
-    /// names an absolute path.
+    /// `~/.cache/nucleus/pipelines` without it, and
+    /// `%LOCALAPPDATA%/nucleus/pipelines` on Windows. Nil when no variable
+    /// names the directory.
     package static func user() -> VulkanPipelineCache? {
+        #if os(Windows)
+        if let local = environment("LOCALAPPDATA") {
+            return VulkanPipelineCache(directory: local + "/nucleus/pipelines")
+        }
+        return nil
+        #else
         if let cache = environment("XDG_CACHE_HOME"), cache.hasPrefix("/") {
             return VulkanPipelineCache(directory: cache + "/nucleus/pipelines")
         }
@@ -31,6 +40,7 @@ package struct VulkanPipelineCache: Sendable, Equatable {
             return VulkanPipelineCache(directory: home + "/.cache/nucleus/pipelines")
         }
         return nil
+        #endif
     }
 
     /// The cache file for this program on `device`, after creating the
@@ -44,7 +54,8 @@ package struct VulkanPipelineCache: Sendable, Equatable {
             return nil
         }
         let program =
-            CommandLine.arguments.first.flatMap { $0.split(separator: "/").last }
+            CommandLine.arguments.first
+            .flatMap { $0.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last }
             .map(String.init) ?? ""
         let name = program.isEmpty ? "renderer" : program
         return directory + "/" + name + Self.suffix(for: device)
@@ -58,6 +69,28 @@ package struct VulkanPipelineCache: Sendable, Equatable {
     func source(for device: VulkanDeviceIdentity) -> String? {
         guard let own = path(for: device) else { return nil }
         if Self.modified(own, writtenBy: device) != nil { return own }
+        #if os(Windows)
+        let suffix = Self.suffix(for: device)
+        var entry = WIN32_FIND_DATAW()
+        let search = unsafe Self.wide(directory + "/*" + suffix) {
+            unsafe FindFirstFileW($0, &entry)
+        }
+        guard let search = unsafe search, unsafe search != INVALID_HANDLE_VALUE else { return nil }
+        defer { _ = unsafe FindClose(search) }
+        var newest: (path: String, modified: UInt64)?
+        repeat {
+            let name = withUnsafeBytes(of: entry.cFileName) { bytes in
+                let units = unsafe bytes.bindMemory(to: UInt16.self)
+                return unsafe String(decoding: units.prefix { $0 != 0 }, as: UTF16.self)
+            }
+            let path = directory + "/" + name
+            guard let modified = Self.modified(path, writtenBy: device),
+                modified > newest?.modified ?? 0
+            else { continue }
+            newest = (path, modified)
+        } while unsafe FindNextFileW(search, &entry)
+        return newest?.path
+        #else
         guard let entries = unsafe opendir(directory) else { return nil }
         defer { unsafe closedir(entries) }
         let suffix = Self.suffix(for: device)
@@ -77,6 +110,7 @@ package struct VulkanPipelineCache: Sendable, Equatable {
             newest = (path, modified)
         }
         return newest?.path
+        #endif
     }
 
     /// What ends the name of every program's cache for `device`.
@@ -87,25 +121,71 @@ package struct VulkanPipelineCache: Sendable, Equatable {
     /// When the cache at `path` was last stored, if `device`'s driver wrote
     /// it: its header names the vendor, the device and the driver's cache
     /// identity, and the driver loads nothing from one that names others.
+    #if os(Windows)
+    private static func modified(
+        _ path: String, writtenBy device: VulkanDeviceIdentity
+    ) -> UInt64? {
+        let file = unsafe wide(path) {
+            unsafe CreateFileW(
+                $0, GENERIC_READ, DWORD(FILE_SHARE_READ | FILE_SHARE_DELETE), nil,
+                DWORD(OPEN_EXISTING), DWORD(FILE_ATTRIBUTE_NORMAL), nil)
+        }
+        guard let file = unsafe file, unsafe file != INVALID_HANDLE_VALUE else { return nil }
+        defer { _ = unsafe CloseHandle(file) }
+        var header = [UInt8](repeating: 0, count: 32)
+        var count: DWORD = 0
+        let read = header.withUnsafeMutableBytes {
+            unsafe ReadFile(file, $0.baseAddress, DWORD($0.count), &count, nil)
+        }
+        guard read, count == header.count, written(header, by: device) else { return nil }
+        var stored = FILETIME()
+        guard unsafe GetFileTime(file, nil, nil, &stored) else { return nil }
+        return UInt64(stored.dwHighDateTime) << 32 | UInt64(stored.dwLowDateTime)
+    }
+
+    /// Create `path` and its parents. Creating a drive or a directory that
+    /// exists fails, so only the result decides.
+    private static func makeDirectories(_ path: String) -> Bool {
+        var prefix = ""
+        for component in path.split(whereSeparator: { $0 == "/" || $0 == "\\" }) {
+            prefix += prefix.isEmpty ? String(component) : "/" + component
+            _ = unsafe wide(prefix) { unsafe CreateDirectoryW($0, nil) }
+        }
+        let attributes = unsafe wide(path) { unsafe GetFileAttributesW($0) }
+        return attributes != INVALID_FILE_ATTRIBUTES
+            && attributes & DWORD(FILE_ATTRIBUTE_DIRECTORY) != 0
+    }
+
+    private static func environment(_ name: String) -> String? {
+        unsafe wide(name) { name in
+            let capacity = unsafe GetEnvironmentVariableW(name, nil, 0)
+            guard capacity > 1 else { return nil }
+            var value = [UInt16](repeating: 0, count: Int(capacity))
+            let count = unsafe GetEnvironmentVariableW(name, &value, capacity)
+            guard count > 0, count < capacity else { return nil }
+            return String(decoding: value[..<Int(count)], as: UTF16.self)
+        }
+    }
+
+    /// Call `body` with `string` as a NUL-terminated UTF-16 path.
+    private static func wide<Result>(
+        _ string: String, _ body: (UnsafePointer<UInt16>) -> Result
+    ) -> Result {
+        string.withCString(encodedAs: UTF16.self, body)
+    }
+    #else
     private static func modified(
         _ path: String, writtenBy device: VulkanDeviceIdentity
     ) -> timespec? {
         let descriptor = unsafe open(path, O_RDONLY | O_CLOEXEC)
         guard descriptor >= 0 else { return nil }
         defer { close(descriptor) }
-        // VkPipelineCacheHeaderVersionOne: its size, its version, the vendor,
-        // the device, then the driver's sixteen bytes.
         var header = [UInt8](repeating: 0, count: 32)
         let count = header.withUnsafeMutableBytes {
             unsafe read(descriptor, $0.baseAddress, $0.count)
         }
         guard count == header.count else { return nil }
-        func word(_ offset: Int) -> UInt32 {
-            (0..<4).reduce(0) { $0 | UInt32(header[offset + $1]) << UInt32(8 * $1) }
-        }
-        guard word(0) == 32, word(4) == 1, word(8) == device.vendorID,
-            word(12) == device.deviceID, Array(header[16...]) == device.pipelineCacheUUID
-        else { return nil }
+        guard written(header, by: device) else { return nil }
         var status = stat()
         guard unsafe fstat(descriptor, &status) == 0 else { return nil }
         return status.st_mtim
@@ -124,6 +204,18 @@ package struct VulkanPipelineCache: Sendable, Equatable {
         guard let value = unsafe getenv(name) else { return nil }
         let string = unsafe String(cString: value)
         return string.isEmpty ? nil : string
+    }
+    #endif
+
+    /// Whether `header`, a cache file's first 32 bytes, says `device`'s
+    /// driver wrote it: VkPipelineCacheHeaderVersionOne holds its size, its
+    /// version, the vendor, the device, then the driver's sixteen bytes.
+    private static func written(_ header: [UInt8], by device: VulkanDeviceIdentity) -> Bool {
+        func word(_ offset: Int) -> UInt32 {
+            (0..<4).reduce(0) { $0 | UInt32(header[offset + $1]) << UInt32(8 * $1) }
+        }
+        return word(0) == 32 && word(4) == 1 && word(8) == device.vendorID
+            && word(12) == device.deviceID && Array(header[16...]) == device.pipelineCacheUUID
     }
 
     private static func hex(_ value: UInt32) -> String {

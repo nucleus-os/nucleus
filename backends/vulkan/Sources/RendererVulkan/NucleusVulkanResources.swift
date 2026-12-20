@@ -3,9 +3,11 @@
 // device-child constructors) live in swift-vulkan (VulkanErgonomics.swift) and
 // are available via the re-export in NucleusVulkanSupport.
 
-#if os(Linux) || os(Android)
+#if os(Linux) || os(Android) || os(Windows)
 import NucleusDiagnostics
+#if os(Linux) || os(Android)
 import RendererVulkanC
+#endif
 package import Vulkan
 package import VulkanC
 
@@ -221,9 +223,11 @@ extension VulkanInstanceLifetime {
             }
         }
         guard let inst = unsafe created else { return nil }
+        #if os(Linux) || os(Android)
         // The drivers and layers this instance loaded stay loaded, so a later
         // instance reuses them rather than loading them again.
         nucleus_vulkan_keep_loaded_drivers()
+        #endif
         var commands = contract.instanceCommands
         if enableValidation {
             commands += [.vkCreateDebugUtilsMessengerEXT, .vkDestroyDebugUtilsMessengerEXT]
@@ -282,10 +286,19 @@ extension VulkanDeviceLifetime {
         requiredPresentationSurface: VkSurfaceKHR? = nil,
         queueFamilyPresentationSupport: VulkanQueuePresentationProbe? = nil
     ) -> PhysicalSelection? {
+        // A swapchain device must present: to the surface Android makes
+        // first, or per the probe Windows answers before any window exists.
+        // Only a swapchain device presents to a surface.
+        let presents =
+            unsafe requiredPresentationSurface != nil || queueFamilyPresentationSupport != nil
         guard
-            (unsafe requiredPresentationSurface != nil)
-                == (contract.presentation == .androidSwapchain)
-        else { return nil }
+            contract.presentation == .swapchain
+                ? presents : unsafe requiredPresentationSurface == nil
+        else {
+            NucleusLogger(subsystem: "vulkan-device").error(
+                "device selection lacks the presentation evidence its contract requires")
+            return nil
+        }
         let owner = instance
         let dispatch = instance.dispatch
         let instance = unsafe instance.handle
@@ -294,7 +307,11 @@ extension VulkanDeviceLifetime {
             let getProperties = unsafe dispatch.vkGetPhysicalDeviceProperties,
             let getProperties2 = unsafe dispatch.vkGetPhysicalDeviceProperties2,
             let enumerateExtensions = unsafe dispatch.vkEnumerateDeviceExtensionProperties
-        else { return nil }
+        else {
+            NucleusLogger(subsystem: "vulkan-device").error(
+                "the Vulkan instance lacks a physical-device query")
+            return nil
+        }
 
         let log = NucleusLogger(subsystem: "vulkan-device")
         let devices: [VkPhysicalDevice?]
@@ -393,6 +410,7 @@ extension VulkanDeviceLifetime {
                     physicalDevice: device, graphicsQueueFamily: familyIndex,
                     identity: identity)
             }
+            log.info("\(name) has no graphics queue family that presents")
         }
         return nil
     }

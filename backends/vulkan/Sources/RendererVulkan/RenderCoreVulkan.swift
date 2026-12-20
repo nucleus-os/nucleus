@@ -3,7 +3,7 @@
 // accumulator capture into a client DMA-BUF. The state behind each lives in
 // `VulkanRenderGPU`.
 
-#if os(Linux) || os(Android)
+#if os(Linux) || os(Android) || os(Windows)
 package import NucleusRendering
 import NucleusDiagnostics
 package import RenderModel

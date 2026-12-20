@@ -74,9 +74,9 @@ import VulkanC
                 color.a = 1
                 unsafe surface.getCanvas().clear(color)
                 let recording = unsafe recorder.snapRecording()
-                let signal = unsafe UInt(
-                    bitPattern: UnsafeMutableRawPointer(completion.semaphore.handle.raw))
-                let waits: [UInt] = []
+                let signal = unsafe UInt64(
+                    UInt(bitPattern: UnsafeMutableRawPointer(completion.semaphore.handle.raw)))
+                let waits: [UInt64] = []
                 let submitted = unsafe context.submitWithSemaphores(
                     recording, waits.span, signal, 1, false)
                 try requireTrue(submitted.isOk(), "submitting the frame failed")

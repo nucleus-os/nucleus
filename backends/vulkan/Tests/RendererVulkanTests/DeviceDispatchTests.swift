@@ -82,7 +82,7 @@ func deviceCreationThroughGeneratedDispatch(mode: VkRequirements.PresentationMod
         let contract = VkRequirements.contract(for: mode).selectingTiming(available: timing) {
             requested
         }
-        let timed = requested && mode == .androidSwapchain
+        let timed = requested && mode == .swapchain
         for missing in [nil, timed ? "vkGetCalibratedTimestampsKHR" : "vkQueueSubmit"] {
             var record = Recording(missing: missing)
             withUnsafeMutablePointer(to: &record) { pointer in
@@ -102,7 +102,7 @@ func deviceCreationThroughGeneratedDispatch(mode: VkRequirements.PresentationMod
                 #expect((device != nil) == (missing == nil))
                 if let device {
                     #expect(
-                        (SwapchainCommands(device.dispatch) != nil) == (mode == .androidSwapchain))
+                        (SwapchainCommands(device.dispatch) != nil) == (mode == .swapchain))
                     #expect((PresentTimingCommands(device.dispatch) != nil) == timed)
                 }
             }
@@ -113,7 +113,7 @@ func deviceCreationThroughGeneratedDispatch(mode: VkRequirements.PresentationMod
             #expect(
                 record.tags.contains(
                     VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_KHR)
-                    == (mode == .androidSwapchain))
+                    == (mode == .swapchain))
             #expect(
                 record.tags.contains(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_TIMING_FEATURES_EXT)
                     == timed)

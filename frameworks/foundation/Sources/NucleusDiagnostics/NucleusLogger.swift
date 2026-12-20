@@ -60,7 +60,7 @@ public enum NucleusLogging {
 
     fileprivate static func emit(level: NucleusLogLevel, subsystem: String, message: String) {
         guard let sink = current.withLock({ $0 }) else {
-            #if canImport(Glibc) || canImport(Android) || canImport(Darwin)
+            #if canImport(Glibc) || canImport(Android) || canImport(Darwin) || os(Windows)
             writeFallback(level: level, subsystem: subsystem, message: message)
             #endif
             return

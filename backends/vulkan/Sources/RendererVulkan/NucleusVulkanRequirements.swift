@@ -1,7 +1,7 @@
 // extensions and modern features Nucleus requires. Device creation fails closed
 // when a required feature is absent (no silent fallback).
 
-#if os(Linux) || os(Android)
+#if os(Linux) || os(Android) || os(Windows)
 import Vulkan
 import VulkanC
 
@@ -9,7 +9,9 @@ package enum VkRequirements {
     /// The integration declares its device requirements before bootstrap.
     package enum PresentationMode: Sendable, Equatable, CaseIterable {
         case dmaBuf
-        case androidSwapchain
+        /// A swapchain over a native window: an Android `ANativeWindow` or
+        /// a Win32 `HWND`.
+        case swapchain
         case headless
     }
 
@@ -63,7 +65,7 @@ package enum VkRequirements {
     package static func contract(for mode: PresentationMode) -> Contract {
         let presentationEntryPoints: [VK.DeviceDispatch.Command]
         switch mode {
-        case .androidSwapchain:
+        case .swapchain:
             presentationEntryPoints = [
                 .vkAcquireNextImageKHR, .vkCreateSwapchainKHR, .vkDestroySwapchainKHR,
                 .vkGetSwapchainImagesKHR, .vkQueuePresentKHR, .vkReleaseSwapchainImagesKHR,
@@ -112,8 +114,12 @@ package enum VkRequirements {
         ]
         #if os(Android)
         wsiInstanceEntryPoints.append(.vkCreateAndroidSurfaceKHR)
+        #elseif os(Windows)
+        wsiInstanceEntryPoints += [
+            .vkCreateWin32SurfaceKHR, .vkGetPhysicalDeviceWin32PresentationSupportKHR,
+        ]
         #endif
-        let requiresWSI = mode == .androidSwapchain
+        let requiresWSI = mode == .swapchain
         return Contract(
             presentation: mode,
             minimumApiVersion: minimumApiVersion,
@@ -127,6 +133,16 @@ package enum VkRequirements {
                 : [.timelineSemaphore, .samplerYcbcrConversion])
     }
 
+    /// The extensions that make a surface over the platform's native window,
+    /// which a swapchain presents to.
+    #if os(Android)
+    package static let nativeSurface = [VK.Ext.khrAndroidSurface]
+    #elseif os(Windows)
+    package static let nativeSurface = [VK.Ext.khrWin32Surface]
+    #else
+    package static let nativeSurface: [String] = []
+    #endif
+
     /// Instance extensions required to create the Nucleus instance.
     package static func instanceExtensions(for mode: PresentationMode)
         -> [String]
@@ -137,11 +153,11 @@ package enum VkRequirements {
             return core + [
                 VK.Ext.khrExternalMemoryCapabilities, VK.Ext.khrExternalSemaphoreCapabilities,
             ]
-        case .androidSwapchain:
+        case .swapchain:
             return core + [
                 VK.Ext.khrSurface, VK.Ext.khrGetSurfaceCapabilities2,
-                VK.Ext.khrSurfaceMaintenance1, VK.Ext.khrAndroidSurface,
-            ]
+                VK.Ext.khrSurfaceMaintenance1,
+            ] + nativeSurface
         case .headless:
             return core
         }
@@ -158,7 +174,7 @@ package enum VkRequirements {
             VK.Ext.khrMaintenance3,
         ]
         switch mode {
-        case .androidSwapchain:
+        case .swapchain:
             return [VK.Ext.khrSwapchain, VK.Ext.khrSwapchainMaintenance1] + core
         case .dmaBuf:
             return [
