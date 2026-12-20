@@ -15,9 +15,16 @@ enum NucleusLinuxThreadSanitizerHarness {
         do {
             let reactor = try LinuxHostReactor(queueDepth: 16)
 
-            for _ in 0..<256 {
-                DispatchQueue.global().async {
-                    reactor.wake()
+            for round in 0..<256 {
+                if round.isMultiple(of: 2) {
+                    // Race the wake against the wait going to sleep.
+                    DispatchQueue.global().async { reactor.wake() }
+                } else {
+                    // The task shares the waiter's thread, so this wake always
+                    // finds it asleep and reaches it through the run loop.
+                    Task { @MainActor in
+                        DispatchQueue.global().async { reactor.wake() }
+                    }
                 }
                 let batch = try await reactor.wait(
                     interests: [],
@@ -28,7 +35,7 @@ enum NucleusLinuxThreadSanitizerHarness {
             let waitMetrics = reactor.metrics
             guard waitMetrics.waitCalls == 256,
                 waitMetrics.batchesReturned == 256,
-                waitMetrics.completionSourceWakeups > 0,
+                waitMetrics.completionSourceWakeups >= 128,
                 waitMetrics.controlSignalWriteFailures == 0
             else { return 5 }
 
