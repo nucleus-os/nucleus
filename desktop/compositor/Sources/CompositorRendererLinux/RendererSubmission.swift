@@ -5,7 +5,7 @@ package import NucleusGraphics
 package import NucleusRendering
 import Glibc
 import CompositorDrmC
-internal import RenderModel
+package import RenderModel
 package import Renderer
 package import RendererVulkan
 import Tracy
@@ -73,10 +73,9 @@ extension DRMScanoutPresenter {
         bindings[outputID]?.decision
     }
 
-    /// Compose and commit `id`'s next frame of the scene the renderer
-    /// adopted, or of the scene as it is now.
+    /// Compose and commit `id`'s next frame of the scene the renderer adopted.
     package func renderOutput(
-        _ id: UInt64, adopted publication: ScenePublication? = nil
+        _ id: UInt64, adopted publication: ScenePublication
     ) -> OutputRenderResult {
         var result = OutputRenderResult(outcome: .failed(.unavailable))
         guard let binding = bindings[id] else { return result }

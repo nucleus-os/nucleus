@@ -162,9 +162,10 @@ package final class FrameCopyScheduler {
             taken: nil, completion: completion)
         copy.writeTo = writeTo
         copy.presentation = .some(nil)
-        guard
-            let id = server.renderService?.requestLayerCopy(
-                request,
+        guard let service = server.renderService,
+            let scene = server.scenePublisher?.publishCurrentScene(),
+            let id = service.requestLayerCopy(
+                request, of: scene,
                 onEvent: {
                     [weak self, weak copy] event in
                     guard let copy else { return }

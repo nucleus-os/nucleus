@@ -35,8 +35,7 @@ import Testing
         change(nil)
         acknowledge(1)
         acknowledge(2)
-        #expect(ledger.finishPresentedRevision(store.revision, in: store))
-        let previous = store.revision
+        #expect(ledger.everyOutputShows(store.revision))
         let first = RenderRect(x: 10, y: 10, w: 10, h: 10)
         let second = RenderRect(x: 60, y: 40, w: 10, h: 20)
         change(first)
@@ -50,21 +49,17 @@ import Testing
             ledger.entries[1]?.damage[7]?.localContentRect == RenderRect(x: 10, y: 10, w: 60, h: 50)
         )
         acknowledge(1)
-        #expect(!ledger.allPresented(treeRevision: store.revision))
-        #expect(!ledger.finishPresentedRevision(store.revision, in: store))
+        #expect(!ledger.everyOutputShows(store.revision))
         ledger.detach(2)
-        #expect(!ledger.finishPresentedRevision(previous, in: store))
-        #expect(store.presentDirty)
-        #expect(ledger.finishPresentedRevision(store.revision, in: store))
-        #expect(!store.presentDirty)
+        #expect(ledger.everyOutputShows(store.revision))
         acknowledge(2)
         #expect(ledger.entries[2] == nil)
-        #expect(ledger.allPresented(treeRevision: store.revision))
+        #expect(ledger.everyOutputShows(store.revision))
         ledger.attach(2)
         #expect(ledger.needsTreeRevision(store.revision, outputID: 2))
         #expect(ledger.entries[2]?.damage.isEmpty == true)
         ledger.removeAll()
-        #expect(!ledger.finishPresentedRevision(store.revision, in: store))
+        #expect(!ledger.everyOutputShows(store.revision))
     }
 
     @Test @MainActor func lateAcceptanceCannotClearAReplacementOrNewerDamage() throws {
@@ -91,13 +86,13 @@ import Testing
         ledger.acknowledge(
             current, treeRevision: revision, lockGeneration: 0, resourceGeneration: 0)
         #expect(ledger.entries[1]?.damage[7]?.flags.content == true)
-        #expect(!ledger.finishPresentedRevision(revision, in: store))
+        #expect(!ledger.everyOutputShows(store.revision))
         ledger.acknowledge(
             current, treeRevision: store.revision, lockGeneration: 2, resourceGeneration: 3)
         ledger.acknowledge(
             current, treeRevision: store.revision, lockGeneration: 1, resourceGeneration: 2)
         #expect(ledger.entries[1]?.lockGeneration == 2)
-        #expect(ledger.finishPresentedRevision(store.revision, in: store))
+        #expect(ledger.everyOutputShows(store.revision))
     }
 
     @Test @MainActor func missedDeltaRequiresRepairAndExactAcceptance() throws {

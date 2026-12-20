@@ -8,6 +8,7 @@ import Testing
 
 @testable import CompositorRendererLinux
 @testable import Renderer
+@testable import RendererVulkan
 
 // The renderer draws on the GPU's render node and a virtual display on the
 // test seat scans its frames out: the two are different devices, so each
@@ -16,7 +17,9 @@ import Testing
 // composed, not what the renderer meant to draw.
 @MainActor
 @Suite(.serialized) struct VirtualDisplayTests {
-    func virtualDisplay() throws -> (DRMScanoutPresenter, ConnectedOutput) {
+    func virtualDisplay() throws -> (
+        DRMScanoutPresenter, ScenePublisher<VulkanRenderGPU>, ConnectedOutput
+    ) {
         let renderNode = try requireProvisionedDrmRenderNode()
         let displayNode = try requireValue(
             ProcessInfo.processInfo.environment["NUCLEUS_TEST_DRM_DISPLAY_NODE"],
@@ -25,9 +28,11 @@ import Testing
         let renderer = try requireValue(
             CompositorRenderer.create(
                 renderNode: renderNode, enableValidation: true,
-                store: RetainedTreeStore(resourceHost: resourceHost),
                 resourceHost: resourceHost, asyncRenderWakeSink: RendererTestWakeSink()),
             "no renderer on \(renderNode)")
+        let scene = ScenePublisher(
+            store: RetainedTreeStore(resourceHost: resourceHost), core: renderer.core,
+            wake: RendererTestWakeSink())
         let displayFd = displayNode.withCString { unsafe open($0, O_RDWR | O_CLOEXEC) }
         try requireTrue(displayFd >= 0, "could not open \(displayNode)")
         let presenter = try DRMScanoutPresenter.create(
@@ -46,12 +51,12 @@ import Testing
             logicalHeight: Double(height), fractionalScale: 1, color: .sRGBDefault)
         presenter.commitProposedTopology(
             generation: proposal.generation, appliedOutputIDs: [output.id])
-        return (presenter, output)
+        return (presenter, scene, output)
     }
 
     @Test func gpuDRM_shadowReusePreservesDisplayedPixels() throws {
-        let (presenter, output) = try virtualDisplay()
-        let store = presenter.renderer.store
+        let (presenter, scene, output) = try virtualDisplay()
+        let store = scene.store
         let paints = store.resourceHost.paintContents
         let red = Color(1, 0, 0, 1)
         let green = Color(0, 1, 0, 1)
@@ -91,7 +96,7 @@ import Testing
             try requireTrue(
                 presenter.captureNextScannedOutFrame(outputID: output.id) { captured = .some($0) },
                 "no writeback")
-            let result = presenter.renderOutput(output.id)
+            let result = try presenter.renderOutput(output.id, of: scene)
             let sample = try requireValue(result.telemetry, "no composition")
             #expect(sample.shadowRepaintCount == (step == 0 || step == 3 ? 1 : 0))
             let deadline = ContinuousClock.now.advanced(by: .seconds(5))
@@ -115,7 +120,7 @@ import Testing
     }
 
     @Test func gpuDRM_framesRenderedOnTheGPUScanOutOnAVirtualDisplay() throws {
-        let (presenter, output) = try virtualDisplay()
+        let (presenter, scene, output) = try virtualDisplay()
         let renderer = presenter.renderer
         let width = Float(output.preferredMode.pixelWidth)
         let height = Float(output.preferredMode.pixelHeight)
@@ -135,7 +140,7 @@ import Testing
             LayerInserted(nodeId: 1, parentId: 0, index: 0),
             LayerInserted(nodeId: 2, parentId: 1, index: 0),
         ]
-        guard case .success = renderer.store.ingest(transaction) else {
+        guard case .success = scene.store.ingest(transaction) else {
             throw VulkanLaneTestFailure.requirement("the scene was rejected")
         }
 
@@ -143,8 +148,8 @@ import Testing
         // flip, as a capture of a running output does.
         var presented = 0
         presenter.onOutputPresented = { _, _, _, _, _, _, _, _ in presented += 1 }
-        try requireTrue(
-            presenter.renderOutput(output.id).outcome == .submitted,
+        try #require(
+            try presenter.renderOutput(output.id, of: scene).outcome == .submitted,
             "the first frame did not submit")
         let firstDeadline = ContinuousClock.now.advanced(by: .seconds(5))
         while presented == 0, ContinuousClock.now < firstDeadline {
@@ -167,13 +172,15 @@ import Testing
 
         // Locking and unlocking before recording must still revoke the
         // earlier plan, even when the final filter looks identical.
+        let published = try requireValue(scene.publish(), "no room for the scene")
         let unlocked = try requireValue(
-            presenter.core.planFrame(outputID: output.id, forceFullDamage: true), "no initial plan")
+            presenter.core.planFrame(
+                outputID: output.id, adopted: published, forceFullDamage: true), "no initial plan")
         for (generation, lock) in [(1, [:]), (2, nil)] as [(UInt64, [UInt64: Set<ContextID>]?)] {
-            let scene = try requireValue(
-                presenter.core.store.publish(lockComposition: lock, lockGeneration: generation),
-                "no room for the scene")
-            presenter.core.adopt(ScenePublication(scene: scene, elapsedNs: 0))
+            presenter.core.adopt(
+                try requireValue(
+                    scene.store.publishScene(lockComposition: lock, lockGeneration: generation),
+                    "no room for the scene"))
         }
         let revoked = try requireValue(
             presenter.acquireTarget(output.id), "no target for stale plan")
@@ -183,8 +190,10 @@ import Testing
         // Withdraw authority after the GPU and PRIME copy were submitted.
         // There is no flip to retire this frame. Even if the GPU has
         // already signaled, the presenter must observe completion first.
+        let current = try requireValue(scene.publish(), "no room for the scene")
         let plan = try requireValue(
-            presenter.core.planFrame(outputID: output.id, forceFullDamage: true), "no plan")
+            presenter.core.planFrame(outputID: output.id, adopted: current, forceFullDamage: true),
+            "no plan")
         let target = try requireValue(presenter.acquireTarget(output.id), "no writable target")
         try requireTrue(presenter.core.recordFrame(plan, target: target), "recording failed")
         try requireTrue(presenter.didSubmitTarget(output.id), "no PRIME submission")
@@ -203,8 +212,9 @@ import Testing
         try requireTrue(
             presenter.captureNextScannedOutFrame(outputID: output.id) { captured = .some($0) },
             "the virtual display has no writeback connector")
-        try requireTrue(
-            presenter.renderOutput(output.id).outcome == .submitted, "the frame did not submit")
+        try #require(
+            try presenter.renderOutput(output.id, of: scene).outcome == .submitted,
+            "the frame did not submit")
         let deadline = ContinuousClock.now.advanced(by: .seconds(5))
         while captured == nil, ContinuousClock.now < deadline {
             presenter.handleDrmEvents()
@@ -221,7 +231,7 @@ import Testing
         #expect(frame.rgb(x: 99, y: 152) == 0x00FF00, "the square ends where it was drawn")
         #expect(frame.rgb(x: 132, y: 184) == 0x00FF00, "the square ends where it was drawn")
 
-        try checkComposedCursor(presenter, output: output.id)
+        try checkComposedCursor(presenter, of: scene, output: output.id)
         let next = try requireValue(presenter.proposeConnectedOutputTopology(), "no inventory")
         let replacement = try requireValue(next.outputs.first, "display disappeared")
         var change = OutputDeviceChanges(generation: next.generation)
@@ -245,7 +255,7 @@ import Testing
         #expect(presenter.bindings[output.id]?.drm.lifecycleState == .active)
         #expect(presented == before)
         #expect(presenter.configure(change, testing: false) == .failed)
-        #expect(presenter.renderOutput(output.id).outcome == .submitted)
+        #expect(try presenter.renderOutput(output.id, of: scene).outcome == .submitted)
 
         var retired = presenter.prepareShutdown()
         let shutdownDeadline = ContinuousClock.now.advanced(by: .seconds(5))
@@ -259,7 +269,10 @@ import Testing
 
     /// A translucent pointer distinguishes one blend from two and a
     /// cursor-free copy from a copy of the final scanout image.
-    private func checkComposedCursor(_ presenter: DRMScanoutPresenter, output: UInt64) throws {
+    private func checkComposedCursor(
+        _ presenter: DRMScanoutPresenter, of scene: ScenePublisher<VulkanRenderGPU>,
+        output: UInt64
+    ) throws {
         let width = Int32(presenter.cursorPlaneSize.width) + 1
         let pixel: [UInt8] = [0, 0, 128, 128]
         let pixels = Array(repeating: pixel, count: Int(width) * 8).flatMap { $0 }
@@ -284,8 +297,9 @@ import Testing
                 presenter.captureNextScannedOutFrame(outputID: output) {
                     result = .some($0)
                 }, "writeback unavailable")
-            try requireTrue(
-                presenter.renderOutput(output).outcome == .submitted, "cursor did not submit")
+            try #require(
+                try presenter.renderOutput(output, of: scene).outcome == .submitted,
+                "cursor did not submit")
             let deadline = ContinuousClock.now.advanced(by: .seconds(5))
             while (result == nil || copies.count < 2), ContinuousClock.now < deadline {
                 presenter.handleDrmEvents()
@@ -330,9 +344,11 @@ import Testing
         let renderer = try requireValue(
             CompositorRenderer.create(
                 renderNode: renderNode, enableValidation: true,
-                store: RetainedTreeStore(resourceHost: resourceHost),
                 resourceHost: resourceHost, asyncRenderWakeSink: RendererTestWakeSink()),
             "no renderer on \(renderNode)")
+        let scene = ScenePublisher(
+            store: RetainedTreeStore(resourceHost: resourceHost), core: renderer.core,
+            wake: RendererTestWakeSink())
         let displayFd = displayNode.withCString { unsafe open($0, O_RDWR | O_CLOEXEC) }
         try requireTrue(displayFd >= 0, "could not open \(displayNode)")
         let presenter = try DRMScanoutPresenter.create(
@@ -367,7 +383,7 @@ import Testing
             transaction.inserted.append(
                 LayerInserted(nodeId: UInt64(index + 1), parentId: 0, index: UInt32(index)))
         }
-        guard case .success = renderer.store.ingest(transaction) else {
+        guard case .success = scene.store.ingest(transaction) else {
             throw VulkanLaneTestFailure.requirement("the scene was rejected")
         }
 
@@ -386,8 +402,9 @@ import Testing
                 presenter.captureNextScannedOutFrame(outputID: output.id) {
                     captured = .some($0)
                 }, "the virtual display has no writeback connector")
-            try requireTrue(
-                presenter.renderOutput(output.id).outcome == .submitted, "the frame did not submit")
+            try #require(
+                try presenter.renderOutput(output.id, of: scene).outcome == .submitted,
+                "the frame did not submit")
             drain { captured != nil }
             plain = try requireValue(captured ?? nil, "a frame was not written back")
         }

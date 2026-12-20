@@ -14,8 +14,6 @@ private struct LifecycleTestWakeSink: AsyncRenderWakeSink {
 @Test func failedRendererBringupClosesTheAdoptedNodeAndInstallsNothing() {
     let server = NucleusCompositorServer()
     let runtime = DRMOutputBackend(server: server)
-    let resourceHost = SwiftResourceHost()
-    let store = RetainedTreeStore(resourceHost: resourceHost)
     #expect(server.renderService == nil)
     final class Closed { var descriptors: [Int32] = [] }
     let closed = Closed()
@@ -28,8 +26,7 @@ private struct LifecycleTestWakeSink: AsyncRenderWakeSink {
             closeDisplay: { closed.descriptors.append($0) },
             dmabufMainDevice: 0,
             enableValidation: false,
-            store: store,
-            resourceHost: resourceHost,
+            resourceHost: SwiftResourceHost(),
             asyncRenderWakeSink: LifecycleTestWakeSink())
     }
     #expect(server.renderService == nil)

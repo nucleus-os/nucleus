@@ -21,7 +21,6 @@ extension RenderCore where GPU == VulkanRenderGPU {
     package static func create(
         bootstrap: VulkanBootstrap,
         qualification: VulkanPresentationQualification,
-        store: RetainedTreeStore,
         resourceHost: SwiftResourceHost,
         asyncRenderWakeSink: any AsyncRenderWakeSink
     ) -> RenderCore? {
@@ -31,7 +30,7 @@ extension RenderCore where GPU == VulkanRenderGPU {
         else { return nil }
         guard
             let core = RenderCore(
-                gpu: gpu, store: store, resourceHost: resourceHost,
+                gpu: gpu, resourceHost: resourceHost,
                 asyncRenderWakeSink: asyncRenderWakeSink)
         else { return nil }
         bootstrap.finalized = true

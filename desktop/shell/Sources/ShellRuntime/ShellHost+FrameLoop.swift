@@ -154,7 +154,7 @@ extension ShellHost {
 
         // External frames awaiting release and layer animations continue past
         // this frame; the scene asks for its own next frame while it animates.
-        if engine.externalImages.awaitingRelease || engine.core.store.hasActiveAnimations {
+        if engine.externalImages.awaitingRelease || retainedStore.hasActiveAnimations {
             renderWorkDue = true
         }
         let postedOutputIDs = engine.renderDueSurfaces(

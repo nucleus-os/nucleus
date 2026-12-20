@@ -33,9 +33,8 @@ package protocol MacWindowOutput: AnyObject {
 
 @MainActor
 package final class MacApplicationServices {
-    private let core: RenderCore<MetalRenderGPU>
     private let resourceHost: SwiftResourceHost
-    private let retainedStore: RetainedTreeStore
+    private let scene: ScenePublisher<MetalRenderGPU>
     private let hostBundle: NucleusAppHostBundle
     private let textSystem: TextSystem
     private let externalImages: MacExternalImages
@@ -54,20 +53,18 @@ package final class MacApplicationServices {
             return nil
         }
         let resourceHost = SwiftResourceHost()
-        let retainedStore = RetainedTreeStore(resourceHost: resourceHost)
         guard
             let core = RenderCore(
                 gpu: gpu,
-                store: retainedStore,
                 resourceHost: resourceHost,
                 asyncRenderWakeSink: wakeSink)
         else {
             log.error("Graphite cannot record on the Metal device")
             return nil
         }
-        self.core = core
         self.resourceHost = resourceHost
-        self.retainedStore = retainedStore
+        self.scene = ScenePublisher(
+            store: RetainedTreeStore(resourceHost: resourceHost), core: core, wake: wakeSink)
         self.hostBundle = NucleusAppHostBundle(resourceHost: resourceHost)
         self.textSystem = textSystem
         self.externalImages = MacExternalImages(core: core)
@@ -78,7 +75,7 @@ package final class MacApplicationServices {
         -> Context
     {
         let sink = RenderCommitSink(
-            store: retainedStore, resourceHost: resourceHost,
+            store: scene.store, resourceHost: resourceHost,
             runtimeHost: hostBundle.layersHost, requestFrame: requestFrame)
         do {
             return try Context(commitSink: sink)
@@ -103,7 +100,7 @@ package final class MacApplicationServices {
     }
 
     package func makeOutput(id: UInt64, layer: CAMetalLayer) -> any MacWindowOutput {
-        MetalLayerPresenter(core: core, store: retainedStore, outputID: id, layer: layer)
+        MetalLayerPresenter(scene: scene, outputID: id, layer: layer)
     }
 
     package func invalidate() {

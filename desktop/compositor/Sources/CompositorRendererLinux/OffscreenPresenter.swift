@@ -14,7 +14,7 @@ package import NucleusRendering
 package import FramePlanning
 import Glibc
 import CompositorDrmC
-internal import RenderModel
+package import RenderModel
 package import Renderer
 package import RendererVulkan
 internal import Vulkan
@@ -139,10 +139,9 @@ internal import VulkanC
 
     // MARK: Frames
 
-    /// Compose `id`'s next frame of the scene the renderer adopted, or of the
-    /// scene as it is now.
+    /// Compose `id`'s next frame of the scene the renderer adopted.
     package func renderOutput(
-        _ id: UInt64, adopted publication: ScenePublication? = nil
+        _ id: UInt64, adopted publication: ScenePublication
     ) -> (outcome: OutputRenderOutcome, contributions: [FrameContribution]) {
         releaseCompletedWork()
         var outcome = OutputRenderOutcome.failed(.unavailable)

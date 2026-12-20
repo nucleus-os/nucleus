@@ -135,7 +135,6 @@ import VulkanC
         let core = try requireValue(
             RenderCore<VulkanRenderGPU>.create(
                 bootstrap: bootstrap, qualification: .none,
-                store: RetainedTreeStore(resourceHost: resourceHost),
                 resourceHost: resourceHost, asyncRenderWakeSink: RendererTestWakeSink()),
             "could not bring up the render core")
         let gpu = core.gpu

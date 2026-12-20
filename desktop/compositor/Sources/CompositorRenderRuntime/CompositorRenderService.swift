@@ -6,6 +6,7 @@ import Drm
 import Glibc
 package import CompositorRendererLinux
 package import CompositorServer
+package import RenderModel
 package import Renderer
 internal import RendererVulkan
 
@@ -188,9 +189,12 @@ extension CompositorRenderer: CompositorRenderService {
     }
 
     package func requestLayerCopy(
-        _ copy: RenderLayerCopy,
+        _ copy: RenderLayerCopy, of publication: ScenePublication,
         onEvent: @escaping @MainActor (RenderFrameCopyEvent) -> Void
     ) -> UInt64? {
+        // Also for a copy refused below: the next publication carries only
+        // the damage since this one.
+        adopt(publication)
         guard let width = Int32(exactly: copy.width), let height = Int32(exactly: copy.height),
             width > 0, height > 0,
             let destination = frameCopyDestination(
@@ -201,7 +205,8 @@ extension CompositorRenderer: CompositorRenderService {
                 contextID: copy.contextID, rootLayerID: copy.rootLayerID,
                 outputID: copy.outputID, logicalX: copy.logicalX, logicalY: copy.logicalY,
                 logicalWidth: copy.logicalWidth, logicalHeight: copy.logicalHeight,
-                width: width, height: height, destination: destination)
+                width: width, height: height, destination: destination),
+            adopted: publication
         ) { event in
             switch event {
             case .presented(let scannedOutDirectly, let frame, _):

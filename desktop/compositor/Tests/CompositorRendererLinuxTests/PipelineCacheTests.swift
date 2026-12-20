@@ -52,7 +52,6 @@ private struct IgnoredWakeSink: AsyncRenderWakeSink {
                             belongsToRenderNode: identity,
                             getProperties: getProperties)
                     },
-                    store: RetainedTreeStore(resourceHost: resourceHost),
                     resourceHost: resourceHost,
                     asyncRenderWakeSink: IgnoredWakeSink()),
                 "no Vulkan render core on the provisioned render node")

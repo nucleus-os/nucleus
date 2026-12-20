@@ -53,11 +53,24 @@ package final class DisplayFrameDemand {
         }
     }
 
+    /// Settle the tree once every output shows its latest revision, which
+    /// ends the transactions that waited for it. Without an output nothing
+    /// has been shown.
+    func settlePresented() {
+        let displays = server.layout.displays
+        guard store.presentDirty, !displays.isEmpty,
+            displays.allSatisfy({ $0.clock.acknowledgedRevision == store.revision })
+        else { return }
+        store.markPresented()
+    }
+
     /// Ask every output for a frame while the tree animates, and until each
     /// has presented the tree's latest values, so an animation that completes
     /// on one output's frame reaches the others. What a frame being composed
     /// will show is known at its reply.
     func armAnimations() {
+        // An output that left may have been the last one behind.
+        settlePresented()
         guard server.outputAvailability == .available,
             store.hasActiveAnimations || store.presentDirty
         else { return }

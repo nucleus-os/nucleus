@@ -36,14 +36,15 @@ private final class ReleaseLog {
 /// frame, and shutdown releases the rest.
 @MainActor
 @Suite(.serialized) struct ExternalImageDmaBufTests {
-    /// A render core on the provisioned render node, with the node's GBM
-    /// device and identity.
+    /// A render core on the provisioned render node and the scene it shows,
+    /// with the node's GBM device and identity.
     @MainActor
     struct NodeCore {
         let drm: DrmDeviceLifetime
         let gbm: GbmDeviceLifetime
         let renderDevice: UInt64
-        let core: RenderCore<VulkanRenderGPU>
+        let scene: ScenePublisher<VulkanRenderGPU>
+        var core: RenderCore<VulkanRenderGPU> { scene.core }
 
         init(applicationName: String, enableValidation: Bool = false) throws {
             let renderPath = try requireProvisionedDrmRenderNode()
@@ -68,7 +69,7 @@ private final class ReleaseLog {
             self.drm = drm
             self.gbm = gbm
             renderDevice = UInt64(deviceStat.st_rdev)
-            core = try requireValue(
+            let core = try requireValue(
                 unsafe RenderCore<VulkanRenderGPU>.create(
                     bootstrap: bootstrap,
                     qualification: .platformProbe { getProperties, physicalDevice, _ in
@@ -77,10 +78,12 @@ private final class ReleaseLog {
                             belongsToRenderNode: identity,
                             getProperties: getProperties)
                     },
-                    store: RetainedTreeStore(resourceHost: resourceHost),
                     resourceHost: resourceHost,
                     asyncRenderWakeSink: IgnoredWakeSink()),
                 "no Vulkan render core on the provisioned render node")
+            scene = ScenePublisher(
+                store: RetainedTreeStore(resourceHost: resourceHost), core: core,
+                wake: IgnoredWakeSink())
         }
 
         /// ARGB8888 modifiers the external images advertise and the device
@@ -161,7 +164,7 @@ private final class ReleaseLog {
             defer { core.waitForGpuIdle() }
             try checkFrames(
                 first: firstBuffer, second: secondBuffer, output: outputBuffer,
-                images: images, core: core, log: log)
+                images: images, scene: node.scene, log: log)
         }
         core.waitForGpuIdle()
         core.shutdownRenderResources()
@@ -174,6 +177,7 @@ private final class ReleaseLog {
     /// are no more transparent for it.
     @Test func gpuDRM_aBufferWithoutAlphaCoversWhatIsBehindIt() throws {
         let node = try NodeCore(applicationName: "OpaqueFormatTests")
+        let scene = node.scene
         let core = node.core
         defer { withExtendedLifetime(node) {} }
         let images = WindowClientExternalImages(core: core, renderDevice: node.renderDevice)
@@ -235,7 +239,7 @@ private final class ReleaseLog {
             LayerInserted(nodeId: 1, parentId: 0, index: 0),
             LayerInserted(nodeId: 2, parentId: 1, index: 0),
         ]
-        guard case .success = core.store.ingest(transaction) else {
+        guard case .success = scene.store.ingest(transaction) else {
             throw VulkanLaneTestFailure.requirement("the tree was rejected")
         }
         let target = VulkanFrameTarget(
@@ -246,7 +250,7 @@ private final class ReleaseLog {
             usageFlags: DmaBufImageUse.renderTarget.usage,
             queueFamily: core.gpu.device.graphicsQueueFamily, hasAlpha: true,
             kind: .clientBackingStore)
-        let image = try captureComposition(core: core, target: target)
+        let image = try captureComposition(scene: scene, target: target)
         // BGRA: the blue behind the buffer shows beside it and not through it.
         #expect(pixel(image, x: 2, y: 2) == [255, 0, 0, 255])
         let covered = pixel(image, x: 30, y: 30)
@@ -265,6 +269,7 @@ private final class ReleaseLog {
     /// A third, freshly attached output supplies the full-redraw reference.
     @Test func gpuDRM_stalledAndRejectedOutputsRecoverStableHandlePixels() throws {
         let node = try NodeCore(applicationName: "OutputDamageTests", enableValidation: true)
+        let scene = node.scene
         let core = node.core
         let validation = try #require(core.gpu.device.instance.validation)
         let images = WindowClientExternalImages(core: core, renderDevice: node.renderDevice)
@@ -333,14 +338,14 @@ private final class ReleaseLog {
                 transaction.created = [layer]
                 transaction.inserted = [LayerInserted(nodeId: 1, parentId: 0, index: 0)]
             }
-            guard case .success = core.store.ingest(transaction) else {
+            guard case .success = scene.store.ingest(transaction) else {
                 throw VulkanLaneTestFailure.requirement("the scene rejected a client update")
             }
         }
         func render(_ id: UInt64, expecting outcome: OutputRenderOutcome = .submitted) {
             var result: OutputRenderOutcome?
             var samples: [RenderFrameTelemetry] = []
-            core.renderWithScanout(backend: presenter, outputs: [id]) { _, actual, frame in
+            scene.renderWithScanout(backend: presenter, outputs: [id]) { _, actual, frame in
                 result = actual
                 if let frame { samples.append(frame) }
             }
@@ -407,6 +412,7 @@ private final class ReleaseLog {
     /// Both the image and its acquire belong to the older attachment.
     @Test func gpuDRM_lateCopyPinsTheAcceptedAttachment() throws {
         let node = try NodeCore(applicationName: "ScanoutCopyTests")
+        let scene = node.scene
         let core = node.core
         let images = WindowClientExternalImages(core: core, renderDevice: node.renderDevice)
         let modifiers = node.renderableAdvertisedModifiers(images)
@@ -448,7 +454,7 @@ private final class ReleaseLog {
             )
         }
         try attach("shown", red: true)
-        try requireTrue(core.renderWithScanout(backend: presenter), "direct frame was refused")
+        try requireTrue(scene.renderWithScanout(backend: presenter), "direct frame was refused")
         #expect(core.gpu.hasPendingAcquire(forClientSurface: surface))
         try attach("successor", red: false)
         core.releaseRetiredGpuResources()
@@ -506,6 +512,7 @@ private final class ReleaseLog {
     /// when the output scans a client buffer out directly.
     @Test func gpuDRM_frameCopiesMatchPresentedPixelsAt4K() throws {
         let node = try NodeCore(applicationName: "FrameCopyTests")
+        let scene = node.scene
         let core = node.core
         defer { withExtendedLifetime(node) {} }
         let images = WindowClientExternalImages(core: core, renderDevice: node.renderDevice)
@@ -548,7 +555,7 @@ private final class ReleaseLog {
         var transaction = Transaction(contextId: compositorContextId)
         transaction.created = [background]
         transaction.inserted = [LayerInserted(nodeId: 1, parentId: 0, index: 0)]
-        guard case .success = core.store.ingest(transaction) else {
+        guard case .success = scene.store.ingest(transaction) else {
             throw VulkanLaneTestFailure.requirement("the 4K tree was rejected")
         }
         // Each frame repaints the whole output a new color.
@@ -560,13 +567,14 @@ private final class ReleaseLog {
             update.visualStyle = .set(VisualStyle(backgroundColor: color))
             var change = Transaction(contextId: compositorContextId)
             change.propertyUpdates = [update]
-            guard case .success = core.store.ingest(change) else {
+            guard case .success = scene.store.ingest(change) else {
                 throw VulkanLaneTestFailure.requirement("the repaint was rejected")
             }
             return color
         }
         func pass() throws {
-            try requireTrue(core.renderWithScanout(backend: presenter), "the frame did not present")
+            try requireTrue(
+                scene.renderWithScanout(backend: presenter), "the frame did not present")
             core.waitForGpuIdle()
         }
         _ = try repaint()
@@ -611,7 +619,7 @@ private final class ReleaseLog {
         var addBadge = Transaction(contextId: compositorContextId)
         addBadge.created = [badge]
         addBadge.inserted = [LayerInserted(nodeId: 2, parentId: 0, index: 1)]
-        guard case .success = core.store.ingest(addBadge) else {
+        guard case .success = scene.store.ingest(addBadge) else {
             throw VulkanLaneTestFailure.requirement("the badge was rejected")
         }
         try pass()
@@ -629,7 +637,7 @@ private final class ReleaseLog {
                 if case .copied(let pixels) = event { unchangedPixels = pixels?.bytes() }
             },
             "could not ask for a frame copy")
-        #expect(!core.renderWithScanout(backend: presenter), "an unchanged frame presents nothing")
+        #expect(!scene.renderWithScanout(backend: presenter), "an unchanged frame presents nothing")
         try waitForCopy(core: core) { unchangedPixels != nil || unchangedEvents.last == "failed" }
         #expect(unchangedEvents == ["unchanged", "copied"])
 
@@ -653,13 +661,13 @@ private final class ReleaseLog {
                 }
             },
             "could not ask for a waiting frame copy")
-        #expect(!core.renderWithScanout(backend: presenter), "a waiting copy asks for no frame")
+        #expect(!scene.renderWithScanout(backend: presenter), "a waiting copy asks for no frame")
         #expect(waitingEvents.isEmpty, "a frame that drew nothing new took the waiting copy")
         var recolor = LayerPropertyUpdate(nodeId: 2)
         recolor.visualStyle = .set(VisualStyle(backgroundColor: Color(1, 0, 0, 1)))
         var change = Transaction(contextId: compositorContextId)
         change.propertyUpdates = [recolor]
-        guard case .success = core.store.ingest(change) else {
+        guard case .success = scene.store.ingest(change) else {
             throw VulkanLaneTestFailure.requirement("the badge's recolor was rejected")
         }
         try pass()
@@ -676,12 +684,13 @@ private final class ReleaseLog {
         // transparency: the badge, without the background around it.
         var layerEvents: [String] = []
         var layerPixels: [UInt8]?
+        let current = try requireValue(scene.publish(), "the store had no room for the scene")
         _ = try requireValue(
             core.copyLayers(
                 LayerCopyRequest(
                     contextID: compositorContextId.raw, rootLayerID: 2, outputID: 1,
                     logicalX: 90, logicalY: 90, logicalWidth: 70, logicalHeight: 60, width: 70,
-                    height: 60, destination: .pixels)
+                    height: 60, destination: .pixels), adopted: current
             ) { event in
                 layerEvents.append(Self.name(event))
                 if case .copied(let pixels) = event { layerPixels = pixels?.bytes() }
@@ -732,7 +741,7 @@ private final class ReleaseLog {
                 if case .copied(let pixels) = event { scanoutPixels = pixels?.bytes() }
             },
             "could not ask for a frame copy")
-        _ = core.renderWithScanout(backend: presenter)
+        _ = scene.renderWithScanout(backend: presenter)
         try waitForCopy(core: core) { scanoutPixels != nil || scanoutEvents.last == "failed" }
         #expect(scanoutEvents == ["presented(direct)", "copied"])
         let pixels = try requireValue(scanoutPixels, "the scanned-out copy has no pixels")
@@ -787,8 +796,9 @@ private final class ReleaseLog {
         second secondBuffer: ScanoutBuffer,
         output outputBuffer: ScanoutBuffer,
         images: WindowClientExternalImages,
-        core: RenderCore<VulkanRenderGPU>, log: ReleaseLog
+        scene: ScenePublisher<VulkanRenderGPU>, log: ReleaseLog
     ) throws {
+        let core = scene.core
         var green = nucleus.skia.Color()
         green.g = 1
         green.a = 1
@@ -837,7 +847,7 @@ private final class ReleaseLog {
             queueFamily: core.gpu.device.graphicsQueueFamily, hasAlpha: true,
             kind: .clientBackingStore)
         #expect(core.gpu.hasPendingAcquire(forClientSurface: surface))
-        try checkComposition(core: core, surface: surface, target: target)
+        try checkComposition(scene: scene, surface: surface, target: target)
         #expect(!core.gpu.hasPendingAcquire(forClientSurface: surface))
         #expect(
             images.present(
@@ -849,11 +859,11 @@ private final class ReleaseLog {
         resizedLayer.bounds = Bounds(w: 16, h: 16)
         resizedLayer.content = .external(ClientSurfaceID(raw: UInt32(surface)))
         resize.propertyUpdates = [resizedLayer]
-        guard case .success = core.store.ingest(resize) else {
+        guard case .success = scene.store.ingest(resize) else {
             throw VulkanLaneTestFailure.requirement("resized external image tree was rejected")
         }
         #expect(core.gpu.hasPendingAcquire(forClientSurface: surface))
-        let resized = try captureComposition(core: core, target: target)
+        let resized = try captureComposition(scene: scene, target: target)
         #expect(!core.gpu.hasPendingAcquire(forClientSurface: surface))
         #expect(pixel(resized, x: 12, y: 12) == [255, 0, 255, 255])
         #expect(pixel(resized, x: 42, y: 12) == [255, 0, 0, 255])
@@ -932,9 +942,9 @@ private final class ReleaseLog {
     }
 
     private func checkComposition(
-        core: RenderCore<VulkanRenderGPU>, surface: UInt64, target: VulkanFrameTarget
+        scene: ScenePublisher<VulkanRenderGPU>, surface: UInt64, target: VulkanFrameTarget
     ) throws {
-        core.attachOutputGeometry(
+        scene.core.attachOutputGeometry(
             outputID: 1, logicalX: 0, logicalY: 0, logicalWidth: 32, logicalHeight: 32,
             pixelWidth: 64, pixelHeight: 64, fractionalScale: 2)
         var background = LayerCreated(
@@ -956,18 +966,19 @@ private final class ReleaseLog {
             LayerInserted(nodeId: 2, parentId: 1, index: 0),
             LayerInserted(nodeId: 3, parentId: 1, index: 1),
         ]
-        guard case .success = core.store.ingest(transaction) else {
+        guard case .success = scene.store.ingest(transaction) else {
             throw VulkanLaneTestFailure.requirement("external image tree was rejected")
         }
-        let image = try captureComposition(core: core, target: target)
+        let image = try captureComposition(scene: scene, target: target)
         #expect(pixel(image, x: 2, y: 2) == [255, 0, 0, 255])
         #expect(pixel(image, x: 12, y: 12) == [0, 255, 0, 255])
         #expect(pixel(image, x: 30, y: 30) == [0, 0, 255, 255])
     }
 
     private func captureComposition(
-        core: RenderCore<VulkanRenderGPU>, target: VulkanFrameTarget
+        scene: ScenePublisher<VulkanRenderGPU>, target: VulkanFrameTarget
     ) throws -> RenderCorePixelCapture {
+        let core = scene.core
         var capture: RenderCorePixelCapture?
         var completed = false
         _ = try requireValue(
@@ -989,7 +1000,7 @@ private final class ReleaseLog {
             },
             "could not ask for a frame copy")
         try requireTrue(
-            core.renderWithScanout(backend: DmaBufTestPresenter(target: target)),
+            scene.renderWithScanout(backend: DmaBufTestPresenter(target: target)),
             "external image composition did not submit")
         let deadline = ContinuousClock.now.advanced(by: .seconds(10))
         while !completed && ContinuousClock.now < deadline {

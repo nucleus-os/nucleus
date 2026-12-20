@@ -132,11 +132,13 @@ final class CompositorRuntime {
                 defaultScale: configuration.outputScale,
                 waylandDiagnostics: WaylandRuntimeDiagnostics(
                     traceProtocolEffects: configuration.traceProtocol),
-                makeBackend: { server, _ in DRMOutputBackend(server: server) })
+                makeBackend: { server in DRMOutputBackend(server: server) })
         else {
             close(exitSignalFD)
             return nil
         }
+        // A released snapshot makes room for a publication the store refused.
+        desktop.store.publicationWake = { [renderWake] in renderWake.signalRenderWork() }
         desktop.wayland.configureCopyWorkers(scheduling.copyWorkers)
         Trace.plot("swift.runtime.cpu_allowance", Int64(scheduling.cpus))
         Trace.plot("swift.runtime.copy_workers", Int64(scheduling.copyWorkers))

@@ -25,8 +25,8 @@ final class MetalLayerPresenter: PresentationBackend, MacWindowOutput {
 
     let outputID: UInt64
     let layer: CAMetalLayer
-    private let core: RenderCore<MetalRenderGPU>
-    private let store: RetainedTreeStore
+    private let scene: ScenePublisher<MetalRenderGPU>
+    private var core: RenderCore<MetalRenderGPU> { scene.core }
     private var gpu: MetalRenderGPU { core.gpu }
     private var acquired: (any CAMetalDrawable)?
     private var inFlight: [any MTLCommandBuffer] = []
@@ -41,12 +41,8 @@ final class MetalLayerPresenter: PresentationBackend, MacWindowOutput {
     /// When the input the next drawable shows occurred.
     private var pendingInput: [UInt64] = []
 
-    init(
-        core: RenderCore<MetalRenderGPU>, store: RetainedTreeStore, outputID: UInt64,
-        layer: CAMetalLayer
-    ) {
-        self.core = core
-        self.store = store
+    init(scene: ScenePublisher<MetalRenderGPU>, outputID: UInt64, layer: CAMetalLayer) {
+        self.scene = scene
         self.outputID = outputID
         self.layer = layer
         layer.device = gpu.device
@@ -82,15 +78,16 @@ final class MetalLayerPresenter: PresentationBackend, MacWindowOutput {
 
     func publish(contextID: UInt32, root: UInt64?, input: [UInt64]) {
         noteFrameInput(input)
-        core.setOutputRoots(
+        scene.setOutputRoots(
             outputID: outputID, contextID: contextID, rootLayerIDs: root.map { [$0] } ?? [])
     }
 
     func render(at target: FrameTarget) -> (consumed: Bool, needsFrame: Bool) {
-        let animating = store.evaluateAnimations(atPresentationNs: target.presentationNanoseconds)
+        let animating = scene.store.evaluateAnimations(
+            atPresentationNs: target.presentationNanoseconds)
         let ready = isReadyToPresent(outputID)
         if ready {
-            _ = core.renderReady(backend: self)
+            scene.renderReady(backend: self)
         }
         // Even a frame with no new drawable can retire the last use of a client image.
         if gpu.hasRetiredClientImages { core.releaseRetiredGpuResources() }
@@ -101,7 +98,7 @@ final class MetalLayerPresenter: PresentationBackend, MacWindowOutput {
     }
 
     func detach() {
-        core.detachOutputGeometry(outputID: outputID)
+        scene.detachOutput(outputID)
     }
 
     /// During live resize every frame presents with the window's transaction.

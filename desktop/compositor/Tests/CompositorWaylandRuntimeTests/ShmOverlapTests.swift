@@ -312,18 +312,23 @@ extension WaylandProtocolConformanceTests {
         #expect(storage.accounts.used[.snapshots] == 0)
     }
 
+    private static let windowLayers = WindowCaptureLayers(
+        contextID: 1, rootLayerID: 1, outputID: 1, x: 0, y: 0, width: 1, height: 2, scale: 1)
+
     @Test func windowCopyUsesRequestTimeAndWaitsForStorage() throws {
         let storage = try Storage(self)
         let spy = RenderServiceSpy()
         let driver = makeDriver(spy)
-        let layers = WindowCaptureLayers(
-            contextID: 1, rootLayerID: 1, outputID: 1,
-            x: 0, y: 0, width: 1, height: 2, scale: 1)
+        let publisher = TestScenePublisher()
+        graph.server.scenePublisher = publisher
         var answers: [UInt64?] = []
         let start = LinuxMonotonicClock.nowNanoseconds()
-        let id = driver.captureWindow(layers, into: storage.reference) { answers.append($0) }
+        let id = driver.captureWindow(Self.windowLayers, into: storage.reference) {
+            answers.append($0)
+        }
         let end = LinuxMonotonicClock.nowNanoseconds()
         try #require(id != nil)
+        #expect(spy.layerCopies[0].publication.scene.revision == publisher.store.revision)
         spy.layerCopies[0].onEvent(.copied(Readback()))
         #expect(answers.isEmpty)
         try storage.drain()
@@ -331,5 +336,24 @@ extension WaylandProtocolConformanceTests {
         let timestamp = try #require(answers[0])
         #expect((start...end).contains(timestamp))
         #expect(try storage.bytes()[12] == 5)
+    }
+
+    /// A window copy is drawn from the scene as it is now. When none can be
+    /// published the request is refused and the renderer is never asked.
+    @Test func windowCopyWithoutASceneIsRefused() throws {
+        let storage = try Storage(self)
+        let spy = RenderServiceSpy()
+        let driver = makeDriver(spy)
+        let publisher = TestScenePublisher()
+        publisher.hasRoom = false
+        graph.server.scenePublisher = publisher
+        var answers = 0
+        let id = driver.captureWindow(Self.windowLayers, into: storage.reference) { _ in
+            answers += 1
+        }
+        #expect(id == nil)
+        #expect(spy.layerCopies.isEmpty)
+        #expect(answers == 0)
+        #expect(storage.accounts.used[.snapshots] == 0)
     }
 }

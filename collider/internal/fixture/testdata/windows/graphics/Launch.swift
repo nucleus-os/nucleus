@@ -614,9 +614,11 @@ private final class Panel: FrameResourceResolver {
         retired += 1
         // Two frames can share a tree revision across an image replacement.
         let current = manager?.outputRevision(target.outputId) == first.resourceRevision
-        let finished = current && outputs.finishPresentedRevision(first.revision, in: store)
+        let finished =
+            current && first.revision == store.revision && outputs.everyOutputShows(store.revision)
         guard finished == pending.isEmpty
         else { return false }
+        if finished { store.markPresented() }
         return store.presentDirty == !pending.isEmpty
     }
 

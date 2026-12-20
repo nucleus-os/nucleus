@@ -16,9 +16,9 @@ extension VirtualDisplayTests {
     /// Keep the displayed color independent of overdraw. Move the expensive
     /// blends across the acquire boundary by recording on a second device.
     @Test func gpuDRM_frameControls() throws {
-        let (presenter, output) = try virtualDisplay()
+        let (presenter, scene, output) = try virtualDisplay()
         let renderer = presenter.renderer
-        let paints = renderer.store.resourceHost.paintContents
+        let paints = scene.store.resourceHost.paintContents
         let side: Float = 2048
         let client = try ExternalImageDmaBufTests.NodeCore(applicationName: "FrameControls")
         let images = WindowClientExternalImages(
@@ -106,7 +106,7 @@ extension VirtualDisplayTests {
             } else {
                 transaction.propertyUpdates = [update]
             }
-            guard case .success = renderer.store.ingest(transaction) else {
+            guard case .success = scene.store.ingest(transaction) else {
                 throw VulkanLaneTestFailure.requirement("rejected \(control) scene")
             }
             var captured: WritebackFrame??
@@ -114,7 +114,7 @@ extension VirtualDisplayTests {
             try requireTrue(
                 presenter.captureNextScannedOutFrame(outputID: output.id) { captured = .some($0) },
                 "no writeback")
-            let result = presenter.renderOutput(output.id)
+            let result = try presenter.renderOutput(output.id, of: scene)
             #expect(result.outcome == .submitted)
             let frame = try requireValue(result.telemetry, "no composition for \(control)")
             let accepted = try requireValue(result.accepted, "no acceptance for \(control)")

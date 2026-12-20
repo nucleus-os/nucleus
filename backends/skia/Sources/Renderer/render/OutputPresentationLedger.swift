@@ -135,19 +135,10 @@ struct OutputPresentationLedger {
             resourceGeneration: resourceGeneration)
     }
 
-    /// A late retirement cannot clear newer work. Detaching the final
-    /// binding provides no evidence that any output accepted the revision.
-    @MainActor
-    func finishPresentedRevision(_ revision: UInt64, in store: RetainedTreeStore) -> Bool {
-        guard store.revision == revision, !entries.isEmpty,
-            allPresented(treeRevision: revision)
-        else { return false }
-        store.markPresented()
-        return true
-    }
-
-    func allPresented(treeRevision: UInt64) -> Bool {
-        entries.values.allSatisfy { $0.treeRevision >= treeRevision }
+    /// Detaching the final binding provides no evidence that any output
+    /// accepted `revision`.
+    func everyOutputShows(_ revision: UInt64) -> Bool {
+        !entries.isEmpty && entries.values.allSatisfy { $0.treeRevision >= revision }
     }
 
     mutating func removeAll() {

@@ -1,5 +1,7 @@
 package import NucleusRendering
 package import NucleusGraphics
+package import RenderModel
+
 /// One DMA-BUF plane. The file descriptor is borrowed for the synchronous
 /// service call; the render owner duplicates it before returning when retained.
 package struct RenderDmabufPlane: Equatable, Sendable {
@@ -217,7 +219,7 @@ package struct RenderFrameCopy: Equatable, Sendable {
     }
 }
 
-/// A copy of one window's layers as they are now: the layers under
+/// A copy of one window's layers as a published scene holds them: the layers under
 /// `rootLayerID` in `contextID`, over the logical rectangle given, drawn at
 /// `outputID`'s resources into `width`×`height` pixels.
 package struct RenderLayerCopy: Equatable, Sendable {
@@ -319,6 +321,16 @@ package final class CapturedSurfaceSnapshot {
     isolated deinit { release(handle) }
 }
 
+/// Publishes the retained scene for a render request no frame carries, such as
+/// a copy of one window.
+@MainActor
+package protocol CurrentScenePublisher: AnyObject {
+    /// Publish the scene as it is now, under the lock composition of this
+    /// moment, for the caller to hand to the render service. Nil when the
+    /// scene has no room for another publication yet.
+    func publishCurrentScene() -> ScenePublication?
+}
+
 /// The required render service used by the Wayland substrate. All ownership stays
 /// on the compositor main actor; GPU captures complete only when the host polls
 /// capture work between reactor waits.
@@ -391,13 +403,15 @@ package protocol CompositorRenderService: AnyObject {
     /// waits.
     @discardableResult
     func releaseWaitingFrameCopy(_ id: UInt64, cursor: OutputCursor?) -> Bool
-    /// Draw `copy`'s layers as they are now into its destination, without
-    /// waiting for a frame. `onEvent` reports `.unchanged(frame: 0)` then the
-    /// outcome; it is never called from this call. Returns the copy's id for
-    /// `cancelFrameCopy`, or nil when the copy is refused.
+    /// Draw `copy`'s layers as `publication` holds them into its destination,
+    /// without waiting for a frame. `onEvent` reports `.unchanged(frame: 0)`
+    /// then the outcome; it is never called from this call. Returns the copy's
+    /// id for `cancelFrameCopy`, or nil when the copy is refused, as it is
+    /// while the session is locked. The service takes `publication` either
+    /// way.
     @discardableResult
     func requestLayerCopy(
-        _ copy: RenderLayerCopy,
+        _ copy: RenderLayerCopy, of publication: ScenePublication,
         onEvent: @escaping @MainActor (RenderFrameCopyEvent) -> Void
     ) -> UInt64?
     /// Stop `id`'s events; work already submitted for it still completes.

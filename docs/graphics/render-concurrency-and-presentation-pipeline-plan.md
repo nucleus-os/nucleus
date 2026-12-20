@@ -47,8 +47,8 @@ separately from native display latency.
 
 `RetainedTreeStore`, `DRMOutputBackend`, `RenderCore`, presentation backends, frame
 planning, Graphite recording, Vulkan submission, and DRM event handling are
-main-actor-isolated today. `RenderCore.planFrame` snapshots the tree and
-plans before target acquisition. `FrameDriver.renderFrame` resolves producers
+main-actor-isolated today. `RenderCore.planFrame` plans from an adopted
+publication before target acquisition. `FrameDriver.renderFrame` resolves producers
 before calculating damage, then performs ordered composition, recording
 snap and submission on the synchronous frame path. The GPU
 submission is asynchronous and image decoding already has a worker boundary,
@@ -331,6 +331,11 @@ cost the same on each side of the change.
 A virtual 4K trace shows 503 of 1,042 requests finding nothing new, and 504
 of 1,045 before the contract. Each is the first request after a flip.
 Attribute that demand before Phase 4 changes scheduling.
+
+The renderer holds no scene. The desktop [publishes](../architecture/nucleus-runtime-architecture.md#cursor-topology-and-publication)
+for each frame request and window copy and settles the tree from the
+replies. Keep publications in the order they were made across the render
+owner's handoff.
 
 The cursor image, scanout candidates and client imports still reach the
 backend outside the request, so a frame shows the newest of each. Give

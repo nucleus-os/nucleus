@@ -21,6 +21,21 @@ package struct RenderSnapshot: Sendable {
     }
 }
 
+/// One scene published for a renderer, with what publishing it took. The
+/// scene names the revision, what each output shows of it, its lock
+/// composition and which lock composition that is; nothing the renderer holds
+/// can widen what it may show. The renderer adopts every publication made for
+/// it, in order, because each carries only the damage since the one before.
+package struct ScenePublication: Sendable {
+    package let scene: RenderSnapshot
+    package let elapsedNs: UInt64
+
+    package init(scene: RenderSnapshot, elapsedNs: UInt64) {
+        self.scene = scene
+        self.elapsedNs = elapsedNs
+    }
+}
+
 /// One owner per tree. Only the immutable source token crosses with a
 /// revision. Publication itself needs no application executor or clock.
 package struct RenderPublication: ~Copyable {

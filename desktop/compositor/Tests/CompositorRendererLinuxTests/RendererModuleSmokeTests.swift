@@ -19,14 +19,11 @@ import Testing
     // Exercise the renderer-owner's bring-up entry. A missing render node
     // fails before Vulkan access.
     @Test @MainActor func bringUpFailsClosed() {
-        let resourceHost = SwiftResourceHost()
-        let store = RetainedTreeStore(resourceHost: resourceHost)
         #expect(
             CompositorRenderer.create(
                 renderNode: "/nonexistent/nucleus-test/renderD999",
                 enableValidation: false,
-                store: store,
-                resourceHost: resourceHost,
+                resourceHost: SwiftResourceHost(),
                 asyncRenderWakeSink: RendererTestWakeSink()) == nil,
             "runtime-failed-closed")
     }

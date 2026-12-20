@@ -2,7 +2,7 @@ package import NucleusRendering
 package import FramePlanning
 package import CompositorRendererLinux
 package import CompositorServer
-package import Renderer
+package import RenderModel
 
 /// One frame the desktop asks a backend to show on one output. It carries the
 /// binding it is for, the presentation it aims at, and the scene with the

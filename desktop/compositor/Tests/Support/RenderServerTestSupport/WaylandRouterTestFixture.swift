@@ -33,8 +33,8 @@ package final class WaylandRouterTestFixture {
         guard
             let desktop = Desktop(
                 defaultScale: 1,
-                makeBackend: { server, store in
-                    VirtualOutputBackend(server: server, store: store, startNs: startNs)
+                makeBackend: { server in
+                    VirtualOutputBackend(server: server, startNs: startNs)
                 })
         else { return nil }
         if let renderNode {

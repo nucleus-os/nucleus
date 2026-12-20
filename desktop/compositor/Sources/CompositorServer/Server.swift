@@ -471,6 +471,8 @@ package final class NucleusCompositorServer {
     /// retains it, and it holds no reference back, so every syncobj, buffer,
     /// and snapshot release reaches a live renderer while the server lives.
     package var renderService: (any CompositorRenderService)?
+    /// Publishes the scene for the render requests no frame carries.
+    package weak var scenePublisher: (any CurrentScenePublisher)?
     /// The backend's hardware cursor planes, once outputs are up.
     package weak var cursorPlane: (any CursorPlane)?
     package private(set) var outputAvailability: OutputAvailability =

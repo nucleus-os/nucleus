@@ -86,6 +86,7 @@ private final class Producer {
     static let outputID: UInt64 = 1
     static let size = 64
 
+    let scene: ScenePublisher<MetalRenderGPU>
     let core: RenderCore<MetalRenderGPU>
     let presenter: MetalOffscreenPresenter
     fileprivate let producer: Producer
@@ -97,10 +98,10 @@ private final class Producer {
         let resourceHost = SwiftResourceHost()
         core = try #require(
             RenderCore(
-                gpu: gpu,
-                store: RetainedTreeStore(resourceHost: resourceHost),
-                resourceHost: resourceHost,
-                asyncRenderWakeSink: IgnoredWakeSink()))
+                gpu: gpu, resourceHost: resourceHost, asyncRenderWakeSink: IgnoredWakeSink()))
+        scene = ScenePublisher(
+            store: RetainedTreeStore(resourceHost: resourceHost), core: core,
+            wake: IgnoredWakeSink())
         presenter = try #require(
             MetalOffscreenPresenter(
                 gpu: gpu, outputID: Self.outputID, width: Self.size, height: Self.size))
@@ -142,7 +143,7 @@ private final class Producer {
             LayerInserted(nodeId: 2, parentId: 1, index: 0),
             LayerInserted(nodeId: 3, parentId: 1, index: 1),
         ]
-        guard case .success = core.store.ingest(transaction) else {
+        guard case .success = scene.store.ingest(transaction) else {
             throw ExternalImageTestFailure.treeRejected
         }
     }
@@ -154,7 +155,7 @@ private final class Producer {
         update.content = .external(ClientSurfaceID(raw: UInt32(surfaceID)))
         update.contentDamage = RenderRect(x: 0, y: 0, w: Float(Self.size), h: Float(Self.size))
         transaction.propertyUpdates = [update]
-        guard case .success = core.store.ingest(transaction) else {
+        guard case .success = scene.store.ingest(transaction) else {
             throw ExternalImageTestFailure.treeRejected
         }
     }
@@ -172,7 +173,7 @@ private final class Producer {
     }
 
     private func renderAndWait() throws -> any MTLTexture {
-        try #require(core.renderReady(backend: presenter))
+        try #require(scene.renderReady(backend: presenter))
         presenter.waitForPresentation()
         return try #require(presenter.presentedTexture)
     }
@@ -214,7 +215,7 @@ private final class Producer {
             after: (gate, 1))
         try #require(present(texture, ready: 2, release: 3))
         try commitTree(external: (16, 16, 32, 32))
-        try #require(core.renderReady(backend: presenter))
+        try #require(scene.renderReady(backend: presenter))
         // Keep control of the gate on this actor through submission. Suspending here
         // lets another test block the actor on GPU work queued behind this wait.
         #expect(producer.event.signaledValue == 1, "the producer is still held at the gate")
@@ -268,7 +269,7 @@ private final class Producer {
         try commitTree(external: (16, 16, 32, 32))
         // Submitted but deliberately not awaited: the composition that samples
         // the first frame may still be running when it is replaced.
-        try #require(core.renderReady(backend: presenter))
+        try #require(scene.renderReady(backend: presenter))
         // Reserve the second frame without advancing the first frame's timeline.
         try #require(present(second, ready: 11, release: 20))
         core.releaseRetiredGpuResources(completedSubmissionSerial: 0)
@@ -291,7 +292,7 @@ private final class Producer {
         try commitTree(external: (16, 16, 32, 32))
         var returned: [UInt64] = []
         core.onSurfaceReleaseSync = { returned.append($0) }
-        try #require(core.renderReady(backend: presenter))
+        try #require(scene.renderReady(backend: presenter))
         core.releaseSurfaceTexture(clientSurfaceID: surfaceID)
         core.releaseRetiredGpuResources(completedSubmissionSerial: 0)
         #expect(returned.isEmpty)
@@ -348,7 +349,7 @@ private final class Producer {
         update.bounds = Bounds(w: 32, h: 32)
         update.content = .external(ClientSurfaceID(raw: UInt32(surfaceID)))
         transaction.propertyUpdates = [update]
-        guard case .success = core.store.ingest(transaction) else {
+        guard case .success = scene.store.ingest(transaction) else {
             throw ExternalImageTestFailure.treeRejected
         }
         output = try renderAndWait()

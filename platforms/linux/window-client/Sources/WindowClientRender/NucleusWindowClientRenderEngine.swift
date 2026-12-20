@@ -73,6 +73,8 @@ package enum WindowClientImageResidency: Sendable, Equatable {
 @safe package final class NucleusWindowClientRenderEngine {
     package let textSystem = TextSystem()
     package let core: RenderCore<VulkanRenderGPU>
+    /// Publishes the scene each surface shows its root of.
+    private let scene: ScenePublisher<VulkanRenderGPU>
     /// The surfaces `ExternalImageView`s present DMA-BUF frames into.
     package let externalImages: WindowClientExternalImages
     private var presenters: [UInt64: WaylandBufferPresenter] = [:]
@@ -133,12 +135,12 @@ package enum WindowClientImageResidency: Sendable, Equatable {
                         matchesRenderDevice: renderNode,
                         getProperties: getProperties)
                 },
-                store: store,
                 resourceHost: resourceHost,
                 asyncRenderWakeSink: asyncRenderWakeSink
             )
         else { return nil }
         self.core = core
+        self.scene = ScenePublisher(store: store, core: core, wake: asyncRenderWakeSink)
         self.connection = connection
         self.drmDevice = drmDevice
         self.gbm = gbm
@@ -208,7 +210,7 @@ package enum WindowClientImageResidency: Sendable, Equatable {
         frameClocks[id] = clock
         presentationContextIDByOutput[id] = presentationContextID
         attachGeometry(of: presenter, logicalX: 0, logicalY: 0, scale: scale)
-        core.setOutputRoots(
+        scene.setOutputRoots(
             outputID: id,
             contextID: presentationContextID,
             rootLayerIDs: []
@@ -246,7 +248,7 @@ package enum WindowClientImageResidency: Sendable, Equatable {
         Self.log(
             "window-client-render: route output=\(id) context=\(contextID) "
                 + "root=\(normalizedRootLayerID) label=\(label)")
-        core.setOutputRoots(
+        scene.setOutputRoots(
             outputID: id,
             contextID: contextID,
             rootLayerIDs: rootLayerID.map { [$0] } ?? [])
@@ -285,7 +287,7 @@ package enum WindowClientImageResidency: Sendable, Equatable {
         frameClocks[id] = nil
         presentationContextIDByOutput[id] = nil
         presentationRootLayerIDByOutput[id] = nil
-        core.detachOutputGeometry(outputID: id)
+        scene.detachOutput(id)
     }
 
     /// Whether surface `id` may present a new frame now.
@@ -344,8 +346,8 @@ package enum WindowClientImageResidency: Sendable, Equatable {
             if startupFrameDiagnosticsRemaining > 0 {
                 Self.log(
                     "window-client-render: frame begin presenters=\(presenters.count) "
-                        + "revision=\(core.store.revision) "
-                        + "damage=\(core.store.hasPendingDamage)")
+                        + "revision=\(scene.store.revision) "
+                        + "damage=\(scene.store.hasPendingDamage)")
             }
             let now = Self.monotonicNanoseconds()
             let targets = presenters.keys.map { outputID in
@@ -357,12 +359,12 @@ package enum WindowClientImageResidency: Sendable, Equatable {
             }) {
                 // A surface that is not due renders nothing this frame.
                 guard let target, let presenter = presenters[outputID] else { continue }
-                core.store.evaluateAnimations(atPresentationNs: target.presentationNanoseconds)
+                scene.store.evaluateAnimations(atPresentationNs: target.presentationNanoseconds)
                 // A surface with a clock aims at a presentation, and its frame
                 // waits for it; one without presents as soon as it is ready.
                 presenter.targetPresentationNanoseconds =
                     frameClocks[outputID] != nil ? target.presentationNanoseconds : nil
-                if core.renderReady(backend: presenter) {
+                if scene.renderReady(backend: presenter) {
                     postedOutputIDs.insert(outputID)
                 }
                 presenter.targetPresentationNanoseconds = nil

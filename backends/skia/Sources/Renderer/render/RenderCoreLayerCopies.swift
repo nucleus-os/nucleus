@@ -1,13 +1,13 @@
-// Layer copies: a subtree of a context's layers drawn offscreen, as it is
-// now, and copied into a frame copy's destination in a submission of its
-// own. A window captured on its own is one: its layers draw at its output's
-// scale whether or not any output shows them.
+// Layer copies: a subtree of a context's layers drawn offscreen, as a
+// published scene holds it, and copied into a frame copy's destination in a
+// submission of its own. A window captured on its own is one: its layers draw
+// at its output's scale whether or not any output shows them.
 
 internal import FramePlanning
-internal import RenderModel
+package import RenderModel
 import SkiaGraphiteBridge
 
-/// A copy of the layers under one root, drawn as they are now.
+/// A copy of the layers under one root of a published scene.
 package struct LayerCopyRequest<Target> {
     /// The context and root whose layers the copy draws.
     package var contextID: UInt32
@@ -44,24 +44,20 @@ package struct LayerCopyRequest<Target> {
 
 @MainActor
 extension RenderCore {
-    /// Draw `request`'s layers as they are now and copy them into its
-    /// destination, without waiting for a frame. `onEvent` reports
-    /// `.unchanged(frame: 0)` then the outcome; it is never called from this
-    /// call. Returns the copy's id for `cancelFrameCopy`, or nil when the copy
-    /// is refused or could not be drawn.
+    /// Draw `request`'s layers as the adopted `publication` holds them and
+    /// copy them into its destination, without waiting for a frame. `onEvent`
+    /// reports `.unchanged(frame: 0)` then the outcome; it is never called
+    /// from this call. Returns the copy's id for `cancelFrameCopy`, or nil
+    /// when the copy is refused or could not be drawn.
     @discardableResult
     package func copyLayers(
-        _ request: LayerCopyRequest<GPU.FrameTarget>,
+        _ request: LayerCopyRequest<GPU.FrameTarget>, adopted publication: ScenePublication,
         onEvent: @escaping @MainActor (FrameCopyEvent) -> Void
     ) -> UInt64? {
         guard lockComposition == nil, !captureWorkStalled, let driver = frameDriver,
             outputTargets[request.outputID] != nil, request.width > 0, request.height > 0,
             request.logicalWidth > 0, request.logicalHeight > 0
         else {
-            rejectCapture()
-            return nil
-        }
-        guard let publication = publishScene() else {
             rejectCapture()
             return nil
         }

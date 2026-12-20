@@ -8,14 +8,15 @@ internal import Vulkan
 internal import VulkanC
 
 // The Android render engine: the `@MainActor` owner of the shared render stack on
-// Android. It holds the platform-agnostic `RenderCore` (Vulkan instance/device +
-// Graphite context + the retained NucleusUI tree) and the `AndroidVulkanPresenter`
-// (the `PresentationBackend` over an ANativeWindow swapchain on the core's device),
-// and drives one frame: tick animations, then `RenderCore.renderReady(backend:)`
-// records the retained tree into the acquired swapchain image (Skia Vulkan
-// Graphite) and presents it. When the tree has no pending damage (e.g. before any
-// content mounts) the render core forces one initial Graphite frame so the surface
-// is defined without a second Vulkan submission pipeline.
+// Android. It holds the `ScenePublisher` that publishes the retained NucleusUI
+// tree to the platform-agnostic `RenderCore` (Vulkan instance/device + Graphite
+// context) and the `AndroidVulkanPresenter` (the `PresentationBackend` over an
+// ANativeWindow swapchain on the core's device), and drives one frame: tick
+// animations, then `ScenePublisher.renderReady(backend:)` records the published
+// tree into the acquired swapchain image (Skia Vulkan Graphite) and presents it.
+// When the tree has no pending damage (e.g. before any content mounts) the render
+// core forces one initial Graphite frame so the surface is defined without a
+// second Vulkan submission pipeline.
 //
 // `AndroidRenderer` (a value type on the JNI thread) holds this by reference and
 // calls it through `MainActor.assumeIsolated` — the render path is main-actor
@@ -36,7 +37,7 @@ package enum RenderStatus: Int32 {
 
 @MainActor
 package final class AndroidRenderEngine {
-    private let core: RenderCore<VulkanRenderGPU>
+    private let scene: ScenePublisher<VulkanRenderGPU>
     private let presenter: AndroidVulkanPresenter
     /// Surface generation the swapchain was last configured for; .max = unconfigured.
     private var configuredGeneration: UInt64 = .max
@@ -85,14 +86,13 @@ package final class AndroidRenderEngine {
             let core = RenderCore<VulkanRenderGPU>.create(
                 bootstrap: bootstrap,
                 qualification: .surface(surface),
-                store: store,
                 resourceHost: resourceHost,
                 asyncRenderWakeSink: asyncRenderWakeSink)
         else { return nil }
         guard let presenter = AndroidVulkanPresenter(gpu: core.gpu, surface: surface) else {
             return nil
         }
-        self.core = core
+        self.scene = ScenePublisher(store: store, core: core, wake: asyncRenderWakeSink)
         self.presenter = presenter
     }
 
@@ -110,7 +110,7 @@ package final class AndroidRenderEngine {
             }
             // Register the output geometry at the swapchain's actual drawable extent
             // (logical == pixels, scale 1 — the host owns no fractional scale yet).
-            core.attachOutputGeometry(
+            scene.core.attachOutputGeometry(
                 outputID: AndroidVulkanPresenter.outputID,
                 logicalX: 0, logicalY: 0,
                 logicalWidth: Double(presenter.lastExtentWidth),
@@ -122,10 +122,10 @@ package final class AndroidRenderEngine {
         }
 
         let target = UInt64(max(0, frameTimeNanos))
-        core.store.evaluateAnimations(atPresentationNs: target)
+        scene.store.evaluateAnimations(atPresentationNs: target)
         presenter.targetPresentationNanoseconds = target
         defer { presenter.targetPresentationNanoseconds = nil }
-        if core.renderReady(backend: presenter) { return .posted }
+        if scene.renderReady(backend: presenter) { return .posted }
         return .none
     }
 }

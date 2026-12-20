@@ -21,9 +21,9 @@ private struct OffscreenWake: AsyncRenderWakeSink {
     let gpu = try #require(MetalRenderGPU(device: metal))
     let host = SwiftResourceHost()
     let core = try #require(
-        RenderCore(
-            gpu: gpu, store: RetainedTreeStore(resourceHost: host), resourceHost: host,
-            asyncRenderWakeSink: OffscreenWake()))
+        RenderCore(gpu: gpu, resourceHost: host, asyncRenderWakeSink: OffscreenWake()))
+    let scene = ScenePublisher(
+        store: RetainedTreeStore(resourceHost: host), core: core, wake: OffscreenWake())
     let presenter = try #require(
         MetalOffscreenPresenter(gpu: gpu, outputID: 1, width: 16, height: 16))
     core.attachOutputGeometry(
@@ -57,11 +57,11 @@ private struct OffscreenWake: AsyncRenderWakeSink {
         var transaction = Transaction(contextId: compositorContextId)
         transaction.created = [layer]
         transaction.inserted = [LayerInserted(nodeId: 1, parentId: 0, index: 0)]
-        guard case .success = core.store.ingest(transaction) else {
+        guard case .success = scene.store.ingest(transaction) else {
             Issue.record("viewport transaction rejected")
             return
         }
-        try #require(core.renderReady(backend: presenter))
+        try #require(scene.renderReady(backend: presenter))
         images.releaseSurface(surface)
         core.releaseRetiredGpuResources(completedSubmissionSerial: 0)
         #expect(event.signaledValue < 2)
@@ -92,9 +92,7 @@ private struct OffscreenWake: AsyncRenderWakeSink {
     let gpu = try #require(MetalRenderGPU(device: metal))
     let host = SwiftResourceHost()
     let core = try #require(
-        RenderCore(
-            gpu: gpu, store: RetainedTreeStore(resourceHost: host), resourceHost: host,
-            asyncRenderWakeSink: OffscreenWake()))
+        RenderCore(gpu: gpu, resourceHost: host, asyncRenderWakeSink: OffscreenWake()))
     let images = MacExternalImages(core: core)
     let surface = images.makeSurface()
     // Resume device delivery after the host disappears. No timer decides the ordering.

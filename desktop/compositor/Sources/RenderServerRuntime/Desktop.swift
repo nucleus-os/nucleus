@@ -70,21 +70,21 @@ package final class Desktop<Backend: OutputBackend> {
     ///   - defaultScale: The fractional scale of an output nothing
     ///     configures.
     ///   - waylandDiagnostics: What the Wayland runtime traces.
-    ///   - makeBackend: The output backend, given the server and the tree it
-    ///     presents.
+    ///   - makeBackend: The output backend, given the server. Scenes reach it
+    ///     only as publications.
     ///
     /// Returns nil when the Wayland display cannot be created.
     package init?(
         defaultScale: Double,
         waylandDiagnostics: WaylandRuntimeDiagnostics = WaylandRuntimeDiagnostics(),
-        makeBackend: (NucleusCompositorServer, RetainedTreeStore) -> Backend
+        makeBackend: (NucleusCompositorServer) -> Backend
     ) {
         let resourceHost = SwiftResourceHost()
         let store = RetainedTreeStore(resourceHost: resourceHost)
         let hostBundle = NucleusAppHostBundle(resourceHost: resourceHost)
         let server = NucleusCompositorServer()
         let windowManager = WindowManager(server: server)
-        let backend = makeBackend(server, store)
+        let backend = makeBackend(server)
         server.layout.time = backend.time
         let frameDemand = DisplayFrameDemand(server: server, store: store)
         self.resourceHost = resourceHost
@@ -132,6 +132,7 @@ package final class Desktop<Backend: OutputBackend> {
             backend: backend, frameDemand: frameDemand, waylandRuntime: wayland)
         backend.presentationSink = self
         server.cursorPlane = backend
+        server.scenePublisher = self
     }
 
     /// Attach every connected output under `configuredOutputs`, advertising
@@ -214,10 +215,8 @@ package final class Desktop<Backend: OutputBackend> {
         for (display, _, _) in due {
             display.clock.sceneLatched(nowNs: latchedNs)
         }
-        let lock = wayland.sessionLockComposition()
-        if lock != lockComposition { lockGeneration &+= 1 }
-        lockComposition = lock
-        wayland.choosePacingOutputs(tree: store.snapshot(), lock: lock)
+        latchLock()
+        wayland.choosePacingOutputs(tree: store.snapshot(), lock: lockComposition)
         for (display, _, _) in due {
             backend.updateCursor(outputID: display.id, image: server.outputCursor(on: display.id))
             wayland.latchCaptureCursor(outputID: display.id)
@@ -233,6 +232,27 @@ package final class Desktop<Backend: OutputBackend> {
         wayland.finishContentLatch(nowNs: nowNs, targets: targets)
     }
 
+    /// Take what the session lock lets each output show now; every
+    /// publication from here on carries it.
+    private func latchLock() {
+        let lock = wayland.sessionLockComposition()
+        if lock != lockComposition { lockGeneration &+= 1 }
+        lockComposition = lock
+    }
+
+    /// Publish the scene as it is now, for the backend or its render service
+    /// to adopt. Nil when the store has no room: a release on its way makes
+    /// some, and otherwise only the renderer's own baseline holds it.
+    private func publishScene() -> ScenePublication? {
+        if let publication = store.publishScene(
+            lockComposition: lockComposition, lockGeneration: lockGeneration)
+        {
+            return publication
+        }
+        if store.snapshotUsage.pending == 0 { backend.releaseSceneBaseline() }
+        return nil
+    }
+
     /// Publish the scene as `display` shows it at `targetNs` and ask for the
     /// frame. What the reply settles is recorded first, so the backend may
     /// answer at any time after.
@@ -245,28 +265,28 @@ package final class Desktop<Backend: OutputBackend> {
         let evaluation = Trace.beginZone("renderer.evaluate_animations")
         store.evaluateAnimations(atPresentationNs: targetNs)
         evaluation.end()
-        let started = DesktopTimeSource.monotonicNowNs()
-        guard
-            let scene = store.publish(
-                lockComposition: lockComposition, lockGeneration: lockGeneration)
-        else {
-            backend.releaseSceneBaseline()
+        guard let publication = publishScene() else {
             display.clock.publicationDenied(id)
             if traceFrameDemand {
                 logRuntime("frame-demand: output=\(outputID) request=\(id.serial) unpublished")
             }
             return
         }
-        let publication = ScenePublication(
-            scene: scene, elapsedNs: DesktopTimeSource.monotonicNowNs() &- started)
         pendingFrames[id] = PendingFrame(
             outputID: outputID, outputGeneration: generation, targetNs: targetNs,
-            revision: scene.revision, latched: wayland.latchFrame(outputID: outputID),
+            revision: publication.scene.revision, latched: wayland.latchFrame(outputID: outputID),
             clientDriven: display.clock.composingClientUpdate)
         backend.render(
             OutputFrameRequest(
                 id: id, outputID: outputID, outputGeneration: generation, targetNs: targetNs,
                 publication: publication))
+    }
+}
+
+extension Desktop: CurrentScenePublisher {
+    package func publishCurrentScene() -> ScenePublication? {
+        latchLock()
+        return publishScene()
     }
 }
 
@@ -318,6 +338,7 @@ extension Desktop: OutputPresentationSink {
             }
             wayland.noteNotShown(frame.latched)
         }
+        frameDemand.settlePresented()
         onFrameReply?(outputID)
     }
 

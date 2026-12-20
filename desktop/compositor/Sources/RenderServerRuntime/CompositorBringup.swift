@@ -101,7 +101,6 @@ extension CompositorRuntime {
                 closeDisplay: { [drmSession] _ in drmSession.close() },
                 dmabufMainDevice: renderMainDevice,
                 enableValidation: configuration.enableVulkanValidation,
-                store: desktop.store,
                 resourceHost: desktop.resourceHost,
                 asyncRenderWakeSink: renderWake)
         } catch {

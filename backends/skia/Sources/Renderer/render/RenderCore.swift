@@ -6,14 +6,13 @@ package import RenderModel
 import SkiaGraphiteBridge
 import Tracy
 
-// The platform-agnostic render core: the Graphite frame driver, the
-// authoritative `RetainedTreeStore`, client surface/texture registration, and
-// per-output frame recording into a borrowed GPU image. It owns nothing
-// platform-specific — no GPU API, no DRM/KMS, no swapchain. The device, queue,
-// Graphite context, and every GPU-API resource belong to its backend.
-// Presentation is a `PresentationBackend` over the same GPU;
-// `renderReady(backend:)` drives the loop by asking the backend to acquire the
-// image to record into and to present what was recorded.
+// The platform-agnostic render core: the Graphite frame driver, client
+// surface/texture registration, and per-output recording of published scenes
+// into a borrowed GPU image. It owns nothing platform-specific — no GPU API, no
+// DRM/KMS, no swapchain. The device, queue, Graphite context, and every GPU-API
+// resource belong to its backend. Presentation is a `PresentationBackend` over
+// the same GPU; `renderReady(backend:adopted:)` drives the loop by asking the
+// backend to acquire the image to record into and to present what was recorded.
 //
 // LIFETIME INVARIANT (mirrors the GPU teardown contract): scanout/swapchain
 // surfaces are transient — the backend hands a borrowed image to `recordFrame`,
@@ -24,15 +23,11 @@ import Tracy
 // the device alive, so they release in any order.
 
 /// The agnostic render core. Constructed once at bring-up over its GPU (no
-/// platform fd); a `PresentationBackend` is supplied per render pass. `store` is the shared
-/// retained tree the layers commit sink writes into. `@MainActor`: the render
-/// path runs on the main-loop thread (the layers commit sink and retained store
-/// are already main-actor-isolated).
+/// platform fd); a `PresentationBackend` is supplied per render pass. It shows
+/// the publications its host hands it and never reads the retained tree they
+/// come from. `@MainActor` serializes every C++ RAII value.
 @MainActor
-/// Main-actor isolation serializes every C++ RAII value.
 @safe package final class RenderCore<GPU: RenderDevice & GraphiteDrawing> {
-    /// The authoritative retained tree; the commit sink folds transactions in.
-    package let store: RetainedTreeStore
     package let resourceHost: SwiftResourceHost
 
     /// The device, queue, and Graphite context, and every GPU-API resource.
@@ -188,18 +183,11 @@ import Tracy
     /// glass regardless of which scene authority authored it (see `PresentationWalk`).
     /// Each publication carries it; this is the latest one's.
     package internal(set) var lockComposition: [UInt64: Set<ContextID>]?
-    /// The retained layer contexts each presentation target is allowed to walk.
-    ///
-    /// A compositor output defaults to the compositor context. Standalone
-    /// clients associate their scene context here and install exact traversal
-    /// entry roots below for each swapchain surface.
-    var outputRootContexts: [UInt64: [ContextID]] = [:]
-    /// Optional traversal-entry allowlist for each presentation target. `nil` means
-    /// every root in `outputRootContexts`; a present-but-empty set intentionally
-    /// renders only the opaque ground. Standalone multi-surface clients install
-    /// the published window root belonging to each native surface here, so overlapping
-    /// windows in one retained context cannot leak into another swapchain.
-    var outputRootLayerIDs: [UInt64: [UInt64]] = [:]
+    /// The revision of the latest publication, and the contexts and layers
+    /// each output enters it by. An output whose roots change draws whole.
+    var adoptedRevision: UInt64 = 0
+    var adoptedRootContexts: [UInt64: [ContextID]] = [:]
+    var adoptedRootLayers: [UInt64: [UInt64]] = [:]
 
     /// Which lock composition the latest publication carried. A lock beginning need
     /// not damage the retained tree (non-lock windows stay hosted; the blank is a
@@ -212,7 +200,6 @@ import Tracy
     /// Graphite cannot record on it.
     package init?(
         gpu: GPU,
-        store: RetainedTreeStore,
         resourceHost: SwiftResourceHost,
         asyncRenderWakeSink: any AsyncRenderWakeSink
     ) {
@@ -226,8 +213,6 @@ import Tracy
         self.asyncRenderWakeSink = asyncRenderWakeSink
         self.frameDriver = driver
         self.pipelineWarmup = unsafe PipelineWarmup(context: gpu.graphiteContext)
-        self.store = store
-        store.publicationWake = { asyncRenderWakeSink.signalRenderWork() }
         self.resourceHost = resourceHost
         self.snapshots = resourceHost.snapshots
     }

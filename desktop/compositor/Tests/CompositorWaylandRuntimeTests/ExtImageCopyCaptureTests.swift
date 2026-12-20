@@ -81,6 +81,7 @@ private final class SolidPixels: RenderFrameCopyPixels {
     private final class Scene {
         let graph = WaylandTestGraph()
         let service = RenderServiceSpy()
+        let publisher = TestScenePublisher()
         let router: NucleusWaylandRouter
         let frameCopies: FrameCopyScheduler
         let driver: RouterRenderDriver
@@ -96,6 +97,7 @@ private final class SolidPixels: RenderFrameCopyPixels {
         init() throws {
             router = try #require(NucleusWaylandRouter())
             graph.server.renderService = service
+            graph.server.scenePublisher = publisher
             var mode = WireDisplayMode()
             mode.pixelWidth = UInt32(ExtImageCopyCaptureTests.width)
             mode.pixelHeight = UInt32(ExtImageCopyCaptureTests.height)

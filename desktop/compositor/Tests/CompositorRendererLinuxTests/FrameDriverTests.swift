@@ -91,7 +91,7 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
             resourceGeneration: 5)
         #expect(!ledger.needsTreeRevision(store.revision, outputID: 1))
         #expect(ledger.needsTreeRevision(store.revision, outputID: 2))
-        #expect(!ledger.allPresented(treeRevision: store.revision))
+        #expect(!ledger.everyOutputShows(store.revision))
         #expect(!ledger.needsLockGeneration(3, outputID: 1))
         #expect(ledger.needsLockGeneration(3, outputID: 2))
         #expect(!ledger.needsResourceGeneration(5, outputID: 1))
@@ -100,7 +100,7 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
         ledger.acknowledge(
             ledger.entries[2]?.binding, treeRevision: store.revision, lockGeneration: 3,
             resourceGeneration: 5)
-        #expect(ledger.allPresented(treeRevision: store.revision))
+        #expect(ledger.everyOutputShows(store.revision))
         #expect(!ledger.needsResourceGeneration(5, outputID: 2))
     }
 

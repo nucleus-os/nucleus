@@ -21,6 +21,7 @@ private struct IgnoredWakeSink: AsyncRenderWakeSink {
     static let outputID: UInt64 = 1
     static let size = 64
 
+    let scene: ScenePublisher<MetalRenderGPU>
     let core: RenderCore<MetalRenderGPU>
     let presenter: MetalOffscreenPresenter
 
@@ -30,10 +31,10 @@ private struct IgnoredWakeSink: AsyncRenderWakeSink {
         let resourceHost = SwiftResourceHost()
         core = try #require(
             RenderCore(
-                gpu: gpu,
-                store: RetainedTreeStore(resourceHost: resourceHost),
-                resourceHost: resourceHost,
-                asyncRenderWakeSink: IgnoredWakeSink()))
+                gpu: gpu, resourceHost: resourceHost, asyncRenderWakeSink: IgnoredWakeSink()))
+        scene = ScenePublisher(
+            store: RetainedTreeStore(resourceHost: resourceHost), core: core,
+            wake: IgnoredWakeSink())
         presenter = try #require(
             MetalOffscreenPresenter(
                 gpu: gpu, outputID: Self.outputID, width: Self.size, height: Self.size))
@@ -64,14 +65,14 @@ private struct IgnoredWakeSink: AsyncRenderWakeSink {
             LayerInserted(nodeId: 1, parentId: 0, index: 0),
             LayerInserted(nodeId: 2, parentId: 1, index: 0),
         ]
-        guard case .success = core.store.ingest(transaction) else {
+        guard case .success = scene.store.ingest(transaction) else {
             throw MetalRenderCoreTestFailure.treeRejected
         }
     }
 
     @Test func aRetainedTreeRendersIntoAnOffscreenMetalTarget() throws {
         try commitSolidAndRoundedRect()
-        try #require(core.renderReady(backend: presenter))
+        try #require(scene.renderReady(backend: presenter))
         presenter.waitForPresentation()
         let texture = try #require(presenter.presentedTexture)
 
@@ -88,7 +89,7 @@ private struct IgnoredWakeSink: AsyncRenderWakeSink {
         #expect(bgraPixel(texture, x: 16, y: 32) == red)
 
         // Nothing changed, so the next pass presents nothing.
-        #expect(!core.renderReady(backend: presenter))
+        #expect(!scene.renderReady(backend: presenter))
     }
 
     /// A frame copy asked for before a pass is taken by that pass's frame and
@@ -97,11 +98,11 @@ private struct IgnoredWakeSink: AsyncRenderWakeSink {
     @Test func aFrameCopyHoldsTheFrameThatTookIt() throws {
         try commitSolidAndRoundedRect()
         let presented = try copyFrame {
-            try #require(core.renderReady(backend: presenter))
+            try #require(scene.renderReady(backend: presenter))
         }
         #expect(presented.events == ["presented"])
         let unchanged = try copyFrame {
-            #expect(!core.renderReady(backend: presenter))
+            #expect(!scene.renderReady(backend: presenter))
         }
         #expect(unchanged.events == ["unchanged"])
         for pixels in [presented.pixels, unchanged.pixels] {
@@ -160,7 +161,7 @@ private struct IgnoredWakeSink: AsyncRenderWakeSink {
         var transaction = Transaction(contextId: compositorContextId)
         transaction.created = [layer]
         transaction.inserted = [LayerInserted(nodeId: 1, parentId: 0, index: 0)]
-        guard case .success = core.store.ingest(transaction) else {
+        guard case .success = scene.store.ingest(transaction) else {
             throw MetalRenderCoreTestFailure.treeRejected
         }
 
@@ -170,11 +171,11 @@ private struct IgnoredWakeSink: AsyncRenderWakeSink {
                 update.backgroundColor = color
                 var transaction = Transaction(contextId: compositorContextId)
                 transaction.propertyUpdates = [update]
-                guard case .success = core.store.ingest(transaction) else {
+                guard case .success = scene.store.ingest(transaction) else {
                     throw MetalRenderCoreTestFailure.treeRejected
                 }
             }
-            try #require(core.renderReady(backend: presenter))
+            try #require(scene.renderReady(backend: presenter))
             presenter.waitForPresentation()
             return try #require(presenter.presentedTexture)
         }
@@ -199,7 +200,7 @@ private struct IgnoredWakeSink: AsyncRenderWakeSink {
 
     @Test func theOffscreenBackendSatisfiesThePresentationContract() {
         let adapter = MetalOffscreenContractAdapter(
-            core: core, presenter: presenter, outputID: Self.outputID)
+            scene: scene, presenter: presenter, outputID: Self.outputID)
         #expect(validatePresentationBackendContract(adapter).isEmpty)
     }
 
@@ -233,14 +234,16 @@ private enum MetalRenderCoreTestFailure: Error {
 /// frame.
 @MainActor
 private struct MetalOffscreenContractAdapter: @MainActor PresentationBackendContractState {
-    let core: RenderCore<MetalRenderGPU>
+    let scene: ScenePublisher<MetalRenderGPU>
     let presenter: MetalOffscreenPresenter
     let outputID: UInt64
     private var tracked: (any MTLTexture)?
     private var acquired: MetalFrameTarget?
 
-    init(core: RenderCore<MetalRenderGPU>, presenter: MetalOffscreenPresenter, outputID: UInt64) {
-        self.core = core
+    init(
+        scene: ScenePublisher<MetalRenderGPU>, presenter: MetalOffscreenPresenter, outputID: UInt64
+    ) {
+        self.scene = scene
         self.presenter = presenter
         self.outputID = outputID
     }
@@ -265,8 +268,10 @@ private struct MetalOffscreenContractAdapter: @MainActor PresentationBackendCont
     mutating func submit() {
         guard let target = acquired else { return }
         acquired = nil
-        guard let planned = core.planFrame(outputID: outputID, forceFullDamage: true),
-            core.recordFrame(planned, target: target),
+        guard let published = scene.publish(),
+            let planned = scene.core.planFrame(
+                outputID: outputID, adopted: published, forceFullDamage: true),
+            scene.core.recordFrame(planned, target: target),
             presenter.didSubmitTarget(outputID)
         else {
             presenter.discardAcquiredTarget(outputID)

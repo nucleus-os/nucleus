@@ -65,52 +65,6 @@ extension RenderCore {
         outputsNeedingInitialFrame.insert(outputID)
     }
 
-    /// Associate a presentation surface with the retained scene contexts it
-    /// presents. Context order is visual back-to-front order.
-    ///
-    /// Passing an empty list intentionally presents no retained roots. Callers
-    /// that do not install an association retain compositor-output behavior.
-    package func setOutputRootContexts(
-        outputID: UInt64,
-        contextIDs: [UInt32]
-    ) {
-        var seen = Set<ContextID>()
-        let contexts = contextIDs.compactMap { rawValue in
-            let id = ContextID(raw: rawValue)
-            return rawValue != 0 && seen.insert(id).inserted ? id : nil
-        }
-        guard
-            outputRootContexts[outputID] != contexts
-                || outputRootLayerIDs[outputID] != nil
-        else { return }
-        outputRootContexts[outputID] = contexts
-        outputRootLayerIDs[outputID] = nil
-        outputsNeedingInitialFrame.insert(outputID)
-    }
-
-    /// Associate a standalone presentation surface with exact entry roots in
-    /// one retained context. Root IDs are layer identities returned by scene
-    /// publication. An empty list deliberately clears the target until its
-    /// owning window has published a root.
-    package func setOutputRoots(
-        outputID: UInt64,
-        contextID: UInt32,
-        rootLayerIDs: [UInt64]
-    ) {
-        let contexts = contextID == 0 ? [] : [ContextID(raw: contextID)]
-        var seenRoots = Set<UInt64>()
-        let roots = rootLayerIDs.filter {
-            $0 != 0 && seenRoots.insert($0).inserted
-        }
-        guard
-            outputRootContexts[outputID] != contexts
-                || outputRootLayerIDs[outputID] != roots
-        else { return }
-        outputRootContexts[outputID] = contexts
-        outputRootLayerIDs[outputID] = roots
-        outputsNeedingInitialFrame.insert(outputID)
-    }
-
     /// Convert `outputID`'s frames for a display showing `color`, into
     /// buffers of `targetBits` per component, through its final pass. The
     /// next frame is drawn whole.
@@ -225,15 +179,13 @@ extension RenderCore {
         outputHeadrooms[outputID] = nil
         outputGammaRamps[outputID] = nil
         outputScanoutSpaces[outputID] = nil
-        outputRootContexts[outputID] = nil
-        outputRootLayerIDs[outputID] = nil
         outputsNeedingInitialFrame.remove(outputID)
         outputPresentationLedger.detach(outputID)
         frameDriver?.dropAccumulator(output: outputID)
         directFrames[outputID] = nil
         shownFrameCounts[outputID] = nil
         failFrameCopies(outputID: outputID)
-        finishPresentedRevision(store.revision)
+        finishPresentedRevision()
     }
 
     // MARK: - The render loop

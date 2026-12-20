@@ -110,8 +110,6 @@ package struct ImportedClientBuffer {
     /// Diagnostic duplicates of the acquire sync_files installed in the core.
     private var pendingClientAcquireFenceDiagnostics: [UInt64: DiagnosticSyncFile] = [:]
 
-    /// The authoritative retained tree.
-    package var store: RetainedTreeStore { core.store }
     /// The render device and its driver, as session evidence.
     package var deviceDescription: String { String(describing: core.gpu.deviceIdentity) }
     package var clientUploadStats: RenderCoreClientUploadStats { core.clientUploadStats }
@@ -126,20 +124,18 @@ package struct ImportedClientBuffer {
     package static func create(
         renderNode path: String,
         enableValidation: Bool,
-        store: RetainedTreeStore,
         resourceHost: SwiftResourceHost,
         asyncRenderWakeSink: any AsyncRenderWakeSink
     ) -> CompositorRenderer? {
         guard let device = DrmDeviceLifetime(openingNode: path) else { return nil }
         return create(
-            device: device, enableValidation: enableValidation, store: store,
+            device: device, enableValidation: enableValidation,
             resourceHost: resourceHost, asyncRenderWakeSink: asyncRenderWakeSink)
     }
 
     private static func create(
         device: DrmDeviceLifetime,
         enableValidation: Bool,
-        store: RetainedTreeStore,
         resourceHost: SwiftResourceHost,
         asyncRenderWakeSink: any AsyncRenderWakeSink
     ) -> CompositorRenderer? {
@@ -180,7 +176,6 @@ package struct ImportedClientBuffer {
                             + "match=\(matches)")
                     return matches
                 },
-                store: store,
                 resourceHost: resourceHost,
                 asyncRenderWakeSink: asyncRenderWakeSink)
         else {
@@ -315,13 +310,14 @@ package struct ImportedClientBuffer {
 
     package func cancelFrameCopy(_ id: UInt64) { core.cancelFrameCopy(id) }
 
-    /// Draw layers as they are now into a copy; see `RenderCore.copyLayers`.
+    /// Draw layers of the adopted `publication` into a copy; see
+    /// `RenderCore.copyLayers`.
     @discardableResult
     package func copyLayers(
-        _ request: LayerCopyRequest<VulkanFrameTarget>,
+        _ request: LayerCopyRequest<VulkanFrameTarget>, adopted publication: ScenePublication,
         onEvent: @escaping @MainActor (FrameCopyEvent) -> Void
     ) -> UInt64? {
-        core.copyLayers(request, onEvent: onEvent)
+        core.copyLayers(request, adopted: publication, onEvent: onEvent)
     }
 
     /// Make a copy waiting for a change take its output's next frame; see

@@ -634,6 +634,13 @@ The [render loop](../../backends/skia/Sources/Renderer/render/RenderCoreFrameRec
 takes one checked Sendable [publication](../../frameworks/rendering/Sources/RenderModel/RetainedTreeStore.swift)
 before checking readiness. It holds the revision, sampled presentation state,
 roots, session-lock authority, changed identities and transient damage.
+The scene's owner makes every publication, and the render core never reads
+the tree. Each publication carries only the damage since the one before,
+so the core adopts all of them in order, including one whose work it then
+refuses. The desktop publishes for each frame request and window copy, and
+marks the tree presented once the replies show every display has its latest
+revision. A host whose scene and renderer share the main actor does both
+through a [scene publisher](../../backends/skia/Sources/Renderer/render/ScenePublisher.swift).
 [Layer pages](../../frameworks/rendering/Sources/RenderModel/LayerTable.swift)
 share unchanged records. [Ordered child pages](../../frameworks/rendering/Sources/RenderModel/LayerOrder.swift)
 split on insertion and preserve order independently of layer identity.

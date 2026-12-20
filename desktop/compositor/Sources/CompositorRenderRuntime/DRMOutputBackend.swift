@@ -53,7 +53,6 @@ package final class DRMOutputBackend: OutputBackend {
         closeDisplay: @escaping (Int32) -> Void,
         dmabufMainDevice: UInt64,
         enableValidation: Bool,
-        store: RetainedTreeStore,
         resourceHost: SwiftResourceHost,
         asyncRenderWakeSink: any AsyncRenderWakeSink
     ) throws(OutputBackendBringUpFailure) {
@@ -62,7 +61,6 @@ package final class DRMOutputBackend: OutputBackend {
             let device = CompositorRenderer.create(
                 renderNode: renderNode,
                 enableValidation: enableValidation,
-                store: store,
                 resourceHost: resourceHost,
                 asyncRenderWakeSink: asyncRenderWakeSink)
         else {

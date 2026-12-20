@@ -125,7 +125,7 @@ package final class VirtualOutputBackend: OutputBackend {
         /// The vblank period of the timing the output is driven at.
         var periodNs: UInt64 { Output.periodNs(attachment.mode.mode.refreshMhz) }
         var generation: UInt64
-        /// The store revision this output last presented, nil before its
+        /// The scene revision this output last presented, nil before its
         /// first frame.
         var presentedRevision: UInt64?
         var presentedLockGeneration: UInt64?
@@ -148,7 +148,6 @@ package final class VirtualOutputBackend: OutputBackend {
 
     package weak var presentationSink: (any OutputPresentationSink)?
     private let server: NucleusCompositorServer
-    private let store: RetainedTreeStore
     /// The offscreen presenter frames composite through, once brought up on
     /// a render node.
     package private(set) var presenter: OffscreenPresenter?
@@ -245,14 +244,10 @@ package final class VirtualOutputBackend: OutputBackend {
 
     /// - Parameters:
     ///   - server: The server whose render service a brought-up backend is.
-    ///   - store: The retained tree whose frames this backend presents.
     ///   - startNs: The backend's time at start; `CLOCK_MONOTONIC` now
     ///     unless a test fixes it.
-    package init(
-        server: NucleusCompositorServer, store: RetainedTreeStore, startNs: UInt64? = nil
-    ) {
+    package init(server: NucleusCompositorServer, startNs: UInt64? = nil) {
         self.server = server
-        self.store = store
         let start = startNs ?? DesktopTimeSource.monotonicNowNs()
         self.startNs = start
         self.time = DesktopTimeSource(steppedFrom: start)
@@ -268,7 +263,7 @@ package final class VirtualOutputBackend: OutputBackend {
         guard presenter == nil else { return true }
         guard
             let renderer = CompositorRenderer.create(
-                renderNode: path, enableValidation: enableValidation, store: store,
+                renderNode: path, enableValidation: enableValidation,
                 resourceHost: resourceHost, asyncRenderWakeSink: PolledRenderWork())
         else { return false }
         guard let presenter = OffscreenPresenter.create(renderer: renderer) else {
@@ -562,11 +557,6 @@ package final class VirtualOutputBackend: OutputBackend {
         output.presentedRevision = scene.revision
         output.presentedLockGeneration = scene.lockGeneration
         attached[id] = output
-        if presenter == nil,
-            applied.allSatisfy({ attached[$0]?.presentedRevision == store.revision })
-        {
-            store.markPresented()
-        }
         return .submitted(
             OutputSubmission(
                 outputID: id, outputGeneration: output.generation,

@@ -3,6 +3,7 @@ internal import DmaBufLayout
 import NucleusGraphics
 import Glibc
 import CompositorServer
+import RenderModel
 import Renderer
 import Testing
 
@@ -43,6 +44,16 @@ final class SpyStaging: ClientStaging {
         _ = out.withUnsafeMutableBytes { unsafe pread(descriptor, $0.baseAddress, count, 0) }
         return out
     }
+}
+
+/// Publishes a scene of its own for window copies, as the desktop does. The
+/// server holds it weakly.
+@MainActor
+final class TestScenePublisher: CurrentScenePublisher {
+    let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
+    var hasRoom = true
+
+    func publishCurrentScene() -> ScenePublication? { hasRoom ? store.publishScene() : nil }
 }
 
 @MainActor
@@ -174,13 +185,16 @@ final class RenderServiceSpy: CompositorRenderService {
 
     var releasedFrameCopies: [(id: UInt64, cursor: OutputCursor?)] = []
     var layerCopies:
-        [(request: RenderLayerCopy, onEvent: @MainActor (RenderFrameCopyEvent) -> Void)] = []
+        [(
+            request: RenderLayerCopy, publication: ScenePublication,
+            onEvent: @MainActor (RenderFrameCopyEvent) -> Void
+        )] = []
 
     func requestLayerCopy(
-        _ request: RenderLayerCopy,
+        _ request: RenderLayerCopy, of publication: ScenePublication,
         onEvent: @escaping @MainActor (RenderFrameCopyEvent) -> Void
     ) -> UInt64? {
-        layerCopies.append((request, onEvent))
+        layerCopies.append((request, publication, onEvent))
         return 1_000 + UInt64(layerCopies.count)
     }
 

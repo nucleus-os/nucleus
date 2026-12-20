@@ -36,7 +36,7 @@ private final class Topology {
         wayland = WaylandRuntime(
             server: server, windowManager: windowManager,
             author: WindowSceneAuthor(commitSinkFactory: { InMemoryCommitSink() }))!
-        backend = VirtualOutputBackend(server: server, store: store, startNs: 1_000_000_000)
+        backend = VirtualOutputBackend(server: server, startNs: 1_000_000_000)
         frameDemand = DisplayFrameDemand(server: server, store: store)
         owner = OutputTopology(
             defaultScale: 1, server: server, windowManager: windowManager,
@@ -56,15 +56,14 @@ private final class Topology {
     /// Ask the backend for a frame of the store's scene on the binding
     /// `outputID` has, and return its reply.
     func render(_ outputID: UInt64, targetNs: UInt64 = 1_000_000_000) -> OutputFrameReply.Result? {
-        guard let generation = owner.bindings[outputID], let scene = store.publish() else {
-            return nil
-        }
+        guard let generation = owner.bindings[outputID], let publication = store.publishScene()
+        else { return nil }
         requests += 1
         let id = FrameRequestID(serial: requests)
         backend.render(
             OutputFrameRequest(
                 id: id, outputID: outputID, outputGeneration: generation, targetNs: targetNs,
-                publication: ScenePublication(scene: scene, elapsedNs: 0)))
+                publication: publication))
         let reply = backend.replies[outputID]
         #expect(reply?.request == id)
         return reply?.result
@@ -637,8 +636,6 @@ private final class RecordingSink: OutputPresentationSink {
             uniqueKeysWithValues: sink.submitted.map { ($0.outputID, $0) })
         #expect(byOutput[1]?.contributions.map(\.clientSurfaceID) == [7])
         #expect(byOutput[2]?.contributions == [])
-        // Every output presented the scene, so the tree has nothing pending.
-        #expect(!topology.store.presentDirty)
 
         // Each frame flips at the first vblank of its output's grid after its
         // commit; the grid starts at the backend's start.
@@ -664,12 +661,11 @@ private final class RecordingSink: OutputPresentationSink {
         topology.backend.connect(wide)
         #expect(topology.owner.reconcile())
         #expect(topology.owner.bindings[1] != replaced)
-        let scene = try #require(topology.store.publish())
+        let publication = try #require(topology.store.publishScene())
         topology.backend.render(
             OutputFrameRequest(
                 id: FrameRequestID(serial: 1), outputID: 1, outputGeneration: replaced,
-                targetNs: 1_000_000_000,
-                publication: ScenePublication(scene: scene, elapsedNs: 0)))
+                targetNs: 1_000_000_000, publication: publication))
         #expect(topology.backend.replies[1]?.result == .failed(.unavailable))
         #expect(topology.backend.submittedFrames == 0)
     }

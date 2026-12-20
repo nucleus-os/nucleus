@@ -93,7 +93,6 @@ import Vulkan
         let renderer = try requireValue(
             CompositorRenderer.create(
                 renderNode: renderPath, enableValidation: true,
-                store: RetainedTreeStore(resourceHost: resourceHost),
                 resourceHost: resourceHost, asyncRenderWakeSink: RendererTestWakeSink()),
             "no renderer on the provisioned render node")
         built.renderer = renderer
@@ -134,7 +133,11 @@ import Vulkan
         if stage == .attachedOutput { return built }
 
         presenter.forcePresent(outputID: 1)
-        _ = presenter.renderOutput(1)
+        let scene = ScenePublisher(
+            store: RetainedTreeStore(resourceHost: resourceHost), core: renderer.core,
+            wake: RendererTestWakeSink())
+        _ = presenter.renderOutput(
+            1, adopted: try requireValue(scene.publish(), "the store had no room for the scene"))
         return built
     }
 
