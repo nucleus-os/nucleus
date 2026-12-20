@@ -356,9 +356,9 @@ private final class ReleaseLog {
         func copy(_ id: UInt64) throws -> [UInt8]? {
             var result: [UInt8]?
             var failed = false
-            _ = try requireValue(
+            try requireTrue(
                 core.copyShownFrame(
-                    FrameCopyRequest(outputID: id, width: 64, height: 64, destination: .pixels)
+                    id, FrameCopyRequest(outputID: id, width: 64, height: 64, destination: .pixels)
                 ) { event in
                     if case .copied(let pixels) = event { result = pixels?.bytes() }
                     if case .failed = event { failed = true }
@@ -464,8 +464,8 @@ private final class ReleaseLog {
             outputID: 1, width: 16, height: 16, destination: .pixels)
         var pixels: [UInt8]?
         var events: [String] = []
-        _ = try requireValue(
-            core.copyShownFrame(request) { event in
+        try requireTrue(
+            core.copyShownFrame(1, request) { event in
                 events.append(Self.name(event))
                 if case .copied(let result) = event { pixels = result?.bytes() }
             }, "could not request a copy")
@@ -478,11 +478,11 @@ private final class ReleaseLog {
         #expect(log.released.isEmpty)
 
         let beforeCopy = core.lastSubmittedSerial
-        let canceled = try requireValue(
-            core.copyShownFrame(request) {
+        try requireTrue(
+            core.copyShownFrame(2, request) {
                 events.append(Self.name($0))
             }, "could not request a second copy")
-        core.cancelFrameCopy(canceled)
+        core.cancelFrameCopy(2)
         core.detachOutputGeometry(outputID: 1)
         core.releaseRetiredGpuResources(completedSubmissionSerial: beforeCopy)
         #expect(core.gpu.hasRetiringClientImages)
@@ -493,8 +493,8 @@ private final class ReleaseLog {
         #expect(events == ["unchanged", "copied", "unchanged"])
         #expect(log.released == ["shown"])
         var successor: RenderCorePixelCapture?
-        _ = try requireValue(
-            core.beginReadSurfaceTextureBGRA(clientSurfaceID: surface) {
+        try requireTrue(
+            core.beginReadSurfaceTextureBGRA(3, clientSurfaceID: surface) {
                 successor = $0
             }, "could not read successor")
         #expect(!core.gpu.hasPendingAcquire(forClientSurface: surface))
@@ -585,14 +585,15 @@ private final class ReleaseLog {
             "nucleus-frame-copy", UInt32(MFD_CLOEXEC | MFD_ALLOW_SEALING))
         try requireTrue(memfd >= 0 && ftruncate(memfd, off_t(stride * Int(height))) == 0, "memfd")
         defer { close(memfd) }
-        for _ in 0..<5 {
+        for copy in 1...UInt64(5) {
             let color = try repaint()
             let memory = try requireValue(
                 FrameCopyMemory(fd: memfd, offset: 0, stride: stride, height: Int(height)),
                 "could not map the copy's memory")
             var events: [String] = []
-            _ = try requireValue(
+            try requireTrue(
                 core.requestFrameCopy(
+                    copy,
                     FrameCopyRequest(
                         outputID: 1, width: width, height: height,
                         destination: .memory(memory))
@@ -628,9 +629,9 @@ private final class ReleaseLog {
         var unchangedEvents: [String] = []
         var unchangedPixels: [UInt8]?
         var shownFrame: UInt64?
-        _ = try requireValue(
+        try requireTrue(
             core.requestFrameCopy(
-                FrameCopyRequest(outputID: 1, width: 64, height: 36, destination: .pixels)
+                6, FrameCopyRequest(outputID: 1, width: 64, height: 36, destination: .pixels)
             ) { event in
                 unchangedEvents.append(Self.name(event))
                 if case .unchanged(let frame) = event { shownFrame = frame }
@@ -648,8 +649,9 @@ private final class ReleaseLog {
         var waitingEvents: [String] = []
         var waitingFrame: UInt64?
         var waitingDamage: [FrameCopyRegion]?
-        _ = try requireValue(
+        try requireTrue(
             core.requestFrameCopy(
+                7,
                 FrameCopyRequest(
                     outputID: 1, width: 64, height: 36, destination: .pixels,
                     waitsForChange: true)
@@ -685,8 +687,9 @@ private final class ReleaseLog {
         var layerEvents: [String] = []
         var layerPixels: [UInt8]?
         let current = try requireValue(scene.publish(), "the store had no room for the scene")
-        _ = try requireValue(
+        try requireTrue(
             core.copyLayers(
+                8,
                 LayerCopyRequest(
                     contextID: compositorContextId.raw, rootLayerID: 2, outputID: 1,
                     logicalX: 90, logicalY: 90, logicalWidth: 70, logicalHeight: 60, width: 70,
@@ -697,7 +700,7 @@ private final class ReleaseLog {
             },
             "could not copy the badge's layers")
         try waitForCopy(core: core) { layerPixels != nil || layerEvents.last == "failed" }
-        #expect(layerEvents == ["unchanged", "copied"])
+        #expect(layerEvents == ["copied"])
         let layer = try requireValue(layerPixels, "the layer copy has no pixels")
         func layerPixel(_ x: Int, _ y: Int) -> [UInt8] {
             let offset = (y * 70 + x) * 4
@@ -733,9 +736,9 @@ private final class ReleaseLog {
         _ = try repaint()
         var scanoutEvents: [String] = []
         var scanoutPixels: [UInt8]?
-        _ = try requireValue(
+        try requireTrue(
             core.requestFrameCopy(
-                FrameCopyRequest(outputID: 1, width: 64, height: 36, destination: .pixels)
+                9, FrameCopyRequest(outputID: 1, width: 64, height: 36, destination: .pixels)
             ) { event in
                 scanoutEvents.append(Self.name(event))
                 if case .copied(let pixels) = event { scanoutPixels = pixels?.bytes() }
@@ -981,9 +984,9 @@ private final class ReleaseLog {
         let core = scene.core
         var capture: RenderCorePixelCapture?
         var completed = false
-        _ = try requireValue(
+        try requireTrue(
             core.requestFrameCopy(
-                FrameCopyRequest(outputID: 1, width: 64, height: 64, destination: .pixels)
+                1, FrameCopyRequest(outputID: 1, width: 64, height: 64, destination: .pixels)
             ) { event in
                 switch event {
                 case .copied(let pixels):

@@ -156,6 +156,38 @@ extension VirtualDisplayTests {
         renderer.pollGpuWork()
         renderer.pollGpuWork()
         #expect(refusals == 1)
+
+        // Requests the renderer refuses are answered in the order made, at the
+        // poll after them. A cancelled one is not answered at all.
+        var answers: [String] = []
+        let unattached = FrameCopyRequest<VulkanFrameTarget>(
+            outputID: 99, width: 8, height: 8, destination: .pixels)
+        for id in UInt64(1)...3 {
+            renderer.requestFrameCopy(id, unattached) { event in
+                if case .failed = event {
+                    answers.append("copy \(id)")
+                    renderer.cancelFrameCopy(3)
+                }
+            }
+        }
+        renderer.beginReadSurfaceTextureBGRA(4, clientSurfaceID: 42) {
+            answers.append($0 == nil ? "no pixels" : "pixels")
+        }
+        renderer.beginReadSurfaceTextureBGRA(5, clientSurfaceID: 42) { _ in
+            answers.append("cancelled read")
+        }
+        let snapshots = scene.store.resourceHost.snapshots
+        let snapshot = snapshots.reserve()
+        renderer.captureSurfaceSnapshot(snapshot, of: 42) { answers.append("no snapshot") }
+        renderer.cancelFrameCopy(1)
+        renderer.cancelReadSurface(5)
+        #expect(answers.isEmpty)
+        #expect(renderer.gpuWorkPollDelay == 0)
+        renderer.pollGpuWork()
+        renderer.pollGpuWork()
+        #expect(answers == ["copy 2", "no pixels", "no snapshot"])
+        #expect(snapshots.resolve(snapshot) == nil)
+        snapshots.release(snapshot)
         #expect(presenter.prepareShutdown() == .complete)
     }
 }

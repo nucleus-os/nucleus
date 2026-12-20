@@ -36,7 +36,7 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
     /// A closed window's scene, fading out over a snapshot of its content.
     private struct Departure {
         /// Released with the departure, after its layers are removed.
-        let snapshot: CapturedSurfaceSnapshot?
+        let snapshot: SurfaceSnapshot?
         let outputID: UInt64?
     }
 
@@ -56,7 +56,7 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
     private var departedEarly: Set<UInt64> = []
     /// Snapshots covering a window's content through a resize, by root
     /// surface id, until they dissolve into the client's new content.
-    private var resizeSnapshots: [UInt32: CapturedSurfaceSnapshot] = [:]
+    private var resizeSnapshots: [UInt32: SurfaceSnapshot] = [:]
     /// Windows mapped since the last flush, which open with a fade.
     private var opening: Set<WindowID> = []
 
@@ -300,16 +300,16 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
         let clientSurfaceID =
             explicitClientSurfaceID ?? compositor?.surface(id: surfaceID)?.renderClientSurfaceID
             ?? 0
-        let snapshot =
-            clientSurfaceID != 0
-            ? renderService?.captureSurfaceSnapshot(clientSurfaceID: clientSurfaceID) : nil
+        // Without a picture the window departs showing no content, which is
+        // what the snapshot's layer then draws.
+        let snapshot = snapshot(of: clientSurfaceID) { _ in }
         if let snapshot {
             guard
                 authoring(
                     "cover closing window", surfaceID: UInt64(surfaceID),
                     {
                         try author.beginContentCrossfade(
-                            surfaceID: UInt64(surfaceID), snapshotHandle: snapshot.handle)
+                            surfaceID: UInt64(surfaceID), snapshotHandle: snapshot.handle.raw)
                     })
             else { return false }
             releaseResizeSnapshot(surfaceID: surfaceID, overlayReplaced: true)
@@ -339,6 +339,22 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
         return true
     }
 
+    /// Ask for a picture of what `clientSurfaceID` shows now, for layers to
+    /// show from this moment on. Nil without content or a renderer. `failed`
+    /// gets the snapshot when the renderer could not take it, after this call
+    /// and while something still holds it.
+    private func snapshot(
+        of clientSurfaceID: UInt32, failed: @escaping @MainActor (SurfaceSnapshot) -> Void
+    ) -> SurfaceSnapshot? {
+        guard clientSurfaceID != 0, let renderService else { return nil }
+        let snapshot = SurfaceSnapshot(in: server.snapshots)
+        renderService.captureSurfaceSnapshot(snapshot.handle, of: clientSurfaceID) {
+            [weak snapshot] in
+            if let snapshot { failed(snapshot) }
+        }
+        return snapshot
+    }
+
     private func removeDeparture(_ key: UInt64) {
         guard departures.removeValue(forKey: key) != nil else { return }
         authoring("remove departed window", surfaceID: key) {
@@ -356,15 +372,19 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
         guard surfaceID != 0, window.visibleInScene(),
             author.scene(for: UInt64(surfaceID)) != nil,
             let clientSurfaceID = compositor?.surface(id: surfaceID)?.renderClientSurfaceID,
-            clientSurfaceID != 0,
-            let snapshot = renderService?.captureSurfaceSnapshot(clientSurfaceID: clientSurfaceID)
+            let snapshot = snapshot(
+                of: clientSurfaceID,
+                failed: { [weak self] snapshot in
+                    guard let self, self.resizeSnapshots[surfaceID] === snapshot else { return }
+                    self.releaseResizeSnapshot(surfaceID: surfaceID)
+                })
         else { return }
         guard
             authoring(
                 "cover resizing window", surfaceID: UInt64(surfaceID),
                 {
                     try author.beginContentCrossfade(
-                        surfaceID: UInt64(surfaceID), snapshotHandle: snapshot.handle)
+                        surfaceID: UInt64(surfaceID), snapshotHandle: snapshot.handle.raw)
                 })
         else { return }
         releaseResizeSnapshot(surfaceID: surfaceID, overlayReplaced: true)

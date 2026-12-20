@@ -3,7 +3,7 @@ import Glibc
 /// A file descriptor handed to the renderer. It closes with its last
 /// reference, so a request holds everything it needs whenever the renderer
 /// reads it.
-package final class RenderDescriptor: Sendable {
+package final class RenderDescriptor: Sendable, Equatable {
     package let rawValue: Int32
 
     /// Take ownership of `rawValue`.
@@ -14,6 +14,8 @@ package final class RenderDescriptor: Sendable {
     deinit {
         if rawValue >= 0 { close(rawValue) }
     }
+
+    package static func == (lhs: RenderDescriptor, rhs: RenderDescriptor) -> Bool { lhs === rhs }
 }
 
 /// One DMA-BUF plane.

@@ -46,22 +46,22 @@ package struct LayerCopyRequest<Target> {
 extension RenderCore {
     /// Draw `request`'s layers as the adopted `publication` holds them and
     /// copy them into its destination, without waiting for a frame. `onEvent`
-    /// reports `.unchanged(frame: 0)` then the outcome; it is never called
-    /// from this call. Returns the copy's id for `cancelFrameCopy`, or nil
-    /// when the copy is refused or could not be drawn.
-    @discardableResult
+    /// reports only the outcome, `copied` or `failed`, and is never called
+    /// from this call. Returns whether the copy is under way, which one that
+    /// is refused or could not be drawn is not; see `requestFrameCopy` for
+    /// `id`.
     package func copyLayers(
-        _ request: LayerCopyRequest<GPU.FrameTarget>, adopted publication: ScenePublication,
+        _ id: UInt64, _ request: LayerCopyRequest<GPU.FrameTarget>,
+        adopted publication: ScenePublication,
         onEvent: @escaping @MainActor (FrameCopyEvent) -> Void
-    ) -> UInt64? {
+    ) -> Bool {
         guard lockComposition == nil, !captureWorkStalled, let driver = frameDriver,
             outputTargets[request.outputID] != nil, request.width > 0, request.height > 0,
             request.logicalWidth > 0, request.logicalHeight > 0
         else {
             rejectCapture()
-            return nil
+            return false
         }
-        let id = allocateCaptureRequestID()
         // Events wait for the submission: a copy that fails before it is
         // refused instead.
         let submission = LayerCopySubmission()
@@ -100,31 +100,29 @@ extension RenderCore {
                 plan, target: target,
                 resolver: RenderCoreFrameResourceResolver(
                     owner: self, lease: publication.scene.lease))
-        else { return nil }
+        else { return false }
         let recorded = unsafe drawFrameCopies([copy], from: drawn.image, driver: driver)
         guard !recorded.isEmpty else {
             // The drawing samples client surfaces under acquires only this
             // submission would have waited on, so no later recording may
             // carry it.
             driver.discardRecording()
-            return nil
+            return false
         }
         let submitted = unsafe driver.submitRecording { recording in
             unsafe gpu.submitOffscreen(
                 recording, waitingOnClientSurfaces: drawn.acquiredSurfaceIDs,
                 submissionSerial: serial)
         }
-        guard let submitted, acceptGraphiteSubmission(submitted) else { return nil }
+        guard let submitted, acceptGraphiteSubmission(submitted) else { return false }
         lastSubmittedSerial = serial
-        submission.submitted = true
-        for copy in recorded { copy.onEvent(.unchanged(frame: 0)) }
         submittedFrameCopies(recorded, serial: serial)
-        return id
+        submission.submitted = true
+        return inFlightFrameCopies[id] != nil
     }
 }
 
-/// Whether a layer copy's submission was accepted, before which its events
-/// are dropped.
+/// Whether a layer copy is under way, before which its events are dropped.
 @MainActor
 private final class LayerCopySubmission {
     var submitted = false

@@ -61,10 +61,9 @@ package struct RenderCaptureRegion: Equatable, Sendable {
 package enum RenderFrameCopyDestination: Equatable, Sendable {
     /// A client DMA-BUF the frame's submission draws the copy into.
     case dmabuf(RenderDmabuf)
-    /// Shared memory at `offset` in `fd`, rows `stride` bytes apart, which a
-    /// worker writes once the GPU finishes. The renderer maps it for the
-    /// copy's life; the caller keeps `fd`.
-    case memory(fd: Int32, offset: Int, stride: Int)
+    /// Shared memory at `offset` in the file, rows `stride` bytes apart, which
+    /// a worker writes once the GPU finishes.
+    case memory(RenderDescriptor, offset: Int, stride: Int)
     /// Rows the copy hands over on completion, for memory only the main
     /// actor may write.
     case pixels
@@ -144,7 +143,7 @@ package protocol RenderFrameCopyPixels: AnyObject, Sendable {
 }
 
 /// What became of a frame copy: how its frame showed, then `copied` or
-/// `failed`; or `failed` alone.
+/// `failed`; or `failed` alone, for a copy the renderer refuses too.
 @MainActor
 package enum RenderFrameCopyEvent {
     /// The copy holds a frame the backend accepted. `frame` numbers the
@@ -173,32 +172,24 @@ package struct RenderPixelCapture: Equatable, Sendable {
     }
 }
 
-/// An immutable renderer-owned surface capture. `handle` names it as retained
-/// `.snapshot` layer content, not a client surface id.
+/// The desktop's hold on a picture of a client surface, for layers to show as
+/// `.snapshot` content. The desktop names the picture before it asks the
+/// renderer for it, so a transition over it starts without waiting. Layers
+/// draw nothing for the name until the renderer has taken the picture.
 ///
-/// Releasing the last reference releases the capture. The release retains the
-/// renderer that holds the capture, so a holder may drop its snapshots in any
-/// order relative to the renderer's other owners.
+/// Releasing this hold leaves the picture to the layers and publications that
+/// still show it.
 @MainActor
-package final class CapturedSurfaceSnapshot {
-    package let handle: UInt64
-    package let width: UInt32
-    package let height: UInt32
-    private let release: @MainActor (UInt64) -> Void
+package final class SurfaceSnapshot {
+    package let handle: SnapshotHandle
+    private let snapshots: SnapshotService
 
-    /// - Parameter release: Releases the capture named by `handle`; it retains
-    ///   whatever holds the capture.
-    package init(
-        handle: UInt64, width: UInt32, height: UInt32,
-        release: @escaping @MainActor (UInt64) -> Void
-    ) {
-        self.handle = handle
-        self.width = width
-        self.height = height
-        self.release = release
+    package init(in snapshots: SnapshotService) {
+        self.snapshots = snapshots
+        handle = snapshots.reserve()
     }
 
-    isolated deinit { release(handle) }
+    deinit { snapshots.release(handle) }
 }
 
 /// Publishes the retained scene for a render request no frame carries, such as
@@ -236,9 +227,12 @@ package struct RenderDeviceFacts: Sendable {
 /// on the compositor main actor; GPU captures complete only when the host polls
 /// capture work between reactor waits.
 ///
-/// The desktop names every client surface, so showing a commit asks the
-/// renderer for nothing. Content the renderer cannot show leaves its surface
-/// blank, never on what it showed before.
+/// The desktop names every client surface, snapshot and request, so it never
+/// waits for the renderer. The renderer takes requests in the order they were
+/// made. It reports each outcome later, and never from the call that asked.
+///
+/// Content the renderer cannot show leaves its surface blank, never on what
+/// it showed before.
 @MainActor
 package protocol CompositorRenderService: AnyObject {
     /// Memory of `byteCount` bytes the Wayland display copies a client image
@@ -251,9 +245,9 @@ package protocol CompositorRenderService: AnyObject {
     /// reads it reports with its contribution.
     func importShm(_ id: UInt32, upload: ClientUpload, content: UInt64)
     /// Show `request`'s buffer from the next frame. `refused` reports that the
-    /// renderer cannot, and is never called from this call. `retired` reports
-    /// once, refused or not, when nothing reads this attachment any more: one
-    /// surface can have several outstanding.
+    /// renderer cannot. `retired` reports once, refused or not, when nothing
+    /// reads this attachment any more, which a refused one's may be at once:
+    /// one surface can have several outstanding.
     func importDmabuf(
         _ request: RenderDmabufImport, refused: @escaping @MainActor () -> Void,
         retired: @escaping @MainActor () -> Void)
@@ -263,50 +257,50 @@ package protocol CompositorRenderService: AnyObject {
     /// a space the renderer cannot convert from, reads them as sRGB.
     func setSurfaceColorSpace(_ id: UInt32, _ space: SurfaceColorSpace?)
 
-    /// Whether the renderer can show `buffer`.
-    func probeDmabuf(_ buffer: RenderDmabuf) -> Bool
+    /// Try whether the renderer can show `buffer`, and answer once.
+    func probeDmabuf(_ buffer: RenderDmabuf, answer: @escaping @MainActor (Bool) -> Void)
 
     /// Shift every output's white to `kelvin`, or stop shifting it for nil.
-    /// Returns whether anything changed; the caller then requests frames.
-    func setNightLight(kelvin: Double?) -> Bool
+    /// The caller requests the frames that show it.
+    func setNightLight(kelvin: Double?)
 
     /// Copy `copy.outputID`'s next frame, which renders for it even when
     /// nothing on the output changed, unless the copy waits for a change.
-    /// `onEvent` is never called from this call. Returns the copy's id, or
-    /// nil when the copy is refused.
-    @discardableResult
+    /// `id` names this copy; see `NucleusCompositorServer.makeRenderRequestID`.
     func requestFrameCopy(
-        _ copy: RenderFrameCopy,
-        onEvent: @escaping @MainActor (RenderFrameCopyEvent) -> Void
-    ) -> UInt64?
+        _ id: UInt64, _ copy: RenderFrameCopy,
+        onEvent: @escaping @MainActor (RenderFrameCopyEvent) -> Void)
     /// Make the copy `id`, waiting for a change, take its output's next
-    /// frame instead, with `cursor` drawn into it. False when it no longer
-    /// waits.
-    @discardableResult
-    func releaseWaitingFrameCopy(_ id: UInt64, cursor: OutputCursor?) -> Bool
+    /// frame instead, with `cursor` drawn into it. One a frame already took
+    /// keeps the cursor it had.
+    func releaseWaitingFrameCopy(_ id: UInt64, cursor: OutputCursor?)
     /// Draw `copy`'s layers as `publication` holds them into its destination,
-    /// without waiting for a frame. `onEvent` reports `.unchanged(frame: 0)`
-    /// then the outcome; it is never called from this call. Returns the copy's
-    /// id for `cancelFrameCopy`, or nil when the copy is refused, as it is
-    /// while the session is locked. The service takes `publication` either
-    /// way.
-    @discardableResult
+    /// without waiting for a frame. `onEvent` reports only the outcome, which
+    /// is `failed` while the session is locked. The service takes
+    /// `publication` either way.
     func requestLayerCopy(
-        _ copy: RenderLayerCopy, of publication: ScenePublication,
-        onEvent: @escaping @MainActor (RenderFrameCopyEvent) -> Void
-    ) -> UInt64?
-    /// Stop `id`'s events; work already submitted for it still completes.
+        _ id: UInt64, _ copy: RenderLayerCopy, of publication: ScenePublication,
+        onEvent: @escaping @MainActor (RenderFrameCopyEvent) -> Void)
+    /// Stop the frame or layer copy `id`'s events; work already submitted for
+    /// it still completes.
     func cancelFrameCopy(_ id: UInt64)
-    @discardableResult
+
+    /// Read back what client surface `clientSurfaceID` shows; nil when the
+    /// renderer cannot. `id` names this read.
     func beginReadSurface(
-        clientSurfaceID: UInt32,
-        completion: @escaping @MainActor (RenderPixelCapture?) -> Void
-    ) -> UInt64?
+        _ id: UInt64, clientSurfaceID: UInt32,
+        completion: @escaping @MainActor (RenderPixelCapture?) -> Void)
+    /// Drop the completion of the read `id`.
+    func cancelReadSurface(_ id: UInt64)
+
+    /// Give `snapshot` a picture of what client surface `clientSurfaceID`
+    /// shows now; the surface may go as soon as this is asked. `failed`
+    /// reports that `snapshot` gets none.
+    func captureSurfaceSnapshot(
+        _ snapshot: SnapshotHandle, of clientSurfaceID: UInt32,
+        failed: @escaping @MainActor () -> Void)
+
     var gpuWorkPollDelay: UInt64? { get }
     var captureWorkStalled: Bool { get }
     func pollGpuWork()
-    func cancelCapture(_ requestID: UInt64)
-
-    func captureSurfaceSnapshot(clientSurfaceID: UInt32) -> CapturedSurfaceSnapshot?
-    var liveSnapshotCount: Int { get }
 }

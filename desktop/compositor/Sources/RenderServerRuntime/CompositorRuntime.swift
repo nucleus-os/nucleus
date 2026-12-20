@@ -71,6 +71,8 @@ final class CompositorRuntime {
     /// When night light is next evaluated, on the monotonic clock; nil until a
     /// renderer exists to apply it.
     var nightLightDeadlineNs: UInt64? = 0
+    /// The white point the renderer was last asked for; nil for none.
+    private var nightLightKelvin: Double?
     var configurationEpoch: ConfigurationServiceEpoch
     var configurationGeneration: ConfigurationGeneration
     let configurationChannel: ConfigurationClientChannel?
@@ -538,7 +540,9 @@ final class CompositorRuntime {
             return
         }
         let state = liveConfiguration.nightLight.state(atSecondOfDay: localSecondOfDay())
-        if renderService.setNightLight(kelvin: state.kelvin) {
+        if state.kelvin != nightLightKelvin {
+            nightLightKelvin = state.kelvin
+            renderService.setNightLight(kelvin: state.kelvin)
             desktop.frameDemand.requestFrame(reason: .outputChange)
         }
         nightLightDeadlineNs = state.holdsForSeconds.map {

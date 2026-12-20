@@ -281,8 +281,9 @@ import Testing
         var copies: [Bool: [UInt8]] = [:]
         for draw in [false, true] {
             let source = FrameCopyRegion(x: 0, y: 0, width: 16, height: 16)
-            _ = try requireValue(
+            try requireTrue(
                 presenter.core.requestFrameCopy(
+                    draw ? 2 : 1,
                     FrameCopyRequest(
                         outputID: output, source: source,
                         width: 16, height: 16, destination: .pixels,

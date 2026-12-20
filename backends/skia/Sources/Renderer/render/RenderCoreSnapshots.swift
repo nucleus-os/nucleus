@@ -1,4 +1,4 @@
-internal import RenderModel
+package import RenderModel
 import SkiaGraphiteBridge
 import Tracy
 
@@ -7,11 +7,14 @@ extension RenderCore {
     // MARK: - Snapshots
 
     /// Copy the current client-surface image into a renderer-owned immutable
-    /// texture and register it as a retained snapshot. The copy is queued on the
-    /// renderer's graphics queue under its own submission serial. Callers may
+    /// texture and fill the reserved `snapshot` with it. The copy is queued on
+    /// the renderer's graphics queue under its own submission serial. Callers may
     /// retire the client's surface reference immediately: normal serial-based GPU
     /// retirement keeps the source backing alive until the copy completes.
-    package func captureSurfaceSnapshot(clientSurfaceID: UInt64) -> RenderCoreCapturedSnapshot? {
+    /// False leaves `snapshot` without a picture.
+    package func captureSurfaceSnapshot(
+        _ snapshot: SnapshotHandle, of clientSurfaceID: UInt64
+    ) -> Bool {
         Trace.zone("renderer.snapshot_capture", color: Trace.Color.blue) {
             snapshotTelemetry.captureAttempts &+= 1
             Trace.plot(
@@ -33,13 +36,10 @@ extension RenderCore {
                 let driver = frameDriver,
                 let source = unsafe driver.registry.resolve(.clientSurface(clientSurfaceID)),
                 unsafe source.isValid()
-            else { return nil }
+            else { return false }
             let width = unsafe source.width()
             let height = unsafe source.height()
-            guard width > 0, height > 0,
-                let registeredWidth = UInt32(exactly: width),
-                let registeredHeight = UInt32(exactly: height)
-            else { return nil }
+            guard width > 0, height > 0 else { return false }
 
             let revision = nextSnapshotContentRevision
             nextSnapshotContentRevision &+= 1
@@ -56,7 +56,7 @@ extension RenderCore {
                     height: height,
                     into: driver.registry,
                     contentRevision: revision)
-            else { return nil }
+            else { return false }
 
             // Submit as standalone ordered GPU work. A closing client can destroy
             // its surface immediately after capture while serial retirement keeps
@@ -72,12 +72,12 @@ extension RenderCore {
             guard let submission, acceptGraphiteSubmission(submission) else {
                 // The copy never ran: the texture holds nothing.
                 _ = driver.registry.release(.renderer(textureHandle))
-                return nil
+                return false
             }
             lastSubmittedSerial = captureSerial
 
-            let snapshotHandle = snapshots.registerTextureHandle(
-                RenderModel.TextureHandle(raw: textureHandle),
+            snapshots.fill(
+                snapshot, with: RenderModel.TextureHandle(raw: textureHandle),
                 size: Bounds(w: Float(width), h: Float(height)),
                 provenance: .renderTexture
             ) { [weak self, weak driver] texture in
@@ -91,7 +91,7 @@ extension RenderCore {
                     self.snapshotTelemetry.retirements)
                 Trace.plot(
                     "swift.nucleus.renderer.live_snapshots", UInt64(self.snapshots.liveCount))
-            }.raw
+            }
             Trace.plot(
                 "swift.nucleus.renderer.live_snapshots",
                 UInt64(snapshots.liveCount))
@@ -100,31 +100,7 @@ extension RenderCore {
             Trace.plot(
                 "swift.nucleus.renderer.snapshot_captures",
                 snapshotTelemetry.capturesSucceeded)
-            return RenderCoreCapturedSnapshot(
-                handle: snapshotHandle,
-                width: registeredWidth,
-                height: registeredHeight)
+            return true
         }
-    }
-
-    /// Current retained snapshot count for lifecycle telemetry and structural
-    /// tests.
-    package var liveSnapshotCount: Int { snapshots.liveCount }
-
-    package func releaseSnapshot(_ snapshotHandle: UInt64) {
-        snapshots.release(SnapshotHandle(raw: snapshotHandle))
-    }
-}
-
-/// A client surface copied into a retained snapshot texture.
-package struct RenderCoreCapturedSnapshot: Sendable, Equatable {
-    package let handle: UInt64
-    package let width: UInt32
-    package let height: UInt32
-
-    package init(handle: UInt64, width: UInt32, height: UInt32) {
-        self.handle = handle
-        self.width = width
-        self.height = height
     }
 }

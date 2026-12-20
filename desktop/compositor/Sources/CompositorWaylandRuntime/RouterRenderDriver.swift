@@ -64,8 +64,8 @@ extension RouterRenderDriver: GammaControlDelegate {
 }
 
 // zwp_linux_dmabuf: advertise the GPU's importable format/modifier table + the
-// render-node device. Creation probes the real Vulkan import path synchronously;
-// commit-time import still handles device loss and allocation failure.
+// render-node device. Creation asks the renderer to try the real Vulkan import
+// path; commit-time import still handles device loss and allocation failure.
 extension RouterRenderDriver: DmabufDelegate {
     func dmabufSupportedFormats() -> [DmabufFormat] {
         server.renderDevice?.sampledFormats.map {
@@ -85,8 +85,9 @@ extension RouterRenderDriver: DmabufDelegate {
         }
     }
 
-    func dmabufIsImportable(_ buffer: RenderDmabuf) -> Bool {
-        server.renderService?.probeDmabuf(buffer) ?? false
+    func dmabufProbe(_ buffer: RenderDmabuf, answer: @escaping @MainActor (Bool) -> Void) {
+        guard let service = server.renderService else { return answer(false) }
+        service.probeDmabuf(buffer, answer: answer)
     }
 }
 

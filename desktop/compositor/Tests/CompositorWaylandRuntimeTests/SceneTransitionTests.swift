@@ -56,9 +56,8 @@ struct NucleusCompositorTransitionStressTests {
         // The in-memory sink completes every animation at its commit, so the
         // departure ends within the close.
         #expect(feeder.windowClosed(window, clientSurfaceID: 9))
-        #expect(renderService.capturedSnapshotClientSurfaceIDs == [9])
-        #expect(renderService.releasedSnapshotHandles == [1_009])
-        #expect(renderService.liveSnapshotCount == 0)
+        #expect(renderService.snapshotRequests.map(\.clientSurfaceID) == [9])
+        #expect(graph.server.snapshots.liveCount == 0)
         #expect(author.scene(for: 77) == nil)
 
         let fades = sink.transactions.flatMap(\.animationsAdded).filter {
@@ -71,7 +70,40 @@ struct NucleusCompositorTransitionStressTests {
                 if case .snapshot(let content) = $0.1.initialContent { return content }
                 return nil
             }
-        #expect(snapshotCreates.map(\.handle) == [1_009])
+        #expect(
+            snapshotCreates.map(\.handle) == renderService.snapshotRequests.map(\.snapshot.raw))
+    }
+
+    /// The renderer may find that it cannot take a window's picture after the
+    /// resize covered the window with it: the cover goes. The refusal of a
+    /// picture that a later resize replaced leaves the new cover.
+    @MainActor
+    @Test func aFailedResizeSnapshotUncoversItsWindow() throws {
+        let session = try ClientBufferSession()
+        let fence = try ClientBufferSession.fence()
+        _ = try session.timeline(holding: fence.rawValue)
+        try session.commit(ClientBufferSession.buffers[0], acquire: 5, release: 10)
+        let author = WindowSceneAuthor(commitSinkFactory: { InMemoryCommitSink() })
+        let feeder = SceneFeeder(author: author, model: session.graph.model)
+        feeder.compositor = session.compositor
+        let surface = try #require(session.surface)
+        let window = Self.mappedWindow(
+            graph: session.graph, feeder: feeder, id: 9007, surfaceID: surface.objectId)
+        let snapshots = session.graph.server.snapshots
+
+        feeder.captureForResize(window)
+        feeder.captureForResize(window)
+        let requests = session.renderer.snapshotRequests
+        try #require(requests.count == 2)
+        #expect(requests.map(\.clientSurfaceID) == [session.shownContent, session.shownContent])
+        #expect(snapshots.liveCount == 1)
+
+        requests[0].failed()
+        #expect(snapshots.liveCount == 1)
+        #expect(author.scene(for: UInt64(surface.objectId))?.snapshotLayer != nil)
+        requests[1].failed()
+        #expect(snapshots.liveCount == 0)
+        #expect(author.scene(for: UInt64(surface.objectId))?.snapshotLayer == nil)
     }
 
     @MainActor
@@ -84,15 +116,14 @@ struct NucleusCompositorTransitionStressTests {
 
         let window = Self.mappedWindow(graph: graph, feeder: feeder, id: 9003, surfaceID: 79)
         #expect(feeder.windowClosed(window, clientSurfaceID: 12))
-        #expect(renderService.liveSnapshotCount == 1)
+        #expect(graph.server.snapshots.liveCount == 1)
         feeder.sessionLocked()
-        #expect(renderService.releasedSnapshotHandles == [1_012])
-        #expect(renderService.liveSnapshotCount == 0)
+        #expect(graph.server.snapshots.liveCount == 0)
     }
 
     /// A departing window's snapshot belongs to its transition: releasing the
-    /// feeder mid-departure releases the capture through the render service,
-    /// and then the service itself goes with the last owner of the graph.
+    /// feeder mid-departure releases it, and the render service goes with the
+    /// last owner of the graph.
     @MainActor
     @Test func releasingTheFeederReleasesDepartingSnapshots() throws {
         var graph: WaylandTestGraph? = WaylandTestGraph()
@@ -100,8 +131,7 @@ struct NucleusCompositorTransitionStressTests {
         let author = WindowSceneAuthor(commitSinkFactory: { sink })
         var renderService: RenderServiceSpy? = RenderServiceSpy()
         weak let releasedService = renderService
-        var released: [UInt64] = []
-        renderService?.onSnapshotRelease = { released.append($0) }
+        let snapshots = graph!.server.snapshots
         graph?.server.renderService = renderService
         renderService = nil
         var feeder: SceneFeeder? = SceneFeeder(author: author, model: graph!.model)
@@ -111,10 +141,10 @@ struct NucleusCompositorTransitionStressTests {
         // Only the feeder keeps the graph, and with it the service.
         graph = nil
         #expect(releasedService != nil)
-        #expect(released.isEmpty)
+        #expect(snapshots.liveCount == 1)
 
         feeder = nil
-        #expect(released == [1_013])
+        #expect(snapshots.liveCount == 0)
         #expect(releasedService == nil)
     }
 

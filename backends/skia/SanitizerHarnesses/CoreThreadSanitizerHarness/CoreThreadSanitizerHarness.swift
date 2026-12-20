@@ -211,11 +211,11 @@ enum NucleusCoreThreadSanitizerHarness {
 
         let snapshots = SnapshotService()
         DispatchQueue.concurrentPerform(iterations: iterations) { index in
-            let handle = snapshots.registerTextureHandle(
-                TextureHandle(raw: UInt64(index + 1)),
-                size: Bounds(w: 32, h: 32)
-            ) { _ in }
+            let handle = snapshots.reserve()
             snapshots.retain(handle)
+            snapshots.fill(
+                handle, with: TextureHandle(raw: UInt64(index + 1)), size: Bounds(w: 32, h: 32)
+            ) { _ in }
             _ = snapshots.resolve(handle)
             snapshots.release(handle)
             snapshots.release(handle)

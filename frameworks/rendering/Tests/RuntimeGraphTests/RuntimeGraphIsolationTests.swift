@@ -16,14 +16,15 @@ struct RuntimeGraphIsolationTests {
         let bundle = NucleusAppHostBundle(resourceHost: host)
         let texture = TextureHandle(raw: 71)
         var retired = [TextureHandle]()
-        let handle = host.snapshots.registerTextureHandle(
-            texture, size: Bounds(w: 640, h: 480), provenance: .renderTexture
-        ) { retired.append($0) }
+        let handle = host.snapshots.reserve()
         var content: SnapshotContent? = SnapshotContent(
             handle: handle.raw, resourceHostHandle: host.identity.rawValue,
             resourceLifetime: bundle.layersHost.resourceLifetime)
         withExtendedLifetime(content) {
-            #expect(host.snapshots.resolve(handle)?.refcount == 2)
+            // The layer shows the name before the renderer took the picture.
+            host.snapshots.fill(
+                handle, with: texture, size: Bounds(w: 640, h: 480), provenance: .renderTexture
+            ) { retired.append($0) }
             if !layerFirst { host.snapshots.release(handle) }
             #expect(retired.isEmpty)
         }

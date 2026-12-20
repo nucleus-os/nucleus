@@ -104,9 +104,7 @@ import Testing
         let store = RetainedTreeStore(resourceHost: host)
         var retired: [TextureHandle] = []
         let texture = TextureHandle(raw: 83)
-        let handle = host.snapshots.registerTextureHandle(texture, size: Bounds(w: 20, h: 10)) {
-            retired.append($0)
-        }
+        let handle = host.snapshots.reserve()
         var setup = Transaction(contextId: compositorContextId)
         setup.created = [
             LayerCreated(nodeId: 1, kind: .container, initialContent: .snapshot(handle)),
@@ -115,7 +113,12 @@ import Testing
         ]
         try store.ingest(setup).get()
         var held = store.publish()
+        // The publication holds the name its layer shows, so the picture that
+        // arrives after its creator let go still reaches the frame.
         host.snapshots.release(handle)
+        host.snapshots.fill(handle, with: texture, size: Bounds(w: 20, h: 10)) {
+            retired.append($0)
+        }
         #expect(host.snapshots.resolve(handle)?.texture == texture)
         #expect(store.snapshotUsage.restorationBytes == 0)
         host.snapshots.releaseAll()

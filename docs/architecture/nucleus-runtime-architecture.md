@@ -388,7 +388,7 @@ owns duplication and close. A failed duplication creates no owner.
   - every client proxy retains its `WaylandClientConnectionLifetime`, and a
     request-created proxy retains its creator and object arguments, so its
     destructor request always precedes theirs;
-  - a `CapturedSurfaceSnapshot` retains the render service that releases it.
+  - a `SurfaceSnapshot` retains the registry that holds its name;
   - a [client upload](../../frameworks/rendering/Sources/NucleusRendering/ClientUpload.swift)
     retains its lease, the Swift server's charged snapshot, until the
     transfer that reads its staging completes. Wayland translates the
@@ -482,6 +482,21 @@ Destroying a window cancels its waiting transaction.
   reports a buffer it could not import after the call that sent it. The
   surface then shows nothing, unless a newer commit has replaced that
   content.
+- The desktop names every [request](../../desktop/compositor/Sources/CompositorServer/CompositorRenderService.swift)
+  to the renderer and never waits for its outcome. The renderer takes
+  requests in the order made and answers each once, after the call that
+  made it has returned. A cancelled request gets no answer. This covers
+  frame and window copies, cursor reads, snapshots and the trial import
+  behind a `zwp_linux_dmabuf_v1` buffer. `create` answers the client when
+  the renderer does. `create_immed` gives the client its buffer at once and
+  reports only a refusal.
+- A [snapshot](../../frameworks/rendering/Sources/RenderModel/RenderSnapshot.swift)
+  has a name before it has a picture. A closing or resizing window's layers
+  show the name from the moment the transition starts, and draw nothing for
+  it until the renderer fills it in. A picture that arrives after the last
+  holder let go retires at once. When the renderer cannot take one, a
+  resizing window shows its live content again, and a closing window fades
+  out without content.
 
 ## Rendering and presentation
 

@@ -74,13 +74,14 @@ extension RenderCore {
 
     /// Copy `request.outputID`'s next frame. The output renders for it even
     /// when nothing on it changed. `onEvent` reports how the frame showed,
-    /// then the copy's outcome; it is never called from this call. Returns the
-    /// copy's id for `cancelFrameCopy`, or nil when the copy is refused.
-    @discardableResult
+    /// then the copy's outcome; it is never called from this call. The caller
+    /// names the copy, and keeps `id` apart from its other requests under way.
+    /// Returns whether the copy is accepted; `onEvent` never hears of one
+    /// that is not.
     package func requestFrameCopy(
-        _ request: FrameCopyRequest<GPU.FrameTarget>,
+        _ id: UInt64, _ request: FrameCopyRequest<GPU.FrameTarget>,
         onEvent: @escaping @MainActor (FrameCopyEvent) -> Void
-    ) -> UInt64? {
+    ) -> Bool {
         let refusal: String? =
             if captureWorkStalled {
                 "capture work stalled"
@@ -105,36 +106,34 @@ extension RenderCore {
             NucleusLogger(subsystem: "capture").warning(
                 "refused a frame copy of output \(request.outputID): \(refusal)")
             rejectCapture()
-            return nil
+            return false
         }
-        let id = allocateCaptureRequestID()
         pendingFrameCopies[request.outputID, default: []].append(
             PendingFrameCopy(id: id, request: request, onEvent: onEvent))
         publishCaptureQueueTelemetry()
-        return id
+        return true
     }
 
     /// Copy what `request.outputID` shows now, in a submission of its own,
     /// without waiting for a frame: the client buffer it scans out directly,
     /// or its composited image. `onEvent` can report `.unchanged` or
-    /// failure synchronously.
-    @discardableResult
+    /// failure synchronously. Returns whether the copy is accepted; see
+    /// `requestFrameCopy` for `id`.
     package func copyShownFrame(
-        _ request: FrameCopyRequest<GPU.FrameTarget>,
+        _ id: UInt64, _ request: FrameCopyRequest<GPU.FrameTarget>,
         onEvent: @escaping @MainActor (FrameCopyEvent) -> Void
-    ) -> UInt64? {
+    ) -> Bool {
         guard !captureWorkStalled, frameDriver != nil, outputTargets[request.outputID] != nil,
             request.width > 0, request.height > 0
         else {
             rejectCapture()
-            return nil
+            return false
         }
-        let id = allocateCaptureRequestID()
         copyShownFrame(
             [PendingFrameCopy(id: id, request: request, onEvent: onEvent)],
             outputID: request.outputID,
             event: .unchanged(frame: shownFrameCounts[request.outputID] ?? 0))
-        return id
+        return true
     }
 
     /// Drop a copy's consumer: its events stop. GPU work already submitted
@@ -150,16 +149,15 @@ extension RenderCore {
     }
 
     /// Make the waiting copy `id` take its output's next frame, changed or
-    /// not, drawing `cursor` over it. False when no such copy waits.
-    @discardableResult
-    package func releaseWaitingFrameCopy(_ id: UInt64, cursor: OutputCursor?) -> Bool {
+    /// not, drawing `cursor` over it. A frame that already took the copy
+    /// keeps the cursor it had.
+    package func releaseWaitingFrameCopy(_ id: UInt64, cursor: OutputCursor?) {
         for (outputID, copies) in pendingFrameCopies {
             guard let index = copies.firstIndex(where: { $0.id == id }) else { continue }
             pendingFrameCopies[outputID]?[index].request.waitsForChange = false
             pendingFrameCopies[outputID]?[index].request.cursor = cursor
-            return true
+            return
         }
-        return false
     }
 
     /// Whether `outputID` has copies that ask for its next frame; copies that

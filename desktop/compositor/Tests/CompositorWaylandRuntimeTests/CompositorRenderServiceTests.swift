@@ -64,14 +64,23 @@ final class RenderServiceSpy: CompositorRenderService {
     /// The imports the renderer holds, oldest first.
     var dmabufImports: [DmabufImport] = []
     var releasedClientSurfaceIDs: [UInt32] = []
+    /// The requests the renderer has, in the order made. A test gives their
+    /// answers, as the renderer never answers from the call that asks.
+    var dmabufProbes: [(buffer: RenderDmabuf, answer: @MainActor (Bool) -> Void)] = []
     var frameCopies:
-        [(request: RenderFrameCopy, onEvent: @MainActor (RenderFrameCopyEvent) -> Void)] =
-            []
+        [(
+            id: UInt64, request: RenderFrameCopy,
+            onEvent: @MainActor (RenderFrameCopyEvent) -> Void
+        )] = []
     var cancelledFrameCopies: [UInt64] = []
-    var releasedSnapshotHandles: [UInt64] = []
-    /// Observes each release, for a test that outlives the spy's own state.
-    var onSnapshotRelease: (@MainActor (UInt64) -> Void)?
-    var capturedSnapshotClientSurfaceIDs: [UInt32] = []
+    var surfaceReads:
+        [(
+            id: UInt64, clientSurfaceID: UInt32,
+            completion: @MainActor (RenderPixelCapture?) -> Void
+        )] = []
+    var cancelledSurfaceReads: [UInt64] = []
+    var snapshotRequests:
+        [(snapshot: SnapshotHandle, clientSurfaceID: UInt32, failed: @MainActor () -> Void)] = []
 
     /// What the device of a server the spy renders for can do.
     static let deviceFacts = RenderDeviceFacts(
@@ -81,7 +90,6 @@ final class RenderServiceSpy: CompositorRenderService {
             RenderDmabufFormat(format: 0x3432_5241, modifier: 12),
         ],
         prepareColorSpace: { $0.preparedForRendering() })
-    var liveSnapshotCount: Int = 0
 
     func makeClientStaging(byteCount: Int) -> (any ClientStaging)? {
         SpyStaging(byteCount: byteCount)
@@ -118,73 +126,58 @@ final class RenderServiceSpy: CompositorRenderService {
         surfaceColorSpaces[id] = .some(space)
     }
 
-    func probeDmabuf(_: RenderDmabuf) -> Bool { true }
+    func probeDmabuf(_ buffer: RenderDmabuf, answer: @escaping @MainActor (Bool) -> Void) {
+        dmabufProbes.append((buffer, answer))
+    }
 
-    func setNightLight(kelvin: Double?) -> Bool { false }
+    func setNightLight(kelvin: Double?) {}
 
     var releasedFrameCopies: [(id: UInt64, cursor: OutputCursor?)] = []
     var layerCopies:
         [(
-            request: RenderLayerCopy, publication: ScenePublication,
+            id: UInt64, request: RenderLayerCopy, publication: ScenePublication,
             onEvent: @MainActor (RenderFrameCopyEvent) -> Void
         )] = []
 
     func requestLayerCopy(
-        _ request: RenderLayerCopy, of publication: ScenePublication,
+        _ id: UInt64, _ request: RenderLayerCopy, of publication: ScenePublication,
         onEvent: @escaping @MainActor (RenderFrameCopyEvent) -> Void
-    ) -> UInt64? {
-        layerCopies.append((request, publication, onEvent))
-        return 1_000 + UInt64(layerCopies.count)
+    ) {
+        layerCopies.append((id, request, publication, onEvent))
     }
 
     func requestFrameCopy(
-        _ request: RenderFrameCopy,
+        _ id: UInt64, _ request: RenderFrameCopy,
         onEvent: @escaping @MainActor (RenderFrameCopyEvent) -> Void
-    ) -> UInt64? {
-        frameCopies.append((request, onEvent))
-        return UInt64(frameCopies.count)
+    ) {
+        frameCopies.append((id, request, onEvent))
     }
 
     func cancelFrameCopy(_ id: UInt64) { cancelledFrameCopies.append(id) }
 
-    func releaseWaitingFrameCopy(_ id: UInt64, cursor: OutputCursor?) -> Bool {
+    func releaseWaitingFrameCopy(_ id: UInt64, cursor: OutputCursor?) {
         releasedFrameCopies.append((id, cursor))
-        return true
     }
 
     func beginReadSurface(
-        clientSurfaceID _: UInt32,
+        _ id: UInt64, clientSurfaceID: UInt32,
         completion: @escaping @MainActor (RenderPixelCapture?) -> Void
-    ) -> UInt64? {
-        completion(
-            RenderPixelCapture(
-                pixels: [5, 6, 7, 8], width: 1, height: 1))
-        return 2
+    ) {
+        surfaceReads.append((id, clientSurfaceID, completion))
+    }
+
+    func cancelReadSurface(_ id: UInt64) { cancelledSurfaceReads.append(id) }
+
+    func captureSurfaceSnapshot(
+        _ snapshot: SnapshotHandle, of clientSurfaceID: UInt32,
+        failed: @escaping @MainActor () -> Void
+    ) {
+        snapshotRequests.append((snapshot, clientSurfaceID, failed))
     }
 
     var gpuWorkPollDelay: UInt64? { nil }
     var captureWorkStalled: Bool { false }
     func pollGpuWork() {}
-    func cancelCapture(_: UInt64) {}
-
-    func captureSurfaceSnapshot(
-        clientSurfaceID: UInt32
-    ) -> CapturedSurfaceSnapshot? {
-        guard clientSurfaceID != 0 else { return nil }
-        capturedSnapshotClientSurfaceIDs.append(clientSurfaceID)
-        liveSnapshotCount += 1
-        return CapturedSurfaceSnapshot(
-            handle: UInt64(clientSurfaceID) + 1_000,
-            width: 10,
-            height: 20,
-            release: { [self] in releaseSnapshot($0) })
-    }
-
-    func releaseSnapshot(_ handle: UInt64) {
-        releasedSnapshotHandles.append(handle)
-        onSnapshotRelease?(handle)
-        liveSnapshotCount -= 1
-    }
 }
 
 /// An image whose rows do not start on a pixel reaches the render service

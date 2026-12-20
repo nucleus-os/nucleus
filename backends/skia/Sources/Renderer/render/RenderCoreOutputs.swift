@@ -124,14 +124,11 @@ extension RenderCore {
     }
 
     /// Shift every output's white to `kelvin`; nil turns night light off.
-    /// Returns whether the shift changed.
-    @discardableResult
-    package func setNightLight(kelvin: Double?) -> Bool {
-        guard nightLightKelvin != kelvin else { return false }
+    package func setNightLight(kelvin: Double?) {
+        guard nightLightKelvin != kelvin else { return }
         nightLightKelvin = kelvin
         outputScanoutSpaces.removeAll()
         outputsNeedingInitialFrame.formUnion(outputColors.keys)
-        return true
     }
 
     /// What `outputID`'s final pass converts with; nil when it has none.

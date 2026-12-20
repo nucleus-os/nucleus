@@ -286,10 +286,10 @@ final class SnapshotStorage {
     private final class TexturePin: Sendable {
         let handle: SnapshotHandle
         let service: SnapshotService
-        init(_ handle: SnapshotHandle, service: SnapshotService) {
+        init?(_ handle: SnapshotHandle, service: SnapshotService) {
+            guard service.retain(handle) else { return nil }
             self.handle = handle
             self.service = service
-            service.retain(handle)
         }
         deinit { service.release(handle) }
     }
@@ -313,10 +313,11 @@ final class SnapshotStorage {
                 keys.append(key)
                 return
             }
-            guard host.snapshots.resolve(handle) != nil else { return }
+            // Pin a name still waiting for its picture too: the picture can
+            // arrive before this publication is drawn.
+            guard let pin = TexturePin(handle, service: host.snapshots) else { return }
             retain(
-                key, value: TexturePin(handle, service: host.snapshots),
-                bytes: UInt64(MemoryLayout<SnapshotEntry>.stride), into: &keys
+                key, value: pin, bytes: UInt64(MemoryLayout<SnapshotEntry>.stride), into: &keys
             ) { _ in }
         }
     }

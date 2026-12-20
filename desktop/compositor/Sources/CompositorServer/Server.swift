@@ -1,5 +1,6 @@
 package import CompositorServerTypes
 package import Layers
+package import RenderModel
 
 /// A change to the observable desktop model — the typed stream the external-shell
 /// management protocols (and any other consumer) project. Identity is by id;
@@ -34,9 +35,9 @@ package protocol DesktopModelObserver: AnyObject {
 @MainActor
 package final class Connection {
     package let id: UInt64
-    package var contextID: ContextID?
+    package var contextID: Layers.ContextID?
 
-    package init(id: UInt64, contextID: ContextID? = nil) {
+    package init(id: UInt64, contextID: Layers.ContextID? = nil) {
         self.id = id
         self.contextID = contextID
     }
@@ -468,9 +469,12 @@ package final class NucleusCompositorServer {
     /// host's VT enable/disable + exit reach it through here).
     package weak var sessionControl: (any CompositorSessionControl)?
     /// The render service installed after successful GPU bring-up. The server
-    /// retains it, and it holds no reference back, so every buffer and
-    /// snapshot release reaches a live renderer while the server lives.
+    /// retains it, and it holds no reference back, so every buffer release
+    /// reaches a live renderer while the server lives.
     package var renderService: (any CompositorRenderService)?
+    /// The names of the snapshots the scene's layers show, which the render
+    /// service fills in.
+    package let snapshots: SnapshotService
     /// What the render device can do, installed with the render service.
     package var renderDevice: RenderDeviceFacts?
     /// Client synchronization on the render node, installed with the render
@@ -507,13 +511,25 @@ package final class NucleusCompositorServer {
         return lastClientSurfaceID
     }
 
+    private var lastRenderRequestID: UInt64 = 0
+
+    /// A name for one copy or read asked of the render service, never used
+    /// again.
+    package func makeRenderRequestID() -> UInt64 {
+        lastRenderRequestID += 1
+        return lastRenderRequestID
+    }
+
     // MARK: Observation
 
     private struct WeakObserver { weak var value: (any DesktopModelObserver)? }
     private var observers: [WeakObserver] = []
     private var pendingChanges: [DesktopChange] = []
 
-    package init() {
+    /// - Parameter snapshots: The snapshots of the store the server's scenes
+    ///   commit to. A server without a renderer keeps its own.
+    package init(snapshots: SnapshotService = SnapshotService()) {
+        self.snapshots = snapshots
         windows.onChange = { [weak self] change in self?.recordChange(change) }
         spaces.onChange = { [weak self] change in
             // A workspace state change (assignment / active-space switch) can hide or

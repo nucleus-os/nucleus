@@ -82,7 +82,7 @@ package final class Desktop<Backend: OutputBackend> {
         let resourceHost = SwiftResourceHost()
         let store = RetainedTreeStore(resourceHost: resourceHost)
         let hostBundle = NucleusAppHostBundle(resourceHost: resourceHost)
-        let server = NucleusCompositorServer()
+        let server = NucleusCompositorServer(snapshots: resourceHost.snapshots)
         let windowManager = WindowManager(server: server)
         let backend = makeBackend(server)
         server.layout.time = backend.time

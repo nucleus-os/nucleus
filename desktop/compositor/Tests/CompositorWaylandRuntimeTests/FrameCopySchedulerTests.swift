@@ -29,7 +29,7 @@ private final class CopyScene {
 
     /// Ask for a copy of the output's next frame; returns its id.
     func copy(taken: (@MainActor () -> Void)? = nil) -> UInt64 {
-        // The spy numbers copies from 1 in order.
+        // The server numbers requests from 1 in order.
         let id = UInt64(service.frameCopies.count + 1)
         let returned = scheduler.copy(
             RenderFrameCopy(
@@ -183,6 +183,18 @@ private final class CopyScene {
         #expect(scene.delivered[cancelled] == nil)
         #expect(scene.delivered[removed].map { $0 == nil } == true)
         #expect(scene.service.cancelledFrameCopies == [cancelled, removed])
+    }
+
+    /// The renderer says that it cannot make a copy after the call that asked
+    /// for it. The copy is over then: there is nothing left to cancel.
+    @Test func aRefusedCopyFailsWhenTheRendererSaysSo() {
+        let scene = CopyScene()
+        let id = scene.copy()
+        #expect(scene.delivered.isEmpty)
+        scene.event(.failed, for: id)
+        #expect(scene.delivered[id].map { $0 == nil } == true)
+        scene.scheduler.cancel(id)
+        #expect(scene.service.cancelledFrameCopies.isEmpty)
     }
 
     /// A copy that waits for a change asks the output for no frame; a cursor

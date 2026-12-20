@@ -105,7 +105,7 @@ struct WindowMotionTests {
     private var author: (Scene) -> WindowSceneAuthor { { $0.fixture.desktop.sceneAuthor } }
 
     private func liveSnapshots(_ scene: Scene) -> Int {
-        scene.fixture.desktop.server.renderService?.liveSnapshotCount ?? -1
+        scene.fixture.desktop.resourceHost.snapshots.liveCount
     }
 
     /// A tile that keeps the window's size moves it at the next frame, with

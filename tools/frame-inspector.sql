@@ -17,7 +17,7 @@ CREATE PERFETTO TABLE nucleus_events AS
 WITH stream AS (
   SELECT ts, upid, id, name, dur, NULL AS value FROM nucleus_spans
   WHERE name IN ('desktop.accept','desktop.flip','desktop.discard','desktop.sample',
-                 'desktop.surface_commit','desktop.apply','desktop.buffer_probe','renderer.buffer_import')
+                 'desktop.surface_commit','desktop.apply','renderer.buffer_probe','renderer.buffer_import')
   UNION ALL
   SELECT ts, upid, NULL, name, NULL, value FROM nucleus_points WHERE name GLOB 'frame.*'
 ), marked AS (
@@ -314,7 +314,7 @@ WHERE t.name IN ('swift.runtime.loop.main_actor_resume_ns','Wayland ready delay 
 CREATE PERFETTO TABLE nucleus_imports AS
 WITH probes AS (
   SELECT upid,buffer_id,ts AS probe_ts,dur AS probe_ns FROM nucleus_events
-  WHERE name='desktop.buffer_probe' AND imported=1 AND buffer_id>0
+  WHERE name='renderer.buffer_probe' AND imported=1 AND buffer_id>0
   GROUP BY upid,buffer_id HAVING count(*)=1
 )
 SELECT i.upid,i.buffer_id,i.use,i.ts,i.dur AS import_ns,i.imported,p.probe_ns,

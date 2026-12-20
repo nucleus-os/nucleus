@@ -286,6 +286,7 @@ package final class VirtualOutputBackend: OutputBackend {
         var finished = false
         guard
             renderer.copyShownFrame(
+                server.makeRenderRequestID(),
                 FrameCopyRequest(
                     outputID: outputID, width: width, height: height, destination: .pixels),
                 onEvent: { event in
@@ -301,7 +302,7 @@ package final class VirtualOutputBackend: OutputBackend {
                     case .failed: finished = true
                     case .presented, .unchanged: break
                     }
-                }) != nil
+                })
         else { return nil }
         while !finished {
             renderer.pollGpuWork()

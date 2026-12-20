@@ -51,6 +51,7 @@ package struct DeliveredFrameCopy {
 @MainActor
 package final class FrameCopyScheduler {
     private final class Copy {
+        let id: UInt64
         let outputID: UInt64
         let completion: @MainActor (DeliveredFrameCopy?) -> Void
         /// The cursor to draw when a cursor move releases the copy from
@@ -60,7 +61,6 @@ package final class FrameCopyScheduler {
         /// Called at the reply of the frame that took the copy.
         var taken: (@MainActor () -> Void)?
         var awaiting: SubmissionKey?
-        var id: UInt64 = 0
         /// Whether the copy still waits for a frame that changes the output.
         var waitsForChange: Bool
         var directScanout = false
@@ -75,11 +75,12 @@ package final class FrameCopyScheduler {
         var pixels: (any RenderFrameCopyPixels)?
 
         init(
-            outputID: UInt64, waitsForChange: Bool,
+            id: UInt64, outputID: UInt64, waitsForChange: Bool,
             cursor: (@MainActor () -> OutputCursor?)?,
             taken: (@MainActor () -> Void)?,
             completion: @escaping @MainActor (DeliveredFrameCopy?) -> Void
         ) {
+            self.id = id
             self.outputID = outputID
             self.waitsForChange = waitsForChange
             self.cursor = cursor
@@ -114,9 +115,9 @@ package final class FrameCopyScheduler {
     /// the output shows. A cursor move releases a waiting copy that draws the
     /// cursor: `cursor` gives the cursor drawn then. `taken` runs at the
     /// reply of the frame that took the copy, so a caller can ask for the
-    /// frame after it. `completion` gets the copy, or nil when it fails;
-    /// neither is called from this call. Returns an id for `cancel`, or nil
-    /// when the renderer refuses the copy.
+    /// frame after it. `completion` gets the copy, or nil when it fails or
+    /// the renderer refuses it; neither is called from this call. Returns an
+    /// id for `cancel`, or nil when there is no renderer or output to copy.
     @discardableResult
     package func copy(
         _ request: RenderFrameCopy,
@@ -134,21 +135,17 @@ package final class FrameCopyScheduler {
             return nil
         }
         let copy = Copy(
-            outputID: request.outputID, waitsForChange: request.waitsForChange,
+            id: server.makeRenderRequestID(), outputID: request.outputID,
+            waitsForChange: request.waitsForChange,
             cursor: cursor, taken: taken, completion: completion)
         copy.image = request.cursor
         copy.writeTo = writeTo
-        guard
-            let id = service.requestFrameCopy(
-                request,
-                onEvent: { [weak self, weak copy] event in
-                    if let copy { self?.handle(event, of: copy) }
-                })
-        else { return nil }
-        copy.id = id
-        copies[id] = copy
+        copies[copy.id] = copy
+        service.requestFrameCopy(copy.id, request) { [weak self, weak copy] event in
+            if let copy { self?.handle(event, of: copy) }
+        }
         if !request.waitsForChange { display.requestRedraw(.screencopy) }
-        return id
+        return copy.id
     }
 
     /// A window is sampled now. Its timestamp belongs to the request and
@@ -157,27 +154,19 @@ package final class FrameCopyScheduler {
         _ request: RenderLayerCopy, writeTo: WaylandShmBuffer?,
         completion: @escaping @MainActor (DeliveredFrameCopy?) -> Void
     ) -> UInt64? {
+        guard let service = server.renderService,
+            let scene = server.scenePublisher?.publishCurrentScene()
+        else { return nil }
         let copy = Copy(
-            outputID: request.outputID, waitsForChange: false, cursor: nil,
-            taken: nil, completion: completion)
+            id: server.makeRenderRequestID(), outputID: request.outputID,
+            waitsForChange: false, cursor: nil, taken: nil, completion: completion)
         copy.writeTo = writeTo
         copy.presentation = .some(nil)
-        guard let service = server.renderService,
-            let scene = server.scenePublisher?.publishCurrentScene(),
-            let id = service.requestLayerCopy(
-                request, of: scene,
-                onEvent: {
-                    [weak self, weak copy] event in
-                    guard let copy else { return }
-                    switch event {
-                    case .copied, .failed: self?.handle(event, of: copy)
-                    case .unchanged, .presented: break
-                    }
-                })
-        else { return nil }
-        copy.id = id
-        copies[id] = copy
-        return id
+        copies[copy.id] = copy
+        service.requestLayerCopy(copy.id, request, of: scene) { [weak self, weak copy] event in
+            if let copy { self?.handle(event, of: copy) }
+        }
+        return copy.id
     }
 
     /// The cursor moved on `outputID` without a frame: copies that draw the
@@ -200,9 +189,8 @@ package final class FrameCopyScheduler {
         for copy in copies.values where copy.outputID == outputID {
             guard let cursor = copy.cursor else { continue }
             let image = cursor()
-            guard image != copy.image,
-                service.releaseWaitingFrameCopy(copy.id, cursor: image)
-            else { continue }
+            guard image != copy.image else { continue }
+            service.releaseWaitingFrameCopy(copy.id, cursor: image)
             copy.image = image
             released = released || copy.waitsForChange
             copy.waitsForChange = false

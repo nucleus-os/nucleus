@@ -343,18 +343,17 @@ them an order against requests when the render owner moves.
 
 The desktop answers clients from the render device's fixed facts and owns
 [client synchronization](../architecture/nucleus-runtime-architecture.md#compositor-ownership)
-itself. It names client surfaces, and client content and color spaces
-reach the renderer without an answer. A refused buffer is reported later,
-against the commit that carried it.
+itself. It names client surfaces, snapshots and copies, and every request
+reaches the renderer without an answer. The renderer takes requests in the
+order made and [reports each outcome later](../architecture/nucleus-runtime-architecture.md#compositor-ownership),
+also one it knows at once.
 
-Other calls to the [render service](../../desktop/compositor/Sources/CompositorServer/CompositorRenderService.swift)
+Two calls to the [render service](../../desktop/compositor/Sources/CompositorServer/CompositorRenderService.swift)
 still wait for an answer. Remove each wait before the render owner moves,
 in this order:
 
-1. Copies, snapshots, night light and the DMA-BUF probe. The desktop names
-   the request, and its outcome arrives later.
-2. Polling for GPU completion, which becomes the owner's own work.
-3. Staging for client copies, granted as [described below](#move-each-owner).
+1. Polling for GPU completion, which becomes the owner's own work.
+2. Staging for client copies, granted as [described below](#move-each-owner).
 
 ### Move each owner
 

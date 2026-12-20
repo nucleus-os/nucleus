@@ -113,7 +113,6 @@ import Tracy
     package internal(set) var clientUploadStats = RenderCoreClientUploadStats()
     var nextSurfaceId: UInt32 = 1
     var nextContentGeneration: UInt64 = 1
-    var nextCaptureRequestID: UInt64 = 1
 
     /// Keeps a client texture's readback and the surface it read alive until
     /// completion on the main actor; neither crosses an actor or outlives the

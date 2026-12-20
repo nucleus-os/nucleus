@@ -41,14 +41,15 @@ struct DmabufScanoutTranche: Equatable {
 }
 
 /// The render seam. The router asks the delegate which formats/modifiers it can
-/// import, the GPU main device, each output's scanout layouts, and whether the
-/// renderer can show a fully-specified buffer.
+/// import, the GPU main device and each output's scanout layouts.
 @MainActor
 protocol DmabufDelegate: AnyObject {
     func dmabufSupportedFormats() -> [DmabufFormat]
     func dmabufMainDevice() -> UInt64
     func dmabufScanoutTranche(outputID: UInt64) -> DmabufScanoutTranche?
-    func dmabufIsImportable(_ buffer: RenderDmabuf) -> Bool
+    /// Ask whether the renderer can show a fully-specified buffer. The answer
+    /// arrives when the renderer replies, with false when there is none.
+    func dmabufProbe(_ buffer: RenderDmabuf, answer: @escaping @MainActor (Bool) -> Void)
 }
 
 @MainActor
@@ -94,13 +95,11 @@ protocol DmabufDelegate: AnyObject {
         return lastTraceID
     }
 
-    fileprivate func isImportable(_ buffer: RenderDmabuf) -> Bool {
-        let zone = Trace.beginZone("desktop.buffer_probe")
-        defer { zone.end() }
-        if Trace.enabled { Trace.plot("frame.buffer", buffer.traceID) }
-        let importable = delegate?.dmabufIsImportable(buffer) ?? false
-        if Trace.enabled { Trace.plot("frame.imported", UInt64(importable ? 1 : 0)) }
-        return importable
+    fileprivate func probe(
+        _ buffer: RenderDmabuf, answer: @escaping @MainActor (Bool) -> Void
+    ) {
+        guard let delegate else { return answer(false) }
+        delegate.dmabufProbe(buffer, answer: answer)
     }
 
     /// Record which surfaces are direct-scanout candidates, and on which
@@ -369,7 +368,8 @@ extension ZwpLinuxBufferParams: ZwpLinuxBufferParamsV1Requests {
             descriptor: RenderDescriptor(adopting: fd.take()), offset: offset, stride: stride)
     }
 
-    // create(width, height, format, flags): async — created or failed.
+    // create(width, height, format, flags): created or failed, once the renderer
+    // has tried the buffer. A client that destroyed the params wants neither.
     func create(
         _ request: WaylandRequest<ZwpLinuxBufferParamsV1Server>, width: Int32, height: Int32,
         format: UInt32, flags: ZwpLinuxBufferParamsV1Flags
@@ -378,17 +378,22 @@ extension ZwpLinuxBufferParams: ZwpLinuxBufferParamsV1Requests {
             let buffer = assemble(
                 for: manager, width: width, height: height, format: format, flags: flags.rawValue)
         else { return }  // protocol error already posted
-        guard manager.isImportable(buffer) else {
-            self.resource.sendFailed()
-            return
+        manager.probe(buffer) { [weak self] importable in
+            guard let self, self.resource.isLive else { return }
+            guard importable else {
+                self.resource.sendFailed()
+                return
+            }
+            _ = self.resource.createCreated(
+                owner: { handle in
+                    DmabufBuffer(resource: handle, contents: buffer)
+                })
         }
-        _ = resource.createCreated(
-            owner: { handle in
-                DmabufBuffer(resource: handle, contents: buffer)
-            })
     }
 
-    // create_immed(buffer_id, width, height, format, flags): synchronous.
+    // create_immed(buffer_id, width, height, format, flags): the buffer exists
+    // at once. When the renderer refuses it the params report `failed`, and a
+    // surface that shows it has no content.
     func createImmed(
         _ request: WaylandRequest<ZwpLinuxBufferParamsV1Server>,
         buffer_id bufferId: WlNewId<WlBufferServer>,
@@ -398,14 +403,12 @@ extension ZwpLinuxBufferParams: ZwpLinuxBufferParamsV1Requests {
             let buffer = assemble(
                 for: manager, width: width, height: height, format: format, flags: flags.rawValue)
         else { return }
-        guard manager.isImportable(buffer) else {
-            request.postError(
-                .invalidWlBuffer,
-                message: "dmabuf import failed")
-            return
-        }
         _ = bufferId.create { handle in
             DmabufBuffer(resource: handle, contents: buffer)
+        }
+        manager.probe(buffer) { [weak self] importable in
+            guard !importable, let self, self.resource.isLive else { return }
+            self.resource.sendFailed()
         }
     }
 }

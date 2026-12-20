@@ -7,23 +7,24 @@ extension RenderCore {
     // MARK: - Client texture readback
 
     /// Start a nonblocking read of a registered client texture. The temporary
-    /// offscreen surface stays alive through callback completion.
-    @discardableResult
+    /// offscreen surface stays alive through callback completion. Returns
+    /// whether the read started; `completion` is never called from this call,
+    /// nor for a read that did not start. See `requestFrameCopy` for `id`.
     package func beginReadSurfaceTextureBGRA(
-        clientSurfaceID: UInt64,
+        _ id: UInt64, clientSurfaceID: UInt64,
         completion: @escaping @MainActor (RenderCorePixelCapture?) -> Void
-    ) -> UInt64? {
+    ) -> Bool {
         guard !captureWorkStalled,
             pendingPixelCaptureJobs.count
                 < RenderCaptureLimits.maximumPendingPixelJobs
         else {
             rejectCapture()
-            return nil
+            return false
         }
         guard let driver = frameDriver,
             let image = unsafe driver.registry.resolve(.clientSurface(clientSurfaceID)),
             unsafe image.isValid()
-        else { return nil }
+        else { return false }
         let width = unsafe image.width()
         let height = unsafe image.height()
         guard width > 0, height > 0,
@@ -33,12 +34,12 @@ extension RenderCore {
                 <= RenderCaptureLimits.maximumPendingPixelBytes - byteCount
         else {
             rejectCapture()
-            return nil
+            return false
         }
         let startedAt = telemetryClock.now
         // The capture reads back 8-bit pixels, so its copy holds sRGB.
         let surface = unsafe driver.recorder.makeOffscreenSurface(width, height, .standard)
-        guard unsafe surface.isValid() else { return nil }
+        guard unsafe surface.isValid() else { return false }
         var source = nucleus.skia.RectF()
         source.width = Float(width)
         source.height = Float(height)
@@ -52,12 +53,11 @@ extension RenderCore {
                 recording, waitingOnClientSurfaces: [clientSurfaceID],
                 submissionSerial: serial)
         }
-        guard let submission, acceptGraphiteSubmission(submission) else { return nil }
+        guard let submission, acceptGraphiteSubmission(submission) else { return false }
         lastSubmittedSerial = serial
         let readback = unsafe context.beginSurfaceReadbackBGRA(surface)
-        guard unsafe readback.isValid() else { return nil }
-        let requestID = allocateCaptureRequestID()
-        pendingPixelCaptureJobs[requestID] = unsafe PendingPixelCaptureJob(
+        guard unsafe readback.isValid() else { return false }
+        pendingPixelCaptureJobs[id] = unsafe PendingPixelCaptureJob(
             readback: readback,
             retainedSurface: surface,
             width: Int(width),
@@ -68,7 +68,7 @@ extension RenderCore {
         pendingPixelCaptureBytes += byteCount
         capturePollDelayNanoseconds = RenderCaptureLimits.pollMinimumNanoseconds
         publishCaptureQueueTelemetry()
-        return requestID
+        return true
     }
 
     package var hasPendingCaptureWork: Bool {
@@ -187,17 +187,9 @@ extension RenderCore {
             UInt64(inFlightFrameCopies.count))
     }
 
-    func allocateCaptureRequestID() -> UInt64 {
-        let requestID = nextCaptureRequestID
-        nextCaptureRequestID &+= 1
-        precondition(nextCaptureRequestID != 0, "capture request space exhausted")
-        return requestID
-    }
-
     func allocateSubmissionSerial() -> UInt64 {
         frameSerial &+= 1
         precondition(frameSerial != 0, "submission serial space exhausted")
         return frameSerial
     }
-
 }

@@ -77,54 +77,48 @@ extension CompositorRenderer: CompositorRenderService {
         _ = setClientSurfaceColorSpace(clientSurfaceID: UInt64(id), space)
     }
 
-    package func probeDmabuf(_ buffer: RenderDmabuf) -> Bool {
-        withExtendedLifetime(buffer) {
+    package func probeDmabuf(
+        _ buffer: RenderDmabuf, answer: @escaping @MainActor (Bool) -> Void
+    ) {
+        let zone = Trace.beginZone("renderer.buffer_probe")
+        defer { zone.end() }
+        if Trace.enabled { Trace.plot("frame.buffer", buffer.traceID) }
+        let importable = withExtendedLifetime(buffer) {
             let planes = buffer.borrowedPlanes
             guard let first = planes.first else { return false }
             return canImportSurfaceDmabuf(
                 fd: first.fd, width: buffer.width, height: buffer.height,
                 drmFormat: buffer.drmFormat, modifier: buffer.modifier, planes: planes)
         }
+        if Trace.enabled { Trace.plot("frame.imported", UInt64(importable ? 1 : 0)) }
+        answerLater { answer(importable) }
     }
 
     package func requestFrameCopy(
-        _ copy: RenderFrameCopy,
+        _ id: UInt64, _ copy: RenderFrameCopy,
         onEvent: @escaping @MainActor (RenderFrameCopyEvent) -> Void
-    ) -> UInt64? {
+    ) {
         guard let width = Int32(exactly: copy.width), let height = Int32(exactly: copy.height),
             width > 0, height > 0,
             let destination = frameCopyDestination(
                 copy.destination, width: copy.width, height: copy.height)
-        else { return nil }
+        else { return answerLater(id) { onEvent(.failed) } }
         let source = copy.sourceRegion.map {
             FrameCopyRegion(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
         }
-        return requestFrameCopy(
+        requestFrameCopy(
+            id,
             FrameCopyRequest(
                 outputID: copy.outputID, source: source, width: width, height: height,
                 destination: destination,
                 cursor: copy.cursor, waitsForChange: copy.waitsForChange)
-        ) { event in
-            switch event {
-            case .presented(let scannedOutDirectly, let frame, let damage):
-                onEvent(
-                    .presented(
-                        directScanout: scannedOutDirectly, frame: frame,
-                        damage: damage?.map {
-                            RenderCaptureRegion(
-                                x: $0.x, y: $0.y, width: $0.width, height: $0.height)
-                        }))
-            case .unchanged(let frame): onEvent(.unchanged(frame: frame))
-            case .copied(let pixels): onEvent(.copied(pixels))
-            case .failed: onEvent(.failed)
-            }
-        }
+        ) { onEvent(RenderFrameCopyEvent($0)) }
     }
 
     package func requestLayerCopy(
-        _ copy: RenderLayerCopy, of publication: ScenePublication,
+        _ id: UInt64, _ copy: RenderLayerCopy, of publication: ScenePublication,
         onEvent: @escaping @MainActor (RenderFrameCopyEvent) -> Void
-    ) -> UInt64? {
+    ) {
         // Also for a copy refused below: the next publication carries only
         // the damage since this one.
         adopt(publication)
@@ -132,23 +126,16 @@ extension CompositorRenderer: CompositorRenderService {
             width > 0, height > 0,
             let destination = frameCopyDestination(
                 copy.destination, width: copy.width, height: copy.height)
-        else { return nil }
-        return copyLayers(
+        else { return answerLater(id) { onEvent(.failed) } }
+        copyLayers(
+            id,
             LayerCopyRequest(
                 contextID: copy.contextID, rootLayerID: copy.rootLayerID,
                 outputID: copy.outputID, logicalX: copy.logicalX, logicalY: copy.logicalY,
                 logicalWidth: copy.logicalWidth, logicalHeight: copy.logicalHeight,
                 width: width, height: height, destination: destination),
             adopted: publication
-        ) { event in
-            switch event {
-            case .presented(let scannedOutDirectly, let frame, _):
-                onEvent(.presented(directScanout: scannedOutDirectly, frame: frame, damage: nil))
-            case .unchanged(let frame): onEvent(.unchanged(frame: frame))
-            case .copied(let pixels): onEvent(.copied(pixels))
-            case .failed: onEvent(.failed)
-            }
-        }
+        ) { onEvent(RenderFrameCopyEvent($0)) }
     }
 
     /// `destination` as the renderer writes it: a DMA-BUF imported as a
@@ -166,37 +153,43 @@ extension CompositorRenderer: CompositorRenderService {
                     fd: first.fd, width: width, height: height,
                     drmFormat: buffer.drmFormat, modifier: buffer.modifier, planes: planes)
             }
-        case .memory(let fd, let offset, let stride):
-            return FrameCopyMemory(fd: fd, offset: offset, stride: stride, height: Int(height))
-                .map { .memory($0) }
+        case .memory(let file, let offset, let stride):
+            return withExtendedLifetime(file) {
+                FrameCopyMemory(
+                    fd: file.rawValue, offset: offset, stride: stride, height: Int(height)
+                ).map { .memory($0) }
+            }
         case .pixels:
             return .pixels
         }
     }
 
     package func beginReadSurface(
-        clientSurfaceID: UInt32,
+        _ id: UInt64, clientSurfaceID: UInt32,
         completion: @escaping @MainActor (RenderPixelCapture?) -> Void
-    ) -> UInt64? {
-        beginReadSurfaceTextureBGRA(clientSurfaceID: clientSurfaceID) { capture in
+    ) {
+        beginReadSurfaceTextureBGRA(id, clientSurfaceID: clientSurfaceID) { capture in
             completion(
                 capture.map {
                     RenderPixelCapture(pixels: $0.pixels, width: $0.width, height: $0.height)
                 })
         }
     }
+}
 
-    package func captureSurfaceSnapshot(
-        clientSurfaceID: UInt32
-    ) -> CapturedSurfaceSnapshot? {
-        guard
-            let capture = captureSurfaceSnapshot(
-                clientSurfaceID: UInt64(clientSurfaceID))
-        else { return nil }
-        return CapturedSurfaceSnapshot(
-            handle: capture.handle,
-            width: capture.width,
-            height: capture.height,
-            release: { [self] in releaseSnapshot($0) })
+extension RenderFrameCopyEvent {
+    fileprivate init(_ event: FrameCopyEvent) {
+        self =
+            switch event {
+            case .presented(let scannedOutDirectly, let frame, let damage):
+                .presented(
+                    directScanout: scannedOutDirectly, frame: frame,
+                    damage: damage?.map {
+                        RenderCaptureRegion(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
+                    })
+            case .unchanged(let frame): .unchanged(frame: frame)
+            case .copied(let pixels): .copied(pixels)
+            case .failed: .failed
+            }
     }
 }

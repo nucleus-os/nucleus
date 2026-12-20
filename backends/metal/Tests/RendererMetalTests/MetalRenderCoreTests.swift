@@ -122,6 +122,7 @@ private struct IgnoredWakeSink: AsyncRenderWakeSink {
         var completed = false
         try #require(
             core.requestFrameCopy(
+                1,
                 FrameCopyRequest(
                     outputID: Self.outputID, width: Int32(Self.size), height: Int32(Self.size),
                     destination: .pixels)
@@ -139,7 +140,7 @@ private struct IgnoredWakeSink: AsyncRenderWakeSink {
                     completed = true
                 case .failed: completed = true
                 }
-            } != nil)
+            })
         try pass()
         let deadline = ContinuousClock.now.advanced(by: .seconds(10))
         while !completed, ContinuousClock.now < deadline {

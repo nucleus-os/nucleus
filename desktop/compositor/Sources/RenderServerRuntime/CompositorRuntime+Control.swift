@@ -173,9 +173,8 @@ extension CompositorRuntime {
         let copy = desktop.wayland.copyFrame(
             RenderFrameCopy(
                 outputID: output.rawValue, width: width, height: height,
-                destination: .memory(fd: memory, offset: 0, stride: stride))
+                destination: .memory(memory, offset: 0, stride: stride))
         ) { [weak self] delivered in
-            defer { close(memory) }
             guard let self else { return }
             guard let delivered else {
                 return self.respond(
@@ -205,13 +204,9 @@ extension CompositorRuntime {
                         output: output, source: .composited, width: width, height: height,
                         stride: UInt32(stride), format: "ARGB8888", presentation: presentation,
                         directScanout: delivered.directScanout)),
-                descriptors: [memory])
+                descriptors: [memory.rawValue])
         }
-        guard copy != nil else {
-            close(memory)
-            return "the renderer refused the copy"
-        }
-        return nil
+        return copy == nil ? "no renderer" : nil
     }
 
     /// Answer with `capture`, its pixels in a sealed memfd.
@@ -225,10 +220,9 @@ extension CompositorRuntime {
         var written = 0
         while written < pixels.count {
             let result = pixels.withUnsafeBytes {
-                unsafe write(memory, $0.baseAddress! + written, pixels.count - written)
+                unsafe write(memory.rawValue, $0.baseAddress! + written, pixels.count - written)
             }
             guard result > 0 else {
-                close(memory)
                 return respond(
                     id,
                     .error(
@@ -238,33 +232,28 @@ extension CompositorRuntime {
             written += result
         }
         guard Self.seal(memory) else {
-            close(memory)
             return respond(
                 id,
                 .error(
                     ControlFailure(code: .internalTransport, message: "no memory for the capture")))
         }
-        respond(id, .capture(capture), descriptors: [memory])
-        close(memory)
+        respond(id, .capture(capture), descriptors: [memory.rawValue])
     }
 
     /// A sealable memfd of `byteCount` bytes.
-    private static func memory(byteCount: Int) -> Int32? {
+    private static func memory(byteCount: Int) -> RenderDescriptor? {
         let descriptor = unsafe memfd_create(
             "nucleus-capture", UInt32(MFD_CLOEXEC | MFD_ALLOW_SEALING))
         guard descriptor >= 0 else { return nil }
-        guard ftruncate(descriptor, off_t(byteCount)) == 0 else {
-            close(descriptor)
-            return nil
-        }
-        return descriptor
+        let memory = RenderDescriptor(adopting: descriptor)
+        return ftruncate(descriptor, off_t(byteCount)) == 0 ? memory : nil
     }
 
     /// Seal `memory` against every change: F_SEAL_SEAL, F_SEAL_SHRINK,
     /// F_SEAL_GROW, and F_SEAL_WRITE. Writing needs every shared writable
     /// mapping gone, so the copy unmapped it first.
-    private static func seal(_ memory: Int32) -> Bool {
-        fcntl(memory, F_ADD_SEALS, Int32(0x1 | 0x2 | 0x4 | 0x8)) == 0
+    private static func seal(_ memory: RenderDescriptor) -> Bool {
+        fcntl(memory.rawValue, F_ADD_SEALS, Int32(0x1 | 0x2 | 0x4 | 0x8)) == 0
     }
 
     /// The render server's version and the device it renders on, which

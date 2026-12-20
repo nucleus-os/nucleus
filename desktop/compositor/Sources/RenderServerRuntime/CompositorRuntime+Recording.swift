@@ -43,13 +43,11 @@ extension CompositorRuntime {
                             code: .internalTransport, message: "no memory for the recording"))))
             return
         }
-        guard sendControl(.response(id: id, .recording(recording)), descriptors: [descriptor])
-        else {
-            close(descriptor)
-            return
-        }
+        let memory = RenderDescriptor(adopting: descriptor)
+        guard sendControl(.response(id: id, .recording(recording)), descriptors: [memory.rawValue])
+        else { return }
         let started = OutputRecording(
-            id: id, ring: ring, descriptor: descriptor, wayland: desktop.wayland,
+            id: id, ring: ring, memory: memory, wayland: desktop.wayland,
             send: { [weak self] in self?.sendControl($0) ?? false },
             ended: { [weak self] in self?.recordings[id] = nil })
         recordings[id] = started
@@ -66,7 +64,8 @@ extension CompositorRuntime {
 final class OutputRecording {
     let id: UInt64
     private let ring: ControlRecordingRing
-    private let descriptor: Int32
+    /// The ring's memory, which copies write.
+    private let memory: RenderDescriptor
     private let wayland: WaylandRuntime
     private let send: (CompositorControlOutbound) -> Bool
     private let ended: () -> Void
@@ -81,19 +80,15 @@ final class OutputRecording {
     private var stopped = false
 
     init(
-        id: UInt64, ring: ControlRecordingRing, descriptor: Int32, wayland: WaylandRuntime,
+        id: UInt64, ring: ControlRecordingRing, memory: RenderDescriptor, wayland: WaylandRuntime,
         send: @escaping (CompositorControlOutbound) -> Bool, ended: @escaping () -> Void
     ) {
         self.id = id
         self.ring = ring
-        self.descriptor = descriptor
+        self.memory = memory
         self.wayland = wayland
         self.send = send
         self.ended = ended
-    }
-
-    isolated deinit {
-        close(descriptor)
     }
 
     /// The recording's size: `width` wide, or the output's width when zero
@@ -143,7 +138,7 @@ final class OutputRecording {
                 outputID: recording.output.rawValue, width: recording.width,
                 height: recording.height,
                 destination: .memory(
-                    fd: descriptor, offset: ring.offset(ofSlot: slot),
+                    memory, offset: ring.offset(ofSlot: slot),
                     stride: Int(recording.stride)),
                 waitsForChange: waitsForChange),
             taken: { [weak self] in self?.taken() }
@@ -155,7 +150,7 @@ final class OutputRecording {
             return end(
                 ControlFailure(
                     code: .rejected,
-                    message: "the renderer refused to copy output \(recording.output.rawValue)"))
+                    message: "output \(recording.output.rawValue) is gone"))
         }
         waiting = (copy, slot)
     }
@@ -177,7 +172,7 @@ final class OutputRecording {
             return end(
                 ControlFailure(
                     code: .rejected,
-                    message: "output \(ring.recording.output.rawValue) is gone"))
+                    message: "the copy of output \(ring.recording.output.rawValue)'s frame failed"))
         }
         let output = ring.recording.output
         let frame = ControlRecordedFrame(

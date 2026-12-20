@@ -25,15 +25,16 @@ final class PointerCursorSurface {
     private(set) var surfaceId: UInt32 = 0
     private(set) var hotspotX: Int32 = 0
     private(set) var hotspotY: Int32 = 0
-    private var pendingCaptureID: UInt64?
-    private var captureGeneration: UInt64 = 0
+    /// The read whose pixels become the cursor; an answer to any other is
+    /// stale.
+    private var pendingReadID: UInt64?
 
     init(server: NucleusCompositorServer) {
         self.server = server
     }
 
     func bind(surfaceId: UInt32, hotspotX: Int32, hotspotY: Int32) {
-        cancelPendingCapture()
+        cancelPendingRead()
         self.surfaceId = surfaceId
         self.hotspotX = hotspotX
         self.hotspotY = hotspotY
@@ -42,7 +43,7 @@ final class PointerCursorSurface {
     /// Clear the binding (nil surface, or focus left the client). Does not itself change
     /// the cursor image — the caller applies the default/hidden cursor.
     func clear() {
-        cancelPendingCapture()
+        cancelPendingRead()
         surfaceId = 0
     }
 
@@ -74,7 +75,7 @@ final class PointerCursorSurface {
     /// the format is not a 32-bit ARGB/XRGB variant.
     func applyCommittedImage(_ surface: WlSurface) {
         guard surface.objectId == surfaceId, surfaceId != 0 else { return }
-        cancelPendingCapture()
+        cancelPendingRead()
         if let shm = surface.committedCursorImage() {
             server.cursor.setImage(
                 pixels: shm.pixels,
@@ -88,12 +89,12 @@ final class PointerCursorSurface {
         guard clientSurfaceID != 0,
             let service = server.renderService
         else { return }
-        let generation = captureGeneration
-        pendingCaptureID = service.beginReadSurface(
-            clientSurfaceID: clientSurfaceID
-        ) { [weak self, weak surface] capture in
-            guard let self, generation == self.captureGeneration else { return }
-            self.pendingCaptureID = nil
+        let id = server.makeRenderRequestID()
+        pendingReadID = id
+        service.beginReadSurface(id, clientSurfaceID: clientSurfaceID) {
+            [weak self, weak surface] capture in
+            guard let self, self.pendingReadID == id else { return }
+            self.pendingReadID = nil
             guard let surface,
                 surface.objectId == self.surfaceId,
                 surface.renderClientSurfaceID == clientSurfaceID,
@@ -111,14 +112,10 @@ final class PointerCursorSurface {
         }
     }
 
-    private func cancelPendingCapture() {
-        captureGeneration &+= 1
-        precondition(captureGeneration != 0, "cursor capture generation exhausted")
-        if let pendingCaptureID {
-            server.renderService?
-                .cancelCapture(pendingCaptureID)
-            self.pendingCaptureID = nil
-        }
+    private func cancelPendingRead() {
+        guard let pendingReadID else { return }
+        server.renderService?.cancelReadSurface(pendingReadID)
+        self.pendingReadID = nil
     }
 
     static func cursorImage(from snapshot: WaylandShmSnapshot)

@@ -22,27 +22,27 @@ package enum SnapshotProvenance: Equatable, Sendable {
     case renderTexture
 }
 
-/// A registered snapshot: its opaque texture, size, provenance, and refcount.
-/// Mirrors `SnapshotEntry`.
+/// A snapshot's picture: its opaque texture, size and provenance.
 package struct SnapshotEntry: Equatable, Sendable {
     package var texture: TextureHandle
     package var size: Bounds
     package var provenance: SnapshotProvenance = .unknown
-    package var refcount: UInt32 = 1
 
     package init(
         texture: TextureHandle,
         size: Bounds,
-        provenance: SnapshotProvenance = .unknown,
-        refcount: UInt32 = 1
+        provenance: SnapshotProvenance = .unknown
     ) {
         self.texture = texture
         self.size = size
         self.provenance = provenance
-        self.refcount = refcount
     }
 }
 
+/// Snapshots by name. Whoever wants one reserves its name and can give that
+/// to layers at once. The renderer fills in the picture when it has taken it,
+/// and until then the name draws nothing.
+///
 /// The last reference can belong to either a layer or the renderer.
 /// Keep the retirement with the registration, never with its caller.
 package final class SnapshotService: Sendable {
@@ -75,74 +75,92 @@ package final class SnapshotService: Sendable {
         #endif
     }
 
+    private struct Registration {
+        var references: UInt32 = 1
+        /// Nil until the renderer has taken the picture.
+        var picture: (entry: SnapshotEntry, retirement: Retirement)?
+    }
+
     private struct State {
-        var entries: [SnapshotHandle: (entry: SnapshotEntry, retirement: Retirement)] = [:]
+        var registrations: [SnapshotHandle: Registration] = [:]
         var nextHandle: UInt64 = 1
-        var backdropCaptureBlocks: UInt64 = 0
     }
 
     private let state = Lock(State())
 
-    /// Capture attempts blocked because the layer was a backdrop. Mirrors
-    /// `backdrop_capture_blocks`.
-    package var backdropCaptureBlocks: UInt64 {
-        get { state.withLock { $0.backdropCaptureBlocks } }
-        set { state.withLock { $0.backdropCaptureBlocks = newValue } }
-    }
-
-    /// Number of live snapshot resources. This is an ownership counter, not a
-    /// frame-timing metric: structural lifecycle tests use it to prove that
-    /// transition teardown returns the registry to baseline.
+    /// Number of names in use, filled or not. This is an ownership counter,
+    /// not a frame-timing metric: structural lifecycle tests use it to prove
+    /// that transition teardown returns the registry to baseline.
     package var liveCount: Int {
-        state.withLock { $0.entries.count }
+        state.withLock { $0.registrations.count }
     }
 
     package init() {}
 
-    /// Resolve a handle to its entry, or `nil` for `none`/unknown. Mirrors
-    /// `resolve`.
+    /// Resolve a handle to its picture; nil for `none`, a name nothing holds
+    /// any more and one that has no picture yet.
     package func resolve(_ handle: SnapshotHandle) -> SnapshotEntry? {
         if handle.isNone { return nil }
-        return state.withLock { $0.entries[handle]?.entry }
+        return state.withLock { $0.registrations[handle]?.picture?.entry }
     }
 
-    package func retain(_ handle: SnapshotHandle) {
-        state.withLock { $0.entries[handle]?.entry.refcount += 1 }
+    /// Hold `handle`, filled or not. False when nothing held it any more.
+    @discardableResult
+    package func retain(_ handle: SnapshotHandle) -> Bool {
+        state.withLock { state in
+            guard state.registrations[handle] != nil else { return false }
+            state.registrations[handle]?.references += 1
+            return true
+        }
     }
 
     /// Detach under the lock. Retirement can synchronously reenter this service.
     package func release(_ handle: SnapshotHandle) {
         let removed = state.withLock { state -> Retirement? in
-            guard let count = state.entries[handle]?.entry.refcount else { return nil }
+            guard let count = state.registrations[handle]?.references else { return nil }
             if count > 1 {
-                state.entries[handle]?.entry.refcount -= 1
+                state.registrations[handle]?.references -= 1
                 return nil
             }
-            return state.entries.removeValue(forKey: handle)?.retirement
+            return state.registrations.removeValue(forKey: handle)?.picture?.retirement
         }
         withExtendedLifetime(removed) {}
     }
 
     package func releaseAll() {
         let removed = state.withLock {
-            let entries = $0.entries
-            $0.entries = [:]
-            return entries
+            let registrations = $0.registrations
+            $0.registrations = [:]
+            return registrations
         }
         withExtendedLifetime(removed) {}
     }
 
-    package func registerTextureHandle(
-        _ texture: TextureHandle, size: Bounds, provenance: SnapshotProvenance = .unknown,
-        retire: @escaping Retire
-    ) -> SnapshotHandle {
-        let retirement = Retirement(texture: texture, retire: retire)
-        return state.withLock { state in
+    /// Name a snapshot whose picture does not exist yet. The caller holds the
+    /// name's one reference.
+    package func reserve() -> SnapshotHandle {
+        state.withLock { state in
             let handle = SnapshotHandle(raw: state.nextHandle)
             state.nextHandle += 1
-            let entry = SnapshotEntry(texture: texture, size: size, provenance: provenance)
-            state.entries[handle] = (entry, retirement)
+            state.registrations[handle] = Registration()
             return handle
         }
+    }
+
+    /// Give `handle` its picture, which it takes once. `retire` runs when
+    /// nothing holds the name any more: at once when that is already so.
+    package func fill(
+        _ handle: SnapshotHandle, with texture: TextureHandle, size: Bounds,
+        provenance: SnapshotProvenance = .unknown, retire: @escaping Retire
+    ) {
+        let retirement = Retirement(texture: texture, retire: retire)
+        state.withLock { state in
+            precondition(
+                state.registrations[handle]?.picture == nil, "a snapshot takes one picture")
+            state.registrations[handle]?.picture = (
+                SnapshotEntry(texture: texture, size: size, provenance: provenance), retirement
+            )
+        }
+        withExtendedLifetime(retirement) {}
     }
 }
