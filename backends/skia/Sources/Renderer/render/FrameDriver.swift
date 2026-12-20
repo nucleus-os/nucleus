@@ -631,7 +631,7 @@ struct FrameRenderResult {
             }
             // Blend in working space before color conversion. The retained
             // accumulator must stay cursor-free for later frames and copies.
-            var input = unsafe accumulator.snapshotImage()
+            let input: nucleus.skia.Image
             if let image = cursor.image {
                 let composite = unsafe recorder.makeOffscreenSurface(
                     Int32(target.pixelSize.width), Int32(target.pixelSize.height),
@@ -644,7 +644,9 @@ struct FrameRenderResult {
                     discardRecording()
                     return nil
                 }
-                unsafe input = composite.snapshotImage()
+                unsafe input = composite.imageView()
+            } else {
+                unsafe input = accumulator.presentationImage()
             }
             if finalPass == nil { finalPass = unsafe FinalPass(recorder: recorder) }
             presented =

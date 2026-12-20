@@ -1169,6 +1169,20 @@ Image Surface::snapshotImage() const noexcept {
     });
 }
 
+Image Surface::imageView() const noexcept {
+    return interopOr(Image(nullptr), [&] {
+        if (!isValid() || !impl_->recorder) return Image(nullptr);
+        return wrapImage(SkSurfaces::AsImage(impl_->surface), impl_);
+    });
+}
+
+Image Surface::imageCopy() const noexcept {
+    return interopOr(Image(nullptr), [&] {
+        if (!isValid() || !impl_->recorder) return Image(nullptr);
+        return wrapImage(SkSurfaces::AsImageCopy(impl_->surface), impl_);
+    });
+}
+
 Surface::Surface(std::shared_ptr<Impl> impl) noexcept : impl_(std::move(impl)) {}
 bool Surface::isValid() const noexcept { return impl_ && impl_->surface != nullptr; }
 int32_t Surface::width() const noexcept { return isValid() ? impl_->surface->width() : 0; }

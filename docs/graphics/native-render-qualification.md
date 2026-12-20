@@ -1303,9 +1303,47 @@ and zero decoder use. GPU use sampled zero before resize and reached
 active. Treat these separate runs as diagnostics. Even the fastest
 repaired frame missed the 8.33 ms budget. Keep the lease in production.
 
-Isolate the cost of taking the accumulator snapshot next. Check for
-full-image copies before changing composition. Separate a direct
-composition trial from client direct scanout. The current
+#### Physical resize with a shared accumulator image
+
+The December 20 run at 033429 UTC repeated the 032353 workload with
+the same automatic clocks, physical output and conversion. The
+[frame driver](../../backends/skia/Sources/Renderer/render/FrameDriver.swift)
+sampled the finished accumulator directly. The
+[render-node test](../../desktop/compositor/Tests/CompositorRendererLinuxTests/OutputAccumulatorTests.swift)
+queued three successive colors without waiting between submissions and
+verified their separate results and a copy saved before all three.
+
+| Eight resizes | Snapshot | Shared image |
+| --- | ---: | ---: |
+| GPU ms, median | 11.26 | 6.44 |
+| GPU ms, first draw | 15.56 | 8.25 |
+| GPU ms, seven partial draws | 11.02–11.50 | 5.92–7.55 |
+| First / last flip ms | 23.16 / 198.15 | 15.30 / 131.96 |
+| Late frames | 8/8 | 4/8 |
+| Intervals over 12.5 ms | 7/7 | 7/7 |
+
+Each resize matched its previous damage, final draw area and 16 operations.
+All 40 flips and ready margins including replacement matched the watch.
+The trace recorded zero clock requests, 12 skipped perf samples and no
+reported trace loss. No service floor changes appeared. Both preceding
+two-second windows sampled 210/405 MHz, 1% GPU use and no decoder use.
+Git and Wine were active through both actions. These separate runs do
+not isolate the duration of a copy or measure memory traffic directly.
+
+For resizes two through eight, the client started its commit 0.63–1.70 ms
+after the preceding flip. Composition began 8.34–8.40 ms after that flip.
+The compositor observed those commits within 0.07 ms of the client send.
+Application followed receipt by 0.55–6.45 ms. Each accepted frame scheduled
+its latch one refresh after the prior flip and targeted the second refresh.
+Actual latches followed schedule by 3–65 µs. Check when each buffer became
+sampleable and which cost estimate selected the target before changing
+scheduling. GPU execution alone fits a refresh in this sweep.
+
+The replacement animation still missed 31 of 32
+ready deadlines with median GPU time 10.76 ms. Memory clock samples
+stayed at 405 MHz through replacement. Keep the lease in production.
+
+Separate a direct composition trial from client direct scanout. The current
 [accumulator](../../backends/skia/Sources/Renderer/render/OutputAccumulator.swift)
 supplies cursor-free snapshots for captures and for sampling earlier
 layers under backdrop effects. A rotating scanout slot cannot replace

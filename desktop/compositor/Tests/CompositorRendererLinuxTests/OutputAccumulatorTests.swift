@@ -5,12 +5,57 @@ import VulkanC
 
 @testable import Renderer
 
-// Converted from OutputAccumulatorFixture: the AccumulatorState
-// resize/invalidation state machine is hardware-independent and asserts
-// directly; the GPU-backed OutputAccumulator lifecycle (allocate → draw →
-// snapshot prefix → present → resize) runs over the mandatory headless Graphite
-// context and asserts nothing hardware-conditional.
 @Suite struct OutputAccumulatorTests {
+    /// Queue successive writes without waiting. A presentation must read
+    /// its own frame, while the earlier copy must survive every later write.
+    @Test func gpuDRM_accumulatorViewsRespectSubmissionOrder() throws {
+        try unsafe ScanoutBufferTests.withScanoutDevice { _, _, context, recorder in
+            let accumulator = try requireValue(
+                unsafe OutputAccumulator.create(
+                    recorder: recorder, outputId: 1, width: 64, height: 32, range: .extended),
+                "no accumulator")
+            let pass = try requireValue(unsafe FinalPass(recorder: recorder), "no final pass")
+            let pipeline = OutputColorPipeline(color: .sRGBDefault, targetBits: 8)
+            let targets = unsafe (0..<4).map { _ in
+                unsafe recorder.makeOffscreenSurface(64, 32, .standard)
+            }
+            unsafe accumulator.canvas.clear(.init(r: 0, g: 0, b: 1, a: 1))
+            let saved = unsafe accumulator.snapshotImage()
+            for index in 0..<3 {
+                let color = nucleus.skia.Color(
+                    r: index == 0 ? 1 : 0, g: index == 1 ? 1 : 0, b: 0, a: 1)
+                unsafe accumulator.canvas.clear(color)
+                try requireTrue(
+                    unsafe pass.draw(
+                        accumulator.presentationImage(), onto: targets[index],
+                        outputID: 1, pipeline: pipeline), "presentation failed")
+                try requireTrue(
+                    unsafe context.submitAsync(recorder.snapRecording(), UInt64(index + 1)).isOk(),
+                    "submission failed")
+            }
+            try requireTrue(
+                unsafe pass.draw(saved, onto: targets[3], outputID: 1, pipeline: pipeline),
+                "copy failed")
+            try requireTrue(
+                unsafe submitGraphiteAndWait(
+                    context: context, recording: recorder.snapRecording(), serial: 4),
+                "completion failed")
+            let expected: [[UInt8]] = [
+                [255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 0, 255], [0, 0, 255, 255],
+            ]
+            for index in 0..<4 {
+                let bytes = try requireValue(
+                    unsafe readGraphiteSurfaceRGBA(context: context, surface: targets[index]),
+                    "readback failed")
+                let pixel = expected[index]
+                #expect(
+                    bytes.enumerated().allSatisfy {
+                        abs(Int($0.element) - Int(pixel[$0.offset % 4])) <= 1
+                    })
+            }
+        }
+    }
+
     @Test func accumulatorStateMachine() {
         var state = AccumulatorState(width: 800, height: 600)
         #expect(state.width == 800 && state.height == 600, "state-init-dims")

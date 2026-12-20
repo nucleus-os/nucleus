@@ -1,14 +1,4 @@
 internal import NucleusGraphics
-// compositor-owned framebuffer that persists across output frames: scene
-// composition draws into it, the backdrop path samples its prefix snapshot at
-// the z-order checkpoint, screenshots/captures copy from it, and the present
-// pass samples it into the current scanout image.
-//
-// The invalidation/resize bookkeeping (`AccumulatorState`) is a pure value
-// type, tested hardware-independently. The GPU-backed `OutputAccumulator`
-// (persistent Graphite surface + prefix snapshot + present copy) runs
-// best-effort where a Graphite context exists.
-
 internal import FramePlanning
 import SkiaGraphiteBridge
 
@@ -66,21 +56,13 @@ struct AccumulatorState: Equatable {
     }
 }
 
-/// The GPU-backed accumulator: a persistent Graphite `Surface` plus the prefix
-/// snapshot the backdrop path samples. Reference type (one per output, held for
-/// the output's lifetime). The accumulator surface and prefix image are tied to
-/// the recorder passed in; the compositor drives one persistent recorder, so the
-/// surface validly persists across frames and recordings.
-/// Render-thread-confined owner of the Graphite surface and prefix snapshot;
-/// both values are released before their recorder/context is torn down.
+/// One persistent Graphite surface per output, confined to its recorder.
+/// Backdrops take independent copies before drawing into the same surface.
+/// Presentation reads the finished surface in queue order.
 @safe final class OutputAccumulator {
     let outputId: UInt64
     private(set) var state: AccumulatorState
-    private(set) var surface: nucleus.skia.Surface
-    /// The accumulator content snapshotted before the first backdrop effect runs
-    /// this frame; the `.behind_window` capture samples this instead of the live
-    /// accumulator, decoupling capture correctness from per-frame damage.
-    private(set) var prefix: nucleus.skia.Image?
+    private var surface: nucleus.skia.Surface
 
     private init(outputId: UInt64, state: AccumulatorState, surface: nucleus.skia.Surface) {
         self.outputId = outputId
@@ -117,7 +99,6 @@ struct AccumulatorState: Equatable {
         guard unsafe reallocated.isValid() else { return false }
         unsafe surface = reallocated
         state = proposed
-        unsafe prefix = nil
         return true
     }
 
@@ -149,15 +130,15 @@ struct AccumulatorState: Equatable {
         return result
     }
 
-    /// Snapshot the live accumulator into the prefix buffer (taken once per frame
-    /// before the first backdrop effect). Mirrors `snapshotPrefix`.
-    func snapshotPrefix() {
-        unsafe prefix = surface.snapshotImage()
+    /// Sample only after composition, into a different target. The current
+    /// recording submits before any later frame can write this surface.
+    func presentationImage() -> nucleus.skia.Image {
+        unsafe surface.imageView()
     }
 
-    /// The current accumulator content as an image (the present + capture source).
+    /// Independent pixels for backdrop sampling and cursor-free capture.
     func snapshotImage() -> nucleus.skia.Image {
-        unsafe surface.snapshotImage()
+        unsafe surface.imageCopy()
     }
 
     /// Present: sample the composited accumulator into `target`, stretching it to
@@ -170,7 +151,7 @@ struct AccumulatorState: Equatable {
         onto target: nucleus.skia.Surface, source: nucleus.skia.RectF?, alpha: Float = 1
     ) -> Bool {
         unsafe FramePlanRenderer.present(
-            surface.snapshotImage(), source: source, onto: target, alpha: alpha)
+            presentationImage(), source: source, onto: target, alpha: alpha)
     }
 
     /// Convenience pass-throughs to the resize/invalidation state.
@@ -185,6 +166,5 @@ struct AccumulatorState: Equatable {
     func markRedrawn() { state.markRedrawn() }
     func invalidate() {
         state.invalidate()
-        unsafe prefix = nil
     }
 }

@@ -740,6 +740,11 @@ public:
     int32_t height() const noexcept;
     Canvas getCanvas() const noexcept;
     Image snapshotImage() const noexcept;
+    /// Graphite only. Record all reads before writing the surface again.
+    /// Use imageCopy for independent pixels. Do not mix this pair with
+    /// snapshotImage on the same surface.
+    Image imageView() const noexcept;
+    Image imageCopy() const noexcept;
     /// Read the surface's pixels as tightly-packed (or `rowBytes`-strided)
     /// RGBA8888 premultiplied. Valid for CPU raster surfaces; a GPU-backed
     /// surface uses `GraphiteContext::beginSurfaceReadbackRGBA` instead.

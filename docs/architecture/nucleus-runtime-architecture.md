@@ -681,6 +681,16 @@ waiting list produces one `limitExceeded` terminal result until explicit
 retry or replacement. The queue budget excludes registered source storage,
 decoder scratch, file reads and resident GPU textures. It cannot predict RSS.
 
+The [output accumulator](../../backends/skia/Sources/Renderer/render/OutputAccumulator.swift)
+stays on one Graphite recorder. After composition, presentation samples
+its backing directly with `SkSurfaces::AsImage`. Record the read into a
+different target and submit it before the next frame writes the source.
+A software cursor blends onto a separate surface whose finished pixels
+the shader reads under the same rule. The image handle retains the surface
+but does not freeze its pixels. Backdrops and capture use independent
+`SkSurfaces::AsImageCopy` images. Keep legacy cached snapshots off these
+surfaces.
+
 A failed recording, finalization or presentation invalidates the affected
 accumulator. A copy fails while that accumulator holds unaccepted pixels.
 The last accepted direct source remains available until its replacement
