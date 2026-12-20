@@ -185,6 +185,14 @@ package final class Desktop<Backend: OutputBackend> {
         return [repaint, wayland.nextCallbackNs(outputs: outputIDs)].compactMap { $0 }.min()
     }
 
+    /// The earliest any output's next frame can start composing, from
+    /// `nowNs`. Nil when no output can want one soon.
+    package func nextCompositionNs(nowNs: UInt64) -> UInt64? {
+        guard server.outputAvailability == .available else { return nil }
+        return server.layout.displays.compactMap { $0.clock.nextCompositionNs(nowNs: nowNs) }
+            .min()
+    }
+
     /// Ask the backend for a frame on every output in `outputIDs` (nil: every
     /// output) whose repaint deadline the backend's time has reached, each
     /// aimed at the presentation its clock armed it for. Each request's

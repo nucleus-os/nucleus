@@ -275,6 +275,26 @@ package struct PresentationClock: Sendable {
     /// When the clock next composes a frame, nil when nothing is armed.
     package var nextTickNs: UInt64? { armed?.tickNs }
 
+    /// The earliest the output's next frame can start composing, from
+    /// `nowNs`: now while one composes, else its armed deadline, else the
+    /// deadline a frame asked for now would get after the flip in flight.
+    /// Nil while the output is withheld, or when it wants nothing and has
+    /// presented nothing for a second.
+    package func nextCompositionNs(nowNs: UInt64) -> UInt64? {
+        guard !suspended else { return nil }
+        if composing != nil { return nowNs }
+        if let armed { return armed.tickNs }
+        var notBefore = nowNs
+        switch flight {
+        case .frame(_, let timing): notBefore = max(nowNs, timing.targetNs)
+        case .cursor: break
+        case nil:
+            let presenting = lastFlipNs != nil && !followsIdle(nowNs)
+            guard presenting || !demand.isEmpty || timerNs != nil else { return nil }
+        }
+        return schedule(composingNoEarlierThan: notBefore).tickNs
+    }
+
     /// Whether the output has nothing to compose, compose, or present.
     package var isIdle: Bool {
         demand.isEmpty && timerNs == nil && armed == nil && composing == nil

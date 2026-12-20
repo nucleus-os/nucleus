@@ -72,7 +72,7 @@ extension WaylandResourceOwnershipTests {
             try #require(cache.acquire(client, layout: layout) != nil)
         }
         #expect(entered.wait(timeout: .now()) == .timedOut)
-        cache.releaseRetiredStorage()
+        cache.releaseRetiredStorage(nextFrameIn: nil)
         try #require(entered.wait(timeout: .now() + 5) == .success)
         #expect(cache.idleBytes(for: client) == 20)
         #expect(client.used[.snapshots] == 24)
@@ -122,7 +122,8 @@ extension WaylandResourceOwnershipTests {
     }
 
     /// What else a supplier does waits for one slot's memory at most, however
-    /// much it gets back. Stopping waits for none of it.
+    /// much it gets back: a turn frees one slot, and none while another is
+    /// being freed. Stopping waits for none of it.
     @Test(arguments: [false, true])
     func storageGoesBackToItsSupplierOneSlotAtATime(stops: Bool) throws {
         let cache = ShmSnapshotCache()
@@ -157,7 +158,7 @@ extension WaylandResourceOwnershipTests {
         supply(as: "second")
         var held = try acquire(4)
         try #require(held != nil)
-        cache.releaseRetiredStorage()
+        cache.releaseRetiredStorage(nextFrameIn: nil)
         cache.disconnect(client)
         #expect(handedBack.map(\.supplier) == ["first"])
         #expect(client.used[.snapshotSlots] == 3)
@@ -169,8 +170,8 @@ extension WaylandResourceOwnershipTests {
             held = nil
         } else {
             held = nil
-            cache.releaseRetiredStorage()
             for slots in [2, 1] {
+                cache.releaseRetiredStorage(nextFrameIn: nil)
                 #expect(handedBack.count == 3 - slots)
                 handedBack[2 - slots].free()
                 #expect(client.used[.snapshotSlots] == slots + 1)
@@ -178,6 +179,7 @@ extension WaylandResourceOwnershipTests {
                 #expect(client.used[.snapshotSlots] == slots)
             }
             #expect(returned == 2)
+            cache.releaseRetiredStorage(nextFrameIn: nil)
             handedBack[2].free()
             handedBack[2].freed()
         }
@@ -188,8 +190,51 @@ extension WaylandResourceOwnershipTests {
         #expect(memory.allSatisfy { $0.storage == nil })
     }
 
+    /// A free holds up its supplier's next frame, so a turn frees a slot only
+    /// when the longest of the recent frees ends before that frame starts.
+    /// Until a free was timed, only a turn with no frame due frees one.
+    @Test func setAsideStorageIsFreedWhenItFitsBeforeTheNextFrame() throws {
+        let cache = ShmSnapshotCache()
+        let client = WaylandAccounts()
+        var handedBack: [(free: @Sendable () -> Void, freed: @MainActor () -> Void)] = []
+        cache.supplier = WaylandShmStorageSupplier(
+            request: { size, answer in answer(Staging(size) { usleep(20_000) }) },
+            release: { free, freed in handedBack.append((free, freed)) })
+        // A client keeps two slots idle, so each wider image sets the oldest
+        // aside.
+        for width: Int32 in 1...5 {
+            let layout = try ShmLayout(
+                format: 0, offset: 0, width: width, height: 1, stride: width * 4, extent: 20)
+            try #require(cache.acquire(client, layout: layout) != nil)
+        }
+        try #require(client.used[.snapshotSlots] == 5)
+        func freeHandedBack() {
+            let next = handedBack.removeFirst()
+            next.free()
+            next.freed()
+        }
+
+        cache.releaseRetiredStorage(nextFrameIn: .seconds(1))
+        #expect(handedBack.isEmpty)
+        cache.releaseRetiredStorage(nextFrameIn: nil)
+        try #require(handedBack.count == 1)
+        freeHandedBack()
+        #expect(client.used[.snapshotSlots] == 4)
+
+        // That free took 20 ms or more.
+        cache.releaseRetiredStorage(nextFrameIn: .milliseconds(10))
+        #expect(handedBack.isEmpty)
+        cache.releaseRetiredStorage(nextFrameIn: .seconds(1))
+        try #require(handedBack.count == 1)
+        freeHandedBack()
+        #expect(client.used[.snapshotSlots] == 3)
+        #expect(cache.hasPendingRetirements)
+        cache.stop()
+        #expect(client.used[.snapshotSlots] == 0)
+    }
+
     @Test(arguments: [false, true])
-    func idleCleanupWaitsForSnapshotReads(queued: Bool) throws {
+    func freeingWaitsForSnapshotReads(queued: Bool) throws {
         let scheduler = try #require(WaylandScheduler())
         scheduler.shmStorage = WaylandShmStorageSupplier { size, answer in answer(Staging(size)) }
         let workers = try #require(scheduler.shmWorkers())
@@ -217,10 +262,10 @@ extension WaylandResourceOwnershipTests {
             Issue.record("delivered cancelled snapshot")
         }
         try #require(read != nil)
-        scheduler.releaseRetiredStorage()
+        scheduler.releaseRetiredStorage(nextFrameIn: nil)
         #expect(workers.snapshots.hasPendingRetirements)
         read?.cancel()
-        scheduler.releaseRetiredStorage()
+        scheduler.releaseRetiredStorage(nextFrameIn: nil)
         // A queued cancellation leaves only validation. An active read
         // still owns its destination until the actor takes its reply.
         #expect(workers.snapshots.hasPendingRetirements == !queued)
@@ -229,7 +274,7 @@ extension WaylandResourceOwnershipTests {
             try scheduler.dispatch()
         }
         try #require(client.used[.operations] == 0)
-        scheduler.releaseRetiredStorage()
+        scheduler.releaseRetiredStorage(nextFrameIn: nil)
         #expect(!workers.snapshots.hasPendingRetirements)
         workers.snapshots.stop()
         #expect(other.used[.snapshots] == 0)

@@ -244,9 +244,10 @@ final class ShmWorkers: WaylandScheduler.Source {
         snapshots.creditReturned = { [weak self] in self?.admitShort() }
     }
 
-    /// An output can be idle while its next image is being copied. Active
-    /// jobs include replies the actor has not yet taken from the mailbox.
-    func releaseRetiredStorage() {
+    /// An image being copied is for a frame no output's clock knows of yet.
+    /// Active jobs include replies the actor has not yet taken from the
+    /// mailbox.
+    func releaseRetiredStorage(nextFrameIn: Duration?) {
         guard snapshots.hasPendingRetirements else { return }
         if active.values.contains(where: { $0.job.readsImage })
             || pending.contains(where: { $0.readsImage })
@@ -254,7 +255,7 @@ final class ShmWorkers: WaylandScheduler.Source {
             Trace.plot("Wayland staging deferred for read", Int64(1))
             return
         }
-        snapshots.releaseRetiredStorage()
+        snapshots.releaseRetiredStorage(nextFrameIn: nextFrameIn)
     }
 
     /// Run `work`, whose client is charged `bytes` until `finish` lets go of

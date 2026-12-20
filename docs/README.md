@@ -120,7 +120,8 @@ verification below.
    Then qualify view ownership and compositor integration in order.
    Phase 2 is complete. In Phase 3 the renderer and the display have their
    own threads, and the [runs on each side of that move](graphics/render-benchmarking.md#across-the-ownership-move)
-   are frozen. Change the staging retirement policy next. The other
+   are frozen. Staging retires between frames; compare it with idle-only
+   retirement on the physical display next. The other
    controls in Phase 1 of [native render execution](graphics/native-render-execution-plan.md)
    and [display composition](desktop/compositor/display-composition-plan.md)
    freeze before the phase that changes them.

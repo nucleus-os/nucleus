@@ -127,8 +127,11 @@ package final class WaylandRuntime {
         host.runtime.router.display.configureCopyWorkers(count)
     }
 
-    package func releaseRetiredStorage() {
-        host.runtime.router.display.releaseRetiredStorage()
+    /// Free one slot of renderer staging set aside when that ends before the
+    /// renderer's next frame starts, `nextFrameIn` from now; nil when no
+    /// frame is due.
+    package func releaseRetiredStorage(nextFrameIn: Duration?) {
+        host.runtime.router.display.releaseRetiredStorage(nextFrameIn: nextFrameIn)
     }
 
     /// Service a bounded round of ready sources. The host flushes once

@@ -134,7 +134,7 @@ extension WaylandResourceOwnershipTests {
         #expect(display.used[.snapshots] == 4)
         if disconnects {
             #expect(workers.snapshots.hasPendingRetirements)
-            scheduler.releaseRetiredStorage()
+            scheduler.releaseRetiredStorage(nextFrameIn: nil)
             try await serve(scheduler) { display.used[.snapshots] == 0 }
             #expect(display.used[.snapshots] == 0)
             #expect(display.used[.snapshotSlots] == 0)

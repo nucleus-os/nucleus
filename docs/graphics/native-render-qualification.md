@@ -1582,8 +1582,8 @@ During replacement a 19.71 ms completion drain included the last release
 of a disconnected surface's current buffer. Both main-thread stacks
 showed lock waits. The trace does not identify the lock owner.
 
-The [idle policy](../desktop/wayland/swift-wayland-architecture.md#shm-snapshot-ownership)
-includes late returns after disconnect. The two main-thread resize
+The idle-only policy these runs measured, which [freeing between frames](../desktop/wayland/swift-wayland-architecture.md#returning-memory)
+replaced, included late returns after disconnect. The two main-thread resize
 evictions took about 1 µs each. Worker destruction began 26.62 and
 67.69 ms after the trigger. An idle gap can occur within a sweep and
 new work can overlap destruction. Replacement cleanup began 0.26 ms

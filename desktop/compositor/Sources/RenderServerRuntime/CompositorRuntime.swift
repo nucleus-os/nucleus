@@ -393,9 +393,12 @@ final class CompositorRuntime {
             // a frame that committed nothing flips nothing, so no event would
             // follow it to ask for the next one.
             desktop.armFrames()
-            if desktop.server.layout.displays.allSatisfy({ $0.clock.isIdle }) {
-                desktop.wayland.releaseRetiredStorage()
-            }
+            // Freeing staging holds up the renderer, so it goes between frames.
+            let now = Self.monotonicNowNs()
+            desktop.wayland.releaseRetiredStorage(
+                nextFrameIn: desktop.nextCompositionNs(nowNs: now).map {
+                    .nanoseconds($0 - min($0, now))
+                })
 
             // Block up to the earliest output's repaint deadline. A real event preempts this
             // bound, so it is a ceiling, not a fixed cadence: a client request or input arrives

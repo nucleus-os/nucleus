@@ -317,7 +317,8 @@ and the [display](#the-display-owner) each run on their own thread, and each
 of them and the desktop goes on while another is stopped. Neither the desktop
 nor the display waits in the GPU's driver for a [busy renderer](render-benchmarking.md#driver-stall).
 The [executor comparison](render-benchmarking.md#across-the-ownership-move) is
-frozen. Let staging retire during continuous output work next.
+frozen. Staging retires [between frames](../desktop/wayland/swift-wayland-architecture.md#returning-memory).
+Compare it with idle-only retirement on the physical display next.
 
 ### Frame requests and replies
 
@@ -522,14 +523,10 @@ The same owner allocates and frees the staging that client copiers fill, in
 one order with the uploads that read it. The Wayland owner keeps the
 charges and requests each slot, bounds granted, idle and retiring storage
 by bytes and slots, and waits for none of it. Its [snapshot cache](../../bindings/wayland/Sources/WaylandServer/WaylandShmSnapshot.swift)
-hands slots back one at a time, once every output is idle or credit is
-short. That trigger remains: have retirement progress during continuous
-output work without delaying an urgent frame, and remove the wait for
-idle outputs.
-
-Keep copiers, image layout, reuse rules and idle-only retirement fixed
-until the executor comparison is frozen. Then change the retirement policy
-and measure it alone.
+hands slots back one at a time [between frames](../desktop/wayland/swift-wayland-architecture.md#returning-memory):
+when the longest recent free ends before any output's next frame can
+start, or at once when credit is short. Keep copiers, image layout and
+reuse rules fixed while that policy is measured alone.
 
 Each DRM display device has one owner with its own wait. Compare wakeup
 cost, cursor and input tails, CPU and idle power against the baseline.
@@ -654,11 +651,13 @@ completion after replacement. Verify no duplicate reactor registration
 or synchronous return path. Require no device memory allocation, release
 or drain on the main actor. Freeze the executor comparison here.
 
-Then let staging retire during continuous output work. Compare it with
-idle-only retirement under continuous resize, client turnover and full
-budgets. Require bounded storage, no added late frame beyond the frozen
-allowances and recovery after the last reader releases. Run the driver
-stall on the resulting policy.
+Staging retires between frames. Compare it on the physical display with
+idle-only retirement, the policy before it, under continuous resize,
+client turnover and full budgets. The [driver stall](render-benchmarking.md#driver-stall)
+resizes continuously under a full budget, and the [turnover fixture](../../integration-tests/session/Tests/SessionIntegrationTests/WindowTurnoverTests.swift)
+resizes and replaces a window after idle. Require bounded storage, no
+added late frame beyond the frozen allowances and recovery after the last
+reader releases. Run the driver stall on the resulting policy.
 
 Finish this phase with [display composition](../desktop/compositor/display-composition-plan.md)
 Phases 2 and 3 in order. Separate reusable imports from commit uses,

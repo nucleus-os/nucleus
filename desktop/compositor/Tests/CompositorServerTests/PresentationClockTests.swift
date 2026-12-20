@@ -165,6 +165,32 @@ extension PresentationClock {
             clock.schedule(composingNoEarlierThan: next - cost + 1).targetNs == next + Self.refresh)
     }
 
+    /// A frame can start at once while one composes, else at the armed
+    /// deadline, else where a frame asked for then would start, never before
+    /// the flip in flight. An output that presented nothing for a second and
+    /// wants nothing has no next frame.
+    @Test func theNextCompositionIsTheEarliestAFrameCanStart() {
+        let clock = Self.clock()
+        let vblank = Self.flip + Self.refresh
+        let deadline = vblank - Self.margin
+        let now = Self.flip + 1_000
+        var asked = clock
+        asked.request(.surfaceDamage, nowNs: now)
+        #expect(asked.nextTickNs == deadline)
+        #expect(clock.nextCompositionNs(nowNs: now) == deadline)
+        #expect(asked.nextCompositionNs(nowNs: now) == deadline)
+
+        _ = asked.tick(nowNs: deadline)
+        #expect(asked.nextCompositionNs(nowNs: deadline + 10) == deadline + 10)
+        _ = asked.submitted(nowNs: deadline + 100, compiledPipelines: 0)
+        #expect(asked.nextCompositionNs(nowNs: deadline + 200) == deadline + Self.refresh)
+
+        #expect(clock.nextCompositionNs(nowNs: Self.flip + 1_000_000_001) == nil)
+        var suspended = clock
+        suspended.suspend()
+        #expect(suspended.nextCompositionNs(nowNs: now) == nil)
+    }
+
     @Test func aFrameHoldsItsTargetWhenComposedLate() {
         var clock = Self.clock()
         let vblank = Self.flip + Self.refresh

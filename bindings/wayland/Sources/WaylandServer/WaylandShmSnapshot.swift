@@ -111,12 +111,16 @@ final class ShmSnapshotCache {
     }
 
     private var idle: [Slot] = []
-    /// Supplied slots set aside, until `releaseRetiredStorage`.
+    /// Supplied slots set aside, oldest first, each freed in its turn.
     private var pending: [Slot] = []
     var hasPendingRetirements: Bool { !pending.isEmpty }
-    /// Slots to free next, and the credit of the one being freed.
+    /// Slots a shortage frees one after another, and the credit of the one
+    /// being freed.
     private var retiring: [Slot] = []
     private var beingFreed: ShmStorageCredit?
+    /// How long the recent frees held up their supplier, oldest first.
+    private var freeCosts: [Duration] = []
+    private static let freeCostWindow = 16
     /// Requests whose job was cancelled before the supplier answered.
     private var abandoned: [ShmStorageRequest] = []
     private var stopped = false
@@ -134,10 +138,24 @@ final class ShmSnapshotCache {
     }
 
     /// Freeing device memory holds up the supplier's next upload or frame.
-    /// Start it between bursts of output work, or at once for a job short of
-    /// credit. Keep the credit on the actor to bound queued and in-progress
+    /// Free the oldest slot set aside when the longest of the recent frees
+    /// ends before the supplier's next frame starts, `nextFrameIn` from now,
+    /// or when no frame is due, which is nil. Until one free was timed, wait
+    /// for that. Keep the credit on the actor to bound queued and in-progress
     /// storage.
-    func releaseRetiredStorage() {
+    func releaseRetiredStorage(nextFrameIn: Duration?) {
+        guard beingFreed == nil, !pending.isEmpty else { return }
+        if let nextFrameIn, freeCosts.max().map({ $0 > nextFrameIn }) ?? true {
+            Trace.plot("Wayland staging deferred for frame", Int64(1))
+            return
+        }
+        retiring.append(pending.removeFirst())
+        freeNext()
+    }
+
+    /// A job short of credit waits for what is set aside: free all of it,
+    /// beside output work and reads.
+    private func releaseAllRetiredStorage() {
         retiring += pending
         pending.removeAll(keepingCapacity: true)
         freeNext()
@@ -148,20 +166,26 @@ final class ShmSnapshotCache {
     private func freeNext() {
         guard beingFreed == nil, let next = takeRetiring() else { return }
         beingFreed = next.credit
-        next.release(next.free) { [weak self] in
+        // The credit returns with `beingFreed`, not with this answer.
+        next.release(next.free) { [weak self, cost = next.cost] in
             guard let self else { return }
             beingFreed = nil
+            if let cost = cost.withLock({ $0 }) {
+                if freeCosts.count == Self.freeCostWindow { freeCosts.removeFirst() }
+                freeCosts.append(cost)
+            }
             creditReturned?()
             freeNext()
         }
     }
 
-    /// The next slot to free, as the call that frees it. Once this returns
-    /// only that call holds the memory and its mapping, so they go where it
-    /// runs, or where it is dropped if the supplier is gone.
+    /// The next slot to free, as the call that frees it, and how long that
+    /// call took once it ran. Once this returns only that call holds the
+    /// memory and its mapping, so they go where it runs, or where it is
+    /// dropped if the supplier is gone.
     private func takeRetiring() -> (
         credit: ShmStorageCredit, release: WaylandShmStorageSupplier.Release,
-        free: @Sendable () -> Void
+        free: @Sendable () -> Void, cost: Lock<Duration?>
     )? {
         guard !retiring.isEmpty else { return nil }
         let slot = retiring.removeFirst()
@@ -169,11 +193,15 @@ final class ShmSnapshotCache {
             preconditionFailure("a sealed file has nothing to free")
         }
         let payload = Lock<(ShmDestination, any WaylandShmStorage)?>((slot.destination, memory))
+        let cost = Lock<Duration?>(nil)
         return (
             slot.credit, release,
             {
+                let start = ContinuousClock.now
                 Trace.zone("Wayland staging destruction") { payload.withLock { $0 = nil } }
-            }
+                cost.withLock { $0 = start.duration(to: .now) }
+            },
+            cost
         )
     }
 
@@ -242,7 +270,7 @@ final class ShmSnapshotCache {
         guard fits(accounts.sharedCredit, returning(to: nil)) else { return .refused }
         // A sealed file returned its credit when it was set aside.
         if fits(accounts.credit) { return .free }
-        releaseRetiredStorage()
+        releaseAllRetiredStorage()
         return .short(fits(accounts.localCredit) ? .display : .client)
     }
 

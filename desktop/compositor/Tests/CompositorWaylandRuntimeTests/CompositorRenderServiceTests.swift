@@ -255,7 +255,7 @@ final class RenderServiceSpy: CompositorRenderService {
     // and the memory is freed.
     #expect(display.used[.snapshots] == 8)
     spy.heldShm = nil
-    scheduler.releaseRetiredStorage()
+    scheduler.releaseRetiredStorage(nextFrameIn: nil)
     #expect(spy.stagingReleases.count == 1)
     #expect(display.used[.snapshots] == 8)
     spy.freeStaging()

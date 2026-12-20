@@ -162,8 +162,8 @@ final class WaylandScheduler {
         didSet { storage?.snapshots.supplier = shmStorage }
     }
 
-    func releaseRetiredStorage() {
-        storage?.releaseRetiredStorage()
+    func releaseRetiredStorage(nextFrameIn: Duration?) {
+        storage?.releaseRetiredStorage(nextFrameIn: nextFrameIn)
     }
 
     func stopSnapshots() {

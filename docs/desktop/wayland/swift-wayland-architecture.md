@@ -172,24 +172,37 @@ the request, the connection ends with `no_memory`.
 The [snapshot cache](../../../bindings/wayland/Sources/WaylandServer/WaylandShmSnapshot.swift)
 sets aside renderer slots on eviction, disconnect and storage supplier
 replacement. Include slots returned after disconnect by the last reader.
-After [arming outputs](../../../desktop/compositor/Sources/RenderServerRuntime/CompositorRuntime.swift),
-start freeing them only when every output clock is idle and the
-[workers](../../../bindings/wayland/Sources/WaylandServer/WaylandShmWorkers.swift)
-have no queued or active snapshot reads on any connection. An active
-read includes a reply waiting in the mailbox, even after cancellation.
-Cancelling a queued read removes it immediately. Pool validation and
-capture writes alone leave cleanup eligible.
 
 The supplier of a slot's memory frees it. In the compositor that is the
 renderer, whose thread also allocates staging and reads it, so the three
-never contend for the driver. The cache hands it one slot at a time, so a
-frame waits behind one slot at most, and goes on until none set aside is
-left. Transfer the destination mapping and its backing storage together.
-The Vulkan buffer retains its device. The byte and slot charges return to
+never contend for the driver. A free holds up the renderer's next frame
+for as long as it takes, so slots go back between frames. Each turn,
+after [arming outputs](../../../desktop/compositor/Sources/RenderServerRuntime/CompositorRuntime.swift),
+the runtime asks each output's [clock](../../../desktop/compositor/Sources/CompositorServer/PresentationClock.swift)
+when its next frame can start composing. That is now while one composes,
+else the armed deadline, else the deadline a frame asked for now would
+get after the flip in flight. An output that wants nothing and presented
+nothing for a second has no next frame. The cache frees its oldest slot
+set aside when the longest of the last 16 frees ends before the earliest
+next frame, or when no frame is due. It times each free where the
+supplier runs it. Until one free was timed, only a turn with no frame due
+frees a slot. A turn frees one slot at most and none while another is
+being freed, so a frame waits behind one slot at most.
+
+The [workers](../../../bindings/wayland/Sources/WaylandServer/WaylandShmWorkers.swift)
+hold back every free while any connection has a queued or active
+snapshot read, because a copied image is for a frame no clock knows of
+yet. An active read includes a reply waiting in the mailbox, even after
+cancellation. Cancelling a queued read removes it immediately. Pool
+validation and capture writes alone leave freeing eligible.
+
+Transfer the destination mapping and its backing storage together. The
+Vulkan buffer retains its device. The byte and slot charges return to
 the actor once both are released. These limits bound outstanding
-retirements. A shortage of credit starts at once, beside output work and
-reads, and each slot freed lets the short jobs be considered again. No
-path takes a slot from a reader.
+retirements. A shortage of credit frees everything set aside at once,
+one slot after another beside output work and reads, and each slot
+freed lets the short jobs be considered again. No path takes a slot from
+a reader.
 
 Shutdown [disconnects the clients](../../../desktop/compositor/Sources/RenderServerRuntime/CompositorBringup.swift)
 and stops the cache while the renderer still runs. The cache hands back

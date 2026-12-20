@@ -39,9 +39,11 @@ import Glibc
         set { scheduler.shmStorage = newValue }
     }
 
-    /// Start retiring unused renderer storage when output work is idle.
-    package func releaseRetiredStorage() {
-        scheduler.releaseRetiredStorage()
+    /// Free one slot of supplied storage set aside when that ends before the
+    /// supplier's next frame starts, `nextFrameIn` from now; nil when no
+    /// frame is due. Freeing waits for every client image being copied.
+    package func releaseRetiredStorage(nextFrameIn: Duration?) {
+        scheduler.releaseRetiredStorage(nextFrameIn: nextFrameIn)
     }
 
     /// Copy no client image any more, and hand all supplied memory back to its
