@@ -83,11 +83,45 @@ private func makeOwnedRegistryProxy(
         let connection = try #require(WaylandConnection(fd: sockets[1]))
 
         let first = try #require(connection.prepareRead())
-        first.read.cancel()
+        #expect(connection.prepareRead() == nil)
+        first.cancel()
 
         let second = try #require(connection.prepareRead())
+        first.cancel()
         #expect(second.dispatchedEventCount == 0)
-        #expect(second.read.complete(readable: false) == 0)
+        #expect(second.complete(revents: 0) == 0)
+    }
+
+    @Test func writableWakeFlushesTheBlockedRequestAndDropsWriteInterest() throws {
+        var sockets = [Int32](repeating: -1, count: 2)
+        try #require(unsafe socketpair(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0, &sockets) == 0)
+        defer { close(sockets[0]) }
+        // Fill the outgoing socket before adoption. Only the fixture peer sees the padding.
+        var padding = [UInt8](repeating: 0, count: 4096)
+        while unsafe send(sockets[1], &padding, 4096, Int32(MSG_DONTWAIT)) > 0 {}
+        try #require(errno == EAGAIN)
+        let connection = try #require(WaylandConnection(fd: sockets[1]))
+        let registry = try connection.getRegistry()
+        defer { withExtendedLifetime(registry) {} }
+        let blocked = try #require(connection.prepareRead())
+        #expect(blocked.events == Int16(POLLIN | POLLOUT))
+        while unsafe recv(sockets[0], &padding, 4096, Int32(MSG_DONTWAIT)) > 0 {}
+        try #require(errno == EAGAIN)
+        #expect(blocked.complete(revents: Int16(POLLOUT)) == 0)
+        // wl_display.get_registry must be sent on this wake, before preparing another read.
+        #expect(unsafe recv(sockets[0], &padding, 4096, Int32(MSG_DONTWAIT)) == 12)
+        let next = try #require(connection.prepareRead())
+        #expect(next.events == Int16(POLLIN))
+        next.cancel()
+    }
+
+    @Test func failedFlushCancelsThePreparedRead() throws {
+        var sockets = [Int32](repeating: -1, count: 2)
+        try #require(unsafe socketpair(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0, &sockets) == 0)
+        let connection = try #require(WaylandConnection(fd: sockets[1]))
+        close(sockets[0])
+        _ = try connection.getRegistry()
+        #expect(connection.prepareRead() == nil)
     }
 
     @Test func typedEventArrayViewCopiesAlignedValues() {
@@ -252,6 +286,7 @@ private func makeOwnedRegistryProxy(
         var delivered: [UInt32] = []
         receiver.onRemove = { name in
             delivered.append(name)
+            #expect(connection.prepareRead() == nil)
             try? registry.destroyLocally()
             _ = connection.flush()
         }
@@ -261,9 +296,15 @@ private func makeOwnedRegistryProxy(
         let events: [UInt32] = [id, 12 << 16 | 1, 42, id, 12 << 16 | 1, 43]
         let sent = events.withUnsafeBytes { unsafe write(sockets[0], $0.baseAddress, $0.count) }
         try #require(sent == 24)
+        // Abandon a granted read. Its deinitializer must release libwayland's
+        // reader count before the next read can deliver the queued events.
+        do {
+            let abandoned = try #require(connection.prepareRead())
+            withExtendedLifetime(abandoned) {}
+        }
         let preparation = try #require(connection.prepareRead())
         withExtendedLifetime(receiver) {
-            #expect(preparation.read.complete(readable: true) >= 0)
+            #expect(preparation.complete(revents: Int16(POLLIN)) >= 0)
         }
         #expect(delivered == [42])
         #expect(!registry.isLive)

@@ -1145,7 +1145,10 @@ from its JNI frame callback. The [application handoffs](#application-frame-hando
 below specify the contract as each host moves.
 
 Linux client proxy access and callback entry check the thread that adopted
-the display. A callback takes ownership of descriptors and child proxies
+the display. The connection supplies one prepared read with its descriptor
+and readiness mask. Preparation flushes queued requests. A writable wake
+retries a blocked flush. Completion or cancellation settles the read once,
+including when the reactor drops its interest. A callback takes ownership of descriptors and child proxies
 even if its receiver has gone away. The application and shell still
 prepare reads and dispatch events on the UI actor.
 

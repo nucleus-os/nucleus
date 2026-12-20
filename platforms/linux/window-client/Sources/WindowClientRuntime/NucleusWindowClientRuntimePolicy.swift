@@ -35,19 +35,6 @@ package enum NucleusWindowClientPollInterestPolicy {
     }
 }
 
-package enum NucleusWindowClientFlushDisposition: Sendable, Equatable {
-    case flushed
-    case needsWrite
-    case disconnected(error: Int32)
-
-    package static func classify(result: Int32, error: Int32) -> Self {
-        guard result < 0 else { return .flushed }
-        return error == EAGAIN
-            ? .needsWrite
-            : .disconnected(error: error)
-    }
-}
-
 /// Accumulates relative event-loop deadlines and produces poll's timeout.
 package struct NucleusWindowClientDeadlineSet: Sendable, Equatable {
     package private(set) var earliestNanoseconds: UInt64?

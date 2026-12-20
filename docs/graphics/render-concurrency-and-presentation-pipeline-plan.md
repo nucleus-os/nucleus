@@ -622,8 +622,10 @@ concurrent recording in 3D.
 
 Active. The client now checks the adopting thread and takes ownership of
 event resources before looking up the receiver. Client and loopback tests
-cover a dropped receiver and registry destruction during dispatch. The
-application and shell still service their displays on the UI actor.
+cover a dropped receiver and registry destruction during dispatch. Both
+hosts use one read and flush implementation. Socketpair tests cover an
+abandoned read, nested preparation, write backpressure and peer loss.
+The application and shell still service their displays on the UI actor.
 
 Move the [connection](../../bindings/wayland/Sources/WaylandClient/WaylandConnection.swift),
 [desktop bindings](../../platforms/linux/window-client/Sources/NucleusWindowClientWayland/NucleusDesktopConnection.swift),

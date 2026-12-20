@@ -50,18 +50,6 @@ import Testing
                 events: Int16(POLLIN)))
     }
 
-    @Test func flushBackpressureAddsWriteInterestWithoutDisconnecting() {
-        #expect(
-            NucleusWindowClientFlushDisposition.classify(
-                result: -1, error: EAGAIN) == .needsWrite)
-        #expect(
-            NucleusWindowClientFlushDisposition.classify(
-                result: -1, error: EPIPE) == .disconnected(error: EPIPE))
-        #expect(
-            NucleusWindowClientFlushDisposition.classify(
-                result: 0, error: EPIPE) == .flushed)
-    }
-
     @Test func earliestDeadlineWinsAndRoundsUp() {
         var deadlines = NucleusWindowClientDeadlineSet()
         deadlines.add(relativeNanoseconds: 8_333_333)

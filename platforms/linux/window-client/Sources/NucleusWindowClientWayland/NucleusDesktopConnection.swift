@@ -82,7 +82,6 @@ package final class NucleusDesktopConnection {
         [NucleusDesktopCapabilityKind: NucleusDesktopCapability] =
             [:]
 
-    package var onReady: (() -> Void)?
     package var onOutputsChanged: (() -> Void)?
     package var onGlobalChanged: ((NucleusDesktopCapabilityKind) -> Void)?
     package var onLifecycleEvent: ((NucleusDesktopLifecycleEvent) -> Void)?
@@ -258,25 +257,26 @@ package final class NucleusDesktopConnection {
         self.registry = registry
 
         if performInitialRoundtrips {
-            connection.bootstrapRoundtrip()
-            connection.bootstrapRoundtrip()
-            onReady?()
+            guard connection.bootstrapRoundtrip() >= 0,
+                connection.bootstrapRoundtrip() >= 0
+            else { return nil }
         }
     }
 
     isolated deinit {}
-
-    package var fd: Int32 {
-        connection.fd
-    }
 
     @discardableResult
     package func flush() -> Int32 {
         connection.flush()
     }
 
-    package func prepareRead() -> WaylandReadPreparation? {
-        connection.prepareRead()
+    package func prepareRead() -> WaylandPreparedRead? {
+        guard !disconnected, !connection.isServicingDisplay else { return nil }
+        guard let read = connection.prepareRead() else {
+            markCompositorDisconnected()
+            return nil
+        }
+        return read
     }
 
     package func capability(

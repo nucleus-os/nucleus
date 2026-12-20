@@ -1,4 +1,3 @@
-import Glibc
 import NucleusDiagnostics
 import LinuxAccessibility
 import LinuxReactor
@@ -11,7 +10,6 @@ import WindowClientPasteboard
 internal import WindowClientRender
 import WindowClientRuntime
 internal import NucleusWindowClientWayland
-import WaylandClient
 
 @MainActor
 extension ShellHost {
@@ -27,22 +25,15 @@ extension ShellHost {
     }
 
     func loop() async {
-        let displayFileDescriptor = client.fd
-        var displayNeedsWrite = false
         var counters = ShellLoopCounters()
 
         while running {
             guard let preparation = client.prepareRead() else {
-                Self.log.error("nucleus-shell: Wayland read preparation failed")
-                break
-            }
-            guard flushDisplay(needsWrite: &displayNeedsWrite) else {
-                preparation.read.cancel()
+                Self.log.error("nucleus-shell: Wayland read preparation or flush failed")
                 break
             }
             let waitPlan = makeReactorWaitPlan(
-                displayFileDescriptor: displayFileDescriptor,
-                displayNeedsWrite: displayNeedsWrite,
+                display: preparation,
                 nowNanoseconds: monotonicNowNs())
 
             let batch: LinuxReactorBatch
@@ -51,7 +42,7 @@ extension ShellHost {
                     interests: waitPlan.interests,
                     timeoutNanoseconds: waitPlan.timeoutNanoseconds)
             } catch {
-                preparation.read.cancel()
+                preparation.cancel()
                 Self.log.error("nucleus-shell: host reactor failed: \(error)")
                 break
             }
@@ -59,7 +50,7 @@ extension ShellHost {
 
             let outcome = dispatchReactorBatch(
                 batch,
-                preparedDisplayRead: preparation.read,
+                preparedDisplayRead: preparation,
                 nowNanoseconds: monotonicNowNs())
             if outcome.shouldStop { break }
 
@@ -70,27 +61,6 @@ extension ShellHost {
             renderFrameIfDue(counters: &counters)
         }
         endScene()
-    }
-
-    func flushDisplay(needsWrite: inout Bool) -> Bool {
-        let result = client.flush()
-        let disposition = NucleusWindowClientFlushDisposition.classify(
-            result: result,
-            error: errno)
-        switch disposition {
-        case .flushed:
-            needsWrite = false
-            return true
-        case .needsWrite:
-            needsWrite = true
-            return true
-        case .disconnected(let error):
-            client.markCompositorDisconnected()
-            Self.log.error(
-                "nucleus-shell: Wayland flush failed: "
-                    + (unsafe String(cString: strerror(error))))
-            return false
-        }
     }
 
     func serviceExpiredTransfers() {

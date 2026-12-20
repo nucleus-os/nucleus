@@ -12,8 +12,7 @@ import WaylandClient
 @MainActor
 extension ShellHost {
     func makeReactorWaitPlan(
-        displayFileDescriptor: Int32,
-        displayNeedsWrite: Bool,
+        display: WaylandPreparedRead,
         nowNanoseconds: UInt64
     ) -> ShellReactorWaitPlan {
         var deadlines = NucleusWindowClientDeadlineSet()
@@ -41,9 +40,8 @@ extension ShellHost {
         interests.append(
             LinuxReactorInterest(
                 token: Self.reactorToken(.display),
-                fileDescriptor: displayFileDescriptor,
-                events: Int16(POLLIN)
-                    | (displayNeedsWrite ? Int16(POLLOUT) : 0),
+                fileDescriptor: display.fileDescriptor,
+                events: display.events,
                 mode: .multishot))
         interests.append(
             LinuxReactorInterest(
@@ -152,8 +150,7 @@ extension ShellHost {
         }
         let displayResult = NucleusWindowClientPollResult(revents: displayReturnedEvents)
 
-        let displayDispatch = preparedDisplayRead.complete(
-            readable: displayResult.isReadable)
+        let displayDispatch = preparedDisplayRead.complete(revents: displayReturnedEvents)
         if displayDispatch < 0 {
             client.markCompositorDisconnected()
             Self.log.error("nucleus-shell: Wayland dispatch failed")
@@ -162,11 +159,7 @@ extension ShellHost {
             outcome.hadHostEvent = true
             requestRender()
         }
-        if displayResult.isTerminal {
-            client.markCompositorDisconnected()
-            Self.log.error("nucleus-shell: Wayland compositor disconnected")
-            outcome.shouldStop = true
-        } else if displayResult.isWritable {
+        if displayResult.isWritable {
             outcome.hadHostEvent = true
         }
 

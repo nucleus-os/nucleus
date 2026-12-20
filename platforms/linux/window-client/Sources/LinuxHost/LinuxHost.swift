@@ -51,7 +51,6 @@ final class NucleusLinuxHost: PlatformAppHost {
     private var selection: NucleusDesktopSelectionAdapter?
     /// Every scene's clipboard: the one selection of the session.
     private let pasteboard: Pasteboard
-    private var displayNeedsWrite = false
     private var running = true
     private var exitStatus: Int32 = 0
 
@@ -183,11 +182,7 @@ final class NucleusLinuxHost: PlatformAppHost {
         guard running else { return false }
         let client = desktop.wayland
         guard let preparation = client.prepareRead() else {
-            stop(status: 1, "Wayland read preparation failed")
-            return false
-        }
-        guard flushDisplay() else {
-            preparation.read.cancel()
+            stop(status: 1, "Wayland read preparation or flush failed")
             return false
         }
 
@@ -199,8 +194,8 @@ final class NucleusLinuxHost: PlatformAppHost {
         var interests = [
             LinuxReactorInterest(
                 token: Token.display.rawValue,
-                fileDescriptor: client.fd,
-                events: Int16(POLLIN) | (displayNeedsWrite ? Int16(POLLOUT) : 0),
+                fileDescriptor: preparation.fileDescriptor,
+                events: preparation.events,
                 mode: .multishot),
             LinuxReactorInterest(
                 token: Token.renderWake.rawValue,
@@ -237,7 +232,7 @@ final class NucleusLinuxHost: PlatformAppHost {
                 interests: interests,
                 timeoutNanoseconds: deadlines.earliestNanoseconds)
         } catch {
-            preparation.read.cancel()
+            preparation.cancel()
             stop(status: 1, "event reactor failed: \(error)")
             return false
         }
@@ -269,9 +264,7 @@ final class NucleusLinuxHost: PlatformAppHost {
                 break
             }
         }
-        let display = NucleusWindowClientPollResult(revents: displayEvents)
-        let dispatched = preparation.read.complete(readable: display.isReadable)
-        if dispatched < 0 || display.isTerminal {
+        if preparation.complete(revents: displayEvents) < 0 {
             client.markCompositorDisconnected()
             stop(status: 1, "the Wayland compositor disconnected")
             return false
@@ -322,22 +315,6 @@ final class NucleusLinuxHost: PlatformAppHost {
         renderer.renderDueSurfaces(ticking: ticking)
         if renderer.deviceLost {
             stop(status: 1, "the Vulkan device was lost")
-        }
-    }
-
-    private func flushDisplay() -> Bool {
-        let result = desktop.wayland.flush()
-        switch NucleusWindowClientFlushDisposition.classify(result: result, error: errno) {
-        case .flushed:
-            displayNeedsWrite = false
-            return true
-        case .needsWrite:
-            displayNeedsWrite = true
-            return true
-        case .disconnected:
-            desktop.wayland.markCompositorDisconnected()
-            stop(status: 1, "the Wayland compositor disconnected")
-            return false
         }
     }
 

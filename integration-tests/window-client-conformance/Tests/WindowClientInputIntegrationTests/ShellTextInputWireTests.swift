@@ -18,6 +18,28 @@ import WaylandProtocolTypes
 @MainActor
 @Suite(.serialized, .uiContext)
 struct NucleusDesktopTextInputWireTests {
+    @Test func disconnectDuringBootstrapRejectsConnection() throws {
+        var sockets: [Int32] = [-1, -1]
+        try #require(unsafe socketpair(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0, &sockets) == 0)
+        close(sockets[0])
+        let client = NucleusDesktopConnection(
+            connectedFileDescriptor: sockets[1], performInitialRoundtrips: true)
+        #expect(client == nil)
+    }
+
+    @Test func nestedReadDoesNotInvalidateConnection() throws {
+        var sockets: [Int32] = [-1, -1]
+        try #require(unsafe socketpair(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0, &sockets) == 0)
+        defer { close(sockets[0]) }
+        let client = try #require(NucleusDesktopConnection(connectedFileDescriptor: sockets[1]))
+        let read = try #require(client.prepareRead())
+        #expect(client.prepareRead() == nil)
+        #expect(!client.isCompositorDisconnected)
+        read.cancel()
+        let next = try #require(client.prepareRead())
+        next.cancel()
+    }
+
     @Test func compositorDisconnectInvalidatesNegotiatedCapabilities() throws {
         let fixture = try #require(WaylandRouterTestFixture())
         let peer = try Peer(runtime: fixture.runtime)
@@ -158,21 +180,13 @@ struct NucleusDesktopTextInputWireTests {
     private static func pumpWaylandClient(
         _ client: NucleusDesktopConnection
     ) -> Int32 {
-        guard let preparation = client.prepareRead() else { return -1 }
-        let flushResult = client.flush()
-        if flushResult < 0, errno != EAGAIN {
-            preparation.read.cancel()
+        guard let read = client.prepareRead() else { return -1 }
+        var descriptor = pollfd(fd: read.fileDescriptor, events: read.events, revents: 0)
+        guard unsafe poll(&descriptor, 1, 0) >= 0 else {
+            read.cancel()
             return -1
         }
-        var descriptor = pollfd(
-            fd: client.fd,
-            events: Int16(POLLIN),
-            revents: 0)
-        let pollResult = unsafe poll(&descriptor, 1, 0)
-        let readable =
-            pollResult > 0
-            && descriptor.revents & Int16(POLLIN) != 0
-        return preparation.read.complete(readable: readable)
+        return read.complete(revents: descriptor.revents)
     }
 
     @MainActor
@@ -180,21 +194,13 @@ struct NucleusDesktopTextInputWireTests {
     private static func pumpWaylandConnection(
         _ connection: WaylandConnection
     ) -> Int32 {
-        guard let preparation = connection.prepareRead() else { return -1 }
-        let flushResult = connection.flush()
-        if flushResult < 0, errno != EAGAIN {
-            preparation.read.cancel()
+        guard let read = connection.prepareRead() else { return -1 }
+        var descriptor = pollfd(fd: read.fileDescriptor, events: read.events, revents: 0)
+        guard unsafe poll(&descriptor, 1, 0) >= 0 else {
+            read.cancel()
             return -1
         }
-        var descriptor = pollfd(
-            fd: connection.fd,
-            events: Int16(POLLIN),
-            revents: 0)
-        let pollResult = unsafe poll(&descriptor, 1, 0)
-        let readable =
-            pollResult > 0
-            && descriptor.revents & Int16(POLLIN) != 0
-        return preparation.read.complete(readable: readable)
+        return read.complete(revents: descriptor.revents)
     }
 
     @MainActor

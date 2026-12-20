@@ -20,7 +20,12 @@ import Glibc
     }
     package let connectionLifetime: WaylandClientConnectionLifetime
     private let displayProxy: WaylandProxy<WlDisplayClient>
-    private weak var activeRead: WaylandPreparedRead?
+    // A weak reference to a read disappears before its deinit can cancel it.
+    private enum Phase { case idle, dispatching, prepared }
+    private var phase = Phase.idle
+
+    /// A nested pump cannot own a second read, even during callback dispatch.
+    package var isServicingDisplay: Bool { phase != .idle }
 
     /// Connect to a compositor. `socket` names an explicit Wayland socket; nil uses $WAYLAND_DISPLAY
     /// (then the default). Returns nil if no compositor is reachable.
@@ -67,10 +72,6 @@ import Glibc
         try displayProxy.getRegistry()
     }
 
-    /// Dispatch only events already buffered, without blocking on the socket.
-    @discardableResult
-    package func dispatchPending() -> Int32 { unsafe wl_display_dispatch_pending(display) }
-
     /// Apply pending requests and flush them to the compositor.
     ///
     /// Returns the libwayland result so an event loop can distinguish write
@@ -82,84 +83,103 @@ import Glibc
     /// Runtime event loops must use `prepareRead()` instead.
     @discardableResult
     package func bootstrapRoundtrip() -> Int32 {
-        precondition(activeRead == nil, "cannot roundtrip during a prepared read")
+        precondition(phase == .idle, "cannot roundtrip during a display turn")
+        phase = .dispatching
+        defer { phase = .idle }
         return unsafe wl_display_roundtrip(display)
     }
 
-    /// Dispatch buffered events until libwayland grants one socket-read transaction.
-    /// The caller must then flush requests, wait for `fd` in its reactor, and complete
-    /// or cancel the returned read exactly once.
-    package func prepareRead() -> WaylandReadPreparation? {
-        precondition(activeRead == nil, "only one Wayland read may be prepared")
+    /// Service pending callbacks and flush before publishing the reactor interest.
+    /// A callback may issue requests but cannot start a nested display turn.
+    package func prepareRead() -> WaylandPreparedRead? {
+        guard phase == .idle else { return nil }
+        phase = .dispatching
         var dispatched: Int32 = 0
         while unsafe wl_display_prepare_read(display) != 0 {
             let result = unsafe wl_display_dispatch_pending(display)
-            if result < 0 { return nil }
+            guard result >= 0 else {
+                phase = .idle
+                return nil
+            }
             dispatched &+= result
         }
-        let read = WaylandPreparedRead(connection: self)
-        activeRead = read
-        return WaylandReadPreparation(
-            dispatchedEventCount: dispatched,
-            read: read)
+        phase = .prepared
+        var events = Int16(POLLIN)
+        if flush() < 0 {
+            guard errno == EAGAIN else {
+                cancelRead()
+                return nil
+            }
+            events |= Int16(POLLOUT)
+        }
+        return WaylandPreparedRead(
+            connection: self, fileDescriptor: fd, events: events,
+            dispatchedEventCount: dispatched)
     }
 
-    fileprivate func finishRead(_ read: WaylandPreparedRead, readable: Bool)
-        -> Int32
-    {
-        precondition(activeRead === read, "finishing an inactive Wayland read")
-        activeRead = nil
-        if readable {
+    fileprivate func finishRead(revents: Int16) -> Int32 {
+        precondition(phase == .prepared)
+        phase = .dispatching
+        defer { phase = .idle }
+        if revents & Int16(POLLIN) != 0 {
             guard unsafe wl_display_read_events(display) >= 0 else { return -1 }
         } else {
             unsafe wl_display_cancel_read(display)
         }
-        return unsafe wl_display_dispatch_pending(display)
+        let count = unsafe wl_display_dispatch_pending(display)
+        guard count >= 0, revents & Int16(POLLERR | POLLHUP | POLLNVAL) == 0 else {
+            return -1
+        }
+        if revents & Int16(POLLOUT) != 0, flush() < 0, errno != EAGAIN {
+            return -1
+        }
+        return count
     }
 
-    fileprivate func cancelRead(_ read: WaylandPreparedRead) {
-        guard activeRead === read else { return }
-        activeRead = nil
+    fileprivate func cancelRead() {
+        precondition(phase == .prepared)
         unsafe wl_display_cancel_read(display)
+        phase = .idle
     }
 
     isolated deinit {
-        precondition(activeRead == nil, "disconnecting during a prepared Wayland read")
+        precondition(phase == .idle, "disconnecting during a display turn")
     }
 }
 
-@MainActor
-package struct WaylandReadPreparation {
-    /// Events that were already buffered and dispatched before the socket read was prepared.
-    package let dispatchedEventCount: Int32
-    package let read: WaylandPreparedRead
-}
-
-/// One granted libwayland read transaction. It must be completed after the owning
-/// reactor wait or explicitly cancelled when that wait does not happen.
+/// One reactor interest and the libwayland read it must settle.
 @MainActor
 package final class WaylandPreparedRead {
     private let connection: WaylandConnection
     private var isActive = true
+    package let fileDescriptor: Int32
+    package let events: Int16
+    package let dispatchedEventCount: Int32
 
-    fileprivate init(connection: WaylandConnection) {
+    fileprivate init(
+        connection: WaylandConnection, fileDescriptor: Int32, events: Int16,
+        dispatchedEventCount: Int32
+    ) {
         self.connection = connection
+        self.fileDescriptor = fileDescriptor
+        self.events = events
+        self.dispatchedEventCount = dispatchedEventCount
     }
 
-    /// Read the display socket when the reactor reported it readable, or cancel
-    /// the prepared read for every other wakeup. Then dispatch buffered events.
+    /// Return all dispatches in this turn, or a negative result on disconnect.
     @discardableResult
-    package func complete(readable: Bool) -> Int32 {
+    package func complete(revents: Int16) -> Int32 {
         precondition(isActive, "Wayland read completed more than once")
         isActive = false
-        return connection.finishRead(self, readable: readable)
+        let count = connection.finishRead(revents: revents)
+        return count < 0 ? count : dispatchedEventCount &+ count
     }
 
-    /// Cancel a prepared read when its reactor wait cannot run or throws.
+    /// Cancellation is idempotent, including a late cancellation after delivery.
     package func cancel() {
         guard isActive else { return }
         isActive = false
-        connection.cancelRead(self)
+        connection.cancelRead()
     }
 
     isolated deinit { cancel() }

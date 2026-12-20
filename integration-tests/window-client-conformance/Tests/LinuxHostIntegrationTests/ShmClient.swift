@@ -127,14 +127,13 @@ enum ShmClientFailure: Error { case mapping }
     }
 
     private static func read(_ connection: NucleusDesktopConnection) -> Int32 {
-        guard let preparation = connection.prepareRead() else { return -1 }
-        if connection.flush() < 0, errno != EAGAIN {
-            preparation.read.cancel()
+        guard let read = connection.prepareRead() else { return -1 }
+        var descriptor = pollfd(fd: read.fileDescriptor, events: read.events, revents: 0)
+        guard unsafe poll(&descriptor, 1, 0) >= 0 else {
+            read.cancel()
             return -1
         }
-        var descriptor = pollfd(fd: connection.fd, events: Int16(POLLIN), revents: 0)
-        let readable = unsafe poll(&descriptor, 1, 0) > 0 && descriptor.revents & Int16(POLLIN) != 0
-        return preparation.read.complete(readable: readable)
+        return read.complete(revents: descriptor.revents)
     }
 }
 #endif
