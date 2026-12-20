@@ -298,6 +298,9 @@ private final class ReactorWaitSignal: Sendable {
         }
     }
 
+    // Resume the suspended reactor directly on its owner. A nonisolated
+    // wait can enqueue a worker job before returning to the main actor.
+    @MainActor
     func wait() async -> UInt64? {
         await withContinuation(of: UInt64?.self) { continuation in
             let resumeImmediately = install(consume continuation)

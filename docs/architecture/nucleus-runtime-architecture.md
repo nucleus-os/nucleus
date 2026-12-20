@@ -246,6 +246,11 @@ A failed write wakes the suspended waiter independently so the owner
 can report the terminal error. The actor claims render demand before
 servicing it. A budgeted drain requests another turn for ready work
 left behind. Shutdown closes admission before retiring the reactor.
+The [reactor](../../platforms/linux/system/Sources/LinuxReactor/LinuxHostReactor.swift)
+installs and resumes its wait on the main actor. The dispatch source
+drains the completion eventfd and signals the continuation from its own
+queue. Keep the wait itself actor-isolated so returning to the ring
+does not require an intermediate worker job.
 See [desktop handoffs](../desktop/desktop-handoff-qualification.md).
 
 [PaintPayload](../../frameworks/graphics/Sources/NucleusGraphics/PaintPayload.swift)

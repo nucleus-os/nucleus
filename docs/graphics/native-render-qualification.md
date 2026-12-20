@@ -1468,13 +1468,57 @@ Replacement requested 7,614,881 pixels across 170 copies. Its animation
 produced more frames, so compare cadence and per-frame work separately.
 These counts measure requested pixels, excluding internal GPU traffic.
 
-Investigate wake scheduling before changing clock policy. The final resize
+The final resize
 waited 16.05 ms from request to latch, including 9.67 ms in
 `runtime.ioring_wait`, then used 0.61 ms of GPU time. The first replacement
 frame missed readiness by 1.03 ms. The separate 25.36 ms flip interval
 ended at submission 133, which waited 24.20 ms before latch including
-a 20.08 ms ring wait. Trace the armed deadline, wake reason and actual
-return time together to distinguish a late timer from a late wake.
+a 20.08 ms ring wait.
+
+##### Reactor resume after idle
+
+Separate waiting for a completion from resuming its consumer. Match the
+[reactor](../../platforms/linux/system/Sources/LinuxReactor/LinuxHostReactor.swift)
+signal to the returning loop turn with
+`swift.runtime.loop.main_actor_resume_ns`. This measures signal to actor
+resume only when the waiter suspended. Compare scheduled start to latch
+and the kernel flip timestamp to the matching `desktop.flip` event.
+In the 041013 trace the late resize latched 7.33 ms after schedule,
+including 7.26 ms from signal to resume. The replacement flip preceding
+submission 133 took 12.85 ms to reach the compositor, including 12.63 ms
+to resume. The main thread slept through most of both delays.
+
+At 041552 UTC on December 20 the same physical RTX 4090 test ran with
+the wait helper isolated to the main actor. This lets the continuation
+return directly to its owner. Both runs used native AB30 at fixed 4K
+120 Hz, the shader, automatic clocks and no lease. Samples before each
+trigger showed 210/405 MHz, 0–1% GPU use and zero decoder use. The service
+logged no floor changes. All 65 flips and ready margins matched with no
+lease requests or data loss reported. Perf skipped 11 samples.
+
+| Action | Suspended resumes | Median µs | Maximum µs | Late frames | Intervals over 12.5 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Resize, previous | 32 | 7.72 | 7,264 | 1/8 | 1/7 |
+| Resize, main actor | 31 | 8.99 | 70 | 1/8 | 1/7 |
+| Replacement, previous | 60 | 9.42 | 12,628 | 1/57 | 1/56 |
+| Replacement, main actor | 62 | 10.43 | 32 | 2/57 | 1/56 |
+
+The two extreme resume delays did not recur. One comparison cannot
+establish their frequency. Median GPU times stayed near 0.72 and 0.65 ms.
+The first resize missed readiness by 1.76 ms. The separate 16.30 ms
+interval ended at submission 120. Its request arrived 10.99 ms after
+the previous flip, after 8.79 ms in `Wayland snapshot eviction` with
+samples in staging destruction and kernel unmapping. Latch followed
+the request by 0.04 ms.
+
+The first two replacement frames missed readiness by 1.37 and 1.59 ms.
+The second latched 3.18 ms late after a 4.07 ms completion drain.
+Samples placed [staging destruction](../../backends/vulkan/Sources/RendererVulkan/ClientTransfers.swift)
+under [snapshot cache disconnect](../../bindings/wayland/Sources/WaylandServer/WaylandShmSnapshot.swift).
+Measure deferred destruction of evicted and disconnected idle slots
+next. Keep bytes charged through final release, bound outstanding work,
+preserve device lifetime and drain it on shutdown. Check first-frame
+readiness separately before changing clock policy.
 
 Separate a direct composition trial from client direct scanout. The current
 [accumulator](../../backends/skia/Sources/Renderer/render/OutputAccumulator.swift)
