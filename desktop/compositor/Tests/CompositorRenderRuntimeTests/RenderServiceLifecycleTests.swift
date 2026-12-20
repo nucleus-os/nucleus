@@ -15,7 +15,7 @@ private struct LifecycleTestWakeSink: AsyncRenderWakeSink {
     let server = NucleusCompositorServer()
     let runtime = DRMOutputBackend(server: server)
     #expect(server.renderService == nil)
-    final class Closed { var descriptors: [Int32] = [] }
+    @MainActor final class Closed { var descriptors: [Int32] = [] }
     let closed = Closed()
 
     #expect(throws: OutputBackendBringUpFailure.noRenderer(renderNode: "/nonexistent/renderD999")) {
@@ -23,7 +23,9 @@ private struct LifecycleTestWakeSink: AsyncRenderWakeSink {
             renderNode: "/nonexistent/renderD999",
             displayNode: "/nonexistent/card999",
             displayFd: -1,
-            closeDisplay: { closed.descriptors.append($0) },
+            closeDisplay: { descriptor in
+                MainActor.assumeIsolated { closed.descriptors.append(descriptor) }
+            },
             enableValidation: false,
             resourceHost: SwiftResourceHost(),
             asyncRenderWakeSink: LifecycleTestWakeSink())

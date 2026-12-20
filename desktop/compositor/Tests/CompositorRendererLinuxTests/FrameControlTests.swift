@@ -15,8 +15,8 @@ import WindowClientRender
 extension VirtualDisplayTests {
     /// Keep the displayed color independent of overdraw. Move the expensive
     /// blends across the acquire boundary by recording on a second device.
-    @Test func gpuDRM_frameControls() throws {
-        let (presenter, scene, output) = try virtualDisplay()
+    @Test func gpuDRM_frameControls() async throws {
+        let (presenter, scene, output) = try await virtualDisplay()
         let renderer = presenter.renderer
         let paints = scene.store.resourceHost.paintContents
         let side: Float = 2048

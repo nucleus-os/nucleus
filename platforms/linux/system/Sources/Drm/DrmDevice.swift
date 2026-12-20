@@ -8,13 +8,15 @@ import DrmC
 /// GBM device, framebuffers, GEM handle tables, syncobj timelines, KMS
 /// outputs) retains this, so the descriptor closes after the last of them,
 /// whatever order they release in. A session's primary node closes through
-/// the seat that opened it.
-@safe package final class DrmDeviceLifetime {
+/// the seat that opened it. The kernel takes ioctls on one descriptor from
+/// any thread.
+@safe package final class DrmDeviceLifetime: Sendable {
     package let fileDescriptor: Int32
-    private let closeDescriptor: (Int32) -> Void
+    private let closeDescriptor: @Sendable (Int32) -> Void
 
-    /// Adopt `fileDescriptor`; `close` ends it once nothing retains this.
-    package init(adopting fileDescriptor: Int32, close: @escaping (Int32) -> Void) {
+    /// Adopt `fileDescriptor`; `close` ends it once nothing retains this, on
+    /// the thread that released the last reference.
+    package init(adopting fileDescriptor: Int32, close: @escaping @Sendable (Int32) -> Void) {
         self.fileDescriptor = fileDescriptor
         self.closeDescriptor = close
     }

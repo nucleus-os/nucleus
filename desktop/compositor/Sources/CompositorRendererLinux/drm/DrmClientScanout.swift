@@ -21,6 +21,7 @@ import Drm
 import Glibc
 #endif
 import CompositorDrmC
+internal import NucleusSynchronization
 internal import Renderer
 internal import RendererVulkan
 
@@ -77,36 +78,45 @@ struct DisplayDriverPolicy {
 /// per-buffer `drmCloseBufferHandle` would close it out from under the other (and the
 /// recycled handle number could then alias a different buffer). The table closes a
 /// handle when its last `GemHandle` is released.
-final class GemHandleTable {
+///
+/// The renderer imports and the display lets go, each on any thread. The lock
+/// covers each ioctl with its count: an import that returned a handle has
+/// counted it before another thread can find the count at zero and close it.
+final class GemHandleTable: Sendable {
     let device: DrmDeviceLifetime
-    private var refcount: [UInt32: Int] = [:]
+    private let references = Lock<[UInt32: Int]>([:])
 
     init(device: DrmDeviceLifetime) { self.device = device }
 
     /// Import a dmabuf fd to a (possibly shared) GEM handle, or nil on failure.
     func importHandle(fd: Int32) -> GemHandle? {
-        var handle: UInt32 = 0
-        guard unsafe drmPrimeFDToHandle(device.fileDescriptor, fd, &handle) == 0,
-            handle != 0
-        else { return nil }
-        refcount[handle, default: 0] += 1
-        return GemHandle(table: self, value: handle)
+        let imported: UInt32? = references.withLock { references in
+            var handle: UInt32 = 0
+            guard unsafe drmPrimeFDToHandle(device.fileDescriptor, fd, &handle) == 0,
+                handle != 0
+            else { return nil }
+            references[handle, default: 0] += 1
+            return handle
+        }
+        return imported.map { GemHandle(table: self, value: $0) }
     }
 
     /// Drop one reference to `handle`, closing it only at zero.
     fileprivate func release(_ handle: UInt32) {
-        guard let count = refcount[handle] else { return }
-        if count <= 1 {
-            refcount.removeValue(forKey: handle)
-            _ = drmCloseBufferHandle(device.fileDescriptor, handle)
-        } else {
-            refcount[handle] = count - 1
+        references.withLock { references in
+            guard let count = references[handle] else { return }
+            if count <= 1 {
+                references.removeValue(forKey: handle)
+                _ = drmCloseBufferHandle(device.fileDescriptor, handle)
+            } else {
+                references[handle] = count - 1
+            }
         }
     }
 }
 
 /// One reference to a GEM handle in a device's table.
-final class GemHandle {
+final class GemHandle: Sendable {
     private let table: GemHandleTable
     let value: UInt32
 

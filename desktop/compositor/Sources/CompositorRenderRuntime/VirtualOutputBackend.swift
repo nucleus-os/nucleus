@@ -211,6 +211,22 @@ package final class VirtualOutputBackend: OutputBackend {
         if count == nil { heldReports[outputID] = nil }
     }
 
+    /// Whether `configure` and `attach` wait for `answerChange` before they do
+    /// anything, as they wait for a renderer that is busy.
+    package var holdsChanges = false
+    private var heldChanges: [CheckedContinuation<Void, Never>] = []
+
+    /// Whether a change waits for its answer.
+    package var isHoldingChange: Bool { !heldChanges.isEmpty }
+
+    /// Let the oldest held change go ahead.
+    package func answerChange() { heldChanges.removeFirst().resume() }
+
+    private func awaitAnswer() async {
+        guard holdsChanges else { return }
+        await withCheckedContinuation { heldChanges.append($0) }
+    }
+
     private func report(on outputID: UInt64, _ report: @escaping Report) {
         if heldReports[outputID] != nil {
             heldReports[outputID]?.append(report)
@@ -392,7 +408,8 @@ package final class VirtualOutputBackend: OutputBackend {
 
     package func attach(
         _ output: ConnectedOutput, _ attachment: OutputAttachment
-    ) throws(OutputAttachFailure) {
+    ) async throws(OutputAttachFailure) {
+        await awaitAnswer()
         let install = try prepare(output, attachment)
         install()
     }
@@ -427,9 +444,10 @@ package final class VirtualOutputBackend: OutputBackend {
         }
     }
 
-    package func configure(_ changes: OutputDeviceChanges, testing: Bool)
-        -> RendererRetirementResult
-    {
+    package func configure(
+        _ changes: OutputDeviceChanges, testing: Bool
+    ) async -> RendererRetirementResult {
+        await awaitAnswer()
         guard changes.generation == proposalGeneration,
             changes.adjust.allSatisfy({ attached[$0.output.id] != nil })
         else { return .failed }

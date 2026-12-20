@@ -26,7 +26,7 @@ extension CompositorRuntime {
     /// the seat + DRM primary node, brings up the render runtime, and starts the
     /// router/shell/input. Returns false on a fatal bring-up failure (the caller
     /// tears down + exits non-zero).
-    func bringUp() -> Bool {
+    func bringUp() async -> Bool {
         // ── Session configuration ─────────────────────────────────────────
         // The supervisor does not launch the render desktop.server until the
         // configuration service has resolved and delivered this projection.
@@ -82,13 +82,16 @@ extension CompositorRuntime {
             return false
         }
         // The presenter adopts the primary node at once, and the seat closes
-        // it after the last object using it is released.
+        // it after the last object using it is released. The seat takes calls
+        // on the main actor alone, so the last release has to happen there.
         do {
             try desktop.backend.bringUp(
                 renderNode: drmDevice.renderPath,
                 displayNode: drmDevice.primaryPath,
                 displayFd: primaryFd,
-                closeDisplay: { [drmSession] _ in drmSession.close() },
+                closeDisplay: { [drmSession] _ in
+                    MainActor.assumeIsolated { drmSession.close() }
+                },
                 enableValidation: configuration.enableVulkanValidation,
                 resourceHost: desktop.resourceHost,
                 asyncRenderWakeSink: renderWake)
@@ -107,7 +110,7 @@ extension CompositorRuntime {
         // ── Wayland router: the sole live transport ───────────────────────
         // The router is active before the first reconcile, so the outputs
         // attach under their configuration and are advertised as they attach.
-        guard desktop.activate(configuredOutputs: sessionConfiguration.outputs) else {
+        guard await desktop.activate(configuredOutputs: sessionConfiguration.outputs) else {
             logRuntime("render runtime: initial output topology discovery failed")
             return false
         }

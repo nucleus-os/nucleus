@@ -388,17 +388,24 @@ plays the display. It refuses a client's buffer, takes the composed frame
 and keeps a buffer on screen after its client leaves. On December 20, 2026
 it passed on the RTX 4090.
 
-The [presenter](../../desktop/compositor/Sources/CompositorRendererLinux/DRMScanoutPresenter.swift)
-between the halves still runs on the main actor. Before either half moves:
+An [output change](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
+crosses the halves as requests. The renderer makes an output's buffers and
+draws the first one black, and the desktop runs until each answer.
+[Topology tests](../../desktop/compositor/Tests/RenderServerRuntimeTests/OutputTopologyTests.swift)
+hold an answer while another output shows frames, displays are plugged in,
+a display tool edits, the configuration reloads and the session pauses.
+The display device still answers its own enumeration, tests and modesets
+at once. They become messages when its owner moves.
 
-1. Carry an output's attachment, replacement and retirement as messages.
-   [One call](../../desktop/compositor/Sources/CompositorRendererLinux/RendererTopology.swift)
-   now allocates buffers, draws them black, tests the layout and commits
-   it across both halves.
-2. Guard the display device's [buffer handles](../../desktop/compositor/Sources/CompositorRendererLinux/drm/DrmClientScanout.swift).
-   Both halves import through one table of reference counts.
-3. Let the display answer in a later turn. The presenter now waits for
-   each commit inside the request that drew the frame.
+Both halves count the display device's [buffer handles](../../desktop/compositor/Sources/CompositorRendererLinux/drm/DrmClientScanout.swift)
+in one locked table. A [test](../../desktop/compositor/Tests/CompositorRendererLinuxTests/DrmClientScanoutTests.swift)
+imports and releases one buffer from two threads. It fails when an import
+is counted outside the lock. On December 20, 2026 it passed on the RTX 4090.
+
+The [presenter](../../desktop/compositor/Sources/CompositorRendererLinux/DRMScanoutPresenter.swift)
+between the halves still runs on the main actor and waits for each commit
+inside the request that drew the frame. Before either half moves, let the
+display answer in a later turn.
 
 ### Move each owner
 

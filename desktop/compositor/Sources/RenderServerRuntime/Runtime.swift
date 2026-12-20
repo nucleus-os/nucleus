@@ -43,7 +43,7 @@ package func runNucleusCompositor(
             shellPolicyAttachments: shellPolicyAttachments,
             readinessReporter: readinessReporter)
     else { return Int32(1) }
-    guard runtime.bringUp() else {
+    guard await runtime.bringUp() else {
         runtime.teardown()
         return Int32(1)
     }

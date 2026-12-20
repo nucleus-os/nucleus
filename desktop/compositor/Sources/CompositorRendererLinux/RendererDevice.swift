@@ -248,7 +248,7 @@ extension DRMScanoutPresenter {
     /// copied into a linear DMA-BUF the display device imports.
     package static func create(
         renderer: CompositorRenderer, renderPath: String, displayFd: Int32,
-        displayPath: String, close: @escaping (Int32) -> Void
+        displayPath: String, close: @escaping @Sendable (Int32) -> Void
     ) throws(DisplayBringUpFailure) -> DRMScanoutPresenter {
         let device = DrmDeviceLifetime(adopting: displayFd, close: close)
         guard let gbm = GbmDeviceLifetime(drm: device) else {

@@ -52,7 +52,7 @@ package final class DRMOutputBackend: OutputBackend {
         renderNode: String,
         displayNode: String,
         displayFd: Int32,
-        closeDisplay: @escaping (Int32) -> Void,
+        closeDisplay: @escaping @Sendable (Int32) -> Void,
         enableValidation: Bool,
         resourceHost: SwiftResourceHost,
         asyncRenderWakeSink: any AsyncRenderWakeSink
@@ -100,16 +100,16 @@ package final class DRMOutputBackend: OutputBackend {
     /// Apply one member of the current topology proposal.
     package func attach(
         _ output: ConnectedOutput, _ attachment: OutputAttachment
-    ) throws(OutputAttachFailure) {
+    ) async throws(OutputAttachFailure) {
         guard let presenter else { throw .backendInactive }
-        try presenter.attach(output, attachment)
+        try await presenter.attach(output, attachment)
     }
 
-    package func configure(_ changes: OutputDeviceChanges, testing: Bool)
-        -> RendererRetirementResult
-    {
+    package func configure(
+        _ changes: OutputDeviceChanges, testing: Bool
+    ) async -> RendererRetirementResult {
         guard let presenter else { return .failed }
-        let result = presenter.configure(changes, testing: testing)
+        let result = await presenter.configure(changes, testing: testing)
         if !testing && result == .complete {
             for id in changes.retiring { forgetBinding(id) }
         }

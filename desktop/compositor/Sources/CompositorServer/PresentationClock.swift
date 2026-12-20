@@ -445,13 +445,15 @@ package struct PresentationClock: Sendable {
 
     /// The output's binding was replaced. The request, the flip and the
     /// credit the old one still owes settle nothing here: the new one has
-    /// shown no frame, and what the old one was composing is wanted again.
+    /// shown no frame, and what the old one was composing is wanted again. A
+    /// frame armed before the change aims at a presentation that may be long
+    /// past.
     package mutating func rebound(nowNs: UInt64) {
         restoreDemand()
         awaiting = nil
         flight = nil
         acknowledgedRevision = nil
-        arm(nowNs: nowNs)
+        rearm(nowNs: nowNs)
     }
 
     private mutating func restoreDemand() {

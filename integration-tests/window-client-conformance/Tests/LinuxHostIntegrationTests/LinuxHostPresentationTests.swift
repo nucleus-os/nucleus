@@ -279,7 +279,7 @@ struct LinuxHostPresentationTests {
         try expectCleanExit(app, transcript)
     }
 
-    @Test func gpuDRM_liveWindowChangesCadenceWithoutRestarting() throws {
+    @Test func gpuDRM_liveWindowChangesCadenceWithoutRestarting() async throws {
         let app = try LaunchedApp(
             test: self,
             primary: VirtualOutputBackend.Output(
@@ -288,20 +288,17 @@ struct LinuxHostPresentationTests {
                 adaptiveSyncCapable: true))
         app.run(until: { frameLines(app.transcript).count >= 5 }) { app.serve() }
         for (hz, variable) in [(60, false), (120, false), (120, true), (60, false)] {
-            var result: OutputConfigurationResult?
+            let outputs = app.fixture.desktop.outputs
             let request = OutputConfigurationRequest(
                 outputID: 7, enabled: true,
                 mode: OutputMode(width: 2880, height: 1620, refresh: Double(hz)),
                 adaptiveSync: variable)
-            let accepted = app.fixture.desktop.outputs.apply([request], finish: { result = $0 })
-            try #require(accepted)
-            // Mirror the runtime's DRM event turn. A modeset can be accepted
-            // before the old output's pending flip drains.
-            app.run(until: { result != nil }) {
-                app.serve()
-                app.fixture.desktop.outputs.continuePendingReconcile()
-            }
-            try #require(result == .succeeded)
+            let change = Task.immediate { await outputs.apply([request]) }
+            // A changed mode waits for the old one's last flip, and takes no
+            // more frames until it applied.
+            app.run(until: { app.fixture.backend.nextFlipNs() == nil }) { app.serve() }
+            outputs.retryDraining()
+            try #require(await change.value == .succeeded)
             let display = try #require(app.fixture.desktop.server.layout.display(id: 7))
             let period = UInt64((1e9 / Double(hz)).rounded())
             let first = frameLines(app.transcript).count
@@ -426,10 +423,12 @@ struct LinuxHostPresentationTests {
                 launched.serve()
             }
             let modesets = launched.fixture.backend.modesets[7]
-            #expect(
-                launched.fixture.desktop.outputs.apply([
-                    OutputConfigurationRequest(outputID: 7, enabled: true, scale: 2)
-                ]))
+            launched.fixture.desktop.changeOutputs { outputs in
+                #expect(
+                    await outputs.apply([
+                        OutputConfigurationRequest(outputID: 7, enabled: true, scale: 2)
+                    ]) == .succeeded)
+            }
             launched.run(until: { frameLines(launched.transcript).last?.scale == 2 }) {
                 launched.serve()
             }

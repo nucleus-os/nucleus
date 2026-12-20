@@ -14,20 +14,23 @@ import Testing
 
     @Test func aJointBandwidthFailureTriesCompositionThenCompatibleLayouts() {
         typealias Layout = DeviceLayoutSearch.Layout
-        var attempts: [[UInt64: Layout]] = []
-        let valid = DeviceLayoutSearch.validate(modifiers: [1: [7], 2: [9]], overlays: [1]) {
-            attempts.append($0)
-            return $0 == [1: .explicit(7), 2: .explicit(9)]
-        }
-        #expect(valid)
-        #expect(attempts.first == [1: .withOverlay, 2: .composed])
-        #expect(attempts[1] == [1: .composed, 2: .composed])
-        #expect(attempts.allSatisfy { $0.count == 2 })
-        #expect(attempts.last == [1: .explicit(7), 2: .explicit(9)])
-        let impossible = DeviceLayoutSearch.validate(modifiers: [1: [], 2: [9]], overlays: [1]) {
-            _ in false
-        }
-        #expect(!impossible)
+        let expected: [[UInt64: Layout]] = [
+            [1: .withOverlay, 2: .composed],
+            [1: .composed, 2: .composed],
+            [1: .explicit(7), 2: .composed],
+            [1: .explicit(7), 2: .explicit(9)],
+            [1: .explicit(8), 2: .composed],
+            [1: .explicit(8), 2: .explicit(9)],
+            [1: .composed, 2: .explicit(9)],
+        ]
+        var search = DeviceLayoutSearch(modifiers: [1: [7, 8], 2: [9]], overlays: [1])
+        #expect(Array(search) == expected)
+        while search.next() != nil {}
+        #expect(search.next() == nil, "an exhausted search started over")
+        // An output with one layout stays composed beside the others.
+        #expect(
+            Array(DeviceLayoutSearch(modifiers: [1: [], 2: [9]], overlays: []))
+                == [[1: .composed, 2: .composed], [1: .composed, 2: .explicit(9)]])
     }
 
     @Test func aSuccessfulProbeReservesNothingAndTheRealRequestCanFail() {

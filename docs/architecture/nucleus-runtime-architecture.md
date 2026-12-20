@@ -602,6 +602,18 @@ carries [requests, offers, answers and flips](../../desktop/compositor/Sources/C
 between them. When the display refuses a client buffer, the presenter asks
 for the same frame composed.
 
+An output's [attachment or replacement](../../desktop/compositor/Sources/CompositorRendererLinux/RendererTopology.swift)
+crosses them as requests too. The display names the planes, size and color
+of its new binding. The renderer answers with the buffers, and before a
+modeset with the first one drawn black. The session can pause or an output
+take a flip before an answer comes, so the display checks again that the
+change may go ahead after each one. Until the modeset applies, the outputs
+keep their bindings and buffers.
+
+The display device's [handles](../../desktop/compositor/Sources/CompositorRendererLinux/drm/DrmClientScanout.swift)
+for buffers from another device are counted in one table. The renderer
+imports into it and the display releases from it, each on any thread.
+
 Whoever creates a render core owns it, with its device and everything
 they hold. The renderer names no actor, so the compiler keeps a core
 inside its owner's isolation, and any thread can own one. Every host
@@ -707,6 +719,9 @@ Returning to the [plane](../desktop/compositor/direct-scanout.md#hardware-cursor
 requires a validated replacement of the primary image.
 
 The [topology owner](../desktop/compositor/shell-agnostic-compositor-architecture.md#outputs)
+applies one change at a time, and the desktop runs while it does. Other
+outputs keep showing frames. An output being replaced asks for none until
+the change ends, and then repaints. The owner
 keeps output-management edits tentative across a pending flip. Device
 validation and submission share a full [atomic proposal](../desktop/compositor/direct-scanout.md#stage-3--promotion-offer-and-answer).
 Only application changes the advertised layout. A cleared modeset

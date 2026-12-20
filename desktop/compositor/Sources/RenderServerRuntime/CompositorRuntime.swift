@@ -138,6 +138,7 @@ final class CompositorRuntime {
         }
         // A released snapshot makes room for a publication the store refused.
         desktop.store.publicationWake = { [renderWake] in renderWake.signalRenderWork() }
+        desktop.outputs.onChangeEnded = { [reactor] in reactor.wake() }
         desktop.wayland.configureCopyWorkers(scheduling.copyWorkers)
         Trace.plot("swift.runtime.cpu_allowance", Int64(scheduling.cpus))
         Trace.plot("swift.runtime.copy_workers", Int64(scheduling.copyWorkers))
@@ -184,9 +185,7 @@ final class CompositorRuntime {
     }
 
     func sessionResume() -> Bool {
-        let resumed =
-            desktop.backend.resumeSession()
-            && desktop.outputs.reconcile()
+        let resumed = desktop.backend.resumeSession()
         retirement.noteResume(succeeded: resumed)
         guard resumed else {
             paused = true
@@ -197,13 +196,16 @@ final class CompositorRuntime {
             display.resumeRedraws()
         }
         paused = false
+        // Every output attaches again, and takes no frame before it has. One
+        // that cannot waits for the next hotplug or resume.
+        desktop.changeOutputs { await $0.reconcile() }
         return true
     }
 
     func sessionPause() -> Bool {
         paused = true
         desktop.wayland.invalidateLockCoverage()
-        desktop.outputs.cancelPendingReconcile()
+        desktop.outputs.cancelChanges()
         for display in desktop.server.layout.displays {
             display.suspendRedraws()
         }
@@ -386,7 +388,7 @@ final class CompositorRuntime {
             }
             if exitRequested {
                 paused = true
-                desktop.outputs.cancelPendingReconcile()
+                desktop.outputs.cancelChanges()
                 let now = Self.monotonicNowNs()
                 if !retirement.hasStartedShutdown {
                     for display in desktop.server.layout.displays {
@@ -511,6 +513,9 @@ final class CompositorRuntime {
             desktop.server.drainChanges()
             publishControlEvents()
         }
+        // A change to the outputs keeps the desktop, so it ends first.
+        desktop.outputs.cancelChanges()
+        await desktop.outputs.changesEnded()
     }
 
     /// Apply night light as the configuration and the local time have it,
@@ -594,6 +599,13 @@ final class CompositorRuntime {
         return start + .nanoseconds(Int64(slice))
     }
 
+    /// Drain the displays' events. A change to the outputs can wait for a
+    /// flip among them.
+    private func takeDisplayEvents() {
+        desktop.backend.handleDrmEvents()
+        desktop.outputs.retryDraining()
+    }
+
     private func dispatch(_ event: LinuxReactorEvent, clientsReady: inout Bool) {
         let token = event.token
         guard
@@ -628,10 +640,7 @@ final class CompositorRuntime {
                 return
             }
             if result.isReadable {
-                desktop.backend.handleDrmEvents()
-                if !paused && !exitRequested {
-                    _ = desktop.outputs.continuePendingReconcile()
-                }
+                takeDisplayEvents()
                 continuePendingSessionPause()
             } else if result.isTerminal {
                 descriptorFailure(kind: kind, result: event.result)
@@ -657,7 +666,7 @@ final class CompositorRuntime {
                     result: event.result)
             }
         case .outputCompletion:
-            desktop.backend.handleDrmEvents()
+            takeDisplayEvents()
         case .bufferReadiness, .xwaylandClipboard:
             break
         case .controlService:
@@ -685,7 +694,7 @@ final class CompositorRuntime {
                 if desktop.wayland.drainDrmHotplug(),
                     !paused, !exitRequested
                 {
-                    _ = desktop.outputs.reconcile()
+                    desktop.changeOutputs { await $0.reconcile() }
                 }
             } else if result.isTerminal {
                 descriptorFailure(kind: kind, result: event.result)

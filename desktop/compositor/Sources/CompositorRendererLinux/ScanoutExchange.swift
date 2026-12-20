@@ -1,4 +1,5 @@
 internal import CompositorDisplayPlanning
+internal import NucleusGraphics
 internal import Renderer
 
 // Everything that passes between the two halves of DRM presentation. The
@@ -15,6 +16,33 @@ struct DisplayPlaneFacts {
     let colorPipelines: DrmPlaneColorPipelines?
     /// The bits per component its link carries.
     let linkBitsPerComponent: Int
+}
+
+/// The buffers a new binding of an output needs.
+struct ScanoutBufferRequest {
+    let outputID: UInt64
+    /// The binding they are for.
+    let generation: UInt64
+    let planes: DisplayPlaneFacts
+    let width: UInt32
+    let height: UInt32
+    let color: OutputColorState
+    /// The only layout to use; nil leaves the choice to the renderer.
+    let modifier: UInt64?
+}
+
+/// Buffers the renderer made for a binding that shows nothing yet. It keeps
+/// them until they are attached or discarded.
+struct PreparedScanoutBuffers {
+    let outputID: UInt64
+    let generation: UInt64
+    /// The buffer a modeset shows before the first frame. The display keeps
+    /// the reservation as long as it may scan the buffer out.
+    let first: OutputBufferPool<ScanoutSlot>.Reservation
+    /// Every layout the buffers could have been made in.
+    let layouts: [UInt64]
+    /// The chosen format and layouts, for the log.
+    let description: String
 }
 
 /// A frame to draw for one output, with what its display settled before the

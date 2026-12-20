@@ -141,9 +141,16 @@ package final class Desktop<Backend: OutputBackend> {
 
     /// Attach every connected output under `configuredOutputs`, advertising
     /// each as it attaches. Returns false when output discovery fails.
-    package func activate(configuredOutputs: [OutputConfig]) -> Bool {
+    package func activate(configuredOutputs: [OutputConfig]) async -> Bool {
         wayland.installOutputManagementDelegate(self)
-        return outputs.adoptConfiguration(configuredOutputs)
+        return await outputs.adoptConfiguration(configuredOutputs)
+    }
+
+    /// Start a change to the outputs. It runs to its first wait before this
+    /// returns, and can end in a later turn.
+    package func changeOutputs(_ change: @escaping @MainActor (OutputTopology) async -> Void) {
+        let outputs = outputs
+        Task.immediate { await change(outputs) }
     }
 
     /// Arm every output's clock from state: the tree animating or holding
@@ -170,7 +177,7 @@ package final class Desktop<Backend: OutputBackend> {
     package func nextTickNs(outputIDs: Set<UInt64>? = nil) -> UInt64? {
         guard server.outputAvailability == .available else { return nil }
         let repaint = server.layout.displays.compactMap { display -> UInt64? in
-            guard !outputs.draining.contains(display.id),
+            guard !outputs.changing.contains(display.id),
                 outputIDs?.contains(display.id) ?? true
             else { return nil }
             return display.clock.nextTickNs
@@ -192,7 +199,7 @@ package final class Desktop<Backend: OutputBackend> {
         defer { wayland.serviceCallbacks(nowNs: backend.time.nowNs, outputs: outputIDs) }
         var due: [(display: Display, request: FrameRequestID, targetNs: UInt64)] = []
         for display in server.layout.displays where outputIDs?.contains(display.id) ?? true {
-            guard !outputs.draining.contains(display.id) else { continue }
+            guard !outputs.changing.contains(display.id) else { continue }
             let demand = display.clock.demand
             let request = FrameRequestID(serial: lastRequestSerial &+ 1)
             guard let target = display.clock.tick(nowNs: nowNs, as: request) else { continue }
@@ -515,7 +522,7 @@ extension Desktop: OutputPresentationSink {
     /// changed while it was busy commits now, unless a frame due before the
     /// next vblank carries it.
     private func updateCursor(on display: Display) {
-        guard !outputs.draining.contains(display.id) else { return }
+        guard !outputs.changing.contains(display.id) else { return }
         server.updateCursor(on: display)
     }
 }
@@ -529,6 +536,8 @@ extension Desktop: OutputManagementDelegate {
         isLive: @escaping @MainActor () -> Bool,
         finish: @escaping @MainActor (OutputConfigurationResult) -> Void
     ) {
-        outputs.apply(requests, testing: testing, isLive: isLive, finish: finish)
+        changeOutputs { outputs in
+            finish(await outputs.apply(requests, testing: testing, isLive: isLive))
+        }
     }
 }

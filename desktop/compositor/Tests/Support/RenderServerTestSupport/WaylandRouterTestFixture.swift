@@ -44,10 +44,23 @@ package final class WaylandRouterTestFixture {
         }
         for output in outputs { desktop.backend.connect(output) }
         // Input routes without a seat: a test feeds events as devices do.
-        guard desktop.activate(configuredOutputs: configuredOutputs),
+        guard
+            Self.finishing({ await desktop.activate(configuredOutputs: configuredOutputs) }),
             desktop.wayland.configureInput()
         else { return nil }
         self.desktop = desktop
+    }
+
+    /// Run a change to the outputs, which ends at once: the virtual backend
+    /// answers as it is asked unless a test makes it wait.
+    private static func finishing(_ change: @escaping @MainActor () async -> Bool) -> Bool {
+        @MainActor final class Reply { var applied: Bool? }
+        let reply = Reply()
+        Task.immediate { reply.applied = await change() }
+        guard let applied = reply.applied else {
+            preconditionFailure("the change waits for the backend")
+        }
+        return applied
     }
 
     /// `outputID`'s latest composited frame as BGRA pixels; nil without a
@@ -68,14 +81,14 @@ package final class WaylandRouterTestFixture {
     @discardableResult
     package func connect(_ output: VirtualOutputBackend.Output) -> Bool {
         desktop.backend.connect(output)
-        return desktop.outputs.reconcile()
+        return Self.finishing { [desktop] in await desktop.outputs.reconcile() }
     }
 
     /// Disconnect the output with `id` and apply it as an unplug does.
     @discardableResult
     package func disconnect(_ id: UInt64) -> Bool {
         desktop.backend.disconnect(id)
-        return desktop.outputs.reconcile()
+        return Self.finishing { [desktop] in await desktop.outputs.reconcile() }
     }
 
     /// Minimizes or restores the window titled `title` as a taskbar does.

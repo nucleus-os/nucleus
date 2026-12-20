@@ -17,7 +17,7 @@ import Testing
 // composed, not what the renderer meant to draw.
 @MainActor
 @Suite(.serialized) struct VirtualDisplayTests {
-    func virtualDisplay() throws -> (
+    func virtualDisplay() async throws -> (
         DRMScanoutPresenter, ScenePublisher<VulkanRenderGPU>, ConnectedOutput
     ) {
         let renderNode = try requireProvisionedDrmRenderNode()
@@ -39,16 +39,16 @@ import Testing
             renderer: renderer, renderPath: renderNode, displayFd: displayFd,
             displayPath: displayNode, close: { _ = Glibc.close($0) })
         #expect(presenter.frames.allocation.crossesDevices, "vkms is not the GPU's own display")
-        return (presenter, scene, try attachOutput(of: presenter))
+        return (presenter, scene, try await attachOutput(of: presenter))
     }
 
     /// Attach the device's first output at its preferred mode.
-    private func attachOutput(of presenter: DRMScanoutPresenter) throws -> ConnectedOutput {
+    private func attachOutput(of presenter: DRMScanoutPresenter) async throws -> ConnectedOutput {
         let display = presenter.display
         let proposal = try requireValue(
             display.proposeTopology(), "the virtual display proposed no topology")
         let output = try requireValue(proposal.outputs.first, "the virtual display has no output")
-        try presenter.attach(output, Self.attachment(of: output))
+        try await presenter.attach(output, Self.attachment(of: output))
         display.commitTopology(generation: proposal.generation, appliedOutputIDs: [output.id])
         return output
     }
@@ -62,8 +62,8 @@ import Testing
             fractionalScale: 1, adaptiveSync: nil, color: .sRGBDefault)
     }
 
-    @Test func gpuDRM_shadowReusePreservesDisplayedPixels() throws {
-        let (presenter, scene, output) = try virtualDisplay()
+    @Test func gpuDRM_shadowReusePreservesDisplayedPixels() async throws {
+        let (presenter, scene, output) = try await virtualDisplay()
         let store = scene.store
         let paints = store.resourceHost.paintContents
         let red = Color(1, 0, 0, 1)
@@ -128,8 +128,8 @@ import Testing
         #expect(presenter.prepareShutdown() == .complete)
     }
 
-    @Test func gpuDRM_framesRenderedOnTheGPUScanOutOnAVirtualDisplay() throws {
-        let (presenter, scene, output) = try virtualDisplay()
+    @Test func gpuDRM_framesRenderedOnTheGPUScanOutOnAVirtualDisplay() async throws {
+        let (presenter, scene, output) = try await virtualDisplay()
         let renderer = presenter.renderer
         let display = presenter.display
         let frames = presenter.frames
@@ -259,18 +259,17 @@ import Testing
         var change = OutputDeviceChanges(generation: next.generation)
         change.replace = [.init(replacement, Self.attachment(of: replacement))]
         let before = presented
-        #expect(presenter.configure(change, testing: true) == .complete)
+        #expect(await presenter.configure(change, testing: true) == .complete)
         #expect(display.bindings[output.id] === binding)
         #expect(frames.swapchains[output.id] === swapchain)
-        try requireTrue(
-            presenter.configure(change, testing: false) == .complete,
-            "the staged modeset did not apply")
+        let applied = await presenter.configure(change, testing: false)
+        try requireTrue(applied == .complete, "the staged modeset did not apply")
         display.commitTopology(generation: next.generation, appliedOutputIDs: [output.id])
         #expect(display.bindings[output.id] !== binding)
         #expect(frames.swapchains[output.id] !== swapchain)
         #expect(display.bindings[output.id]?.drm.lifecycleState == .active)
         #expect(presented == before)
-        #expect(presenter.configure(change, testing: false) == .failed)
+        #expect(await presenter.configure(change, testing: false) == .failed)
         #expect(try presenter.renderOutput(output.id, of: scene).outcome == .submitted)
 
         var retired = presenter.prepareShutdown()
@@ -348,7 +347,7 @@ import Testing
     /// writes back the composed values within one code. The renderer gives
     /// the device eight-bit frames, too shallow for it to convert the
     /// renderer's compositions itself, so the test commits the solution.
-    @Test func gpuDRM_aPlaneColorPipelineConvertsAsTheFinalPassDoes() throws {
+    @Test func gpuDRM_aPlaneColorPipelineConvertsAsTheFinalPassDoes() async throws {
         let renderNode = try requireProvisionedDrmRenderNode()
         let cards =
             (try? FileManager.default.contentsOfDirectory(
@@ -372,7 +371,7 @@ import Testing
             renderer: renderer, renderPath: renderNode, displayFd: displayFd,
             displayPath: displayNode, close: { _ = Glibc.close($0) })
         let display = presenter.display
-        let output = try attachOutput(of: presenter)
+        let output = try await attachOutput(of: presenter)
         let width = Float(output.preferredMode.pixelWidth)
         let height = Float(output.preferredMode.pixelHeight)
         let binding = try requireValue(display.bindings[output.id], "the output did not bind")

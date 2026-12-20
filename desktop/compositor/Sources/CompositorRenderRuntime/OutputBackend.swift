@@ -173,6 +173,11 @@ package protocol OutputPresentationSink: AnyObject {
 /// seat's connectors; the virtual backend declares outputs for tests and
 /// headless runs. The output topology owner works only through this contract,
 /// and every output's clock reads the backend's time.
+///
+/// `configure` and `attach` need buffers from the renderer, which answers
+/// when it made them. The desktop runs meanwhile, so the owner asks for one
+/// change at a time and asks for no frame on the outputs it changes. A pause
+/// or a shutdown does not wait for a change: the change then fails.
 @MainActor
 package protocol OutputBackend: DisplayPlanes {
     /// The backend's time on `CLOCK_MONOTONIC`: the session's, or a test's
@@ -180,14 +185,16 @@ package protocol OutputBackend: DisplayPlanes {
     var time: DesktopTimeSource { get }
     /// Discover every connected output without changing what is applied.
     func proposeTopology() -> OutputTopologyProposal?
-    /// Validate the entire display request. A test allocates no live
-    /// binding. A draining application is rebuilt on the next flip.
-    func configure(_ changes: OutputDeviceChanges, testing: Bool) -> RendererRetirementResult
+    /// Validate the entire display request, and apply it unless `testing`.
+    /// `.draining` changed nothing: an output to replace still shows its last
+    /// frame, and the request can be made again once that flipped.
+    func configure(_ changes: OutputDeviceChanges, testing: Bool) async -> RendererRetirementResult
     /// Retire `outputIDs` from presentation, all or none.
     func retire(_ outputIDs: Set<UInt64>) -> RendererRetirementResult
     /// Attach one output of the current proposal: a modeset.
-    func attach(_ output: ConnectedOutput, _ attachment: OutputAttachment)
-        throws(OutputAttachFailure)
+    func attach(
+        _ output: ConnectedOutput, _ attachment: OutputAttachment
+    ) async throws(OutputAttachFailure)
     /// Move or rescale an attached output, or change its variable-refresh
     /// preference, without a modeset. Returns false when it is not attached.
     func reconfigure(_ outputID: UInt64, _ attachment: OutputAttachment) -> Bool

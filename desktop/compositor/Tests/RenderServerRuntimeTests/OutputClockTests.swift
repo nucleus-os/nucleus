@@ -147,6 +147,36 @@ private func onGrid(_ ns: UInt64, period: UInt64, phase: UInt64) -> Bool {
         #expect(after.recent == ["virtual"])
     }
 
+    /// The renderer makes the new mode's buffers while the desktop runs. The
+    /// output asks for nothing meanwhile, and then for a frame still to come.
+    @Test func anOutputBeingReplacedTakesNoFrameUntilItIs() async throws {
+        let clocks = try Clocks([
+            .init(id: 1, pixelWidth: 800, pixelHeight: 600),
+            .init(id: 2, pixelWidth: 800, pixelHeight: 600),
+        ])
+        let outputs = clocks.fixture.desktop.outputs
+        let replaced = try #require(outputs.bindings[2])
+        let lastReply = clocks.backend.replies[2]
+        clocks.backend.holdsChanges = true
+        clocks.backend.connect(.init(id: 2, pixelWidth: 1024, pixelHeight: 768))
+        let change = Task.immediate { await outputs.reconcile() }
+        #expect(clocks.backend.isHoldingChange)
+        try clocks.damage(2)
+        try clocks.damage(1)
+        #expect(clocks.fixture.desktop.nextTickNs(outputIDs: [2]) == nil)
+        _ = try clocks.flip(1)
+        clocks.backend.advance(toNanoseconds: clocks.backend.nowNs + 1_000_000_000)
+        clocks.fixture.desktop.renderDueOutputs()
+        #expect(clocks.backend.replies[2] == lastReply)
+
+        clocks.backend.answerChange()
+        #expect(await change.value)
+        #expect(outputs.bindings[2] != replaced)
+        let armed = try #require(clocks.display(2).clock.armed)
+        #expect(armed.targetNs > clocks.backend.nowNs)
+        _ = try clocks.flip(2)
+    }
+
     @Test func callbackDemandAloneDoesNotSubmitAndDamageStillFlips() throws {
         let clocks = try Clocks([.init(id: 1, pixelWidth: 800, pixelHeight: 600)])
         let display = try clocks.display(1)

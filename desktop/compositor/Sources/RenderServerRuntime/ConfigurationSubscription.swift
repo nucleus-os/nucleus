@@ -58,7 +58,7 @@ extension CompositorRuntime {
                 generation: configurationGeneration)
         }
         if projection.outputs != previous.outputs {
-            desktop.outputs.adoptConfiguration(projection.outputs)
+            desktop.changeOutputs { await $0.adoptConfiguration(projection.outputs) }
         }
         if projection.nightLight != previous.nightLight {
             refreshNightLight()

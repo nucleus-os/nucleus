@@ -71,6 +71,9 @@ package final class OutputTopology {
     private var protocolOverrides: [DisplayID: OutputConfig] = [:]
     /// The configuration file's entries, matched by display or connector.
     private var configuredOutputs: [OutputConfig] = []
+    /// Newer entries, which the next reconcile takes: a display tool's edit
+    /// still being applied must not outlive them.
+    private var adoptedConfiguration: [OutputConfig]?
     /// Why each output cannot run the mode it is asked for, reported once
     /// per configuration.
     private var modeFailures: [DisplayID: OutputModeFailure] = [:]
@@ -86,7 +89,32 @@ package final class OutputTopology {
     private let backend: any OutputBackend
     private let frameDemand: DisplayFrameDemand
     private let waylandRuntime: WaylandRuntime
-    private var reconcilePending = false
+
+    /// Whether a change is being applied. Each is worked out from what the
+    /// one before it left, so the rest wait in `turns`, in order.
+    private var isChanging = false
+    private var turns: [CheckedContinuation<Void, Never>] = []
+    /// The outputs the change being applied retires or attaches. They take no
+    /// frame until it ends.
+    private(set) var changing: Set<DisplayID> = []
+    /// Resumes a change that waits for a display to let go of its last frame.
+    private var drained: CheckedContinuation<Void, Never>?
+    /// Counts the calls to `retryDraining`, so a change that began before one
+    /// doesn't wait for another.
+    private var drainEvents: UInt64 = 0
+    /// The last reconcile asked for, the last one a pass has covered, and
+    /// whether that pass applied.
+    private var requestedReconcile: UInt64 = 0
+    private var coveredReconcile: UInt64 = 0
+    private var reconciled = false
+    /// Names a display tool's edit. A newer change supersedes it.
+    private var currentEdit: UInt64 = 0
+    /// Counts the calls to `cancelChanges`: a change asked for before the
+    /// last one stops at its next step.
+    private var cancellations: UInt64 = 0
+    /// A change ended, perhaps long after whatever asked for it: the outputs
+    /// it held back can take frames.
+    package var onChangeEnded: (() -> Void)?
 
     init(
         defaultScale: Double,
@@ -126,13 +154,20 @@ package final class OutputTopology {
     /// Adopt the configuration file's output entries, replacing every change
     /// a display tool applied, and apply them.
     @discardableResult
-    package func adoptConfiguration(_ outputs: [OutputConfig]) -> Bool {
+    package func adoptConfiguration(_ outputs: [OutputConfig]) async -> Bool {
+        adoptedConfiguration = outputs
+        return await reconcile()
+    }
+
+    /// Take the entries adopted last, before anything is worked out from them.
+    private func takeConfiguration() {
+        guard let outputs = adoptedConfiguration else { return }
+        adoptedConfiguration = nil
         configuredOutputs = outputs
         colorProfiles.removeAll()
         hdrFailures.removeAll()
         modeFailures.removeAll()
         protocolOverrides.removeAll()
-        return reconcile()
     }
 
     /// Why an output-management configuration cannot apply, or nil.
@@ -157,49 +192,101 @@ package final class OutputTopology {
         return enabled.isEmpty && !records.isEmpty ? .lastEnabledOutput : nil
     }
 
-    /// A display tool edits a snapshot. Only the terminal success path
-    /// may replace the applied overrides and publish layout changes.
-    private struct Application {
-        let requests: [OutputConfigurationRequest]
-        let testing: Bool
-        let isLive: @MainActor () -> Bool
-        let finish: @MainActor (OutputConfigurationResult) -> Void
-    }
-    private var pending: Application?
-    private(set) var draining: Set<DisplayID> = []
+    // MARK: One change at a time
 
-    private func cancelApplication() {
-        let previous = pending
-        pending = nil
-        draining.removeAll()
-        previous?.finish(.cancelled)
+    private func takeTurn() async {
+        guard isChanging else {
+            isChanging = true
+            return
+        }
+        await withCheckedContinuation { turns.append($0) }
     }
 
-    /// True means accepted for processing. Only finish reports success.
-    @discardableResult
+    private func endTurn() {
+        changing.removeAll()
+        if turns.isEmpty { isChanging = false } else { turns.removeFirst().resume() }
+        onChangeEnded?()
+    }
+
+    /// Wait until a display may have let go of its last frame since the
+    /// `seen`th call to `retryDraining`.
+    private func drain(since seen: UInt64) async {
+        guard drainEvents == seen else { return }
+        await withCheckedContinuation { drained = $0 }
+    }
+
+    /// The backend took events from its displays. A change that waits for
+    /// one of their last frames looks again.
+    package func retryDraining() {
+        drainEvents &+= 1
+        drained.take()?.resume()
+    }
+
+    private func supersedeEdit() {
+        currentEdit &+= 1
+        retryDraining()
+    }
+
+    /// Stop every change where it stands: the session pauses or ends, which
+    /// retires every output. The next reconcile attaches them again.
+    package func cancelChanges() {
+        cancellations &+= 1
+        retryDraining()
+    }
+
+    /// Wait until every change asked for before now ended.
+    package func changesEnded() async {
+        await takeTurn()
+        endTurn()
+    }
+
+    // MARK: Display tools
+
+    /// Apply what a display tool asks for, all of it or none. `testing` only
+    /// answers whether it could. An edit waits its turn and for its outputs'
+    /// last frames. It is cancelled once a newer change supersedes it or
+    /// `isLive` says nobody waits for it.
     package func apply(
         _ requests: [OutputConfigurationRequest], testing: Bool = false,
-        isLive: @escaping @MainActor () -> Bool = { true },
-        finish: @escaping @MainActor (OutputConfigurationResult) -> Void = { _ in }
-    ) -> Bool {
-        if !testing { cancelApplication() }
-        return advance(
-            Application(requests: requests, testing: testing, isLive: isLive, finish: finish))
+        isLive: @MainActor () -> Bool = { true }
+    ) async -> OutputConfigurationResult {
+        if !testing { supersedeEdit() }
+        let edit = currentEdit
+        let started = cancellations
+        await takeTurn()
+        defer { endTurn() }
+        while true {
+            guard isLive(), testing || currentEdit == edit, cancellations == started else {
+                return .cancelled
+            }
+            let seen = drainEvents
+            switch await attempt(requests, testing: testing) {
+            case nil:
+                await drain(since: seen)
+            case .failed where cancellations != started:
+                return .cancelled
+            case .cancelled where !testing:
+                // The edit was made against outputs that are gone.
+                await applyConnectedOutputs(asOf: started)
+                return .cancelled
+            case let result?:
+                return result
+            }
+        }
     }
 
-    private func advance(_ application: Application) -> Bool {
-        let requests = application.requests
-        guard application.isLive(), !reconcilePending else {
-            application.finish(.cancelled)
-            return false
-        }
+    /// One attempt at an edit, from the outputs as they are now. Nil when a
+    /// display still shows a frame the edit has to wait for.
+    ///
+    /// An edit is made against a snapshot. Only success may replace the
+    /// applied overrides and publish layout changes.
+    private func attempt(
+        _ requests: [OutputConfigurationRequest], testing: Bool
+    ) async -> OutputConfigurationResult? {
         guard rejection(requests) == nil,
             Set(requests.map(\.outputID)).count == requests.count,
             let proposal = backend.proposeTopology()
-        else {
-            application.finish(.failed)
-            return false
-        }
+        else { return .failed }
         // Discovery assigns a new serial on every scan. Compare all
         // connector facts and routing against the published inventory.
         guard proposal.outputs.count == records.count,
@@ -210,11 +297,7 @@ package final class OutputTopology {
                 expected.driven = record.isShown
                 return output == expected
             })
-        else {
-            application.finish(.cancelled)
-            if !application.testing { reconcile() }
-            return false
-        }
+        else { return .cancelled }
 
         var overrides = protocolOverrides
         var candidates = records
@@ -249,10 +332,7 @@ package final class OutputTopology {
                     case .success(let choice) = Self.modeChoice(
                         edit.mode, on: output,
                         current: record.attachment?.mode)
-                else {
-                    application.finish(.failed)
-                    return false
-                }
+                else { return .failed }
                 record.state.mode = DisplayMode(choice.mode)
                 if case .custom = choice {
                     record.state.customMode = true
@@ -281,69 +361,75 @@ package final class OutputTopology {
             candidates[id] = record
         }
 
-        switch backend.configure(changes, testing: application.testing) {
-        case .failed:
-            application.finish(.failed)
-            return false
-        case .draining:
-            guard !application.testing else {
-                application.finish(.failed)
-                return false
-            }
-            pending = application
-            draining = changes.retiring
-            return true
-        case .complete:
-            break
+        if !testing { changing = changes.retiring }
+        switch await backend.configure(changes, testing: testing) {
+        case .failed: return .failed
+        case .draining: return testing ? .failed : nil
+        case .complete: break
         }
-        if !application.testing {
-            let previous = records
-            let shown = Set(candidates.values.filter(\.isShown).map(\.state.id))
-            let generations = backend.commit(
-                generation: proposal.generation, appliedOutputIDs: shown)
-            for id in shown {
-                candidates[id]?.state.adaptiveSync = backend.adaptiveSyncEnabled(outputID: id)
-            }
-            records = candidates
-            protocolOverrides = overrides
-            // Install destinations before migrating a window off a head
-            // disabled in the same request.
-            for state in states where state.enabled && previous[state.id]?.state != state {
-                show(state)
-            }
-            for id in changes.disable.sorted() { withdraw(id) }
-            adoptBindings(generations)
-            refreshDerivedOutputState()
-            waylandRuntime.publishOutputHeads(states)
+        if testing { return .succeeded }
+        let previous = records
+        let shown = Set(candidates.values.filter(\.isShown).map(\.state.id))
+        let generations = backend.commit(
+            generation: proposal.generation, appliedOutputIDs: shown)
+        for id in shown {
+            candidates[id]?.state.adaptiveSync = backend.adaptiveSyncEnabled(outputID: id)
         }
-        application.finish(.succeeded)
-        return true
+        records = candidates
+        protocolOverrides = overrides
+        // Install destinations before migrating a window off a head
+        // disabled in the same request.
+        for state in states where state.enabled && previous[state.id]?.state != state {
+            show(state)
+        }
+        for id in changes.disable.sorted() { withdraw(id) }
+        adoptBindings(generations)
+        refreshDerivedOutputState()
+        waylandRuntime.publishOutputHeads(states)
+        return .succeeded
     }
 
     // MARK: Reconciling
 
-    /// Bring every output to what is connected and configured.
+    /// Bring every output to what is connected and configured. Returns
+    /// whether it was, once it is. A burst of calls while another change is
+    /// applied takes one pass.
     @discardableResult
-    package func reconcile() -> Bool {
-        cancelApplication()
-        reconcilePending = true
-        return continuePendingReconcile()
+    package func reconcile() async -> Bool {
+        supersedeEdit()
+        requestedReconcile &+= 1
+        let request = requestedReconcile
+        let started = cancellations
+        await takeTurn()
+        defer { endTurn() }
+        guard cancellations == started else { return false }
+        if coveredReconcile < request { await applyConnectedOutputs(asOf: started) }
+        return reconciled
     }
 
-    /// Retry a reconcile whose kernel presentation state is still draining.
-    /// The latest inventory is rediscovered at the retry point, so a burst of
-    /// hotplug changes collapses into one transaction.
-    @discardableResult
-    package func continuePendingReconcile() -> Bool {
-        if let application = pending {
-            pending = nil
-            draining.removeAll()
-            return advance(application)
+    /// Apply the connected outputs, unless a call to `cancelChanges` follows
+    /// the `started`th. `reconciled` says whether it did.
+    private func applyConnectedOutputs(asOf started: UInt64) async {
+        reconciled = false
+        while cancellations == started {
+            // Each pass looks at the outputs anew, so it covers everything
+            // asked for before it.
+            coveredReconcile = requestedReconcile
+            takeConfiguration()
+            let seen = drainEvents
+            if let result = await attemptConnectedOutputs(asOf: started) {
+                reconciled = result
+                return
+            }
+            await drain(since: seen)
         }
-        guard reconcilePending else { return true }
+    }
+
+    /// One pass over the outputs connected now. Nil when a display still
+    /// shows a frame the pass has to wait for, with nothing changed.
+    private func attemptConnectedOutputs(asOf started: UInt64) async -> Bool? {
         guard let proposal = backend.proposeTopology() else {
             logRuntime("output topology: discovery failed; preserving applied outputs")
-            reconcilePending = false
             return false
         }
         let connected = Dictionary(uniqueKeysWithValues: proposal.outputs.map { ($0.id, $0) })
@@ -389,18 +475,17 @@ package final class OutputTopology {
         // none, before anything else changes.
         let retiring = Set(
             (removed + hidden + modeset).filter { records[$0]?.isShown == true })
+        changing = retiring.union(modeset)
         switch backend.retire(retiring) {
         case .draining:
             logRuntime("output topology: waiting for kernel presentation state to retire")
-            return false
+            return nil
         case .failed:
             logRuntime("output topology: atomic retirement failed; preserving applied outputs")
-            reconcilePending = false
             return false
         case .complete:
             break
         }
-        reconcilePending = false
 
         for id in removed {
             if let home = records.removeValue(forKey: id)?.home {
@@ -416,7 +501,7 @@ package final class OutputTopology {
         for output in proposal.outputs {
             let want = desired[output.id]!
             if modeset.contains(output.id) {
-                attach(output, want)
+                guard await attach(output, want, asOf: started) else { return false }
             } else if reconfigured.contains(output.id), var record = records[output.id] {
                 let state = resolvedState(output, want, previous: record.state)
                 let attachment = Self.attachment(for: state, want)
@@ -429,9 +514,10 @@ package final class OutputTopology {
                     show(record.state)
                 } else {
                     // The backend lost the output under us: attach it anew.
+                    changing.insert(output.id)
                     _ = backend.retire([output.id])
                     records[output.id]?.attachment = nil
-                    attach(output, want)
+                    guard await attach(output, want, asOf: started) else { return false }
                 }
             } else {
                 // Shown and unchanged, or not shown: keep the facts current.
@@ -467,11 +553,6 @@ package final class OutputTopology {
         // against stale state.
         waylandRuntime.publishOutputHeads(states)
         return true
-    }
-
-    package func cancelPendingReconcile() {
-        cancelApplication()
-        reconcilePending = false
     }
 
     // MARK: Steps
@@ -684,8 +765,12 @@ package final class OutputTopology {
     }
 
     /// Attach `output` with a modeset and show it, or record why it failed and
-    /// withdraw whatever showed it.
-    private func attach(_ output: ConnectedOutput, _ want: Desired) {
+    /// withdraw whatever showed it. Returns false, with nothing recorded, when
+    /// changes were cancelled meanwhile: the backend retires every output
+    /// then, and the desktop keeps its own until they come back.
+    private func attach(
+        _ output: ConnectedOutput, _ want: Desired, asOf started: UInt64
+    ) async -> Bool {
         // An output joining for the first time takes its home beside the
         // desktop as it stands, before the output itself is in it.
         let home =
@@ -695,22 +780,27 @@ package final class OutputTopology {
         want.position = want.position ?? home
         var state = resolvedState(output, want, previous: records[output.id]?.state)
         let attachment = Self.attachment(for: state, want)
+        var failure: OutputAttachFailure?
         do {
-            try backend.attach(output, attachment)
-        } catch .hdrUnavailable(let reason) {
+            try await backend.attach(output, attachment)
+        } catch {
+            failure = error
+        }
+        guard cancellations == started else { return false }
+        if case .hdrUnavailable(let reason) = failure {
             // The connector or the device cannot show HDR10: run in SDR.
             noteHDRFailure(output, "HDR10 is unavailable: \(reason)")
-            attach(output, want)
-            return
-        } catch {
+            return await attach(output, want, asOf: started)
+        }
+        if let failure {
             logRuntime(
-                "output topology: \(output.name) failed to attach: \(error.description)")
+                "output topology: \(output.name) failed to attach: \(failure.description)")
             withdraw(output.id)
             state.enabled = false
             records[output.id] = Record(
-                hardware: output, state: state, attachment: nil, attachFailure: error,
+                hardware: output, state: state, attachment: nil, attachFailure: failure,
                 home: records[output.id]?.home)
-            return
+            return true
         }
         state.adaptiveSync = backend.adaptiveSyncEnabled(outputID: output.id)
         rememberedHomes[output.id] = nil
@@ -718,6 +808,7 @@ package final class OutputTopology {
             hardware: output, state: state, attachment: attachment, attachFailure: nil,
             home: home)
         show(state)
+        return true
     }
 
     /// Apply a shown output's state to the layout and the Wayland

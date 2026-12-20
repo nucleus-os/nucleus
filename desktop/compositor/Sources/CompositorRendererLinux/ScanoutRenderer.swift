@@ -41,6 +41,14 @@ struct ScanoutDrawing {
     private let clientStorage: ClientScanoutPolicy
 
     private(set) var swapchains: [UInt64: ScanoutSwapchain] = [:]
+    /// Buffers of a binding that shows nothing yet, with the fence of the
+    /// black its modeset shows.
+    private struct PreparedSwapchain {
+        let swapchain: ScanoutSwapchain
+        var blank: DrmRenderSync?
+    }
+    /// By the binding, until the display took the buffers or did without.
+    private var prepared: [UInt64: PreparedSwapchain] = [:]
     /// Every frame submitted to the GPU and not yet completed. Even a retired
     /// output can have a rejected frame still in flight.
     private var framesAwaitingGpuCompletion: [CompositeFrame] = []
@@ -471,21 +479,14 @@ struct ScanoutDrawing {
 
     // MARK: - Outputs
 
-    /// Buffers for one binding of an output, with the layouts they could also
-    /// have been allocated in.
-    struct PreparedSwapchain {
-        let swapchain: ScanoutSwapchain
-        let layouts: [UInt64]
-        /// The chosen format and layouts, for the log.
-        let description: String
-    }
-
-    /// Allocate `size` buffers the display behind `planes` scans out, without
-    /// touching what the output shows. `modifier` takes one layout only.
-    func prepareSwapchain(
-        outputID: UInt64, generation: UInt64, planes: DisplayPlaneFacts,
-        size: (width: UInt32, height: UInt32), hdr: Bool, modifier: UInt64?, count: Int = 2
-    ) throws(OutputAttachFailure) -> PreparedSwapchain {
+    /// Make the buffers `request` asks for. Nothing its output shows changes
+    /// before they are attached.
+    func prepareBuffers(
+        _ request: ScanoutBufferRequest
+    ) async throws(OutputAttachFailure) -> PreparedScanoutBuffers {
+        let outputID = request.outputID
+        let planes = request.planes
+        let hdr = request.color.hdr != nil
         // The slots allocate in layouts the primary plane scans out and the
         // renderer draws into, never in the driver's implicit choice.
         var format: ScanoutFormat
@@ -507,15 +508,15 @@ struct ScanoutDrawing {
             throw .noScanoutFormat
         }
         let layouts = format.modifiers
-        if let modifier {
+        if let modifier = request.modifier {
             guard layouts.contains(modifier) else { throw .noScanoutFormat }
             format.modifiers = [modifier]
         }
-        guard count >= 2 else { throw .scanoutAllocationFailed }
+        // One on screen and one to draw the next frame into.
         var slots: [ScanoutSlot] = []
-        slots.reserveCapacity(count)
-        for index in 0..<count {
-            guard let slot = makeSlot(width: size.width, height: size.height, format: format)
+        for index in 0..<2 {
+            guard
+                let slot = makeSlot(width: request.width, height: request.height, format: format)
             else {
                 rendererDrmLog.error(
                     "output \(outputID): scanout slot \(index) allocation failed")
@@ -524,13 +525,21 @@ struct ScanoutDrawing {
             slots.append(slot)
         }
         let swapchain = ScanoutSwapchain(
-            outputID: outputID, generation: generation, planes: planes, slots: slots,
+            outputID: outputID, generation: request.generation, planes: planes, slots: slots,
             format: vulkanFormatForDrm(format.format),
             queueFamily: core.gpu.device.graphicsQueueFamily,
-            width: Int32(size.width), height: Int32(size.height))
-        return PreparedSwapchain(
-            swapchain: swapchain, layouts: layouts,
-            description: "scanout=\(drmFourccName(format.format)) "
+            width: Int32(request.width), height: Int32(request.height))
+        guard let first = swapchain.slots.reserve() else {
+            preconditionFailure("new buffers are already taken")
+        }
+        prepared[request.generation] = PreparedSwapchain(swapchain: swapchain)
+        let preservesSRGB =
+            OutputColorPipeline(color: request.color, targetBits: swapchain.bitsPerComponent)
+            .preservesSRGB
+        return PreparedScanoutBuffers(
+            outputID: outputID, generation: request.generation, first: first, layouts: layouts,
+            description: "preserves_srgb=\(preservesSRGB) "
+                + "scanout=\(drmFourccName(format.format)) "
                 + "modifiers=\(slots.map { "0x" + String($0.modifier, radix: 16) })"
                 + (format.copySourceModifiers.isEmpty
                     ? "" : " copied_from=0x\(String(slots[0].buffer.modifier, radix: 16))")
@@ -609,20 +618,39 @@ struct ScanoutDrawing {
         }
     }
 
-    /// Write black into `reservation`'s buffer, for a modeset that shows it
-    /// before the first frame. Returns its frame, whose fence signals the
-    /// write.
-    func drawBlack(
-        _ reservation: OutputBufferPool<ScanoutSlot>.Reservation, of swapchain: ScanoutSwapchain
-    ) -> CompositeFrame? {
+    /// Write black into the first of `buffers`, for a modeset that shows it
+    /// before any frame. Returns the fence that signals the write, which this
+    /// keeps open until the buffers are attached or discarded.
+    func drawBlack(into buffers: PreparedScanoutBuffers) async -> Int32? {
+        guard let swapchain = prepared[buffers.generation]?.swapchain else { return nil }
         swapchain.finalPassHistory.invalidate()
         guard
             let frame = CompositeFrame(
-                swapchain: swapchain, reservation: reservation, device: core.gpu.device),
+                swapchain: swapchain, reservation: buffers.first, device: core.gpu.device),
             let serial = core.clearForModeset(target(for: swapchain, frame: frame)),
             finalize(swapchain, frame: frame, serial: serial, clientSurfaces: [])
         else { return nil }
-        return frame
+        prepared[buffers.generation]?.blank = frame.sync
+        return frame.sync.syncFd
+    }
+
+    /// Draw the output of `buffers` into them from the next frame, placed as
+    /// `attachment` says.
+    func attach(_ buffers: PreparedScanoutBuffers, _ attachment: OutputAttachment) {
+        guard let ready = prepared.removeValue(forKey: buffers.generation) else {
+            preconditionFailure("output \(buffers.outputID): its buffers were discarded")
+        }
+        ready.blank?.closeSyncFd()
+        attach(ready.swapchain, attachment)
+    }
+
+    /// Let go of the prepared buffers no display took, but those `kept`.
+    func discardPrepared(keeping kept: [PreparedScanoutBuffers] = []) {
+        let kept = Set(kept.map(\.generation))
+        for (generation, unused) in prepared where !kept.contains(generation) {
+            unused.blank?.closeSyncFd()
+            prepared[generation] = nil
+        }
     }
 
     /// Draw `swapchain`'s output into it from the next frame, placed as

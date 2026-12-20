@@ -50,42 +50,73 @@ package struct OutputDeviceChanges {
     package init(generation: UInt64) { self.generation = generation }
 }
 
-/// Try the existing assignment, then remove optional plane pressure
-/// before exploring explicit layouts for the same modes and formats.
-/// The current compositor has only primary and cursor planes, neither
-/// optional. A device test always sees the whole assignment.
-enum DeviceLayoutSearch {
+/// The assignments to test a device with, in order: the existing one, then
+/// one without optional plane pressure, then explicit layouts for the same
+/// modes and formats. The current compositor has only primary and cursor
+/// planes, neither optional. Each assignment covers every output, because a
+/// device test always sees the whole device.
+struct DeviceLayoutSearch: Sequence, IteratorProtocol {
     enum Layout: Equatable {
         case withOverlay
         case composed
         case explicit(UInt64)
     }
 
-    static func validate(
-        modifiers: [UInt64: [UInt64]], overlays: Set<UInt64>,
-        test: ([UInt64: Layout]) -> Bool
-    ) -> Bool {
-        let ids = modifiers.keys.sorted()
-        var choices = Dictionary(uniqueKeysWithValues: ids.map { ($0, Layout.composed) })
+    private let composed: [UInt64: Layout]
+    /// The assignments that choose no layout.
+    private var unchosen: [[UInt64: Layout]]
+    /// The outputs with other layouts to choose from. Emptied once every
+    /// combination was tried.
+    private var outputs: [(id: UInt64, modifiers: [UInt64])]
+    /// The layouts the last assignment chose: which output, and which of its
+    /// modifiers, in output order.
+    private var chosen: [(output: Int, modifier: Int)] = []
+
+    /// - Parameters:
+    ///   - modifiers: For each output, the layouts beside the one it has.
+    ///   - overlays: The outputs whose overlay plane could be given up.
+    init(modifiers: [UInt64: [UInt64]], overlays: Set<UInt64>) {
+        composed = modifiers.mapValues { _ in .composed }
+        unchosen = [composed]
         if !overlays.isEmpty {
-            var initial = choices
+            var initial = composed
             for id in overlays { initial[id] = .withOverlay }
-            if test(initial) { return true }
+            unchosen.insert(initial, at: 0)
         }
-        if test(choices) { return true }
-        // No Cartesian product allocation. A single compatible layout
-        // already ran in the composed proposal.
-        func search(_ index: Int) -> Bool {
-            for position in index..<ids.count {
-                let id = ids[position]
-                for modifier in modifiers[id] ?? [] {
-                    choices[id] = .explicit(modifier)
-                    if test(choices) || search(position + 1) { return true }
-                }
-                choices[id] = .composed
+        outputs = modifiers.filter { !$0.value.isEmpty }.map { ($0.key, $0.value) }
+            .sorted { $0.0 < $1.0 }
+    }
+
+    mutating func next() -> [UInt64: Layout]? {
+        if !unchosen.isEmpty { return unchosen.removeFirst() }
+        guard chooseNext() else { return nil }
+        var layouts = composed
+        for choice in chosen {
+            let output = outputs[choice.output]
+            layouts[output.id] = .explicit(output.modifiers[choice.modifier])
+        }
+        return layouts
+    }
+
+    /// Choose for one output more; else another layout for the last one; else
+    /// for the output after it. Nothing holds the product of all choices.
+    private mutating func chooseNext() -> Bool {
+        let following = chosen.last.map { $0.output + 1 } ?? 0
+        if following < outputs.count {
+            chosen.append((following, 0))
+            return true
+        }
+        while let last = chosen.popLast() {
+            if last.modifier + 1 < outputs[last.output].modifiers.count {
+                chosen.append((last.output, last.modifier + 1))
+                return true
             }
-            return false
+            if last.output + 1 < outputs.count {
+                chosen.append((last.output + 1, 0))
+                return true
+            }
         }
-        return search(0)
+        outputs.removeAll()
+        return false
     }
 }

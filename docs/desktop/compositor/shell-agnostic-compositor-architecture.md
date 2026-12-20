@@ -188,7 +188,11 @@ owns the per-window relay and its first consumer.
   all changed pipelines on their device without publishing them.
   While flips drain the request remains pending. Recheck the client
   and inventory on wake. Supersession or a stale inventory cancels
-  the request. Physical loss starts fresh discovery. The device
+  the request. Physical loss starts fresh discovery. A hotplug, a
+  configuration reload and an edit take turns: each starts from what the
+  one before it left, and hotplugs that wait together become one discovery.
+  Pausing the session stops the running change and those waiting, and the
+  next discovery makes them again. The device
   allocates every replacement before changing any CRTC, tests the
   joint assignment and commits the modesets together with safe black
   fronts. Failure leaves the previous bindings and layout in place.

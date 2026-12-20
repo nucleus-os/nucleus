@@ -1,15 +1,66 @@
+import CompositorDrmC
+import Dispatch
 internal import DmaBufLayout
 import Drm
 import Glibc
+internal import NucleusSynchronization
 import RendererVulkan  // DmaBufPlane
 import Testing
 
 @testable import CompositorRendererLinux
 
-// (drmPrimeFDToHandle → DrmFramebuffer) needs a real DRM device and is validated on
-// hardware; what is testable headlessly is the fd bookkeeping, whose failure mode —
-// accidentally closing the client's dmabuf fd — would corrupt a live client buffer.
+// Framebuffer creation needs a display device and is validated on hardware.
+// A render node takes the import, and the descriptor bookkeeping needs no
+// device: its failure, closing the client's dma-buf, would corrupt a live
+// client buffer.
 @MainActor @Suite struct DrmClientScanoutTests {
+    /// A device gives one buffer one handle, however many threads import it,
+    /// and closing it ends them all. Each thread's handle has to name the
+    /// buffer for as long as that thread holds it.
+    @Test func gpuDRM_twoThreadsShareOneBuffersHandle() throws {
+        let renderNode = try requireProvisionedDrmRenderNode()
+        // The allocator keeps a handle of its own, so it gets its own node.
+        let gbm = try requireValue(
+            DrmDeviceLifetime(openingNode: renderNode).flatMap(GbmDeviceLifetime.init),
+            "GBM rejected \(renderNode)")
+        let allocated = unsafe gbm_bo_create(
+            gbm.handle, 64, 64, DrmFourcc.argb8888, GBM_BO_USE_RENDERING.rawValue)
+        let buffer = unsafe GbmBuffer(
+            adopting: try requireValue(allocated, "could not allocate a buffer"), device: gbm)
+        let descriptor = unsafe gbm_bo_get_fd(buffer.handle)
+        try #require(descriptor >= 0)
+        defer { close(descriptor) }
+
+        let device = try requireValue(
+            DrmDeviceLifetime(openingNode: renderNode), "could not open \(renderNode)")
+        let table = GemHandleTable(device: device)
+        let failures = Lock(0)
+        DispatchQueue.concurrentPerform(iterations: 2) { _ in
+            for _ in 0..<2_000 {
+                guard let handle = table.importHandle(fd: descriptor),
+                    Self.names(handle.value, on: device)
+                else {
+                    failures.withLock { $0 += 1 }
+                    continue
+                }
+            }
+        }
+        #expect(failures.withLock { $0 } == 0)
+
+        let last = try #require(table.importHandle(fd: descriptor)?.value)
+        #expect(!Self.names(last, on: device), "the last reference closes the handle")
+    }
+
+    /// Whether `handle` names a buffer on `device`.
+    nonisolated private static func names(_ handle: UInt32, on device: DrmDeviceLifetime) -> Bool {
+        var exported: Int32 = -1
+        guard unsafe drmPrimeHandleToFD(device.fileDescriptor, handle, 0, &exported) == 0 else {
+            return false
+        }
+        close(exported)
+        return true
+    }
+
     @Test func retainDupsWithoutConsumingClientFds() {
         var fds: [Int32] = [0, 0]
         let pipeResult = unsafe pipe(&fds)

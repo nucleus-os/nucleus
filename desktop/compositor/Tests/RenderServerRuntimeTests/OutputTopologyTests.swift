@@ -76,15 +76,15 @@ private let side = VirtualOutputBackend.Output(id: 2, pixelWidth: 1920, pixelHei
 
 @MainActor
 @Suite struct OutputTopologyTests {
-    @Test func hotplugAddsAnOutputBesideTheFirstAndRemovalWithdrawsIt() {
+    @Test func hotplugAddsAnOutputBesideTheFirstAndRemovalWithdrawsIt() async {
         let topology = Topology()
         topology.backend.connect(wide)
-        #expect(topology.owner.reconcile())
+        #expect(await topology.owner.reconcile())
         #expect(topology.displayIDs == [1])
         #expect(topology.server.outputAvailability == .available)
 
         topology.backend.connect(side)
-        #expect(topology.owner.reconcile())
+        #expect(await topology.owner.reconcile())
         #expect(topology.displayIDs == [1, 2])
         #expect(topology.backend.appliedOutputIDs == [1, 2])
         // A new output joins to the right of the desktop.
@@ -92,81 +92,202 @@ private let side = VirtualOutputBackend.Output(id: 2, pixelWidth: 1920, pixelHei
         #expect(topology.backend.attachment(of: 2)?.logicalX == 2560)
 
         topology.backend.disconnect(2)
-        #expect(topology.owner.reconcile())
+        #expect(await topology.owner.reconcile())
         #expect(topology.displayIDs == [1])
         #expect(topology.backend.appliedOutputIDs == [1])
 
         topology.backend.disconnect(1)
-        #expect(topology.owner.reconcile())
+        #expect(await topology.owner.reconcile())
         #expect(topology.displayIDs.isEmpty)
         #expect(topology.server.outputAvailability == .suspendedNoOutputs)
     }
 
-    @Test func aModeChangeReattachesTheOutputWhereItWas() {
+    @Test func aModeChangeReattachesTheOutputWhereItWas() async {
         let topology = Topology()
         topology.backend.connect(wide)
         topology.backend.connect(side)
-        #expect(topology.owner.reconcile())
+        #expect(await topology.owner.reconcile())
 
         var changed = side
         changed.pixelWidth = 1280
         changed.pixelHeight = 720
         topology.backend.connect(changed)
-        #expect(topology.owner.reconcile())
+        #expect(await topology.owner.reconcile())
         #expect(topology.display(2)?.pixelSize.width == 1280)
         #expect(topology.display(2)?.logicalRect.width == 1280)
         #expect(topology.display(2)?.logicalRect.x == 2560)
         #expect(topology.backend.attachment(of: 2)?.logicalWidth == 1280)
     }
 
-    @Test func anAddedOutputThatFailsToAttachLeavesNoDisplay() {
+    @Test func anAddedOutputThatFailsToAttachLeavesNoDisplay() async {
         let topology = Topology()
         topology.backend.connect(wide)
-        #expect(topology.owner.reconcile())
+        #expect(await topology.owner.reconcile())
         topology.backend.failingAttaches = [2]
         topology.backend.connect(side)
-        #expect(topology.owner.reconcile())
+        #expect(await topology.owner.reconcile())
         #expect(topology.displayIDs == [1])
         #expect(topology.backend.appliedOutputIDs == [1])
     }
 
-    @Test func aChangedOutputThatFailsToAttachIsWithdrawn() {
+    @Test func aChangedOutputThatFailsToAttachIsWithdrawn() async {
         let topology = Topology()
         topology.backend.connect(wide)
         topology.backend.connect(side)
-        #expect(topology.owner.reconcile())
+        #expect(await topology.owner.reconcile())
         topology.backend.failingAttaches = [2]
         var changed = side
         changed.refreshMhz = 144_000
         topology.backend.connect(changed)
-        #expect(topology.owner.reconcile())
+        #expect(await topology.owner.reconcile())
         #expect(topology.displayIDs == [1])
         #expect(topology.backend.appliedOutputIDs == [1])
     }
 
-    @Test func aFailedRetirementKeepsTheAppliedTopology() {
+    @Test func aFailedRetirementKeepsTheAppliedTopology() async {
         let topology = Topology()
         topology.backend.connect(wide)
         topology.backend.connect(side)
-        #expect(topology.owner.reconcile())
+        #expect(await topology.owner.reconcile())
         topology.backend.disconnect(2)
         topology.backend.nextRetirement = .failed
-        #expect(!topology.owner.reconcile())
+        #expect(await !topology.owner.reconcile())
         #expect(topology.displayIDs == [1, 2])
         #expect(topology.backend.appliedOutputIDs == [1, 2])
     }
 
-    @Test func aDrainingRetirementCompletesOnTheRetry() {
+    @Test func aDrainingRetirementCompletesOnTheRetry() async {
         let topology = Topology()
         topology.backend.connect(wide)
         topology.backend.connect(side)
-        #expect(topology.owner.reconcile())
+        #expect(await topology.owner.reconcile())
         topology.backend.disconnect(2)
         topology.backend.nextRetirement = .draining
-        #expect(!topology.owner.reconcile())
+        let unplug = Task.immediate { await topology.owner.reconcile() }
         #expect(topology.displayIDs == [1, 2])
-        #expect(topology.owner.continuePendingReconcile())
+        #expect(topology.owner.changing == [2])
+        topology.owner.retryDraining()
+        #expect(await unplug.value)
         #expect(topology.displayIDs == [1])
+        #expect(topology.owner.changing.isEmpty)
+    }
+}
+
+/// A change waits for the renderer, and the desktop runs meanwhile: what it
+/// asks for then waits its turn, and what it stops leaves nothing behind.
+@MainActor
+@Suite struct OutputChangeOrderTests {
+    @Test func theOtherOutputsRunWhileOneAttaches() async {
+        let topology = Topology()
+        topology.backend.connect(wide)
+        #expect(await topology.owner.reconcile())
+        topology.backend.holdsChanges = true
+        topology.backend.connect(side)
+        let hotplug = Task.immediate { await topology.owner.reconcile() }
+        #expect(topology.backend.isHoldingChange)
+        #expect(topology.displayIDs == [1])
+        #expect(topology.owner.changing == [2])
+        guard case .submitted = topology.render(1) else {
+            Issue.record("the shown output took no frame")
+            return
+        }
+
+        topology.backend.answerChange()
+        #expect(await hotplug.value)
+        #expect(topology.displayIDs == [1, 2])
+        #expect(topology.owner.changing.isEmpty)
+    }
+
+    @Test func hotplugsDuringAChangeAttachEachOutputOnce() async {
+        let topology = Topology()
+        topology.backend.holdsChanges = true
+        topology.backend.connect(wide)
+        var hotplugs = [Task.immediate { await topology.owner.reconcile() }]
+        topology.backend.connect(side)
+        hotplugs.append(Task.immediate { await topology.owner.reconcile() })
+        topology.backend.connect(.init(id: 3, pixelWidth: 800, pixelHeight: 600))
+        hotplugs.append(Task.immediate { await topology.owner.reconcile() })
+        #expect(topology.displayIDs.isEmpty)
+
+        topology.backend.holdsChanges = false
+        topology.backend.answerChange()
+        for hotplug in hotplugs { #expect(await hotplug.value) }
+        #expect(topology.displayIDs == [1, 2, 3])
+        #expect(topology.backend.modesets == [1: 1, 2: 1, 3: 1])
+    }
+
+    @Test func aDisplayToolsEditAppliesToWhatTheChangeBeforeItLeft() async {
+        let topology = Topology()
+        topology.backend.connect(dp1)
+        #expect(await topology.owner.reconcile())
+        topology.backend.holdsChanges = true
+        topology.backend.connect(hdmi)
+        let hotplug = Task.immediate { await topology.owner.reconcile() }
+        let edit = Task.immediate {
+            await topology.owner.apply([
+                OutputConfigurationRequest(outputID: 2, enabled: true, scale: 1.25)
+            ])
+        }
+        #expect(topology.state(2) == nil)
+
+        topology.backend.holdsChanges = false
+        topology.backend.answerChange()
+        #expect(await hotplug.value)
+        #expect(await edit.value == .succeeded)
+        #expect(topology.display(2)?.fractionalScale == 1.25)
+        #expect(topology.backend.modesets == [1: 1, 2: 1])
+    }
+
+    @Test func aReloadedConfigurationOutlivesTheEditBeingApplied() async {
+        let topology = Topology()
+        topology.backend.connect(dp1)
+        #expect(await topology.owner.adoptConfiguration([]))
+        topology.backend.holdsChanges = true
+        let edit = Task.immediate {
+            await topology.owner.apply([
+                OutputConfigurationRequest(outputID: 1, enabled: true, scale: 1.5)
+            ])
+        }
+        let reload = Task.immediate {
+            await topology.owner.adoptConfiguration([OutputConfig(name: "DP-1", scale: 2)])
+        }
+        topology.backend.answerChange()
+        #expect(await edit.value == .succeeded)
+        #expect(await reload.value)
+        #expect(topology.display(1)?.fractionalScale == 2)
+        #expect(await topology.owner.reconcile())
+        #expect(topology.display(1)?.fractionalScale == 2)
+    }
+
+    /// A paused session's display takes no change, and the desktop keeps its
+    /// outputs across the pause.
+    @Test func aPauseStopsAnAttachAndTheNextReconcileMakesItAgain() async {
+        let topology = Topology()
+        topology.backend.connect(wide)
+        topology.backend.connect(side)
+        #expect(await topology.owner.reconcile())
+        topology.backend.holdsChanges = true
+        var faster = side
+        faster.refreshMhz = 144_000
+        topology.backend.connect(faster)
+        let change = Task.immediate { await topology.owner.reconcile() }
+        let waiting = Task.immediate { await topology.owner.reconcile() }
+
+        topology.owner.cancelChanges()
+        topology.backend.failingAttaches = [2]
+        topology.backend.holdsChanges = false
+        topology.backend.answerChange()
+        #expect(await !change.value)
+        #expect(await !waiting.value)
+        #expect(topology.displayIDs == [1, 2])
+        #expect(topology.owner.attachFailure(of: 2) == nil)
+        #expect(topology.policy.outputsWillRemove.isEmpty)
+        #expect(topology.owner.changing.isEmpty)
+
+        topology.backend.failingAttaches = []
+        #expect(await topology.owner.reconcile())
+        #expect(topology.backend.attachment(of: 2)?.mode == .listed(faster.preferredMode))
+        #expect(topology.backend.modesets == [1: 1, 2: 2])
     }
 }
 
@@ -199,77 +320,79 @@ private let hdmi = VirtualOutputBackend.Output(
 /// follows that state.
 @MainActor
 @Suite struct OutputStateOwnershipTests {
-    @Test func aPendingDisplayEditPublishesOnlyAfterDrainAndOnlyOnce() {
+    @Test func aPendingDisplayEditPublishesOnlyAfterDrainAndOnlyOnce() async {
         let topology = Topology()
         topology.backend.connect(dp1)
         topology.backend.connect(hdmi)
-        #expect(topology.owner.reconcile())
+        #expect(await topology.owner.reconcile())
         let edit = [request(1, scale: 1.5, x: 200, y: 0), request(2, enabled: false)]
         let before = topology.owner.states
-        var replies: [OutputConfigurationResult] = []
         let sink = RecordingSink()
         topology.backend.presentationSink = sink
         _ = topology.render(2)
         #expect(sink.submitted.map(\.outputID) == [2])
-        topology.owner.apply(edit, finish: { replies.append($0) })
-        #expect(replies.isEmpty)
+        let change = Task.immediate { await topology.owner.apply(edit) }
+        // The outputs' events can come without the flip the edit waits for.
+        topology.owner.retryDraining()
+        await Task.yield()
         #expect(topology.owner.states == before)
-        #expect(topology.owner.draining == [2])
+        #expect(topology.owner.changing == [2])
         #expect(topology.backend.appliedOutputIDs == [1, 2])
         #expect(topology.policy.outputsWillRemove.isEmpty)
         topology.backend.advance(toNanoseconds: 1_100_000_000)
         #expect(sink.presented.map(\.outputID) == [2])
-        #expect(topology.owner.continuePendingReconcile())
-        #expect(topology.owner.continuePendingReconcile())
-        #expect(replies == [.succeeded])
+        topology.owner.retryDraining()
+        topology.owner.retryDraining()
+        #expect(await change.value == .succeeded)
         #expect(topology.policy.outputsWillRemove == [2])
         #expect(topology.display(1)?.fractionalScale == 1.5)
         #expect(topology.display(1)?.logicalRect.x == 200)
     }
 
-    @Test func rejectedOrCancelledEditsCannotReturnOnTheNextHardwareEvent() {
+    @Test func rejectedOrCancelledEditsCannotReturnOnTheNextHardwareEvent() async {
         @MainActor final class Client { var live = true }
         for cause in ["retirement", "testThenReject", "disconnect", "supersede", "unplug"] {
             let topology = Topology()
             topology.backend.connect(dp1)
             topology.backend.connect(hdmi)
-            #expect(topology.owner.reconcile())
+            #expect(await topology.owner.reconcile())
             let edit = [request(1, scale: 1.75), request(2, enabled: false)]
             let client = Client()
-            var replies: [OutputConfigurationResult] = []
             if cause == "testThenReject" {
-                #expect(topology.owner.apply(edit, testing: true))
+                #expect(await topology.owner.apply(edit, testing: true) == .succeeded)
                 #expect(topology.displayIDs == [1, 2])
                 topology.backend.rejectNextConfiguration = true
             } else {
                 topology.backend.nextRetirement = .draining
             }
-            topology.owner.apply(edit, isLive: { client.live }, finish: { replies.append($0) })
+            let change = Task.immediate {
+                await topology.owner.apply(edit, isLive: { client.live })
+            }
             switch cause {
             case "retirement": topology.backend.nextRetirement = .failed
             case "disconnect": client.live = false
-            case "supersede": #expect(topology.owner.apply([request(1, scale: 1.25)]))
+            case "supersede":
+                #expect(await topology.owner.apply([request(1, scale: 1.25)]) == .succeeded)
             case "unplug": topology.backend.disconnect(2)
             default: break
             }
-            _ = topology.owner.continuePendingReconcile()
+            topology.owner.retryDraining()
             #expect(
-                replies
-                    == (cause == "retirement" || cause == "testThenReject"
-                        ? [.failed] : [.cancelled]))
-            #expect(topology.owner.reconcile())
+                await change.value
+                    == (cause == "retirement" || cause == "testThenReject" ? .failed : .cancelled))
+            #expect(await topology.owner.reconcile())
             #expect(topology.displayIDs == (cause == "unplug" ? [1] : [1, 2]))
             #expect(topology.display(1)?.fractionalScale == (cause == "supersede" ? 1.25 : 1))
             #expect(topology.backend.appliedOutputIDs == Set(topology.displayIDs))
-            #expect(topology.owner.draining.isEmpty)
+            #expect(topology.owner.changing.isEmpty)
         }
     }
 
-    @Test func failingTheSecondAllocationPreservesBothOriginalHeads() {
+    @Test func failingTheSecondAllocationPreservesBothOriginalHeads() async {
         let topology = Topology()
         topology.backend.connect(dp1)
         topology.backend.connect(hdmi)
-        #expect(topology.owner.reconcile())
+        #expect(await topology.owner.reconcile())
         let before = topology.owner.states
         let modesets = topology.backend.modesets
         let edit = [UInt64(1), 2].map {
@@ -278,10 +401,10 @@ private let hdmi = VirtualOutputBackend.Output(
                 mode: OutputMode(width: 1024, height: 768, refresh: 60, custom: true))
         }
         topology.backend.failingAttaches = [2]
-        #expect(!topology.owner.apply(edit, testing: true))
-        #expect(!topology.owner.apply(edit))
+        #expect(await topology.owner.apply(edit, testing: true) == .failed)
+        #expect(await topology.owner.apply(edit) == .failed)
         topology.backend.failingAttaches = []
-        #expect(topology.owner.reconcile())
+        #expect(await topology.owner.reconcile())
         #expect(topology.owner.states == before)
         #expect(topology.backend.modesets == modesets)
         #expect(topology.policy.outputsWillRemove.isEmpty)
@@ -294,11 +417,11 @@ private let hdmi = VirtualOutputBackend.Output(
             outputID: id, enabled: enabled, scale: scale, positionX: x, positionY: y)
     }
 
-    @Test func aConfiguredOutputStartsWithItsScaleAndPosition() {
+    @Test func aConfiguredOutputStartsWithItsScaleAndPosition() async {
         let topology = Topology()
         topology.backend.connect(dp1)
         #expect(
-            topology.owner.adoptConfiguration([
+            await topology.owner.adoptConfiguration([
                 OutputConfig(name: "DP-1", scale: 2, position: OutputPosition(x: 100, y: 50))
             ]))
         let display = topology.display(1)
@@ -310,13 +433,13 @@ private let hdmi = VirtualOutputBackend.Output(
         #expect(topology.state(1)?.name == "DP-1")
     }
 
-    @Test func aScaleChangeAppliesWithoutAModeset() {
+    @Test func aScaleChangeAppliesWithoutAModeset() async {
         let topology = Topology()
         topology.backend.connect(dp1)
-        #expect(topology.owner.adoptConfiguration([]))
+        #expect(await topology.owner.adoptConfiguration([]))
         #expect(topology.backend.modesets[1] == 1)
 
-        #expect(topology.owner.apply([request(1, scale: 1.25)]))
+        #expect(await topology.owner.apply([request(1, scale: 1.25)]) == .succeeded)
         #expect(topology.backend.modesets[1] == 1)
         #expect(topology.display(1)?.fractionalScale == 1.25)
         #expect(topology.display(1)?.logicalRect.width == 2048)
@@ -324,111 +447,113 @@ private let hdmi = VirtualOutputBackend.Output(
         #expect(topology.backend.attachment(of: 1)?.logicalWidth == 2048)
     }
 
-    @Test func reloadingTheConfigurationClearsADisplayToolsChanges() {
+    @Test func reloadingTheConfigurationClearsADisplayToolsChanges() async {
         let topology = Topology()
         topology.backend.connect(dp1)
         #expect(
-            topology.owner.adoptConfiguration([OutputConfig(name: "DP-1", scale: 2)]))
-        #expect(topology.owner.apply([request(1, scale: 1.5, x: 300, y: 0)]))
+            await topology.owner.adoptConfiguration([OutputConfig(name: "DP-1", scale: 2)]))
+        #expect(await topology.owner.apply([request(1, scale: 1.5, x: 300, y: 0)]) == .succeeded)
         #expect(topology.display(1)?.fractionalScale == 1.5)
         #expect(topology.display(1)?.logicalRect.x == 300)
 
         #expect(
-            topology.owner.adoptConfiguration([OutputConfig(name: "DP-1", scale: 2)]))
+            await topology.owner.adoptConfiguration([OutputConfig(name: "DP-1", scale: 2)]))
         #expect(topology.display(1)?.fractionalScale == 2)
         #expect(topology.display(1)?.logicalRect.x == 0)
         #expect(topology.backend.modesets[1] == 1)
     }
 
-    @Test func aDisabledOutputStaysListedAndReturnsWhenEnabled() {
+    @Test func aDisabledOutputStaysListedAndReturnsWhenEnabled() async {
         let topology = Topology()
         topology.backend.connect(dp1)
         topology.backend.connect(hdmi)
-        #expect(topology.owner.adoptConfiguration([]))
+        #expect(await topology.owner.adoptConfiguration([]))
         #expect(topology.display(2)?.logicalRect.x == 2560)
 
-        #expect(topology.owner.apply([request(2, enabled: false)]))
+        #expect(await topology.owner.apply([request(2, enabled: false)]) == .succeeded)
         #expect(topology.displayIDs == [1])
         #expect(topology.backend.appliedOutputIDs == [1])
         #expect(topology.state(2)?.enabled == false)
         #expect(topology.owner.states.map(\.id) == [1, 2])
         #expect(topology.policy.outputsWillRemove == [2])
 
-        #expect(topology.owner.apply([request(2)]))
+        #expect(await topology.owner.apply([request(2)]) == .succeeded)
         #expect(topology.displayIDs == [1, 2])
         #expect(topology.state(2)?.enabled == true)
         // It returns home, not to wherever the desktop now ends.
         #expect(topology.display(2)?.logicalRect.x == 2560)
     }
 
-    @Test func theLastEnabledOutputCannotBeDisabled() {
+    @Test func theLastEnabledOutputCannotBeDisabled() async {
         let topology = Topology()
         topology.backend.connect(dp1)
         topology.backend.connect(hdmi)
-        #expect(topology.owner.adoptConfiguration([]))
+        #expect(await topology.owner.adoptConfiguration([]))
         #expect(
             topology.owner.rejection([request(1, enabled: false), request(2, enabled: false)])
                 == .lastEnabledOutput)
-        #expect(!topology.owner.apply([request(1, enabled: false), request(2, enabled: false)]))
+        #expect(
+            await topology.owner.apply([request(1, enabled: false), request(2, enabled: false)])
+                == .failed)
         #expect(topology.displayIDs == [1, 2])
 
-        #expect(topology.owner.apply([request(2, enabled: false)]))
+        #expect(await topology.owner.apply([request(2, enabled: false)]) == .succeeded)
         #expect(topology.owner.rejection([request(1, enabled: false)]) == .lastEnabledOutput)
         #expect(topology.owner.rejection([request(9)]) == .unknownHead)
 
         // A configuration that disables every output keeps one.
         #expect(
-            topology.owner.adoptConfiguration([
+            await topology.owner.adoptConfiguration([
                 OutputConfig(name: "DP-1", enabled: false),
                 OutputConfig(name: "HDMI-A-1", enabled: false),
             ]))
         #expect(topology.displayIDs.count == 1)
     }
 
-    @Test func removingAnOutputMovesItsWindowsToAnotherOutput() {
+    @Test func removingAnOutputMovesItsWindowsToAnotherOutput() async {
         let topology = Topology()
         topology.backend.connect(dp1)
         topology.backend.connect(hdmi)
-        #expect(topology.owner.adoptConfiguration([]))
+        #expect(await topology.owner.adoptConfiguration([]))
         let window = topology.server.createWindow(source: .xdg)
         window.currentOutputID = 2
         window.preferredOutputID = 2
 
         topology.backend.disconnect(2)
-        #expect(topology.owner.reconcile())
+        #expect(await topology.owner.reconcile())
         #expect(topology.policy.outputsWillRemove == [2])
         #expect(window.currentOutputID == 1)
         #expect(topology.owner.states.map(\.id) == [1])
     }
 
-    @Test func anOutputThatFailsToAttachIsListedDisabledWithItsReason() {
+    @Test func anOutputThatFailsToAttachIsListedDisabledWithItsReason() async {
         let topology = Topology()
         topology.backend.connect(dp1)
         topology.backend.failingAttaches = [2]
         topology.backend.connect(hdmi)
-        #expect(topology.owner.adoptConfiguration([]))
+        #expect(await topology.owner.adoptConfiguration([]))
         #expect(topology.displayIDs == [1])
         #expect(topology.backend.appliedOutputIDs == [1])
         #expect(topology.state(2)?.enabled == false)
         #expect(topology.owner.attachFailure(of: 2) == .modeRejected)
 
         topology.backend.failingAttaches = []
-        #expect(topology.owner.reconcile())
+        #expect(await topology.owner.reconcile())
         #expect(topology.displayIDs == [1, 2])
         #expect(topology.owner.attachFailure(of: 2) == nil)
     }
 
-    @Test func aReplugReturnsTheOutputHome() {
+    @Test func aReplugReturnsTheOutputHome() async {
         let topology = Topology()
         topology.backend.connect(dp1)
         topology.backend.connect(hdmi)
-        #expect(topology.owner.adoptConfiguration([]))
+        #expect(await topology.owner.adoptConfiguration([]))
         topology.backend.disconnect(1)
-        #expect(topology.owner.reconcile())
+        #expect(await topology.owner.reconcile())
         // The remaining output keeps its place rather than sliding left.
         #expect(topology.display(2)?.logicalRect.x == 2560)
         topology.backend.connect(dp1)
-        #expect(topology.owner.reconcile())
+        #expect(await topology.owner.reconcile())
         #expect(topology.display(1)?.logicalRect.x == 0)
         #expect(topology.display(2)?.logicalRect.x == 2560)
     }
@@ -443,20 +568,20 @@ private let hdmi = VirtualOutputBackend.Output(
         pixelWidth: 3840, pixelHeight: 2160)
 
     /// An sRGB ICC profile in a temporary file, which `body` names.
-    private func withSRGBProfile(_ body: (String) throws -> Void) throws {
+    private func withSRGBProfile(_ body: (String) async throws -> Void) async throws {
         let profile = unsafe cmsCreate_sRGBProfile()!
         defer { unsafe _ = cmsCloseProfile(profile) }
         let path = FileManager.default.temporaryDirectory
             .appendingPathComponent("nucleus-output-\(UUID().uuidString).icc").path
         defer { try? FileManager.default.removeItem(atPath: path) }
         try #require(unsafe cmsSaveProfileToFile(profile, path) != 0)
-        try body(path)
+        try await body(path)
     }
 
-    @Test func anOutputsColorComesFromItsEDIDAndSurvivesAModeChangeAndAReplug() {
+    @Test func anOutputsColorComesFromItsEDIDAndSurvivesAModeChangeAndAReplug() async {
         let topology = Topology()
         topology.backend.connect(Self.studio)
-        #expect(topology.owner.reconcile())
+        #expect(await topology.owner.reconcile())
         let color = topology.state(3)?.color
         #expect(color?.source == .edid)
         #expect(color?.primaries == .displayP3)
@@ -469,25 +594,25 @@ private let hdmi = VirtualOutputBackend.Output(
         changed.pixelWidth = 2560
         changed.pixelHeight = 1440
         topology.backend.connect(changed)
-        #expect(topology.owner.reconcile())
+        #expect(await topology.owner.reconcile())
         #expect(topology.state(3)?.color == color)
 
         topology.backend.disconnect(3)
-        #expect(topology.owner.reconcile())
+        #expect(await topology.owner.reconcile())
         #expect(topology.state(3) == nil)
         topology.backend.connect(Self.studio)
-        #expect(topology.owner.reconcile())
+        #expect(await topology.owner.reconcile())
         #expect(topology.state(3)?.color == color)
     }
 
-    @Test func aConfiguredProfileOverridesTheEDIDByTheDisplaysIdentity() throws {
-        try withSRGBProfile { path in
+    @Test func aConfiguredProfileOverridesTheEDIDByTheDisplaysIdentity() async throws {
+        try await withSRGBProfile { path in
             let topology = Topology()
             topology.backend.connect(Self.studio)
             // The configuration names the display, not the connector it is
             // plugged into.
             #expect(
-                topology.owner.adoptConfiguration([
+                await topology.owner.adoptConfiguration([
                     OutputConfig(name: "NUC Studio S1", colorProfile: path)
                 ]))
             let color = topology.state(3)?.color
@@ -501,13 +626,13 @@ private let hdmi = VirtualOutputBackend.Output(
             var moved = Self.studio
             moved.name = "HDMI-A-2"
             topology.backend.disconnect(3)
-            #expect(topology.owner.reconcile())
+            #expect(await topology.owner.reconcile())
             topology.backend.connect(moved)
-            #expect(topology.owner.reconcile())
+            #expect(await topology.owner.reconcile())
             #expect(topology.state(3)?.color == color)
 
             // Reloading without the profile returns the output to its EDID.
-            #expect(topology.owner.adoptConfiguration([]))
+            #expect(await topology.owner.adoptConfiguration([]))
             #expect(topology.state(3)?.color.source == .edid)
         }
     }
@@ -515,14 +640,14 @@ private let hdmi = VirtualOutputBackend.Output(
     /// The configuration runs an HDR10 display in HDR10 with a modeset, at
     /// the SDR white it names, and back to SDR with another; changing SDR
     /// white alone needs none.
-    @Test func hdr10TurnsOnAndOffWithAModeset() {
+    @Test func hdr10TurnsOnAndOffWithAModeset() async {
         let topology = Topology()
         topology.backend.connect(Self.studio)
-        #expect(topology.owner.reconcile())
+        #expect(await topology.owner.reconcile())
         #expect(topology.backend.modesets[3] == 1)
         #expect(topology.state(3)?.color.hdr == nil)
 
-        #expect(topology.owner.adoptConfiguration([OutputConfig(name: "DP-2", hdr: true)]))
+        #expect(await topology.owner.adoptConfiguration([OutputConfig(name: "DP-2", hdr: true)]))
         let hdr = topology.state(3)?.color
         #expect(hdr?.transfer == .perceptualQuantizer && hdr?.primaries == .bt2020)
         #expect(hdr?.luminance.referenceWhite == OutputConfig.defaultSDRWhite)
@@ -532,20 +657,20 @@ private let hdmi = VirtualOutputBackend.Output(
         #expect(topology.owner.hdrFailure(of: 3) == nil)
 
         #expect(
-            topology.owner.adoptConfiguration([
+            await topology.owner.adoptConfiguration([
                 OutputConfig(name: "DP-2", hdr: true, sdrWhite: 300)
             ]))
         #expect(topology.state(3)?.color.luminance.referenceWhite == 300)
         #expect(topology.backend.modesets[3] == 2)
 
-        #expect(topology.owner.adoptConfiguration([]))
+        #expect(await topology.owner.adoptConfiguration([]))
         #expect(topology.state(3)?.color.hdr == nil)
         #expect(topology.backend.modesets[3] == 3)
     }
 
     /// HDR10 on a display or connector that cannot run it leaves the output
     /// in SDR and names why.
-    @Test func hdr10AnOutputCannotRunStaysSDRAndNamesWhy() {
+    @Test func hdr10AnOutputCannotRunStaysSDRAndNamesWhy() async {
         let topology = Topology()
         topology.backend.connect(Self.studio)
         var plain = Self.studio
@@ -556,7 +681,7 @@ private let hdmi = VirtualOutputBackend.Output(
         topology.backend.connect(plain)
         topology.backend.refusingHDR = [3]
         #expect(
-            topology.owner.adoptConfiguration([
+            await topology.owner.adoptConfiguration([
                 OutputConfig(name: "DP-2", hdr: true), OutputConfig(name: "DP-3", hdr: true),
             ]))
         #expect(topology.state(3)?.enabled == true && topology.state(3)?.color.hdr == nil)
@@ -565,12 +690,12 @@ private let hdmi = VirtualOutputBackend.Output(
         #expect(topology.owner.hdrFailure(of: 4)?.contains("does not support HDR10") == true)
     }
 
-    @Test func aProfileThatFailsLeavesTheEDIDAndNamesWhy() {
+    @Test func aProfileThatFailsLeavesTheEDIDAndNamesWhy() async {
         let topology = Topology()
         topology.backend.connect(Self.studio)
         let missing = "/nonexistent/nucleus-display.icc"
         #expect(
-            topology.owner.adoptConfiguration([
+            await topology.owner.adoptConfiguration([
                 OutputConfig(name: "DP-2", colorProfile: missing)
             ]))
         #expect(topology.state(3)?.color.source == .edid)
@@ -617,13 +742,13 @@ private final class RecordingSink: OutputPresentationSink {
         return transaction
     }
 
-    @Test func aFrameReportsTheSurfacesItsPlanSamplesAndFlipsAtTheNextVblank() {
+    @Test func aFrameReportsTheSurfacesItsPlanSamplesAndFlipsAtTheNextVblank() async {
         let topology = Topology()
         let sink = RecordingSink()
         topology.backend.presentationSink = sink
         topology.backend.connect(wide)
         topology.backend.connect(side)
-        #expect(topology.owner.reconcile())
+        #expect(await topology.owner.reconcile())
         // The surface sits on the first output, wholly left of the second.
         guard case .success = topology.store.ingest(scene(surface: 7, x: 100)) else {
             Issue.record("scene setup was rejected")
@@ -652,15 +777,15 @@ private final class RecordingSink: OutputPresentationSink {
         #expect(topology.render(1, targetNs: 1_016_000_000) == .unchanged)
     }
 
-    @Test func aRequestForAReplacedBindingMakesNoFrame() throws {
+    @Test func aRequestForAReplacedBindingMakesNoFrame() async throws {
         let topology = Topology()
         topology.backend.connect(wide)
-        #expect(topology.owner.reconcile())
+        #expect(await topology.owner.reconcile())
         let replaced = try #require(topology.owner.bindings[1])
         topology.backend.disconnect(1)
-        #expect(topology.owner.reconcile())
+        #expect(await topology.owner.reconcile())
         topology.backend.connect(wide)
-        #expect(topology.owner.reconcile())
+        #expect(await topology.owner.reconcile())
         #expect(topology.owner.bindings[1] != replaced)
         let publication = try #require(topology.store.publishScene())
         topology.backend.render(
@@ -672,12 +797,12 @@ private final class RecordingSink: OutputPresentationSink {
         #expect(topology.backend.submittedFrames == 0)
     }
 
-    @Test func aFrameStillInFlightIsDiscardedWhenItsOutputRetires() {
+    @Test func aFrameStillInFlightIsDiscardedWhenItsOutputRetires() async {
         let topology = Topology()
         let sink = RecordingSink()
         topology.backend.presentationSink = sink
         topology.backend.connect(wide)
-        #expect(topology.owner.reconcile())
+        #expect(await topology.owner.reconcile())
         guard case .success = topology.store.ingest(scene(surface: 7, x: 100)) else {
             Issue.record("scene setup was rejected")
             return
@@ -685,7 +810,7 @@ private final class RecordingSink: OutputPresentationSink {
         _ = topology.render(1)
         #expect(sink.submitted.count == 1)
         topology.backend.disconnect(1)
-        #expect(topology.owner.reconcile())
+        #expect(await topology.owner.reconcile())
         #expect(sink.discarded == sink.submitted.map(\.submissionID))
         topology.backend.advance(toNanoseconds: 2_000_000_000)
         #expect(sink.presented.isEmpty)
@@ -705,11 +830,11 @@ private final class RecordingSink: OutputPresentationSink {
             ConnectorMode(pixelWidth: 1920, pixelHeight: 1080, refreshMhz: 60_000),
         ])
 
-    @Test func aConfiguredModeRunsAtTheListedRefreshNearestIt() {
+    @Test func aConfiguredModeRunsAtTheListedRefreshNearestIt() async {
         let topology = Topology()
         topology.backend.connect(monitor)
         #expect(
-            topology.owner.adoptConfiguration([
+            await topology.owner.adoptConfiguration([
                 OutputConfig(
                     name: "DP-1", mode: OutputMode(width: 2560, height: 1440, refresh: 144))
             ]))
@@ -721,25 +846,25 @@ private final class RecordingSink: OutputPresentationSink {
         #expect(topology.owner.modeFailure(of: 1) == nil)
     }
 
-    @Test func aSizeWithoutARefreshRunsAtItsFastestListedRate() {
+    @Test func aSizeWithoutARefreshRunsAtItsFastestListedRate() async {
         let topology = Topology()
         topology.backend.connect(monitor)
         #expect(
-            topology.owner.adoptConfiguration([
+            await topology.owner.adoptConfiguration([
                 OutputConfig(name: "DP-1", mode: OutputMode(width: 2560, height: 1440))
             ]))
         #expect(topology.state(1)?.mode.refreshMhz == 143_998)
     }
 
-    @Test func aModeChangeIsAModesetAndTheLayoutTakesTheNewSize() {
+    @Test func aModeChangeIsAModesetAndTheLayoutTakesTheNewSize() async {
         let topology = Topology()
         topology.backend.connect(monitor)
-        #expect(topology.owner.adoptConfiguration([]))
+        #expect(await topology.owner.adoptConfiguration([]))
         #expect(topology.backend.modesets[1] == 1)
         #expect(topology.state(1)?.mode.refreshMhz == 59_951)
 
         #expect(
-            topology.owner.adoptConfiguration([
+            await topology.owner.adoptConfiguration([
                 OutputConfig(name: "DP-1", mode: OutputMode(width: 1920, height: 1080))
             ]))
         #expect(topology.backend.modesets[1] == 2)
@@ -749,17 +874,17 @@ private final class RecordingSink: OutputPresentationSink {
 
         // The same mode again changes nothing.
         #expect(
-            topology.owner.adoptConfiguration([
+            await topology.owner.adoptConfiguration([
                 OutputConfig(name: "DP-1", mode: OutputMode(width: 1920, height: 1080))
             ]))
         #expect(topology.backend.modesets[1] == 2)
     }
 
-    @Test func aModeTheDisplayDoesNotListKeepsThePreferredOneAndSaysWhy() {
+    @Test func aModeTheDisplayDoesNotListKeepsThePreferredOneAndSaysWhy() async {
         let topology = Topology()
         topology.backend.connect(monitor)
         #expect(
-            topology.owner.adoptConfiguration([
+            await topology.owner.adoptConfiguration([
                 OutputConfig(
                     name: "DP-1", mode: OutputMode(width: 2560, height: 1440, refresh: 120))
             ]))
@@ -772,13 +897,13 @@ private final class RecordingSink: OutputPresentationSink {
         #expect(listed.count == 3)
     }
 
-    @Test func aCustomModeRunsAGeneratedTimingAndPacesToIt() {
+    @Test func aCustomModeRunsAGeneratedTimingAndPacesToIt() async {
         let topology = Topology()
         let sink = RecordingSink()
         topology.backend.presentationSink = sink
         topology.backend.connect(monitor)
         #expect(
-            topology.owner.adoptConfiguration([
+            await topology.owner.adoptConfiguration([
                 OutputConfig(
                     name: "DP-1",
                     mode: OutputMode(width: 1024, height: 768, refresh: 75, custom: true))
@@ -819,54 +944,54 @@ private final class RecordingSink: OutputPresentationSink {
         #expect(sink.presented.map(\.presentationNs) == [1_000_000_000 + 13_351_135])
     }
 
-    @Test func aDisplayToolSelectsAListedModeAndAKeptCustomModeIsNotSetAgain() {
+    @Test func aDisplayToolSelectsAListedModeAndAKeptCustomModeIsNotSetAgain() async {
         let topology = Topology()
         topology.backend.connect(monitor)
-        #expect(topology.owner.adoptConfiguration([]))
+        #expect(await topology.owner.adoptConfiguration([]))
         #expect(
-            topology.owner.apply([
+            await topology.owner.apply([
                 OutputConfigurationRequest(
                     outputID: 1, enabled: true,
                     mode: OutputMode(width: 1920, height: 1080, refresh: 60, custom: true))
-            ]))
+            ]) == .succeeded)
         #expect(topology.state(1)?.mode.pixelWidth == 1920)
         #expect(topology.state(1)?.customMode == false)
         #expect(topology.backend.modesets[1] == 2)
 
         let custom = OutputMode(width: 1024, height: 768, refresh: 75, custom: true)
         #expect(
-            topology.owner.apply([
+            await topology.owner.apply([
                 OutputConfigurationRequest(outputID: 1, enabled: true, mode: custom)
-            ]))
+            ]) == .succeeded)
         #expect(topology.backend.modesets[1] == 3)
         // A tool selects the custom mode it is shown, at the refresh the
         // timing achieves: the timing already running is kept.
         let shown = OutputMode(width: 1024, height: 768, refresh: 74.9, custom: true)
         #expect(
-            topology.owner.apply([
+            await topology.owner.apply([
                 OutputConfigurationRequest(outputID: 1, enabled: true, mode: shown)
-            ]))
+            ]) == .succeeded)
         #expect(topology.backend.modesets[1] == 3)
         // A tool that only moves the output keeps its mode.
         #expect(
-            topology.owner.apply([
+            await topology.owner.apply([
                 OutputConfigurationRequest(outputID: 1, enabled: true, positionX: 100, positionY: 0)
-            ]))
+            ]) == .succeeded)
         #expect(topology.backend.modesets[1] == 3)
         #expect(topology.state(1)?.mode.pixelWidth == 1024)
     }
 
-    @Test func aModeNoTimingFitsRejectsTheWholeConfiguration() {
+    @Test func aModeNoTimingFitsRejectsTheWholeConfiguration() async {
         let topology = Topology()
         topology.backend.connect(monitor)
-        #expect(topology.owner.adoptConfiguration([]))
+        #expect(await topology.owner.adoptConfiguration([]))
         let requests = [
             OutputConfigurationRequest(
                 outputID: 1, enabled: true,
                 mode: OutputMode(width: 70_000, height: 70_000, refresh: 60, custom: true))
         ]
         #expect(topology.owner.rejection(requests) == .modeUnavailable)
-        #expect(!topology.owner.apply(requests))
+        #expect(await topology.owner.apply(requests) == .failed)
         #expect(topology.backend.modesets[1] == 1)
     }
 }
