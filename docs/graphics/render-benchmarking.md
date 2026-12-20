@@ -306,7 +306,8 @@ Each session had 25 successful attachment imports, 13 on one buffer
 and 12 on the other. The two first imports averaged 198 and 187 µs
 per session. The 23 repeat calls per session had medians of 36.7 and
 36.8 µs. These spans include the renderer's whole import request.
-They do not count Vulkan object creations. All 50 uses named an
+That build did not count Vulkan object creations, which
+[client imports](#client-imports) now do. All 50 uses named an
 acquire and retired, with 48 final buffer release events. Each session
 ended without a recorded wire release for its last use. Do not assume
 the client received an event during teardown. Across both sessions
@@ -1076,7 +1077,8 @@ display, capture and client costs separate and report the session total.
 
 For warm import counts, touch every buffer through each measured use
 before starting the steady interval. Change its pixel pattern on every
-reuse. Repeat under pressure with eviction as a separate workload.
+reuse. Repeat under pressure with eviction as a separate workload
+([client imports](#client-imports)).
 For plane experiments measure probes per frame on repeated rejection,
 change one input and verify renewed eligibility. Replay the same content and overlay timing against
 full composition. Compare the first changed frame and the first restored
@@ -1092,6 +1094,63 @@ the reason a configuration stays unqualified. For example, a full
 3840 × 2160 conversion at 120 Hz with one 8-byte RGBA16F read and one
 4-byte write per pixel represents 11.94 GB/s of nominal payload. Caches,
 compression and other reads can change actual traffic.
+
+#### Client imports
+
+The renderer counts the work behind each client DMA-BUF. Inside each
+`renderer.buffer_probe` and `renderer.buffer_import` span it plots
+`frame.created` for Vulkan images bound to imported memory, `frame.reused`
+for an idle import of the same allocation, `frame.wrapped` for Graphite
+images and `frame.duplicates` for descriptors duplicated for an import.
+After each request and release pass it plots what the device holds:
+`swift.renderer.import.held`, `idle`, `orphaned`, `bytes` and the running
+total of `evictions`. An orphaned import is idle after its client
+destroyed the buffer, and it keeps the allocation alive. A
+`display.client_framebuffer` span marks each KMS framebuffer added for a
+client buffer. `nucleus_imports` carries the counts per attachment and
+the probe's own creation as `probe_created`.
+
+```sh
+collider test session-seat.linux-x86_64 --trace --filter ClientImportTests
+```
+
+`nativePoolsReattachTheirImages` rotates the native client's three
+explicit-sync images in one window and then in ten. A small marker moves
+every frame, so each reuse carries new pixels. Ten windows keep more idle
+images than the eight imports the device retains.
+`reattachedAndFreshGPUImages` alternates two GPU images from a wire
+client, then allocates a new image of the same size for every commit.
+Separate the workloads by process and by the `start_ns` and `end_ns`
+each test reports. Count a buffer's first observed use as cold.
+
+A virtual KMS run on the RTX 4090 on December 20 established the counts
+alone:
+
+| Attachment | Probe creations | Created | Reused | Wrapped | Duplicates |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| First use of a buffer | 1 | 1 | 0 | 1 | 1 |
+| Later use of an idle import | 0 | 0 | 1 | 1 | 0 |
+| Later use after eviction | 0 | 1 | 0 | 1 | 1 |
+| Fresh allocation | 1 | 1 | 0 | 1 | 1 |
+
+- A buffer's first attachment imports its allocation twice. The probe
+  at buffer creation builds a complete import and drops it, and the
+  attachment builds another.
+- Every attachment wraps a new Graphite image, including one whose
+  import the device reused.
+- All clients share the eight idle imports. Ten animating windows evicted
+  continually, and each evicted buffer was imported again at its next
+  attachment.
+- An idle import outlives its buffer until the next release pass. The
+  fresh-allocation client kept one orphaned import at a time.
+- On `nvidia-drm` the scanout renderer keeps no client buffer, so it adds
+  no client framebuffer and duplicates no descriptor for KMS. Count
+  framebuffer additions on a driver with qualified client scanout.
+
+The timed run on the physical display is outstanding. It records cold
+and warm import and probe time, compositor CPU time and missed targets
+for each workload. [Display composition Phase 2](../desktop/compositor/display-composition-plan.md#phase-2--keep-imports-for-the-lifetime-of-reusable-storage)
+starts from these counts.
 
 ## Wayland protocol measurements
 

@@ -40,8 +40,9 @@ final class GPUDeliveryImages {
     static let format: UInt32 = 0x3432_5258
 
     private var device: VulkanDevice
-    private let first: GPUTexture
-    private let second: GPUTexture
+    private var first: GPUTexture
+    private var second: GPUTexture
+    private let image: TextureDescriptor
     private let width: Int
     private let height: Int
 
@@ -60,8 +61,16 @@ final class GPUDeliveryImages {
         first = try device.makeTexture(image)
         second = try device.makeTexture(image)
         self.device = device
+        self.image = image
         self.width = width
         self.height = height
+    }
+
+    /// Replace one image with a new allocation. The client keeps no
+    /// reference to the old one, which the compositor may still hold.
+    func reallocate(second odd: Bool) throws {
+        let texture = try device.makeTexture(image)
+        if odd { second = texture } else { first = texture }
     }
 
     /// Fill one image with an XRGB `color` and wait until the GPU has.

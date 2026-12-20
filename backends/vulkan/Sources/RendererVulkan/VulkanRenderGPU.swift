@@ -41,6 +41,36 @@ extension VkRequirements.PresentationMode {
     var identity: AnyObject?
 }
 
+/// What the device did to show client DMA-BUFs since it started, each a
+/// running total.
+package struct ClientImportCounts: Equatable, Sendable {
+    /// Allocations imported to show them: an image bound to imported memory.
+    package var imports: UInt64 = 0
+    /// Attachments that took an idle import of their allocation instead.
+    package var reuses: UInt64 = 0
+    /// Allocations imported only to learn that they import, then dropped.
+    package var probes: UInt64 = 0
+    /// Images wrapped for the recorder, one per attachment shown.
+    package var wraps: UInt64 = 0
+    /// Descriptors duplicated for imports.
+    package var duplicates: UInt64 = 0
+    /// Idle imports dropped to keep the idle set bounded.
+    package var evictions: UInt64 = 0
+}
+
+/// The client imports a device holds now.
+package struct ClientImportResidency: Equatable, Sendable {
+    /// Imports of attachments shown now or still retiring.
+    package var held = 0
+    /// Imports idle for a later attachment of their allocation.
+    package var idle = 0
+    /// Idle imports whose buffer its client has destroyed. Each keeps the
+    /// allocation alive until the next release pass drops it.
+    package var orphaned = 0
+    /// The size of every allocation the device holds an import of.
+    package var bytes = 0
+}
+
 // Both integrations draw on a device. Only Linux receives external
 // images and staged uploads or hands an image to scanout.
 package typealias VulkanDeviceCapabilities =
@@ -93,16 +123,32 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
     @safe private final class ClientStorage {
         let image: VkOwned<VK.Image>
         weak var identity: AnyObject?
+        /// The size of the allocation the image is bound to.
+        let bytes: Int
 
-        init(_ image: consuming VkOwned<VK.Image>, identity: AnyObject?) {
+        init(_ image: consuming VkOwned<VK.Image>, identity: AnyObject?, bytes: Int) {
             self.image = image
             self.identity = identity
+            self.bytes = bytes
         }
     }
 
     /// Only completed imports enter this list. Bound idle storage across
     /// all clients, including clients cycling through new buffers forever.
     private var idleImports: [ClientStorage] = []
+    package private(set) var clientImports = ClientImportCounts()
+
+    /// The client imports the device holds now, counted on each call.
+    package var clientImportResidency: ClientImportResidency {
+        var residency = ClientImportResidency()
+        let held =
+            importedSurfaceImages.values.map(\.storage) + retiredSurfaceImages.map(\.image.storage)
+        residency.held = held.count
+        residency.idle = idleImports.count
+        residency.orphaned = idleImports.count { $0.identity == nil }
+        residency.bytes = (held + idleImports).reduce(0) { $0 + $1.bytes }
+        return residency
+    }
 
     /// One attachment, including the allocation borrowed by its Graphite
     /// image. A direct frame can admit new copies after the client has
@@ -399,16 +445,24 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         if let identity = commit.identity,
             let index = idleImports.firstIndex(where: { $0.identity === identity })
         {
+            clientImports.reuses &+= 1
             return idleImports.remove(at: index)
         }
         let image = commit.allocation
         guard
-            let descriptor = Self.duplicatedImportDescriptor(
+            let descriptor = duplicatedImportDescriptor(
                 fd: image.fd, width: image.width, height: image.height,
-                drmFormat: image.drmFormat, modifier: image.modifier, planes: image.planes),
-            let imported = importDmaBufImage(device: device, descriptor: descriptor)
+                drmFormat: image.drmFormat, modifier: image.modifier, planes: image.planes)
         else { return nil }
-        return ClientStorage(imported, identity: commit.identity)
+        // A DMA-BUF seeks to its end at its size. The import consumes the
+        // duplicates, so measure them first.
+        let bytes = Set(descriptor.planes.map(\.fd)).reduce(0) {
+            $0 + max(0, Int(lseek($1, 0, SEEK_END)))
+        }
+        clientImports.imports &+= 1
+        guard let imported = importDmaBufImage(device: device, descriptor: descriptor)
+        else { return nil }
+        return ClientStorage(imported, identity: commit.identity, bytes: bytes)
     }
 
     package func importClientImage(
@@ -442,6 +496,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         // image samples as opaque whatever they hold.
         unsafe sampling.alphaUndefined = !DrmFourcc.hasAlpha(image.drmFormat)
         let wrapped = unsafe recorder.wrapBackendImage(sampling)
+        clientImports.wraps &+= 1
         // The imported VkImage drops here (VkOwned deinit) when the wrap failed.
         guard unsafe wrapped.isValid() else {
             logFailure("graphite-wrap")
@@ -464,17 +519,18 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         guard width > 0, height > 0, !planes.isEmpty,
             sampledDmaBufFormats.contains(
                 DmaBufFormatModifier(format: drmFormat, modifier: modifier)),
-            let descriptor = Self.duplicatedImportDescriptor(
+            let descriptor = duplicatedImportDescriptor(
                 fd: fd, width: width, height: height, drmFormat: drmFormat,
                 modifier: modifier, planes: planes)
         else { return false }
+        clientImports.probes &+= 1
         return importDmaBufImage(device: device, descriptor: descriptor) != nil
     }
 
     /// A sampled-image import descriptor over duplicates of the caller's fds,
     /// one duplicate per distinct source fd. The import consumes the duplicates;
     /// nil means duplication failed and every duplicate made so far is closed.
-    private static func duplicatedImportDescriptor(
+    private func duplicatedImportDescriptor(
         fd: Int32, width: UInt32, height: UInt32, drmFormat: UInt32, modifier: UInt64,
         planes: [DmaBufPlane], use: DmaBufImageUse = .sampled
     ) -> DmaBufImageDescriptor? {
@@ -489,6 +545,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
                     for duplicate in importedFdBySource.values { close(duplicate) }
                     return nil
                 }
+                clientImports.duplicates &+= 1
                 importedFdBySource[sourceFd] = imported
             }
             importPlanes.append(
@@ -524,7 +581,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
             return nil
         }
         guard
-            let descriptor = Self.duplicatedImportDescriptor(
+            let descriptor = duplicatedImportDescriptor(
                 fd: fd, width: width, height: height, drmFormat: drmFormat,
                 modifier: modifier, planes: planes, use: .renderTarget)
         else { return nil }
@@ -638,7 +695,10 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         for retired in completed {
             let storage = retired.image.storage
             guard storage.identity != nil else { continue }
-            if idleImports.count == 8 { idleImports.removeFirst() }
+            if idleImports.count == 8 {
+                idleImports.removeFirst()
+                clientImports.evictions &+= 1
+            }
             idleImports.append(storage)
         }
         let releasedIDs = completed.map(\.releaseID)

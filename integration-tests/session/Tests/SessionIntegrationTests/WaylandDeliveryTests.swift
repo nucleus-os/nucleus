@@ -38,10 +38,14 @@ final class DeliveryClient {
     private var inbox: [WireMessage] = []
     private var image: OwnedTestFD?
     private var gpuImages: GPUDeliveryImages?
+    /// Whether each commit from the third on carries a GPU image allocated
+    /// for it, in place of the one that turn last used.
+    private let freshImages: Bool
     private var capture: OwnedTestFD?
     /// The buffer on the wire. A client of GPU images holds a second one at
     /// the id before it.
     private let imageId: UInt32
+    private static let dmabufManager: UInt32 = 14
     private var feedbackId: UInt32 { imageId + 1 }
     private var copyId: UInt32 { imageId + 2 }
     private var frameNumber = 0
@@ -60,12 +64,13 @@ final class DeliveryClient {
 
     init(
         _ session: TestSession, width: Int, height: Int, verifyPixels: Bool, alpha: Bool = false,
-        fill: UInt32? = nil, gpu: Bool = false
+        fill: UInt32? = nil, gpu: Bool = false, freshImages: Bool = false
     )
         throws
     {
-        try #require(!(alpha && gpu))
+        try #require(!(alpha && gpu) && (gpu || !freshImages))
         imageId = alpha ? 17 : gpu ? 16 : 15
+        self.freshImages = freshImages
         self.verifyPixels = verifyPixels && TestSession.tier == .kms
         self.width = width
         self.height = height
@@ -118,8 +123,7 @@ final class DeliveryClient {
         _ = try event(11, 0)
         if gpu {
             let sharing = try #require(globals.first { $0.interface == "zwp_linux_dmabuf_v1" })
-            gpuImages = try shareImages(
-                manager: 14, global: sharing, color: fill ?? Self.oddColor)
+            gpuImages = try shareImages(global: sharing, color: fill ?? Self.oddColor)
         } else {
             image = try makeBuffer(
                 pool: imageId - 1, width: width, height: height, stride: stride, format: 1)
@@ -130,8 +134,9 @@ final class DeliveryClient {
     /// Draw both GPU images and make a buffer of each. Version 3 of the
     /// protocol lists the layouts the compositor takes as plain events.
     private func shareImages(
-        manager: UInt32, global: (name: UInt32, interface: String, version: UInt32), color: UInt32
+        global: (name: UInt32, interface: String, version: UInt32), color: UInt32
     ) throws -> GPUDeliveryImages {
+        let manager = Self.dmabufManager
         var bind = WireBuilder()
         bind.message(object: 2, opcode: 0) {
             $0.uint(global.name)
@@ -147,32 +152,39 @@ final class DeliveryClient {
         }.map { UInt64($0.u32(4)) << 32 | UInt64($0.u32(8)) }
         inbox.removeAll()
         let images = try GPUDeliveryImages(width: width, height: height, modifiers: modifiers)
+        // A new id never skips one the client has not used, so each
+        // buffer's parameters take the id after it.
         for second in [false, true] {
             images.draw(second: second, color: color)
-            let plane = try images.plane(second: second)
-            let buffer = second ? imageId : imageId - 1
-            let params = buffer + 1
-            var create = WireBuilder()
-            create.message(object: manager, opcode: 1) { $0.newId(params) }
-            create.message(object: params, opcode: 1) {
-                $0.uint(0)
-                $0.uint(plane.offset)
-                $0.uint(plane.stride)
-                $0.uint(UInt32(plane.modifier >> 32))
-                $0.uint(UInt32(truncatingIfNeeded: plane.modifier))
-            }
-            create.message(object: params, opcode: 3) {
-                $0.newId(buffer)
-                $0.int(Int32(width))
-                $0.int(Int32(height))
-                $0.uint(GPUDeliveryImages.format)
-                $0.uint(0)
-            }
-            create.message(object: params, opcode: 0) { _ in }
-            try peer.send(create, fds: plane.file)
-            try deleted(params)
+            try share(images, second: second, params: second ? feedbackId : imageId)
         }
         return images
+    }
+
+    /// Make a buffer of the GPU image just drawn, at the id of its turn,
+    /// through parameters at the free id `params`.
+    private func share(_ images: GPUDeliveryImages, second: Bool, params: UInt32) throws {
+        let plane = try images.plane(second: second)
+        let buffer = second ? imageId : imageId - 1
+        var create = WireBuilder()
+        create.message(object: Self.dmabufManager, opcode: 1) { $0.newId(params) }
+        create.message(object: params, opcode: 1) {
+            $0.uint(0)
+            $0.uint(plane.offset)
+            $0.uint(plane.stride)
+            $0.uint(UInt32(plane.modifier >> 32))
+            $0.uint(UInt32(truncatingIfNeeded: plane.modifier))
+        }
+        create.message(object: params, opcode: 3) {
+            $0.newId(buffer)
+            $0.int(Int32(width))
+            $0.int(Int32(height))
+            $0.uint(GPUDeliveryImages.format)
+            $0.uint(0)
+        }
+        create.message(object: params, opcode: 0) { _ in }
+        try peer.send(create, fds: plane.file)
+        try deleted(params)
     }
 
     /// Replace the SHM allocation on the same surface. The preceding
@@ -302,9 +314,21 @@ final class DeliveryClient {
         if let gpuImages {
             try #require(rows == nil && progress == nil && chart == nil)
             let second = frameNumber.isMultiple(of: 2)
-            gpuImages.draw(second: second, color: color)
             buffer = second ? imageId : imageId - 1
             released = frameNumber == 1 ? nil : second ? imageId - 1 : imageId
+            if freshImages && frameNumber > 2 {
+                // The last presentation released the buffer this turn used.
+                // The feedback's id is free between two presentations.
+                var destroy = WireBuilder()
+                destroy.message(object: buffer, opcode: 0) { _ in }
+                try send(destroy)
+                try deleted(buffer)
+                try gpuImages.reallocate(second: second)
+                gpuImages.draw(second: second, color: color)
+                try share(gpuImages, second: second, params: feedbackId)
+            } else {
+                gpuImages.draw(second: second, color: color)
+            }
         } else {
             try paint(painted, color: color, progress: progress, chart: chart)
         }

@@ -24,6 +24,7 @@ import CompositorDrmC
 internal import NucleusSynchronization
 internal import Renderer
 internal import RendererVulkan
+import Tracy
 
 /// Applies to imported storage only. The compositor allocates its own
 /// primary buffers with GBM scanout usage. NVIDIA's DRM PRIME import and
@@ -231,6 +232,8 @@ final class ClientScanoutBuffer: Sendable {
     }
 
     private func makeFramebuffer() -> DrmFramebuffer? {
+        let zone = Trace.beginZone("display.client_framebuffer")
+        defer { zone.end() }
         var handleBySource: [Int32: GemHandle] = [:]
         var handles: [GemHandle] = []
         for plane in planes {

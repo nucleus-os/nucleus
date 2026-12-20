@@ -395,8 +395,39 @@ package struct RenderDeviceIdentity: Sendable {
     package func pollGpuWork() {
         core.releaseRetiredSnapshots()
         core.pollCaptureWork()
-        if core.gpu.hasRetiringClientImages { core.releaseRetiredGpuResources() }
+        if core.gpu.hasRetiringClientImages {
+            core.releaseRetiredGpuResources()
+            traceClientImportResidency()
+        }
         if core.captureWorkStalled { onCaptureStall.take()?() }
+    }
+
+    // MARK: Client imports
+
+    /// What the device did to show client DMA-BUFs, as running totals.
+    package var clientImports: ClientImportCounts { core.gpu.clientImports }
+
+    /// Plot, inside a request's span, the import work it did since `before`,
+    /// then the imports the device holds.
+    package func traceClientImports(since before: ClientImportCounts) {
+        guard Trace.enabled else { return }
+        let after = core.gpu.clientImports
+        Trace.plot(
+            "frame.created", (after.imports &- before.imports) &+ (after.probes &- before.probes))
+        Trace.plot("frame.reused", after.reuses &- before.reuses)
+        Trace.plot("frame.wrapped", after.wraps &- before.wraps)
+        Trace.plot("frame.duplicates", after.duplicates &- before.duplicates)
+        traceClientImportResidency()
+    }
+
+    private func traceClientImportResidency() {
+        guard Trace.enabled else { return }
+        let residency = core.gpu.clientImportResidency
+        Trace.plot("swift.renderer.import.held", Int64(residency.held))
+        Trace.plot("swift.renderer.import.idle", Int64(residency.idle))
+        Trace.plot("swift.renderer.import.orphaned", Int64(residency.orphaned))
+        Trace.plot("swift.renderer.import.bytes", Int64(residency.bytes))
+        Trace.plot("swift.renderer.import.evictions", core.gpu.clientImports.evictions)
     }
 
     /// Wait for the device to finish every submission.

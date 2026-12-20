@@ -31,11 +31,12 @@ extension CompositorRenderer {
         let zone = Trace.beginZone("renderer.buffer_import")
         defer { zone.end() }
         let buffer = request.buffer
+        let before = clientImports
         if Trace.enabled {
             Trace.plot("frame.buffer", buffer.traceID)
             Trace.plot("frame.use", request.traceUse)
         }
-        return withExtendedLifetime(request) {
+        let imported = withExtendedLifetime(request) {
             let planes = buffer.borrowedPlanes
             return registerSurfaceDmabuf(
                 ImportedClientBuffer(
@@ -46,12 +47,15 @@ extension CompositorRenderer {
                 attachment: attachment,
                 acquireFence: request.acquireFence?.rawValue)
         }
+        traceClientImports(since: before)
+        return imported
     }
 
     /// Whether the renderer can show `buffer`.
     func canImport(_ buffer: RenderDmabuf) -> Bool {
         let zone = Trace.beginZone("renderer.buffer_probe")
         defer { zone.end() }
+        let before = clientImports
         if Trace.enabled { Trace.plot("frame.buffer", buffer.traceID) }
         let importable = withExtendedLifetime(buffer) {
             let planes = buffer.borrowedPlanes
@@ -61,6 +65,7 @@ extension CompositorRenderer {
                 drmFormat: buffer.drmFormat, modifier: buffer.modifier, planes: planes)
         }
         if Trace.enabled { Trace.plot("frame.imported", UInt64(importable ? 1 : 0)) }
+        traceClientImports(since: before)
         return importable
     }
 

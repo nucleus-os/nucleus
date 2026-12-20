@@ -121,7 +121,9 @@ verification below.
    Phase 2 is complete. In Phase 3 the renderer and the display have their
    own threads, and the [runs on each side of that move](graphics/render-benchmarking.md#across-the-ownership-move)
    are frozen. Staging retires [between frames](graphics/render-benchmarking.md#staging-between-frames).
-   Display composition Phases 2 and 3 finish the phase. The other
+   The trace counts the [client import](graphics/render-benchmarking.md#client-imports)
+   work that display composition Phase 2 changes. Its timed run on the
+   physical display precedes that phase, and Phases 2 and 3 finish this one. The other
    controls in Phase 1 of [native render execution](graphics/native-render-execution-plan.md)
    and [display composition](desktop/compositor/display-composition-plan.md)
    freeze before the phase that changes them.
