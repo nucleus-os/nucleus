@@ -246,19 +246,29 @@ func endCommand(p *planner) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	_ = p.record.close()
-	// A planner the test concluded has closed its own.
-	if p.session != nil && p.session.Context().Err() == nil {
-		_ = p.session.Close()
+	for _, held := range p.cached {
+		held.Release()
+	}
+	if p.session != nil {
+		// A planner the test concluded has closed its own, which wrote this.
+		if _, err := os.Stat(filepath.Join(p.session.Dir(), "summary.json")); err != nil {
+			_ = p.session.Close()
+		}
 	}
 	p.session = nil
+}
+
+// endLast ends the checkout's last command, if any.
+func endLast(root string) {
+	if last, ok := commands.Load(root); ok {
+		endCommand(last.(*planner))
+	}
 }
 
 func testPlanner(t *testing.T, root string, baseline role.Baseline, host string, options Options) *planner {
 	t.Helper()
 	options.Workspace, options.Log = root, io.Discard
-	if previous, ok := commands.Load(root); ok {
-		endCommand(previous.(*planner))
-	}
+	endLast(root)
 	p := newPlanner(options, host, baseline, t.TempDir())
 	commands.Store(root, p)
 	t.Cleanup(func() {

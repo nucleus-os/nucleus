@@ -248,8 +248,7 @@ func TestACommandWaitingForItsCheckoutHoldsNothing(t *testing.T) {
 	if err := <-done; !errors.Is(err, context.Canceled) {
 		t.Errorf("the cancelled wait ended with %v", err)
 	}
-	// Its context is cancelled, so its planner's cleanup leaves it to the test.
-	if err := errors.Join(p.session.Close(), checkout.Close()); err != nil {
+	if err := checkout.Close(); err != nil {
 		t.Error(err)
 	}
 }

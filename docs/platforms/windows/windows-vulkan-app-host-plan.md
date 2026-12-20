@@ -102,8 +102,10 @@ outsourcer dedicate to it, and do not say whether a hosted Linux runner that
 downloads the toolset qualifies. They also forbid sharing the software, so no
 public store or cache holds it.
 
-Build with the 14.44 toolset of Visual Studio 2022. The C++ library of Visual
-Studio 2026 requires Clang 22 and Swift 6.4.4 has an older one, so every C++
+CI runs on GitHub's `windows-2025-vs2026` image, which carries the 14.44
+toolset beside Visual Studio 2026's own. Build with 14.44, where Swift's C++
+interoperability compiles and runs on that image. The newer toolset's C++
+library requires Clang 22 and Swift 6.4.4 has an older one, so every C++
 standard header fails there, with or without Nucleus. A client without C++ of
 its own builds with either.
 

@@ -261,6 +261,7 @@ func TestALocalEditIsExplainedDownToItsSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	endLast(root)
 	if err := os.RemoveAll(filepath.Join(account, "products")); err != nil {
 		t.Fatal(err)
 	}
