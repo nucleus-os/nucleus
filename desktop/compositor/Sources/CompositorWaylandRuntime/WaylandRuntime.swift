@@ -48,10 +48,12 @@ package final class WaylandRuntime {
     /// The router graph: every protocol implementation and driver.
     package var routerRuntime: WaylandRouterRuntime { host.runtime }
 
-    /// Destroy every connected Wayland client. Their resources' destroy
-    /// handlers reach the whole router graph, so clients end while it is
-    /// alive: in the compositor's ordered teardown, and at the latest when
-    /// this runtime, the graph's sole owner, is released. Idempotent.
+    /// Destroy every connected Wayland client and hand the memory their images
+    /// were copied into back to the renderer, which ends later. Their
+    /// resources' destroy handlers reach the whole router graph, so clients
+    /// end while it is alive: in the compositor's ordered teardown, and at the
+    /// latest when this runtime, the graph's sole owner, is released.
+    /// Idempotent.
     package func disconnectClients() {
         host.disconnectClients()
     }

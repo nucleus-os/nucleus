@@ -1,11 +1,28 @@
-/// Supplies the memory snapshots are copied into. It answers each request
-/// once, at once or later, with `byteCount` bytes or with nil when it has
-/// none. An answer nobody waits for any more still comes, and the display
-/// reuses or releases the memory.
-package typealias WaylandShmStorageSupplier =
-    @MainActor (
-        _ byteCount: Int, _ answer: @escaping @MainActor ((any WaylandShmStorage)?) -> Void
-    ) -> Void
+/// Supplies the memory snapshots are copied into, and frees it. Both take
+/// time, which the display's owner never waits for.
+package struct WaylandShmStorageSupplier {
+    /// Answers each request once, at once or later, with `byteCount` bytes or
+    /// with nil when it has none. An answer nobody waits for any more still
+    /// comes, and the display reuses or releases the memory.
+    package typealias Request =
+        @MainActor (
+            _ byteCount: Int, _ answer: @escaping @MainActor ((any WaylandShmStorage)?) -> Void
+        ) -> Void
+    /// Runs `free` once, which lets go of memory this supplied, where the
+    /// supplier frees memory. Then calls `freed`, never before this returns.
+    package typealias Release =
+        @MainActor (
+            _ free: @escaping @Sendable () -> Void, _ freed: @escaping @MainActor () -> Void
+        ) -> Void
+
+    let request: Request
+    let release: Release
+
+    package init(request: @escaping Request, release: @escaping Release) {
+        self.request = request
+        self.release = release
+    }
+}
 
 /// What a job needs before its copy can start.
 enum ShmStorageNeed {

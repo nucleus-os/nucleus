@@ -64,6 +64,15 @@ extension DesktopRenderService: CompositorRenderService {
         }
     }
 
+    package func releaseClientStaging(
+        _ free: @escaping @Sendable () -> Void, freed: @escaping @MainActor () -> Void
+    ) {
+        requests.post { [answers] _ in
+            free()
+            answers.add(freed)
+        }
+    }
+
     package func importShm(_ id: UInt32, upload: ClientUpload, content: UInt64) {
         requests.post {
             $0.registerClientUpload(

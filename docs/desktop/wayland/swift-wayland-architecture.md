@@ -173,21 +173,29 @@ The [snapshot cache](../../../bindings/wayland/Sources/WaylandServer/WaylandShmS
 sets aside renderer slots on eviction, disconnect and storage supplier
 replacement. Include slots returned after disconnect by the last reader.
 After [arming outputs](../../../desktop/compositor/Sources/RenderServerRuntime/CompositorRuntime.swift),
-start a serial batch only when every output clock is idle and the
+start freeing them only when every output clock is idle and the
 [workers](../../../bindings/wayland/Sources/WaylandServer/WaylandShmWorkers.swift)
 have no queued or active snapshot reads on any connection. An active
 read includes a reply waiting in the mailbox, even after cancellation.
 Cancelling a queued read removes it immediately. Pool validation and
-capture writes alone leave cleanup eligible. Destruction can contend
-with texture allocation even from another thread. Transfer
-the destination mapping and its backing storage together. The Vulkan
-buffer retains its device.
-Release both resources before notifying the main actor to return the
-byte and slot charges. These limits bound outstanding retirements.
-A shortage of credit starts a batch at once, beside output work and
-reads. Short jobs are considered again when the batch completes. Only
-shutdown waits for the queue, which never waits for the actor or for a
-client file. No path takes a slot from a reader.
+capture writes alone leave cleanup eligible.
+
+The supplier of a slot's memory frees it. In the compositor that is the
+renderer, whose thread also allocates staging and reads it, so the three
+never contend for the driver. The cache hands it one slot at a time, so a
+frame waits behind one slot at most, and goes on until none set aside is
+left. Transfer the destination mapping and its backing storage together.
+The Vulkan buffer retains its device. The byte and slot charges return to
+the actor once both are released. These limits bound outstanding
+retirements. A shortage of credit starts at once, beside output work and
+reads, and each slot freed lets the short jobs be considered again. No
+path takes a slot from a reader.
+
+Shutdown [disconnects the clients](../../../desktop/compositor/Sources/RenderServerRuntime/CompositorBringup.swift)
+and stops the cache while the renderer still runs. The cache hands back
+every slot and returns all credit without waiting for the memory. A slot
+still read then follows when its reader lets go. Without a renderer the
+display frees what is left itself.
 
 An idle slot can supply unchanged rows only when its last successful
 [generation](../../../bindings/wayland/Sources/WaylandServer/WaylandShmUpdate.swift)

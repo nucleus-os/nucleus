@@ -166,6 +166,10 @@ final class WaylandScheduler {
         storage?.releaseRetiredStorage()
     }
 
+    func stopSnapshots() {
+        storage?.snapshots.stop()
+    }
+
     func shmWorkers() -> ShmWorkers? {
         if let storage { return storage }
         guard let workers = ShmWorkers(scheduler: self, workerCount: copyWorkers) else {

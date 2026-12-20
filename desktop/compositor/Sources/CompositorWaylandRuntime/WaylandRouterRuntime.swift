@@ -88,13 +88,24 @@ package final class WaylandRouterRuntime {
         router.display.setGlobalFilter(allowsGlobal)
         let server = model.server
         // Client images are copied into the renderer's staging, which it
-        // transfers from. Without a renderer they stay in the display.
-        router.display.shmStorage = { [weak server] byteCount, answer in
-            guard let renderService = server?.renderService else { return answer(nil) }
-            renderService.requestClientStaging(byteCount: byteCount) {
-                answer($0.map(RendererShmStorage.init))
-            }
-        }
+        // transfers from and frees. Without a renderer they stay in the
+        // display, and what an ended one left is freed here: no other work on
+        // its device is left to hold up.
+        router.display.shmStorage = WaylandShmStorageSupplier(
+            request: { [weak server] byteCount, answer in
+                guard let renderService = server?.renderService else { return answer(nil) }
+                renderService.requestClientStaging(byteCount: byteCount) {
+                    answer($0.map(RendererShmStorage.init))
+                }
+            },
+            release: { [weak server] free, freed in
+                guard let renderService = server?.renderService else {
+                    free()
+                    Task { freed() }
+                    return
+                }
+                renderService.releaseClientStaging(free, freed: freed)
+            })
         let feeder = SceneFeeder(author: author, model: model)
 
         // Protocol impls.

@@ -1123,10 +1123,9 @@ everything in the frame is sampled at that presentation's time.
   Events arm nothing they leave waiting; one-shot requests (input, damage)
   are flags in the clocks. A frame that draws nothing new therefore never
   strands an animation. When all clocks are idle after arming and no
-  Wayland SHM snapshot read is queued or active, dispatch
-  [retired staging storage](../desktop/wayland/swift-wayland-architecture.md#returning-memory)
-  for destruction. A shortage of credit starts it at once, and only shutdown
-  waits for it.
+  Wayland SHM snapshot read is queued or active, have the renderer free
+  [retired staging storage](../desktop/wayland/swift-wayland-architecture.md#returning-memory).
+  A shortage of credit starts it at once, and nothing waits for it.
 - **The platform supplies every target.** The compositor's output clock
   reads DRM page flips and the mode's timings, and latches client commits
   at its repaint deadline: the vblank less the slowest composition of the

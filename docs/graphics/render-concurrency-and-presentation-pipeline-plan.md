@@ -308,10 +308,10 @@ Retire shared buffers after the last output, capture or submission use.
 ## Phase 3 — Separate rendering, GPU submission and display ownership
 
 Work in this order. The request and outcome contract is in place, the
-renderer runs on [its own thread](#the-render-owner) and nothing waits for
-it while it is stopped. Give it the release of staging memory. Then
-move the display owner and run the driver stall. The display owner waits
-on [its own ring](native-render-qualification.md#reactor-resume-after-idle).
+renderer runs on [its own thread](#the-render-owner), frees the staging
+memory it allocates there, and nothing waits for it while it is stopped.
+Move the display owner next, then run the driver stall. The display owner
+waits on [its own ring](native-render-qualification.md#reactor-resume-after-idle).
 Finish the three ownership baselines in Phase 1 before comparing executors.
 
 ### Frame requests and replies
@@ -428,7 +428,14 @@ outlives it, how an idle thread wakes, that an ended thread finishes and
 goes, and that answers wait for a turn. The [readiness tests](../../desktop/compositor/Tests/CompositorRenderRuntimeTests/OutputReadinessTests.swift)
 let an output turn ready before the reply that says it could not take a
 frame. On December 20, 2026 the DRM lane and the virtual sessions passed on
-the RTX 4090 with the renderer on its thread.
+the RTX 4090 with the renderer on its thread. The thread's tests and the
+[snapshot storage tests](../../bindings/wayland/Tests/WaylandServerTests/WaylandShmReuseTests.swift)
+also run under the thread sanitizer.
+
+The same thread allocates, reads and [frees the staging](../desktop/wayland/swift-wayland-architecture.md#returning-memory)
+of client images. In a virtual session's trace on December 20, 2026 every
+release ran there, at shutdown too, where the main actor had spent up to
+41 ms on the last ones.
 
 The [stall test](../../integration-tests/session/Tests/SessionIntegrationTests/RendererStallTests.swift)
 stops that thread alone in the shipped compositor, between two frames, while
@@ -452,7 +459,7 @@ output to advance. Keep these tests independent of GPU speed. Measure
 service tails on physical outputs against the frozen workload separately.
 
 A renderer stopped between frames holds no driver lock, so that test alone
-cannot prove independence. Destroying staging on a worker has already
+cannot prove independence. Destroying staging on a worker of its own
 [overlapped an upload](native-render-qualification.md#staging-destruction-at-output-idle)
 with lock waits on the main thread. Repeat the stall with the render
 owner churning image and staging allocation, upload and destruction on
@@ -485,14 +492,14 @@ Phase 6 moves scheduling. Keep its decisions independent of mutable GPU
 state. Phase 4 hands pure preparation to bounded workers. Phase 8 decides
 where independent recording pays for itself.
 
-The same owner allocates the staging that client copiers fill. The Wayland
-owner keeps the charges and requests each slot, bounds granted, idle and
-retiring storage by bytes and slots, and waits for none of it while the
-desktop runs. The release remains: the [snapshot cache](../../bindings/wayland/Sources/WaylandServer/WaylandShmSnapshot.swift)
-destroys memory on its own queue, once every output is idle or credit is
-short. The device owner orders destruction with allocation and upload.
-Retire in bounded batches that progress during continuous output work
-without delaying an urgent frame. Remove the idle-only batch.
+The same owner allocates and frees the staging that client copiers fill, in
+one order with the uploads that read it. The Wayland owner keeps the
+charges and requests each slot, bounds granted, idle and retiring storage
+by bytes and slots, and waits for none of it. Its [snapshot cache](../../bindings/wayland/Sources/WaylandServer/WaylandShmSnapshot.swift)
+hands slots back one at a time, once every output is idle or credit is
+short. That trigger remains: have retirement progress during continuous
+output work without delaying an urgent frame, and remove the wait for
+idle outputs.
 
 Keep copiers, image layout, reuse rules and idle-only retirement fixed
 until the executor comparison is frozen. Then change the retirement policy

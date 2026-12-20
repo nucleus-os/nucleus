@@ -233,6 +233,12 @@ package protocol CompositorRenderService: AnyObject {
     /// gets it to reuse or let go of.
     func requestClientStaging(
         byteCount: Int, answer: @escaping @MainActor ((any ClientStaging)?) -> Void)
+    /// Run `free`, which lets go of staging this service granted, where the
+    /// renderer makes and reads it, so freeing device memory never contends
+    /// with either. `freed` follows it. A renderer that ended first only lets
+    /// go of `free`.
+    func releaseClientStaging(
+        _ free: @escaping @Sendable () -> Void, freed: @escaping @MainActor () -> Void)
     /// Show `upload`, an image in staging this service granted, on client surface
     /// `id` from the next frame. The renderer keeps the upload's lease until
     /// its transfer completes, and its receipt says what became of it.

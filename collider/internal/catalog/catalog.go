@@ -358,6 +358,8 @@ var sanitized = []struct {
 	{sanitizer: "undefined", name: "compositor-wayland-release", product: "CompositorWaylandRuntimeTests", suite: "WaylandRuntimeReleaseTests"},
 	{sanitizer: "undefined", name: "shell-wire-boundaries", product: "WindowClientInputIntegrationTests", suite: "NucleusDesktopTextInputWireTests"},
 	{sanitizer: "thread", name: "vulkan-ownership", product: "VulkanTests", suite: "VulkanOwnershipTests"},
+	{sanitizer: "thread", name: "compositor-render-thread", product: "CompositorRendererLinuxTests", suite: "RenderThreadTests"},
+	{sanitizer: "thread", name: "wayland-resource-ownership", product: "WaylandServerTests", suite: "WaylandResourceOwnershipTests"},
 	{sanitizer: "thread", name: "harnesses", executables: []string{
 		"CoreThreadSanitizerHarness", "LinuxThreadSanitizerHarness",
 		"RenderServerThreadSanitizerHarness", "ShellThreadSanitizerHarness",

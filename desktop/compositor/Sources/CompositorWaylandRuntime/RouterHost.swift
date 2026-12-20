@@ -88,9 +88,11 @@ package final class RouterHost {
     }
 
     /// Destroys every connected client while the graph their resources'
-    /// destroy handlers reach is alive. Idempotent.
+    /// destroy handlers reach is alive, and returns the renderer's memory while
+    /// there is a renderer to free it. Idempotent.
     func disconnectClients() {
         runtime.router.display.destroyClients()
+        runtime.router.display.stopSnapshots()
     }
 
     /// The display's highest charge on each account beside its limit.

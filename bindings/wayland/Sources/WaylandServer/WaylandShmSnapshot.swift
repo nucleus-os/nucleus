@@ -1,4 +1,3 @@
-import Dispatch
 import Glibc
 import NucleusSynchronization
 import Tracy
@@ -7,8 +6,8 @@ import WaylandSocketC
 /// Memory the display's owner supplies for snapshots, so that a consumer
 /// reads a client's image where the copier wrote it. A copier maps
 /// `descriptor` writable and the display maps it readable. The memory keeps
-/// its size and outlives every snapshot written into it.
-/// Final release of idle storage can run on the cache's retirement queue.
+/// its size and outlives every snapshot written into it. Its supplier frees
+/// it, wherever it does that.
 @MainActor
 package protocol WaylandShmStorage: AnyObject, Sendable {
     var descriptor: Int32 { get }
@@ -83,27 +82,41 @@ final class ShmSnapshotCache {
         let credit: ShmStorageCredit
         /// The supplied memory the destination writes, nil for a sealed file.
         let memory: (any WaylandShmStorage)?
+        /// Frees the supplied memory.
+        let release: WaylandShmStorageSupplier.Release?
         let destination: ShmDestination
         var generation: WaylandShmUpdate.Generation?
         var accounts: WaylandAccounts { credit.accounts }
         var capacity: Int { credit.bytes }
 
+        /// A slot in a sealed file.
         @MainActor
-        init(credit: ShmStorageCredit, memory: (any WaylandShmStorage)?) {
+        init(credit: ShmStorageCredit) {
+            self.credit = credit
+            memory = nil
+            release = nil
+            destination = ShmDestination(capacity: credit.bytes)
+        }
+
+        @MainActor
+        init(
+            credit: ShmStorageCredit, memory: any WaylandShmStorage,
+            release: @escaping WaylandShmStorageSupplier.Release
+        ) {
             self.credit = credit
             self.memory = memory
-            destination =
-                memory.map { ShmDestination(capacity: credit.bytes, supplied: $0.descriptor) }
-                ?? ShmDestination(capacity: credit.bytes)
+            self.release = release
+            destination = ShmDestination(capacity: credit.bytes, supplied: memory.descriptor)
         }
     }
 
     private var idle: [Slot] = []
+    /// Supplied slots set aside, until `releaseRetiredStorage`.
     private var pending: [Slot] = []
     var hasPendingRetirements: Bool { !pending.isEmpty }
-    private let retirement = DispatchQueue(label: "org.nucleus.wayland.snapshot-retirement")
-    private var sequence: UInt64 = 0
-    private var retiring: [UInt64: [ShmStorageCredit]] = [:]
+    /// Slots to free next, and the credit of the one being freed.
+    private var retiring: [Slot] = []
+    private var beingFreed: ShmStorageCredit?
     /// Requests whose job was cancelled before the supplier answered.
     private var abandoned: [ShmStorageRequest] = []
     private var stopped = false
@@ -120,53 +133,70 @@ final class ShmSnapshotCache {
         if slot.memory != nil { pending.append(slot) }
     }
 
-    /// Device memory destruction can contend with the next upload even
-    /// off the main thread. Start it between bursts of output work, or at
-    /// once for a job short of credit. Keep the credit on the actor to bound
-    /// queued and in-progress storage.
+    /// Freeing device memory holds up the supplier's next upload or frame.
+    /// Start it between bursts of output work, or at once for a job short of
+    /// credit. Keep the credit on the actor to bound queued and in-progress
+    /// storage.
     func releaseRetiredStorage() {
-        guard !pending.isEmpty else { return }
-        sequence += 1
-        let id = sequence
-        retiring[id] = pending.map(\.credit)
-        // Clear the payload explicitly before posting completion. Dispatch
-        // may retain the work item's captures after its body returns.
-        let payload = Lock(pending.map { ($0.destination, $0.memory) })
+        retiring += pending
         pending.removeAll(keepingCapacity: true)
-        retirement.async { [weak self] in
-            Trace.zone("Wayland staging destruction") {
-                payload.withLock { $0.removeAll() }
-            }
-            // A task runs on the actor, so dropping the charges gives them
-            // back before the notice. Their release could otherwise be put
-            // off past it.
-            Task { @MainActor [weak self] in
-                self?.retiring[id] = nil
-                self?.creditReturned?()
-            }
+        freeNext()
+    }
+
+    /// Free one slot at a time, so whatever the supplier is asked for
+    /// meanwhile waits for one at most.
+    private func freeNext() {
+        guard beingFreed == nil, let next = takeRetiring() else { return }
+        beingFreed = next.credit
+        next.release(next.free) { [weak self] in
+            guard let self else { return }
+            beingFreed = nil
+            creditReturned?()
+            freeNext()
         }
+    }
+
+    /// The next slot to free, as the call that frees it. Once this returns
+    /// only that call holds the memory and its mapping, so they go where it
+    /// runs, or where it is dropped if the supplier is gone.
+    private func takeRetiring() -> (
+        credit: ShmStorageCredit, release: WaylandShmStorageSupplier.Release,
+        free: @Sendable () -> Void
+    )? {
+        guard !retiring.isEmpty else { return nil }
+        let slot = retiring.removeFirst()
+        guard let memory = slot.memory, let release = slot.release else {
+            preconditionFailure("a sealed file has nothing to free")
+        }
+        let payload = Lock<(ShmDestination, any WaylandShmStorage)?>((slot.destination, memory))
+        return (
+            slot.credit, release,
+            {
+                Trace.zone("Wayland staging destruction") { payload.withLock { $0 = nil } }
+            }
+        )
     }
 
     private func discardIdle() {
         while let slot = idle.popLast() { retire(slot) }
     }
 
-    /// Only shutdown waits for the queue, which never waits for the actor.
-    /// Completion callbacks arriving after a drain cannot release a newer
-    /// slot's charges.
-    private func drainRetirements() {
-        releaseRetiredStorage()
-        guard !retiring.isEmpty else { return }
-        Trace.zone("Wayland staging drain") { retirement.sync {} }
-        retiring.removeAll()
-    }
+    isolated deinit { stop() }
 
-    isolated deinit { drainRetirements() }
-
+    /// Hand every idle slot back, and each other once its reader lets go.
     func stop() {
         stopped = true
         discardIdle()
-        drainRetirements()
+        handBack()
+        beingFreed = nil
+    }
+
+    /// Nobody takes credit any more, so it returns at once and nothing waits
+    /// for the memory.
+    private func handBack() {
+        retiring += pending
+        pending.removeAll()
+        while let next = takeRetiring() { next.release(next.free) {} }
     }
 
     func idleBytes(for accounts: WaylandAccounts) -> Int {
@@ -176,8 +206,8 @@ final class ShmSnapshotCache {
     /// Credit that returns without a reader letting go of its image: storage
     /// set aside or being freed, and memory owed to cancelled jobs.
     private func returning(to accounts: WaylandAccounts?) -> (bytes: Int, slots: Int) {
-        let credits =
-            pending.map(\.credit) + retiring.values.joined() + abandoned.compactMap(\.credit)
+        var credits = (pending + retiring).map(\.credit) + abandoned.compactMap(\.credit)
+        if let beingFreed { credits.append(beingFreed) }
         return credits.reduce(into: (bytes: 0, slots: 0)) { total, credit in
             guard accounts == nil || credit.accounts === accounts else { return }
             total.bytes += credit.bytes
@@ -261,29 +291,38 @@ final class ShmSnapshotCache {
     ) -> ShmStorageAdmission {
         if Trace.enabled { Trace.plot("Wayland snapshot allocated bytes", Int64(credit.bytes)) }
         guard let supplier else {
-            let slot = Slot(credit: credit, memory: nil)
+            let slot = Slot(credit: credit)
             return .held(.image(WaylandShmSnapshot(slot: slot, cache: self, metadata: metadata)))
         }
         let request = ShmStorageRequest(credit: credit, metadata: metadata)
-        supplier(credit.bytes) { [weak self] memory in self?.answer(request, with: memory) }
+        supplier.request(credit.bytes) { [weak self, release = supplier.release] memory in
+            self?.answer(request, with: memory, release: release)
+        }
         guard let image = request.image else { return .asked(request) }
         request.image = nil
         return .held(.image(image))
     }
 
-    private func answer(_ request: ShmStorageRequest, with memory: (any WaylandShmStorage)?) {
-        guard let credit = request.credit.take() else {
-            preconditionFailure("snapshot memory was answered twice")
+    private func answer(
+        _ request: ShmStorageRequest, with memory: (any WaylandShmStorage)?,
+        release: @escaping WaylandShmStorageSupplier.Release
+    ) {
+        func makeSlot() -> Slot {
+            guard let credit = request.credit.take() else {
+                preconditionFailure("snapshot memory was answered twice")
+            }
+            guard let memory else { return Slot(credit: credit) }
+            return Slot(credit: credit, memory: memory, release: release)
         }
         if let index = abandoned.firstIndex(where: { $0 === request }) {
             abandoned.remove(at: index)
             // Keep no reference: a slot nobody can use gives its credit back
             // before the notice.
-            recycle(Slot(credit: consume credit, memory: memory))
+            recycle(makeSlot())
             creditReturned?()
             return
         }
-        let slot = Slot(credit: consume credit, memory: memory)
+        let slot = makeSlot()
         let image = WaylandShmSnapshot(slot: slot, cache: self, metadata: request.metadata)
         if let answered = request.answered.take() {
             answered(image)
@@ -317,7 +356,11 @@ final class ShmSnapshotCache {
     }
 
     fileprivate func recycle(_ slot: Slot) {
-        guard !stopped else { return }
+        if stopped {
+            retire(slot)
+            handBack()
+            return
+        }
         if slot.accounts.disconnected {
             retire(slot)
             return

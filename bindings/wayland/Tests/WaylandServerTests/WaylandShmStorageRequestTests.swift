@@ -11,7 +11,7 @@ private final class HeldSupplier {
     var sizes: [Int] { waiting.map(\.byteCount) }
 
     func supply(_ scheduler: WaylandScheduler) {
-        scheduler.shmStorage = { [self] in waiting.append(($0, $1)) }
+        scheduler.shmStorage = WaylandShmStorageSupplier { [self] in waiting.append(($0, $1)) }
     }
 
     /// Answer the oldest request, or the one at `index`.

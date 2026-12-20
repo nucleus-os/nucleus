@@ -106,11 +106,34 @@ final class RenderServiceSpy: CompositorRenderService {
         for request in requests { request.answer(SpyStaging(byteCount: request.byteCount)) }
     }
 
+    /// The staging the display is done with, in the order handed back. A test
+    /// frees it.
+    var stagingReleases: [(free: @Sendable () -> Void, freed: @MainActor () -> Void)] = []
+
+    func releaseClientStaging(
+        _ free: @escaping @Sendable () -> Void, freed: @escaping @MainActor () -> Void
+    ) {
+        stagingReleases.append((free, freed))
+    }
+
+    /// Free all staging handed back.
+    func freeStaging() {
+        while !stagingReleases.isEmpty {
+            let release = stagingReleases.removeFirst()
+            release.free()
+            release.freed()
+        }
+    }
+
     /// Supply the staging as the desktop's display does.
     func supplyStorage(to scheduler: WaylandScheduler) {
-        scheduler.shmStorage = { [self] byteCount, answer in
-            requestClientStaging(byteCount: byteCount) { answer($0.map(RendererShmStorage.init)) }
-        }
+        scheduler.shmStorage = WaylandShmStorageSupplier(
+            request: { [self] byteCount, answer in
+                requestClientStaging(byteCount: byteCount) {
+                    answer($0.map(RendererShmStorage.init))
+                }
+            },
+            release: { [self] free, freed in releaseClientStaging(free, freed: freed) })
     }
 
     func importShm(_: UInt32, upload: ClientUpload, content _: UInt64) {
@@ -195,7 +218,7 @@ final class RenderServiceSpy: CompositorRenderService {
 /// An image whose rows do not start on a pixel is copied packed, so the
 /// render service reads it from the one staging it granted.
 @MainActor
-@Test func renderServiceReceivesOffPixelRowsPacked() async throws {
+@Test func renderServiceReceivesOffPixelRowsPacked() throws {
     let scheduler = try #require(WaylandScheduler())
     let workers = try #require(scheduler.shmWorkers())
     let display = WaylandAccounts()
@@ -233,10 +256,9 @@ final class RenderServiceSpy: CompositorRenderService {
     #expect(display.used[.snapshots] == 8)
     spy.heldShm = nil
     scheduler.releaseRetiredStorage()
+    #expect(spy.stagingReleases.count == 1)
     #expect(display.used[.snapshots] == 8)
-    while display.used[.snapshots] != 0 && ContinuousClock.now < deadline {
-        await Task.yield()
-    }
+    spy.freeStaging()
     #expect(display.used[.snapshots] == 0)
 }
 

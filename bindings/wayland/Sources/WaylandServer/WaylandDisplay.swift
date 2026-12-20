@@ -44,6 +44,12 @@ import Glibc
         scheduler.releaseRetiredStorage()
     }
 
+    /// Copy no client image any more, and hand all supplied memory back to its
+    /// supplier: what nobody reads now, the rest once its last reader lets go.
+    package func stopSnapshots() {
+        scheduler.stopSnapshots()
+    }
+
     /// Each account's highest charge since the display started beside its
     /// limit, as `account connection/limit display/limit`: what the limits
     /// are checked against after real clients have run.
