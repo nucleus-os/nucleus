@@ -26,7 +26,7 @@ package enum TestSessionTier: String, Sendable {
     case seat
 }
 
-/// A Nucleus session as it ships: `nucleus session` from the runtime
+/// A Nucleus session as it ships: `nucomp session` from the runtime
 /// `collider run` assembles, rendering on the GPU's render node and reading a
 /// uinput keyboard and pointer. A test drives it through those devices and
 /// observes it through its control socket.
@@ -262,7 +262,7 @@ package final class TestSession {
             ]
             supervisor = .child(
                 try TestProcess(
-                    executable: runtime + "/bin/nucleus", arguments: arguments,
+                    executable: runtime + "/bin/nucomp", arguments: arguments,
                     environment: variables,
                     log: directory.appendingPathComponent("session.log")))
         case .seat:
@@ -271,7 +271,7 @@ package final class TestSession {
                 "--startup-timeout-seconds", "60", "--", runtime + "/bin/NucleusCompositor",
             ]
             let own = try await OwnSeatSession.start(
-                executable: runtime + "/bin/nucleus", arguments: arguments,
+                executable: runtime + "/bin/nucomp", arguments: arguments,
                 environment: variables, log: directory.appendingPathComponent("session.log"))
             // The devices exist only while the session is the seat's active
             // one, so the desktop waiting on its VT never reads them.
@@ -511,7 +511,7 @@ package final class TestSession {
 
     // MARK: Clients and observation
 
-    /// The runtime the session runs from, whose `bin` holds `nucleus`.
+    /// The runtime the session runs from, whose `bin` holds `nucomp`.
     package var runtimePrefix: String { runtime }
 
     /// The session's runtime directory, where its Wayland socket is.

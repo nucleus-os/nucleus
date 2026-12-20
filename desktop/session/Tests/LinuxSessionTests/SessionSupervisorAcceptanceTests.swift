@@ -7,7 +7,7 @@ import IPCTransport
 import NucleusSessionProtocol
 import Testing
 
-/// A session that `nucleus session` runs with fixture children, in a
+/// A session that `nucomp session` runs with fixture children, in a
 /// directory that stands in for the login's runtime directory and home.
 private final class SupervisorFixture {
     let directory: URL
@@ -22,7 +22,7 @@ private final class SupervisorFixture {
         let products = URL(fileURLWithPath: CommandLine.arguments[0])
             .deletingLastPathComponent()
         let child = products.appendingPathComponent("SessionFixture")
-        let controlCLI = products.appendingPathComponent("nucleus")
+        let controlCLI = products.appendingPathComponent("nucomp")
         guard FileManager.default.isExecutableFile(atPath: child.path),
             FileManager.default.isExecutableFile(atPath: controlCLI.path)
         else {
@@ -216,7 +216,7 @@ private final class SupervisorFixture {
         return nil
     }
 
-    /// What `nucleus session` logged so far.
+    /// What `nucomp session` logged so far.
     var sessionLog: String {
         (try? String(contentsOf: path("supervisor.log"), encoding: .utf8)) ?? "<unavailable>"
     }
@@ -667,7 +667,7 @@ private func processIsGone(_ processID: pid_t) -> Bool {
         #expect(action.stdout.isEmpty)
     }
 
-    /// Every `nucleus msg` subcommand's exit code and output, which scripts
+    /// Every `nucomp msg` subcommand's exit code and output, which scripts
     /// depend on. The bodies of `config` and `binds` follow the defaults, so
     /// they are checked by content; the test prints the complete transcript
     /// between markers so two builds can be compared byte for byte.
@@ -684,7 +684,7 @@ private func processIsGone(_ processID: pid_t) -> Bool {
         func record(_ arguments: [String]) throws {
             let result = try fixture.runCLI(["msg"] + arguments)
             let command =
-                "$ nucleus msg \(arguments.joined(separator: " "))\n"
+                "$ nucomp msg \(arguments.joined(separator: " "))\n"
                 + "status \(result.status)\n"
             complete += command + "stdout:\n\(result.stdout)stderr:\n\(result.stderr)"
             switch arguments.first {
@@ -717,87 +717,87 @@ private func processIsGone(_ processID: pid_t) -> Bool {
     }
 
     private static let messageTranscript = """
-        $ nucleus msg 
+        $ nucomp msg 
         status 0
         stdout:
         control 2; render fixture-render-server 1
         stderr:
-        $ nucleus msg version
+        $ nucomp msg version
         status 0
         stdout:
         control 2; render fixture-render-server 1
         stderr:
-        $ nucleus msg config
+        $ nucomp msg config
         status 0
         stdout: canonical configuration
         stderr:
-        $ nucleus msg reload
+        $ nucomp msg reload
         status 0
         stdout:
         stderr:
-        $ nucleus msg outputs
+        $ nucomp msg outputs
         status 0
         stdout:
         fixture-output\t1920x1080@60.0Hz\tscale 1.0\tat 0,0
         \tmode: 1920x1080@60.0Hz
         \trequested HDR false VRR auto
         stderr:
-        $ nucleus msg binds
+        $ nucomp msg binds
         status 0
         stdout: active bindings
         stderr:
-        $ nucleus msg close-window
+        $ nucomp msg close-window
         status 0
         stdout:
         stderr:
-        $ nucleus msg minimize-window
+        $ nucomp msg minimize-window
         status 0
         stdout:
         stderr:
-        $ nucleus msg activate-window 7
+        $ nucomp msg activate-window 7
         status 0
         stdout:
         stderr:
-        $ nucleus msg activate-window 8
+        $ nucomp msg activate-window 8
         status 64
         stdout:
         stderr:
         Error: compositor [rejected]: no window 8
-        Usage: nucleus <subcommand>
-          See 'nucleus --help' for more information.
-        $ nucleus msg workspace 2
+        Usage: nucomp <subcommand>
+          See 'nucomp --help' for more information.
+        $ nucomp msg workspace 2
         status 0
         stdout:
         stderr:
-        $ nucleus msg workspace 0
+        $ nucomp msg workspace 0
         status 64
         stdout:
         stderr:
         Error: workspace index is 1-based; got 0
-        Usage: nucleus msg workspace <index>
-          See 'nucleus msg workspace --help' for more information.
-        $ nucleus msg move-to-workspace 3
+        Usage: nucomp msg workspace <index>
+          See 'nucomp msg workspace --help' for more information.
+        $ nucomp msg move-to-workspace 3
         status 0
         stdout:
         stderr:
-        $ nucleus msg tile left
+        $ nucomp msg tile left
         status 0
         stdout:
         stderr:
-        $ nucleus msg tile sideways
+        $ nucomp msg tile sideways
         status 64
         stdout:
         stderr:
         Error: unknown direction 'sideways'; expected one of left, right, top, \
         bottom, top-left, top-right, bottom-left, bottom-right, maximize
-        Usage: nucleus <subcommand>
-          See 'nucleus --help' for more information.
-        $ nucleus msg reload
+        Usage: nucomp <subcommand>
+          See 'nucomp --help' for more information.
+        $ nucomp msg reload
         status 0
         stdout:
         unclosed '{'
         stderr:
-        $ nucleus msg config
+        $ nucomp msg config
         status 0
         stdout: canonical configuration
         stderr:
@@ -1013,10 +1013,10 @@ private func processIsGone(_ processID: pid_t) -> Bool {
         #expect(fixture.waitForFile("shell-ready"))
         #expect(
             fixture.waitForText("shell-session-validation")
-                == "status 0\nnucleus session: the environment matches the session contract\n")
+                == "status 0\nnucomp session: the environment matches the session contract\n")
     }
 
-    /// `nucleus msg launch` starts an application in a unit of its own,
+    /// `nucomp msg launch` starts an application in a unit of its own,
     /// with the session's environment, its output in the log it names; the
     /// session's end ends it.
     @Test func aLaunchRunsTheApplicationInItsOwnUnitUntilTheSessionEnds() throws {

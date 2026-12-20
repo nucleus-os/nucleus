@@ -16,20 +16,22 @@ implementation identifiers and the engineering sequence.
 
 ## Naming decision
 
-Use **NuComp** in proposals and `nucomp` as the candidate command spelling.
-Keep current commands in executable examples, troubleshooting and installation
-instructions. Describe the user experience as a Linux desktop powered by
+Use **NuComp** in proposals. The owner chose `nucomp` on 2026-12-19 as the
+command that runs and controls a desktop session, which leaves `nucleus` to
+the [application command-line tool](../distribution/nucleus-command-line-tool-plan.md).
+That decision covers the command alone. The product name stays provisional,
+and packages, services, paths and other executables keep their identifiers. Describe the user experience as a Linux desktop powered by
 Nucleus. Identify the compositor, shell and session separately when their
 distinction helps users understand behavior or report a problem.
 
 Before adopting a name, record the decision owner, intended scope, review
 of existing software and distribution names, command collisions, search
 discoverability, domain and account availability, pronunciation and relevant
-trademark review. Record the approved spelling or choose another candidate.
+trademark review. Record the approved name or choose another candidate.
 No availability or clearance is claimed here.
 
 A public name can stand alone. Any change to installed identifiers needs
 a separate technical decision under the [product identity contract](../architecture/nucleus-runtime-architecture.md#product-identity).
 Account for session selection, packages, services, paths, persisted state,
-tooling and existing installations together. This proposal reserves no
-identifier and creates no executable alias.
+tooling and existing installations together. No executable alias joins two
+names.

@@ -4,7 +4,7 @@ import LinuxDBus
 import LinuxReactor
 
 /// The session's accessibility bus: the AT-SPI bus its applications and
-/// assistive technologies share, which `nucleus session` runs beside its
+/// assistive technologies share, which `nucomp session` runs beside its
 /// private session bus and exports as `AT_SPI_BUS_ADDRESS`.
 ///
 /// The session owns it, as it owns the session bus, so the AT-SPI registry

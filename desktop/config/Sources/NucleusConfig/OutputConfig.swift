@@ -47,7 +47,7 @@ public struct OutputMode: Codable, Equatable, Sendable {
 /// compositor is broken rather than that the feature is unimplemented.
 public struct OutputConfig: Codable, Equatable, Sendable {
     /// The output this entry configures: its connector name, as
-    /// `nucleus msg outputs` reports it (`DP-1`, `HDMI-A-1`), or the make,
+    /// `nucomp msg outputs` reports it (`DP-1`, `HDMI-A-1`), or the make,
     /// model, and serial of the display plugged into it, separated by spaces,
     /// which follow that display to any connector. An entry naming the
     /// display takes precedence over one naming its connector.
@@ -59,7 +59,7 @@ public struct OutputConfig: Codable, Equatable, Sendable {
     /// The timing the output runs at. Absent means the display's preferred
     /// size at its highest listed refresh. A mode the display does not list,
     /// without `custom`, leaves the output at its preferred mode, and
-    /// `nucleus msg outputs` reports why.
+    /// `nucomp msg outputs` reports why.
     public var mode: OutputMode?
     /// Fractional scale, from 0.25 to 8, applied in steps of 1/120, the unit
     /// clients receive it in. Absent means the session default.

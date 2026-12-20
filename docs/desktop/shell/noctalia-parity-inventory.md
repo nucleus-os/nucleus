@@ -23,13 +23,13 @@ plans.
 | Taskbar | One text button per foreign toplevel. A click activates. No icons, grouping, per-output filter, pinning or context menu. |
 | Clock | Time only, locale hour cycle. No date, format or action. |
 | Battery | Drawn cell, percentage and a time-remaining tooltip from the UPower display device. `BatteryPanel` is built and never presented. |
-| Wallpaper | One image from `nucleus session --wallpaper`, scaled to cover, the same on every output. A change needs a session restart. |
+| Wallpaper | One image from `nucomp session --wallpaper`, scaled to cover, the same on every output. A change needs a session restart. |
 | Notifications | `NotificationService` and its list surface exist, but no source is attached and nothing owns `org.freedesktop.Notifications`, so no notification is ever shown. |
 | Feedback surface | The hotkey reference sheet and the compositor-offered window menu. |
 | Lock | `ext-session-lock` surface per output with a password field, authenticated by `NucleusShellPamHelper`. The only trigger is the idle timeout. |
 | Launcher | `LauncherService` launches applications named by a `launch` bind. There is no launcher surface. |
 | Configuration | The shell projection carries the displayed binds, `shell.cursor_theme` and `shell.idle_timeout_seconds`. |
-| Control | Every `nucleus msg` request goes to the session or the compositor. None reaches the shell. |
+| Control | Every `nucomp msg` request goes to the session or the compositor. None reaches the shell. |
 | Transient surfaces | No panel host, and the client stack cannot parent a popup to a layer surface. NucleusUI's `Menu`, `Popover` and `SelectControl` cannot open from a shell surface. |
 | System services | UPower's display device and portal appearance settings. The session owns the accessibility bus name. The shell has no general service export or name lifecycle API. |
 | Accessibility | The AT-SPI bridge exports the shell's NucleusUI tree. |

@@ -50,7 +50,7 @@ struct Record: ParsableCommand {
             bgra -video_size <width>x<height> -i frames.bgra` reads the frames.
             """)
 
-    @Argument(help: "The output's ID, as `nucleus msg outputs --json` reports it.")
+    @Argument(help: "The output's ID, as `nucomp msg outputs --json` reports it.")
     var output: UInt64
 
     @Argument(help: "The directory to write; it is created and must not exist.")

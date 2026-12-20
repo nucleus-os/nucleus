@@ -77,7 +77,7 @@ struct Session: ParsableCommand {
                     throw ValidationError("\(error)")
                 }
             }
-            print("nucleus session: the environment matches the session contract")
+            print("nucomp session: the environment matches the session contract")
             return
         }
         let defaults = SessionConfiguration.defaults

@@ -6,14 +6,14 @@ import DesktopControlClient
 import ControlProtocol
 import NucleusPresentation
 
-// The `nucleus` command runs a session and controls the running one. `msg` is a
+// The `nucomp` command runs a session and controls the running one. `msg` is a
 // thin client over the session's control socket. Native package managers own
 // installation and removal of optional product capabilities.
 
 @main
-struct NucleusCommand: ParsableCommand {
+struct NucompCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
-        commandName: "nucleus",
+        commandName: "nucomp",
         abstract: "Run and control a Nucleus session.",
         subcommands: [Message.self, Session.self])
 }
@@ -338,7 +338,7 @@ struct Capture: ParsableCommand {
             planes included, on outputs with a writeback connector.
             """)
 
-    @Argument(help: "The output's ID, as `nucleus msg outputs --json` reports it.")
+    @Argument(help: "The output's ID, as `nucomp msg outputs --json` reports it.")
     var output: UInt64
 
     @Argument(help: "Where to write the image.")
@@ -399,7 +399,7 @@ struct ActivateWindow: ParsableCommand {
         commandName: "activate-window",
         abstract: "Bring a window to the front and focus it, restoring it if minimized.")
 
-    @Argument(help: "The window's id, as `nucleus msg windows` lists it.")
+    @Argument(help: "The window's id, as `nucomp msg windows` lists it.")
     var id: UInt64
 
     func run() throws { try perform(.activateWindow(id)) }

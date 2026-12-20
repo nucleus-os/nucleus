@@ -32,7 +32,7 @@ the accessibility bus. It owns:
 - one reactor-integrated bus connection per UI host.
 
 A Nucleus session owns its accessibility bus, as it owns its private session
-bus. `nucleus session` runs a `dbus-daemon` with AT-SPI's own bus
+bus. `nucomp session` runs a `dbus-daemon` with AT-SPI's own bus
 configuration on `at-spi-bus` in the session's runtime directory, exports it as
 `AT_SPI_BUS_ADDRESS`, and answers `org.a11y.Bus` and `org.a11y.Status` on the
 session bus itself. The AT-SPI registry, which that bus activates, therefore

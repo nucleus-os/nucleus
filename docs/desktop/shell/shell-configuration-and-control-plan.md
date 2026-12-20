@@ -8,7 +8,7 @@ Phase 2.
 ## Invariant
 
 One typed command table serves view actions, compositor-accepted binds and
-`nucleus msg` requests. Each entry declares its allowed callers, arguments,
+`nucomp msg` requests. Each entry declares its allowed callers, arguments,
 lock policy and public events. The receiving owner checks authority before
 acting. Only the compositor matches global shortcuts.
 
@@ -16,7 +16,7 @@ What a person states about the shell lives in the one
 [configuration document](../compositor/compositor-configuration-system.md)
 under `shell`, and reaches the shell as its typed projection. What the shell
 observes or remembers lives in a shell state store: usage counts, history,
-last selections and toggles. Both the settings interface and `nucleus msg`
+last selections and toggles. Both the settings interface and `nucomp msg`
 change configuration through the configuration owner. No shell code writes
 the document.
 
@@ -91,7 +91,7 @@ commands. Each feature explicitly adds its public commands and events.
 Deny everything else by default. Keep authentication, approval, capture
 grants, credential input and synthetic input outside this table.
 
-Let `nucleus msg config set`, `config clear` and the
+Let `nucomp msg config set`, `config clear` and the
 [settings application](shell-settings-application-plan.md) propose a key
 edit. The session validates it and asks the trusted native shell to show
 the exact change. Bind approval to the requesting connection, operation,
@@ -144,7 +144,7 @@ Repeat with each network consumer as it lands.
 
 ## Phase 5 — Automation and in-shell keys
 
-Publish shell events on `nucleus msg watch` as each producer lands. Cover
+Publish shell events on `nucomp msg watch` as each producer lands. Cover
 wallpaper and palette changes, appearance mode, lock and unlock, battery
 state, network and Bluetooth radios, power profile and session ending.
 A `hooks` section names commands per event. The session's launch path runs

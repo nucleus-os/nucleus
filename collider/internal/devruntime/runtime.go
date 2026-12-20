@@ -1,6 +1,6 @@
 // Package devruntime builds the Linux development runtime that collider run
-// launches: the nucleus command, the compositor, the shell, and the PAM
-// helper, in the prefix layout nucleus session expects.
+// launches: the nucomp command, the compositor, the shell, and the PAM
+// helper, in the prefix layout nucomp session expects.
 package devruntime
 
 import (
@@ -30,7 +30,7 @@ type executable struct{ module, path string }
 
 var sessionExecutables = []executable{
 	{"NucleusCompositor", "bin/NucleusCompositor"},
-	{"SessionCommand", "bin/nucleus"},
+	{"SessionCommand", "bin/nucomp"},
 	{"WaylandShmWorker", "bin/WaylandShmWorker"},
 	{"GPUPerformanceService", "libexec/nucleus-gpu-performance"},
 }

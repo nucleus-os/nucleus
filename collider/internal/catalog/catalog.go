@@ -496,7 +496,7 @@ func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOS
 			// kitty is the real client window motion runs against.
 			Tools: []string{"mesa-vulkan-drivers", "vulkan-validationlayers", "kitty"},
 		},
-		// The session as it ships: nucleus session on the test seat's vkms
+		// The session as it ships: nucomp session on the test seat's vkms
 		// displays, rendering on the GPU, driven through uinput devices and
 		// observed through its control socket.
 		testlane.Lane{

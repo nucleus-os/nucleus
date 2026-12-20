@@ -20,7 +20,7 @@ package enum SessionControlHostFailure: Error, CustomStringConvertible {
     }
 }
 
-/// The session's control socket: `nucleus msg` connects here, and each request
+/// The session's control socket: `nucomp msg` connects here, and each request
 /// is answered by the session's configuration or by the compositor. A `watch`
 /// keeps its connection and streams the compositor's events on it.
 ///

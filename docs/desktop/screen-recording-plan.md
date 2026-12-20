@@ -122,7 +122,7 @@ The session forwards frames to the client and stops the recording when the
 client closes its connection; a client whose socket fills is ended with
 `watchOverflow`.
 
-`nucleus msg record <output> <directory>` writes `frames.bgra`, the frames
+`nucomp msg record <output> <directory>` writes `frames.bgra`, the frames
 back to back in a layout `ffmpeg -f rawvideo -pixel_format bgra` reads, and
 `timeline.json`: each frame's position, number, and presentation, the frames
 lost, and the session's events while it recorded. The session tests'
@@ -133,7 +133,7 @@ through six tiles on the KMS tier and on the seat tier at 3840×2160 and
 120 Hz: no frame is lost, every frame carries its presentation, the output
 presents at every refresh with at most one missed deadline, and the last
 frame shows kitty where its window rests. `ControlProtocolTests` hands a ring
-slot between the two sides. `LinuxSessionTests` runs `nucleus msg
+slot between the two sides. `LinuxSessionTests` runs `nucomp msg
 record` through the real supervisor and writes the frames and a timeline that
 counts the lost frame.
 

@@ -12,7 +12,7 @@ package struct SessionEnvironmentFailure: Error, CustomStringConvertible {
     }
 }
 
-/// The environment `nucleus session` constructs for everything it starts, as
+/// The environment `nucomp session` constructs for everything it starts, as
 /// the session contract defines it: a private runtime directory under the
 /// login's `XDG_RUNTIME_DIR`, private XDG roots, the Wayland display the
 /// compositor will own, and no inherited display, bus, or audio coordinates

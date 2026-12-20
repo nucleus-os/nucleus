@@ -107,7 +107,7 @@ extension SessionTests {
         /// asked of it.
         @Test func theSupervisorRunsTheBusesTheCompositorAndTheShell() async throws {
             try await TestSession.run { session in
-                let supervisor = try #require(session.processID(of: "nucleus"))
+                let supervisor = try #require(session.processID(of: "nucomp"))
                 // The seat tier's unit logs in through PAM, whose session
                 // keeper systemd forks beside the program it runs.
                 let children = Self.children(of: supervisor).filter { $0.name != "(sd-pam)" }
@@ -156,19 +156,19 @@ extension SessionTests {
         }
 
         /// A program the session launches finds the environment the session
-        /// contract requires: `nucleus session --validate` passes in it.
+        /// contract requires: `nucomp session --validate` passes in it.
         @Test func aLaunchedProgramValidatesTheSessionContract() async throws {
             let file = FileManager.default.temporaryDirectory
                 .appendingPathComponent("nucleus-validate-\(UUID().uuidString)")
             defer { try? FileManager.default.removeItem(at: file) }
             try await TestSession.run { session in
-                let nucleus = session.runtimePrefix + "/bin/nucleus"
+                let nucomp = session.runtimePrefix + "/bin/nucomp"
                 try session.perform(
                     .launch(
                         appIDs: [],
                         command: [
                             "sh", "-c",
-                            "'\(nucleus)' session --validate > '\(file.path).part' 2>&1; echo \"exit $?\" >> '\(file.path).part'; mv '\(file.path).part' '\(file.path)'",
+                            "'\(nucomp)' session --validate > '\(file.path).part' 2>&1; echo \"exit $?\" >> '\(file.path).part'; mv '\(file.path).part' '\(file.path)'",
                         ]))
                 let deadline = Date().addingTimeInterval(20)
                 var report = ""
@@ -179,7 +179,7 @@ extension SessionTests {
                     }
                     try await Task.sleep(for: .milliseconds(50))
                 }
-                #expect(report.hasSuffix("exit 0\n"), "nucleus session --validate: \(report)")
+                #expect(report.hasSuffix("exit 0\n"), "nucomp session --validate: \(report)")
             }
         }
 

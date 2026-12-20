@@ -321,7 +321,7 @@ package struct OutputColorState: Sendable, Hashable {
 }
 
 extension OutputColorState {
-    /// One line for logs and `nucleus msg outputs`.
+    /// One line for logs and `nucomp msg outputs`.
     package var summary: String {
         let source =
             switch self.source {

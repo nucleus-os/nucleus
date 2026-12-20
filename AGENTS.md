@@ -81,7 +81,9 @@ implementation and qualification records.
   and [launch readiness](docs/strategy/compositor-launch-plan.md) separate from
   that decision. Launch goals, audience growth and fundraising never
   reorder engineering work. [NuComp](docs/strategy/nucleus-brand-architecture.md)
-  is provisional. Keep existing installed identifiers and commands.
+  is a provisional product name. `nucomp` is the desktop's command, and
+  `nucleus` is reserved for the [application tool](docs/distribution/nucleus-command-line-tool-plan.md).
+  Keep every other installed identifier.
 
 - Declare each direct import for its actual platforms. Check both the
   source and Collider graph. Use `collider graph` for target paths.
@@ -104,7 +106,7 @@ implementation and qualification records.
   caller in the same change, along with any dead code that falls out.
 - Hard-require modern platform features (Vulkan, kernel, toolchain) where they
   fit; failing clearly when one is missing is correct.
-- The Nucleus SDK requires Swift 6.4 or later. On macOS, use the macOS 27
+- The Nucleus SDK supports one Swift version, 6.4.4. On macOS, use the macOS 27
   SDK or later and set the minimum deployment target to macOS 27. Keep
   framework builds, SwiftPM manifests, documentation hosts and consumer
   fixtures aligned with these minimums.

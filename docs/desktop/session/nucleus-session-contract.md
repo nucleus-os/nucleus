@@ -4,7 +4,7 @@
 
 Every process launched by Nucleus must resolve session-scoped Linux
 coordinates to the Nucleus session, not to the parent desktop session. The
-compositor consumes this environment; `nucleus session` constructs it.
+compositor consumes this environment; `nucomp session` constructs it.
 
 This keeps singleton applications from redirecting a Nucleus launch request to
 an already-running parent-session instance before the process ever connects to
@@ -23,27 +23,27 @@ has collected the unit before the supervisor can read its properties.
 
 | Key | Owner | Contract |
 | --- | --- | --- |
-| `XDG_RUNTIME_DIR` | `nucleus session` | Points at a Nucleus-private runtime directory under the user's runtime root. The compositor places its Wayland socket in this directory. |
+| `XDG_RUNTIME_DIR` | `nucomp session` | Points at a Nucleus-private runtime directory under the user's runtime root. The compositor places its Wayland socket in this directory. |
 | `WAYLAND_DISPLAY` | Compositor | Set after `runtimeListenAuto` chooses the socket name. Nucleus-launched children inherit it. |
 | `WAYLAND_SOCKET` | Compositor child handoff only | Unset for normal launched clients unless a privileged protocol child is handed a preconnected fd. |
 | `DISPLAY` | XWayland manager | Set only after the XWayland display slot is reserved. |
-| `XAUTHORITY` | `nucleus session` | Cleared unless a future XWayland authority file is intentionally generated for the Nucleus session. |
-| `DBUS_SESSION_BUS_ADDRESS` | `nucleus session` | Points at the Nucleus-private session bus. Sharing the parent user bus breaks the session-isolation invariant. |
-| `AT_SPI_BUS_ADDRESS` | `nucleus session` | Points at the session's accessibility bus, `at-spi-bus` in its runtime directory. The session runs that bus with AT-SPI's own configuration and owns `org.a11y.Bus` and `org.a11y.Status` on its session bus, so the AT-SPI registry and every service the bus activates run inside the session. |
-| `DBUS_STARTER_ADDRESS` | `nucleus session` | Cleared for launched children unless a D-Bus activation child specifically needs it. |
-| `DBUS_STARTER_BUS_TYPE` | `nucleus session` | Cleared for launched children unless a D-Bus activation child specifically needs it. |
-| `XDG_CONFIG_HOME` | `nucleus session` | Points at the Nucleus app config root. |
-| `XDG_DATA_HOME` | `nucleus session` | Points at the Nucleus app data root. |
-| `XDG_STATE_HOME` | `nucleus session` | Points at the Nucleus app state root. |
-| `XDG_CACHE_HOME` | `nucleus session` | Points at the Nucleus app cache root. |
-| `GIT_CONFIG_GLOBAL` | `nucleus session` | Preserved when already set. Otherwise points at the live parent global git config when that file exists, preferring `$HOME/.config/git/config` and falling back to `$HOME/.gitconfig`. |
-| `PIPEWIRE_RUNTIME_DIR` | `nucleus session` | Cleared first, then set to the parent runtime directory only when the parent PipeWire socket exists. |
-| `PIPEWIRE_REMOTE` | `nucleus session` | Cleared first, then set when PipeWire is shared. Existing parent value is preserved; otherwise defaults to `pipewire-0`. |
-| `PULSE_SERVER` | `nucleus session` | Cleared first, then set when the parent PulseAudio-compatible socket exists. Existing parent value is preserved; otherwise defaults to the parent runtime socket. |
-| `XDG_SESSION_TYPE` | `nucleus session`/compositor | `wayland` for Nucleus compositor sessions. |
-| `XDG_CURRENT_DESKTOP` | `nucleus session` | `Nucleus:Wayland`. |
-| `XDG_SESSION_DESKTOP` | `nucleus session` | `Nucleus`. |
-| `DESKTOP_SESSION` | `nucleus session` | `Nucleus`. |
+| `XAUTHORITY` | `nucomp session` | Cleared unless a future XWayland authority file is intentionally generated for the Nucleus session. |
+| `DBUS_SESSION_BUS_ADDRESS` | `nucomp session` | Points at the Nucleus-private session bus. Sharing the parent user bus breaks the session-isolation invariant. |
+| `AT_SPI_BUS_ADDRESS` | `nucomp session` | Points at the session's accessibility bus, `at-spi-bus` in its runtime directory. The session runs that bus with AT-SPI's own configuration and owns `org.a11y.Bus` and `org.a11y.Status` on its session bus, so the AT-SPI registry and every service the bus activates run inside the session. |
+| `DBUS_STARTER_ADDRESS` | `nucomp session` | Cleared for launched children unless a D-Bus activation child specifically needs it. |
+| `DBUS_STARTER_BUS_TYPE` | `nucomp session` | Cleared for launched children unless a D-Bus activation child specifically needs it. |
+| `XDG_CONFIG_HOME` | `nucomp session` | Points at the Nucleus app config root. |
+| `XDG_DATA_HOME` | `nucomp session` | Points at the Nucleus app data root. |
+| `XDG_STATE_HOME` | `nucomp session` | Points at the Nucleus app state root. |
+| `XDG_CACHE_HOME` | `nucomp session` | Points at the Nucleus app cache root. |
+| `GIT_CONFIG_GLOBAL` | `nucomp session` | Preserved when already set. Otherwise points at the live parent global git config when that file exists, preferring `$HOME/.config/git/config` and falling back to `$HOME/.gitconfig`. |
+| `PIPEWIRE_RUNTIME_DIR` | `nucomp session` | Cleared first, then set to the parent runtime directory only when the parent PipeWire socket exists. |
+| `PIPEWIRE_REMOTE` | `nucomp session` | Cleared first, then set when PipeWire is shared. Existing parent value is preserved; otherwise defaults to `pipewire-0`. |
+| `PULSE_SERVER` | `nucomp session` | Cleared first, then set when the parent PulseAudio-compatible socket exists. Existing parent value is preserved; otherwise defaults to the parent runtime socket. |
+| `XDG_SESSION_TYPE` | `nucomp session`/compositor | `wayland` for Nucleus compositor sessions. |
+| `XDG_CURRENT_DESKTOP` | `nucomp session` | `Nucleus:Wayland`. |
+| `XDG_SESSION_DESKTOP` | `nucomp session` | `Nucleus`. |
+| `DESKTOP_SESSION` | `nucomp session` | `Nucleus`. |
 
 `NUCLEUS_SESSION_ID` identifies the session instance.
 `NUCLEUS_SESSION_RUNTIME_DIR` mirrors the canonical Nucleus runtime directory
@@ -59,7 +59,7 @@ Explicitly set session-control paths are validated as supplied. An empty
 `NUCLEUS_SESSION_ID`, `NUCLEUS_SESSION_RUNTIME_DIR`, or
 `NUCLEUS_SESSION_STATE_ROOT` is invalid rather than being treated as unset.
 
-When `NUCLEUS_SESSION_RUNTIME_DIR` is set, `nucleus session` treats that
+When `NUCLEUS_SESSION_RUNTIME_DIR` is set, `nucomp session` treats that
 directory as externally owned. It must already exist, and the session leaves
 it in place. If `NUCLEUS_SESSION_ID` is also
 set, it must match the runtime basename after the `nucleus-` prefix. If only
@@ -80,7 +80,7 @@ must be real directories, not symlinks.
 
 ## Ownership Boundary
 
-`nucleus session` runs in a cgroup the user's systemd manager delegates to
+`nucomp session` runs in a cgroup the user's systemd manager delegates to
 it. Run where its process is not in a delegated unit, as from a greeter or a
 VT login, it starts itself as the delegated service
 `nucleus-session-<id>.service` in `session.slice`, waits for it, and exits
@@ -119,11 +119,11 @@ The compositor owns:
   `nucleus-<id>` directory and matches `NUCLEUS_SESSION_RUNTIME_DIR` /
   `NUCLEUS_SESSION_ID` when those variables are present
 
-The compositor does not own session-manager policy. `nucleus session` is the
+The compositor does not own session-manager policy. `nucomp session` is the
 production session entrypoint.
 
 Runtime policy is a fixed same-build `SessionConfiguration` created by
-`collider run`, parsed by `nucleus session`, and inherited by both
+`collider run`, parsed by `nucomp session`, and inherited by both
 native children from a supervisor-owned descriptor. Scale, present policy, the
 display device, the render device, the seat, Vulkan validation, diagnostics,
 and wallpaper selection are members of that one record. A session on a seat
@@ -143,7 +143,7 @@ behavioral tests is required cleanup, not a supported compatibility decision.
 ## Shell selection and recovery
 
 The supervisor waits for the compositor's first KMS presentation before
-starting a shell. `nucleus session --shell PATH` selects one executable.
+starting a shell. `nucomp session --shell PATH` selects one executable.
 The supervisor gives that generation its configuration subscription,
 private Wayland connection, policy endpoint, control capability and
 one-shot readiness descriptor. An ordinary application receives none of
@@ -163,7 +163,7 @@ presentation on every live output. The supervisor has no dependency on
 those surfaces. A replacement can satisfy the same readiness contract
 without starting the native UI.
 
-With no selection, the supervisor starts `NucleusShell` beside `nucleus`.
+With no selection, the supervisor starts `NucleusShell` beside `nucomp`.
 If spawning the selection returns `ENOENT`, no child received its
 descriptors. The supervisor retries with that installed native executable
 once, using the same descriptors. A missing executable interpreter can
@@ -199,7 +199,7 @@ model and must be opt-in.
 A valid session proves these checks inside a Nucleus-launched terminal:
 
 ```sh
-nucleus session --validate
+nucomp session --validate
 ```
 
 End-to-end verification requires a parent-session singleton app to already be

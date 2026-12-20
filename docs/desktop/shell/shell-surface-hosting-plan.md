@@ -65,7 +65,7 @@ on two outputs, remove the output mid-reveal and constrain against each
 edge. Verify outside presses, keyboard traversal, focus restoration and
 the accessibility tree. Require registry teardown and a return to the
 measured idle wakeup baseline after each cycle. Repeat through binds and
-`nucleus msg` in [configuration and control](shell-configuration-and-control-plan.md)
+`nucomp msg` in [configuration and control](shell-configuration-and-control-plan.md)
 Phase 3.
 
 ## Phase 2 — Menus, popovers and tooltips

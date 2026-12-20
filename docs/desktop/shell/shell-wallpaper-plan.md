@@ -13,7 +13,7 @@ transition starts. The wallpaper draws only while it changes.
 
 ## Current state
 
-`nucleus session --wallpaper` passes one path through
+`nucomp session --wallpaper` passes one path through
 `SessionConfiguration`; without it the shell falls back to a hardcoded file
 under `~/Pictures`. The image covers every output identically, cannot
 change while the shell runs, and an unreadable file leaves no wallpaper

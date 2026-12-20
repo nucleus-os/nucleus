@@ -77,7 +77,7 @@ delays during continuous updates even when the output keeps its mode.
 
 Extend [desktop observation](../../../desktop/compositor/Sources/RenderServerRuntime/DesktopObservation.swift)
 and the [control protocol](../../../desktop/control/Sources/ControlProtocol/ControlObservation.swift).
-Give `nucleus msg outputs` and [Settings](../shell/shell-settings-application-plan.md#phase-4--desktop-pages)
+Give `nucomp msg outputs` and [Settings](../shell/shell-settings-application-plan.md#phase-4--desktop-pages)
 one snapshot per output generation. Show requested and active HDR, VRR
 and link depth, render and display devices, transfer path, active color
 conversion, plane assignment and the reason for composition. Distinguish

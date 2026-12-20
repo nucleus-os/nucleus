@@ -62,7 +62,7 @@ private enum SupervisorFailure: Error, CustomStringConvertible {
     }
 }
 
-/// What `nucleus session` runs: the children, their configuration, and how
+/// What `nucomp session` runs: the children, their configuration, and how
 /// long each may take to report readiness.
 package struct SessionOptions {
     /// Where the latest milestone is recorded as text lines:

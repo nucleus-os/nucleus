@@ -31,7 +31,7 @@ This document is a current architecture reference, not an implementation diary.
 ## Runtime graph
 
 ```text
-nucleus session
+nucomp session
        ├─ dbus-daemon (the session's private bus)
        ├─ accessibility bus
        ├─ NucleusCompositor
@@ -44,7 +44,7 @@ nucleus session
             └─ Linux service projections
 ```
 
-`nucleus session` starts the private session bus and the accessibility bus,
+`nucomp session` starts the private session bus and the accessibility bus,
 then starts the compositor. It waits for the compositor's typed readiness
 report before starting the shell. At shutdown it revokes public control
 access, stops applications, terminates the compositor and shell, then
@@ -59,9 +59,9 @@ that only separates responsibilities is a module boundary instead.
 
 | Executable | Lifetime | Owns |
 |---|---|---|
-| `nucleus` | `nucleus session` runs for the whole session; `nucleus msg` runs once | The session: its environment, private bus, children, readiness, the user's configuration, and the control socket. `nucleus msg` is the control client. |
-| `NucleusCompositor` | The session, relaunched by `nucleus session` | DRM, Wayland, and the desktop model |
-| `NucleusShell` | Relaunched by `nucleus session` | The bar, launcher, notifications, and lock screen |
+| `nucomp` | `nucomp session` runs for the whole session; `nucomp msg` runs once | The session: its environment, private bus, children, readiness, the user's configuration, and the control socket. `nucomp msg` is the control client. |
+| `NucleusCompositor` | The session, relaunched by `nucomp session` | DRM, Wayland, and the desktop model |
+| `NucleusShell` | Relaunched by `nucomp session` | The bar, launcher, notifications, and lock screen |
 | `NucleusShellPamHelper` | One authentication | PAM, whose modules are arbitrary system code |
 
 - **The compositor is apart from everything else.** It holds DRM master and
@@ -82,7 +82,7 @@ that only separates responsibilities is a module boundary instead.
 - **Relaunch is bounded.** A shell or compositor that exits again within ten
   seconds of its last relaunch, including during the relaunch itself, ends
   the session with its typed reason; so does the private bus exiting.
-- **The session owns its processes by cgroup.** `nucleus session` supervises
+- **The session owns its processes by cgroup.** `nucomp session` supervises
   only from a cgroup the user's systemd manager delegates to it; started
   anywhere else, from a greeter, a VT login, or `collider run`, it launches
   itself as the delegated service `nucleus-session-<id>.service` and waits
@@ -95,7 +95,7 @@ that only separates responsibilities is a module boundary instead.
   is ever started into a cgroup that was killed: kernels without the fix for
   spurious SIGKILL of `CLONE_INTO_CGROUP` children kill such a child at
   birth. A user manager and the cgroup v2 hierarchy are hard requirements.
-- **Applications are units.** Each application the shell or `nucleus msg
+- **Applications are units.** Each application the shell or `nucomp msg
   launch` starts runs as the transient service
   `app-nucleus-<name>@<random>.service` in `app-graphical.slice`, part of the
   session's unit: it outlives a shell relaunch, ends with the session, and
@@ -783,7 +783,7 @@ sRGB carries wide-gamut and EDR values.
   `outputs[].hdr` runs a display and connector that support HDR10 in BT.2020
   and PQ with SDR white at `outputs[].sdr_white`, signaling `BT2020_RGB` and
   an `HDR_OUTPUT_METADATA` infoframe; an output that cannot names why as its
-  HDR error and stays SDR. `nucleus msg outputs` reports each output's color.
+  HDR error and stays SDR. `nucomp msg outputs` reports each output's color.
 - **One final pass per output.** The compositor composes into an `RGBA16F`
   accumulator, and one shader writes the scanout buffer from it: decode,
   one matrix to the display's primaries with Bradford adaptation and night
@@ -864,7 +864,7 @@ No frame waits on a GPU pipeline compile:
   Metal keeps none.
 - **Counted.** The context counts each compile a frame waited on and the
   renderer logs its label; the compositor reports the count with each
-  presentation in `nucleus msg frames`.
+  presentation in `nucomp msg frames`.
 
 Historical warm-up measurements on the RTX 4070 Ti recorded 124 pipelines
 in about 1.1 seconds with a cold driver cache and no subsequent compositor
@@ -1107,11 +1107,11 @@ mechanism, and never holds them high otherwise.
 
 ## Session and configuration
 
-`nucleus session` owns XDG roots, the private runtime directory, private session bus, standard environment coordinates, and immutable launch configuration. The compositor owns the Wayland socket and display state. The shell receives no privileged Wayland identity.
+`nucomp session` owns XDG roots, the private runtime directory, private session bus, standard environment coordinates, and immutable launch configuration. The compositor owns the Wayland socket and display state. The shell receives no privileged Wayland identity.
 
 The configuration service, which the session process hosts, is the only reader/writer of the user desktop JSON document. It validates `NucleusConfiguration` and publishes typed render-server and shell projections with epoch/generation identity. Invalid reloads preserve the last valid generation.
 
-The session process also serves the control socket that `nucleus msg` connects to, at `control.sock` in the session's runtime directory. It accepts only the user's own user ID, answers configuration requests from the hosted configuration, and forwards the compositor's requests (outputs, bindings, actions, windows, frames, and captures) over its channel to the current compositor as the same `ControlRequest` values, keyed by request ID. A `watch` keeps its connection and streams the compositor's events, each tagged with the presentation that shows it. Neither the session nor the compositor ever blocks on a reader: a watcher that falls behind is ended with `watchOverflow`, and a replaced compositor ends every stream with `ownerRestarted`. A capture's pixels travel as a sealed memfd. Replacing the configuration requires the elevated capability the session grants the shell, presented as a descriptor and compared by identity. It starts applications itself: a `launch` request, which the shell sends for every launch and `nucleus msg launch` exposes, runs the application as the unit `app-nucleus-<name>@<random>.service` of the user's systemd manager in `app-graphical.slice`, part of the unit that contains the session, so an application outlives a shell relaunch and ends with the session.
+The session process also serves the control socket that `nucomp msg` connects to, at `control.sock` in the session's runtime directory. It accepts only the user's own user ID, answers configuration requests from the hosted configuration, and forwards the compositor's requests (outputs, bindings, actions, windows, frames, and captures) over its channel to the current compositor as the same `ControlRequest` values, keyed by request ID. A `watch` keeps its connection and streams the compositor's events, each tagged with the presentation that shows it. Neither the session nor the compositor ever blocks on a reader: a watcher that falls behind is ended with `watchOverflow`, and a replaced compositor ends every stream with `ownerRestarted`. A capture's pixels travel as a sealed memfd. Replacing the configuration requires the elevated capability the session grants the shell, presented as a descriptor and compared by identity. It starts applications itself: a `launch` request, which the shell sends for every launch and `nucomp msg launch` exposes, runs the application as the unit `app-nucleus-<name>@<random>.service` of the user's systemd manager in `app-graphical.slice`, part of the unit that contains the session, so an application outlives a shell relaunch and ends with the session.
 
 ## Product identity
 
@@ -1131,7 +1131,7 @@ configurability: the definition is not a rebranding switch.
 | Supported Swift API (`Nucleus`, `NucleusDesktop`, `NucleusGPU`, `NucleusFoundation`, `NucleusSessionProtocol`) | Branded; it is the namespace clients discover. Declarations inside do not repeat `Nucleus` without a real ambiguity. |
 | Automatic layout | NucleusUI owns the solver, arranged views and public layout values. Applications use `import Nucleus`. |
 | Other source or binary contracts (`NucleusConfig`, `dev.nucleus.android`, `libnucleus-android.so`) | Renamed only through an explicit API or ABI migration. |
-| User-facing and installed identity (the `nucleus` command, `NucleusCompositor`, `NucleusShell`, systemd units, `share/nucleus`) | Branded, read from the one definition. |
+| User-facing and installed identity (the `nucomp` command, `NucleusCompositor`, `NucleusShell`, systemd units, `share/nucleus`) | Branded, read from the one definition. |
 | Developer tools (`collider` and its packages) | Their own product contract. |
 | Internal implementation | Domain names (`SessionSupervisor`, `SupervisedChild`), never a product prefix to show ownership. |
 | Specification and upstream names (XDG, D-Bus, Wayland, Vulkan) | Preserved exactly. |
@@ -1319,7 +1319,7 @@ restates it.
 
 ## Session testing
 
-The desktop is tested as it ships. A session test starts `nucleus session`
+The desktop is tested as it ships. A session test starts `nucomp session`
 with the executables the runtime assembles, drives a kernel KMS device and
 libinput devices through the kernel, and observes the session only through
 interfaces the product serves anyway: the control socket, Wayland capture,
@@ -1330,8 +1330,8 @@ no test-only build, protocol, or hook inside the compositor.
 | Tier | Runs | Proves |
 |---|---|---|
 | Fixture | The desktop in-process over the virtual output backend, in virtual time | Protocol, scene, transaction, and motion behavior, deterministically |
-| KMS | `nucleus session` on vkms connectors, rendering on the GPU, with uinput devices on a test seat | The executables, supervision, DRM atomic commits and flip timing, PRIME, libinput, and the pixels the display controller scans out |
-| Seat | `nucleus session` on the machine's own connectors and `seat0`, from a VT | Real scanout and planes, VRR, HDR links, hotplug, VT switching, and pacing at the display's own resolution and refresh |
+| KMS | `nucomp session` on vkms connectors, rendering on the GPU, with uinput devices on a test seat | The executables, supervision, DRM atomic commits and flip timing, PRIME, libinput, and the pixels the display controller scans out |
+| Seat | `nucomp session` on the machine's own connectors and `seat0`, from a VT | Real scanout and planes, VRR, HDR links, hotplug, VT switching, and pacing at the display's own resolution and refresh |
 
 [CI architecture](../collider/ci-architecture.md#session-testing) says which tier a test
 belongs in and where each runs.
@@ -1373,7 +1373,7 @@ than `tools/session-testing`, fails naming it.
 
 - **Start.** Build the display device and the test's uinput keyboard and
   pointer before the session starts, since a sandboxed lane hears no udev
-  announcement of a device added later. Start `nucleus session` with a
+  announcement of a device added later. Start `nucomp session` with a
   private runtime directory, home, and state root, and the Xwayland the
   role installs, as a developer's session has, and wait for the
   `shellReady` milestone. The state root starts with the GPU pipeline
@@ -1410,7 +1410,7 @@ than `tools/session-testing`, fails naming it.
 
 Tests read the control socket's `windows`, `frames`, `watch`, and `capture`
 requests (see [session and configuration](#session-and-configuration)), as
-`nucleus msg` does. A `watch` event for a model change carries the
+`nucomp msg` does. A `watch` event for a model change carries the
 presentation that showed it, so a test captures the frame showing it. A
 `capture` is `composited`, the frame the output composes next, or
 `writeback`, what the display controller scans out of the next frame with

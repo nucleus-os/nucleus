@@ -78,7 +78,7 @@ provider answer unprefixed queries when configured.
   minimized.
 - **Session.** The session menu's actions.
 - **Wallpaper.** Wallpapers from the configured directories.
-- **Menu.** A `nucleus msg` request that presents choices read from its
+- **Menu.** A `nucomp msg` request that presents choices read from its
   input and returns the selection, and configured menus that run a command
   with it.
 

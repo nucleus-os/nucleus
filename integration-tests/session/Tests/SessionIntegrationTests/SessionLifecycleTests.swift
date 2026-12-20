@@ -7,7 +7,7 @@ import Testing
 private struct Planted: Error {}
 
 extension SessionTests {
-    /// `nucleus session` on the test seat's vkms display: it starts, presents,
+    /// `nucomp session` on the test seat's vkms display: it starts, presents,
     /// answers its control socket, and stops without leaving anything behind.
     @MainActor
     @Suite(.kmsTier)

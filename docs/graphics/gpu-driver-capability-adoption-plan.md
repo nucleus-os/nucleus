@@ -47,7 +47,7 @@ the driver's text and the raw value, never decoded by vendor.
 
 `VulkanRenderGPU` logs the record once per bring-up, which covers both the DRM
 renderer and the Wayland client presenter. The render server's control version
-carries it, so `nucleus msg version` reports a session's device and driver.
+carries it, so `nucomp msg version` reports a session's device and driver.
 
 Gate evidence:
 

@@ -1,7 +1,7 @@
 import Glibc
 import LinuxSessionC
 
-/// A D-Bus daemon of the session's, which `nucleus session` starts before its
+/// A D-Bus daemon of the session's, which `nucomp session` starts before its
 /// children and stops after them: the private session bus, and the
 /// accessibility bus.
 ///

@@ -35,7 +35,7 @@ shader to it on the GPU.
 
 ## Finding the wrong side
 
-- **Compare the two captures.** `nucleus msg capture <output> <file>
+- **Compare the two captures.** `nucomp msg capture <output> <file>
   --source composited` copies the composed image or directly displayed
   client content before display conversion. `--source writeback`, on a connector with
   writeback, reads what the display controller sent. Screenshots and screen sharing read
@@ -43,7 +43,7 @@ shader to it on the GPU.
 - **Composited is wrong:** the problem is in a client's buffer or in
   composition. The display's characterization is irrelevant.
 - **Composited is right and the display is wrong:** check what the output's
-  final pass converts with. `nucleus msg outputs` reports each output's color
+  final pass converts with. `nucomp msg outputs` reports each output's color
   source (EDID, an ICC profile, or the sRGB default), its primaries and
   transfer, and a configured profile that failed to load. An EDID that
   misstates the panel is common; a calibrated ICC profile set as the output's

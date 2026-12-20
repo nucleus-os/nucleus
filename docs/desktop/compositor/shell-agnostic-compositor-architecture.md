@@ -201,7 +201,7 @@ owns the per-window relay and its first consumer.
   list is generated with VESA CVT only when the entry says `custom` (at 60 Hz without a
   refresh), because a display may show nothing for a timing outside its specification.
   A mode that cannot be resolved leaves the output at its preferred mode, logged once and
-  reported by `nucleus msg outputs`. wlr-output-management heads advertise every listed
+  reported by `nucomp msg outputs`. wlr-output-management heads advertise every listed
   timing and a running generated one; `set_mode` and `set_custom_mode` are requests for
   the same resolution.
 - **Change in place.** A change of scale or placement reconfigures the output without a

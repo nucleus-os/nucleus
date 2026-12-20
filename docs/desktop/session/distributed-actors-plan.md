@@ -9,7 +9,7 @@ before Phase 3 starts.
 Swift distributed actors carry every conversation between two trusted Nucleus
 processes that are Swift on both sides and ship from one build. On Linux that
 is the session plane: the supervisor, the compositor, the shell, the
-configuration service, the control service, and the `nucleus msg` client. A
+configuration service, the control service, and the `nucomp msg` client. A
 conversation is a `@Resolvable` protocol of `distributed func`s. Each process
 calls its peer through that protocol, and no hand-written request enum,
 envelope, codec, or routing switch exists beside it.
@@ -174,7 +174,7 @@ place.
 
 ## Phase 4 — Move the control client
 
-`nucleus msg` resolves the control service's root actor over its filesystem
+`nucomp msg` resolves the control service's root actor over its filesystem
 socket, which still accepts only the user's own user ID. `ControlRequest`,
 `ControlResponse`, their envelopes, `ControlProtocolVersion`, and
 `ControlRouting` are deleted. A call that needs elevation takes the elevated
@@ -187,7 +187,7 @@ newer build than the running session keeps working for every call whose
 signature is unchanged; a call whose target the session lacks reports that
 the running session is from another build and must be restarted.
 
-Gate: every `nucleus msg` subcommand produces byte-identical output and exit
+Gate: every `nucomp msg` subcommand produces byte-identical output and exit
 codes against a running control service; an elevated call without the
 capability, or with another descriptor, is refused as it is today; and a call
 to a target the service lacks prints the restart message and exits non-zero.

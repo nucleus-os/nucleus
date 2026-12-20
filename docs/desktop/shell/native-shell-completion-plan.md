@@ -100,7 +100,7 @@ shell restarting, and a compositor relaunch returns to the schedule.
 
 **Control.** The control protocol gains `night-light` requests (status, on,
 off, toggle, preview a temperature, end a preview) and a `night-light`
-watch event, so the shell and `nucleus msg night-light` observe one state:
+watch event, so the shell and `nucomp msg night-light` observe one state:
 whether it is on, the current and target temperatures, why (schedule,
 override, or manual), the next transition and its time, and the location's
 source. A preview holds a temperature for as long as a slider is being
@@ -125,7 +125,7 @@ previews through each schedule transition, including a toggle at night held
 until the next sunset and a preview ending back at the scheduled state; a
 shell fixture toggles and drags the warmth through the panel and observes
 the compositor's watch events and the written configuration; and in the
-session lane, `nucleus msg night-light on` and a preview change what the
+session lane, `nucomp msg night-light on` and a preview change what the
 virtual display is sent while a capture stays unshifted.
 
 ## Phase 2 — Complete the shell foundations

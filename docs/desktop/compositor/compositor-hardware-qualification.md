@@ -40,7 +40,7 @@ until the high-water mark stabilizes and report the actual repetition count.
 
 ## Presentation failure cases
 
-For each case save `nucleus msg outputs` before, during and after
+For each case save `nucomp msg outputs` before, during and after
 the transition. Compare its generation, last displayed primary and
 cursor assignment, requested and active features, device nodes,
 transfer, plane conversion, recent reasons and accepted and presented

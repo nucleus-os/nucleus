@@ -10,12 +10,12 @@ written once, in the model that decision selects.
 Settings is an ordinary application. It reads the configuration and its
 diagnostics and proposes edits through the same
 [control route](shell-configuration-and-control-plan.md#phase-3--command-table-and-control-route)
-as `nucleus msg config`. Only the configuration owner commits an approved
+as `nucomp msg config`. Only the configuration owner commits an approved
 change. Settings never holds the elevated descriptor. Show pending edits
 until the new generation arrives. Closing or crashing cancels outstanding
 proposals. An external edit appears in the window at once.
 
-Until this plan runs, the configuration file, `nucleus msg` and the control
+Until this plan runs, the configuration file, `nucomp msg` and the control
 center are the way to change the shell.
 
 ## Phase 1 — Window, navigation and shared pickers
@@ -71,7 +71,7 @@ and show whether an application or role still prevents sharing.
 
 Gate on preview, confirmation, rejection, timeout and Settings exit
 during a pending flip. Check the restored layout and compare the active
-display path with `nucleus msg outputs`. A conflicting bind names the
+display path with `nucomp msg outputs`. A conflicting bind names the
 existing one. A user cannot remove an application's own protection.
 
 ## Phase 5 — First run and support

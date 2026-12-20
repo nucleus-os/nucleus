@@ -268,7 +268,7 @@ extension CompositorRuntime {
     }
 
     /// The render server's version and the device it renders on, which
-    /// `nucleus msg version` reports as session evidence.
+    /// `nucomp msg version` reports as session evidence.
     private var controlVersion: String {
         let device = desktop.backend.renderDeviceDescription ?? "no render device"
         return "nucleus-render-server 1; \(device)"

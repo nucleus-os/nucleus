@@ -31,7 +31,7 @@ type Launch struct {
 	Compositor []string
 }
 
-// Command is nucleus session and its arguments for the runtime at prefix,
+// Command is nucomp session and its arguments for the runtime at prefix,
 // which validates them.
 func (l Launch) Command(prefix string) (string, []string, error) {
 	if l.Scale <= 0 {
@@ -69,7 +69,7 @@ func (l Launch) Command(prefix string) (string, []string, error) {
 			"--num-callers=40", "--track-origins=yes", "--leak-check=no")
 	}
 	args = append(append(args, filepath.Join(prefix, "bin/NucleusCompositor")), l.Compositor...)
-	return filepath.Join(prefix, "bin/nucleus"), args, nil
+	return filepath.Join(prefix, "bin/nucomp"), args, nil
 }
 
 // SanitizerOptions are a sanitized runtime's options: stop at the first
