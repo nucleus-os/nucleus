@@ -1688,9 +1688,51 @@ Advance input kept all six first frames ready on time in each session
 with zero long intervals out of 214 at commit and 213 after submission.
 The small samples cannot establish a typical latency difference.
 Keep demand at scene commit. Deferral left all cold first frames late
-and exposed stalls on the second frame. Test retirement separately
-by measuring how long completed client textures can wait for release
-under a byte limit and whether the free still blocks later frames.
+and exposed stalls on the second frame.
+
+##### Delayed release of completed client textures
+
+Repeat the [window texture comparison](#window-texture-lifetime-during-clock-changes)
+on the physical RTX 4090 at 4K 120 Hz with the original clock triggers
+and the same pair order. In a test build hold one retired client texture
+of at most 1 MiB by Vulkan allocation size. Require completion of the
+last sampling submission and zero transfer writers before starting the
+hold. Release on the first cleanup pass at least 100 ms later or at
+teardown. Release excess eligible textures immediately. This bounds
+bytes only. An idle output may have no further cleanup pass.
+
+All six holds were 737,280 bytes each and lasted 100.01–108.34 ms.
+The pre-transition samples showed 210/405 MHz, at most 1% GPU use
+and zero decoder use. Compare only the three unkeyed closes per
+session. Measure from disconnect to each flip. Count readiness misses
+and intervals over 12.5 ms in the first 300 ms from each first flip.
+
+| Release | First flip ms | Second flip ms | First to second ms | Late frames | Long intervals | Longest interval ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Immediate | 33.16–33.19 | 58.20–74.81 | 25.01–41.65 | 3/102 | 3/99 | 41.65 |
+| Delayed | 32.90–32.92 | 49.57–49.70 | 16.65–16.78 | 10/101 | 8/98 | 26.33 |
+
+All six cold first frames missed readiness. With immediate release,
+the second latch followed the first flip by 17.63–33.38 ms and all
+second frames met their targets. Delaying release brought the latch
+within 0.16 ms of the flip, while GPU execution still took 14.00–15.56 ms.
+All three second frames missed. Six of the eight long intervals ended
+with GPU execution above 14 ms. The other two had separate causes.
+
+- In the first close the seventh dispatch blocked for 19.79 ms and
+  included 20.51 ms in `SubmitToGPU`. The gap was 24.99 ms before
+  the deferred free ran.
+- In the second close the free began 18.08 ms before the service logged
+  both floors set and took 18.17 ms. The gap into the twelfth frame
+  reached 26.33 ms even though that frame met its target. The other
+  two frees began after the log and took 0.10 and 0.11 ms.
+
+With advance input neither session had a long closing interval
+(0/106 immediate, 0/108 delayed). Keep immediate retirement. The fixed
+delay shortened the worst observed gap but left fewer timely frames.
+Before testing another release policy, trace the service reply alongside
+GPU execution and blocked submissions. The reply follows both driver
+calls. It cannot establish when execution first accelerated.
 
 ### Moving the physical output
 

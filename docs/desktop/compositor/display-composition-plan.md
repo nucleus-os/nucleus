@@ -363,8 +363,10 @@ of animation with redraws that have no advance signal. Use the
 to separate GPU execution from allocation stalls and early flips.
 Keep animation demand at scene commit. [Deferring until submission](../../graphics/native-render-qualification.md#animation-demand-after-submission)
 left the first frame late and increased long intervals in the physical
-comparison. Check [texture retirement](../../graphics/native-render-qualification.md#window-texture-lifetime-during-clock-changes)
-through the second flip and sustained animation.
+comparison. Keep immediate retirement. [Delaying texture release](../../graphics/native-render-qualification.md#delayed-release-of-completed-client-textures)
+advanced the second closing flip but increased long intervals. Trace
+service replies against blocked submissions and GPU execution before
+choosing another release policy.
 Repeat [sustained updates without input](../../graphics/native-render-qualification.md#input-and-gpu-performance)
 on each placement through lease expiry. Correlate readiness with link
 speed and clocks. A faster link can coincide with higher GPU clocks,
