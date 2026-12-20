@@ -108,7 +108,7 @@ final class PointerCursorSurface {
                 height: height,
                 hotSpotX: self.hotspotX,
                 hotSpotY: self.hotspotY)
-            RenderBridge.requestCursorFrame(server: self.server)
+            self.server.updateCursor()
         }
     }
 

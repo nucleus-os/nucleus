@@ -24,12 +24,13 @@ extension ScenePublisher {
 }
 
 extension DRMScanoutPresenter {
-    /// Publish `scene` as it is now and show it on `id`, as the desktop's
-    /// frame request does.
+    /// Publish `scene` as it is now and show it on `id` under `cursor`, as
+    /// the desktop's frame request does.
     func renderOutput(
-        _ id: UInt64, of scene: ScenePublisher<VulkanRenderGPU>
+        _ id: UInt64, of scene: ScenePublisher<VulkanRenderGPU>, cursor: OutputCursor? = nil
     ) throws -> OutputRenderResult {
         renderOutput(
-            id, adopted: try requireValue(scene.publish(), "the store had no room for the scene"))
+            id, adopted: try requireValue(scene.publish(), "the store had no room for the scene"),
+            cursor: cursor, scanout: nil)
     }
 }

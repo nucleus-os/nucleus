@@ -630,9 +630,12 @@ The [desktop](../../desktop/compositor/Sources/RenderServerRuntime/Desktop.swift
 asks its [backend](../../desktop/compositor/Sources/CompositorRenderRuntime/OutputBackend.swift)
 for each frame with one immutable request. It names the output's binding
 and target and leases the scene revision with the lock composition that
-limits it. The backend gives every request exactly one reply: submitted,
-unchanged, blocked, rejected or failed. A submitted frame then reports its
-flip or its discard.
+limits it. It also carries the output's cursor and the fullscreen client
+the display may scan out. Client images reach the renderer in one order
+with the requests: a frame shows every image sent before its request and
+none sent after. The backend gives every request exactly one reply:
+submitted, unchanged, blocked, rejected or failed. A submitted frame then
+reports its flip or its discard.
 
 The reports on one output arrive in order. Nothing orders two outputs,
 or a report against what the desktop does meanwhile. The desktop
@@ -665,8 +668,11 @@ client's cursor binding and outstanding image read. A hardware plane
 can carry a pointer move independently. Otherwise the
 [output pass](../../backends/skia/Sources/Renderer/render/FrameDriver.swift)
 repairs both cursor bounds and blends the image before color conversion.
-The retained scene stays cursor-free. A capture that includes the
-pointer takes the latched image once and freezes it with the copy.
+The desktop remembers the cursor each display last accepted. When a reply
+or flip frees the display, a cursor that differs from it commits at once
+or rides the frame that is due. The retained scene stays
+cursor-free. A capture that includes the pointer takes the latched image
+once and freezes it with the copy.
 Composition and capture draw the pointer from one
 [texture](../../backends/skia/Sources/Renderer/render/CursorTexture.swift),
 converted and uploaded when the image changes and never per frame.

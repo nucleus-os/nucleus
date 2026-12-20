@@ -966,13 +966,13 @@ extension RouterWindowDriver: DecorationDelegate {
 extension RouterWindowDriver: CursorShapeDelegate {
     /// A client requested a named cursor shape (wp_cursor_shape_v1). Map it to the
     /// theme name and realize it through the shell's cursor path (which loads the
-    /// theme pixels into the cursor model → the hardware cursor plane), then request a
-    /// frame so the new image reaches a commit. Returns false only for an out-of-range
-    /// shape, which the router reports as `invalid_shape`.
+    /// theme pixels into the cursor model), then show it on the outputs under the
+    /// pointer. Returns false only for an out-of-range shape, which the router reports
+    /// as `invalid_shape`.
     func applyCursorShape(_ shape: WpCursorShapeDeviceV1Shape) -> Bool {
         guard let name = cursorShapeName(shape) else { return false }
         server.policy?.cursorApplyNamed(name)
-        RenderBridge.requestCursorFrame(server: server)
+        server.updateCursor()
         return true
     }
 }

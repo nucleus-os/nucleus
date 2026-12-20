@@ -491,32 +491,24 @@ extension PresentationClock {
 
     @Test func theCursorCommitsAtOnceOnAnIdleOutput() {
         var clock = Self.clock()
-        let commitsNow = clock.cursorMoved(nowNs: Self.flip + 2_000_000)
-        #expect(commitsNow)
+        #expect(clock.admitsCursorCommit(nowNs: Self.flip + 2_000_000))
         clock.cursorCommitted()
-        // A second motion before the cursor flip waits for it, and commits
-        // when it lands.
-        let commitsNow2 = clock.cursorMoved(nowNs: Self.flip + 3_000_000)
-        #expect(!commitsNow2)
+        // The next commit waits for the cursor's flip.
+        #expect(!clock.admitsCursorCommit(nowNs: Self.flip + 3_000_000))
         clock.cursorPresented(atNs: Self.flip + Self.refresh, nowNs: Self.flip + Self.refresh)
-        let commitsAfterFlip = clock.takeCursorCommit(nowNs: Self.flip + Self.refresh)
-        #expect(commitsAfterFlip)
-        let commitsAfterFlip2 = clock.takeCursorCommit(nowNs: Self.flip + Self.refresh)
-        #expect(!commitsAfterFlip2)
+        #expect(clock.admitsCursorCommit(nowNs: Self.flip + Self.refresh))
+        clock.suspend()
+        #expect(!clock.admitsCursorCommit(nowNs: Self.flip + Self.refresh))
     }
 
     @Test func aFrameDueBeforeTheNextVblankCarriesTheCursor() {
         var clock = Self.clock()
         clock.request(.surfaceDamage, nowNs: Self.flip + 2_000_000)
-        let commitsNow = clock.cursorMoved(nowNs: Self.flip + 3_000_000)
-        #expect(!commitsNow)
-        #expect(!clock.cursorPending)
+        #expect(!clock.admitsCursorCommit(nowNs: Self.flip + 3_000_000))
     }
 
     @Test func aCursorFlipDelaysAFrameArmedDuringIt() {
         var clock = Self.clock()
-        let commitsNow = clock.cursorMoved(nowNs: Self.flip + 2_000_000)
-        #expect(commitsNow)
         clock.cursorCommitted()
         clock.request(.surfaceDamage, nowNs: Self.flip + 3_000_000)
         #expect(clock.nextTickNs == nil)

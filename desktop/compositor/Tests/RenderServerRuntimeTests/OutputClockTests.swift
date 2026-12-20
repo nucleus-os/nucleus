@@ -19,6 +19,8 @@ private final class Clocks {
 
     init(_ outputs: [VirtualOutputBackend.Output]) throws {
         fixture = try #require(WaylandRouterTestFixture(outputs: outputs, startNs: Self.start))
+        fixture.desktop.server.cursor.setImage(
+            pixels: [1, 2, 3, 255], width: 1, height: 1, hotSpotX: 0, hotSpotY: 0)
         // The bring-up frame phases every output's grid.
         while fixture.presentFrame() {}
     }
@@ -361,7 +363,7 @@ private func onGrid(_ ns: UInt64, period: UInt64, phase: UInt64) -> Bool {
         clocks.movePointer(toX: 400, y: 300)
         let commit = try #require(clocks.backend.cursorCommits.last)
         #expect(commit.commitNs == movedAt)
-        #expect(commit.x == 400 && commit.y == 300)
+        #expect(commit.cursor?.x == 400 && commit.cursor?.y == 300)
         // No frame was composed for it.
         #expect(try clocks.display(1).clock.nextTickNs == nil)
     }
@@ -410,7 +412,7 @@ private func onGrid(_ ns: UInt64, period: UInt64, phase: UInt64) -> Bool {
         let commits = clocks.backend.cursorCommits
         #expect(commits.count == 2)
         #expect(commits.last?.commitNs == flipNs)
-        #expect(commits.last?.x == 130)
+        #expect(commits.last?.cursor?.x == 130)
         #expect(commits[0].presentationNs == flipNs)
     }
 

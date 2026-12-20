@@ -191,6 +191,17 @@ private final class RequestScene {
         receive()
     }
 
+    /// Moves the pointer through the input path.
+    func movePointer(toX x: Double, y: Double) {
+        let events = desktop.server.events
+        var record = WireEventRecord(kind: .mouseMoved, timestampNs: backend.nowNs, x: x, y: y)
+        record.data0 = (x - events.cursorX).bitPattern
+        record.data1 = (y - events.cursorY).bitPattern
+        record.data2 = record.data0
+        record.data3 = record.data1
+        desktop.wayland.dispatchInputEvent(record, pointerFrame: true)
+    }
+
     /// Locks the session and returns the lock's wire id.
     func lock() -> UInt32 {
         let lock = allocate()
@@ -436,6 +447,86 @@ private final class RequestScene {
         #expect(try scene.clock(1).flight == nil)
         #expect(scene.presented(commit) == 1)
         #expect(scene.locked(lock) == 0)
+    }
+
+    /// A frame shows the cursor as it was when the desktop asked for it, so
+    /// one that moved before the reply still has to reach the screen.
+    @Test(arguments: [true, false])
+    func aCursorThatMovedBeforeTheReplyFollowsIt(frameChangesTheScene: Bool) throws {
+        let scene = try RequestScene()
+        let window = try scene.window(on: 1)
+        scene.desktop.server.cursor.setImage(
+            pixels: [1, 2, 3, 255], width: 1, height: 1, hotSpotX: 0, hotSpotY: 0)
+        scene.movePointer(toX: 400, y: 300)
+        scene.settle()
+        let shown = scene.backend.cursorCommits.count
+        scene.backend.holdReports(on: 1)
+        _ = scene.commit(window, changingScene: frameChangesTheScene)
+        try scene.compose()
+        for x in [500.0, 600.0] { scene.movePointer(toX: x, y: 300) }
+        #expect(scene.backend.cursorCommits.count == shown)
+        scene.release(first: 1)
+        if frameChangesTheScene {
+            // The accepted frame holds the output until it flips.
+            #expect(scene.backend.cursorCommits.count == shown)
+            try scene.flip()
+            scene.release(first: 1)
+        } else {
+            #expect(scene.backend.replies[1]?.result == .unchanged)
+        }
+        #expect(scene.backend.cursorCommits.count == shown + 1)
+        #expect(scene.backend.cursorCommits.last?.cursor?.x == 600)
+        scene.release()
+        scene.settle()
+        #expect(scene.backend.cursorCommits.count == shown + 1)
+    }
+
+    /// A frame the output could not take shows no cursor either, so the
+    /// plane shows it without waiting for the frame's credit.
+    @Test func theCursorOfABlockedFrameCommitsAlone() throws {
+        let scene = try RequestScene()
+        scene.desktop.server.cursor.setImage(
+            pixels: [1, 2, 3, 255], width: 1, height: 1, hotSpotX: 0, hotSpotY: 0)
+        scene.movePointer(toX: 400, y: 300)
+        scene.settle()
+        let shown = scene.backend.cursorCommits.count
+        scene.backend.interruptNextFrame[1] = .blocked
+        scene.changeScene()
+        scene.desktop.armFrames()
+        // The frame that is due carries the cursor.
+        scene.movePointer(toX: 500, y: 300)
+        #expect(scene.backend.cursorCommits.count == shown)
+        try scene.compose()
+        #expect(scene.backend.replies[1]?.result == .blocked)
+        #expect(scene.backend.cursorCommits.count == shown + 1)
+        #expect(scene.backend.cursorCommits.last?.cursor?.x == 500)
+        scene.backend.returnCredit(1)
+        scene.settle()
+        #expect(scene.backend.cursorCommits.count == shown + 1)
+        #expect(try scene.clock(1).acknowledgedRevision == scene.desktop.store.revision)
+    }
+
+    /// The client an output may scan out is the one in the scene its frame
+    /// was asked to show.
+    @Test func aFrameOffersTheFullscreenClientOfItsScene() throws {
+        let scene = try RequestScene(outputs: 2)
+        let content = try scene.window(on: 1)
+        scene.settle()
+        #expect(scene.backend.scanoutOffers[1]?.surface == nil)
+        let window = try #require(
+            scene.desktop.server.windows.windows.first {
+                $0.surfaceObjectId == content.surface.objectId
+            })
+        window.setFrame(WindowRect(x: 0, y: 0, width: 800, height: 600))
+        window.specialOutputID = 1
+        window.currentOutputID = 1
+        window.activeFullscreen = true
+        scene.changeScene()
+        try scene.compose([1, 2])
+        let offer = try #require(scene.backend.scanoutOffers[1])
+        #expect(offer.rootClientSurfaceID == UInt64(content.clientSurfaceID))
+        #expect(offer.candidate.layoutFillsOutput)
+        #expect(scene.backend.scanoutOffers[2]?.surface == nil)
     }
 
     @Test func aSceneThatCannotBePublishedWaitsForRoom() throws {

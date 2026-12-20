@@ -191,8 +191,6 @@ package struct PresentationClock: Sendable {
     /// Whether the output is withheld from presentation, as across a VT
     /// switch.
     package private(set) var suspended = false
-    /// Whether the cursor moved while the pipeline was busy.
-    package private(set) var cursorPending = false
     /// The serial of the last frame submitted; zero before the first.
     package private(set) var submittedSerial: UInt64 = 0
     /// The serial of the last frame presented.
@@ -389,8 +387,6 @@ package struct PresentationClock: Sendable {
         acknowledgedRevision = revision
         submittedSerial &+= 1
         flight = .frame(serial: submittedSerial, timing: timing)
-        // The commit carries the cursor where it is now.
-        cursorPending = false
         return true
     }
 
@@ -566,24 +562,15 @@ package struct PresentationClock: Sendable {
 
     // MARK: The cursor
 
-    /// The pointer moved. Returns whether to commit the cursor plane now:
-    /// the pipeline is free and no frame is due before the next vblank to
-    /// carry it. While a commit is in flight the cursor waits for its flip.
-    package mutating func cursorMoved(nowNs: UInt64) -> Bool {
-        guard !suspended else { return false }
-        if flight != nil || composing != nil {
-            cursorPending = true
-            return false
-        }
-        if let frame = armed, frame.tickNs <= nowNs &+ refreshNs { return false }
-        return true
+    /// Whether the cursor plane can commit alone now: the pipeline is free,
+    /// and no frame is due before the next vblank to carry the cursor.
+    package func admitsCursorCommit(nowNs: UInt64) -> Bool {
+        guard !suspended, flight == nil, composing == nil else { return false }
+        return armed.map { $0.tickNs > nowNs &+ refreshNs } ?? true
     }
 
     /// The cursor plane was committed alone.
-    package mutating func cursorCommitted() {
-        cursorPending = false
-        flight = .cursor
-    }
+    package mutating func cursorCommitted() { flight = .cursor }
 
     /// The cursor-only commit flipped at `presentationNs`.
     package mutating func cursorPresented(atNs presentationNs: UInt64, nowNs: UInt64) {
@@ -591,15 +578,6 @@ package struct PresentationClock: Sendable {
         flight = nil
         lastFlipNs = presentationNs
         arm(nowNs: nowNs)
-    }
-
-    /// After a flip: whether the cursor that moved during it commits now.
-    /// A frame due before the next vblank carries it instead.
-    package mutating func takeCursorCommit(nowNs: UInt64) -> Bool {
-        guard cursorPending, flight == nil, composing == nil, !suspended else { return false }
-        cursorPending = false
-        if let frame = armed, frame.tickNs <= nowNs &+ refreshNs { return false }
-        return true
     }
 
     // MARK: Suspension
@@ -611,7 +589,6 @@ package struct PresentationClock: Sendable {
         armed = nil
         restoreDemand()
         flight = nil
-        cursorPending = false
     }
 
     /// Present again: the grid waits for the first flip, and a frame repaints

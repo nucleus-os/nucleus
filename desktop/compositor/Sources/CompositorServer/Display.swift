@@ -1,5 +1,6 @@
 import Glibc
 package import CompositorServerTypes
+package import NucleusRendering
 
 package typealias DisplayID = UInt64
 package typealias SpaceID = UInt32
@@ -43,6 +44,9 @@ package final class Display {
     package var name: String { state.name }
     /// When the output presents and when its next frame is composed.
     package var clock: PresentationClock
+    /// The cursor the output last accepted, in a frame or on its cursor plane
+    /// alone.
+    package var cursor: OutputCursor?
     /// The desktop's time, which the clock reads.
     private let time: DesktopTimeSource
 

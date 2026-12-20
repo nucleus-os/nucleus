@@ -42,27 +42,28 @@ The composition root drives one pass per output per frame. Direct scanout insert
 *before* compositing:
 
 ```
-gather live facts ──▶ setScanoutCandidates ──▶ render(request)
+gather latched facts ──▶ candidate per output ──▶ render(request)
                                                      │  (RenderCore.renderReady, one output)
                                                      ├─▶ surface ID ──▶ client flip accepted
                                                      └─▶ nil ──▶ acquireTarget ▸ record ▸ present
 ```
 
-The DRM backend must not depend on the window model, so the composition root **gathers** per-output
-facts and **pushes** them down as Sendable value types. The backend holds them and runs the pure
-evaluator for each [frame request](../../architecture/nucleus-runtime-architecture.md#frame-requests).
+The DRM backend must not depend on the window model, so the desktop **gathers** per-output facts
+from the scene it latched. Each [frame request](../../architecture/nucleus-runtime-architecture.md#frame-requests)
+carries its output's candidate as a Sendable value, and the backend runs the pure evaluator on it.
 
-### Stage 1 — Eligibility: gather → push → evaluate
+### Stage 1 — Eligibility: gather → request → evaluate
 
 [Scanout facts](../../../desktop/compositor/Sources/CompositorWaylandRuntime/ScanoutFacts.swift)
 identify a fullscreen root without popups or subsurfaces. Visible layer
 surfaces, lock and toplevel motion can block promotion.
 [Display planning](../../../desktop/compositor/Sources/CompositorDisplayPlanning/PrimaryPlane.swift)
-joins those facts to output geometry and the binding generation. A
-notification on another output cannot hide a local sampling dependency.
-The presenter discards stale offers for both scanout and variable refresh.
-Surface DMA-BUF feedback advertises an opportunity. Only a presentation
-outcome establishes which attachment reached the primary plane.
+joins those facts to output geometry. A notification on another output
+cannot hide a local sampling dependency. A candidate is worth what its
+request is: one for a replaced binding neither scans out nor changes
+variable refresh. Surface DMA-BUF feedback advertises an opportunity.
+Only a presentation outcome establishes which attachment reached the
+primary plane.
 
 [Eligibility](../../../desktop/compositor/Sources/CompositorRendererLinux/drm/DrmScanout.swift)
 requires qualified storage, coverage at rest, no remapping or alpha modifier, an opaque
@@ -154,10 +155,11 @@ recovery. Only the matching binding can use the wakeup.
 
 A visible pointer requires a separate plane for direct scanout. Each
 output [selects one path](../../../desktop/compositor/Sources/CompositorRendererLinux/CursorPresentation.swift)
-from the image and position authorized for that output.
+for the cursor its frame request or cursor-only commit names, and keeps
+only what an accepted commit showed.
 
 - [DrmCursorPlane](../../../desktop/compositor/Sources/CompositorRendererLinux/drm/DrmCursorPlane.swift)
-  prepares the newest image at commit time. The output reserves a free
+  prepares that image at commit time. The output reserves a free
   ARGB8888 GBM buffer and publishes it only after a successful write.
   Pending and front cursor images retain their own reservations. Both
   cursor-only and full flips replace that front, including when a commit
@@ -166,8 +168,9 @@ from the image and position authorized for that output.
 - **Pure geometry** (`drm/DrmColorCursor.swift`, unit-tested): `cursorPlanePlacement`,
   `packCursorPixels`, `CursorPlaneProps`.
 - A free CRTC can take a cursor-only commit without changing the primary
-  framebuffer. A pending flip defers movement. A due frame can carry the
-  latest cursor state with either a client or composed framebuffer.
+  framebuffer. A pending frame or flip defers movement until its reply or
+  flip leaves the output free. A frame due before the next vblank carries
+  the cursor instead, with either a client or composed framebuffer.
 - An absent plane, oversized image or failed upload sends the frame
   through composition. On rejection keep the old front and recompose
   the pointer into the next primary image, clearing the plane in that

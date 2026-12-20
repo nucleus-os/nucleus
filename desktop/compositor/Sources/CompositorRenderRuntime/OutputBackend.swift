@@ -1,3 +1,4 @@
+package import CompositorDisplayPlanning
 package import NucleusRendering
 package import FramePlanning
 package import CompositorRendererLinux
@@ -5,10 +6,13 @@ package import CompositorServer
 package import RenderModel
 
 /// One frame the desktop asks a backend to show on one output. It carries the
-/// binding it is for, the presentation it aims at, and the scene with the
-/// lock composition that limits it, so a reply means the same whenever it
-/// arrives. The cursor, scanout candidates and client buffers reach the
-/// backend on their own: a frame shows the newest of them.
+/// binding it is for, the presentation it aims at, and everything it shows
+/// but the pixels of client images, so a frame and its reply mean the same
+/// whenever they come.
+///
+/// Client images reach the renderer through `CompositorRenderService`, in one
+/// order with these requests: a frame shows every image the desktop sent
+/// before asking for it and none it sent after.
 package struct OutputFrameRequest: Sendable {
     package let id: FrameRequestID
     package let outputID: UInt64
@@ -17,18 +21,26 @@ package struct OutputFrameRequest: Sendable {
     package let outputGeneration: UInt64
     /// When the frame should present, on `CLOCK_MONOTONIC`.
     package let targetNs: UInt64
-    /// The scene the frame shows. Holding it leases its revision.
+    /// The scene the frame shows, with the lock composition that limits it.
+    /// Holding it leases its revision.
     package let publication: ScenePublication
+    /// The cursor over that scene; nil when the output shows none.
+    package let cursor: OutputCursor?
+    /// The fullscreen client a display with planes may show by itself, and
+    /// what stands in its way.
+    package let scanout: ScanoutCandidate?
 
     package init(
         id: FrameRequestID, outputID: UInt64, outputGeneration: UInt64, targetNs: UInt64,
-        publication: ScenePublication
+        publication: ScenePublication, cursor: OutputCursor?, scanout: ScanoutCandidate?
     ) {
         self.id = id
         self.outputID = outputID
         self.outputGeneration = outputGeneration
         self.targetNs = targetNs
         self.publication = publication
+        self.cursor = cursor
+        self.scanout = scanout
     }
 }
 

@@ -21,6 +21,33 @@ extension NucleusCompositorServer {
             pixels: cursor.pixels, width: width, height: height,
             x: left, y: top, generation: cursor.generation)
     }
+
+    /// Show the cursor as it is now on every output where it looks different:
+    /// moved, replaced, or gone.
+    package func updateCursor() {
+        for display in layout.displays { updateCursor(on: display) }
+    }
+
+    /// Show the cursor as it is now on `display` if it looks different there.
+    /// An output with a cursor plane commits the plane alone at once when its
+    /// pipeline is free. While that is busy nothing happens here: whoever
+    /// hears that it came free asks again. An output without one composes a
+    /// frame at its deadline.
+    package func updateCursor(on display: Display) {
+        let image = outputCursor(on: display.id)
+        guard image != display.cursor else { return }
+        guard let cursorPlane, cursorPlane.showsCursorOnPlane(image, outputID: display.id) else {
+            display.requestRedraw(.cursor)
+            return
+        }
+        guard display.clock.admitsCursorCommit(nowNs: display.now()) else { return }
+        guard cursorPlane.commitCursor(image, outputID: display.id) else {
+            display.requestRedraw(.cursor)
+            return
+        }
+        display.cursor = image
+        display.clock.cursorCommitted()
+    }
 }
 
 /// Where the pointer moves without composing a frame: the output backend's
@@ -32,14 +59,11 @@ extension NucleusCompositorServer {
 /// follow its repaint deadline.
 @MainActor
 package protocol CursorPlane: AnyObject {
-    /// Publish one output's authorized image. Return whether its visible
-    /// pixels changed, including disappearance after a shape change.
-    @discardableResult
-    func updateCursor(outputID: UInt64, image: OutputCursor?) -> Bool
-    /// Whether `outputID` shows the cursor on a hardware plane.
-    func showsCursorOnPlane(outputID: UInt64) -> Bool
-    /// Commit `outputID`'s cursor plane alone with the cursor at `x`, `y` in
-    /// global logical coordinates. Returns false when the output cannot take
-    /// the commit, and its next frame carries the cursor instead.
-    func commitCursor(outputID: UInt64, x: Double, y: Double) -> Bool
+    /// Whether `outputID` can show `image` by its hardware plane alone; nil
+    /// hides the cursor.
+    func showsCursorOnPlane(_ image: OutputCursor?, outputID: UInt64) -> Bool
+    /// Commit `outputID`'s cursor plane alone, showing `image`. Returns false
+    /// when the output cannot take the commit, and its next frame carries the
+    /// cursor instead.
+    func commitCursor(_ image: OutputCursor?, outputID: UInt64) -> Bool
 }

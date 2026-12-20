@@ -73,9 +73,12 @@ extension DRMScanoutPresenter {
         bindings[outputID]?.decision
     }
 
-    /// Compose and commit `id`'s next frame of the scene the renderer adopted.
+    /// Compose and commit `id`'s next frame of the scene the renderer
+    /// adopted, with `cursor` over it. Where `scanout`'s client can fill the
+    /// output by itself, its buffer goes to the screen instead.
     package func renderOutput(
-        _ id: UInt64, adopted publication: ScenePublication
+        _ id: UInt64, adopted publication: ScenePublication, cursor: OutputCursor?,
+        scanout: ScanoutCandidate?
     ) -> OutputRenderResult {
         var result = OutputRenderResult(outcome: .failed(.unavailable))
         guard let binding = bindings[id] else { return result }
@@ -83,7 +86,14 @@ extension DRMScanoutPresenter {
         if binding.drm.props.connMaxBpc != 0 {
             binding.decision.linkLimit = binding.drm.props.linkBitsPerComponent
         }
+        binding.requestedCursor = cursor
+        binding.scanoutCandidate = scanout
+        // Freeze the output pass before either promotion or recording. A
+        // locked output takes no promotion and still shows its cursor.
+        binding.cursorPlan = binding.cursor.plan(cursor) { binding.cursorPlane?.prepare($0) }
         defer {
+            binding.requestedCursor = nil
+            binding.scanoutCandidate = nil
             binding.cursorPlan = .hidden
             binding.accepted = nil
         }
@@ -104,43 +114,19 @@ extension DRMScanoutPresenter {
         bindings[outputID]?.generation
     }
 
-    package func setScanoutCandidates(
-        _ perOutput: [UInt64: ScanoutCandidate]
-    ) {
-        scanoutCandidates = perOutput
-        for outputID in perOutput.keys {
-            guard let eligibility = evaluateScanout(outputID) else { continue }
-            let reason = eligibility.reason
-            if lastScanoutDecision[outputID] != reason {
-                lastScanoutDecision[outputID] = reason
-                scanoutEligibilityChangeCount &+= 1
-                Trace.plot(
-                    "swift.renderer.scanout.eligibility_changes",
-                    scanoutEligibilityChangeCount)
-                Trace.plot(
-                    "swift.renderer.scanout.eligible",
-                    UInt64(eligibility.isEligible ? 1 : 0))
-                logScanout(
-                    "output \(outputID): direct-scanout \(reason)")
-            }
-        }
-        lastScanoutDecision =
-            lastScanoutDecision.filter {
-                perOutput[$0.key] != nil
-            }
+    /// Log `eligibility` where it differs from the output's last frame's.
+    private func noteEligibility(_ eligibility: ScanoutEligibility, outputID: UInt64) {
+        let reason = eligibility.reason
+        guard lastScanoutDecision.updateValue(reason, forKey: outputID) != reason else { return }
+        scanoutEligibilityChangeCount &+= 1
+        Trace.plot("swift.renderer.scanout.eligibility_changes", scanoutEligibilityChangeCount)
+        Trace.plot("swift.renderer.scanout.eligible", UInt64(eligibility.isEligible ? 1 : 0))
+        logScanout("output \(outputID): direct-scanout \(reason)")
     }
 
-    private func currentCandidate(_ outputID: UInt64) -> ScanoutCandidate? {
-        guard let binding = bindings[outputID], let offer = scanoutCandidates[outputID],
-            offer.matches(generation: binding.generation)
-        else { return nil }
-        return offer
-    }
-
-    func evaluateScanout(
-        _ outputID: UInt64
-    ) -> ScanoutEligibility? {
-        guard let candidate = currentCandidate(outputID),
+    private func evaluateScanout(_ binding: RenderOutputBinding) -> ScanoutEligibility? {
+        let outputID = binding.outputId
+        guard let candidate = binding.scanoutCandidate,
             let formats = primaryPlaneFormats[outputID]
         else { return nil }
         let eligibility = candidate.evaluate(
@@ -186,15 +172,6 @@ extension DRMScanoutPresenter {
         return solution
     }
 
-    package func updateCursor(outputID: UInt64, image: OutputCursor?) -> Bool {
-        guard let binding = bindings[outputID] else { return false }
-        let previous = binding.cursor.desired?.generation
-        guard binding.cursor.update(image) else { return false }
-        if previous != image?.generation { binding.cursorPlane?.invalidateImage() }
-        cursorPresentDirty.insert(outputID)
-        return true
-    }
-
     package func cursorComposition(_ outputID: UInt64) -> CursorComposition {
         guard let binding = bindings[outputID] else { return .init() }
         return CursorComposition(previous: binding.cursor.composed, image: binding.cursorPlan.image)
@@ -218,40 +195,40 @@ extension DRMScanoutPresenter {
         core.setOutputGammaRamp(outputID: outputID, nil)
     }
 
-    /// Whether `outputID` shows the cursor on its hardware plane.
-    package func showsCursorOnPlane(outputID: UInt64) -> Bool {
+    /// Whether `outputID` can show `image` by its hardware plane alone.
+    package func showsCursorOnPlane(_ image: OutputCursor?, outputID: UInt64) -> Bool {
         guard let binding = bindings[outputID] else { return false }
-        return binding.cursorPlane != nil && binding.cursor.canCommitPlaneAlone
+        return binding.cursorPlane != nil && binding.cursor.canCommitPlaneAlone(image)
     }
 
-    /// Commit `outputID`'s cursor plane alone at the current cursor
-    /// position. Returns false when the output is mid-flip, not yet
-    /// scanning out, or the kernel rejects the commit.
-    package func commitCursor(outputID: UInt64) -> Bool {
+    /// Commit `outputID`'s cursor plane alone, showing `image`. Returns false
+    /// when the output is mid-flip, not yet scanning out, or the kernel
+    /// rejects the commit.
+    package func commitCursor(_ image: OutputCursor?, outputID: UInt64) -> Bool {
         guard backendState.admitsPresentation,
             let binding = bindings[outputID],
             binding.drm.lifecycleState == .active,
-            !staleBindings.contains(outputID), binding.cursor.canCommitPlaneAlone,
+            !staleBindings.contains(outputID), binding.cursor.canCommitPlaneAlone(image),
             let plane = binding.cursorPlane
         else { return false }
-        let plan = binding.cursor.plan { plane.prepare($0) }
+        let plan = binding.cursor.plan(image) { plane.prepare($0) }
         guard plan.image == nil else { return false }
         let result = binding.drm.commitCursor(plan.plane)
         guard result == 0 else {
             if result == -EINVAL || result == -ENOSPC || result == -ERANGE {
-                binding.cursor.rejectPlane()
+                binding.cursor.rejectPlane(for: image)
             }
             return false
         }
-        binding.cursor.accept(plan)
-        cursorPresentDirty.remove(outputID)
+        binding.cursor.accept(image, as: plan)
         return true
     }
 
     package func wantsPresent(
         _ outputID: UInt64
     ) -> Bool {
-        cursorPresentDirty.contains(outputID)
+        guard let binding = bindings[outputID] else { return false }
+        return binding.cursor.needsPresent(of: binding.requestedCursor)
             || forcedPresentOutputIDs.contains(outputID)
     }
 
@@ -469,7 +446,7 @@ extension DRMScanoutPresenter {
         // A converted fullscreen client composes through the final pass, and
         // the display still follows its cadence.
         let vrr = binding.drm.requestedVrr(
-            clientFillsOutput: currentCandidate(outputID)?.clientFillsOutput ?? false)
+            clientFillsOutput: binding.scanoutCandidate?.clientFillsOutput ?? false)
         let planeColor = compositionPlaneColors.removeValue(forKey: outputID)
         let result = binding.drm.commitScanout(
             retaining: frame.reservation,
@@ -490,8 +467,7 @@ extension DRMScanoutPresenter {
         {
             // Never retry the same framebuffer with the cursor missing.
             // Compose it into a fresh image on the bounded frame retry.
-            binding.cursor.rejectPlane()
-            cursorPresentDirty.insert(outputID)
+            binding.cursor.rejectPlane(for: binding.requestedCursor)
             logScanout(
                 "output \(outputID): atomic combination refused rc=\(result), composing the cursor")
             return false
@@ -501,7 +477,7 @@ extension DRMScanoutPresenter {
             binding.decision.copy = slot.crossDevice != nil
             binding.decision.planeConversion = planeColor != nil
             binding.decision.cursorPlane = cursor.reservation != nil
-            binding.cursor.accept(binding.cursorPlan)
+            binding.cursor.accept(binding.requestedCursor, as: binding.cursorPlan)
             let acceptedNs = rendererMonotonicNowNs()
             let presentationSubmissionID =
                 allocatePresentationSubmissionID()
@@ -511,7 +487,6 @@ extension DRMScanoutPresenter {
                 presentationSubmissionID
             binding.pendingRenderSync = sync
             sync.closeSyncFd()
-            cursorPresentDirty.remove(outputID)
             forcedPresentOutputIDs.remove(outputID)
             binding.accepted = AcceptedOutputFrame(
                 submissionID: presentationSubmissionID, frameSerial: sync.submissionSerial,
@@ -533,13 +508,12 @@ extension DRMScanoutPresenter {
             let binding = bindings[outputID],
             binding.drm.lifecycleState.admitsScanoutCommit
         else { return nil }
-        // Freeze the output pass before either promotion or recording.
-        binding.cursorPlan = binding.cursor.plan { binding.cursorPlane?.prepare($0) }
+        guard let eligibility = evaluateScanout(binding) else { return nil }
+        noteEligibility(eligibility, outputID: outputID)
         guard binding.cursorPlan.image == nil else {
             binding.decision.reason = "software-cursor"
             return nil
         }
-        guard let eligibility = evaluateScanout(outputID) else { return nil }
         guard case .eligible(let clientSurfaceID, let planeColor) = eligibility,
             clientSurfaceID != 0
         else {
@@ -581,7 +555,7 @@ extension DRMScanoutPresenter {
         binding.decision.planeConversion = planeColor != nil
         binding.decision.cursorPlane = binding.cursorPlan.plane.reservation != nil
         noteWritebackCommitted(outputID, accepted: true)
-        binding.cursor.accept(binding.cursorPlan)
+        binding.cursor.accept(binding.requestedCursor, as: binding.cursorPlan)
 
         let acceptedNs = rendererMonotonicNowNs()
         let presentationSubmissionID =
@@ -591,7 +565,6 @@ extension DRMScanoutPresenter {
             presentationSubmissionID
         binding.pendingRenderSync = nil
         renderer.noteScannedOutDirectly(clientSurfaceID)
-        cursorPresentDirty.remove(outputID)
         forcedPresentOutputIDs.remove(outputID)
         // The framebuffer holds the import the surface's texture does.
         binding.accepted = AcceptedOutputFrame(

@@ -1,6 +1,8 @@
+internal import CompositorDisplayPlanning
 import DrmC
 import Glibc
 import CompositorDrmC
+internal import NucleusRendering
 internal import Renderer
 internal import RendererVulkan
 internal import Vulkan
@@ -185,6 +187,12 @@ final class DiagnosticSyncFile {
     var fractionalScale: Double
     let cursorPlane: DrmCursorPlane?
     var cursor = CursorPresentation()
+    /// What the frame being made was asked to show besides its scene, until
+    /// `renderOutput` returns: the cursor, and the client that fills the
+    /// output.
+    var requestedCursor: OutputCursor?
+    var scanoutCandidate: ScanoutCandidate?
+    /// How that frame shows its cursor.
     var cursorPlan = CursorPlan.hidden
     var recording: CompositeFrame?
     var decision = ScanoutDecision()

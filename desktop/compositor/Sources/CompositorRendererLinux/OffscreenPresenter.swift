@@ -30,7 +30,8 @@ internal import VulkanC
     private let gbm: GbmDeviceLifetime
     private var targets: [UInt64: ScanoutBuffer] = [:]
     private var forced: Set<UInt64> = []
-    private var desiredCursors: [UInt64: OutputCursor] = [:]
+    /// The cursor the frame being made draws.
+    private var requestedCursor: OutputCursor?
     private var displayedCursors: [UInt64: OutputCursor] = [:]
 
     private init(renderer: CompositorRenderer, gbm: GbmDeviceLifetime) {
@@ -132,18 +133,20 @@ internal import VulkanC
         core.waitForGpuIdle()
         core.detachOutputGeometry(outputID: outputID)
         targets[outputID] = nil
-        desiredCursors[outputID] = nil
         displayedCursors[outputID] = nil
         forced.remove(outputID)
     }
 
     // MARK: Frames
 
-    /// Compose `id`'s next frame of the scene the renderer adopted.
+    /// Compose `id`'s next frame of the scene the renderer adopted, with
+    /// `cursor` drawn over it.
     package func renderOutput(
-        _ id: UInt64, adopted publication: ScenePublication
+        _ id: UInt64, adopted publication: ScenePublication, cursor: OutputCursor?
     ) -> (outcome: OutputRenderOutcome, contributions: [FrameContribution]) {
         releaseCompletedWork()
+        requestedCursor = cursor
+        defer { requestedCursor = nil }
         var outcome = OutputRenderOutcome.failed(.unavailable)
         core.renderReady(backend: self, outputs: [id], adopted: publication) { _, result in
             outcome = result
@@ -191,21 +194,17 @@ internal import VulkanC
     package func present(_ outputID: UInt64) -> Bool {
         guard targets[outputID] != nil else { return false }
         forced.remove(outputID)
-        displayedCursors[outputID] = desiredCursors[outputID]
+        displayedCursors[outputID] = requestedCursor
         _ = renderer.takeAcquireFenceDiagnostics(for: core.lastFrameAcquiredSurfaceIDs)
         return true
     }
 
     package func wantsPresent(_ outputID: UInt64) -> Bool {
-        forced.contains(outputID) || desiredCursors[outputID] != displayedCursors[outputID]
-    }
-
-    package func setComposedCursor(_ image: OutputCursor?, on outputID: UInt64) {
-        desiredCursors[outputID] = image
+        forced.contains(outputID) || requestedCursor != displayedCursors[outputID]
     }
 
     package func cursorComposition(_ outputID: UInt64) -> CursorComposition {
-        CursorComposition(previous: displayedCursors[outputID], image: desiredCursors[outputID])
+        CursorComposition(previous: displayedCursors[outputID], image: requestedCursor)
     }
 
     package func didPresentFrame() {}

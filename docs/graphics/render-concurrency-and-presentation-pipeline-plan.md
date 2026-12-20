@@ -321,6 +321,7 @@ reports late:
 - A mode change or replug replaces the binding first.
 - The session locks before the acceptance, or between it and the flip.
 - The outcome is unchanged, blocked, rejected, failed or direct.
+- The pointer moves between the request and its reply.
 - No room remains to publish the scene.
 
 Each callback and feedback resolves once. Deliberately settling with the
@@ -337,9 +338,16 @@ for each frame request and window copy and settles the tree from the
 replies. Keep publications in the order they were made across the render
 owner's handoff.
 
-The cursor image, scanout candidates and client imports still reach the
-backend outside the request, so a frame shows the newest of each. Give
-them an order against requests when the render owner moves.
+Each request carries its cursor and scanout candidate. Client images reach
+the renderer in one order with the requests, so a frame shows every image
+sent before it and none sent after. Keep that single order across the
+handoff.
+
+Gamma ramps and forced presents still reach the backend as direct calls
+that apply to its next frame. Cursor commits and the questions behind them
+return their answer at once. Carry the first two in requests before the
+render owner moves, and answer the others later when the display owner
+does.
 
 The desktop answers clients from the render device's fixed facts and owns
 [client synchronization](../architecture/nucleus-runtime-architecture.md#compositor-ownership)

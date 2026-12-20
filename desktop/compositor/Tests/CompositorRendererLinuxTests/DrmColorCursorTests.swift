@@ -104,37 +104,46 @@ import Testing
         var cursor = CursorPresentation()
         var image = OutputCursor(
             pixels: [1, 2, 3, 255], width: 1, height: 1, x: 4, y: 5, generation: 1)
-        let initial = cursor.update(image)
-        #expect(initial)
+        #expect(cursor.needsPresent(of: image))
+        #expect(!cursor.needsPresent(of: nil))
         let placement = try #require(
             cursorPlanePlacement(
                 x: 4, y: 5,
                 imageWidth: 1, imageHeight: 1, width: 64, height: 64))
         let plane = DrmCursorCommit.visible(fbId: 5, placement: placement, reservation: Buffer())
-        #expect(cursor.plan { _ in nil }.image == image)
-        cursor.rejectPlane()
-        let software = cursor.plan { _ in plane }
+        #expect(cursor.plan(image) { _ in nil }.image == image)
+        cursor.rejectPlane(for: image)
+        #expect(!cursor.canCommitPlaneAlone(image))
+        let software = cursor.plan(image) { _ in plane }
         #expect(software.image == image)
         #expect(software.plane.state == nil)
         #expect(cursor.composed == nil)
-        cursor.accept(software)
-        #expect(!cursor.canCommitPlaneAlone)
+        cursor.accept(image, as: software)
+        #expect(!cursor.needsPresent(of: image))
+        // Only a frame without the cursor in it frees the plane.
+        #expect(!cursor.canCommitPlaneAlone(nil))
         let old = image
         image = OutputCursor(
             pixels: [3, 2, 1, 255], width: 1, height: 1, x: 8, y: 9, generation: 2)
-        let replacement = cursor.update(image)
-        #expect(replacement)
+        #expect(cursor.needsPresent(of: image))
         #expect(
             CursorComposition(previous: cursor.composed, image: image).damage == [
                 old.bounds, image.bounds,
             ])
-        let recovered = cursor.plan { _ in plane }
+        let recovered = cursor.plan(image) { _ in plane }
         #expect(recovered.image == nil)
         #expect(recovered.plane.state?.fbId == 5)
-        #expect(!cursor.canCommitPlaneAlone)
-        cursor.accept(recovered)
-        #expect(cursor.canCommitPlaneAlone)
+        #expect(!cursor.canCommitPlaneAlone(image))
+        cursor.accept(image, as: recovered)
+        #expect(cursor.canCommitPlaneAlone(image))
         #expect(cursor.composed == nil)
+
+        // A plane that refuses the image it shows takes a frame to compose
+        // it, and has another attempt after the cursor has been away.
+        cursor.rejectPlane(for: image)
+        #expect(cursor.needsPresent(of: image))
+        cursor.accept(nil, as: cursor.plan(nil) { _ in plane })
+        #expect(cursor.canCommitPlaneAlone(image))
     }
 
     @Test func cursorPixelPacking() {

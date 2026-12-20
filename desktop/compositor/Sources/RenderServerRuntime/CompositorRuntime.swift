@@ -3,7 +3,6 @@ internal import AppHostBundle
 import CompositorPolicy
 internal import CompositorRenderRuntime
 import CompositorRenderSession
-internal import CompositorDisplayPlanning
 internal import CompositorServer  // private framework implementation
 import CompositorServerTypes
 import CompositorSignalC
@@ -418,9 +417,7 @@ final class CompositorRuntime {
             Trace.plot("swift.runtime.loop.turn", loopTurns)
             let renderZone = Trace.beginZone("runtime.render_turn", color: Trace.Color.green)
             if !paused && desktop.server.outputAvailability == .available {
-                desktop.renderDueOutputs { backend in
-                    prepareScanout(backend)
-                }
+                desktop.renderDueOutputs()
             }
             renderZone.end()
 
@@ -756,27 +753,6 @@ final class CompositorRuntime {
         logRuntime(
             "required descriptor kind=\(kind.rawValue) failed: \(result)")
         exitRequested = true
-    }
-
-    /// Give the DRM backend what only it uses before it renders: the
-    /// fullscreen surfaces each output may scan out directly.
-    private func prepareScanout(_ backend: DRMOutputBackend) {
-        let facts = desktop.wayland.scanoutFacts()
-        let generations = desktop.outputs.bindings
-        var offers: [UInt64: ScanoutCandidate] = [:]
-        for display in desktop.server.layout.displays {
-            guard let generation = generations[display.id], let scene = facts[display.id] else {
-                continue
-            }
-            let rect = display.logicalRect
-            let pixels = display.pixelSize
-            offers[display.id] = scene.primaryPlane(
-                generation: generation,
-                x: rect.x, y: rect.y, width: rect.width, height: rect.height,
-                pixelWidth: pixels.width, pixelHeight: pixels.height)
-        }
-        backend.setScanoutCandidates(offers)
-        desktop.wayland.refreshDmabufScanoutCandidates(facts)
     }
 
     private static func monotonicNowNs() -> UInt64 {

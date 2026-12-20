@@ -227,8 +227,9 @@ package struct RenderDeviceFacts: Sendable {
 ///
 /// The desktop names every client surface, snapshot and request, so it never
 /// waits for the renderer. The renderer takes requests in the order they were
-/// made. The desktop hears each outcome in a later turn, and never from the
-/// call that asked.
+/// made, the outputs' frame requests among them: a frame shows every image
+/// sent before the desktop asked for it and none sent after. The desktop
+/// hears each outcome in a later turn, and never from the call that asked.
 ///
 /// Content the renderer cannot show leaves its surface blank, never on what
 /// it showed before.

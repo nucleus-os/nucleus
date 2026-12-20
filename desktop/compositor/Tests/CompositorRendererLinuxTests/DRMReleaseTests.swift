@@ -110,7 +110,8 @@ import Vulkan
             store: RetainedTreeStore(resourceHost: resourceHost), core: renderer.core,
             wake: RendererTestWakeSink())
         _ = presenter.renderOutput(
-            1, adopted: try requireValue(scene.publish(), "the store had no room for the scene"))
+            1, adopted: try requireValue(scene.publish(), "the store had no room for the scene"),
+            cursor: nil)
         return built
     }
 

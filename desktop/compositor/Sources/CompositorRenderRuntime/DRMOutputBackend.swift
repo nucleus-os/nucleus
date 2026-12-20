@@ -1,4 +1,3 @@
-package import CompositorDisplayPlanning
 import Glibc
 package import NucleusRendering
 package import CompositorRendererLinux
@@ -214,7 +213,9 @@ package final class DRMOutputBackend: OutputBackend {
         guard runtime.bindingGeneration(of: outputID) == request.outputGeneration else {
             return OutputFrameReply(request: request.id, result: .failed(.unavailable))
         }
-        let rendered = runtime.renderOutput(outputID, adopted: request.publication)
+        let rendered = runtime.renderOutput(
+            outputID, adopted: request.publication, cursor: request.cursor,
+            scanout: request.scanout)
         let decision = runtime.decision(for: outputID)
         if Trace.enabled {
             // Closed sets of renderer outcomes and eligibility reasons.
@@ -471,21 +472,14 @@ package final class DRMOutputBackend: OutputBackend {
         }
     }
 
-    package func setScanoutCandidates(_ perOutput: [UInt64: ScanoutCandidate]) {
-        presenter?.setScanoutCandidates(perOutput)
+    package func showsCursorOnPlane(_ image: OutputCursor?, outputID: UInt64) -> Bool {
+        presenter?.showsCursorOnPlane(image, outputID: outputID) ?? false
     }
 
-    package func updateCursor(outputID: UInt64, image: OutputCursor?) -> Bool {
-        presenter?.updateCursor(outputID: outputID, image: image) ?? false
-    }
-
-    package func showsCursorOnPlane(outputID: UInt64) -> Bool {
-        presenter?.showsCursorOnPlane(outputID: outputID) ?? false
-    }
-
-    package func commitCursor(outputID: UInt64, x: Double, y: Double) -> Bool {
-        guard let presenter else { return false }
-        guard presenter.commitCursor(outputID: outputID) else { return false }
+    package func commitCursor(_ image: OutputCursor?, outputID: UInt64) -> Bool {
+        guard let presenter, presenter.commitCursor(image, outputID: outputID) else {
+            return false
+        }
         presentationSink?.outputCursorSubmitted(outputID: outputID)
         return true
     }

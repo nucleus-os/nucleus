@@ -277,7 +277,6 @@ import Testing
         let pixel: [UInt8] = [0, 0, 128, 128]
         let pixels = Array(repeating: pixel, count: Int(width) * 8).flatMap { $0 }
         let image = OutputCursor(pixels: pixels, width: width, height: 8, x: 4, y: 4, generation: 1)
-        #expect(presenter.updateCursor(outputID: output, image: image))
         var copies: [Bool: [UInt8]] = [:]
         for draw in [false, true] {
             let source = FrameCopyRegion(x: 0, y: 0, width: 16, height: 16)
@@ -292,14 +291,14 @@ import Testing
                     if case .copied(let readback) = event { copies[draw] = readback?.bytes() }
                 }, "the frame copy was refused")
         }
-        func scanout() throws -> WritebackFrame {
+        func scanout(_ cursor: OutputCursor?) throws -> WritebackFrame {
             var result: WritebackFrame??
             try requireTrue(
                 presenter.captureNextScannedOutFrame(outputID: output) {
                     result = .some($0)
                 }, "writeback unavailable")
             try #require(
-                try presenter.renderOutput(output, of: scene).outcome == .submitted,
+                try presenter.renderOutput(output, of: scene, cursor: cursor).outcome == .submitted,
                 "cursor did not submit")
             let deadline = ContinuousClock.now.advanced(by: .seconds(5))
             while (result == nil || copies.count < 2), ContinuousClock.now < deadline {
@@ -309,7 +308,7 @@ import Testing
             }
             return try requireValue(result ?? nil, "no cursor writeback")
         }
-        let visible = try scanout()
+        let visible = try scanout(image)
         let offset = 4 * (16 * 6 + 6)
         let clean = try requireValue(copies[false], "no clean copy")
         let included = try requireValue(copies[true], "no cursor copy")
@@ -320,9 +319,9 @@ import Testing
         let scan = visible.rgb(x: 6, y: 6)
         #expect(abs(Int((scan >> 16) & 255) - red) <= 3)
         #expect(abs(Int((scan >> 8) & 255) - green) <= 3)
-        #expect(!presenter.showsCursorOnPlane(outputID: output))
-        #expect(presenter.updateCursor(outputID: output, image: nil))
-        let hidden = try scanout()
+        // The frame holds the cursor, so only another frame can take it away.
+        #expect(!presenter.showsCursorOnPlane(nil, outputID: output))
+        let hidden = try scanout(nil)
         #expect(hidden.rgb(x: 6, y: 6) == 0x00FF00)
     }
 

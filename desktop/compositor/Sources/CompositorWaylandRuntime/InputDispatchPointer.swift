@@ -77,7 +77,7 @@ extension InputDispatch {
             // surface commits no longer control the cursor, then restore the default.
             model.pointerCursorSurface.clear()
             server.policy?.cursorApplyDefault()
-            requestCursorFrame()
+            server.updateCursor()
             cursorFromXwayland = false
             appliedCursorIntent = .named("default")
         }

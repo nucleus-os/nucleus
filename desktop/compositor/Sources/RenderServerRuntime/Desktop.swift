@@ -1,10 +1,12 @@
 package import AppHostBundle
+internal import CompositorDisplayPlanning
 package import CompositorRenderRuntime
 package import CompositorServer
 package import CompositorWaylandRuntime
 package import CompositorWindowManager
 package import CompositorWindowScene
 package import NucleusConfig
+internal import NucleusRendering
 import RenderHost
 import Renderer
 import Tracy
@@ -47,6 +49,7 @@ package final class Desktop<Backend: OutputBackend> {
         let targetNs: UInt64
         let revision: UInt64
         let latched: LatchedFrame
+        let cursor: OutputCursor?
         let clientDriven: Bool
     }
     private var pendingFrames: [FrameRequestID: PendingFrame] = [:]
@@ -180,14 +183,9 @@ package final class Desktop<Backend: OutputBackend> {
     /// aimed at the presentation its clock armed it for. Each request's
     /// outcome is its reply, which `outputReplied` settles.
     ///
-    /// - Parameters:
-    ///   - outputIDs: The outputs that may compose; nil means every output.
-    ///   - prepare: Runs after the scene is authored and before the backend
-    ///     renders, for state only that backend has.
-    package func renderDueOutputs(
-        outputIDs: Set<UInt64>? = nil,
-        prepare: (Backend) -> Void = { _ in }
-    ) {
+    /// - Parameter outputIDs: The outputs that may compose; nil means every
+    ///   output.
+    package func renderDueOutputs(outputIDs: Set<UInt64>? = nil) {
         guard server.outputAvailability == .available else { return }
         let nowNs = backend.time.nowNs
         // A real submission in this turn takes its callbacks first.
@@ -218,19 +216,35 @@ package final class Desktop<Backend: OutputBackend> {
         }
         latchLock()
         wayland.choosePacingOutputs(tree: store.snapshot(), lock: lockComposition)
-        for (display, _, _) in due {
-            backend.updateCursor(outputID: display.id, image: server.outputCursor(on: display.id))
-            wayland.latchCaptureCursor(outputID: display.id)
-        }
-        prepare(backend)
+        for (display, _, _) in due { wayland.latchCaptureCursor(outputID: display.id) }
+        let scanout = scanoutCandidates()
         let dispatch = Trace.beginZone("desktop.render_dispatch")
         for frame in due.sorted(by: { $0.targetNs < $1.targetNs }) {
-            requestFrame(frame.request, on: frame.display, targetNs: frame.targetNs)
+            requestFrame(
+                frame.request, on: frame.display, targetNs: frame.targetNs,
+                scanout: scanout[frame.display.id])
         }
         dispatch.end()
         // FIFO waits for a latching deadline. Passing that deadline says
         // nothing about sampling, acceptance or presentation.
         wayland.finishContentLatch(nowNs: nowNs, targets: targets)
+    }
+
+    /// What each output's display may show by itself in the latched scene: a
+    /// fullscreen client's buffer. Those clients' feedback offers them the
+    /// layouts their output scans out.
+    private func scanoutCandidates() -> [UInt64: ScanoutCandidate] {
+        let facts = wayland.scanoutFacts()
+        wayland.refreshDmabufScanoutCandidates(facts)
+        var candidates: [UInt64: ScanoutCandidate] = [:]
+        for display in server.layout.displays {
+            let rect = display.logicalRect
+            let pixels = display.pixelSize
+            candidates[display.id] = facts[display.id]?.primaryPlane(
+                x: rect.x, y: rect.y, width: rect.width, height: rect.height,
+                pixelWidth: pixels.width, pixelHeight: pixels.height)
+        }
+        return candidates
     }
 
     /// Take what the session lock lets each output show now; every
@@ -257,7 +271,9 @@ package final class Desktop<Backend: OutputBackend> {
     /// Publish the scene as `display` shows it at `targetNs` and ask for the
     /// frame. What the reply settles is recorded first, so the backend may
     /// answer at any time after.
-    private func requestFrame(_ id: FrameRequestID, on display: Display, targetNs: UInt64) {
+    private func requestFrame(
+        _ id: FrameRequestID, on display: Display, targetNs: UInt64, scanout: ScanoutCandidate?
+    ) {
         let outputID = display.id
         guard let generation = outputs.bindings[outputID] else {
             display.clock.retry(id, nowNs: backend.time.nowNs)
@@ -271,16 +287,18 @@ package final class Desktop<Backend: OutputBackend> {
             if traceFrameDemand {
                 logRuntime("frame-demand: output=\(outputID) request=\(id.serial) unpublished")
             }
+            updateCursor(on: display)
             return
         }
+        let cursor = server.outputCursor(on: outputID)
         pendingFrames[id] = PendingFrame(
             outputID: outputID, outputGeneration: generation, targetNs: targetNs,
             revision: publication.scene.revision, latched: wayland.latchFrame(outputID: outputID),
-            clientDriven: display.clock.composingClientUpdate)
+            cursor: cursor, clientDriven: display.clock.composingClientUpdate)
         backend.render(
             OutputFrameRequest(
                 id: id, outputID: outputID, outputGeneration: generation, targetNs: targetNs,
-                publication: publication))
+                publication: publication, cursor: cursor, scanout: scanout))
     }
 }
 
@@ -321,9 +339,10 @@ extension Desktop: OutputPresentationSink {
         case .submitted(let submission):
             accept(submission, of: frame, reply: reply, on: display)
         case .unchanged:
-            if display?.clock.unchanged(reply.request, revision: frame.revision, nowNs: nowNs)
-                == true
+            if let display,
+                display.clock.unchanged(reply.request, revision: frame.revision, nowNs: nowNs)
             {
+                display.cursor = frame.cursor
                 wayland.noteUnchanged(frame.latched, targetNs: frame.targetNs)
                 observation.noteUnchanged(outputID: outputID)
             } else {
@@ -339,6 +358,7 @@ extension Desktop: OutputPresentationSink {
             }
             wayland.noteNotShown(frame.latched)
         }
+        if let display { updateCursor(on: display) }
         frameDemand.settlePresented()
         onFrameReply?(outputID)
     }
@@ -379,6 +399,7 @@ extension Desktop: OutputPresentationSink {
                 reply.request, revision: frame.revision, acceptedNs: submission.acceptedNs,
                 compiledPipelines: submission.compiledPipelines)
         {
+            display.cursor = frame.cursor
             frameDemand.didSubmit(display)
             observation.noteSubmitted(
                 submission, decision: reply.decision, hdr: display.state.color.hdr != nil)
@@ -423,7 +444,7 @@ extension Desktop: OutputPresentationSink {
             frameDemand.didPresent(
                 display, presentationNs: presentation.presentationNs,
                 targetNs: timing?.targetNs)
-            commitPendingCursor(display)
+            updateCursor(on: display)
         }
         // Under variable refresh the mode's rate is the panel's fastest.
         let refreshNs = UInt32(truncatingIfNeeded: display?.clock.refreshNs ?? 16_666_666)
@@ -458,7 +479,7 @@ extension Desktop: OutputPresentationSink {
             // The flip itself completed, but its timestamp was unusable: the
             // grid keeps its phase and the frame composes again.
             display.clock.discarded(request, nowNs: backend.time.nowNs)
-            commitPendingCursor(display)
+            updateCursor(on: display)
         }
         if Trace.enabled {
             let zone = Trace.beginZone("desktop.discard")
@@ -484,21 +505,15 @@ extension Desktop: OutputPresentationSink {
             outputID: outputID, sequence: sequence, presentationNs: presentationNs)
         display.clock.cursorPresented(atNs: presentationNs, nowNs: backend.time.nowNs)
         wayland.noteCursorPresented(outputID: outputID)
-        commitPendingCursor(display)
+        updateCursor(on: display)
     }
 
-    /// The cursor that moved while `display`'s pipeline was busy commits now,
-    /// once per flip, unless a frame due before the next vblank carries it.
-    private func commitPendingCursor(_ display: Display) {
+    /// A flip or a reply can leave `display`'s pipeline free: the cursor that
+    /// changed while it was busy commits now, unless a frame due before the
+    /// next vblank carries it.
+    private func updateCursor(on display: Display) {
         guard !outputs.draining.contains(display.id) else { return }
-        guard display.clock.takeCursorCommit(nowNs: backend.time.nowNs) else { return }
-        backend.updateCursor(outputID: display.id, image: server.outputCursor(on: display.id))
-        let events = server.events
-        if backend.commitCursor(outputID: display.id, x: events.cursorX, y: events.cursorY) {
-            display.clock.cursorCommitted()
-        } else {
-            display.requestRedraw(.cursor)
-        }
+        server.updateCursor(on: display)
     }
 }
 

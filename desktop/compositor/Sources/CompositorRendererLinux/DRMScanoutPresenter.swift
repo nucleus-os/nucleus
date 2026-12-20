@@ -114,11 +114,8 @@ internal import VulkanC
     // output, cached at attach — the last check the per-surface evaluator runs.
     // Empty when another device displays the renderer's frames: a client's
     // buffer is the renderer GPU's, in a layout the display device cannot
-    // take. The
-    // composition root pushes one `ScanoutCandidate` per output each frame
-    // (`setScanoutCandidates`); the backend evaluates it against these formats.
+    // take. Each frame's `ScanoutCandidate` is evaluated against these formats.
     var primaryPlaneFormats: [UInt64: FormatSet] = [:]
-    var scanoutCandidates: [UInt64: ScanoutCandidate] = [:]
     /// Per-surface (keyed by client surface id) KMS-importable copy of the client's opaque
     /// dmabuf, retained for potential direct scanout. Imported to a
     /// framebuffer on demand by `clientScanoutFramebuffer`; replaced on the next commit
@@ -140,10 +137,6 @@ internal import VulkanC
             [:]
     var scanoutEligibilityChangeCount: UInt64 = 0
 
-    /// Outputs that need a present this pass to carry a cursor-plane update with no
-    /// tree damage (the pointer moved / the image changed). Consumed by `wantsPresent`
-    /// and cleared per output on a successful present.
-    var cursorPresentDirty: Set<UInt64> = []
     var forcedPresentOutputIDs: Set<UInt64> = []
     /// Captures waiting for their output's next commit, captures whose
     /// commit awaits its flip, and flipped captures the controller is still

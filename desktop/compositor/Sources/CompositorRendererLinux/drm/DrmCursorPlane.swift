@@ -21,20 +21,21 @@ internal import Renderer
 /// KMS owns a separate reference for each pending or displayed image.
 final class CursorImages<Buffer> {
     private let pool: OutputBufferPool<Buffer>
-    private var prepared: OutputBufferPool<Buffer>.Reservation?
+    private var prepared: (generation: UInt64, image: OutputBufferPool<Buffer>.Reservation)?
 
     init(_ buffers: [Buffer]) {
         pool = OutputBufferPool(buffers)
     }
 
-    func invalidate() {
+    /// The buffer holding the cursor image of `generation`, which `upload`
+    /// writes when it is not the last one prepared.
+    func image(
+        of generation: UInt64, upload: (Buffer) -> Bool
+    ) -> OutputBufferPool<Buffer>.Reservation? {
+        if let prepared, prepared.generation == generation { return prepared.image }
         prepared = nil
-    }
-
-    func image(upload: (Buffer) -> Bool) -> OutputBufferPool<Buffer>.Reservation? {
-        if let prepared { return prepared }
         guard let next = pool.reserve(), upload(next.buffer) else { return nil }
-        prepared = next
+        prepared = (generation, next)
         return next
     }
 }
@@ -116,17 +117,13 @@ final class DrmCursorPlane {
             width: width, height: height, buffers: buffers)
     }
 
-    func invalidateImage() {
-        images.invalidate()
-    }
-
     func prepare(_ image: OutputCursor) -> DrmCursorCommit? {
         guard
             let placement = cursorPlanePlacement(
                 x: image.x, y: image.y,
                 imageWidth: image.width, imageHeight: image.height, width: width, height: height)
         else { return nil }
-        let reservation = images.image { buffer in
+        let reservation = images.image(of: image.generation) { buffer in
             let packed = packCursorPixels(
                 source: image.pixels, sourceWidth: Int(image.width),
                 sourceHeight: Int(image.height),

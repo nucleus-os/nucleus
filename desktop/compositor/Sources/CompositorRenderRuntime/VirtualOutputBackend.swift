@@ -1,4 +1,5 @@
 package import NucleusGraphics
+package import CompositorDisplayPlanning
 internal import FramePlanning
 import Glibc
 internal import NucleusPresentation
@@ -115,8 +116,8 @@ package final class VirtualOutputBackend: OutputBackend {
         package var commitNs: UInt64
         /// When it flipped; nil while in flight.
         package var presentationNs: UInt64?
-        package var x: Double
-        package var y: Double
+        /// What the plane shows; nil when the commit hides it.
+        package var cursor: OutputCursor?
     }
 
     private struct Attached {
@@ -139,10 +140,8 @@ package final class VirtualOutputBackend: OutputBackend {
         var inFlight: Flight?
         /// The latest flip.
         var lastFlipNs: UInt64?
-        /// Where the output's cursor plane last committed the cursor.
-        var presentedCursor: (x: Double, y: Double)?
-        var desiredImage: OutputCursor?
-        var presentedImage: OutputCursor?
+        /// The cursor the last commit shows, in its frame or on its plane.
+        var presentedCursor: OutputCursor?
         var sequence: UInt64 = 0
     }
 
@@ -178,6 +177,9 @@ package final class VirtualOutputBackend: OutputBackend {
 
     /// The reply to each output's latest request, as the backend made it.
     package private(set) var replies: [UInt64: OutputFrameReply] = [:]
+    /// What each output's latest request offered to scan out. A virtual
+    /// output has no plane to take the offer.
+    package private(set) var scanoutOffers: [UInt64: ScanoutCandidate] = [:]
 
     private typealias Report = @MainActor (any OutputPresentationSink) -> Void
     /// The reports of the outputs a test holds, oldest first.
@@ -479,6 +481,7 @@ package final class VirtualOutputBackend: OutputBackend {
     }
 
     package func render(_ request: OutputFrameRequest) {
+        scanoutOffers[request.outputID] = request.scanout
         let reply = OutputFrameReply(request: request.id, result: result(of: request))
         replies[request.outputID] = reply
         report(on: request.outputID) { $0.outputReplied(reply) }
@@ -511,9 +514,14 @@ package final class VirtualOutputBackend: OutputBackend {
         let contributions: [FrameContribution]
         var measuredCostNs: UInt64 = 0
         var compiled: UInt64 = 0
+        let cursorChanged = request.cursor != output.presentedCursor
         if let presenter {
             let start = DesktopTimeSource.monotonicNowNs()
-            let frame = presenter.renderOutput(id, adopted: request.publication)
+            // A cursor on its plane changes without changing the pixels below.
+            let onPlane = hasCursorPlane(id)
+            if onPlane, cursorChanged { presenter.forcePresent(outputID: id) }
+            let frame = presenter.renderOutput(
+                id, adopted: request.publication, cursor: onPlane ? nil : request.cursor)
             switch frame.outcome {
             case .submitted: break
             case .unchanged: return .unchanged
@@ -528,17 +536,10 @@ package final class VirtualOutputBackend: OutputBackend {
             compiled = presenter.renderer.lastFrameCompiledPipelines
             output.shownFrames = presenter.renderer.shownFrame(outputID: id)
         } else {
-            let cursor = (x: server.events.cursorX, y: server.events.cursorY)
-            let cursorMoved =
-                showsCursorOnPlane(outputID: id)
-                && (output.presentedCursor.map { $0 != cursor } ?? true)
             guard
                 output.presentedRevision != scene.revision || scene.lockComposition != nil
-                    || output.presentedLockGeneration != scene.lockGeneration || cursorMoved
-                    || output.desiredImage != output.presentedImage
+                    || output.presentedLockGeneration != scene.lockGeneration || cursorChanged
             else { return .unchanged }
-            output.presentedImage = output.desiredImage
-            if showsCursorOnPlane(outputID: id) { output.presentedCursor = cursor }
             output.shownFrames &+= 1
             let attachment = output.attachment
             contributions = FrameSampling.contributions(
@@ -560,6 +561,7 @@ package final class VirtualOutputBackend: OutputBackend {
             measuredCostNs: measuredCostNs)
         output.presentedRevision = scene.revision
         output.presentedLockGeneration = scene.lockGeneration
+        output.presentedCursor = request.cursor
         attached[id] = output
         return .submitted(
             OutputSubmission(
@@ -570,34 +572,27 @@ package final class VirtualOutputBackend: OutputBackend {
 
     // MARK: The cursor plane
 
-    package func updateCursor(outputID: UInt64, image: OutputCursor?) -> Bool {
-        guard var output = attached[outputID], output.desiredImage != image else { return false }
-        output.desiredImage = image
-        attached[outputID] = output
-        if !showsCursorOnPlane(outputID: outputID) {
-            presenter?.setComposedCursor(image, on: outputID)
-        }
-        return true
+    private func hasCursorPlane(_ outputID: UInt64) -> Bool {
+        attached[outputID] != nil && declared[outputID]?.cursorPlane == true
     }
 
-    package func showsCursorOnPlane(outputID: UInt64) -> Bool {
-        attached[outputID]?.output.cursorPlaneID != 0 && declared[outputID]?.cursorPlane == true
+    package func showsCursorOnPlane(_ image: OutputCursor?, outputID: UInt64) -> Bool {
+        hasCursorPlane(outputID)
     }
 
-    package func commitCursor(outputID: UInt64, x: Double, y: Double) -> Bool {
-        guard showsCursorOnPlane(outputID: outputID), applied.contains(outputID),
+    package func commitCursor(_ image: OutputCursor?, outputID: UInt64) -> Bool {
+        guard hasCursorPlane(outputID), applied.contains(outputID),
             var output = attached[outputID], output.inFlight == nil
         else { return false }
         let presentationNs = nextVblank(of: output, after: nowNs)
         output.inFlight = Flight(
             submissionID: nil, targetNs: presentationNs, readyNs: nowNs,
             presentationNs: presentationNs, variableRefresh: false)
-        output.presentedCursor = (x, y)
-        output.presentedImage = output.desiredImage
+        output.presentedCursor = image
         attached[outputID] = output
         report(on: outputID) { $0.outputCursorSubmitted(outputID: outputID) }
         cursorCommits.append(
-            CursorCommit(outputID: outputID, commitNs: nowNs, presentationNs: nil, x: x, y: y))
+            CursorCommit(outputID: outputID, commitNs: nowNs, presentationNs: nil, cursor: image))
         return true
     }
 

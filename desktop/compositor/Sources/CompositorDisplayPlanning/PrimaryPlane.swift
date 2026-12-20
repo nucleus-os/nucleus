@@ -187,22 +187,21 @@ private func approxEqual(_ a: Double, _ b: Double) -> Bool {
     abs(a - b) <= 0.01
 }
 
-/// One primary-plane offer tied to a particular live output binding.
+/// What an output's primary plane may show by itself: a fullscreen client's
+/// buffer, with what stands in its way.
 package struct ScanoutCandidate: Sendable, Equatable {
     package let blocked: ScanoutBlockReason?
-    package let outputGeneration: UInt64
     package var candidate: FullscreenCandidate
     package var surface: ScanoutSurfaceInfo?
     package var rootClientSurfaceID: UInt64
 
     package init(
-        inputs: OutputScanoutFacts, outputGeneration: UInt64,
+        inputs: OutputScanoutFacts,
         candidate: FullscreenCandidate,
         surface: ScanoutSurfaceInfo?,
         rootClientSurfaceID: UInt64
     ) {
         self.blocked = scanoutBlockReason(inputs)
-        self.outputGeneration = outputGeneration
         self.candidate = candidate
         self.surface = surface
         self.rootClientSurfaceID = rootClientSurfaceID
@@ -254,13 +253,11 @@ extension ScanoutCandidate {
         blocked == nil && candidate.layoutFillsOutput
             && candidate.restsAtOutputOrigin
     }
-
-    package func matches(generation: UInt64) -> Bool { outputGeneration == generation }
 }
 
 extension OutputScanoutFacts {
     package func primaryPlane(
-        generation: UInt64, x: Double, y: Double,
+        x: Double, y: Double,
         width: Double, height: Double, pixelWidth: UInt32, pixelHeight: UInt32
     ) -> ScanoutCandidate {
         let root = fullscreenRoot
@@ -278,7 +275,7 @@ extension OutputScanoutFacts {
                 currentHeight: $0.currentHeight, dmabuf: $0.dmabuf)
         }
         return ScanoutCandidate(
-            inputs: self, outputGeneration: generation, candidate: geometry,
+            inputs: self, candidate: geometry,
             surface: surface, rootClientSurfaceID: root?.rootClientSurfaceID ?? 0)
     }
 }

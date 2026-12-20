@@ -158,7 +158,7 @@ extension RouterModel {
     func hideCursor() {
         pointerCursorSurface.clear()
         server.cursor.hide()
-        RenderBridge.requestCursorFrame(server: server)
+        server.updateCursor()
     }
 
     func showCursor(_ surface: WlSurface, hotspotX: Int32, hotspotY: Int32) {
@@ -166,6 +166,6 @@ extension RouterModel {
             surfaceId: surface.objectId, hotspotX: hotspotX, hotspotY: hotspotY)
         // A client can commit the buffer before it sets the cursor.
         pointerCursorSurface.applyCommittedImage(surface)
-        RenderBridge.requestCursorFrame(server: server)
+        server.updateCursor()
     }
 }

@@ -191,15 +191,9 @@ final class InputDispatch {
             }
         }
 
-        let previousCursorX = cursorX
-        let previousCursorY = cursorY
         let decision = server.events.dispatch(submitted, bounds: pointerBounds())
         cacheState(decision.state)
-        if decision.change.cursorMoved {
-            requestCursorFrame(
-                previousX: previousCursorX,
-                previousY: previousCursorY)
-        }
+        if decision.change.cursorMoved { server.updateCursor() }
 
         switch decision.action {
         case .route: return route(decision.event)

@@ -4,34 +4,43 @@ internal import Renderer
 /// Exactly one image path per output. The display retains its previous
 /// cursor until a commit changes both the primary and the cursor plane.
 struct CursorPresentation {
-    private(set) var desired: OutputCursor?
+    /// The cursor the last accepted commit shows, on either path.
+    private(set) var shown: OutputCursor?
+    /// `shown` where the primary image contains it.
     private(set) var composed: OutputCursor?
+    /// The image the plane last refused. It gets a new attempt after the
+    /// output has shown another, or none.
     private var rejectedImage: UInt64?
 
-    var canCommitPlaneAlone: Bool {
-        composed == nil && (desired == nil || desired?.generation != rejectedImage)
+    /// Whether showing `image` takes a commit: it differs from what shows, or
+    /// its plane refused it and the primary does not contain it yet.
+    func needsPresent(of image: OutputCursor?) -> Bool {
+        shown != image || (composed == nil && isRejected(image))
     }
 
-    mutating func update(_ image: OutputCursor?) -> Bool {
-        guard desired != image else { return false }
-        if desired?.generation != image?.generation { rejectedImage = nil }
-        desired = image
-        return true
+    /// Whether the plane can take `image` while the primary stays as it is.
+    func canCommitPlaneAlone(_ image: OutputCursor?) -> Bool {
+        composed == nil && !isRejected(image)
     }
 
-    /// If the plane cannot represent this image, the primary must
-    /// contain it. A fresh image gets a new attempt on the same plane.
-    func plan(prepare: (OutputCursor) -> DrmCursorCommit?) -> CursorPlan {
-        guard let desired else { return .hidden }
-        if rejectedImage != desired.generation, let plane = prepare(desired) {
-            return .plane(plane)
-        }
-        return .composed(desired)
+    private func isRejected(_ image: OutputCursor?) -> Bool {
+        image.map { $0.generation == rejectedImage } ?? false
     }
 
-    mutating func rejectPlane() { rejectedImage = desired?.generation }
+    /// If the plane cannot represent `image`, the primary must contain it. A
+    /// fresh image gets a new attempt on the same plane.
+    func plan(_ image: OutputCursor?, prepare: (OutputCursor) -> DrmCursorCommit?) -> CursorPlan {
+        guard let image else { return .hidden }
+        if !isRejected(image), let plane = prepare(image) { return .plane(plane) }
+        return .composed(image)
+    }
 
-    mutating func accept(_ plan: CursorPlan) {
+    mutating func rejectPlane(for image: OutputCursor?) { rejectedImage = image?.generation }
+
+    /// A commit shows `image` as `plan` laid it out.
+    mutating func accept(_ image: OutputCursor?, as plan: CursorPlan) {
+        if !isRejected(image) { rejectedImage = nil }
+        shown = image
         composed = plan.image
     }
 }

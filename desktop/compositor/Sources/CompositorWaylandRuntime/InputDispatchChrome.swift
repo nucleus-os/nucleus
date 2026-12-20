@@ -170,7 +170,7 @@ extension InputDispatch {
 
     package func applyNamedCursor(_ name: String) {
         server.policy?.cursorApplyNamed(name)
-        requestCursorFrame()
+        server.updateCursor()
     }
 
     package func applyCursorIntent(_ intent: CursorIntent) {
@@ -184,19 +184,9 @@ extension InputDispatch {
             } else {
                 _ = model.pointerCursorSurface.reapplyCurrent(from: graph.compositor)
             }
-            requestCursorFrame()
+            server.updateCursor()
         }
         appliedCursorIntent = intent
-    }
-
-    package func requestCursorFrame(
-        previousX: Double? = nil,
-        previousY: Double? = nil
-    ) {
-        RenderBridge.requestCursorFrame(
-            server: server,
-            previousX: previousX,
-            previousY: previousY)
     }
 
     // MARK: - interactive move/resize grab

@@ -332,7 +332,7 @@ extension RouterXwaylandDriver: XwaylandWindowDriver {
         cursor.height = height
         cursor.hotSpotX = hotX
         cursor.hotSpotY = hotY
-        RenderBridge.requestCursorFrame(server: server)
+        server.updateCursor()
     }
 
     func shellFractionalScale() -> Double {

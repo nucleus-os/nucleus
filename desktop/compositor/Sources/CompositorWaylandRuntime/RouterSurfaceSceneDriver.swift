@@ -121,7 +121,7 @@ final class RouterSurfaceSceneDriver {
                 model.pointerCursorSurface.applyCommittedImage(
                     surface)
             }
-            RenderBridge.requestCursorFrame(server: server)
+            server.updateCursor()
             return
         }
         if !commit.bufferAttached {

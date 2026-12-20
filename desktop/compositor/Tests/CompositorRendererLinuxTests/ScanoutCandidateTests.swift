@@ -17,7 +17,7 @@ import Testing
         surface: ScanoutSurfaceInfo? = defaultSurface()
     ) -> ScanoutCandidate {
         ScanoutCandidate(
-            inputs: inputs, outputGeneration: 3,
+            inputs: inputs,
             candidate: FullscreenCandidate(
                 outputLogicalX: 0, outputLogicalY: 0,
                 outputLogicalWidth: 1920, outputLogicalHeight: 1080,
@@ -26,12 +26,6 @@ import Testing
                 animatedX: 0, animatedY: 0),
             surface: surface,
             rootClientSurfaceID: 42)
-    }
-
-    @Test func staleBindingRejectsTheOfferEvenWhenTheOutputIDIsReused() {
-        let candidate = Self.candidate()
-        #expect(candidate.matches(generation: 3))
-        #expect(!candidate.matches(generation: 4))
     }
 
     @Test func remoteOverlayDoesNotMaskALocalSamplingDependency() {
