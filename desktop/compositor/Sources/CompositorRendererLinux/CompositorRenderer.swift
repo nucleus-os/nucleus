@@ -53,7 +53,11 @@ package final class ClientAttachment: Sendable {
 
 /// A client dma-buf as the renderer imported it.
 package struct ImportedClientBuffer {
+    /// The protocol owner's object for the buffer, which keeps its import
+    /// between attachments while it lives.
     let identity: AnyObject
+    /// The client charged for the buffer's imports.
+    let client: UInt64
     package var clientSurfaceID: UInt64
     package var fd: Int32
     package var width: UInt32
@@ -65,11 +69,12 @@ package struct ImportedClientBuffer {
     package var content: UInt64
 
     package init(
-        identity: AnyObject,
+        identity: AnyObject, client: UInt64,
         clientSurfaceID: UInt64, fd: Int32, width: UInt32, height: UInt32,
         drmFormat: UInt32, modifier: UInt64, planes: [DmaBufPlane], content: UInt64
     ) {
         self.identity = identity
+        self.client = client
         self.clientSurfaceID = clientSurfaceID
         self.fd = fd
         self.width = width
@@ -226,7 +231,8 @@ package struct RenderDeviceIdentity: Sendable {
                 clientSurfaceID: id, fd: buffer.fd, width: buffer.width, height: buffer.height,
                 drmFormat: buffer.drmFormat, modifier: buffer.modifier, planes: buffer.planes,
                 contentGeneration: core.freshContentGeneration(), acquireFenceFd: consumed,
-                retaining: attachment, bufferIdentity: buffer.identity, content: buffer.content)
+                retaining: attachment, bufferIdentity: buffer.identity, client: buffer.client,
+                content: buffer.content)
         else { return false }
         pendingClientAcquires[id] = acquire
         if let acquire {
@@ -286,17 +292,22 @@ package struct RenderDeviceIdentity: Sendable {
         surfaceIDs.compactMap { pendingClientAcquires.removeValue(forKey: $0) }
     }
 
+    /// Whether the device can show the buffer `identity`. It keeps a
+    /// successful import, charged to `client`, for the first attachment.
     package func canImportSurfaceDmabuf(
-        fd: Int32,
-        width: UInt32,
-        height: UInt32,
-        drmFormat: UInt32,
-        modifier: UInt64,
-        planes: [DmaBufPlane]
+        fd: Int32, width: UInt32, height: UInt32, drmFormat: UInt32, modifier: UInt64,
+        planes: [DmaBufPlane], identity: AnyObject, client: UInt64
     ) -> Bool {
         core.canImportSurfaceDmaBuf(
             fd: fd, width: width, height: height, drmFormat: drmFormat,
-            modifier: modifier, planes: planes)
+            modifier: modifier, planes: planes, buffer: identity, client: client)
+    }
+
+    /// Close what the device imported for the buffer `identity`, which its
+    /// client destroyed and nothing reads.
+    package func releaseClientImports(of identity: AnyObject) {
+        core.gpu.releaseClientImports(of: identity)
+        traceClientImportResidency()
     }
 
     // MARK: Captures and snapshots

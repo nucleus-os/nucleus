@@ -148,7 +148,8 @@ import Testing
         try requireTrue(
             lane.renderer.registerSurfaceDmabuf(
                 ImportedClientBuffer(
-                    identity: buffer, clientSurfaceID: Self.surfaceID, fd: buffer.keptDmaBufFd,
+                    identity: buffer, client: 1, clientSurfaceID: Self.surfaceID,
+                    fd: buffer.keptDmaBufFd,
                     width: side, height: side, drmFormat: buffer.drmFormat,
                     modifier: buffer.modifier,
                     planes: buffer.planes.map {
@@ -192,6 +193,60 @@ import Testing
             outputID: offer.outputID, outputGeneration: generation, submissionID: 1,
             frameSerial: offer.composedSerial, time: .init(timestampNs: 1, sequence: 1),
             variableRefresh: false, acceptedNs: 1, renderCompleteNs: nil)
+    }
+
+    /// The device imports a buffer once while it lives: its probe's import
+    /// serves its first attachment, a later attachment takes the import back
+    /// once the earlier one retires, and the client's release closes it.
+    @Test func gpuDRM_aBufferImportsOnceWhileItLives() throws {
+        let lane = try makeLane()
+        let renderer = lane.renderer
+        let probed = try lane.makeBuffer()
+        let unprobed = try lane.makeBuffer()
+        func planes(_ buffer: ScanoutBuffer) -> [DmaBufPlane] {
+            buffer.planes.map {
+                DmaBufPlane(offset: UInt64($0.offset), rowPitch: UInt64($0.stride))
+            }
+        }
+        func attach(_ buffer: ScanoutBuffer) throws {
+            try requireTrue(
+                renderer.registerSurfaceDmabuf(
+                    ImportedClientBuffer(
+                        identity: buffer, client: 1, clientSurfaceID: Self.surfaceID,
+                        fd: buffer.keptDmaBufFd, width: Self.side, height: Self.side,
+                        drmFormat: buffer.drmFormat, modifier: buffer.modifier,
+                        planes: planes(buffer), content: 1),
+                    attachment: ClientAttachment(retired: {}), acquireFence: nil),
+                "the buffer did not import")
+        }
+        func retire() {
+            renderer.waitForGpuIdle()
+            renderer.pollGpuWork()
+        }
+        let start = renderer.clientImports
+        try requireTrue(
+            renderer.canImportSurfaceDmabuf(
+                fd: probed.keptDmaBufFd, width: Self.side, height: Self.side,
+                drmFormat: probed.drmFormat, modifier: probed.modifier, planes: planes(probed),
+                identity: probed, client: 1),
+            "the probe failed")
+        try attach(probed)
+        try attach(unprobed)
+        retire()
+        try attach(probed)
+        retire()
+
+        let counts = renderer.clientImports
+        #expect(counts.probes - start.probes == 1)
+        #expect(counts.imports - start.imports == 1, "only the unprobed buffer imports")
+        #expect(counts.reuses - start.reuses == 2)
+        #expect(counts.wraps - start.wraps == 3)
+        #expect(counts.evictions == start.evictions)
+        #expect(renderer.core.gpu.clientImportResidency.idle == 1)
+        renderer.releaseClientImports(of: unprobed)
+        let residency = renderer.core.gpu.clientImportResidency
+        #expect(residency.idle == 0 && residency.held == 1)
+        withExtendedLifetime((probed, unprobed)) {}
     }
 
     /// A display that refuses a client's buffer gets the same frame composed,

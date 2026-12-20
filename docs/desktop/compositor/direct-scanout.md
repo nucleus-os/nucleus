@@ -140,7 +140,10 @@ generations in use and they may finish in either order.
   frames arrive. The protocol owner signals the explicit point and completes
   attachment callbacks. It groups `wl_buffer.release` across all uses
   of the same live buffer. Destroying a surface cannot end a plane or
-  GPU read early.
+  GPU read early. Once the client destroys a buffer and its last use
+  ends, the protocol owner tells the renderer to close the
+  [import it kept](../../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
+  between attachments.
 
 ### Composed replacements
 

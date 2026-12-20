@@ -3,7 +3,9 @@
 Status: active. Phase 1 is open. Output queries distinguish accepted and
 displayed paths. The trace counts the [import work](../../graphics/render-benchmarking.md#client-imports)
 behind each client attachment, and one timed run on the physical
-display recorded the client pool under background load. Finish each [hardware control](compositor-hardware-qualification.md#presentation-failure-cases)
+display recorded the client pool under background load. Phase 2 has
+started: each client buffer keeps its sampling import while it lives.
+Finish each [hardware control](compositor-hardware-qualification.md#presentation-failure-cases)
 before the phase here that changes its path.
 Complete Phases 2 and 3 here at the end of Phase 3 of [render concurrency](../../graphics/render-concurrency-and-presentation-pipeline-plan.md).
 Use the execution graph built in render Phase 4. Complete Phases 4 and 5
@@ -143,6 +145,18 @@ no right to read released pixels. Keep implicit-sync buffers composed.
 Remember a proven incompatible import only for that allocation, usage
 and device generation. Retry resource pressure and atomic rejection
 independently of import compatibility.
+
+**Achieved so far.** The protocol owner's buffer object is the identity,
+and it names its connection. The Vulkan device keeps each live buffer's
+sampling import from its creation probe on. A connection keeps at most
+sixteen idle imports and the device sixty-four, so the count bounds the
+descriptors and handles they hold. Bytes need no separate charge, since
+the protocol owner holds every live buffer's planes either way. Once the
+client destroys a buffer and its last reader releases it, the renderer
+closes the import. A [virtual run](../../graphics/render-benchmarking.md#client-imports)
+created no image for any attachment. Wrapping a Graphite image per
+attachment, KMS framebuffers, capture imports, remembered
+incompatibility, allocation feedback and the timed comparison remain.
 
 ### Stabilize allocation feedback
 

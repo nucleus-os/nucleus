@@ -171,6 +171,11 @@ final class RenderServiceSpy: CompositorRenderService {
         dmabufProbes.append((buffer, answer))
     }
 
+    var releasedDmabufs: [UInt64] = []
+    func releaseDmabuf(_ buffer: RenderDmabuf) {
+        releasedDmabufs.append(buffer.traceID)
+    }
+
     var releasedFrameCopies: [(id: UInt64, cursor: OutputCursor?)] = []
     var layerCopies:
         [(

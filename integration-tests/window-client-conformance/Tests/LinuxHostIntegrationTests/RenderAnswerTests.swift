@@ -22,7 +22,8 @@ struct RenderAnswerTests {
         var answers: [String] = []
         // Without planes nothing can be imported, and no output has this ID.
         let unusable = RenderDmabuf(
-            width: 8, height: 8, drmFormat: 0x3432_5258, modifier: 0, planes: [], traceID: 1)
+            width: 8, height: 8, drmFormat: 0x3432_5258, modifier: 0, planes: [], client: 1,
+            traceID: 1)
         let unattached = RenderFrameCopy(
             outputID: 99, width: 8, height: 8, destination: .pixels)
         let copies = (0..<3).map { _ in server.makeRenderRequestID() }

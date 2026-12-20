@@ -33,9 +33,10 @@ package struct RenderDmabufPlane: Sendable {
 
 /// A client DMA-BUF: one immutable set of planes and their layout.
 ///
-/// The object identifies the storage, so the renderer can show another commit
-/// of the buffer without importing it again. Descriptor and protocol numbers
-/// cannot: both are recycled while an earlier import still retires.
+/// The object identifies the storage for the life of its buffer object, so
+/// the renderer can show another commit of the buffer without importing it
+/// again. Descriptor and protocol numbers cannot: both are recycled while an
+/// earlier import still retires. Two objects can name the same storage.
 package final class RenderDmabuf: Sendable, Equatable {
     package let width: UInt32
     package let height: UInt32
@@ -43,19 +44,23 @@ package final class RenderDmabuf: Sendable, Equatable {
     package let modifier: UInt64
     /// The planes in the format's order.
     package let planes: [RenderDmabufPlane]
+    /// The connection that made the buffer, never reused by another, which
+    /// the renderer charges for the buffer's imports.
+    package let client: UInt64
     /// The buffer's name in traces, which must never hold an address or a
     /// descriptor.
     package let traceID: UInt64
 
     package init(
         width: UInt32, height: UInt32, drmFormat: UInt32, modifier: UInt64,
-        planes: [RenderDmabufPlane], traceID: UInt64
+        planes: [RenderDmabufPlane], client: UInt64, traceID: UInt64
     ) {
         self.width = width
         self.height = height
         self.drmFormat = drmFormat
         self.modifier = modifier
         self.planes = planes
+        self.client = client
         self.traceID = traceID
     }
 

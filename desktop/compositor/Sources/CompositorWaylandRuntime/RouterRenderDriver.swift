@@ -65,6 +65,10 @@ extension RouterRenderDriver: DmabufDelegate {
         guard let service = server.renderService else { return answer(false) }
         service.probeDmabuf(buffer, answer: answer)
     }
+
+    func dmabufReleased(_ buffer: RenderDmabuf) {
+        server.renderService?.releaseDmabuf(buffer)
+    }
 }
 
 extension ScreencopyResult {

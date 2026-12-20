@@ -258,8 +258,13 @@ package protocol CompositorRenderService: AnyObject {
     /// a space the renderer cannot convert from, reads them as sRGB.
     func setSurfaceColorSpace(_ id: UInt32, _ space: SurfaceColorSpace?)
 
-    /// Try whether the renderer can show `buffer`, and answer once.
+    /// Try whether the renderer can show `buffer`, and answer once. The
+    /// renderer keeps what a successful probe imported for the buffer's
+    /// first attachment.
     func probeDmabuf(_ buffer: RenderDmabuf, answer: @escaping @MainActor (Bool) -> Void)
+    /// The client destroyed `buffer` and every use of it has ended. The
+    /// renderer closes what it imported for it.
+    func releaseDmabuf(_ buffer: RenderDmabuf)
 
     /// Copy `copy.outputID`'s next frame, which renders for it even when
     /// nothing on the output changed, unless the copy waits for a change. The

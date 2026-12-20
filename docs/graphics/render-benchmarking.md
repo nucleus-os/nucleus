@@ -1104,9 +1104,10 @@ for an idle import of the same allocation, `frame.wrapped` for Graphite
 images and `frame.duplicates` for descriptors duplicated for an import.
 After each request and release pass it plots what the device holds:
 `swift.renderer.import.held`, `idle`, `orphaned`, `bytes` and the running
-total of `evictions`. An orphaned import is idle after its client
-destroyed the buffer, and it keeps the allocation alive. A
-`display.client_framebuffer` span marks each KMS framebuffer added for a
+total of `evictions`. An orphaned import is idle after its buffer object
+is gone, and it keeps the allocation alive until the release reaches the
+renderer. A `renderer.buffer_release` span marks each destroyed buffer's
+release, and a `display.client_framebuffer` span each KMS framebuffer added for a
 client buffer. `nucleus_imports` carries the counts per attachment and
 the probe's own creation as `probe_created`.
 
@@ -1117,14 +1118,15 @@ collider test session-seat.linux-x86_64 --trace --filter ClientImportTests
 `nativePoolsReattachTheirImages` rotates the native client's three
 explicit-sync images in one window and then in ten. A small marker moves
 every frame, so each reuse carries new pixels. Ten windows keep more idle
-images than the eight imports the device retains.
+images than the eight imports the device shared among all clients before
+display composition Phase 2.
 `reattachedAndFreshGPUImages` alternates two GPU images from a wire
 client, then allocates a new image of the same size for every commit.
 Separate the workloads by process and by the `start_ns` and `end_ns`
 each test reports. Count a buffer's first observed use as cold.
 
-A virtual KMS run on the RTX 4090 on December 20 established the counts
-alone:
+Before display composition Phase 2, a virtual KMS run on the RTX 4090 on
+December 20 established the counts alone:
 
 | Attachment | Probe creations | Created | Reused | Wrapped | Duplicates |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -1133,19 +1135,27 @@ alone:
 | Later use after eviction | 0 | 1 | 0 | 1 | 1 |
 | Fresh allocation | 1 | 1 | 0 | 1 | 1 |
 
-- A buffer's first attachment imports its allocation twice. The probe
-  at buffer creation builds a complete import and drops it, and the
-  attachment builds another.
+- A buffer's first attachment imported its allocation twice. The probe
+  at buffer creation built a complete import and dropped it, and the
+  attachment built another.
 - Every attachment wraps a new Graphite image, including one whose
   import the device reused.
-- All clients share the eight idle imports. Ten animating windows evicted
+- All clients shared the eight idle imports. Ten animating windows evicted
   continually, and each evicted buffer was imported again at its next
   attachment.
-- An idle import outlives its buffer until the next release pass. The
+- An idle import outlived its buffer until the next release pass. The
   fresh-allocation client kept one orphaned import at a time.
 - On `nvidia-drm` the scanout renderer keeps no client buffer, so it adds
   no client framebuffer and duplicates no descriptor for KMS. Count
   framebuffer additions on a driver with qualified client scanout.
+
+After display composition Phase 2 kept each buffer's import for its
+lifetime, a virtual KMS run on the RTX 4090 on December 20 counted 416
+attachments across the three sessions. Not one created a Vulkan image or
+duplicated a descriptor. Each buffer's first attachment took the import
+its probe made, and each later one took the buffer's idle import. Ten
+windows evicted nothing and held at most 11 idle imports. No idle import
+outlived its buffer, and every session ended with none.
 
 Trace 20261220T224424 UTC timed one run on the RTX 4090 at PCI
 `01:00.0`, which rendered for and drove HDMI-A-1 at 3840 × 2160 and
@@ -1181,7 +1191,8 @@ three buffers. Fresh images held at most one orphaned import and
 starts from these counts. Retaining the probe removes one import per
 new buffer, and charging idle imports per client keeps one busy desktop
 from evicting every window's storage. Repeat this run on an idle machine
-before comparing Phase 2 against it.
+before comparing Phase 2 against it. The timed run of the retained
+imports remains outstanding.
 
 ## Wayland protocol measurements
 

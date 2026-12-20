@@ -122,8 +122,9 @@ verification below.
    own threads, and the [runs on each side of that move](graphics/render-benchmarking.md#across-the-ownership-move)
    are frozen. Staging retires [between frames](graphics/render-benchmarking.md#staging-between-frames).
    The trace counts and times the [client import](graphics/render-benchmarking.md#client-imports)
-   work that display composition Phase 2 changes. Display composition
-   Phases 2 and 3 finish this phase. The other
+   work that display composition Phase 2 changes. That phase has started:
+   each client buffer keeps its sampling import while it lives. Display
+   composition Phases 2 and 3 finish this phase. The other
    controls in Phase 1 of [native render execution](graphics/native-render-execution-plan.md)
    and [display composition](desktop/compositor/display-composition-plan.md)
    freeze before the phase that changes them.

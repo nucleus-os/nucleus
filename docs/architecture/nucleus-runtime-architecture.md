@@ -697,13 +697,20 @@ separates dimensions, format, modifier, planes and intended use from
 the Vulkan image, acquire wait and attachment release. The caller owns
 borrowed descriptors. The Vulkan import consumes one duplicate per
 distinct descriptor, including on failure. A Wayland buffer owns one
-identity for its immutable planes and layout. The Vulkan device keeps up
-to eight idle imports, matched by that live identity alone. Neither a
-descriptor number nor a surface or protocol ID identifies storage.
-Only imports past their last submission and copy, with no source left
-to admit another copy, can return to the pool. Every attachment gets
+identity for its immutable planes and layout and names the connection
+that made it. The Vulkan device keeps one import per live identity
+between attachments, starting with the import that proved the buffer at
+creation. Neither a descriptor number nor a surface or protocol ID
+identifies storage. Only imports past their last submission and copy,
+with no source left to admit another copy, can return to the idle set.
+A connection keeps at most sixteen idle imports and the device
+sixty-four; past either limit the least recently used one closes. The
+limits count imports, not bytes, because the protocol owner holds each
+live buffer's planes whether or not the device imported them. Once the
+client destroys a buffer and its last reader releases it, the protocol
+owner tells the renderer, which closes the idle import. Every attachment gets
 fresh Graphite content, acquire state and release ownership. Device
-teardown drops the pool. Linux keeps its independent scanout reference
+teardown drops the idle set. Linux keeps its independent scanout reference
 until plane replacement.
 Only a device with a client upload queue accepts CPU staging. Metal
 composes imported textures without either optional operation.

@@ -37,6 +37,7 @@ private final class AcceptingDmabufDelegate: DmabufDelegate {
         [DmabufFormat(format: testDrmFormatXrgb8888, modifier: 0)]
     }
     func dmabufProbe(_: RenderDmabuf, answer _: @escaping @MainActor (Bool) -> Void) {}
+    func dmabufReleased(_: RenderDmabuf) {}
     func dmabufMainDevice() -> UInt64 { 0 }
     func dmabufScanoutTranche(outputID: UInt64) -> DmabufScanoutTranche? { nil }
 }
@@ -59,6 +60,7 @@ private final class TwoOutputDmabufDelegate: DmabufDelegate {
         [Self.linearXRGB, Self.tiledXRGB, Self.linearARGB]
     }
     func dmabufProbe(_: RenderDmabuf, answer _: @escaping @MainActor (Bool) -> Void) {}
+    func dmabufReleased(_: RenderDmabuf) {}
     func dmabufMainDevice() -> UInt64 { 0x7 }
     func dmabufScanoutTranche(outputID: UInt64) -> DmabufScanoutTranche? { tranches[outputID] }
 }

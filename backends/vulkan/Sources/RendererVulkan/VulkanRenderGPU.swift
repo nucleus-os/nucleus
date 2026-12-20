@@ -38,7 +38,11 @@ extension VkRequirements.PresentationMode {
     let allocation: DmaBufImageDescriptor
     var acquire: ClientAcquireSemaphore?
     var owner: AnyObject?
+    /// The protocol owner's object for the buffer, whose import the device
+    /// keeps between attachments while it lives.
     var identity: AnyObject?
+    /// The client the device charges for the import.
+    var client: UInt64 = 0
 }
 
 /// What the device did to show client DMA-BUFs since it started, each a
@@ -64,8 +68,9 @@ package struct ClientImportResidency: Equatable, Sendable {
     package var held = 0
     /// Imports idle for a later attachment of their allocation.
     package var idle = 0
-    /// Idle imports whose buffer its client has destroyed. Each keeps the
-    /// allocation alive until the next release pass drops it.
+    /// Idle imports whose buffer object is gone before its release reached
+    /// the device. Each keeps the allocation alive until the release or the
+    /// next release pass.
     package var orphaned = 0
     /// The size of every allocation the device holds an import of.
     package var bytes = 0
@@ -120,22 +125,26 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
 
     /// A device-local import can outlive one use, but must never hold a
     /// client buffer, its release authority or a previous frame's wait.
-    @safe private final class ClientStorage {
+    @safe private final class ClientStorage: ClientImport {
         let image: VkOwned<VK.Image>
-        weak var identity: AnyObject?
-        /// The size of the allocation the image is bound to.
+        weak var buffer: AnyObject?
+        let client: UInt64
         let bytes: Int
 
-        init(_ image: consuming VkOwned<VK.Image>, identity: AnyObject?, bytes: Int) {
+        init(
+            _ image: consuming VkOwned<VK.Image>, buffer: AnyObject?, client: UInt64, bytes: Int
+        ) {
             self.image = image
-            self.identity = identity
+            self.buffer = buffer
+            self.client = client
             self.bytes = bytes
         }
     }
 
-    /// Only completed imports enter this list. Bound idle storage across
-    /// all clients, including clients cycling through new buffers forever.
-    private var idleImports: [ClientStorage] = []
+    /// Only completed imports and successful probes enter the cache. A native
+    /// window's pool reuses three buffers, so sixteen covers a client's five
+    /// windows; sixty-four covers a desktop of such clients.
+    private var idleImports = ClientImportCache<ClientStorage>(clientLimit: 16, deviceLimit: 64)
     package private(set) var clientImports = ClientImportCounts()
 
     /// The client imports the device holds now, counted on each call.
@@ -143,10 +152,11 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         var residency = ClientImportResidency()
         let held =
             importedSurfaceImages.values.map(\.storage) + retiredSurfaceImages.map(\.image.storage)
+        let idle = idleImports.imports
         residency.held = held.count
-        residency.idle = idleImports.count
-        residency.orphaned = idleImports.count { $0.identity == nil }
-        residency.bytes = (held + idleImports).reduce(0) { $0 + $1.bytes }
+        residency.idle = idle.count
+        residency.orphaned = idle.count { $0.buffer == nil }
+        residency.bytes = (held + idle).reduce(0) { $0 + $1.bytes }
         return residency
     }
 
@@ -442,27 +452,47 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
     }
 
     private func storage(for commit: VulkanClientImage) -> ClientStorage? {
-        if let identity = commit.identity,
-            let index = idleImports.firstIndex(where: { $0.identity === identity })
-        {
+        if let identity = commit.identity, let kept = idleImports.take(identity) {
             clientImports.reuses &+= 1
-            return idleImports.remove(at: index)
+            return kept
         }
         let image = commit.allocation
+        clientImports.imports &+= 1
+        return importStorage(
+            fd: image.fd, width: image.width, height: image.height, drmFormat: image.drmFormat,
+            modifier: image.modifier, planes: image.planes, buffer: commit.identity,
+            client: commit.client)
+    }
+
+    /// Import a client allocation for sampling. The caller keeps its fds.
+    private func importStorage(
+        fd: Int32, width: UInt32, height: UInt32, drmFormat: UInt32, modifier: UInt64,
+        planes: [DmaBufPlane], buffer: AnyObject?, client: UInt64
+    ) -> ClientStorage? {
         guard
             let descriptor = duplicatedImportDescriptor(
-                fd: image.fd, width: image.width, height: image.height,
-                drmFormat: image.drmFormat, modifier: image.modifier, planes: image.planes)
+                fd: fd, width: width, height: height, drmFormat: drmFormat,
+                modifier: modifier, planes: planes)
         else { return nil }
         // A DMA-BUF seeks to its end at its size. The import consumes the
         // duplicates, so measure them first.
         let bytes = Set(descriptor.planes.map(\.fd)).reduce(0) {
             $0 + max(0, Int(lseek($1, 0, SEEK_END)))
         }
-        clientImports.imports &+= 1
         guard let imported = importDmaBufImage(device: device, descriptor: descriptor)
         else { return nil }
-        return ClientStorage(imported, identity: commit.identity, bytes: bytes)
+        return ClientStorage(imported, buffer: buffer, client: client, bytes: bytes)
+    }
+
+    /// Keep `storage` for its buffer's next attachment.
+    private func keepIdle(_ storage: ClientStorage) {
+        clientImports.evictions &+= UInt64(idleImports.keep(storage))
+    }
+
+    /// Close the import the device keeps for `buffer`, which its client
+    /// destroyed. Attachments still reading it keep theirs until they retire.
+    package func releaseClientImports(of buffer: AnyObject) {
+        idleImports.release(buffer)
     }
 
     package func importClientImage(
@@ -512,19 +542,23 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
 
     /// Probe the complete Vulkan external-memory path without registering client
     /// content. The caller retains its fds; duplicates are consumed by the probe.
+    /// A successful import of `buffer` stays for its first attachment.
     func canImport(
         fd: Int32, width: UInt32, height: UInt32, drmFormat: UInt32, modifier: UInt64,
-        planes: [DmaBufPlane]
+        planes: [DmaBufPlane], buffer: AnyObject?, client: UInt64
     ) -> Bool {
         guard width > 0, height > 0, !planes.isEmpty,
             sampledDmaBufFormats.contains(
-                DmaBufFormatModifier(format: drmFormat, modifier: modifier)),
-            let descriptor = duplicatedImportDescriptor(
-                fd: fd, width: width, height: height, drmFormat: drmFormat,
-                modifier: modifier, planes: planes)
+                DmaBufFormatModifier(format: drmFormat, modifier: modifier))
         else { return false }
         clientImports.probes &+= 1
-        return importDmaBufImage(device: device, descriptor: descriptor) != nil
+        guard
+            let storage = importStorage(
+                fd: fd, width: width, height: height, drmFormat: drmFormat, modifier: modifier,
+                planes: planes, buffer: buffer, client: client)
+        else { return false }
+        keepIdle(storage)
+        return true
     }
 
     /// A sampled-image import descriptor over duplicates of the caller's fds,
@@ -691,16 +725,8 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
             completed.append(retired)
             return true
         }
-        idleImports.removeAll { $0.identity == nil }
-        for retired in completed {
-            let storage = retired.image.storage
-            guard storage.identity != nil else { continue }
-            if idleImports.count == 8 {
-                idleImports.removeFirst()
-                clientImports.evictions &+= 1
-            }
-            idleImports.append(storage)
-        }
+        idleImports.dropReleased()
+        for retired in completed { keepIdle(retired.image.storage) }
         let releasedIDs = completed.map(\.releaseID)
         submittedBackings.removeAll { $0.serial <= completedSerial }
         retiredClientAcquireSemaphores.removeAll {

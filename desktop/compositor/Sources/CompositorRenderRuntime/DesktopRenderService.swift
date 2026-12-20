@@ -111,6 +111,10 @@ extension DesktopRenderService: CompositorRenderService {
         }
     }
 
+    package func releaseDmabuf(_ buffer: RenderDmabuf) {
+        requests.post { $0.releaseImports(of: buffer) }
+    }
+
     package func requestFrameCopy(
         _ id: UInt64, _ copy: RenderFrameCopy,
         completion: @escaping @MainActor (RenderFrameCopyOutcome) -> Void

@@ -48,7 +48,7 @@ extension RenderCore where GPU == VulkanRenderGPU {
         clientSurfaceID: UInt64, fd: Int32, width: UInt32, height: UInt32,
         drmFormat: UInt32, modifier: UInt64, planes: [DmaBufPlane],
         contentGeneration: UInt64, acquireFenceFd: Int32 = -1, retaining owner: AnyObject? = nil,
-        bufferIdentity: AnyObject? = nil, content: UInt64? = nil
+        bufferIdentity: AnyObject? = nil, client: UInt64 = 0, content: UInt64? = nil
     ) -> Bool {
         let allocation = DmaBufImageDescriptor(
             fd: fd, width: width, height: height, drmFormat: drmFormat, modifier: modifier,
@@ -74,7 +74,8 @@ extension RenderCore where GPU == VulkanRenderGPU {
         return registerClientSurfaceImage(
             clientSurfaceID: clientSurfaceID,
             image: VulkanClientImage(
-                allocation: allocation, acquire: acquire, owner: owner, identity: bufferIdentity),
+                allocation: allocation, acquire: acquire, owner: owner, identity: bufferIdentity,
+                client: client),
             width: width, height: height,
             contentGeneration: contentGeneration, content: content)
     }
@@ -86,17 +87,15 @@ extension RenderCore where GPU == VulkanRenderGPU {
 
     /// Probe the complete Vulkan external-memory path without registering client
     /// content. The caller retains its fds; duplicates are consumed by the probe.
+    /// A successful import of `buffer`, charged to `client`, stays for the
+    /// buffer's first attachment.
     package func canImportSurfaceDmaBuf(
-        fd: Int32,
-        width: UInt32,
-        height: UInt32,
-        drmFormat: UInt32,
-        modifier: UInt64,
-        planes: [DmaBufPlane]
+        fd: Int32, width: UInt32, height: UInt32, drmFormat: UInt32, modifier: UInt64,
+        planes: [DmaBufPlane], buffer: AnyObject?, client: UInt64
     ) -> Bool {
         gpu.canImport(
             fd: fd, width: width, height: height, drmFormat: drmFormat,
-            modifier: modifier, planes: planes)
+            modifier: modifier, planes: planes, buffer: buffer, client: client)
     }
 
     // MARK: - Capture

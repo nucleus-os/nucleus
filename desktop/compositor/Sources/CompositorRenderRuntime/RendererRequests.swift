@@ -40,7 +40,8 @@ extension CompositorRenderer {
             let planes = buffer.borrowedPlanes
             return registerSurfaceDmabuf(
                 ImportedClientBuffer(
-                    identity: buffer, clientSurfaceID: UInt64(request.clientSurfaceID),
+                    identity: buffer, client: buffer.client,
+                    clientSurfaceID: UInt64(request.clientSurfaceID),
                     fd: planes.first?.fd ?? -1, width: buffer.width, height: buffer.height,
                     drmFormat: buffer.drmFormat, modifier: buffer.modifier, planes: planes,
                     content: request.content),
@@ -62,11 +63,21 @@ extension CompositorRenderer {
             guard let first = planes.first else { return false }
             return canImportSurfaceDmabuf(
                 fd: first.fd, width: buffer.width, height: buffer.height,
-                drmFormat: buffer.drmFormat, modifier: buffer.modifier, planes: planes)
+                drmFormat: buffer.drmFormat, modifier: buffer.modifier, planes: planes,
+                identity: buffer, client: buffer.client)
         }
         if Trace.enabled { Trace.plot("frame.imported", UInt64(importable ? 1 : 0)) }
         traceClientImports(since: before)
         return importable
+    }
+
+    /// Close what the device imported for `buffer`, whose client destroyed
+    /// it once its last use ended.
+    func releaseImports(of buffer: RenderDmabuf) {
+        let zone = Trace.beginZone("renderer.buffer_release")
+        defer { zone.end() }
+        if Trace.enabled { Trace.plot("frame.buffer", buffer.traceID) }
+        releaseClientImports(of: buffer)
     }
 
     func copyFrame(

@@ -50,6 +50,8 @@ protocol DmabufDelegate: AnyObject {
     /// Ask whether the renderer can show a fully-specified buffer. The answer
     /// arrives when the renderer replies, with false when there is none.
     func dmabufProbe(_ buffer: RenderDmabuf, answer: @escaping @MainActor (Bool) -> Void)
+    /// The client destroyed `buffer` and every use of it has ended.
+    func dmabufReleased(_ buffer: RenderDmabuf)
 }
 
 @MainActor
@@ -100,6 +102,10 @@ protocol DmabufDelegate: AnyObject {
     ) {
         guard let delegate else { return answer(false) }
         delegate.dmabufProbe(buffer, answer: answer)
+    }
+
+    fileprivate func released(_ buffer: RenderDmabuf) {
+        delegate?.dmabufReleased(buffer)
     }
 
     /// Record which surfaces are direct-scanout candidates, and on which
@@ -304,7 +310,8 @@ extension ZwpLinuxDmabuf: ZwpLinuxDmabufV1Requests {
         planes = [:]
         return RenderDmabuf(
             width: UInt32(width), height: UInt32(height), drmFormat: format, modifier: modifier,
-            planes: ordered, traceID: manager.makeTraceID())
+            planes: ordered, client: UInt64(resource.clientID?.opaqueValue ?? 0),
+            traceID: manager.makeTraceID())
     }
 
     private static func protocolError(
@@ -379,14 +386,18 @@ extension ZwpLinuxBufferParams: ZwpLinuxBufferParamsV1Requests {
                 for: manager, width: width, height: height, format: format, flags: flags.rawValue)
         else { return }  // protocol error already posted
         manager.probe(buffer) { [weak self] importable in
-            guard let self, self.resource.isLive else { return }
+            guard let self, self.resource.isLive else {
+                // No buffer object will hold what the probe imported.
+                if importable { manager.released(buffer) }
+                return
+            }
             guard importable else {
                 self.resource.sendFailed()
                 return
             }
             _ = self.resource.createCreated(
                 owner: { handle in
-                    DmabufBuffer(resource: handle, contents: buffer)
+                    DmabufBuffer(resource: handle, contents: buffer, manager: manager)
                 })
         }
     }
@@ -404,7 +415,7 @@ extension ZwpLinuxBufferParams: ZwpLinuxBufferParamsV1Requests {
                 for: manager, width: width, height: height, format: format, flags: flags.rawValue)
         else { return }
         _ = bufferId.create { handle in
-            DmabufBuffer(resource: handle, contents: buffer)
+            DmabufBuffer(resource: handle, contents: buffer, manager: manager)
         }
         manager.probe(buffer) { [weak self] importable in
             guard !importable, let self, self.resource.isLive else { return }
@@ -416,14 +427,27 @@ extension ZwpLinuxBufferParams: ZwpLinuxBufferParamsV1Requests {
 /// A dmabuf-backed wl_buffer (Rule 9). Its planes close once the client has
 /// destroyed the buffer, no surface holds it and no request on its way to the
 /// renderer names it.
+@MainActor
 final class DmabufBuffer {
     let resource: WaylandResourceHandle<WlBufferServer>
     let contents: RenderDmabuf
+    private weak var manager: ZwpLinuxDmabuf?
     /// Diagnose reuse while an earlier synchronized attachment still has readers.
     weak var lastUse: SurfaceBufferUse?
-    init(resource: WaylandResourceHandle<WlBufferServer>, contents: RenderDmabuf) {
+    init(
+        resource: WaylandResourceHandle<WlBufferServer>, contents: RenderDmabuf,
+        manager: ZwpLinuxDmabuf
+    ) {
         self.resource = resource
         self.contents = contents
+        self.manager = manager
+    }
+
+    /// Every attachment holds the buffer until its last reader has released
+    /// it, so nothing reads it after the client destroyed it and its uses
+    /// ended. The renderer closes what it imported for it.
+    isolated deinit {
+        manager?.released(contents)
     }
 }
 

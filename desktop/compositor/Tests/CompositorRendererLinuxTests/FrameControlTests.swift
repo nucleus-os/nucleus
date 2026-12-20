@@ -44,7 +44,8 @@ extension VirtualDisplayTests {
                 }
                 let accepted = frames.renderer.registerSurfaceDmabuf(
                     ImportedClientBuffer(
-                        identity: buffer, clientSurfaceID: 42, fd: buffer.keptDmaBufFd,
+                        identity: buffer, client: 1, clientSurfaceID: 42,
+                        fd: buffer.keptDmaBufFd,
                         width: buffer.width, height: buffer.height, drmFormat: buffer.drmFormat,
                         modifier: buffer.modifier, planes: broken ? [] : planes, content: 1),
                     attachment: attachment, acquireFence: acquireFence?.fileDescriptor)

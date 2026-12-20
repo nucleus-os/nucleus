@@ -95,6 +95,25 @@ struct DmabufImportTests {
         #expect(buffer == nil, "the planes close with the last request naming the buffer")
     }
 
+    /// The renderer hears once that a destroyed buffer is gone, after the
+    /// surface stops showing it and its last reader finishes, so it can close
+    /// what it imported for the buffer.
+    @Test func aDestroyedBufferIsReleasedAfterItsLastUse() throws {
+        let session = try ClientBufferSession()
+        let fence = try ClientBufferSession.fence()
+        _ = try session.timeline(holding: fence.rawValue)
+        try session.commit(ClientBufferSession.buffers[0], acquire: 5, release: 10)
+        let destroyed = try #require(session.renderer.dmabufImports.first?.request.buffer)
+        try session.destroy(ClientBufferSession.buffers[0])
+        #expect(session.renderer.releasedDmabufs.isEmpty, "the surface still shows it")
+        try session.commit(ClientBufferSession.buffers[1], acquire: 6, release: 11)
+        #expect(session.renderer.releasedDmabufs.isEmpty, "the renderer still reads it")
+        session.renderer.retireDmabuf()
+        #expect(session.renderer.releasedDmabufs == [destroyed.traceID])
+        session.renderer.retireDmabuf()
+        #expect(session.renderer.releasedDmabufs == [destroyed.traceID], "the other buffer lives")
+    }
+
     /// A client that recreates its swapchain destroys the old buffers at
     /// once, with commits that show them still waiting for their rendering.
     @Test func aBufferDestroyedWhileItsCommitWaitsIsStillShown() throws {
@@ -149,13 +168,16 @@ struct DmabufImportTests {
         #expect(session.answers(of: params) == [importable ? .created : .failed])
     }
 
-    /// A client may give up on a buffer before the renderer replies.
+    /// A client may give up on a buffer before the renderer replies. The
+    /// renderer then closes what it imported to try it.
     @Test func aDestroyedRequestGetsNoBuffer() throws {
         let session = try ClientBufferSession()
         let params = try session.requestBuffer()
         try session.destroyParams(params)
-        try #require(session.renderer.dmabufProbes.last).answer(true)
+        let probe = try #require(session.renderer.dmabufProbes.last)
+        probe.answer(true)
         #expect(session.answers(of: params).isEmpty)
+        #expect(session.renderer.releasedDmabufs == [probe.buffer.traceID])
     }
 
     /// `create_immed` gives the client its buffer at once, to attach before
