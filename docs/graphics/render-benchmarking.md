@@ -166,8 +166,9 @@ response. Using the last flip would have reported 107.145 ms.
   establish when the fence signaled. Join `nucleus_imports` by `upid`
   and use. Count the probe once per storage identity. The first
   observed import need not be the first actual use in a partial trace.
-- Inspect request attempts even without an accepted frame. The remaining
-  count measures runnable outputs in the current serial dispatch.
+- Inspect request attempts even without an accepted frame. The desktop
+  accepts a frame outside the renderer's interval, so `nucleus_stages`
+  joins it by request (`frame_request`), never by time.
   Prepared age starts with a built plan. Join `nucleus_dispatch_cost`
   on `request_id` only with full scheduler coverage. Separate blocked
   and runnable time. Use sampled stacks to identify a particular wait.

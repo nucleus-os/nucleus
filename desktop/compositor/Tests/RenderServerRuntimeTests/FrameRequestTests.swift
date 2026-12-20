@@ -1,0 +1,468 @@
+import CompositorRenderRuntime
+import CompositorServer
+import CompositorServerTypes
+@testable import CompositorWaylandRuntime
+import FramePlanning
+import RenderModel
+@testable import RenderServerRuntime
+import RenderServerTestSupport
+import Testing
+import WaylandTestSupport
+
+/// Client windows on virtual outputs whose reports the test delivers, as a
+/// render owner on another executor would: late, and in any order between
+/// outputs.
+@MainActor
+private final class RequestScene {
+    static let start: UInt64 = 1_000_000_000
+
+    /// A window's surface, with the renderer's name for its content.
+    struct Content {
+        let wire: UInt32
+        let surface: WlSurface
+        let clientSurfaceID: UInt32
+    }
+
+    /// What one commit asked to hear back.
+    struct Commit {
+        let callback: UInt32
+        let feedback: UInt32
+    }
+
+    let fixture: WaylandRouterTestFixture
+    private let client: WaylandTestClient
+    private var events: [WireMessage] = []
+    private var nextObject: UInt32 = 6
+    private var nextNode: UInt64 = 1_000_000
+    private let compositorObject: UInt32 = 3
+    private let presentationObject: UInt32 = 4
+    private let lockManagerObject: UInt32 = 5
+
+    var desktop: Desktop<VirtualOutputBackend> { fixture.desktop }
+    var backend: VirtualOutputBackend { fixture.backend }
+
+    init(outputs: Int = 1) throws {
+        fixture = try #require(
+            WaylandRouterTestFixture(
+                outputs: (1...UInt64(outputs)).map {
+                    .init(id: $0, pixelWidth: 800, pixelHeight: 600)
+                },
+                startNs: Self.start))
+        client = try #require(WaylandTestClient(display: fixture.runtime.router.display))
+        var registry = WireBuilder()
+        registry.message(object: 1, opcode: 1) { $0.newId(2) }
+        send(registry)
+        let globals = events.compactMap { $0.objectId == 2 ? $0.registryGlobal() : nil }
+        var setup = WireBuilder()
+        for (interface, id) in [
+            ("wl_compositor", compositorObject), ("wp_presentation", presentationObject),
+            ("ext_session_lock_manager_v1", lockManagerObject),
+        ] {
+            let global = try #require(globals.first { $0.interface == interface })
+            setup.message(object: 2, opcode: 0) {
+                $0.uint(global.name)
+                $0.string(interface)
+                $0.uint(global.version)
+                $0.newId(id)
+            }
+        }
+        send(setup)
+    }
+
+    private func allocate() -> UInt32 {
+        defer { nextObject += 1 }
+        return nextObject
+    }
+
+    private func send(_ request: WireBuilder) {
+        #expect(client.send(request))
+        receive()
+    }
+
+    private func receive() {
+        client.pump()
+        do {
+            events += try client.receiveEvents().messages
+        } catch {
+            Issue.record("the client's events could not be read: \(error)")
+        }
+    }
+
+    func clock(_ outputID: UInt64) throws -> PresentationClock {
+        try #require(desktop.server.layout.display(id: outputID)).clock
+    }
+
+    /// Maps a window showing client content on `outputID`.
+    func window(on outputID: UInt64) throws -> Content {
+        let wire = allocate()
+        var request = WireBuilder()
+        request.message(object: compositorObject, opcode: 0) { $0.newId(wire) }
+        request.message(object: wire, opcode: 6) { _ in }
+        send(request)
+        let compositor = fixture.runtime.compositor
+        let surface = try #require(
+            compositor.liveSurfaceIDs.lazy
+                .compactMap { compositor.surface(id: $0) }
+                .first { $0.protocolResource?.objectID == wire })
+        let display = try #require(desktop.server.layout.display(id: outputID))
+        let clientSurfaceID = 300 + wire
+        surface.renderClientSurfaceID = clientSurfaceID
+        let rect = WindowRect(x: display.logicalRect.x + 40, y: 40, width: 200, height: 100)
+        let window = desktop.server.createWindow(source: .xdg)
+        window.surfaceObjectId = surface.objectId
+        let size = RenderSize(w: Double(rect.width), h: Double(rect.height))
+        window.committedLogicalSize = size
+        window.committedBufferSize = size
+        window.setFrame(rect)
+        window.mapped = true
+        fixture.runtime.feeder.windowMapped(
+            surfaceID: surface.objectId, x: Double(rect.x), y: Double(rect.y),
+            width: Double(rect.width), height: Double(rect.height),
+            clientSurfaceID: clientSurfaceID)
+        return Content(wire: wire, surface: surface, clientSurfaceID: clientSurfaceID)
+    }
+
+    /// Runs the loop until opening windows have settled and nothing is due.
+    func settle() {
+        run(for: 2_000_000_000)
+    }
+
+    func run(for nanoseconds: UInt64) {
+        fixture.run(untilNanoseconds: backend.nowNs + nanoseconds)
+        receive()
+    }
+
+    /// Commits `content` with a frame callback and presentation feedback.
+    /// A commit that changes what outputs show advances the scene.
+    func commit(_ content: Content, changingScene: Bool = true) -> Commit {
+        let commit = Commit(callback: allocate(), feedback: allocate())
+        var request = WireBuilder()
+        request.message(object: content.wire, opcode: 3) { $0.newId(commit.callback) }
+        request.message(object: presentationObject, opcode: 1) {
+            $0.object(content.wire)
+            $0.newId(commit.feedback)
+        }
+        request.message(object: content.wire, opcode: 6) { _ in }
+        send(request)
+        if changingScene { changeScene() }
+        return commit
+    }
+
+    func changeScene() {
+        let layer = LayerCreated(
+            nodeId: nextNode, kind: .container, position: Point2D(x: 0, y: 0),
+            anchorPoint: Point2D(x: 0, y: 0), bounds: Bounds(w: 4, h: 4))
+        var transaction = RenderModel.Transaction(contextId: compositorContextId)
+        transaction.created = [layer]
+        transaction.inserted = [LayerInserted(nodeId: nextNode, parentId: 0, index: 0)]
+        nextNode += 1
+        guard case .success = desktop.store.ingest(transaction) else {
+            Issue.record("the scene change was rejected")
+            return
+        }
+        desktop.frameDemand.requestFrame(reason: .surfaceDamage)
+    }
+
+    /// Steps to the repaint deadlines of `outputIDs` until the backend has
+    /// answered a new request on each, whoever holds the replies.
+    func compose(_ outputIDs: Set<UInt64> = [1]) throws {
+        let before = backend.replies
+        for _ in 0..<16 {
+            let waiting = outputIDs.filter {
+                backend.replies[$0]?.request == before[$0]?.request
+            }
+            if waiting.isEmpty { return receive() }
+            desktop.armFrames()
+            let next = try #require(desktop.nextTickNs(outputIDs: waiting))
+            backend.advance(toNanoseconds: next)
+            desktop.renderDueOutputs(outputIDs: waiting)
+        }
+        Issue.record("an output made no request")
+    }
+
+    /// Steps to the flips in flight, whoever holds their reports.
+    func flip() throws {
+        while let next = backend.nextFlipNs() { backend.advance(toNanoseconds: next) }
+        receive()
+    }
+
+    func release(_ outputID: UInt64 = 1, first count: Int? = nil) {
+        backend.releaseReports(on: outputID, first: count)
+        receive()
+    }
+
+    /// Locks the session and returns the lock's wire id.
+    func lock() -> UInt32 {
+        let lock = allocate()
+        var request = WireBuilder()
+        request.message(object: lockManagerObject, opcode: 1) { $0.newId(lock) }
+        send(request)
+        return lock
+    }
+
+    private func count(_ object: UInt32, _ opcode: UInt16) -> Int {
+        events.count { $0.objectId == object && $0.opcode == opcode }
+    }
+
+    func done(_ commit: Commit) -> Int { count(commit.callback, 0) }
+    func presented(_ commit: Commit) -> Int { count(commit.feedback, 1) }
+    func discarded(_ commit: Commit) -> Int { count(commit.feedback, 2) }
+    func locked(_ lock: UInt32) -> Int { count(lock, 0) }
+}
+
+/// Each frame request carries what it was made with and takes one reply,
+/// which settles that request whatever has happened since.
+@MainActor
+@Suite(.serialized) struct FrameRequestTests {
+    @Test func heldRepliesSettleTheirOwnRequestsInAnyOrder() throws {
+        let scene = try RequestScene(outputs: 2)
+        let windows = [try scene.window(on: 1), try scene.window(on: 2)]
+        scene.settle()
+        for output: UInt64 in [1, 2] { scene.backend.holdReports(on: output) }
+        let first = windows.map { scene.commit($0) }
+        try scene.compose([1, 2])
+        let shown = scene.desktop.store.revision
+        let requests = scene.backend.replies.mapValues(\.request)
+        // Newer commits arrive while both frames are being composed.
+        let second = windows.map { scene.commit($0) }
+        #expect(scene.desktop.store.revision != shown)
+        #expect((first + second).allSatisfy { scene.done($0) == 0 })
+
+        // The second output answers first.
+        scene.release(2, first: 1)
+        #expect(try scene.clock(2).awaitsFlip(of: try #require(requests[2])))
+        #expect(try scene.clock(2).acknowledgedRevision == shown)
+        #expect(try scene.clock(1).composing?.request == requests[1])
+        #expect(first.map { scene.done($0) } == [0, 1])
+        try scene.flip()
+        scene.release(2, first: 1)
+        #expect(first.map { scene.presented($0) } == [0, 1])
+        #expect(try scene.clock(1).composing?.request == requests[1])
+
+        // The first output's reply and flip arrive together.
+        scene.release(1, first: 2)
+        #expect(try scene.clock(1).acknowledgedRevision == shown)
+        #expect(first.map { scene.done($0) } == [1, 1])
+        #expect(first.map { scene.presented($0) } == [1, 1])
+        #expect(second.allSatisfy { scene.done($0) == 0 && scene.presented($0) == 0 })
+
+        for output: UInt64 in [1, 2] { scene.release(output) }
+        scene.run(for: 200_000_000)
+        for commit in first + second {
+            #expect(scene.done(commit) == 1)
+            #expect(scene.presented(commit) == 1)
+            #expect(scene.discarded(commit) == 0)
+        }
+        for output: UInt64 in [1, 2] {
+            #expect(
+                try scene.clock(output).acknowledgedRevision == scene.desktop.store.revision)
+        }
+    }
+
+    enum Replacement: CaseIterable { case mode, replug }
+
+    @Test(arguments: Replacement.allCases)
+    func aReplyForAReplacedBindingLeavesTheReplacementAlone(_ replacement: Replacement) throws {
+        let scene = try RequestScene(outputs: 2)
+        let window = try scene.window(on: 1)
+        scene.settle()
+        scene.backend.holdReports(on: 1)
+        let commit = scene.commit(window)
+        try scene.compose()
+        let stale = try #require(scene.backend.replies[1]).request
+        let bound = scene.desktop.outputs.bindings[1]
+        var output = VirtualOutputBackend.Output(id: 1, pixelWidth: 800, pixelHeight: 600)
+        switch replacement {
+        case .mode:
+            try scene.flip()
+            output.refreshMhz = 120_000
+        case .replug:
+            #expect(scene.fixture.disconnect(1))
+        }
+        #expect(scene.fixture.connect(output))
+        #expect(scene.desktop.outputs.bindings[1] != bound)
+        #expect(scene.backend.heldReportCount(on: 1) == 2)
+
+        scene.changeScene()
+        try scene.compose()
+        let current = try #require(scene.backend.replies[1]).request
+        #expect(current != stale)
+        // The old binding's acceptance, then its flip or discard.
+        for _ in 0..<2 {
+            scene.release(first: 1)
+            #expect(try scene.clock(1).composing?.request == current)
+            #expect(try scene.clock(1).flight == nil)
+            #expect(try scene.clock(1).acknowledgedRevision == nil)
+            #expect(try scene.clock(1).lastFlipNs == nil)
+        }
+        scene.release()
+        #expect(try scene.clock(1).awaitsFlip(of: current))
+        scene.run(for: 200_000_000)
+        #expect(try scene.clock(1).acknowledgedRevision == scene.desktop.store.revision)
+        #expect(scene.done(commit) == 1)
+        #expect(scene.presented(commit) + scene.discarded(commit) == 1)
+    }
+
+    /// A frame the desktop asked for unlocked shows the desktop. Neither an
+    /// acceptance nor a flip that arrives after the lock says otherwise.
+    @Test(arguments: [false, true])
+    func aFrameRequestedBeforeTheLockCannotCoverIt(acceptedBeforeTheLock: Bool) throws {
+        let scene = try RequestScene()
+        let window = try scene.window(on: 1)
+        scene.settle()
+        scene.backend.holdReports(on: 1)
+        let commit = scene.commit(window)
+        try scene.compose()
+        if acceptedBeforeTheLock { scene.release(first: 1) }
+        let lock = scene.lock()
+        try scene.flip()
+        scene.release(first: acceptedBeforeTheLock ? 1 : 2)
+        #expect(scene.locked(lock) == 0)
+        #expect(scene.presented(commit) == 1)
+
+        // The next frame composes under the lock, and its flip covers it.
+        try scene.compose()
+        guard case .submitted(let blank)? = scene.backend.replies[1]?.result else {
+            Issue.record("the locked frame was not accepted")
+            return
+        }
+        #expect(blank.contributions.isEmpty)
+        scene.release(first: 1)
+        #expect(scene.locked(lock) == 0)
+        try scene.flip()
+        scene.release()
+        #expect(scene.locked(lock) == 1)
+        #expect(scene.presented(commit) == 1)
+        #expect(scene.discarded(commit) == 0)
+    }
+
+    @Test(arguments: [
+        VirtualOutputBackend.Interruption.blocked, .rejected, .failed(.recording),
+    ])
+    func aFrameThatWasNotShownKeepsItsCallbacksForTheNext(
+        _ interruption: VirtualOutputBackend.Interruption
+    ) throws {
+        let scene = try RequestScene()
+        let window = try scene.window(on: 1)
+        scene.settle()
+        let acknowledged = try scene.clock(1).acknowledgedRevision
+        let accepted = scene.backend.submittedFrames
+        scene.backend.holdReports(on: 1)
+        scene.backend.interruptNextFrame[1] = interruption
+        let first = scene.commit(window)
+        try scene.compose()
+        let second = scene.commit(window)
+        // A reply is pending that could still present the first commit.
+        #expect(scene.discarded(first) == 0)
+        scene.release()
+        #expect(scene.backend.submittedFrames == accepted)
+        #expect(try scene.clock(1).composing == nil)
+        #expect(try scene.clock(1).flight == nil)
+        #expect(try scene.clock(1).acknowledgedRevision == acknowledged)
+        #expect(scene.done(first) == 0)
+        #expect(scene.presented(first) == 0)
+        #expect(scene.discarded(first) == 1)
+        if case .blocked = interruption {
+            scene.run(for: 100_000_000)
+            #expect(scene.done(first) == 0)
+            scene.backend.returnCredit(1)
+        }
+        scene.run(for: 200_000_000)
+        #expect(scene.done(first) == 1)
+        #expect(scene.done(second) == 1)
+        #expect(scene.presented(first) == 0)
+        #expect(scene.discarded(first) == 1)
+        #expect(scene.presented(second) == 1)
+        #expect(scene.discarded(second) == 0)
+    }
+
+    @Test func anUnchangedReplyPacesTheClientWithoutPresentingIt() throws {
+        let scene = try RequestScene()
+        let window = try scene.window(on: 1)
+        scene.settle()
+        let accepted = scene.backend.submittedFrames
+        scene.backend.holdReports(on: 1)
+        let first = scene.commit(window, changingScene: false)
+        try scene.compose()
+        #expect(scene.backend.replies[1]?.result == .unchanged)
+        let second = scene.commit(window, changingScene: false)
+        #expect(scene.done(first) == 0)
+        scene.release()
+        scene.run(for: 200_000_000)
+        #expect(scene.backend.submittedFrames == accepted)
+        #expect(scene.done(first) == 1)
+        #expect(scene.done(second) == 1)
+        #expect(scene.presented(first) == 0)
+        #expect(scene.discarded(first) == 1)
+        #expect(scene.presented(second) == 0)
+    }
+
+    /// A frame that scans the client's buffer out settles like a composed
+    /// one, but a client's pixels never blank a locked output.
+    @Test func aDirectReplySettlesItsRequestAndNeverCoversTheLock() throws {
+        let scene = try RequestScene()
+        let window = try scene.window(on: 1)
+        scene.settle()
+        scene.backend.holdReports(on: 1)
+        let commit = scene.commit(window)
+        let lock = scene.lock()
+        try scene.compose()
+        let reply = try #require(scene.backend.replies[1])
+        guard case .submitted(var submission) = reply.result else {
+            Issue.record("the frame was not accepted")
+            return
+        }
+        // The virtual backend has no planes to scan out, so the display's
+        // answer is the test's.
+        submission.contributions = [
+            .direct(
+                clientSurfaceID: UInt64(window.clientSurfaceID), content: nil, width: 200,
+                height: 100)
+        ]
+        let before = try #require(scene.desktop.observation.path(for: 1))
+        scene.desktop.outputReplied(
+            OutputFrameReply(request: reply.request, result: .submitted(submission)))
+        #expect(try scene.clock(1).awaitsFlip(of: reply.request))
+        scene.desktop.outputPresented(
+            OutputPresentation(
+                outputID: 1, outputGeneration: submission.outputGeneration,
+                submissionID: submission.submissionID,
+                presentationNs: scene.backend.nowNs + 1, sequence: 1, variableRefresh: false,
+                hardwareFlip: true, readyNs: nil))
+        scene.release(first: 0)
+        let after = try #require(scene.desktop.observation.path(for: 1))
+        #expect(after.acceptedDirect == before.acceptedDirect + 1)
+        #expect(after.presentedDirect == before.presentedDirect + 1)
+        #expect(try scene.clock(1).flight == nil)
+        #expect(scene.presented(commit) == 1)
+        #expect(scene.locked(lock) == 0)
+    }
+
+    @Test func aSceneThatCannotBePublishedWaitsForRoom() throws {
+        let scene = try RequestScene()
+        let window = try scene.window(on: 1)
+        scene.settle()
+        let store = scene.desktop.store
+        var leases: [RenderSnapshot] = []
+        while let lease = store.publish() {
+            leases.append(lease)
+            scene.changeScene()
+        }
+        let accepted = scene.backend.submittedFrames
+        let commit = scene.commit(window)
+        for _ in 0..<3 {
+            scene.run(for: 50_000_000)
+            #expect(try scene.clock(1).awaiting == .publication)
+            #expect(try scene.clock(1).nextTickNs == nil)
+            #expect(scene.backend.submittedFrames == accepted)
+            #expect(scene.done(commit) == 0)
+        }
+        leases.removeAll()
+        scene.run(for: 200_000_000)
+        #expect(try scene.clock(1).awaiting == nil)
+        #expect(try scene.clock(1).acknowledgedRevision == store.revision)
+        #expect(scene.done(commit) == 1)
+        #expect(scene.presented(commit) == 1)
+        #expect(scene.discarded(commit) == 0)
+    }
+}

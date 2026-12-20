@@ -219,8 +219,7 @@ extension WaylandProtocolConformanceTests {
         try #require(id != nil)
         let event = spy.frameCopies[0].onEvent
         event(.presented(directScanout: false, frame: 3, damage: nil))
-        copies.noteSubmitted(outputID: 1, submissionID: 7)
-        copies.renderPassEnded()
+        copies.noteSubmitted(outputID: 1, submissionID: 7, frame: 3)
         let gate = DispatchSemaphore(value: 0)
         defer { gate.signal() }
         var source: Readback? = Readback(gate: gate)
@@ -276,8 +275,7 @@ extension WaylandProtocolConformanceTests {
             event(.unchanged(frame: 1))
         } else {
             event(.presented(directScanout: false, frame: 3, damage: nil))
-            copies.noteSubmitted(outputID: 1, submissionID: 7)
-            copies.renderPassEnded()
+            copies.noteSubmitted(outputID: 1, submissionID: 7, frame: 3)
         }
         let gate = DispatchSemaphore(value: 0)
         defer { gate.signal() }

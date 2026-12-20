@@ -169,8 +169,12 @@ import Testing
         // earlier plan, even when the final filter looks identical.
         let unlocked = try requireValue(
             presenter.core.planFrame(outputID: output.id, forceFullDamage: true), "no initial plan")
-        presenter.core.setLockComposition([:])
-        presenter.core.setLockComposition(nil)
+        for (generation, lock) in [(1, [:]), (2, nil)] as [(UInt64, [UInt64: Set<ContextID>]?)] {
+            let scene = try requireValue(
+                presenter.core.store.publish(lockComposition: lock, lockGeneration: generation),
+                "no room for the scene")
+            presenter.core.adopt(ScenePublication(scene: scene, elapsedNs: 0))
+        }
         let revoked = try requireValue(
             presenter.acquireTarget(output.id), "no target for stale plan")
         #expect(!presenter.core.recordFrame(unlocked, target: revoked))

@@ -51,8 +51,10 @@ struct SurfacePacingTests {
     }
 
     @Test func duplicateViewsAndHigherDensityDoNotIncreaseLogicalCoverage() {
-        let small = FrameContribution.direct(clientSurfaceID: 1, width: 100, height: 20)
-        let large = FrameContribution.direct(clientSurfaceID: 1, width: 200, height: 40)
+        let small = FrameContribution.direct(
+            clientSurfaceID: 1, content: nil, width: 100, height: 20)
+        let large = FrameContribution.direct(
+            clientSurfaceID: 1, content: nil, width: 200, height: 40)
         #expect(PacingOutput.area(of: [large, large], scale: 2) == 2000)
         #expect(PacingOutput.area(of: [small], scale: 1) == 2000)
     }

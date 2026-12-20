@@ -50,7 +50,7 @@ extension RenderCore where GPU == VulkanRenderGPU {
         clientSurfaceID: UInt64, fd: Int32, width: UInt32, height: UInt32,
         drmFormat: UInt32, modifier: UInt64, planes: [DmaBufPlane],
         contentGeneration: UInt64, acquireFenceFd: Int32 = -1, retaining owner: AnyObject? = nil,
-        bufferIdentity: AnyObject? = nil
+        bufferIdentity: AnyObject? = nil, content: UInt64? = nil
     ) -> Bool {
         let allocation = DmaBufImageDescriptor(
             fd: fd, width: width, height: height, drmFormat: drmFormat, modifier: modifier,
@@ -78,7 +78,7 @@ extension RenderCore where GPU == VulkanRenderGPU {
             image: VulkanClientImage(
                 allocation: allocation, acquire: acquire, owner: owner, identity: bufferIdentity),
             width: width, height: height,
-            contentGeneration: contentGeneration)
+            contentGeneration: contentGeneration, content: content)
     }
 
     /// The renderer device's importable sampled dmabuf format/modifier table.

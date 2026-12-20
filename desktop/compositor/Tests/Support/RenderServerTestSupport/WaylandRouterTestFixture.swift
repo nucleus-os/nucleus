@@ -115,10 +115,17 @@ package final class WaylandRouterTestFixture {
             let due = eligible.filter { id in
                 desktop.server.layout.display(id: id)?.clock.nextTickNs.map { $0 <= next } ?? false
             }
-            let attempts = desktop.renderDueOutputs(outputIDs: due)
-            if attempts.values.contains(where: { $0.outcome == .submitted }) { submitted = true }
+            if renderDueOutputs(due) { submitted = true }
             composed.formUnion(due)
         }
+    }
+
+    /// Compose the outputs due among `outputIDs` and return whether one
+    /// accepted a frame.
+    private func renderDueOutputs(_ outputIDs: Set<UInt64>? = nil) -> Bool {
+        let accepted = desktop.backend.submittedFrames
+        desktop.renderDueOutputs(outputIDs: outputIDs)
+        return desktop.backend.submittedFrames != accepted
     }
 
     /// Run the session's frame loop until `nanoseconds`: step the backend's
@@ -152,7 +159,7 @@ package final class WaylandRouterTestFixture {
         desktop.backend.advanceToMonotonicNow()
         desktop.wayland.serviceContentUpdates(nowNs: desktop.backend.nowNs)
         desktop.armFrames()
-        return desktop.renderDueOutputs().values.contains { $0.outcome == .submitted }
+        return renderDueOutputs()
     }
 
     /// The backend's time, on `CLOCK_MONOTONIC`.

@@ -45,10 +45,9 @@ package struct DeliveredFrameCopy {
 
 /// Copies outputs' next frames and delivers each with the presentation of the
 /// frame it holds. The renderer reports a copy as taken by a frame the backend
-/// accepted, and the backend reports that frame's submission, in the same
-/// render pass but in either order: the pass's end pairs them. The
-/// submission's presentation, or its discard, then completes the copy once the
-/// GPU has.
+/// accepted, and the reply to that frame's request names its submission: the
+/// frame's number pairs them, however long the reply takes. The submission's
+/// presentation, or its discard, then completes the copy once the GPU has.
 @MainActor
 package final class FrameCopyScheduler {
     private final class Copy {
@@ -58,7 +57,7 @@ package final class FrameCopyScheduler {
         /// waiting for a change; nil when the copy draws no cursor.
         var cursor: (@MainActor () -> OutputCursor?)?
         var image: OutputCursor?
-        /// Called at the end of the render pass whose frame took the copy.
+        /// Called at the reply of the frame that took the copy.
         var taken: (@MainActor () -> Void)?
         var awaiting: SubmissionKey?
         var id: UInt64 = 0
@@ -97,16 +96,14 @@ package final class FrameCopyScheduler {
     private static let log = NucleusLogger(subsystem: "capture")
     private let server: NucleusCompositorServer
     private var copies: [UInt64: Copy] = [:]
-    /// Copies taken this pass by frames the backend accepted, per output.
-    private var takenThisPass: [UInt64: [Copy]] = [:]
-    private var submittedThisPass: [UInt64: UInt64] = [:]
+    /// Copies taken by frames the backend accepted whose reply has not come,
+    /// per output, in the order the frames took them.
+    private var awaitingReply: [UInt64: [Copy]] = [:]
     private var awaitingPresentation: [SubmissionKey: [Copy]] = [:]
     private var latest: [UInt64: FrameCopyPresentation] = [:]
-    /// Copies a frame took this pass whose `taken` runs at its end.
-    private var takenCallbacks: [Copy] = []
-    /// Runs at the end of every render pass, after the copies taken in it
-    /// are paired with their submissions.
-    package var afterRenderPass: (@MainActor () -> Void)?
+    /// Copies of an unchanged output whose `taken` runs at the reply that
+    /// says so, per output.
+    private var unchangedCopies: [UInt64: [Copy]] = [:]
 
     package init(server: NucleusCompositorServer) {
         self.server = server
@@ -115,9 +112,9 @@ package final class FrameCopyScheduler {
     /// Copy `request.outputID`'s next frame, asking the output for one, or,
     /// when the request waits for a change, the next frame that changes what
     /// the output shows. A cursor move releases a waiting copy that draws the
-    /// cursor: `cursor` gives the cursor drawn then. `taken` runs at the end
-    /// of the render pass whose frame took the copy, so a caller can ask for
-    /// the frame after it. `completion` gets the copy, or nil when it fails;
+    /// cursor: `cursor` gives the cursor drawn then. `taken` runs at the
+    /// reply of the frame that took the copy, so a caller can ask for the
+    /// frame after it. `completion` gets the copy, or nil when it fails;
     /// neither is called from this call. Returns an id for `cancel`, or nil
     /// when the renderer refuses the copy.
     @discardableResult
@@ -220,40 +217,46 @@ package final class FrameCopyScheduler {
         server.renderService?.cancelFrameCopy(id)
     }
 
-    // MARK: Render pass and presentation reports
+    // MARK: Reply and presentation reports
 
-    /// The backend accepted `submissionID` for `outputID`.
-    package func noteSubmitted(outputID: UInt64, submissionID: UInt64) {
-        submittedThisPass[outputID] = submissionID
+    /// The backend accepted `submissionID` for `outputID`, showing the
+    /// output's frame `frame`: pair the copies that frame took with it.
+    package func noteSubmitted(outputID: UInt64, submissionID: UInt64, frame: UInt64) {
+        let waiting = awaitingReply[outputID] ?? []
+        guard let last = waiting.lastIndex(where: { $0.frame == frame }) else {
+            runTaken(takeUnchanged(outputID))
+            return
+        }
+        let answered = waiting[...last]
+        let later = Array(waiting[(last + 1)...])
+        awaitingReply[outputID] = later.isEmpty ? nil : later
+        let key = SubmissionKey(outputID: outputID, submissionID: submissionID)
+        let taken = answered.filter { $0.frame == frame }
+        for copy in taken { copy.awaiting = key }
+        awaitingPresentation[key, default: []].append(contentsOf: taken)
+        // Replies on one output come in order, so a copy from an earlier
+        // frame has none to come. This submission shows other pixels and
+        // cannot time it.
+        for copy in answered where copy.frame != frame { fail(copy) }
+        runTaken(takeUnchanged(outputID) + taken)
     }
 
-    /// The render pass ended: pair the copies its frames took with the
-    /// submissions it reported.
-    package func renderPassEnded() {
-        var unmatched: [Copy] = []
-        for (outputID, taken) in takenThisPass {
-            if let submissionID = submittedThisPass[outputID] {
-                let key = SubmissionKey(outputID: outputID, submissionID: submissionID)
-                for copy in taken { copy.awaiting = key }
-                awaitingPresentation[key, default: []].append(contentsOf: taken)
-            } else {
-                // Reports are synchronous. A future submission could show
-                // entirely different pixels and cannot time this copy.
-                unmatched.append(contentsOf: taken)
-            }
-        }
-        takenThisPass.removeAll()
-        submittedThisPass.removeAll()
-        let callbacks = takenCallbacks
-        takenCallbacks.removeAll()
-        for copy in unmatched { fail(copy) }
-        // A failure or an earlier callback can revoke the next one in this batch.
-        for copy in callbacks {
+    /// `outputID`'s frame changed nothing.
+    package func noteUnchanged(outputID: UInt64) {
+        runTaken(takeUnchanged(outputID))
+    }
+
+    private func takeUnchanged(_ outputID: UInt64) -> [Copy] {
+        unchangedCopies.removeValue(forKey: outputID) ?? []
+    }
+
+    /// A failure or an earlier callback can revoke a later one.
+    private func runTaken(_ copies: [Copy]) {
+        for copy in copies {
             let callback = copy.taken
             copy.taken = nil
             callback?()
         }
-        afterRenderPass?()
     }
 
     /// `submissionID` reached the screen on `outputID`.
@@ -274,7 +277,6 @@ package final class FrameCopyScheduler {
     /// `outputID` is gone: its copies fail.
     package func outputRemoved(_ outputID: UInt64) {
         latest[outputID] = nil
-        submittedThisPass[outputID] = nil
         for copy in Array(copies.values) where copy.outputID == outputID {
             guard copies[copy.id] === copy else { continue }
             server.renderService?.cancelFrameCopy(copy.id)
@@ -293,14 +295,13 @@ package final class FrameCopyScheduler {
             copy.directScanout = directScanout
             copy.frame = frame
             copy.frameDamage = damage
-            takenThisPass[copy.outputID, default: []].append(copy)
-            if copy.taken != nil { takenCallbacks.append(copy) }
+            awaitingReply[copy.outputID, default: []].append(copy)
         case .unchanged(let frame):
             copy.cursor = nil
             copy.waitsForChange = false
             copy.frame = frame
             copy.presentation = .some(latest[copy.outputID])
-            if copy.taken != nil { takenCallbacks.append(copy) }
+            if copy.taken != nil { unchangedCopies[copy.outputID, default: []].append(copy) }
         case .copied(let pixels):
             guard !copy.copied, copy.cancelWrite == nil else { return }
             if let destination = copy.writeTo {
@@ -368,8 +369,8 @@ package final class FrameCopyScheduler {
     private func forget(_ copy: Copy) {
         copy.taken = nil
         let outputID = copy.outputID
-        takenThisPass[outputID]?.removeAll { $0 === copy }
-        if takenThisPass[outputID]?.isEmpty == true { takenThisPass[outputID] = nil }
+        awaitingReply[outputID]?.removeAll { $0 === copy }
+        if awaitingReply[outputID]?.isEmpty == true { awaitingReply[outputID] = nil }
         if let key = copy.awaiting {
             copy.awaiting = nil
             awaitingPresentation[key]?.removeAll { $0 === copy }

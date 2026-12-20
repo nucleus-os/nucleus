@@ -71,11 +71,13 @@ package struct ImportedClientBuffer {
     package var drmFormat: UInt32
     package var modifier: UInt64
     package var planes: [DmaBufPlane]
+    /// The client surface's own generation of this content.
+    package var content: UInt64
 
     package init(
         identity: AnyObject,
         clientSurfaceID: UInt64, fd: Int32, width: UInt32, height: UInt32,
-        drmFormat: UInt32, modifier: UInt64, planes: [DmaBufPlane]
+        drmFormat: UInt32, modifier: UInt64, planes: [DmaBufPlane], content: UInt64
     ) {
         self.identity = identity
         self.clientSurfaceID = clientSurfaceID
@@ -85,6 +87,7 @@ package struct ImportedClientBuffer {
         self.drmFormat = drmFormat
         self.modifier = modifier
         self.planes = planes
+        self.content = content
     }
 }
 
@@ -212,7 +215,7 @@ package struct ImportedClientBuffer {
                 clientSurfaceID: id, fd: buffer.fd, width: buffer.width, height: buffer.height,
                 drmFormat: buffer.drmFormat, modifier: buffer.modifier, planes: buffer.planes,
                 contentGeneration: core.freshContentGeneration(), acquireFenceFd: acquireFenceFD,
-                retaining: attachment, bufferIdentity: buffer.identity)
+                retaining: attachment, bufferIdentity: buffer.identity, content: buffer.content)
         else {
             if presenterFence >= 0 { close(presenterFence) }
             return false
@@ -237,10 +240,14 @@ package struct ImportedClientBuffer {
         core.makeClientStaging(byteCount: byteCount)
     }
 
-    /// Show `upload` as the content of `clientSurfaceID` from the next frame.
+    /// Show `upload`, generation `content` of `clientSurfaceID`'s content, from
+    /// the next frame.
     @discardableResult
-    package func registerClientUpload(clientSurfaceID: UInt64, upload: ClientUpload) -> Bool {
-        let registered = core.registerClientUpload(clientSurfaceID: clientSurfaceID, upload: upload)
+    package func registerClientUpload(
+        clientSurfaceID: UInt64, upload: ClientUpload, content: UInt64
+    ) -> Bool {
+        let registered = core.registerClientUpload(
+            clientSurfaceID: clientSurfaceID, upload: upload, content: content)
         if registered {
             pendingClientAcquireFenceDiagnostics[clientSurfaceID] = nil
             presenter?.clientBufferReleased(clientSurfaceID)
@@ -377,12 +384,16 @@ package struct ImportedClientBuffer {
 
     // MARK: Frames
 
-    package func setLockComposition(_ perOutput: [UInt64: Set<UInt32>]?) {
-        core.setLockComposition(
-            perOutput.map { dictionary in
-                dictionary.mapValues { values in Set(values.map { ContextID(raw: $0) }) }
-            })
-    }
+    /// Take `publication` as what frames show from now on; see
+    /// `RenderCore.adopt`.
+    package func adopt(_ publication: ScenePublication) { core.adopt(publication) }
+
+    /// The store had no room for a publication; see
+    /// `RenderCore.releaseSceneBaseline`.
+    package func releaseSceneBaseline() { core.releaseSceneBaseline() }
+
+    /// How many frames `outputID` has shown; see `RenderCore.shownFrame`.
+    package func shownFrame(outputID: UInt64) -> UInt64 { core.shownFrame(outputID: outputID) }
 
     /// GPU pipelines compiled while recording the latest composed frame.
     package var lastFrameCompiledPipelines: UInt64 {

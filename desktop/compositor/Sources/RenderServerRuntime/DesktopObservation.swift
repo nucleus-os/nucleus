@@ -1,4 +1,5 @@
 internal import CompositorRenderRuntime
+internal import CompositorRendererLinux
 package import CompositorServer
 internal import CompositorWaylandRuntime
 internal import CompositorWindowScene
@@ -205,20 +206,19 @@ package final class DesktopObservation: DesktopModelObserver {
 
     func path(for id: DisplayID) -> ControlDisplayPath? { records[id]?.path }
 
-    func noteRejection(outputID: DisplayID, attempt: OutputAttempt) {
-        guard let generation = attempt.generation else { return }
+    func noteRejection(outputID: DisplayID, generation: UInt64, reply: OutputFrameReply) {
         if records[outputID]?.path?.generation != generation {
             records[outputID] = OutputRecord(path: ControlDisplayPath(generation: generation))
         }
-        let decision = attempt.decision?.reason ?? "virtual"
-        records[outputID]?.path?.record("\(decision):\(attempt.outcome)")
+        let decision = reply.decision?.reason ?? "virtual"
+        records[outputID]?.path?.record("\(decision):\(reply.result)")
     }
 
     func noteCursorSubmitted(outputID: DisplayID) {
         records[outputID]?.path?.cursorAccepted &+= 1
     }
 
-    func noteSubmitted(_ submission: OutputSubmission, hdr: Bool) {
+    func noteSubmitted(_ submission: OutputSubmission, decision: ScanoutDecision?, hdr: Bool) {
         let id = submission.outputID
         let generation = submission.outputGeneration
         if records[id]?.path?.generation != generation {
@@ -229,7 +229,7 @@ package final class DesktopObservation: DesktopModelObserver {
         plane.hdr = hdr
         plane.renderNode = submission.renderNode
         plane.displayNode = submission.displayNode
-        if let decision = submission.decision {
+        if let decision {
             plane.reason = decision.reason
             plane.cursorPlane = decision.cursorPlane
             plane.planeConversion = decision.planeConversion

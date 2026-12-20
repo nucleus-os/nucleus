@@ -40,19 +40,15 @@ extension VirtualDisplayTests {
             modifier: buffer.modifier,
             planes: buffer.planes.map {
                 DmaBufPlane(offset: UInt64($0.offset), rowPitch: UInt64($0.stride))
-            })
+            },
+            content: 1)
         let timeline = try requireValue(
             DrmSyncobjTimeline(creatingOn: client.drm), "no client timeline")
-        var accepted: UInt64?
-        var serial: UInt64?
-        presenter.onOutputSubmitted = { _, _, _, frame, timestamp, _ in
-            accepted = timestamp
-            serial = frame
-        }
+        var flipped: UInt64?
         var fences: CompositeFenceTelemetry?
         var flip: UInt64 = 0
         presenter.onOutputPresented = { _, _, _, frame, timestamp, _, _, sample in
-            #expect(serial == frame)
+            flipped = frame
             fences = sample
             flip = timestamp
         }
@@ -118,8 +114,6 @@ extension VirtualDisplayTests {
             }
             var captured: WritebackFrame??
             fences = nil
-            accepted = nil
-            serial = nil
             try requireTrue(
                 presenter.captureNextScannedOutFrame(outputID: output.id) { captured = .some($0) },
                 "no writeback")
@@ -127,14 +121,18 @@ extension VirtualDisplayTests {
             let result = presenter.renderOutput(output.id)
             #expect(result.outcome == .submitted)
             let frame = try requireValue(result.telemetry, "no composition for \(control)")
-            let submitted = try requireValue(accepted, "no acceptance for \(control)")
-            #expect(serial == frame.frameSerial)
+            let accepted = try requireValue(result.accepted, "no acceptance for \(control)")
+            #expect(accepted.frameSerial == frame.frameSerial)
+            if control == .acquire {
+                #expect(accepted.contributions.map(\.content) == [1])
+            }
             let deadline = ContinuousClock.now.advanced(by: .seconds(5))
             while (captured == nil || fences == nil), ContinuousClock.now < deadline {
                 presenter.handleDrmEvents()
                 usleep(1_000)
             }
             let sample = try requireValue(fences, "no flip for \(control)")
+            #expect(flipped == accepted.frameSerial)
             let image = try requireValue(captured ?? nil, "no writeback for \(control)")
             #expect(image.rgb(x: 0, y: 0) == (control == .full ? 0xFF0000 : rgb))
             #expect(image.rgb(x: 31, y: 31) == (control == .full ? 0xFF0000 : rgb))
@@ -149,7 +147,8 @@ extension VirtualDisplayTests {
                 #expect(acquire <= ready)
             }
             print(
-                "control=\(control) serial=\(frame.frameSerial) start=\(start) accepted=\(submitted)"
+                "control=\(control) serial=\(frame.frameSerial) start=\(start)"
+                    + " accepted=\(accepted.acceptedNs)"
                     + " flip=\(flip) damage=\(frame.damagePixelCount)"
                     + " resolve=\(frame.timings.resolveNs) pipelines=\(frame.compiledPipelines)"
                     + " acquire=\(sample.latestClientAcquireSignalNs.map(String.init) ?? "NULL")"

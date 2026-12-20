@@ -58,6 +58,9 @@ package final class OutputTopology {
     }
 
     private var records: [DisplayID: Record] = [:]
+    /// The binding that drives each shown output, as the backend last
+    /// confirmed it. Every frame request names one.
+    private(set) var bindings: [DisplayID: UInt64] = [:]
     /// The home of an output that left, so a replug returns it there.
     private var rememberedHomes: [DisplayID: (x: Double, y: Double)] = [:]
     private let defaultScale: Double
@@ -309,7 +312,7 @@ package final class OutputTopology {
                 show(state)
             }
             for id in changes.disable.sorted() { withdraw(id) }
-            waylandRuntime.appliedOutputBindings(generations)
+            adoptBindings(generations)
             refreshDerivedOutputState()
             waylandRuntime.publishOutputHeads(states)
         }
@@ -456,7 +459,7 @@ package final class OutputTopology {
         let generations = backend.commit(
             generation: proposal.generation,
             appliedOutputIDs: Set(records.values.filter(\.isShown).map(\.state.id)))
-        waylandRuntime.appliedOutputBindings(generations)
+        adoptBindings(generations)
         refreshDerivedOutputState()
         // Every reconcile ends by republishing the heads, so a display tool
         // cannot be left reasoning about outputs that changed, and its
@@ -741,6 +744,17 @@ package final class OutputTopology {
         old.crtcID != new.crtcID
             || old.primaryPlaneID != new.primaryPlaneID
             || old.cursorPlaneID != new.cursorPlaneID
+    }
+
+    /// Take the bindings the backend confirmed. What an output's old binding
+    /// still owes settles nothing on its new one.
+    private func adoptBindings(_ confirmed: [DisplayID: UInt64]) {
+        let nowNs = backend.time.nowNs
+        for display in server.layout.displays where bindings[display.id] != confirmed[display.id] {
+            display.clock.rebound(nowNs: nowNs)
+        }
+        bindings = confirmed
+        waylandRuntime.appliedOutputBindings(confirmed)
     }
 
     private func refreshDerivedOutputState() {

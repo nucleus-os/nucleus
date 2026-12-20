@@ -30,10 +30,12 @@ package final class DRMOutputBackend: OutputBackend {
     private var presenter: DRMScanoutPresenter?
     private var telemetryCorrelator = PresentationTelemetryCorrelator()
     package weak var presentationSink: (any OutputPresentationSink)?
-    /// When each output's commit in flight was accepted.
     private var renderNode: String?
     private var displayNode: String?
+    /// When each output's commit in flight was accepted.
     private var acceptedNs: [UInt64: UInt64] = [:]
+    /// The request each output's binding could not take, until it can.
+    private var blocked: [UInt64: (generation: UInt64, request: FrameRequestID)] = [:]
 
     package init(server: NucleusCompositorServer) {
         self.server = server
@@ -114,7 +116,7 @@ package final class DRMOutputBackend: OutputBackend {
         guard let presenter else { return .failed }
         let result = presenter.configure(changes, testing: testing)
         if !testing && result == .complete {
-            for id in changes.retiring { acceptedNs[id] = nil }
+            for id in changes.retiring { forgetBinding(id) }
         }
         return result
     }
@@ -136,9 +138,14 @@ package final class DRMOutputBackend: OutputBackend {
     package func retire(_ outputIDs: Set<UInt64>) -> RendererRetirementResult {
         let result = presenter?.retireOutputs(outputIDs) ?? .complete
         if result == .complete {
-            for id in outputIDs { acceptedNs[id] = nil }
+            for id in outputIDs { forgetBinding(id) }
         }
         return result
+    }
+
+    private func forgetBinding(_ outputID: UInt64) {
+        acceptedNs[outputID] = nil
+        blocked[outputID] = nil
     }
 
     package func commit(generation: UInt64, appliedOutputIDs: Set<UInt64>) -> [UInt64: UInt64] {
@@ -184,50 +191,79 @@ package final class DRMOutputBackend: OutputBackend {
         presenter?.prepareShutdown() ?? .complete
     }
 
-    /// Render + flip every output in `presentations` with pending damage, each
-    /// with animations evaluated at the presentation its frame targets,
-    /// earliest first.
-    package func renderOutputs(_ presentations: [UInt64: UInt64]) -> [UInt64: OutputAttempt] {
-        guard let runtime = presenter else {
-            return presentations.mapValues {
-                OutputAttempt(
-                    generation: nil, targetNs: $0, revision: nil, outcome: .failed(.unavailable))
-            }
-        }
-        return Trace.zone("renderer.client_upload_and_frame", color: Trace.Color.green) {
-            var attempts: [UInt64: OutputAttempt] = [:]
-            for (index, pair) in presentations.sorted(by: { $0.value < $1.value }).enumerated() {
-                let (outputID, presentNs) = pair
-                let dispatch = Trace.beginZone("renderer.output_request")
-                defer { dispatch.end() }
-                Trace.plot("swift.renderer.request.output_id", outputID)
-                Trace.plot(
-                    "swift.renderer.request.remaining", UInt64(presentations.count - index - 1))
-                _ = Trace.zone("renderer.evaluate_animations", color: Trace.Color.blue) {
-                    runtime.renderer.store.evaluateAnimations(atPresentationNs: presentNs)
-                }
-                let revision = runtime.renderer.store.revision
-                let result = runtime.renderOutput(outputID)
-                let decision = runtime.decision(for: outputID)
-                if Trace.enabled {
-                    // Closed sets of renderer outcomes and eligibility reasons.
-                    // Neither label contains client-provided strings.
-                    Trace.plot("frame.attempt.\(result.outcome)", UInt64(1))
-                    if let decision { Trace.plot("frame.reason.\(decision.reason)", UInt64(1)) }
-                }
-                attempts[outputID] = OutputAttempt(
-                    generation: result.generation, targetNs: presentNs, revision: revision,
-                    outcome: result.outcome, promotionRejected: result.promotionRejected,
-                    decision: decision)
-                if let frame = result.telemetry, let accepted = telemetryCorrelator.noteFrame(frame)
-                {
-                    publishAcceptedFrame(
-                        accepted, uploadStats: runtime.renderer.clientUploadStats)
-                }
-            }
-            return attempts
-        }
+    /// Render `request`'s scene and flip it on its output.
+    package func render(_ request: OutputFrameRequest) {
+        // The reply's own work is the desktop's, outside the request's zone.
+        presentationSink?.outputReplied(reply(to: request))
     }
+
+    private func reply(to request: OutputFrameRequest) -> OutputFrameReply {
+        guard let runtime = presenter else {
+            return OutputFrameReply(request: request.id, result: .failed(.unavailable))
+        }
+        let outputID = request.outputID
+        let dispatch = Trace.beginZone("renderer.output_request")
+        defer { dispatch.end() }
+        Trace.plot("frame.request_id", request.id.serial)
+        Trace.plot("swift.renderer.request.output_id", outputID)
+        // Also for an output that cannot show it: every output's damage
+        // history needs each revision.
+        runtime.renderer.adopt(request.publication)
+        blocked[outputID] = nil
+        guard runtime.bindingGeneration(of: outputID) == request.outputGeneration else {
+            return OutputFrameReply(request: request.id, result: .failed(.unavailable))
+        }
+        let rendered = runtime.renderOutput(outputID, adopted: request.publication)
+        let decision = runtime.decision(for: outputID)
+        if Trace.enabled {
+            // Closed sets of renderer outcomes and eligibility reasons.
+            // Neither label contains client-provided strings.
+            Trace.plot("frame.attempt.\(rendered.outcome)", UInt64(1))
+            if let decision { Trace.plot("frame.reason.\(decision.reason)", UInt64(1)) }
+        }
+        let result: OutputFrameReply.Result
+        switch rendered.outcome {
+        case .submitted:
+            guard let accepted = rendered.accepted else {
+                preconditionFailure("a submitted frame was not accepted")
+            }
+            result = .submitted(submission(accepted, for: request, rendered: rendered))
+        case .unchanged: result = .unchanged
+        case .blocked:
+            blocked[outputID] = (request.outputGeneration, request.id)
+            result = .blocked
+        case .rejected: result = .rejected
+        case .failed(let stage): result = .failed(stage)
+        }
+        return OutputFrameReply(request: request.id, result: result, decision: decision)
+    }
+
+    private func submission(
+        _ accepted: AcceptedOutputFrame, for request: OutputFrameRequest,
+        rendered: OutputRenderResult
+    ) -> OutputSubmission {
+        acceptedNs[request.outputID] = accepted.acceptedNs
+        if let frame = rendered.telemetry, let stats = presenter?.renderer.clientUploadStats {
+            publishAcceptedFrame(
+                telemetryCorrelator.accept(
+                    frame, atomicCommitAcceptedNs: accepted.acceptedNs),
+                uploadStats: stats)
+        }
+        // A client buffer on the plane has no composed frame, so it compiled
+        // nothing.
+        var submission = OutputSubmission(
+            outputID: request.outputID, outputGeneration: request.outputGeneration,
+            submissionID: accepted.submissionID, acceptedNs: accepted.acceptedNs,
+            shownFrame: presenter?.renderer.shownFrame(outputID: request.outputID) ?? 0,
+            contributions: accepted.contributions,
+            compiledPipelines: rendered.telemetry?.compiledPipelines ?? 0)
+        submission.frameSerial = accepted.frameSerial
+        submission.renderNode = renderNode
+        submission.displayNode = displayNode
+        return submission
+    }
+
+    package func releaseSceneBaseline() { presenter?.renderer.releaseSceneBaseline() }
 
     private func plotNanoseconds(_ name: String, _ nanoseconds: UInt64) {
         Trace.plot(name, nanoseconds)
@@ -385,38 +421,15 @@ package final class DRMOutputBackend: OutputBackend {
         }
     }
 
-    /// Route the presenter's scanout submissions, page flips, and discarded
-    /// flips to the presentation sink, folding presenter telemetry on the way.
+    /// Route the presenter's page flips and discarded flips to the
+    /// presentation sink, folding presenter telemetry on the way.
     private func installPresentationReports(_ runtime: DRMScanoutPresenter) {
         runtime.onOutputReady = { [weak self] outputID, generation in
-            self?.presentationSink?.outputReady(outputID: outputID, generation: generation)
-        }
-        runtime.onOutputSubmitted = {
-            [weak self]
-            outputID, outputGeneration, submissionID, frameSerial,
-            acceptedNs, contributions in
-            guard let self else { return }
-            if let accepted = self.telemetryCorrelator.noteSubmission(
-                outputID: outputID, frameSerial: frameSerial,
-                atomicCommitAcceptedNs: acceptedNs),
-                let stats = self.presenter?.renderer.clientUploadStats
-            {
-                self.publishAcceptedFrame(accepted, uploadStats: stats)
-            }
-            self.acceptedNs[outputID] = acceptedNs
-            // Direct scanout submits a client buffer with no composite
-            // frame, so it carries frame serial zero.
-            var submission = OutputSubmission(
-                outputID: outputID, outputGeneration: outputGeneration,
-                submissionID: submissionID,
-                contributions: contributions,
-                compiledPipelines: frameSerial == 0
-                    ? 0 : self.presenter?.renderer.lastFrameCompiledPipelines ?? 0)
-            submission.decision = self.presenter?.decision(for: outputID)
-            if frameSerial != 0 { submission.frameSerial = frameSerial }
-            submission.renderNode = self.renderNode
-            submission.displayNode = self.displayNode
-            self.presentationSink?.outputSubmitted(submission)
+            guard let self, let blocked = self.blocked[outputID],
+                blocked.generation == generation
+            else { return }
+            self.blocked[outputID] = nil
+            self.presentationSink?.outputReady(outputID: outputID, request: blocked.request)
         }
         runtime.onOutputPresented = {
             [weak self]
@@ -456,16 +469,6 @@ package final class DRMOutputBackend: OutputBackend {
                 submissionID: submissionID)
         }
     }
-
-    /// Set the session-lock composition, per output: the raw context ids of the
-    /// mapped ext-session-lock surfaces to composite over the opaque ground while
-    /// locked. nil = unlocked. The render core restricts each output's scanout to
-    /// these contexts — the single choke point for the `locked` invariant.
-    package func setLockComposition(_ perOutput: [UInt64: Set<UInt32>]?) {
-        presenter?.renderer.setLockComposition(perOutput)
-    }
-
-    package var bindingGenerations: [UInt64: UInt64] { presenter?.bindingGenerations ?? [:] }
 
     package func setScanoutCandidates(_ perOutput: [UInt64: ScanoutCandidate]) {
         presenter?.setScanoutCandidates(perOutput)

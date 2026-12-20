@@ -38,14 +38,15 @@ struct PacingOutput: Equatable {
 struct CallbackOpportunity {
     let output: UInt64
     let deadline: UInt64
-    let count: Int
+    /// The last commit whose callbacks the opportunity answers.
+    let commitID: UInt64
 }
 
 extension WlCompositor {
     /// All candidates use the same latched revision, before individual
     /// clocks advance their animations. A single visible output needs no
     /// extra planning. Never compare areas from unrelated submissions.
-    func choosePacingOutputs(tree: LayerTree, lock: [UInt64: Set<UInt32>]?) {
+    func choosePacingOutputs(tree: LayerTree, lock: [UInt64: Set<ContextID>]?) {
         guard let feeder else { return }
         let displays = scheduling.displays.filter { !$0.clock.suspended }
         let timing = surfacesWithTimingDemand()
@@ -67,13 +68,13 @@ extension WlCompositor {
                     if coverage[id] == nil {
                         let rect = display.logicalRect
                         let size = display.pixelSize
-                        let contexts = lock.map { Set(($0[id] ?? []).map { ContextID(raw: $0) }) }
                         let views = FrameSampling.contributions(
                             tree: tree, outputID: id,
                             logicalRect: .init(
                                 x: rect.x, y: rect.y, width: rect.width, height: rect.height),
                             pixelSize: .init(width: size.width, height: size.height),
-                            fractionalScale: display.fractionalScale, lockContexts: contexts)
+                            fractionalScale: display.fractionalScale,
+                            lockContexts: lock.map { $0[id] ?? [] })
                         coverage[id] = Dictionary(grouping: views, by: \.clientSurfaceID)
                     }
                     let views = coverage[id]?[UInt64(surface.renderClientSurfaceID)] ?? []
@@ -100,20 +101,27 @@ extension WlCompositor {
         }
     }
 
-    func estimateCallbacks(outputID: UInt64, targetNs: UInt64) {
-        guard let display = scheduling.display(id: outputID), !display.clock.suspended,
-            let feeder
+    /// The frame that latched `latched` changed nothing. The callbacks it
+    /// would have answered complete when it would have presented, at
+    /// `targetNs`; later ones wait for another latch.
+    func estimateCallbacks(_ latched: LatchedFrame, targetNs: UInt64) {
+        releaseFrame(latched)
+        let outputID = latched.outputID
+        guard let display = scheduling.display(id: outputID), !display.clock.suspended
         else { return }
-        let shown = shownSurfaceIDs(rootSurfaceIDs: feeder.shownRootSurfaceIDs(outputID: outputID))
-        for id in shown {
-            guard let state = surface(id: id.rawValue)?.presentation,
-                state.wantsCallback, state.pacingOutput == outputID
-            else { continue }
+        for waiting in latched.callbacks {
+            let state = waiting.presentation
+            guard state.pacingOutput == outputID else { continue }
+            guard state.wantsCallback(through: waiting.commitID) else {
+                requestNextFrame(for: waiting)
+                continue
+            }
             let earliest = state.lastCallbackNs.map { $0 &+ display.clock.refreshNs } ?? 0
             let deadline = max(earliest, targetNs)
-            estimates[id] = CallbackOpportunity(
-                output: outputID, deadline: min(estimates[id]?.deadline ?? deadline, deadline),
-                count: state.pendingCount)
+            estimates[waiting.id] = CallbackOpportunity(
+                output: outputID,
+                deadline: min(estimates[waiting.id]?.deadline ?? deadline, deadline),
+                commitID: waiting.commitID)
         }
     }
 
@@ -140,7 +148,8 @@ extension WlCompositor {
                     rootSurfaceIDs: feeder.shownRootSurfaceIDs(outputID: tick.output))
             }
             guard shown[tick.output]?.contains(id) == true else { continue }
-            surface.presentation.completeEstimated(count: tick.count, timestampNs: nowNs)
+            surface.presentation.completeFrameCallbacks(
+                through: tick.commitID, timestampNs: nowNs)
             if surface.presentation.wantsCallback { requestFrames(showing: surface) }
         }
     }

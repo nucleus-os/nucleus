@@ -8,6 +8,22 @@ import WaylandTestSupport
 
 @testable import CompositorWaylandRuntime
 
+extension PresentationClock {
+    /// Compose `serial`'s frame at the next deadline after `nowNs` and flip
+    /// it at `presentationNs`, which phases the output's grid as the
+    /// backend's presentation does.
+    fileprivate mutating func flip(
+        _ serial: UInt64, composingFrom nowNs: UInt64, atNs presentationNs: UInt64,
+        readyNs: UInt64? = nil
+    ) {
+        let frame = FrameRequestID(serial: serial)
+        request(.surfaceDamage, nowNs: nowNs)
+        guard let tickNs = nextTickNs, tick(nowNs: tickNs, as: frame) != nil else { return }
+        submitted(frame, revision: 0, acceptedNs: tickNs, compiledPipelines: 0)
+        presented(frame, atNs: presentationNs, readyNs: readyNs, nowNs: presentationNs)
+    }
+}
+
 /// A router graph with two 640×480 outputs side by side, a wire client bound
 /// to `wp_fifo_manager_v1` and `wp_commit_timing_manager_v1`, and a stepped
 /// clock the outputs read. Each update a test commits sets the surface's
@@ -218,12 +234,8 @@ private final class TimingScene {
             shownRootSurfaceIDs: runtime.feeder.shownRootSurfaceIDs(outputID: outputID))
         graph.host.runtime.finishContentLatch(nowNs: clock, targets: [outputID: target])
         clock = max(clock, target)
-        // The flip phases the output's grid, as the backend's presentation
-        // does.
-        if let display = server.layout.display(id: outputID) {
-            _ = display.clock.submitted(nowNs: clock, compiledPipelines: 0)
-            display.clock.presented(atNs: target, readyNs: nil, nowNs: clock)
-        }
+        server.layout.display(id: outputID)?.clock.flip(
+            submissionID, composingFrom: clock, atNs: target)
         compositor.presentSubmittedFrame(
             outputID: outputID, outputGeneration: 1, submissionID: submissionID,
             timestampNs: target, refreshNs: UInt32(Self.refreshNs), sequence: submissionID,
@@ -404,14 +416,11 @@ struct PresentationTimingTests {
 
         // Phase the grid, then spend a whole interval composing a frame.
         var clock = PresentationClock(refreshNs: refresh)
-        _ = clock.submitted(nowNs: scene.clock, compiledPipelines: 0)
-        clock.presented(atNs: scene.clock, readyNs: nil, nowNs: scene.clock)
+        clock.flip(1, composingFrom: scene.clock, atNs: scene.clock)
         clock.request(.surfaceDamage, nowNs: scene.clock)
         let start = try #require(clock.nextTickNs)
-        _ = clock.tick(nowNs: start)
-        _ = clock.submitted(nowNs: start, compiledPipelines: 0)
         scene.clock += 2 * refresh
-        clock.presented(atNs: scene.clock, readyNs: start + refresh, nowNs: scene.clock)
+        clock.flip(2, composingFrom: start, atNs: scene.clock, readyNs: start + refresh)
         display.clock = clock
 
         // The earlier target is one nanosecond outside timestamp tolerance.

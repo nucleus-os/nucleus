@@ -2,6 +2,35 @@ import Testing
 
 @testable import CompositorServer
 
+/// The reports of a backend that answers each request before the next thing
+/// happens, for the tests that only time frames.
+extension PresentationClock {
+    fileprivate mutating func tick(nowNs: UInt64) -> UInt64? {
+        tick(nowNs: nowNs, as: FrameRequestID(serial: nowNs))
+    }
+
+    fileprivate mutating func submitted(nowNs: UInt64, compiledPipelines: UInt64) -> Bool {
+        guard let request = composing?.request else { return false }
+        return submitted(
+            request, revision: 0, acceptedNs: nowNs, compiledPipelines: compiledPipelines)
+    }
+
+    fileprivate mutating func unchanged(nowNs: UInt64) {
+        guard let request = composing?.request else { return }
+        unchanged(request, revision: 0, nowNs: nowNs)
+    }
+
+    fileprivate mutating func retry(nowNs: UInt64) {
+        guard let request = composing?.request else { return }
+        retry(request, nowNs: nowNs)
+    }
+
+    fileprivate mutating func presented(atNs: UInt64, readyNs: UInt64?, nowNs: UInt64) {
+        guard case .frame(_, let timing) = flight else { return }
+        presented(timing.request, atNs: atNs, readyNs: readyNs, nowNs: nowNs)
+    }
+}
+
 /// An output's clock composes each frame at its repaint deadline, aimed at
 /// the first vblank that deadline can make.
 @Suite struct PresentationClockTests {
@@ -558,5 +587,126 @@ import Testing
         clock.resume(nowNs: Self.flip * 2)
         #expect(clock.demand == [.surfaceDamage, .animation, .recovery])
         #expect(clock.nextTickNs == Self.flip * 2)
+    }
+
+    // MARK: Request identity
+
+    /// A clock composing `request`, asked for `reasons`.
+    private static func composing(
+        _ request: FrameRequestID, for reasons: RedrawReasons = .surfaceDamage
+    ) throws -> PresentationClock {
+        var clock = Self.clock()
+        clock.request(reasons, nowNs: flip)
+        let tick = try #require(clock.nextTickNs)
+        #expect(clock.tick(nowNs: tick, as: request) != nil)
+        return clock
+    }
+
+    @Test func onlyTheAwaitedRequestsReplySettlesTheClock() throws {
+        let request = FrameRequestID(serial: 7)
+        let stale = FrameRequestID(serial: 6)
+        let now = Self.flip + Self.refresh
+        var clock = try Self.composing(request)
+
+        #expect(
+            clock.submitted(stale, revision: 3, acceptedNs: now, compiledPipelines: 0) == false)
+        #expect(clock.unchanged(stale, revision: 3, nowNs: now) == false)
+        #expect(clock.blocked(stale) == false)
+        #expect(clock.retry(stale, nowNs: now) == false)
+        clock.publicationDenied(stale)
+        #expect(clock.composing?.request == request)
+        #expect(clock.acknowledgedRevision != 3)
+        #expect(clock.flight == nil)
+        #expect(clock.awaiting == nil)
+
+        #expect(
+            clock.submitted(request, revision: 4, acceptedNs: now, compiledPipelines: 0) == true)
+        #expect(clock.acknowledgedRevision == 4)
+        #expect(clock.awaitsFlip(of: request))
+        // The same reply again has nothing left to settle.
+        #expect(
+            clock.submitted(request, revision: 5, acceptedNs: now, compiledPipelines: 0) == false)
+        #expect(clock.acknowledgedRevision == 4)
+
+        #expect(clock.presented(stale, atNs: now, readyNs: now, nowNs: now) == nil)
+        clock.discarded(stale, nowNs: now)
+        #expect(clock.awaitsFlip(of: request))
+        #expect(
+            clock.presented(request, atNs: now, readyNs: now, nowNs: now)?.request == request)
+        #expect(clock.flight == nil)
+    }
+
+    /// A blocked output composes again only when the binding returns the
+    /// credit that request lacked, with everything asked of it meanwhile.
+    @Test func creditForAnotherRequestReleasesNothing() throws {
+        let request = FrameRequestID(serial: 7)
+        let now = Self.flip + Self.refresh
+        var clock = try Self.composing(request)
+        #expect(clock.blocked(request) == true)
+        clock.request(.animation, nowNs: now)
+        #expect(clock.nextTickNs == nil)
+        clock.credited(.binding(FrameRequestID(serial: 6)), nowNs: now)
+        clock.credited(.publication, nowNs: now)
+        #expect(clock.nextTickNs == nil)
+        clock.credited(.binding(request), nowNs: now)
+        #expect(clock.nextTickNs != nil)
+        #expect(clock.demand == [.surfaceDamage, .animation])
+    }
+
+    @Test func aDeniedPublicationWaitsForRoomAndKeepsItsDemand() throws {
+        let request = FrameRequestID(serial: 7)
+        let now = Self.flip + Self.refresh
+        var clock = try Self.composing(request, for: .animation)
+        clock.publicationDenied(request)
+        #expect(clock.awaiting == .publication)
+        #expect(clock.nextTickNs == nil)
+        clock.credited(.binding(request), nowNs: now)
+        #expect(clock.nextTickNs == nil)
+        clock.credited(.publication, nowNs: now)
+        #expect(clock.nextTickNs != nil)
+        #expect(clock.demand == .animation)
+    }
+
+    /// The new binding has shown nothing: it wants what the old one was
+    /// composing, and takes none of its reports.
+    @Test func aReplacedBindingRestoresTheWorkAndIgnoresTheOldReports() throws {
+        let request = FrameRequestID(serial: 7)
+        let now = Self.flip + Self.refresh
+        var composing = try Self.composing(request)
+        composing.rebound(nowNs: now)
+        #expect(composing.demand.contains(.surfaceDamage))
+        #expect(composing.nextTickNs != nil)
+        #expect(
+            composing.submitted(request, revision: 9, acceptedNs: now, compiledPipelines: 0)
+                == false)
+        #expect(composing.flight == nil)
+        #expect(composing.acknowledgedRevision == nil)
+
+        var flying = try Self.composing(request)
+        #expect(
+            flying.submitted(request, revision: 9, acceptedNs: now, compiledPipelines: 0) == true)
+        flying.rebound(nowNs: now)
+        #expect(flying.flight == nil)
+        #expect(flying.acknowledgedRevision == nil)
+        #expect(flying.presented(request, atNs: now, readyNs: now, nowNs: now) == nil)
+        #expect(flying.lastFlipNs == Self.flip)
+
+        var blocked = try Self.composing(request)
+        #expect(blocked.blocked(request) == true)
+        blocked.rebound(nowNs: now)
+        #expect(blocked.awaiting == nil)
+        #expect(blocked.nextTickNs != nil)
+    }
+
+    @Test func suspensionKeepsTheDemandOfTheFrameItAbandons() throws {
+        let request = FrameRequestID(serial: 7)
+        let now = Self.flip + Self.refresh
+        var clock = try Self.composing(request, for: .lockTransition)
+        clock.suspend()
+        #expect(clock.demand.contains(.lockTransition))
+        #expect(
+            clock.submitted(request, revision: 1, acceptedNs: now, compiledPipelines: 0) == false)
+        clock.resume(nowNs: now)
+        #expect(clock.nextTickNs != nil)
     }
 }

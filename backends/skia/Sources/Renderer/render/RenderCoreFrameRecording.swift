@@ -2,9 +2,22 @@ package import NucleusGraphics
 package import NucleusRendering
 internal import FramePlanning
 import NucleusDiagnostics
-internal import RenderModel
+package import RenderModel
 import SkiaGraphiteBridge
 import Tracy
+
+/// One scene published for the renderer, with what publishing it took. The
+/// scene names the revision, its lock composition and which lock composition
+/// that is; nothing the renderer holds can widen what it may show.
+package struct ScenePublication: Sendable {
+    package let scene: RenderSnapshot
+    package let elapsedNs: UInt64
+
+    package init(scene: RenderSnapshot, elapsedNs: UInt64) {
+        self.scene = scene
+        self.elapsedNs = elapsedNs
+    }
+}
 
 /// One output's frame, planned before its target is acquired.
 package struct PlannedOutputFrame {
@@ -44,21 +57,39 @@ package struct PlannedOutputFrame {
 
 @MainActor
 extension RenderCore {
-    /// Publish once before readiness checks, including direct and blocked
-    /// outputs. No GPU object or completion callback enters the snapshot.
-    func publishScene() -> (scene: RenderSnapshot, elapsed: UInt64)? {
+    /// Publish the scene as it is now, for a host whose renderer publishes
+    /// for itself or a copy no frame request asked for. No GPU object or
+    /// completion callback enters the snapshot.
+    func publishScene() -> ScenePublication? {
         let started = telemetryClock.now
         guard
             let scene = store.publish(
                 rootContexts: outputRootContexts, rootLayers: outputRootLayerIDs,
                 lockComposition: lockComposition, lockGeneration: lockCompositionGeneration)
         else {
-            // A disposable baseline must never hold the credit needed for
-            // its own replacement.
-            if store.snapshotUsage.pending == 0 { frameDriver?.scene = CompiledScene() }
+            releaseSceneBaseline()
             return nil
         }
-        let elapsed = elapsedNanoseconds(started, telemetryClock.now)
+        let publication = ScenePublication(
+            scene: scene, elapsedNs: elapsedNanoseconds(started, telemetryClock.now))
+        adopt(publication)
+        return publication
+    }
+
+    /// The store had no room for a publication. A disposable baseline must
+    /// never hold the credit needed for its own replacement.
+    package func releaseSceneBaseline() {
+        if store.snapshotUsage.pending == 0 { frameDriver?.scene = CompiledScene() }
+    }
+
+    /// Take `publication` as what frames show from now on: its lock
+    /// composition, its damage for every output, and the layers it dropped.
+    /// Every publication reaches the renderer, also one for an output that
+    /// cannot draw it, so no output misses a revision's damage.
+    package func adopt(_ publication: ScenePublication) {
+        let scene = publication.scene
+        lockComposition = scene.lockComposition
+        lockCompositionGeneration = scene.lockGeneration
         outputPresentationLedger.publish(scene)
         for id in scene.changed {
             guard let layer = scene.tree.get(id) else {
@@ -71,14 +102,13 @@ extension RenderCore {
         }
         if Trace.enabled {
             Trace.plot("swift.renderer.scene.changed", UInt64(scene.changed.count))
-            Trace.plot("swift.renderer.scene.publish_ns", elapsed)
+            Trace.plot("swift.renderer.scene.publish_ns", publication.elapsedNs)
             let usage = store.snapshotUsage
             Trace.plot("swift.renderer.scene.snapshot_bytes", usage.bytes)
             Trace.plot("swift.renderer.scene.restoration_bytes", usage.restorationBytes)
             Trace.plot("swift.renderer.scene.revisions", UInt64(usage.revisions))
             Trace.plot("swift.renderer.scene.pending_releases", UInt64(usage.pending))
         }
-        return (scene, elapsed)
     }
 
     /// Plan `outputID`'s next frame: drain resource mutations, snapshot the
@@ -93,8 +123,7 @@ extension RenderCore {
     }
 
     private func planFrame(
-        outputID: UInt64, forceFullDamage: Bool,
-        publication: (scene: RenderSnapshot, elapsed: UInt64)
+        outputID: UInt64, forceFullDamage: Bool, publication: ScenePublication
     ) -> PlannedOutputFrame? {
         let scene = publication.scene
         guard let driver = frameDriver, var renderTarget = outputTargets[outputID],
@@ -126,7 +155,7 @@ extension RenderCore {
             resolver: RenderCoreFrameResourceResolver(owner: self, lease: scene.lease))
         return PlannedOutputFrame(
             outputID: outputID, frame: planned, frameSerial: frameSerial,
-            treeSnapshotNs: publication.elapsed, binding: binding,
+            treeSnapshotNs: publication.elapsedNs, binding: binding,
             lockGeneration: scene.lockGeneration, lease: scene.lease)
     }
 
@@ -224,7 +253,13 @@ extension RenderCore {
             for copy in recordedCopies { copy.onEvent(.failed) }
             return nil
         }
-        lastFrameContributions = result.contributions
+        // What each texture held when the recording read it. An upload still
+        // waiting, or refused, leaves a surface's earlier content there.
+        lastFrameContributions = result.contributions.map { contribution in
+            var contribution = contribution
+            contribution.content = clientContents[contribution.clientSurfaceID]
+            return contribution
+        }
         lastFrameAcquiredSurfaceIDs = result.acquiredSurfaceIDs
         var telemetry = RenderFrameTelemetry()
         telemetry.generation = lastFrameTelemetry.generation &+ 1
@@ -342,13 +377,17 @@ extension RenderCore {
     /// Drive a render pass over `backend`: for each presentable output that is
     /// ready and has pending damage, acquire the image to record into, record the
     /// retained tree, and present. Report every scheduled result to the
-    /// compositor. Single-window hosts only need to know if they posted.
+    /// compositor. Single-window hosts only need to know if they posted, and
+    /// show the scene as it is now; a compositor passes the scene each frame
+    /// request carries, already adopted.
     @discardableResult
     package func renderReady<Backend: PresentationBackend>(
-        backend: Backend, outputs: [UInt64]? = nil,
+        backend: Backend, outputs: [UInt64]? = nil, adopted publication: ScenePublication? = nil,
         report: (UInt64, OutputRenderOutcome) -> Void = { _, _ in }
     ) -> Bool where Backend.DrawingTarget == GPU.FrameTarget {
-        renderOutputs(backend: backend, outputs: outputs, scanout: { _ in nil }) { id, outcome, _ in
+        renderOutputs(
+            backend: backend, outputs: outputs, adopted: publication, scanout: { _ in nil }
+        ) { id, outcome, _ in
             report(id, outcome)
         }
     }
@@ -357,11 +396,11 @@ extension RenderCore {
     /// unsuccessful attempts carry no sample. Hosts retain no timing history.
     @discardableResult
     package func renderWithScanout<Backend: DirectScanoutPresenter>(
-        backend: Backend, outputs: [UInt64]? = nil,
+        backend: Backend, outputs: [UInt64]? = nil, adopted publication: ScenePublication? = nil,
         report: (UInt64, OutputRenderOutcome, RenderFrameTelemetry?) -> Void = { _, _, _ in }
     ) -> Bool where Backend.DrawingTarget == GPU.FrameTarget, GPU: ScanoutImageExchange {
         renderOutputs(
-            backend: backend, outputs: outputs,
+            backend: backend, outputs: outputs, adopted: publication,
             scanout: { output in
                 guard let id = backend.tryDirectScanout(output) else { return nil }
                 return (id, gpu.scanoutSource(forClientSurface: id))
@@ -369,7 +408,7 @@ extension RenderCore {
     }
 
     private func renderOutputs<Backend: PresentationBackend>(
-        backend: Backend, outputs: [UInt64]?,
+        backend: Backend, outputs: [UInt64]?, adopted: ScenePublication?,
         scanout: (UInt64) -> (UInt64, ScanoutSource?)?,
         report: (UInt64, OutputRenderOutcome, RenderFrameTelemetry?) -> Void
     ) -> Bool where Backend.DrawingTarget == GPU.FrameTarget {
@@ -382,7 +421,7 @@ extension RenderCore {
         // materializes the latest generation after a composited target exists;
         // direct-scanout-only passes leave the CPU queue coalescing.
         frameDriver?.drainDecodedImages()
-        guard let publication = publishScene() else {
+        guard let publication = adopted ?? publishScene() else {
             for id in outputIDs { report(id, .blocked, nil) }
             return false
         }

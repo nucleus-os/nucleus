@@ -237,11 +237,10 @@ struct WaylandRuntimeReleaseTests {
             setup.message(object: 3, opcode: 1) { $0.newId(4) }
             #expect(client.send(setup))
             client.pump()
-            let generation = try #require(runtime.sessionLockGeneration)
             #expect(client.drainEvents().allSatisfy { $0.objectId != 4 })
             runtime.noteSubmitted(
-                outputID: 1, outputGeneration: 4, submissionID: 8,
-                contributions: [], lockGeneration: generation, clientDriven: false)
+                runtime.latchFrame(outputID: 1), outputGeneration: 4, submissionID: 8,
+                shownFrame: 1, contributions: [], clientDriven: false)
             runtime.notePresented(
                 1, 4, 8, 1_000, 16_666_667, 1, variableRefresh: false, hardwareFlip: false)
             client.pump()
@@ -251,6 +250,35 @@ struct WaylandRuntimeReleaseTests {
             runtime.appliedOutputBindings([1: 4])
             client.pump()
             #expect(client.drainEvents().filter { $0.objectId == 4 }.map(\.opcode) == [0])
+            return [client]
+        }
+    }
+
+    /// A frame composed before the lock shows the desktop, so neither its
+    /// late acceptance nor its flip says the output is covered.
+    @Test func aFrameLatchedBeforeTheLockCannotCoverIt() throws {
+        try Self.release { runtime in
+            runtime.appliedOutputBindings([1: 4])
+            let client = try #require(
+                WaylandTestClient(display: runtime.routerRuntime.router.display))
+            let unlocked = runtime.latchFrame(outputID: 1)
+            var setup = WireBuilder()
+            try Self.bind(&setup, "ext_session_lock_manager_v1", 3, client.globals())
+            setup.message(object: 3, opcode: 1) { $0.newId(4) }
+            #expect(client.send(setup))
+            client.pump()
+            @MainActor func show(_ latched: LatchedFrame, as submission: UInt64) -> [WireMessage] {
+                runtime.noteSubmitted(
+                    latched, outputGeneration: 4, submissionID: submission,
+                    shownFrame: submission, contributions: [], clientDriven: false)
+                runtime.notePresented(
+                    1, 4, submission, submission * 1_000, 16_666_667, submission,
+                    variableRefresh: false, hardwareFlip: false)
+                client.pump()
+                return client.drainEvents().filter { $0.objectId == 4 }
+            }
+            #expect(show(unlocked, as: 1).isEmpty)
+            #expect(show(runtime.latchFrame(outputID: 1), as: 2).map(\.opcode) == [0])
             return [client]
         }
     }

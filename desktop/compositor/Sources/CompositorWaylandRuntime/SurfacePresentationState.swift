@@ -27,12 +27,25 @@ struct SubmittedFrameKey: Hashable {
     private struct Commit {
         let feedbacks: [WaylandResourceReference<WpPresentationFeedbackServer>]
         var primary: UInt64?
+        /// The output of each frame that latched the commit and has no
+        /// reply yet.
+        var latches: [UInt64] = []
         var submissions: Set<SubmittedFrameKey> = []
         var secondary: Sample?
+
+        /// Whether a frame on the primary output may still present the
+        /// commit.
+        var awaitsPrimary: Bool {
+            latches.contains { $0 == primary }
+                || submissions.contains { $0.outputID == primary }
+        }
+        var awaitsNothing: Bool { latches.isEmpty && submissions.isEmpty }
     }
 
     private var commits: [UInt64: Commit] = [:]
-    private var pending: [Callback] = []
+    /// Frame callbacks not yet done, each with the commit that asked for
+    /// it, oldest first.
+    private var pending: [(commitID: UInt64, callback: Callback)] = []
     private(set) var currentCommitID: UInt64 = 0
     private(set) var completedFrameCallbacks = 0
     private(set) var pacingOutput: UInt64?
@@ -42,12 +55,20 @@ struct SubmittedFrameKey: Hashable {
 
     func selectOutput(_ id: UInt64?) {
         pacingOutput = id
-        guard var commit = commits[currentCommitID], commit.primary != id else { return }
-        // A selection already bound to a live submission survives moves.
-        guard !commit.submissions.contains(where: { $0.outputID == commit.primary }) else { return }
-        commit.primary = id
+        followPacingOutput()
+    }
+
+    /// The current commit's feedback reports the pacing output. A selection
+    /// a frame there already holds survives moves.
+    private func followPacingOutput() {
+        guard var commit = commits[currentCommitID], commit.primary != pacingOutput,
+            !commit.awaitsPrimary
+        else { return }
+        commit.primary = pacingOutput
         commits[currentCommitID] = commit
-        if let sample = commit.secondary, sample.key.outputID == id || id == nil {
+        if let sample = commit.secondary,
+            sample.key.outputID == pacingOutput || pacingOutput == nil
+        {
             settle(currentCommitID, sample)
         }
     }
@@ -57,7 +78,7 @@ struct SubmittedFrameKey: Hashable {
         frameCallbacks: [WaylandResourceReference<WlCallbackServer>],
         feedbacks: [WaylandResourceReference<WpPresentationFeedbackServer>]
     ) {
-        pending += frameCallbacks
+        pending += frameCallbacks.map { (commitID, $0) }
         let previous = currentCommitID
         currentCommitID = commitID
         settleSuperseded(previous)
@@ -66,45 +87,52 @@ struct SubmittedFrameKey: Hashable {
         }
     }
 
-    /// An accepted submission frees the client to start its next frame.
-    /// Only presentation feedback waits for that submission's flip.
-    func completeFrameCallbacks(timestampNs: UInt64) {
-        guard !pending.isEmpty else { return }
-        let callbacks = pending
-        pending.removeAll()
-        deliver(callbacks, timestampNs: timestampNs)
+    /// Whether a commit up to `commitID` waits for a frame callback.
+    func wantsCallback(through commitID: UInt64) -> Bool {
+        pending.first.map { $0.commitID <= commitID } ?? false
     }
 
-    /// Only callbacks present when this unchanged frame latched can use
-    /// the opportunity. New callbacks wait for another latch.
-    var pendingCount: Int { pending.count }
-    func completeEstimated(count: Int, timestampNs: UInt64) {
-        guard count > 0, count <= pending.count else { return }
-        let callbacks = Array(pending.prefix(count))
-        pending.removeFirst(count)
-        deliver(callbacks, timestampNs: timestampNs)
-    }
-
-    private func deliver(_ callbacks: [Callback], timestampNs: UInt64) {
+    /// A frame that latched `commitID` frees the client to start its next.
+    /// Callbacks a later commit asked for wait for another latch, and only
+    /// presentation feedback waits for a flip.
+    func completeFrameCallbacks(through commitID: UInt64, timestampNs: UInt64) {
+        let ready = Array(pending.prefix { $0.commitID <= commitID })
+        guard !ready.isEmpty else { return }
+        pending.removeFirst(ready.count)
         lastCallbackNs = timestampNs
         let timeMs = UInt32(truncatingIfNeeded: timestampNs / 1_000_000)
-        for callback in callbacks {
+        for (_, callback) in ready {
             guard callback.handle.sendDone(callback_data: timeMs) else { continue }
             callback.destroy()
             completedFrameCallbacks += 1
         }
     }
 
-    /// The frame also records views of commits without feedback. They
-    /// can determine cadence and visibility without allocating a request.
-    func noteSampled(_ key: SubmittedFrameKey) -> UInt64? {
-        guard currentCommitID != 0 else { return nil }
-        if var commit = commits[currentCommitID] {
-            if commit.primary == nil { commit.primary = pacingOutput ?? key.outputID }
-            commit.submissions.insert(key)
-            commits[currentCommitID] = commit
-        }
+    /// A frame for `outputID` latches the current commit, which keeps its
+    /// feedback unsettled until `settleLatch`, whatever commits follow.
+    func latch(outputID: UInt64) -> UInt64 {
+        commits[currentCommitID]?.latches.append(outputID)
         return currentCommitID
+    }
+
+    /// The frame for `outputID` that latched `commitID` has its reply.
+    /// `key` names the submission that sampled the commit, nil when none
+    /// did.
+    func settleLatch(of commitID: UInt64, outputID: UInt64, sampledBy key: SubmittedFrameKey?) {
+        guard var commit = commits[commitID],
+            let latch = commit.latches.firstIndex(of: outputID)
+        else { return }
+        commit.latches.remove(at: latch)
+        if let key {
+            if commit.primary == nil { commit.primary = pacingOutput ?? outputID }
+            commit.submissions.insert(key)
+        }
+        commits[commitID] = commit
+        if commitID == currentCommitID {
+            followPacingOutput()
+        } else {
+            settleSuperseded(commitID)
+        }
     }
 
     func complete(
@@ -139,10 +167,9 @@ struct SubmittedFrameKey: Hashable {
     }
 
     private func settleSuperseded(_ id: UInt64) {
-        guard id != currentCommitID, let commit = commits[id],
-            !commit.submissions.contains(where: { $0.outputID == commit.primary })
+        guard id != currentCommitID, let commit = commits[id], !commit.awaitsPrimary
         else { return }
-        if commit.secondary != nil || commit.submissions.isEmpty {
+        if commit.secondary != nil || commit.awaitsNothing {
             if Trace.enabled && commit.secondary == nil {
                 Trace.plot("frame.superseded_feedback", id)
             }
@@ -151,7 +178,7 @@ struct SubmittedFrameKey: Hashable {
     }
 
     func destroyAll() {
-        for callback in pending { callback.destroy() }
+        for (_, callback) in pending { callback.destroy() }
         pending.removeAll()
         for id in Array(commits.keys) { settle(id, nil) }
     }

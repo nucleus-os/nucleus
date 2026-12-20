@@ -87,16 +87,20 @@ import Tracy
     let telemetryClock = ContinuousClock()
     var lastFrameRenderStarted: ContinuousClock.Instant?
     var clientCommitInstants: [UInt64: ContinuousClock.Instant] = [:]
+    /// The client's own name for the content each surface's texture holds.
+    var clientContents: [UInt64: UInt64] = [:]
     /// Each client surface's declared color space, where it isn't sRGB.
     var clientColorSpaces: [UInt64: ClientSurfaceColor] = [:]
     var lastFrameReferencedCommitInstants: [UInt64: ContinuousClock.Instant] = [:]
     var presentedCommitsAwaitingRevisionAck: [UInt64: ContinuousClock.Instant] = [:]
 
     /// A staged client image waiting for the next frame, with the content
-    /// revision its surface takes when the GPU owner transfers it.
+    /// revision its surface takes when the GPU owner transfers it and the
+    /// client's own name for it.
     struct PendingClientUpload {
         var upload: ClientUpload
         var generation: UInt64
+        var content: UInt64?
     }
     /// The newest upload of each client surface not yet transferred. A newer
     /// upload replaces a waiting one, whose rows its producer staged again.
@@ -182,8 +186,7 @@ import Tracy
     /// entry blanks that output entirely. This is the single scanout choke point that
     /// enforces the ext-session-lock `locked` invariant — no unlocked pixel can reach
     /// glass regardless of which scene authority authored it (see `PresentationWalk`).
-    /// Set through `setLockComposition` by the composition root each frame from the
-    /// authoritative window model.
+    /// Each publication carries it; this is the latest one's.
     package internal(set) var lockComposition: [UInt64: Set<ContextID>]?
     /// The retained layer contexts each presentation target is allowed to walk.
     ///
@@ -198,10 +201,11 @@ import Tracy
     /// windows in one retained context cannot leak into another swapchain.
     var outputRootLayerIDs: [UInt64: [UInt64]] = [:]
 
-    /// Set when `lockComposition` last changed and a forced redraw has not yet
-    /// presented. A lock beginning need not damage the retained tree (non-lock windows
-    /// stay hosted; the blank is a composition-time filter), so the damage gate alone
-    /// would leave stale unlocked content on screen. This forces the transition frame.
+    /// Which lock composition the latest publication carried. A lock beginning need
+    /// not damage the retained tree (non-lock windows stay hosted; the blank is a
+    /// composition-time filter), so the damage gate alone would leave stale unlocked
+    /// content on screen. A change forces each output's transition frame and revokes
+    /// the frames planned before it.
     var lockCompositionGeneration: UInt64 = 0
 
     /// Bring the core up over `gpu`'s Graphite context. Returns nil when

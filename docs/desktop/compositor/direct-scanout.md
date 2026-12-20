@@ -42,15 +42,15 @@ The composition root drives one pass per output per frame. Direct scanout insert
 *before* compositing:
 
 ```
-gather live facts ──▶ setScanoutCandidates ──▶ renderReadyOutputs
-                                                     │  (RenderCore.renderReady, per output)
+gather live facts ──▶ setScanoutCandidates ──▶ render(request)
+                                                     │  (RenderCore.renderReady, one output)
                                                      ├─▶ surface ID ──▶ client flip accepted
                                                      └─▶ nil ──▶ acquireTarget ▸ record ▸ present
 ```
 
 The DRM backend must not depend on the window model, so the composition root **gathers** per-output
-facts and **pushes** them down as Sendable value types (mirroring `setLockComposition`). The backend
-holds them and runs the pure evaluator during the render loop.
+facts and **pushes** them down as Sendable value types. The backend holds them and runs the pure
+evaluator for each [frame request](../../architecture/nucleus-runtime-architecture.md#frame-requests).
 
 ### Stage 1 — Eligibility: gather → push → evaluate
 

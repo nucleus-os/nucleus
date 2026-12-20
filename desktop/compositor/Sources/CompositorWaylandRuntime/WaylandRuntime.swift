@@ -296,12 +296,17 @@ package final class WaylandRuntime {
         host.runtime.compositor.nextContentDeadlineNs
     }
 
-    package func choosePacingOutputs(tree: LayerTree, lock: [UInt64: Set<UInt32>]?) {
+    package func choosePacingOutputs(tree: LayerTree, lock: [UInt64: Set<ContextID>]?) {
         host.runtime.compositor.choosePacingOutputs(tree: tree, lock: lock)
     }
 
-    package func estimateCallbacks(outputID: UInt64, targetNs: UInt64) {
-        host.runtime.compositor.estimateCallbacks(outputID: outputID, targetNs: targetNs)
+    /// Freeze what the frame about to be requested for `outputID` shows.
+    /// Its reply hands the latch back to one of the `note` calls below.
+    package func latchFrame(outputID: UInt64) -> LatchedFrame {
+        host.runtime.compositor.latchFrame(
+            outputID: outputID,
+            shownRootSurfaceIDs: host.runtime.feeder.shownRootSurfaceIDs(outputID: outputID),
+            lockGeneration: host.model.sessionLockGate.activeGeneration)
     }
 
     package func nextCallbackNs(outputs: Set<UInt64>?) -> UInt64? {
@@ -312,33 +317,43 @@ package final class WaylandRuntime {
         host.runtime.compositor.serviceCallbacks(nowNs: nowNs, outputs: outputs)
     }
 
-    /// An atomic KMS commit was accepted. Freeze the exact surface commits sampled
-    /// by this output frame, and the surfaces it shows, before mutable scene
-    /// state can advance.
+    /// The display accepted the frame that latched `latched`, as `submissionID`
+    /// on the binding `outputGeneration` and as the output's frame
+    /// `shownFrame`. Its commits are the ones the latch holds, whatever the
+    /// clients and the session lock did while it was composed.
     package func noteSubmitted(
-        outputID: UInt64,
+        _ latched: LatchedFrame,
         outputGeneration: UInt64,
         submissionID: UInt64,
-        contributions: [FrameContribution], lockGeneration: UInt64?, clientDriven: Bool
+        shownFrame: UInt64,
+        contributions: [FrameContribution], clientDriven: Bool
     ) {
         if contributions.first?.path != .direct {
             host.model.sessionLockGate.submitted(
-                outputID: outputID, binding: outputGeneration, submission: submissionID,
-                lockGeneration: lockGeneration)
+                outputID: latched.outputID, binding: outputGeneration, submission: submissionID,
+                lockGeneration: latched.lockGeneration)
         }
         host.runtime.compositor.submitFrame(
-            outputID: outputID,
+            latched,
             outputGeneration: outputGeneration,
             submissionID: submissionID,
             contributions: contributions,
-            shownRootSurfaceIDs: host.runtime.feeder.shownRootSurfaceIDs(outputID: outputID),
             clientDriven: clientDriven)
-        host.runtime.frameCopies.noteSubmitted(outputID: outputID, submissionID: submissionID)
+        host.runtime.frameCopies.noteSubmitted(
+            outputID: latched.outputID, submissionID: submissionID, frame: shownFrame)
     }
 
-    /// The render pass that composed the latched outputs ended.
-    package func renderPassEnded() {
-        host.runtime.frameCopies.renderPassEnded()
+    /// The output already showed what the frame that latched `latched` would
+    /// have. It answers its callbacks as if it had presented at `targetNs`.
+    package func noteUnchanged(_ latched: LatchedFrame, targetNs: UInt64) {
+        host.runtime.compositor.estimateCallbacks(latched, targetNs: targetNs)
+        host.runtime.frameCopies.noteUnchanged(outputID: latched.outputID)
+    }
+
+    /// The frame that latched `latched` was not shown: what it held waits for
+    /// the next.
+    package func noteNotShown(_ latched: LatchedFrame) {
+        host.runtime.compositor.releaseFrame(latched)
     }
 
     /// Copy `request.outputID`'s next frame; see `FrameCopyScheduler.copy`.
@@ -354,13 +369,6 @@ package final class WaylandRuntime {
     /// Drop the frame copy `id`; see `FrameCopyScheduler.cancel`.
     package func cancelFrameCopy(_ id: UInt64) {
         host.runtime.frameCopies.cancel(id)
-    }
-
-    /// Runs at the end of every render pass; see
-    /// `FrameCopyScheduler.afterRenderPass`.
-    package var afterRenderPass: (@MainActor () -> Void)? {
-        get { host.runtime.frameCopies.afterRenderPass }
-        set { host.runtime.frameCopies.afterRenderPass = newValue }
     }
 
     /// Complete the immutable record matching this binding generation and
@@ -424,8 +432,6 @@ package final class WaylandRuntime {
 
     // MARK: - Session lock (the security gate)
 
-    package var sessionLockGeneration: UInt64? { host.model.sessionLockGate.activeGeneration }
-
     package func appliedOutputBindings(_ bindings: [UInt64: UInt64]) {
         host.runtime.compositor.applyPacingBindings(bindings)
         host.model.sessionLockGate.applyBindings(bindings)
@@ -441,12 +447,13 @@ package final class WaylandRuntime {
     /// ids of the mapped ext-session-lock surfaces to composite over the opaque ground. `nil` when no
     /// lock is active (the render core composes normally); a locked output with no lock surface yet
     /// maps to an empty set (fully blank). Recomputed each frame from the authoritative window model.
-    package func sessionLockComposition() -> [UInt64: Set<UInt32>]? {
+    package func sessionLockComposition() -> [UInt64: Set<ContextID>]? {
         guard host.model.sessionLockGate.isActive() else { return nil }
         let feeder = host.runtime.feeder
-        var perOutput: [UInt64: Set<UInt32>] = [:]
+        var perOutput: [UInt64: Set<ContextID>] = [:]
         for display in host.server.layout.displays {
-            perOutput[display.id] = feeder.lockSurfaceContexts(outputID: display.id)
+            perOutput[display.id] = Set(
+                feeder.lockSurfaceContexts(outputID: display.id).map { ContextID(raw: $0) })
         }
         return perOutput
     }

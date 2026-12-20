@@ -139,12 +139,16 @@ internal import VulkanC
 
     // MARK: Frames
 
+    /// Compose `id`'s next frame of the scene the renderer adopted, or of the
+    /// scene as it is now.
     package func renderOutput(
-        _ id: UInt64
+        _ id: UInt64, adopted publication: ScenePublication? = nil
     ) -> (outcome: OutputRenderOutcome, contributions: [FrameContribution]) {
         releaseCompletedWork()
         var outcome = OutputRenderOutcome.failed(.unavailable)
-        core.renderReady(backend: self, outputs: [id]) { _, result in outcome = result }
+        core.renderReady(backend: self, outputs: [id], adopted: publication) { _, result in
+            outcome = result
+        }
         return (outcome, outcome == .submitted ? core.lastFrameContributions : [])
     }
 

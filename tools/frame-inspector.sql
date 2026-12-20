@@ -28,6 +28,7 @@ SELECT m.upid, s.id, s.ts, s.name, s.dur,
        max(CASE WHEN m.name='frame.buffer' THEN m.value END) AS buffer_id,
        max(CASE WHEN m.name='frame.imported' THEN m.value END) AS imported,
        max(CASE WHEN m.name='frame.output' THEN m.value END) AS output,
+       max(CASE WHEN m.name='frame.request_id' THEN m.value END) AS frame_request,
        max(CASE WHEN m.name='frame.generation' THEN m.value END) AS generation,
        max(CASE WHEN m.name='frame.submission' THEN m.value END) AS submission,
        max(CASE WHEN m.name='frame.serial' THEN m.value END) AS serial,
@@ -102,8 +103,8 @@ LEFT JOIN released_groups b ON b.upid=c.upid AND b.group_id=c.group_id
 LEFT JOIN releases r ON r.upid=c.upid AND r.use=c.use
 WHERE v.name='desktop.sample';
 
--- Output requests are serial on one actor today. Limit producer accounting
--- to that request, even when the next attempt is unchanged or fails.
+-- The renderer serves one request at a time. Limit producer accounting to
+-- that request, even when the next attempt is unchanged or fails.
 CREATE PERFETTO TABLE nucleus_request_points AS
 WITH stream AS (
   SELECT ts, upid, id, name, NULL AS value FROM nucleus_spans WHERE name='renderer.output_request'
@@ -115,15 +116,16 @@ SELECT s.id AS request_id, m.upid, s.ts, s.dur, m.name, m.value
 FROM marked m JOIN slice s ON s.id=m.req
 WHERE m.ts>=s.ts AND m.ts<s.ts+s.dur;
 
+-- The desktop accepts a frame after the renderer answers, so the reply's
+-- request joins them, never their times. A request without an accepted
+-- frame keeps its attempt and has no submission.
 CREATE PERFETTO TABLE nucleus_stages AS
 WITH requests AS (
   SELECT request_id, upid, ts, dur AS dispatch_ns,
-       max(CASE WHEN name='frame.submission' THEN value END) AS submission,
-       max(CASE WHEN name='frame.generation' THEN value END) AS generation,
-       max(CASE WHEN name IN ('frame.output','swift.renderer.request.output_id') THEN value END) AS output,
+       max(CASE WHEN name='frame.request_id' THEN value END) AS frame_request,
+       max(CASE WHEN name='swift.renderer.request.output_id' THEN value END) AS output,
        max(CASE WHEN name GLOB 'frame.reason.*' THEN substr(name,14) END) AS reason,
        max(CASE WHEN name GLOB 'frame.attempt.*' THEN substr(name,15) END) AS attempt,
-       max(CASE WHEN name='swift.renderer.request.remaining' THEN value END) AS remaining,
        max(CASE WHEN name='swift.renderer.record.prepared_age_ns' THEN value END) AS prepared_age_ns,
        max(CASE WHEN name='swift.renderer.record.conversion' THEN value END) AS conversion,
        max(CASE WHEN name='swift.renderer.record.copies' THEN value END) AS copies,
@@ -148,8 +150,9 @@ WITH requests AS (
        sum(CASE WHEN name='swift.producer.shadow.miss_ns' THEN value ELSE 0 END) AS shadow_miss_ns
   FROM nucleus_request_points GROUP BY request_id
 )
-SELECT r.*, f.direct, f.terminal, f.flip_ns, f.ready_margin_ns, f.submit_to_flip_ns
-FROM requests r LEFT JOIN nucleus_frames f USING (upid,output,generation,submission);
+SELECT r.*, f.generation, f.submission, f.direct, f.terminal, f.flip_ns, f.ready_margin_ns,
+       f.submit_to_flip_ns
+FROM requests r LEFT JOIN nucleus_frames f USING (upid,output,frame_request);
 
 -- Use the monotonic input and last verified flip to bound the search.
 -- Pass zero for an unknown visual. Multiple changed commits are ambiguous.
@@ -250,8 +253,8 @@ CREATE PERFETTO VIEW nucleus_request_spans AS
 SELECT r.upid,r.output,r.generation,r.submission,r.request_id,s.ts,s.dur,s.name
 FROM nucleus_stages r JOIN nucleus_spans s
   ON s.upid=r.upid AND s.ts>=r.ts AND s.ts+s.dur<=r.ts+r.dispatch_ns
-WHERE s.name IN ('renderer.evaluate_animations','renderer.client_upload_batch',
-   'renderer.runtime_effect_compile','renderer.image_adoption','renderer.snapshot_capture');
+WHERE s.name IN ('renderer.client_upload_batch','renderer.runtime_effect_compile',
+   'renderer.image_adoption','renderer.snapshot_capture');
 
 -- Exclusive wall-time attribution on the dispatch thread. Require coverage
 -- before interpreting the totals. A sleep alone cannot identify a lock.

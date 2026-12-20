@@ -14,6 +14,10 @@ package struct FrameContribution: Sendable, Equatable {
     package let visible: Region
     package let backdropInput: Bool
     package var path: Path
+    /// The producer's generation of the content the frame read, where the
+    /// producer named one. A surface can already hold newer content that
+    /// the frame did not read. Nil from a backend that reads none.
+    package var content: UInt64?
 
     package init(
         clientSurfaceID: UInt64, layerID: UInt64?, source: RenderRect?, destination: RenderRect,
@@ -28,14 +32,18 @@ package struct FrameContribution: Sendable, Equatable {
         self.path = path
     }
 
-    package static func direct(clientSurfaceID: UInt64, width: UInt32, height: UInt32) -> Self {
-        Self(
+    package static func direct(
+        clientSurfaceID: UInt64, content: UInt64?, width: UInt32, height: UInt32
+    ) -> Self {
+        var contribution = Self(
             clientSurfaceID: clientSurfaceID, layerID: nil, source: nil,
             destination: RenderRect(x: 0, y: 0, w: Float(width), h: Float(height)),
             visible: Region(
                 RegionRect(
                     x: 0, y: 0, width: Int32(clamping: width), height: Int32(clamping: height))),
             backdropInput: false, path: .direct)
+        contribution.content = content
+        return contribution
     }
 }
 

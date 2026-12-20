@@ -54,6 +54,9 @@ package struct RenderDmabufImport: Equatable, Sendable {
     package let drmFormat: UInt32
     package let modifier: UInt64
     package let planes: [RenderDmabufPlane]
+    /// The surface's generation of this content. A frame that reads it
+    /// reports it with its contribution.
+    package let content: UInt64
     package let acquire: RenderSyncPoint?
     package let release: RenderSyncPoint?
 
@@ -65,6 +68,7 @@ package struct RenderDmabufImport: Equatable, Sendable {
         drmFormat: UInt32,
         modifier: UInt64,
         planes: [RenderDmabufPlane],
+        content: UInt64,
         acquire: RenderSyncPoint? = nil,
         release: RenderSyncPoint? = nil
     ) {
@@ -75,6 +79,7 @@ package struct RenderDmabufImport: Equatable, Sendable {
         self.drmFormat = drmFormat
         self.modifier = modifier
         self.planes = planes
+        self.content = content
         self.acquire = acquire
         self.release = release
     }
@@ -260,10 +265,11 @@ package protocol RenderFrameCopyPixels: AnyObject, Sendable {
 /// `failed`; or `failed` alone.
 @MainActor
 package enum RenderFrameCopyEvent {
-    /// The copy holds a frame the backend accepted; the output's next
-    /// submission report names it. `frame` numbers the output's frames, one
-    /// more than the frame before; `damage` is what the frame changed since
-    /// that frame, in output pixels, nil when it may have changed everything.
+    /// The copy holds a frame the backend accepted. `frame` numbers the
+    /// output's frames, one more than the frame before, and the reply to the
+    /// request that frame answers carries the same number; `damage` is what
+    /// the frame changed since the one before, in output pixels, nil when it
+    /// may have changed everything.
     case presented(directScanout: Bool, frame: UInt64, damage: [RenderCaptureRegion]?)
     /// The copy holds what the output already showed, frame number `frame`.
     case unchanged(frame: UInt64)
@@ -323,8 +329,11 @@ package protocol CompositorRenderService: AnyObject {
     func makeClientStaging(byteCount: Int) -> (any ClientStaging)?
     /// Show `upload`, an image in staging this service made, from the next
     /// frame. The renderer keeps the upload's lease until its transfer
-    /// completes, and its receipt says what became of it.
-    func importShm(previousClientSurfaceID: UInt32, upload: ClientUpload) -> UInt32
+    /// completes, and its receipt says what became of it. `content` is the
+    /// surface's generation of the image, which a frame that reads it
+    /// reports with its contribution.
+    func importShm(previousClientSurfaceID: UInt32, upload: ClientUpload, content: UInt64)
+        -> UInt32
     /// The final reader retires this exact attachment, including on
     /// rejection. One surface can have several outstanding attachments.
     func importDmabuf(

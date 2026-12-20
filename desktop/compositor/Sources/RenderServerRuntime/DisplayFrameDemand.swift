@@ -55,13 +55,16 @@ package final class DisplayFrameDemand {
 
     /// Ask every output for a frame while the tree animates, and until each
     /// has presented the tree's latest values, so an animation that completes
-    /// on one output's frame reaches the others.
+    /// on one output's frame reaches the others. What a frame being composed
+    /// will show is known at its reply.
     func armAnimations() {
         guard server.outputAvailability == .available,
             store.hasActiveAnimations || store.presentDirty
         else { return }
         for display in server.layout.displays
-        where store.hasActiveAnimations || display.clock.acknowledgedRevision != store.revision {
+        where display.clock.composing == nil
+            && (store.hasActiveAnimations || display.clock.acknowledgedRevision != store.revision)
+        {
             display.requestRedraw(.animation)
         }
     }

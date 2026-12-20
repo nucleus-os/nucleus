@@ -81,7 +81,9 @@ final class RenderServiceSpy: CompositorRenderService {
         SpyStaging(byteCount: byteCount)
     }
 
-    func importShm(previousClientSurfaceID: UInt32, upload: ClientUpload) -> UInt32 {
+    func importShm(previousClientSurfaceID: UInt32, upload: ClientUpload, content: UInt64)
+        -> UInt32
+    {
         heldShm = upload
         shmSnapshot = ShmSnapshot(
             previousClientSurfaceID: previousClientSurfaceID,
@@ -257,7 +259,7 @@ final class RenderServiceSpy: CompositorRenderService {
             Issue.record("snapshot import failed")
             return
         }
-        _ = spy.importShm(previousClientSurfaceID: 0, upload: upload)
+        _ = spy.importShm(previousClientSurfaceID: 0, upload: upload, content: 1)
     }
     try #require(ticket != nil)
     let deadline = ContinuousClock.now + .seconds(3)
@@ -302,7 +304,7 @@ final class RenderServiceSpy: CompositorRenderService {
             Issue.record("snapshot import failed")
             return
         }
-        _ = spy.importShm(previousClientSurfaceID: 0, upload: upload)
+        _ = spy.importShm(previousClientSurfaceID: 0, upload: upload, content: 1)
     }
     try #require(ticket != nil)
     let deadline = ContinuousClock.now + .seconds(3)
@@ -367,7 +369,8 @@ final class RenderServiceSpy: CompositorRenderService {
         previousClientSurfaceID: 37,
         upload: ClientUpload(
             staging: staging, width: 2, height: 1, stride: 8, format: .premultipliedBGRA,
-            rows: nil, lease: nil, receipt: ClientUploadReceipt())!)
+            rows: nil, lease: nil, receipt: ClientUploadReceipt())!,
+        content: 1)
     #expect(shmID == 41)
     #expect(
         spy.shmSnapshot
@@ -384,6 +387,7 @@ final class RenderServiceSpy: CompositorRenderService {
     let importRequest = RouterSurfaceSceneDriver.renderDmabufImport(
         previousClientSurfaceID: 38,
         attrs: attrs,
+        content: 6,
         acquire: RenderSyncPoint(timeline: acquireTimeline, point: 102),
         release: RenderSyncPoint(timeline: releaseTimeline, point: 202))
     #expect(spy.importDmabuf(importRequest, retired: {}) == 42)
@@ -402,6 +406,7 @@ final class RenderServiceSpy: CompositorRenderService {
                     RenderDmabufPlane(
                         fd: secondPipe[0], offset: 8, stride: 1_280),
                 ],
+                content: 6,
                 acquire: RenderSyncPoint(timeline: acquireTimeline, point: 102),
                 release: RenderSyncPoint(timeline: releaseTimeline, point: 202)))
 

@@ -1,6 +1,6 @@
 package import NucleusGraphics
 internal import FramePlanning
-package import RenderModel
+internal import RenderModel
 import SkiaGraphiteBridge
 import Tracy
 
@@ -24,16 +24,9 @@ extension RenderCore {
         frameDriver?.imageFailure(handle: handle)
     }
 
-    /// Publish the session-lock composition. A change forces a redraw; while locked,
-    /// `renderReady` also redraws every ready output each pass so the blank appears
-    /// immediately and stays up regardless of tree damage.
-    package func setLockComposition(_ value: [UInt64: Set<ContextID>]?) {
-        if value != lockComposition {
-            lockComposition = value
-            lockCompositionGeneration &+= 1
-            if lockCompositionGeneration == 0 { lockCompositionGeneration = 1 }
-        }
-    }
+    /// How many frames `outputID` has shown since it was attached: the number
+    /// the latest one's copies carry.
+    package func shownFrame(outputID: UInt64) -> UInt64 { shownFrameCounts[outputID] ?? 0 }
 
     package func attachOutputGeometry(
         outputID: UInt64,

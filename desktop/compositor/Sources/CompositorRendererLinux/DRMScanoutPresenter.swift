@@ -15,7 +15,6 @@ internal import NucleusGraphics
 // order. The only explicit step is `prepareShutdown()`, the atomic commit that
 // disables the outputs.
 
-package import FramePlanning
 import Drm
 import Glibc
 import CompositorDrmC
@@ -79,20 +78,12 @@ internal import VulkanC
         )?
     var backendState: DrmBackendState = .resuming
 
-    package var onOutputReady: (@MainActor (UInt64, UInt64) -> Void)?
+    /// A flip completed or a slot's last writer finished: the output's
+    /// binding `generation` can take work it refused.
+    package var onOutputReady: (@MainActor (_ outputID: UInt64, _ generation: UInt64) -> Void)?
 
-    /// Internal present-report seam installed by the composition root. Composite
-    /// submissions carry their exact frame serial; direct scanout carries serial zero.
-    /// The acceptance timestamp is sampled immediately after the successful atomic
-    /// commit. Page flips carry the same serial.
-    package var onOutputSubmitted:
-        (
-            @MainActor (
-                _ outputID: UInt64, _ outputGeneration: UInt64,
-                _ submissionID: UInt64, _ frameSerial: UInt64,
-                _ atomicCommitAcceptedNs: UInt64, _ contributions: [FrameContribution]
-            ) -> Void
-        )?
+    // The flips of the frames `renderOutput` returned as accepted. A composed
+    // frame's flip carries its exact frame serial; direct scanout's is zero.
     /// A commit of the cursor plane alone flipped at the timestamp, as the
     /// output's presentation `sequence`.
     package var onCursorPresented:

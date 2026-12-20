@@ -6,8 +6,8 @@ internal import ControlTransport
 
 // Recordings: every frame an output shows, copied on the GPU into a ring of
 // shared-memory slots the client reads. A recording keeps one copy waiting
-// for the output's next changed frame; the render pass that takes it queues
-// the next, so every frame the output shows takes one. A frame that finds no
+// for the output's next changed frame; the reply of the frame that takes it
+// queues the next, so every frame the output shows takes one. A frame that finds no
 // free slot is not copied: the next recorded frame's number shows the gap,
 // and the compositor never waits for the reader.
 
@@ -53,9 +53,9 @@ extension CompositorRuntime {
             send: { [weak self] in self?.sendControl($0) ?? false },
             ended: { [weak self] in self?.recordings[id] = nil })
         recordings[id] = started
-        desktop.wayland.afterRenderPass = { [weak self] in
+        desktop.onFrameReply = { [weak self] outputID in
             guard let self else { return }
-            for recording in self.recordings.values { recording.renderPassEnded() }
+            for recording in self.recordings.values { recording.frameReplied(on: outputID) }
         }
         started.start()
     }
@@ -76,7 +76,7 @@ final class OutputRecording {
     /// their slots.
     private var inFlight: [UInt64: UInt32] = [:]
     private var nextSlot: UInt32 = 0
-    /// Whether a frame found no free slot: the next render pass tries again.
+    /// Whether a frame found no free slot: the next frame's reply tries again.
     private var starved = false
     private var stopped = false
 
@@ -123,10 +123,10 @@ final class OutputRecording {
         inFlight.removeAll()
     }
 
-    /// A render pass ended: a recording a frame found without a free slot
-    /// tries again for the next.
-    func renderPassEnded() {
-        if starved { queue(waitsForChange: true) }
+    /// A frame request for `outputID` has its reply: a recording a frame of
+    /// its output found without a free slot tries again for the next.
+    func frameReplied(on outputID: UInt64) {
+        if starved, outputID == ring.recording.output.rawValue { queue(waitsForChange: true) }
     }
 
     private func queue(waitsForChange: Bool) {

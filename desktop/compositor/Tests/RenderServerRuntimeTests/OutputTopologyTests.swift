@@ -50,6 +50,25 @@ private final class Topology {
     var displayIDs: [UInt64] { server.layout.displays.map(\.id).sorted() }
 
     func display(_ id: UInt64) -> Display? { server.layout.display(id: id) }
+
+    private var requests: UInt64 = 0
+
+    /// Ask the backend for a frame of the store's scene on the binding
+    /// `outputID` has, and return its reply.
+    func render(_ outputID: UInt64, targetNs: UInt64 = 1_000_000_000) -> OutputFrameReply.Result? {
+        guard let generation = owner.bindings[outputID], let scene = store.publish() else {
+            return nil
+        }
+        requests += 1
+        let id = FrameRequestID(serial: requests)
+        backend.render(
+            OutputFrameRequest(
+                id: id, outputID: outputID, outputGeneration: generation, targetNs: targetNs,
+                publication: ScenePublication(scene: scene, elapsedNs: 0)))
+        let reply = backend.replies[outputID]
+        #expect(reply?.request == id)
+        return reply?.result
+    }
 }
 
 private let wide = VirtualOutputBackend.Output(id: 1, pixelWidth: 2560, pixelHeight: 1440)
@@ -190,7 +209,8 @@ private let hdmi = VirtualOutputBackend.Output(
         var replies: [OutputConfigurationResult] = []
         let sink = RecordingSink()
         topology.backend.presentationSink = sink
-        #expect(topology.backend.renderOutputs([2: 1_000_000_000])[2]?.outcome == .submitted)
+        _ = topology.render(2)
+        #expect(sink.submitted.map(\.outputID) == [2])
         topology.owner.apply(edit, finish: { replies.append($0) })
         #expect(replies.isEmpty)
         #expect(topology.owner.states == before)
@@ -566,11 +586,11 @@ private final class RecordingSink: OutputPresentationSink {
     var submitted: [OutputSubmission] = []
     var presented: [OutputPresentation] = []
     var discarded: [UInt64] = []
-    var ready: [UInt64] = []
 
-    func outputReady(outputID: UInt64, generation _: UInt64) { ready.append(outputID) }
-
-    func outputSubmitted(_ submission: OutputSubmission) { submitted.append(submission) }
+    func outputReplied(_ reply: OutputFrameReply) {
+        if case .submitted(let submission) = reply.result { submitted.append(submission) }
+    }
+    func outputReady(outputID _: UInt64, request _: FrameRequestID) {}
     func outputPresented(_ presentation: OutputPresentation) {
         presented.append(presentation)
     }
@@ -610,9 +630,9 @@ private final class RecordingSink: OutputPresentationSink {
             return
         }
 
-        let results = topology.backend.renderOutputs([1: 1_000_000_000, 2: 1_000_000_000])
-        #expect(results[1]?.outcome == .submitted)
-        #expect(results[2]?.outcome == .submitted)
+        _ = topology.render(1)
+        _ = topology.render(2)
+        #expect(sink.submitted.map(\.outputID) == [1, 2])
         let byOutput = Dictionary(
             uniqueKeysWithValues: sink.submitted.map { ($0.outputID, $0) })
         #expect(byOutput[1]?.contributions.map(\.clientSurfaceID) == [7])
@@ -631,7 +651,27 @@ private final class RecordingSink: OutputPresentationSink {
             Set(sink.presented.map(\.submissionID)) == Set(sink.submitted.map(\.submissionID)))
 
         // An unchanged scene submits nothing more.
-        #expect(topology.backend.renderOutputs([1: 1_016_000_000])[1]?.outcome == .unchanged)
+        #expect(topology.render(1, targetNs: 1_016_000_000) == .unchanged)
+    }
+
+    @Test func aRequestForAReplacedBindingMakesNoFrame() throws {
+        let topology = Topology()
+        topology.backend.connect(wide)
+        #expect(topology.owner.reconcile())
+        let replaced = try #require(topology.owner.bindings[1])
+        topology.backend.disconnect(1)
+        #expect(topology.owner.reconcile())
+        topology.backend.connect(wide)
+        #expect(topology.owner.reconcile())
+        #expect(topology.owner.bindings[1] != replaced)
+        let scene = try #require(topology.store.publish())
+        topology.backend.render(
+            OutputFrameRequest(
+                id: FrameRequestID(serial: 1), outputID: 1, outputGeneration: replaced,
+                targetNs: 1_000_000_000,
+                publication: ScenePublication(scene: scene, elapsedNs: 0)))
+        #expect(topology.backend.replies[1]?.result == .failed(.unavailable))
+        #expect(topology.backend.submittedFrames == 0)
     }
 
     @Test func aFrameStillInFlightIsDiscardedWhenItsOutputRetires() {
@@ -644,7 +684,8 @@ private final class RecordingSink: OutputPresentationSink {
             Issue.record("scene setup was rejected")
             return
         }
-        #expect(topology.backend.renderOutputs([1: 1_000_000_000])[1]?.outcome == .submitted)
+        _ = topology.render(1)
+        #expect(sink.submitted.count == 1)
         topology.backend.disconnect(1)
         #expect(topology.owner.reconcile())
         #expect(sink.discarded == sink.submitted.map(\.submissionID))
@@ -774,7 +815,8 @@ private final class RecordingSink: OutputPresentationSink {
             Issue.record("scene setup was rejected")
             return
         }
-        #expect(topology.backend.renderOutputs([1: 1_000_000_000])[1]?.outcome == .submitted)
+        _ = topology.render(1)
+        #expect(sink.submitted.count == 1)
         topology.backend.advance(toNanoseconds: 1_100_000_000)
         #expect(sink.presented.map(\.presentationNs) == [1_000_000_000 + 13_351_135])
     }

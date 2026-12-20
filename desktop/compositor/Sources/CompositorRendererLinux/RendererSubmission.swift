@@ -1,5 +1,6 @@
 package import CompositorDisplayPlanning
 internal import DmaBufLayout
+package import FramePlanning
 package import NucleusGraphics
 package import NucleusRendering
 import Glibc
@@ -18,6 +19,24 @@ package struct ScanoutDecision: Sendable, Equatable {
     package var planeConversion = false
     package var cursorPlane = false
     package var linkLimit: Int?
+}
+
+/// A frame the display's atomic commit accepted.
+package struct AcceptedOutputFrame: Sendable {
+    package let submissionID: UInt64
+    /// The composed frame's serial; nil for a client buffer on the plane.
+    package let frameSerial: UInt64?
+    /// When the commit returned, on `CLOCK_MONOTONIC`.
+    package let acceptedNs: UInt64
+    package let contributions: [FrameContribution]
+}
+
+/// What one attempt at an output's frame did. Only a submitted frame was
+/// accepted, and only a composed one has telemetry.
+package struct OutputRenderResult {
+    package var outcome: OutputRenderOutcome
+    package var accepted: AcceptedOutputFrame?
+    package var telemetry: RenderFrameTelemetry?
 }
 
 @MainActor
@@ -54,27 +73,36 @@ extension DRMScanoutPresenter {
         bindings[outputID]?.decision
     }
 
+    /// Compose and commit `id`'s next frame of the scene the renderer
+    /// adopted, or of the scene as it is now.
     package func renderOutput(
-        _ id: UInt64
-    ) -> (
-        generation: UInt64?, outcome: OutputRenderOutcome, promotionRejected: Bool,
-        telemetry: RenderFrameTelemetry?
-    ) {
-        guard let binding = bindings[id] else { return (nil, .failed(.unavailable), false, nil) }
+        _ id: UInt64, adopted publication: ScenePublication? = nil
+    ) -> OutputRenderResult {
+        var result = OutputRenderResult(outcome: .failed(.unavailable))
+        guard let binding = bindings[id] else { return result }
         binding.decision = ScanoutDecision()
         if binding.drm.props.connMaxBpc != 0 {
             binding.decision.linkLimit = binding.drm.props.linkBitsPerComponent
         }
-        binding.promotionRejected = false
-        defer { binding.cursorPlan = .hidden }
-        var outcome = OutputRenderOutcome.failed(.unavailable)
-        var telemetry: RenderFrameTelemetry?
-        core.renderWithScanout(backend: self, outputs: [id]) { _, result, frame in
-            outcome = result
-            telemetry = frame
+        defer {
+            binding.cursorPlan = .hidden
+            binding.accepted = nil
         }
-        if outcome == .failed(.acquisition), binding.waitingForSlot { outcome = .blocked }
-        return (binding.generation, outcome, binding.promotionRejected, telemetry)
+        core.renderWithScanout(backend: self, outputs: [id], adopted: publication) {
+            _, outcome, frame in
+            result.outcome = outcome
+            result.telemetry = frame
+        }
+        if result.outcome == .failed(.acquisition), binding.waitingForSlot {
+            result.outcome = .blocked
+        }
+        result.accepted = binding.accepted
+        return result
+    }
+
+    /// The generation of `outputID`'s binding; nil when it has none.
+    package func bindingGeneration(of outputID: UInt64) -> UInt64? {
+        bindings[outputID]?.generation
     }
 
     package func setScanoutCandidates(
@@ -486,13 +514,9 @@ extension DRMScanoutPresenter {
             sync.closeSyncFd()
             cursorPresentDirty.remove(outputID)
             forcedPresentOutputIDs.remove(outputID)
-            onOutputSubmitted?(
-                outputID,
-                binding.generation,
-                presentationSubmissionID,
-                sync.submissionSerial,
-                acceptedNs,
-                core.lastFrameContributions)
+            binding.accepted = AcceptedOutputFrame(
+                submissionID: presentationSubmissionID, frameSerial: sync.submissionSerial,
+                acceptedNs: acceptedNs, contributions: core.lastFrameContributions)
         } else {
             logScanout(
                 "output \(outputID): atomic scanout commit failed rc=\(result) errno=\(rendererErrno()) modeset=\(needsModeset)"
@@ -548,7 +572,6 @@ extension DRMScanoutPresenter {
         }
         guard result == 0 else {
             binding.decision.reason = "promotion-\(binding.drm.lastAttempt)-rejected"
-            binding.promotionRejected = true
             // Composition carries the same capture and its own acquire.
             return nil
         }
@@ -571,16 +594,14 @@ extension DRMScanoutPresenter {
         renderer.noteScannedOutDirectly(clientSurfaceID)
         cursorPresentDirty.remove(outputID)
         forcedPresentOutputIDs.remove(outputID)
-        onOutputSubmitted?(
-            outputID,
-            binding.generation,
-            presentationSubmissionID,
-            0,
-            acceptedNs,
-            [
+        // The framebuffer holds the import the surface's texture does.
+        binding.accepted = AcceptedOutputFrame(
+            submissionID: presentationSubmissionID, frameSerial: nil, acceptedNs: acceptedNs,
+            contributions: [
                 .direct(
-                    clientSurfaceID: clientSurfaceID, width: binding.drm.width,
-                    height: binding.drm.height)
+                    clientSurfaceID: clientSurfaceID,
+                    content: core.clientContent(clientSurfaceID: clientSurfaceID),
+                    width: binding.drm.width, height: binding.drm.height)
             ])
         return clientSurfaceID
     }

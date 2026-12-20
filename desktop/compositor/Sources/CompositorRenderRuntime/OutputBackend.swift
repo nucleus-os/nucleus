@@ -2,17 +2,64 @@ package import NucleusRendering
 package import FramePlanning
 package import CompositorRendererLinux
 package import CompositorServer
-internal import Renderer
+package import Renderer
 
-/// Evidence for one requested target. A missing binding or renderer has
-/// no generation or revision to acknowledge.
-package struct OutputAttempt: Sendable, Equatable {
-    package var generation: UInt64?
-    package var targetNs: UInt64
-    package var revision: UInt64?
-    package var outcome: OutputRenderOutcome
-    package var promotionRejected = false
-    package var decision: ScanoutDecision?
+/// One frame the desktop asks a backend to show on one output. It carries the
+/// binding it is for, the presentation it aims at, and the scene with the
+/// lock composition that limits it, so a reply means the same whenever it
+/// arrives. The cursor, scanout candidates and client buffers reach the
+/// backend on their own: a frame shows the newest of them.
+package struct OutputFrameRequest: Sendable {
+    package let id: FrameRequestID
+    package let outputID: UInt64
+    /// The binding the frame is for. A backend that replaced it answers
+    /// `.failed(.unavailable)`.
+    package let outputGeneration: UInt64
+    /// When the frame should present, on `CLOCK_MONOTONIC`.
+    package let targetNs: UInt64
+    /// The scene the frame shows. Holding it leases its revision.
+    package let publication: ScenePublication
+
+    package init(
+        id: FrameRequestID, outputID: UInt64, outputGeneration: UInt64, targetNs: UInt64,
+        publication: ScenePublication
+    ) {
+        self.id = id
+        self.outputID = outputID
+        self.outputGeneration = outputGeneration
+        self.targetNs = targetNs
+        self.publication = publication
+    }
+}
+
+/// The one answer to a frame request.
+package struct OutputFrameReply: Sendable, Equatable {
+    package enum Result: Sendable, Equatable {
+        /// The display accepted a frame; its flip or discard follows.
+        case submitted(OutputSubmission)
+        /// The output already shows what the frame would.
+        case unchanged
+        /// The binding cannot take work yet; `outputReady` follows with this
+        /// request once it can.
+        case blocked
+        /// The display refused the composed frame.
+        case rejected
+        /// No frame was made.
+        case failed(OutputRenderOutcome.Failure)
+    }
+
+    package let request: FrameRequestID
+    package let result: Result
+    /// What an output with planes decided about scanning a client buffer out.
+    package let decision: ScanoutDecision?
+
+    package init(
+        request: FrameRequestID, result: Result, decision: ScanoutDecision? = nil
+    ) {
+        self.request = request
+        self.result = result
+        self.decision = decision
+    }
 }
 
 /// One frame a backend accepted for an output.
@@ -20,9 +67,13 @@ package struct OutputSubmission: Sendable, Equatable {
     package var outputID: UInt64
     package var outputGeneration: UInt64
     package var submissionID: UInt64
+    /// When the display accepted the frame, on `CLOCK_MONOTONIC`.
+    package var acceptedNs: UInt64
+    /// The output's count of frames shown, this one included: the number a
+    /// copy of the frame carries.
+    package var shownFrame: UInt64
     /// One entry per view of a surface in the accepted image.
     package var contributions: [FrameContribution]
-    package var decision: ScanoutDecision?
     package var frameSerial: UInt64?
     package var renderNode: String?
     package var displayNode: String?
@@ -32,12 +83,14 @@ package struct OutputSubmission: Sendable, Equatable {
     package var compiledPipelines: UInt64
 
     package init(
-        outputID: UInt64, outputGeneration: UInt64, submissionID: UInt64,
-        contributions: [FrameContribution], compiledPipelines: UInt64
+        outputID: UInt64, outputGeneration: UInt64, submissionID: UInt64, acceptedNs: UInt64,
+        shownFrame: UInt64, contributions: [FrameContribution], compiledPipelines: UInt64
     ) {
         self.outputID = outputID
         self.outputGeneration = outputGeneration
         self.submissionID = submissionID
+        self.acceptedNs = acceptedNs
+        self.shownFrame = shownFrame
         self.contributions = contributions
         self.compiledPipelines = compiledPipelines
     }
@@ -75,13 +128,19 @@ package struct OutputPresentation: Sendable, Equatable {
     }
 }
 
-/// Where a backend reports each submitted frame's outcome: presented, or
-/// discarded because no usable presentation time exists for it.
+/// Where a backend reports: one reply to each frame request, then for each
+/// submitted frame its presentation, or its discard when no usable
+/// presentation time exists for it.
+///
+/// The reports on one output arrive in the order the backend made them.
+/// Nothing orders two outputs' reports, or a report against what the desktop
+/// does meanwhile: a reply can arrive after its output's binding is replaced,
+/// its scene superseded, or its lock authority revoked.
 @MainActor
 package protocol OutputPresentationSink: AnyObject {
-    /// The binding that lacked a writable slot can now accept work.
-    func outputReady(outputID: UInt64, generation: UInt64)
-    func outputSubmitted(_ submission: OutputSubmission)
+    func outputReplied(_ reply: OutputFrameReply)
+    /// The binding that blocked `request` can now accept work.
+    func outputReady(outputID: UInt64, request: FrameRequestID)
     func outputPresented(_ presentation: OutputPresentation)
     func outputPresentationDiscarded(
         outputID: UInt64, outputGeneration: UInt64, submissionID: UInt64)
@@ -119,14 +178,12 @@ package protocol OutputBackend: CursorPlane {
     func commit(generation: UInt64, appliedOutputIDs: Set<UInt64>) -> [UInt64: UInt64]
     /// Whether the output is driving variable refresh.
     func adaptiveSyncEnabled(outputID: UInt64) -> Bool
-    /// While the session is locked, the context ids each output may show over
-    /// an opaque ground; nil composes everything.
-    func setLockComposition(_ perOutput: [UInt64: Set<UInt32>]?)
-    /// Render and submit a frame on each output in `presentations` that has
-    /// something new to show, each aimed at its target presentation time.
-    /// Return one result per requested output. Only accepted frames
-    /// additionally report their sampled commits through the sink.
-    func renderOutputs(_ presentations: [UInt64: UInt64]) -> [UInt64: OutputAttempt]
-    /// Where submitted frames report. Held weakly.
+    /// Render `request`'s scene and submit the frame if it shows anything new.
+    /// The sink gets exactly one reply, before or after this returns.
+    func render(_ request: OutputFrameRequest)
+    /// The scene had no room to publish a revision for the next request: let
+    /// go of any the backend keeps only to compare with.
+    func releaseSceneBaseline()
+    /// Where frames report. Held weakly.
     var presentationSink: (any OutputPresentationSink)? { get set }
 }

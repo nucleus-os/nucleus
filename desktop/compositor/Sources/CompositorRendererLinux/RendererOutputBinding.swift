@@ -188,7 +188,8 @@ final class DiagnosticSyncFile {
     var cursorPlan = CursorPlan.hidden
     var recording: CompositeFrame?
     var decision = ScanoutDecision()
-    var promotionRejected = false
+    /// The frame this attempt committed, until `renderOutput` returns it.
+    var accepted: AcceptedOutputFrame?
     var waitingForSlot = false
     var pendingRenderSync: DrmRenderSync?
     var pendingSubmissionSerial: UInt64 = 0

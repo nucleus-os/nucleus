@@ -94,9 +94,11 @@ private func onGrid(_ ns: UInt64, period: UInt64, phase: UInt64) -> Bool {
         func submit(_ id: UInt64, direct: Bool) {
             let submission = OutputSubmission(
                 outputID: 1, outputGeneration: initial.generation, submissionID: id,
-                contributions: direct ? [.direct(clientSurfaceID: 7, width: 800, height: 600)] : [],
+                acceptedNs: Clocks.start, shownFrame: id,
+                contributions: direct
+                    ? [.direct(clientSurfaceID: 7, content: nil, width: 800, height: 600)] : [],
                 compiledPipelines: 0)
-            observations.noteSubmitted(submission, hdr: false)
+            observations.noteSubmitted(submission, decision: nil, hdr: false)
         }
         func show(_ id: UInt64) {
             observations.notePresented(
@@ -131,7 +133,7 @@ private func onGrid(_ ns: UInt64, period: UInt64, phase: UInt64) -> Bool {
         let before = try #require(observation.path(for: 1))
         try clocks.damage(1)
         clocks.backend.advance(toNanoseconds: try #require(desktop.nextTickNs()))
-        #expect(desktop.renderDueOutputs()[1]?.outcome == .submitted)
+        desktop.renderDueOutputs()
         let pending = try #require(observation.path(for: 1))
         #expect(pending.accepted == before.accepted + 1)
         #expect(pending.presented == before.presented)
@@ -152,7 +154,8 @@ private func onGrid(_ ns: UInt64, period: UInt64, phase: UInt64) -> Bool {
             display.requestRedraw(.frameCallback)
             let tick = try #require(desktop.nextTickNs())
             clocks.backend.advance(toNanoseconds: tick)
-            #expect(desktop.renderDueOutputs()[1]?.outcome == .unchanged)
+            desktop.renderDueOutputs()
+            #expect(clocks.backend.replies[1]?.result == .unchanged)
             #expect(display.clock.submittedSerial == serial)
             #expect(desktop.nextTickNs() == nil)
         }
@@ -170,21 +173,21 @@ private func onGrid(_ ns: UInt64, period: UInt64, phase: UInt64) -> Bool {
         let first = try clocks.display(1)
         let second = try clocks.display(2)
         try clocks.damage(1)
-        var completions = 0
-        #expect(desktop.afterNextComposition(of: 2) { completions += 1 })
         clocks.backend.interruptNextFrame[2] = .blocked
         desktop.armFrames()
         let tick = try #require(first.clock.nextTickNs)
+        #expect(second.clock.armed?.targetNs == first.clock.armed?.targetNs)
         clocks.backend.advance(toNanoseconds: tick)
-        let attempts = desktop.renderDueOutputs()
-        #expect(attempts[1]?.outcome == .submitted)
-        #expect(attempts[2]?.outcome == .blocked)
-        #expect(attempts[2]?.targetNs == attempts[1]?.targetNs)
-        #expect(attempts[2]?.revision == desktop.store.revision)
-        let generation = try #require(attempts[2]?.generation)
-        desktop.outputReady(outputID: 2, generation: generation &+ 1)
+        desktop.renderDueOutputs()
+        let shown = try #require(clocks.backend.replies[1])
+        let blocked = try #require(clocks.backend.replies[2])
+        #expect(first.clock.awaitsFlip(of: shown.request))
+        #expect(blocked.result == .blocked)
+        #expect(second.clock.awaiting == .binding(blocked.request))
+        // Credit for another request is not this one's.
+        desktop.outputReady(outputID: 2, request: shown.request)
+        #expect(second.clock.awaiting == .binding(blocked.request))
         #expect(second.clock.nextTickNs == nil)
-        #expect(completions == 0)
         #expect(desktop.store.presentDirty)
         try clocks.damage(1)
         clocks.fixture.run(untilNanoseconds: tick + 5 * refresh60)
@@ -194,32 +197,33 @@ private func onGrid(_ ns: UInt64, period: UInt64, phase: UInt64) -> Bool {
         #expect(clocks.backend.nextFlipNs() == nil)
         clocks.backend.returnCredit(2)
         _ = try clocks.flip(2)
-        #expect(completions == 1)
         #expect(second.clock.acknowledgedRevision == desktop.store.revision)
         #expect(!desktop.store.presentDirty)
     }
 
-    @Test func aFailedAttemptRetriesWithoutNewContentAndOnlySuccessCompletesWork() throws {
+    @Test func aFailedAttemptRetriesWithoutNewContent() throws {
         let clocks = try Clocks([
             VirtualOutputBackend.Output(id: 1, pixelWidth: 800, pixelHeight: 600)
         ])
         let desktop = clocks.fixture.desktop
         let display = try clocks.display(1)
-        var completions = 0
+        let acknowledged = display.clock.acknowledgedRevision
         try clocks.damage(1)
-        #expect(desktop.afterNextComposition(of: 1) { completions += 1 })
-        for failure in [VirtualOutputBackend.Interruption.failed(.recording), .rejected] {
+        let failures: [(VirtualOutputBackend.Interruption, OutputFrameReply.Result)] = [
+            (.failed(.recording), .failed(.recording)), (.rejected, .rejected),
+        ]
+        for (failure, result) in failures {
             let tick = try #require(display.clock.nextTickNs)
             clocks.backend.advance(toNanoseconds: tick)
             clocks.backend.interruptNextFrame[1] = failure
-            let attempt = try #require(desktop.renderDueOutputs()[1])
-            #expect(attempt.outcome == .failed(.recording) || attempt.outcome == .rejected)
+            desktop.renderDueOutputs()
+            #expect(clocks.backend.replies[1]?.result == result)
             #expect(display.clock.flight == nil)
-            #expect(completions == 0)
+            #expect(display.clock.acknowledgedRevision == acknowledged)
             #expect(try #require(display.clock.nextTickNs) >= tick + refresh60)
         }
         _ = try clocks.flip(1)
-        #expect(completions == 1)
+        #expect(display.clock.acknowledgedRevision == desktop.store.revision)
         #expect(display.clock.isIdle)
     }
 

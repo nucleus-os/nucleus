@@ -6,6 +6,7 @@ package import CompositorWindowManager
 package import CompositorWindowScene
 package import NucleusConfig
 import RenderHost
+import Renderer
 import Tracy
 package import RenderModel
 
@@ -32,12 +33,38 @@ package final class Desktop<Backend: OutputBackend> {
     package let observation: DesktopObservation
     /// Called after each presentation an output reports.
     package var onPresentation: (() -> Void)?
-    /// Log each due output's redraw reasons and whether it submitted.
+    /// Called with an output once the reply to its frame request has
+    /// settled.
+    package var onFrameReply: ((UInt64) -> Void)?
+    /// Log each due output's redraw reasons and its frame's reply.
     package var traceFrameDemand = false
-    /// Work waiting for each output's next composition to end.
-    private var afterComposition: [UInt64: [@MainActor () -> Void]] = [:]
-    private var composingLock: UInt64?
-    private var submittedFrames: [UInt64: (generation: UInt64, submission: UInt64)] = [:]
+
+    /// What the desktop held when it asked for a frame. The reply settles
+    /// against this, never against what the desktop holds by then.
+    private struct PendingFrame {
+        let outputID: UInt64
+        let outputGeneration: UInt64
+        let targetNs: UInt64
+        let revision: UInt64
+        let latched: LatchedFrame
+        let clientDriven: Bool
+    }
+    private var pendingFrames: [FrameRequestID: PendingFrame] = [:]
+    private var lastRequestSerial: UInt64 = 0
+
+    private struct AcceptedFrame: Hashable {
+        let outputID: UInt64
+        let outputGeneration: UInt64
+        let submissionID: UInt64
+    }
+    /// The request of every accepted frame whose flip or discard has not
+    /// been reported, those on replaced bindings included.
+    private var acceptedFrames: [AcceptedFrame: FrameRequestID] = [:]
+
+    /// What the session lock lets each output show, nil while unlocked, and
+    /// how often that changed: every publication carries both.
+    private var lockComposition: [UInt64: Set<ContextID>]?
+    private var lockGeneration: UInt64 = 0
 
     /// - Parameters:
     ///   - defaultScale: The fractional scale of an output nothing
@@ -124,6 +151,12 @@ package final class Desktop<Backend: OutputBackend> {
     package func armFrames() {
         frameDemand.armAnimations()
         wayland.armLatches()
+        let held = server.layout.displays.filter { $0.clock.awaiting == .publication }
+        if !held.isEmpty, store.canPublish() {
+            for display in held {
+                display.clock.credited(.publication, nowNs: backend.time.nowNs)
+            }
+        }
     }
 
     /// When the next output's frame is composed: the earliest repaint
@@ -140,107 +173,100 @@ package final class Desktop<Backend: OutputBackend> {
         return [repaint, wayland.nextCallbackNs(outputs: outputIDs)].compactMap { $0 }.min()
     }
 
-    /// Compose and submit a frame on every output in `outputIDs` (nil: every
+    /// Ask the backend for a frame on every output in `outputIDs` (nil: every
     /// output) whose repaint deadline the backend's time has reached, each
-    /// aimed at the presentation its clock armed it for.
+    /// aimed at the presentation its clock armed it for. Each request's
+    /// outcome is its reply, which `outputReplied` settles.
     ///
     /// - Parameters:
     ///   - outputIDs: The outputs that may compose; nil means every output.
     ///   - prepare: Runs after the scene is authored and before the backend
     ///     renders, for state only that backend has.
-    /// - Returns: What happened on each due output.
-    @discardableResult
     package func renderDueOutputs(
         outputIDs: Set<UInt64>? = nil,
         prepare: (Backend) -> Void = { _ in }
-    ) -> [UInt64: OutputAttempt] {
-        guard server.outputAvailability == .available else { return [:] }
+    ) {
+        guard server.outputAvailability == .available else { return }
         let nowNs = backend.time.nowNs
         // A real submission in this turn takes its callbacks first.
         defer { wayland.serviceCallbacks(nowNs: backend.time.nowNs, outputs: outputIDs) }
-        var due: [Display] = []
-        var presentations: [UInt64: UInt64] = [:]
+        var due: [(display: Display, request: FrameRequestID, targetNs: UInt64)] = []
         for display in server.layout.displays where outputIDs?.contains(display.id) ?? true {
             guard !outputs.draining.contains(display.id) else { continue }
             let demand = display.clock.demand
-            guard let target = display.clock.tick(nowNs: nowNs) else { continue }
-            due.append(display)
-            presentations[display.id] = target
+            let request = FrameRequestID(serial: lastRequestSerial &+ 1)
+            guard let target = display.clock.tick(nowNs: nowNs, as: request) else { continue }
+            lastRequestSerial = request.serial
+            due.append((display, request, target))
             if traceFrameDemand {
                 logRuntime(
                     "frame-demand: output=\(display.id) reasons=0x\(String(demand.rawValue, radix: 16)) target=\(target) lead=\(display.clock.leadNs)"
                 )
             }
         }
-        guard !due.isEmpty else { return [:] }
+        guard !due.isEmpty else { return }
+        let targets = Dictionary(uniqueKeysWithValues: due.map { ($0.display.id, $0.targetNs) })
         // The latch: layout transactions that are ready apply, and the scene
         // publishes what changed since the last frame, once for every output
         // composing now.
-        wayland.latchScene(nowNs: nowNs, targets: presentations)
+        wayland.latchScene(nowNs: nowNs, targets: targets)
         let latchedNs = backend.time.nowNs
-        for display in due {
+        for (display, _, _) in due {
             display.clock.sceneLatched(nowNs: latchedNs)
         }
-        composingLock = wayland.sessionLockGeneration
         let lock = wayland.sessionLockComposition()
-        backend.setLockComposition(lock)
+        if lock != lockComposition { lockGeneration &+= 1 }
+        lockComposition = lock
         wayland.choosePacingOutputs(tree: store.snapshot(), lock: lock)
-        for display in due {
+        for (display, _, _) in due {
             backend.updateCursor(outputID: display.id, image: server.outputCursor(on: display.id))
             wayland.latchCaptureCursor(outputID: display.id)
         }
         prepare(backend)
         let dispatch = Trace.beginZone("desktop.render_dispatch")
-        let attempts = backend.renderOutputs(presentations)
+        for frame in due.sorted(by: { $0.targetNs < $1.targetNs }) {
+            requestFrame(frame.request, on: frame.display, targetNs: frame.targetNs)
+        }
         dispatch.end()
-        composingLock = nil
-        wayland.renderPassEnded()
         // FIFO waits for a latching deadline. Passing that deadline says
         // nothing about sampling, acceptance or presentation.
-        wayland.finishContentLatch(nowNs: nowNs, targets: presentations)
-        for display in due {
-            guard let attempt = attempts[display.id] else {
-                preconditionFailure("missing outcome for due output")
-            }
-            if traceFrameDemand { logRuntime("frame-demand: output=\(display.id) \(attempt)") }
-            switch attempt.outcome {
-            case .submitted:
-                // The synchronous submission already installed the flight.
-                break
-            case .unchanged:
-                display.clock.unchanged(nowNs: backend.time.nowNs)
-                wayland.estimateCallbacks(outputID: display.id, targetNs: attempt.targetNs)
-                observation.noteUnchanged(outputID: display.id)
-            case .blocked:
-                guard let generation = attempt.generation else {
-                    preconditionFailure("blocked output has no binding")
-                }
-                display.clock.blocked(generation: generation)
-                continue
-            case .rejected, .failed:
-                observation.noteRejection(outputID: display.id, attempt: attempt)
-                display.clock.retry(nowNs: backend.time.nowNs)
-                continue
-            }
-            display.clock.acknowledgedRevision = attempt.revision
-            for work in afterComposition.removeValue(forKey: display.id) ?? [] {
-                work()
-            }
-        }
-        return attempts
+        wayland.finishContentLatch(nowNs: nowNs, targets: targets)
     }
 
-    /// Run `work` once `outputID`'s next frame is composed, which this asks
-    /// for: what it reads of the output's composition then reflects the
-    /// desktop as it is now. False, without running it, for an unknown
-    /// output.
-    package func afterNextComposition(
-        of outputID: UInt64, _ work: @escaping @MainActor () -> Void
-    ) -> Bool {
-        guard let display = server.layout.display(id: outputID) else { return false }
-        afterComposition[outputID, default: []].append(work)
-        display.requestRedraw(.screencopy)
-        return true
+    /// Publish the scene as `display` shows it at `targetNs` and ask for the
+    /// frame. What the reply settles is recorded first, so the backend may
+    /// answer at any time after.
+    private func requestFrame(_ id: FrameRequestID, on display: Display, targetNs: UInt64) {
+        let outputID = display.id
+        guard let generation = outputs.bindings[outputID] else {
+            display.clock.retry(id, nowNs: backend.time.nowNs)
+            return
+        }
+        let evaluation = Trace.beginZone("renderer.evaluate_animations")
+        store.evaluateAnimations(atPresentationNs: targetNs)
+        evaluation.end()
+        let started = DesktopTimeSource.monotonicNowNs()
+        guard
+            let scene = store.publish(
+                lockComposition: lockComposition, lockGeneration: lockGeneration)
+        else {
+            backend.releaseSceneBaseline()
+            display.clock.publicationDenied(id)
+            if traceFrameDemand {
+                logRuntime("frame-demand: output=\(outputID) request=\(id.serial) unpublished")
+            }
+            return
+        }
+        let publication = ScenePublication(
+            scene: scene, elapsedNs: DesktopTimeSource.monotonicNowNs() &- started)
+        pendingFrames[id] = PendingFrame(
+            outputID: outputID, outputGeneration: generation, targetNs: targetNs,
+            revision: scene.revision, latched: wayland.latchFrame(outputID: outputID),
+            clientDriven: display.clock.composingClientUpdate)
+        backend.render(
+            OutputFrameRequest(
+                id: id, outputID: outputID, outputGeneration: generation, targetNs: targetNs,
+                publication: publication))
     }
 }
 
@@ -250,50 +276,108 @@ package final class Desktop<Backend: OutputBackend> {
 /// by a real present here; the author-time blank filter in the scene author
 /// is the other half.
 extension Desktop: OutputPresentationSink {
-    package func outputReady(outputID: UInt64, generation: UInt64) {
-        server.layout.display(id: outputID)?.clock.ready(
-            generation: generation, nowNs: backend.time.nowNs)
+    package func outputReady(outputID: UInt64, request: FrameRequestID) {
+        server.layout.display(id: outputID)?.clock.credited(
+            .binding(request), nowNs: backend.time.nowNs)
     }
 
-    package func outputSubmitted(_ submission: OutputSubmission) {
-        guard let display = server.layout.display(id: submission.outputID) else { return }
-        let submittedNs = backend.time.nowNs
-        submittedFrames[submission.outputID] = (
-            submission.outputGeneration, submission.submissionID
-        )
+    /// Settle a frame request against what the desktop held when it made
+    /// it. The clock takes the reply only while it still awaits that request:
+    /// a binding replaced or suspended since has moved on, and then the
+    /// reply only drains what the frame held.
+    package func outputReplied(_ reply: OutputFrameReply) {
+        guard let frame = pendingFrames.removeValue(forKey: reply.request) else {
+            preconditionFailure("a frame request has one reply")
+        }
+        let outputID = frame.outputID
+        let nowNs = backend.time.nowNs
+        let display = server.layout.display(id: outputID)
+        if traceFrameDemand {
+            logRuntime(
+                "frame-demand: output=\(outputID) request=\(reply.request.serial) \(reply.result)")
+        }
+        switch reply.result {
+        case .submitted(let submission):
+            accept(submission, of: frame, reply: reply, on: display)
+        case .unchanged:
+            if display?.clock.unchanged(reply.request, revision: frame.revision, nowNs: nowNs)
+                == true
+            {
+                wayland.noteUnchanged(frame.latched, targetNs: frame.targetNs)
+                observation.noteUnchanged(outputID: outputID)
+            } else {
+                wayland.noteNotShown(frame.latched)
+            }
+        case .blocked:
+            display?.clock.blocked(reply.request)
+            wayland.noteNotShown(frame.latched)
+        case .rejected, .failed:
+            if display?.clock.retry(reply.request, nowNs: nowNs) == true {
+                observation.noteRejection(
+                    outputID: outputID, generation: frame.outputGeneration, reply: reply)
+            }
+            wayland.noteNotShown(frame.latched)
+        }
+        onFrameReply?(outputID)
+    }
+
+    private func accept(
+        _ submission: OutputSubmission, of frame: PendingFrame, reply: OutputFrameReply,
+        on display: Display?
+    ) {
+        acceptedFrames[
+            AcceptedFrame(
+                outputID: frame.outputID, outputGeneration: submission.outputGeneration,
+                submissionID: submission.submissionID)] = reply.request
         if Trace.enabled {
             let zone = Trace.beginZone("desktop.accept")
-            Trace.plot("frame.output", submission.outputID)
+            Trace.plot("frame.output", frame.outputID)
+            Trace.plot("frame.request_id", reply.request.serial)
             Trace.plot("frame.generation", submission.outputGeneration)
             Trace.plot("frame.submission", submission.submissionID)
             Trace.plot("frame.serial", submission.frameSerial ?? 0)
-            Trace.plot("frame.revision", store.revision)
-            Trace.plot("frame.in_flight", UInt64(submittedFrames.count))
+            Trace.plot("frame.revision", frame.revision)
+            Trace.plot("frame.in_flight", UInt64(acceptedFrames.count))
             Trace.plot("frame.direct", UInt64(submission.directScanout ? 1 : 0))
-            Trace.plot("frame.prime", UInt64(submission.decision?.copy == true ? 1 : 0))
+            Trace.plot("frame.prime", UInt64(reply.decision?.copy == true ? 1 : 0))
             Trace.plot("frame.pipelines", submission.compiledPipelines)
             Trace.plot("frame.views", UInt64(submission.contributions.count))
-            if let timing = display.clock.composing {
+            if let timing = display?.clock.composing, timing.request == reply.request {
                 Trace.plot("frame.target", timing.targetNs)
                 Trace.plot("frame.scheduled", timing.scheduledNs)
                 Trace.plot("frame.latch", timing.latchNs)
                 if let scene = timing.sceneNs { Trace.plot("frame.scene", scene) }
                 if let requested = timing.requestedNs { Trace.plot("frame.request", requested) }
             }
-            Trace.plot("frame.submit", submittedNs)
+            Trace.plot("frame.submit", submission.acceptedNs)
             zone.end()
         }
-        let clientDriven = display.clock.composingClientUpdate
-        _ = display.clock.submitted(
-            nowNs: submittedNs, compiledPipelines: submission.compiledPipelines)
-        frameDemand.didSubmit(display)
-        observation.noteSubmitted(submission, hdr: display.state.color.hdr != nil)
+        if let display,
+            display.clock.submitted(
+                reply.request, revision: frame.revision, acceptedNs: submission.acceptedNs,
+                compiledPipelines: submission.compiledPipelines)
+        {
+            frameDemand.didSubmit(display)
+            observation.noteSubmitted(
+                submission, decision: reply.decision, hdr: display.state.color.hdr != nil)
+        }
         wayland.noteSubmitted(
-            outputID: submission.outputID,
+            frame.latched,
             outputGeneration: submission.outputGeneration,
             submissionID: submission.submissionID,
-            contributions: submission.contributions, lockGeneration: composingLock,
-            clientDriven: clientDriven)
+            shownFrame: submission.shownFrame,
+            contributions: submission.contributions,
+            clientDriven: frame.clientDriven)
+    }
+
+    /// Take the request of an accepted frame whose flip or discard arrived.
+    private func takeAccepted(
+        outputID: UInt64, outputGeneration: UInt64, submissionID: UInt64
+    ) -> FrameRequestID? {
+        acceptedFrames.removeValue(
+            forKey: AcceptedFrame(
+                outputID: outputID, outputGeneration: outputGeneration,
+                submissionID: submissionID))
     }
 
     package func outputPresented(_ presentation: OutputPresentation) {
@@ -301,24 +385,22 @@ extension Desktop: OutputPresentationSink {
         // re-sampled wall clock, drive the clock's grid, the session-lock
         // ack, and the client-facing tick.
         let outputID = presentation.outputID
-        guard let frame = submittedFrames[outputID],
-            frame == (presentation.outputGeneration, presentation.submissionID)
+        guard
+            let request = takeAccepted(
+                outputID: outputID, outputGeneration: presentation.outputGeneration,
+                submissionID: presentation.submissionID)
         else { return }
-        submittedFrames[outputID] = nil
         let display = server.layout.display(id: outputID)
-        if let display {
+        var timing: FrameTiming?
+        if let display, display.clock.awaitsFlip(of: request) {
             let nowNs = backend.time.nowNs
-            let target: UInt64?
-            if case .frame(_, let timing) = display.clock.flight {
-                target = timing.targetNs
-            } else {
-                target = nil
-            }
             display.clock.setVariableRefresh(presentation.variableRefresh, nowNs: nowNs)
-            display.clock.presented(
-                atNs: presentation.presentationNs, readyNs: presentation.readyNs, nowNs: nowNs)
+            timing = display.clock.presented(
+                request, atNs: presentation.presentationNs, readyNs: presentation.readyNs,
+                nowNs: nowNs)
             frameDemand.didPresent(
-                display, presentationNs: presentation.presentationNs, targetNs: target)
+                display, presentationNs: presentation.presentationNs,
+                targetNs: timing?.targetNs)
             commitPendingCursor(display)
         }
         // Under variable refresh the mode's rate is the panel's fastest.
@@ -336,20 +418,24 @@ extension Desktop: OutputPresentationSink {
             if let ready = presentation.readyNs { Trace.plot("frame.ready", ready) }
             zone.end()
         }
-        observation.notePresented(presentation, timing: display?.clock.lastPresented)
+        observation.notePresented(presentation, timing: timing)
         onPresentation?()
     }
 
     package func outputPresentationDiscarded(
         outputID: UInt64, outputGeneration: UInt64, submissionID: UInt64
     ) {
-        guard let frame = submittedFrames[outputID], frame == (outputGeneration, submissionID)
+        guard
+            let request = takeAccepted(
+                outputID: outputID, outputGeneration: outputGeneration,
+                submissionID: submissionID)
         else { return }
-        submittedFrames[outputID] = nil
-        if let display = server.layout.display(id: outputID) {
+        if let display = server.layout.display(id: outputID),
+            display.clock.awaitsFlip(of: request)
+        {
             // The flip itself completed, but its timestamp was unusable: the
             // grid keeps its phase and the frame composes again.
-            display.clock.discarded(nowNs: backend.time.nowNs)
+            display.clock.discarded(request, nowNs: backend.time.nowNs)
             commitPendingCursor(display)
         }
         if Trace.enabled {

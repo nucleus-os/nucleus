@@ -13,9 +13,26 @@ import WaylandTestSupport
 
 extension FrameContribution {
     static func sampled(_ clientSurfaceID: UInt64) -> Self {
-        var view = Self.direct(clientSurfaceID: clientSurfaceID, width: 640, height: 480)
+        var view = Self.direct(
+            clientSurfaceID: clientSurfaceID, content: nil, width: 640, height: 480)
         view.path = .sampled
         return view
+    }
+}
+
+extension WlCompositor {
+    /// A frame latched and accepted at once, as `outputID`'s submission.
+    func submitFrame(
+        outputID: UInt64, outputGeneration: UInt64, submissionID: UInt64,
+        contributions: [FrameContribution], shownRootSurfaceIDs: Set<UInt32>,
+        clientDriven: Bool = false
+    ) {
+        submitFrame(
+            latchFrame(
+                outputID: outputID, shownRootSurfaceIDs: shownRootSurfaceIDs,
+                lockGeneration: nil),
+            outputGeneration: outputGeneration, submissionID: submissionID,
+            contributions: contributions, clientDriven: clientDriven)
     }
 }
 
@@ -166,15 +183,34 @@ private final class FrameCallbackScene {
     /// Composes and submits one frame on `outputID`, and returns its
     /// submission, which has not presented.
     func submitFrame(on outputID: UInt64, sampling clientSurfaceIDs: [UInt64] = []) -> UInt64 {
+        submit(
+            latch(outputID), contributions: clientSurfaceIDs.map(FrameContribution.sampled))
+    }
+
+    /// Latches `outputID`'s next frame, whose reply the test makes.
+    func latch(_ outputID: UInt64) -> LatchedFrame {
         clock += 16_666_666
+        graph.host.runtime.latchScene(nowNs: clock, targets: [outputID: clock])
+        defer { graph.host.runtime.finishContentLatch(nowNs: clock, targets: [outputID: clock]) }
+        return latchShown(outputID)
+    }
+
+    /// Latches what `outputID` shows without applying anything new.
+    func latchShown(_ outputID: UInt64) -> LatchedFrame {
+        runtime.compositor.latchFrame(
+            outputID: outputID,
+            shownRootSurfaceIDs: runtime.feeder.shownRootSurfaceIDs(outputID: outputID),
+            lockGeneration: nil)
+    }
+
+    /// The display accepts the frame that latched `latched`; returns its
+    /// submission.
+    func submit(_ latched: LatchedFrame, contributions: [FrameContribution] = []) -> UInt64 {
         let submissionID = nextSubmissionID
         nextSubmissionID += 1
-        graph.host.runtime.latchScene(nowNs: clock, targets: [outputID: clock])
         runtime.compositor.submitFrame(
-            outputID: outputID, outputGeneration: 1, submissionID: submissionID,
-            contributions: clientSurfaceIDs.map(FrameContribution.sampled),
-            shownRootSurfaceIDs: runtime.feeder.shownRootSurfaceIDs(outputID: outputID))
-        graph.host.runtime.finishContentLatch(nowNs: clock, targets: [outputID: clock])
+            latched, outputGeneration: 1, submissionID: submissionID,
+            contributions: contributions)
         return submissionID
     }
 
@@ -221,10 +257,13 @@ struct FrameCallbackVisibilityTests {
         let second = scene.requestFrame(wire)
         compositor.choosePacingOutputs(tree: LayerTree(), lock: nil)
         let now: UInt64 = 1_000_000_000
-        compositor.estimateCallbacks(outputID: output, targetNs: now)
+        let latched = scene.latchShown(output)
+        // Committed while the frame is composed, so its reply answers only
+        // the two before.
+        let later = scene.requestFrame(wire)
+        compositor.estimateCallbacks(latched, targetNs: now)
         #expect(compositor.nextCallbackNs(outputs: nil) == now)
         #expect(compositor.nextCallbackNs(outputs: [FrameCallbackScene.rightOutput]) == nil)
-        let later = scene.requestFrame(wire)
         compositor.serviceCallbacks(nowNs: now - 1, outputs: nil)
         #expect(!done(scene.client.drainEvents(), first))
         compositor.serviceCallbacks(nowNs: now, outputs: nil)
@@ -232,7 +271,7 @@ struct FrameCallbackVisibilityTests {
         #expect(done(events, first))
         #expect(done(events, second))
         #expect(!done(events, later))
-        compositor.estimateCallbacks(outputID: output, targetNs: now + 1)
+        compositor.estimateCallbacks(scene.latchShown(output), targetNs: now + 1)
         let refresh = try #require(scene.server.layout.display(id: output)?.clock.refreshNs)
         #expect(compositor.nextCallbackNs(outputs: nil) == now + refresh)
         compositor.serviceCallbacks(nowNs: now + refresh, outputs: nil)
@@ -248,7 +287,7 @@ struct FrameCallbackVisibilityTests {
         let compositor = scene.runtime.compositor
         let callback = scene.requestFrame(wire)
         compositor.choosePacingOutputs(tree: LayerTree(), lock: nil)
-        compositor.estimateCallbacks(outputID: output, targetNs: 10)
+        compositor.estimateCallbacks(scene.latchShown(output), targetNs: 10)
         let frame = scene.submitFrame(on: output)
         #expect(done(scene.client.drainEvents(), callback))
         #expect(compositor.nextCallbackNs(outputs: nil) == nil)
@@ -268,7 +307,8 @@ struct FrameCallbackVisibilityTests {
         let compositor = scene.runtime.compositor
         let callback = scene.requestFrame(wire)
         compositor.choosePacingOutputs(tree: LayerTree(), lock: nil)
-        compositor.estimateCallbacks(outputID: FrameCallbackScene.leftOutput, targetNs: 10)
+        compositor.estimateCallbacks(
+            scene.latchShown(FrameCallbackScene.leftOutput), targetNs: 10)
         window.minimized = true
         compositor.serviceCallbacks(nowNs: 10, outputs: nil)
         #expect(!done(scene.client.drainEvents(), callback))
@@ -277,7 +317,8 @@ struct FrameCallbackVisibilityTests {
         func streamTick(authorized: Bool) {
             guard authorized, compositor.displaysShowing(surface).isEmpty else { return }
             let state = surface.presentation
-            state.completeEstimated(count: state.pendingCount, timestampNs: 100_000_000)
+            state.completeFrameCallbacks(
+                through: state.currentCommitID, timestampNs: 100_000_000)
         }
         streamTick(authorized: true)
         #expect(done(scene.client.drainEvents(), callback))
@@ -524,5 +565,163 @@ struct FrameCallbackVisibilityTests {
 
         let current = scene.presentFrame(on: FrameCallbackScene.leftOutput, sampling: [100])
         #expect(WireMessage.first(current, object: feedback, opcode: 1) != nil)
+    }
+
+    /// Commits on `wire` with a frame callback and presentation feedback.
+    private func commit(
+        _ wire: UInt32, in scene: FrameCallbackScene
+    ) -> (callback: UInt32, feedback: UInt32) {
+        let callback = scene.allocateObject()
+        let feedback = scene.allocateObject()
+        var request = WireBuilder()
+        request.message(object: wire, opcode: 3) { $0.newId(callback) }
+        request.message(object: scene.presentationObject, opcode: 1) {
+            $0.object(wire)
+            $0.newId(feedback)
+        }
+        request.message(object: wire, opcode: 6) { _ in }
+        scene.client.send(request)
+        scene.client.pump()
+        return (callback, feedback)
+    }
+
+    private func presented(_ events: [WireMessage], _ feedback: UInt32) -> Bool {
+        WireMessage.first(events, object: feedback, opcode: 1) != nil
+    }
+
+    private func discarded(_ events: [WireMessage], _ feedback: UInt32) -> Bool {
+        WireMessage.first(events, object: feedback, opcode: 2) != nil
+    }
+
+    /// A commit made while a frame is composed belongs to the next one: the
+    /// reply acknowledges the commit the frame latched, and that commit's
+    /// feedback outlives its replacement until the frame flips.
+    @Test func aHeldReplyAcknowledgesOnlyTheCommitItsFrameLatched() throws {
+        let scene = try FrameCallbackScene()
+        let (wire, surface) = try scene.makeSurface()
+        scene.mapWindow(surface)
+        surface.renderClientSurfaceID = 100
+        let output = FrameCallbackScene.leftOutput
+        scene.presentFrame(on: output, sampling: [100])
+
+        let shown = commit(wire, in: scene)
+        let latched = scene.latch(output)
+        let next = commit(wire, in: scene)
+        #expect(scene.client.drainEvents().allSatisfy { $0.objectId != shown.feedback })
+
+        let submission = scene.submit(latched, contributions: [.sampled(100)])
+        let accepted = scene.client.drainEvents()
+        #expect(done(accepted, shown.callback))
+        #expect(!done(accepted, next.callback))
+        #expect(scene.redrawQueued(on: output))
+        let flipped = scene.present(submission, on: output)
+        #expect(presented(flipped, shown.feedback))
+        #expect(flipped.allSatisfy { $0.objectId != next.feedback })
+
+        let following = scene.presentFrame(on: output, sampling: [100])
+        #expect(done(following, next.callback))
+        #expect(presented(following, next.feedback))
+    }
+
+    /// A frame that was never shown gives back what it latched: a replaced
+    /// commit is discarded, and the current one waits for another frame.
+    @Test func aFrameNotShownReleasesItsLatch() throws {
+        let scene = try FrameCallbackScene()
+        let (wire, surface) = try scene.makeSurface()
+        scene.mapWindow(surface)
+        surface.renderClientSurfaceID = 100
+        let output = FrameCallbackScene.leftOutput
+        scene.presentFrame(on: output, sampling: [100])
+
+        let replaced = commit(wire, in: scene)
+        let latched = scene.latch(output)
+        let current = commit(wire, in: scene)
+        #expect(scene.client.drainEvents().allSatisfy { $0.objectId != replaced.feedback })
+        scene.runtime.compositor.releaseFrame(latched)
+        let released = scene.client.drainEvents()
+        #expect(discarded(released, replaced.feedback))
+        #expect(!done(released, replaced.callback))
+
+        let unchanged = scene.latch(output)
+        scene.runtime.compositor.releaseFrame(unchanged)
+        #expect(scene.client.drainEvents().isEmpty)
+        let shown = scene.presentFrame(on: output, sampling: [100])
+        #expect(done(shown, replaced.callback))
+        #expect(done(shown, current.callback))
+        #expect(presented(shown, current.feedback))
+    }
+
+    /// Two outputs compose one commit and their replies come back in the
+    /// other order: its feedback reports the output that paces the surface.
+    @Test func repliesFromTwoOutputsSettleOneCommitOnItsPacingOutput() throws {
+        let scene = try FrameCallbackScene()
+        let (wire, surface) = try scene.makeSurface()
+        scene.mapWindow(surface, at: .init(x: 540, y: 40, width: 200, height: 100))
+        surface.renderClientSurfaceID = 100
+        let (left, right) = (FrameCallbackScene.leftOutput, FrameCallbackScene.rightOutput)
+        surface.presentation.selectOutput(left)
+
+        let shown = commit(wire, in: scene)
+        let leftFrame = scene.latch(left)
+        let rightFrame = scene.latch(right)
+        scene.commit(wire)
+        let rightSubmission = scene.submit(rightFrame, contributions: [.sampled(100)])
+        #expect(!done(scene.client.drainEvents(), shown.callback))
+        let secondary = scene.present(rightSubmission, on: right)
+        #expect(secondary.allSatisfy { $0.objectId != shown.feedback })
+
+        let leftSubmission = scene.submit(leftFrame, contributions: [.sampled(100)])
+        #expect(done(scene.client.drainEvents(), shown.callback))
+        let primary = scene.present(leftSubmission, on: left)
+        let message = try #require(
+            WireMessage.first(primary, object: shown.feedback, opcode: 1))
+        #expect(message.u32(20) == UInt32(leftSubmission))
+        #expect(scene.present(leftSubmission, on: left).isEmpty)
+    }
+
+    /// The renderer names the content it read. A frame composed before the
+    /// latched commit's upload landed shows an earlier one, and cannot
+    /// acknowledge the commit.
+    @Test func aFrameThatReadOtherContentDoesNotAcknowledgeTheLatchedCommit() throws {
+        let scene = try FrameCallbackScene()
+        let (wire, surface) = try scene.makeSurface()
+        scene.mapWindow(surface)
+        surface.renderClientSurfaceID = 100
+        surface.didImportContent(generation: 7)
+        let output = FrameCallbackScene.leftOutput
+        let latest = commit(wire, in: scene)
+        func view(of content: UInt64) -> FrameContribution {
+            var view = FrameContribution.sampled(100)
+            view.content = content
+            return view
+        }
+
+        let early = scene.submit(scene.latch(output), contributions: [view(of: 6)])
+        #expect(!presented(scene.present(early, on: output), latest.feedback))
+        let current = scene.submit(scene.latch(output), contributions: [view(of: 7)])
+        #expect(presented(scene.present(current, on: output), latest.feedback))
+    }
+
+    @Test func destroyingASurfaceSettlesItsLatchedCommitOnce() throws {
+        let scene = try FrameCallbackScene()
+        // Only the client holds the surface once this returns.
+        let wire = try {
+            let (wire, surface) = try scene.makeSurface()
+            scene.mapWindow(surface)
+            surface.renderClientSurfaceID = 100
+            return wire
+        }()
+        let output = FrameCallbackScene.leftOutput
+        let last = commit(wire, in: scene)
+        let latched = scene.latch(output)
+        var request = WireBuilder()
+        request.message(object: wire, opcode: 0) { _ in }
+        scene.client.send(request)
+        scene.client.pump()
+        #expect(discarded(scene.client.drainEvents(), last.feedback))
+
+        let submission = scene.submit(latched, contributions: [.sampled(100)])
+        let events = scene.client.drainEvents() + scene.present(submission, on: output)
+        #expect(events.allSatisfy { $0.objectId != last.feedback && $0.objectId != last.callback })
     }
 }

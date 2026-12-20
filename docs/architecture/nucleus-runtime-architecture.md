@@ -564,14 +564,39 @@ submission. A direct or unchanged frame uses a separate submission
 for copies. Delivery follows copy completion and the
 corresponding presentation. Capture alone never forces composition.
 
-The [backend](../../desktop/compositor/Sources/CompositorRenderRuntime/OutputBackend.swift)
-reports each due output's binding generation, target, revision and
-outcome. The [desktop](../../desktop/compositor/Sources/RenderServerRuntime/Desktop.swift)
-freezes sampled commits synchronously on acceptance. A rejected promotion
-followed by composition contributes one submission. Only a proven
-unchanged image settles motion against an earlier flip. A copy taken for
-a new submission must match that pass. A subsequent frame cannot supply
-its timestamp.
+### Frame requests
+
+The [desktop](../../desktop/compositor/Sources/RenderServerRuntime/Desktop.swift)
+asks its [backend](../../desktop/compositor/Sources/CompositorRenderRuntime/OutputBackend.swift)
+for each frame with one immutable request. It names the output's binding
+and target and leases the scene revision with the lock composition that
+limits it. The backend gives every request exactly one reply: submitted,
+unchanged, blocked, rejected or failed. A submitted frame then reports its
+flip or its discard.
+
+The reports on one output arrive in order. Nothing orders two outputs,
+or a report against what the desktop does meanwhile. The desktop
+therefore [latches](../../desktop/compositor/Sources/CompositorWaylandRuntime/LatchedFrame.swift)
+the commits, callbacks and lock a frame shows when it asks, and settles
+the reply against that latch, never against current state:
+
+- The clock accepts a reply, flip or returned credit only for the request
+  it awaits. Replacing the binding abandons that request and wants its
+  work again. A late reply still drains what its frame held.
+- A frame requested before the lock cannot cover it, however late its
+  acceptance or flip. A scanned-out client buffer never covers it.
+- A commit stays unsettled while a frame that latched it awaits a reply,
+  even once newer commits replace it. Its feedback resolves once.
+- The renderer names the content each view read. A view of other content
+  than the latched commit's does not present that commit.
+- Callbacks committed during composition wait for the next frame.
+
+A rejected promotion followed by composition contributes one submission.
+Only a proven unchanged image settles motion against an earlier flip. A
+copy taken for a new submission must match that pass. A subsequent frame
+cannot supply its timestamp.
+
+### Cursor, topology and publication
 
 Each display gets one [cursor image](../../desktop/compositor/Sources/CompositorServer/CursorPlane.swift)
 in output pixels. Project the hot spot with that display's scale and
@@ -595,8 +620,9 @@ Only application changes the advertised layout. A cleared modeset
 buffer establishes no client timing or session-lock evidence.
 
 The [clock](../../desktop/compositor/Sources/CompositorServer/PresentationClock.swift)
-preserves demand on failure. A blocked output waits for credit from its
-binding. A rejected commit or failed attempt gets up to two automatic
+preserves demand on failure. A blocked output waits for the credit its
+request lacked, and one whose scene could not be published waits for
+room. A rejected commit or failed attempt gets up to two automatic
 retries at least one refresh apart. After that, new content, input or
 output recovery can restart it. Another output can present and sleep
 independently.

@@ -202,7 +202,8 @@ final class RouterSurfaceSceneDriver {
             else { importFailed(surface); return }
             let newId =
                 server.renderService?.importShm(
-                    previousClientSurfaceID: surface.renderClientSurfaceID, upload: upload) ?? 0
+                    previousClientSurfaceID: surface.renderClientSurfaceID, upload: upload,
+                    content: commit.bufferGeneration) ?? 0
 
             guard newId != 0 else {
                 importFailed(surface)
@@ -263,7 +264,7 @@ final class RouterSurfaceSceneDriver {
             let newId = renderService.importDmabuf(
                 Self.renderDmabufImport(
                     previousClientSurfaceID: surface.renderClientSurfaceID,
-                    attrs: attrs,
+                    attrs: attrs, content: commit.bufferGeneration,
                     acquire: commit.aux.syncAcquire,
                     release: use.releasePoint),
                 retired: { use.finish() })
@@ -301,6 +302,7 @@ final class RouterSurfaceSceneDriver {
     static func renderDmabufImport(
         previousClientSurfaceID: UInt32,
         attrs: DmabufAttrs,
+        content: UInt64,
         acquire: RenderSyncPoint?,
         release: RenderSyncPoint?
     ) -> RenderDmabufImport {
@@ -319,6 +321,7 @@ final class RouterSurfaceSceneDriver {
                         stride: plane.stride)
                 }
             },
+            content: content,
             acquire: acquire,
             release: release)
     }

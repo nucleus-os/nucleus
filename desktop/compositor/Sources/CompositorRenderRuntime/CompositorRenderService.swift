@@ -38,9 +38,12 @@ extension CompositorRenderer: CompositorRenderService {
         return fd
     }
 
-    package func importShm(previousClientSurfaceID: UInt32, upload: ClientUpload) -> UInt32 {
+    package func importShm(
+        previousClientSurfaceID: UInt32, upload: ClientUpload, content: UInt64
+    ) -> UInt32 {
         let id = previousClientSurfaceID != 0 ? previousClientSurfaceID : allocSurfaceId()
-        return registerClientUpload(clientSurfaceID: UInt64(id), upload: upload) ? id : 0
+        return registerClientUpload(
+            clientSurfaceID: UInt64(id), upload: upload, content: content) ? id : 0
     }
 
     package func importDmabuf(
@@ -76,7 +79,7 @@ extension CompositorRenderer: CompositorRenderService {
                 height: request.height,
                 drmFormat: request.drmFormat,
                 modifier: request.modifier,
-                planes: planes),
+                planes: planes, content: request.content),
             attachment: attachment, acquire: acquire
         ) ? id : 0
     }

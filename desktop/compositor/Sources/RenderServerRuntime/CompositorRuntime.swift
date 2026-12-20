@@ -813,7 +813,7 @@ final class CompositorRuntime {
     /// fullscreen surfaces each output may scan out directly.
     private func prepareScanout(_ backend: DRMOutputBackend) {
         let facts = desktop.wayland.scanoutFacts()
-        let generations = backend.bindingGenerations
+        let generations = desktop.outputs.bindings
         var offers: [UInt64: ScanoutCandidate] = [:]
         for display in desktop.server.layout.displays {
             guard let generation = generations[display.id], let scene = facts[display.id] else {

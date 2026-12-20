@@ -22,10 +22,11 @@ extension RenderCore {
     }
     /// Display `image`, a GPU-imported client image, as the content of
     /// `clientSurfaceID`. The GPU owns the import; the client's previous content
-    /// retires at the last submission that may sample it.
+    /// retires at the last submission that may sample it. `content` is the
+    /// client's own name for it, which a frame's contributions report.
     package func registerClientSurfaceImage(
         clientSurfaceID: UInt64, image: GPU.ClientImage, width: UInt32, height: UInt32,
-        contentGeneration: UInt64
+        contentGeneration: UInt64, content: UInt64? = nil
     ) -> Bool where GPU: GraphiteImageExchange {
         let commitInstant = telemetryClock.now
         func fail(_ stage: String) -> Bool {
@@ -53,12 +54,19 @@ extension RenderCore {
             width: Int32(width), height: Int32(height), contentRevision: contentGeneration,
             extendedRange: shown.extendedRange)
         dropPendingClientUpload(clientSurfaceID: clientSurfaceID)
+        clientContents[clientSurfaceID] = content
         clientCommitInstants[clientSurfaceID] = commitInstant
         return true
     }
 
     /// The content generation for a fresh client upload.
     package func freshContentGeneration() -> UInt64 { nextGeneration() }
+
+    /// The client's own name for the content `clientSurfaceID`'s texture
+    /// holds, when its client named it.
+    package func clientContent(clientSurfaceID: UInt64) -> UInt64? {
+        clientContents[clientSurfaceID]
+    }
 
     // MARK: - Uploads the GPU owner transfers
 
@@ -73,16 +81,20 @@ extension RenderCore {
     /// Display `upload` as the content of `clientSurfaceID` from the next frame.
     /// The transfer waits for that frame, outside Wayland dispatch; a newer
     /// upload for the surface replaces one still waiting. The upload's
-    /// receipt says what became of it.
+    /// receipt says what became of it. `content` is the client's own name for
+    /// the image, which a frame's contributions report once its transfer is
+    /// submitted.
     @discardableResult
-    package func registerClientUpload(clientSurfaceID: UInt64, upload: ClientUpload) -> Bool
-    where GPU: ClientUploadQueue & GraphiteImageExchange {
+    package func registerClientUpload(
+        clientSurfaceID: UInt64, upload: ClientUpload, content: UInt64? = nil
+    ) -> Bool where GPU: ClientUploadQueue & GraphiteImageExchange {
         let commitInstant = telemetryClock.now
         guard clientSurfaceID != 0, frameDriver != nil else {
             upload.receipt.resolve(.refused)
             return false
         }
-        let pending = PendingClientUpload(upload: upload, generation: nextGeneration())
+        let pending = PendingClientUpload(
+            upload: upload, generation: nextGeneration(), content: content)
         if let replaced = pendingClientUploads.updateValue(pending, forKey: clientSurfaceID) {
             clientUploadStats.coalesced &+= 1
             clientUploadStats.pendingBytes &-= replaced.upload.transferBytes
@@ -179,6 +191,7 @@ extension RenderCore {
                 width: upload.width, height: upload.height,
                 contentRevision: entry.pending.generation,
                 extendedRange: shown.extendedRange)
+            clientContents[id] = entry.pending.content
             clientUploadStats.stagedBytes &+= upload.transferBytes
             clientUploadStats.uploaded &+= 1
         }
@@ -198,6 +211,7 @@ extension RenderCore {
     /// detached). Evicts the registry entry and retires the GPU import.
     package func releaseSurfaceTexture(clientSurfaceID: UInt64) where GPU: GraphiteImageExchange {
         clientCommitInstants[clientSurfaceID] = nil
+        clientContents[clientSurfaceID] = nil
         clientColorSpaces[clientSurfaceID] = nil
         _ = frameDriver?.registry.release(.clientSurface(clientSurfaceID))
         dropPendingClientUpload(clientSurfaceID: clientSurfaceID)

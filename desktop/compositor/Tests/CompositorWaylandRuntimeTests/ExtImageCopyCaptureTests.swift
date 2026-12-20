@@ -262,8 +262,8 @@ private final class SolidPixels: RenderFrameCopyPixels {
             nextSubmission += 1
             copy.onEvent(.presented(directScanout: false, frame: frame, damage: damage))
             frameCopies.noteSubmitted(
-                outputID: ExtImageCopyCaptureTests.outputID, submissionID: submission)
-            frameCopies.renderPassEnded()
+                outputID: ExtImageCopyCaptureTests.outputID, submissionID: submission,
+                frame: frame)
             copy.onEvent(
                 .copied(
                     SolidPixels(

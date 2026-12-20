@@ -129,7 +129,12 @@ package final class VirtualOutputBackend: OutputBackend {
         /// first frame.
         var presentedRevision: UInt64?
         var presentedLockGeneration: UInt64?
-        var blocked = false
+        /// How many frames the output has shown.
+        var shownFrames: UInt64 = 0
+        /// A test keeps the output from taking work.
+        var creditWithheld = false
+        /// The request the output could not take, until it can.
+        var blockedRequest: FrameRequestID?
         /// The commit awaiting its flip.
         var inFlight: Flight?
         /// The latest flip.
@@ -153,8 +158,8 @@ package final class VirtualOutputBackend: OutputBackend {
     private var proposalGeneration: UInt64 = 0
     private var outputGeneration: UInt64 = 0
     private var nextSubmissionID: UInt64 = 1
-    private var lockComposition: [UInt64: Set<UInt32>]?
-    private var lockGeneration: UInt64 = 0
+    /// How many frames the outputs have accepted.
+    package var submittedFrames: UInt64 { nextSubmissionID - 1 }
 
     /// A controlled failure before the next submission. A blocked output
     /// stays blocked until the test returns its credit.
@@ -164,9 +169,58 @@ package final class VirtualOutputBackend: OutputBackend {
     package var interruptNextFrame: [UInt64: Interruption] = [:]
 
     package func returnCredit(_ id: UInt64) {
-        guard let output = attached[id], output.blocked else { return }
-        attached[id]?.blocked = false
-        presentationSink?.outputReady(outputID: id, generation: output.generation)
+        guard attached[id]?.creditWithheld == true else { return }
+        attached[id]?.creditWithheld = false
+        reportReady(id)
+    }
+
+    /// The reply to each output's latest request, as the backend made it.
+    package private(set) var replies: [UInt64: OutputFrameReply] = [:]
+
+    private typealias Report = @MainActor (any OutputPresentationSink) -> Void
+    /// The reports of the outputs a test holds, oldest first.
+    private var heldReports: [UInt64: [Report]] = [:]
+
+    /// Keep `outputID`'s reports, as an owner on another executor delivers
+    /// them: the backend goes on composing and flipping, and the desktop
+    /// learns of it when the test releases them.
+    package func holdReports(on outputID: UInt64) {
+        if heldReports[outputID] == nil { heldReports[outputID] = [] }
+    }
+
+    /// How many of `outputID`'s reports wait.
+    package func heldReportCount(on outputID: UInt64) -> Int {
+        heldReports[outputID]?.count ?? 0
+    }
+
+    /// Deliver the oldest `count` of `outputID`'s reports in the order the
+    /// backend made them and hold the rest, or deliver all and stop holding.
+    package func releaseReports(on outputID: UInt64, first count: Int? = nil) {
+        var remaining = count ?? .max
+        while remaining > 0, let presentationSink, let oldest = heldReports[outputID]?.first {
+            heldReports[outputID]?.removeFirst()
+            remaining -= 1
+            oldest(presentationSink)
+        }
+        if count == nil { heldReports[outputID] = nil }
+    }
+
+    private func report(on outputID: UInt64, _ report: @escaping Report) {
+        if heldReports[outputID] != nil {
+            heldReports[outputID]?.append(report)
+        } else if let presentationSink {
+            report(presentationSink)
+        }
+    }
+
+    /// Return the credit `outputID` blocked a request for, once nothing
+    /// keeps it from taking one.
+    private func reportReady(_ outputID: UInt64) {
+        guard let output = attached[outputID], output.inFlight == nil, !output.creditWithheld,
+            let request = output.blockedRequest
+        else { return }
+        attached[outputID]?.blockedRequest = nil
+        report(on: outputID) { $0.outputReady(outputID: outputID, request: request) }
     }
 
     /// Outputs whose attach fails, as a connector that rejects its mode does.
@@ -317,9 +371,11 @@ package final class VirtualOutputBackend: OutputBackend {
             applied.remove(id)
             presenter?.detach(id)
             if let submissionID = output.inFlight?.submissionID {
-                presentationSink?.outputPresentationDiscarded(
-                    outputID: id, outputGeneration: output.generation,
-                    submissionID: submissionID)
+                report(on: id) {
+                    $0.outputPresentationDiscarded(
+                        outputID: id, outputGeneration: output.generation,
+                        submissionID: submissionID)
+                }
             }
         }
         return .complete
@@ -423,40 +479,31 @@ package final class VirtualOutputBackend: OutputBackend {
         return output.output.adaptiveSyncCapable && (output.attachment.adaptiveSync ?? true)
     }
 
-    package func setLockComposition(_ perOutput: [UInt64: Set<UInt32>]?) {
-        if lockComposition != perOutput { lockGeneration &+= 1 }
-        lockComposition = perOutput
-        presenter?.renderer.setLockComposition(perOutput)
+    package func render(_ request: OutputFrameRequest) {
+        let reply = OutputFrameReply(request: request.id, result: result(of: request))
+        replies[request.outputID] = reply
+        report(on: request.outputID) { $0.outputReplied(reply) }
     }
 
-    package func renderOutputs(_ presentations: [UInt64: UInt64]) -> [UInt64: OutputAttempt] {
-        var attempts: [UInt64: OutputAttempt] = [:]
-        for (id, targetNs) in presentations.sorted(by: { $0.value < $1.value }) {
-            guard applied.contains(id), let output = attached[id] else {
-                attempts[id] = OutputAttempt(
-                    generation: nil, targetNs: targetNs, revision: nil,
-                    outcome: .failed(.unavailable))
-                continue
-            }
-            store.evaluateAnimations(atPresentationNs: targetNs)
-            let revision = store.revision
-            let outcome = render(id, output: output, targetNs: targetNs)
-            attempts[id] = OutputAttempt(
-                generation: output.generation, targetNs: targetNs, revision: revision,
-                outcome: outcome)
-        }
-        return attempts
-    }
+    package func releaseSceneBaseline() { presenter?.renderer.releaseSceneBaseline() }
 
-    private func render(
-        _ id: UInt64, output original: Attached, targetNs: UInt64
-    ) -> OutputRenderOutcome {
-        var output = original
-        guard output.inFlight == nil, !output.blocked else { return .blocked }
-        switch interruptNextFrame.removeValue(forKey: id) {
-        case .blocked:
-            attached[id]?.blocked = true
+    private func result(of request: OutputFrameRequest) -> OutputFrameReply.Result {
+        let id = request.outputID
+        let scene = request.publication.scene
+        presenter?.renderer.adopt(request.publication)
+        guard applied.contains(id), var output = attached[id],
+            output.generation == request.outputGeneration
+        else { return .failed(.unavailable) }
+        output.blockedRequest = nil
+        let interruption = interruptNextFrame.removeValue(forKey: id)
+        if case .blocked = interruption { output.creditWithheld = true }
+        guard output.inFlight == nil, !output.creditWithheld else {
+            output.blockedRequest = request.id
+            attached[id] = output
             return .blocked
+        }
+        switch interruption {
+        case .blocked: preconditionFailure("the output withholds its credit")
         case .failed(let stage): return .failed(stage)
         case .rejected: return .rejected
         case nil: break
@@ -467,30 +514,36 @@ package final class VirtualOutputBackend: OutputBackend {
         var compiled: UInt64 = 0
         if let presenter {
             let start = DesktopTimeSource.monotonicNowNs()
-            let frame = presenter.renderOutput(id)
-            guard frame.outcome == .submitted else { return frame.outcome }
+            let frame = presenter.renderOutput(id, adopted: request.publication)
+            switch frame.outcome {
+            case .submitted: break
+            case .unchanged: return .unchanged
+            case .rejected: return .rejected
+            case .failed(let stage): return .failed(stage)
+            // An attached output without a commit in flight has its target.
+            case .blocked: preconditionFailure("an offscreen output refused work")
+            }
             presenter.renderer.waitForGpuIdle()
             measuredCostNs = DesktopTimeSource.monotonicNowNs() &- start
             contributions = frame.contributions
             compiled = presenter.renderer.lastFrameCompiledPipelines
+            output.shownFrames = presenter.renderer.shownFrame(outputID: id)
         } else {
             let cursor = (x: server.events.cursorX, y: server.events.cursorY)
             let cursorMoved =
                 showsCursorOnPlane(outputID: id)
                 && (output.presentedCursor.map { $0 != cursor } ?? true)
             guard
-                output.presentedRevision != store.revision || lockComposition != nil
-                    || output.presentedLockGeneration != lockGeneration || cursorMoved
+                output.presentedRevision != scene.revision || scene.lockComposition != nil
+                    || output.presentedLockGeneration != scene.lockGeneration || cursorMoved
                     || output.desiredImage != output.presentedImage
             else { return .unchanged }
             output.presentedImage = output.desiredImage
             if showsCursorOnPlane(outputID: id) { output.presentedCursor = cursor }
+            output.shownFrames &+= 1
             let attachment = output.attachment
-            let lockContexts = lockComposition.map {
-                Set(($0[id] ?? []).map { ContextID(raw: $0) })
-            }
             contributions = FrameSampling.contributions(
-                tree: store.snapshot(),
+                tree: scene.tree,
                 outputID: id,
                 logicalRect: GlobalLogicalRect(
                     x: attachment.logicalX, y: attachment.logicalY,
@@ -499,27 +552,26 @@ package final class VirtualOutputBackend: OutputBackend {
                     width: attachment.mode.mode.pixelWidth,
                     height: attachment.mode.mode.pixelHeight),
                 fractionalScale: attachment.fractionalScale,
-                lockContexts: lockContexts)
+                lockContexts: scene.allowedContexts(on: id))
         }
         let submissionID = nextSubmissionID
         nextSubmissionID &+= 1
         output.inFlight = flight(
-            of: output, submissionID: submissionID, targetNs: targetNs,
+            of: output, submissionID: submissionID, targetNs: request.targetNs,
             measuredCostNs: measuredCostNs)
-        output.presentedRevision = store.revision
-        output.presentedLockGeneration = lockGeneration
+        output.presentedRevision = scene.revision
+        output.presentedLockGeneration = scene.lockGeneration
         attached[id] = output
         if presenter == nil,
             applied.allSatisfy({ attached[$0]?.presentedRevision == store.revision })
         {
             store.markPresented()
         }
-        presentationSink?.outputSubmitted(
+        return .submitted(
             OutputSubmission(
                 outputID: id, outputGeneration: output.generation,
-                submissionID: submissionID, contributions: contributions,
-                compiledPipelines: compiled))
-        return .submitted
+                submissionID: submissionID, acceptedNs: nowNs, shownFrame: output.shownFrames,
+                contributions: contributions, compiledPipelines: compiled))
     }
 
     // MARK: The cursor plane
@@ -549,7 +601,7 @@ package final class VirtualOutputBackend: OutputBackend {
         output.presentedCursor = (x, y)
         output.presentedImage = output.desiredImage
         attached[outputID] = output
-        presentationSink?.outputCursorSubmitted(outputID: outputID)
+        report(on: outputID) { $0.outputCursorSubmitted(outputID: outputID) }
         cursorCommits.append(
             CursorCommit(outputID: outputID, commitNs: nowNs, presentationNs: nil, x: x, y: y))
         return true
@@ -614,24 +666,25 @@ package final class VirtualOutputBackend: OutputBackend {
             output.sequence &+= 1
             attached[id] = output
             if let submissionID = flip.submissionID {
-                presentationSink?.outputPresented(
-                    OutputPresentation(
-                        outputID: id, outputGeneration: output.generation,
-                        submissionID: submissionID, presentationNs: flip.presentationNs,
-                        sequence: output.sequence, variableRefresh: flip.variableRefresh,
-                        hardwareFlip: false, readyNs: flip.readyNs))
+                let presentation = OutputPresentation(
+                    outputID: id, outputGeneration: output.generation,
+                    submissionID: submissionID, presentationNs: flip.presentationNs,
+                    sequence: output.sequence, variableRefresh: flip.variableRefresh,
+                    hardwareFlip: false, readyNs: flip.readyNs)
+                report(on: id) { $0.outputPresented(presentation) }
             } else {
                 if let index = cursorCommits.lastIndex(where: {
                     $0.outputID == id && $0.presentationNs == nil
                 }) {
                     cursorCommits[index].presentationNs = flip.presentationNs
                 }
-                presentationSink?.outputCursorPresented(
-                    outputID: id, presentationNs: flip.presentationNs, sequence: output.sequence)
+                let sequence = output.sequence
+                report(on: id) {
+                    $0.outputCursorPresented(
+                        outputID: id, presentationNs: flip.presentationNs, sequence: sequence)
+                }
             }
-            if !output.blocked {
-                presentationSink?.outputReady(outputID: id, generation: output.generation)
-            }
+            reportReady(id)
         }
         time.advance(toNanoseconds: nanoseconds)
     }

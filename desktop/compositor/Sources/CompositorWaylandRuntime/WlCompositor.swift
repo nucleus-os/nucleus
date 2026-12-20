@@ -208,40 +208,83 @@ final class WlCompositor {
         if sawDead { compactDeadSurfaces() }
     }
 
+    /// Freeze what a frame for `outputID` may show: every surface's commit,
+    /// and the callbacks the frame answers. `shownRootSurfaceIDs` are the
+    /// window surfaces the output shows; their subsurfaces and popups are
+    /// shown with them.
+    func latchFrame(
+        outputID: UInt64, shownRootSurfaceIDs: Set<UInt32>, lockGeneration: UInt64?
+    ) -> LatchedFrame {
+        var contents: [UInt32: LatchedFrame.Surface] = [:]
+        var callbacks: [LatchedFrame.Surface] = []
+        for surface in surfaces.lazy.compactMap(\.surface) {
+            let state = surface.presentation
+            guard state.currentCommitID != 0 else { continue }
+            let hasContent = surface.renderClientSurfaceID != 0
+            let latched = LatchedFrame.Surface(
+                id: surface.id, presentation: state,
+                commitID: hasContent ? state.latch(outputID: outputID) : state.currentCommitID,
+                content: surface.renderContentGeneration)
+            if hasContent { contents[surface.renderClientSurfaceID] = latched }
+            if state.wantsCallback,
+                shownRootSurfaceIDs.contains(rootSurface(of: surface).objectId)
+            {
+                callbacks.append(latched)
+            }
+        }
+        return LatchedFrame(
+            outputID: outputID, lockGeneration: lockGeneration, contents: contents,
+            callbacks: callbacks)
+    }
+
+    /// The frame that latched `latched` showed nothing: its commits and
+    /// callbacks wait for another.
+    func releaseFrame(_ latched: LatchedFrame) {
+        settle(latched, sampled: [:])
+    }
+
+    private func settle(_ latched: LatchedFrame, sampled: [UInt32: SubmittedFrameKey]) {
+        for (renderID, surface) in latched.contents {
+            surface.presentation.settleLatch(
+                of: surface.commitID, outputID: latched.outputID, sampledBy: sampled[renderID])
+        }
+    }
+
     /// Freeze the exact applied commits sampled by an accepted KMS submission.
     /// Page-flip completion consumes this immutable record and never scans mutable
     /// live-surface targeting state.
-    ///
-    /// `shownRootSurfaceIDs` are the window surfaces the frame showed on the
-    /// output; their subsurfaces and popups are shown with them.
     func submitFrame(
-        outputID: UInt64,
+        _ latched: LatchedFrame,
         outputGeneration: UInt64,
         submissionID: UInt64,
         contributions: [FrameContribution],
-        shownRootSurfaceIDs: Set<UInt32>,
         clientDriven: Bool = false
     ) {
+        let outputID = latched.outputID
         let key = SubmittedFrameKey(
             outputID: outputID, outputGeneration: outputGeneration, submissionID: submissionID)
         var sampled: [PresentedSurfaceCommit] = []
+        var acknowledged: [UInt32: SubmittedFrameKey] = [:]
         let appearances = Dictionary(grouping: contributions, by: \.clientSurfaceID)
         sampled.reserveCapacity(appearances.count)
-        // Acceptance is synchronous with the latch. Freeze the commit
-        // and attachment here before a later update can reuse the handle.
+        // The latch names the commit. The renderer names the content it
+        // read, which is another commit's when an upload was still waiting
+        // or a newer one had replaced it.
         for (clientSurfaceID, views) in appearances where clientSurfaceID != 0 {
             guard let renderID = UInt32(exactly: clientSurfaceID),
-                let surface = surface(renderClientSurfaceID: renderID),
-                let commitID = surface.presentation.noteSampled(key)
+                let surface = latched.contents[renderID],
+                views.allSatisfy({ $0.content == nil || $0.content == surface.content })
             else { continue }
+            let commitID = surface.commitID
+            acknowledged[renderID] = key
             if Trace.enabled {
                 let zone = Trace.beginZone("desktop.sample")
                 Trace.plot("frame.output", outputID)
                 Trace.plot("frame.generation", outputGeneration)
                 Trace.plot("frame.submission", submissionID)
-                Trace.plot("frame.surface", UInt64(surface.objectId))
+                Trace.plot("frame.surface", UInt64(surface.id.rawValue))
                 Trace.plot("frame.commit", commitID)
-                Trace.plot("frame.content", surface.renderContentGeneration)
+                Trace.plot("frame.content", surface.content)
                 Trace.plot("frame.views", UInt64(views.count))
                 Trace.plot("frame.backdrop", UInt64(views.contains { $0.backdropInput } ? 1 : 0))
                 zone.end()
@@ -249,22 +292,22 @@ final class WlCompositor {
             sampled.append(
                 PresentedSurfaceCommit(
                     surfaceID: surface.id, commitID: commitID,
-                    attachment: surface.renderContentGeneration, views: views))
+                    attachment: surface.content, views: views))
         }
+        settle(latched, sampled: acknowledged)
         sampled.sort {
             if $0.surfaceID != $1.surfaceID {
                 return $0.surfaceID < $1.surfaceID
             }
             return $0.commitID < $1.commitID
         }
-        let shown = shownSurfaceIDs(rootSurfaceIDs: shownRootSurfaceIDs)
         let submittedNs = contentClockNow()
-        for surfaceID in shown {
-            guard let state = surface(id: surfaceID.rawValue)?.presentation,
-                state.pacingOutput == nil || state.pacingOutput == outputID
-            else { continue }
-            estimates[surfaceID] = nil
-            state.completeFrameCallbacks(timestampNs: submittedNs)
+        for waiting in latched.callbacks {
+            let state = waiting.presentation
+            guard state.pacingOutput == nil || state.pacingOutput == outputID else { continue }
+            estimates[waiting.id] = nil
+            state.completeFrameCallbacks(through: waiting.commitID, timestampNs: submittedNs)
+            requestNextFrame(for: waiting)
         }
         submittedFrames[key] = SubmittedOutputFrame(
             outputID: outputID,
@@ -324,8 +367,20 @@ final class WlCompositor {
         }
     }
 
+    /// A commit that followed `latched` while its frame was being composed
+    /// asks for the frame that answers its own callbacks.
+    func requestNextFrame(for latched: LatchedFrame.Surface) {
+        guard latched.presentation.wantsCallback,
+            let surface = surface(id: latched.id.rawValue),
+            surface.presentation === latched.presentation
+        else { return }
+        requestFrames(showing: surface)
+    }
+
     /// Request a clock opportunity. Damage independently schedules every
-    /// output affected by an edit.
+    /// output affected by an edit. While the chosen output composes, its
+    /// frame answers the callbacks it latched and its reply asks again for
+    /// the rest.
     func requestFrames(showing surface: WlSurface) {
         let visible = displaysShowing(surface).filter {
             !$0.clock.suspended && !preparedOutputRemovals.contains($0.id)

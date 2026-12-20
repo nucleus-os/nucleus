@@ -61,45 +61,49 @@ private final class CopyScene {
         for id in [first, second] {
             scene.event(.presented(directScanout: false, frame: 1, damage: nil), for: id)
         }
-        scene.scheduler.noteSubmitted(outputID: CopyScene.output, submissionID: 1)
-        scene.scheduler.renderPassEnded()
+        scene.scheduler.noteSubmitted(outputID: CopyScene.output, submissionID: 1, frame: 1)
         #expect(calls == [1])
         scene.scheduler.cancel(first)
     }
 
-    @Test func aReplacementOutputCannotInheritASubmission() {
+    @Test func aReplacementOutputCannotInheritASubmission() throws {
         let scene = CopyScene()
         var calls = 0
         let old = scene.copy { calls += 1 }
-        scene.event(.presented(directScanout: false, frame: 1, damage: nil), for: old)
-        scene.scheduler.noteSubmitted(outputID: CopyScene.output, submissionID: 1)
+        scene.event(.presented(directScanout: false, frame: 9, damage: nil), for: old)
         scene.scheduler.outputRemoved(CopyScene.output)
-        let next = scene.copy { calls += 1 }
-        scene.event(.presented(directScanout: false, frame: 2, damage: nil), for: next)
-        scene.scheduler.renderPassEnded()
         #expect(scene.delivered[old].map { $0 == nil } == true)
-        #expect(scene.delivered[next].map { $0 == nil } == true)
+
+        // The replacement counts its frames from one again, and the old
+        // binding's reply still comes.
+        let next = scene.copy { calls += 1 }
+        scene.event(.presented(directScanout: false, frame: 1, damage: nil), for: next)
+        scene.event(.copied(nil), for: next)
+        scene.scheduler.noteSubmitted(outputID: CopyScene.output, submissionID: 1, frame: 9)
+        scene.scheduler.notePresented(
+            outputID: CopyScene.output, submissionID: 1, presentationNs: 1_000, sequence: 1)
+        #expect(scene.delivered[next] == nil)
         #expect(calls == 0)
+
+        scene.scheduler.noteSubmitted(outputID: CopyScene.output, submissionID: 2, frame: 1)
+        scene.scheduler.notePresented(
+            outputID: CopyScene.output, submissionID: 2, presentationNs: 2_000, sequence: 1)
+        let delivered = try #require(scene.delivered[next] ?? nil)
+        #expect(delivered.presentation?.presentationNs == 2_000)
+        #expect(calls == 1)
     }
 
-    /// The backend reports the frame's submission inside the pass, before or
-    /// after the renderer reports the copy as taken: either way the copy
-    /// carries that submission's presentation.
-    @Test(arguments: [true, false])
-    func aCopyCarriesThePresentationOfTheFrameThatTookIt(submissionFirst: Bool) throws {
+    @Test func aCopyCarriesThePresentationOfTheFrameThatTookIt() throws {
         let scene = CopyScene()
-        let id = scene.copy()
+        var taken = 0
+        let id = scene.copy { taken += 1 }
         #expect(scene.server.layout.display(id: CopyScene.output)?.clock.hasDemand == true)
 
-        if submissionFirst {
-            scene.scheduler.noteSubmitted(outputID: CopyScene.output, submissionID: 7)
-            scene.event(.presented(directScanout: true, frame: 1, damage: nil), for: id)
-        } else {
-            scene.event(.presented(directScanout: true, frame: 1, damage: nil), for: id)
-            scene.scheduler.noteSubmitted(outputID: CopyScene.output, submissionID: 7)
-        }
-        scene.scheduler.renderPassEnded()
+        scene.event(.presented(directScanout: true, frame: 1, damage: nil), for: id)
         scene.event(.copied(nil), for: id)
+        #expect(taken == 0)
+        scene.scheduler.noteSubmitted(outputID: CopyScene.output, submissionID: 7, frame: 1)
+        #expect(taken == 1)
         #expect(scene.delivered[id] == nil)
 
         scene.scheduler.notePresented(
@@ -110,34 +114,44 @@ private final class CopyScene {
         #expect(delivered.directScanout)
     }
 
-    @Test func aCopyWithoutASubmissionCannotBorrowAnotherFramesTime() {
+    /// A frame's reply can come after its copy is ready and after an earlier
+    /// frame flips: only its own submission times it. A copy whose frame
+    /// never had a reply fails at the next one.
+    @Test func aCopyCannotBorrowAnotherFramesTime() throws {
         let scene = CopyScene()
-        scene.scheduler.noteSubmitted(outputID: CopyScene.output, submissionID: 2)
-        scene.scheduler.renderPassEnded()
-
+        let lost = scene.copy()
+        scene.event(.presented(directScanout: false, frame: 2, damage: nil), for: lost)
+        scene.event(.copied(nil), for: lost)
         let id = scene.copy()
-        scene.event(.presented(directScanout: false, frame: 1, damage: nil), for: id)
-        scene.scheduler.renderPassEnded()
+        scene.event(.presented(directScanout: false, frame: 3, damage: nil), for: id)
         scene.event(.copied(nil), for: id)
-        scene.scheduler.notePresented(
-            outputID: CopyScene.output, submissionID: 2, presentationNs: 1_000, sequence: 10)
-        #expect(scene.delivered[id].map { $0 == nil } == true)
 
-        scene.scheduler.noteSubmitted(outputID: CopyScene.output, submissionID: 3)
-        scene.scheduler.renderPassEnded()
+        scene.scheduler.noteSubmitted(outputID: CopyScene.output, submissionID: 1, frame: 1)
+        scene.scheduler.notePresented(
+            outputID: CopyScene.output, submissionID: 1, presentationNs: 1_000, sequence: 10)
+        #expect(scene.delivered.isEmpty)
+
+        scene.scheduler.noteSubmitted(outputID: CopyScene.output, submissionID: 3, frame: 3)
+        #expect(scene.delivered[lost].map { $0 == nil } == true)
         scene.scheduler.notePresented(
             outputID: CopyScene.output, submissionID: 3, presentationNs: 2_000, sequence: 11)
-        #expect(scene.delivered[id].map { $0 == nil } == true)
+        let delivered = try #require(scene.delivered[id] ?? nil)
+        #expect(
+            delivered.presentation == FrameCopyPresentation(sequence: 11, presentationNs: 2_000))
     }
 
-    /// A pass that draws nothing new copies what the output shows: its
+    /// A frame that draws nothing new copies what the output shows: its
     /// latest presentation.
     @Test func anUnchangedFrameCarriesTheShownPresentation() throws {
         let scene = CopyScene()
         scene.scheduler.notePresented(
             outputID: CopyScene.output, submissionID: 1, presentationNs: 9_000, sequence: 4)
-        let id = scene.copy()
+        var taken = 0
+        let id = scene.copy { taken += 1 }
         scene.event(.unchanged(frame: 1), for: id)
+        #expect(taken == 0)
+        scene.scheduler.noteUnchanged(outputID: CopyScene.output)
+        #expect(taken == 1)
         scene.event(.copied(nil), for: id)
         let delivered = try #require(scene.delivered[id] ?? nil)
         #expect(delivered.presentation == FrameCopyPresentation(sequence: 4, presentationNs: 9_000))
@@ -148,8 +162,7 @@ private final class CopyScene {
         let scene = CopyScene()
         let id = scene.copy()
         scene.event(.presented(directScanout: false, frame: 1, damage: nil), for: id)
-        scene.scheduler.noteSubmitted(outputID: CopyScene.output, submissionID: 5)
-        scene.scheduler.renderPassEnded()
+        scene.scheduler.noteSubmitted(outputID: CopyScene.output, submissionID: 5, frame: 1)
         scene.event(.copied(nil), for: id)
         scene.scheduler.noteDiscarded(outputID: CopyScene.output, submissionID: 5)
         let delivered = try #require(scene.delivered[id] ?? nil)
@@ -229,8 +242,7 @@ private final class CopyScene {
         let id = scene.copy()
         let changed = [RenderCaptureRegion(x: 1, y: 2, width: 3, height: 4)]
         scene.event(.presented(directScanout: false, frame: 8, damage: changed), for: id)
-        scene.scheduler.noteSubmitted(outputID: CopyScene.output, submissionID: 1)
-        scene.scheduler.renderPassEnded()
+        scene.scheduler.noteSubmitted(outputID: CopyScene.output, submissionID: 1, frame: 8)
         scene.event(.copied(nil), for: id)
         scene.scheduler.notePresented(
             outputID: CopyScene.output, submissionID: 1, presentationNs: 1, sequence: 1)

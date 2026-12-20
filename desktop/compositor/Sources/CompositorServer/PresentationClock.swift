@@ -18,6 +18,15 @@ package struct RedrawReasons: OptionSet, Sendable, Equatable {
     package static let frameCallback = Self(rawValue: 1 << 9)
 }
 
+/// Names one frame a clock asked its backend for. The desktop issues each
+/// once, across every output and binding, so a late reply can settle only
+/// the request it answers, never one made after it on a replaced output.
+package struct FrameRequestID: Hashable, Sendable {
+    package let serial: UInt64
+
+    package init(serial: UInt64) { self.serial = serial }
+}
+
 /// One output's frame clock: when its next frame presents, and when the
 /// compositor must start composing it to make that presentation.
 ///
@@ -38,6 +47,8 @@ package struct RedrawReasons: OptionSet, Sendable, Equatable {
 /// When a frame was composed, against the presentation it aimed at, on
 /// `CLOCK_MONOTONIC`.
 package struct FrameTiming: Sendable, Equatable {
+    /// The request that asked the backend for the frame.
+    package let request: FrameRequestID
     /// First redraw request consumed at this tick. Timer-only frames have none.
     package var requestedNs: UInt64?
     /// When the clock selected this target and the earliest permitted start.
@@ -64,9 +75,10 @@ package struct FrameTiming: Sendable, Equatable {
     package var presentationNs: UInt64?
 
     init(
-        requestedNs: UInt64?, armedNs: UInt64, earliestNs: UInt64, previousCutoffNs: UInt64?,
-        targetNs: UInt64, scheduledNs: UInt64, latchNs: UInt64
+        request: FrameRequestID, requestedNs: UInt64?, armedNs: UInt64, earliestNs: UInt64,
+        previousCutoffNs: UInt64?, targetNs: UInt64, scheduledNs: UInt64, latchNs: UInt64
     ) {
+        self.request = request
         self.requestedNs = requestedNs
         self.armedNs = armedNs
         self.earliestNs = earliestNs
@@ -151,19 +163,27 @@ package struct PresentationClock: Sendable {
             targetNs: UInt64, tickNs: UInt64, armedNs: UInt64, earliestNs: UInt64,
             previousCutoffNs: UInt64?
         )?
-    /// The frame being composed: when it latched and what it aims at.
+    /// The frame being composed: its request, when it latched and what it
+    /// aims at. Only a reply to that request settles it.
     package private(set) var composing: FrameTiming?
     private var composingDemand: RedrawReasons = []
     package var composingClientUpdate: Bool {
         composingDemand.contains(.surfaceDamage)
             && composingDemand.subtracting([.surfaceDamage, .frameCallback]).isEmpty
     }
-    private var waitingGeneration: UInt64?
+    /// What must come back before the clock asks for another frame.
+    package enum Credit: Sendable, Equatable {
+        /// The output's binding can take the work it blocked as this request.
+        case binding(FrameRequestID)
+        /// The scene can be published again.
+        case publication
+    }
+    package private(set) var awaiting: Credit?
     private var consecutiveFailures = 0
     private var retryAfterNs: UInt64?
-    /// Acknowledged by a submission or a proven unchanged image. Other
-    /// outputs may still need the same revision.
-    package var acknowledgedRevision: UInt64?
+    /// The scene revision a submission or a proven unchanged image last
+    /// showed here. Other outputs may still need the same revision.
+    package private(set) var acknowledgedRevision: UInt64?
     /// The timing of the latest frame that presented.
     package private(set) var lastPresented: FrameTiming?
     /// The commit awaiting its flip.
@@ -298,7 +318,7 @@ package struct PresentationClock: Sendable {
     package mutating func request(_ reasons: RedrawReasons, nowNs: UInt64) {
         guard !reasons.isEmpty else { return }
         if !reasons.intersection([.outputChange, .recovery]).isEmpty {
-            waitingGeneration = nil
+            awaiting = nil
             resetRetry()
         } else if consecutiveFailures > 2,
             !reasons.intersection([.surfaceDamage, .lockTransition, .shellOverlay, .cursor]).isEmpty
@@ -326,13 +346,14 @@ package struct PresentationClock: Sendable {
         arm(nowNs: nowNs)
     }
 
-    /// Compose the armed frame if its deadline has come. Returns the
-    /// presentation it aims at.
-    package mutating func tick(nowNs: UInt64) -> UInt64? {
+    /// Compose the armed frame as `request` if its deadline has come.
+    /// Returns the presentation it aims at.
+    package mutating func tick(nowNs: UInt64, as request: FrameRequestID) -> UInt64? {
         guard let frame = armed, nowNs >= frame.tickNs else { return nil }
         armed = nil
         composing = FrameTiming(
-            requestedNs: requestedNs, armedNs: frame.armedNs, earliestNs: frame.earliestNs,
+            request: request, requestedNs: requestedNs, armedNs: frame.armedNs,
+            earliestNs: frame.earliestNs,
             previousCutoffNs: frame.previousCutoffNs, targetNs: frame.targetNs,
             scheduledNs: frame.tickNs, latchNs: nowNs)
         composingDemand = demand.isEmpty ? .timer : demand
@@ -347,60 +368,102 @@ package struct PresentationClock: Sendable {
         composing?.sceneNs = nowNs
     }
 
-    /// The composed frame was committed, having compiled
-    /// `compiledPipelines` GPU pipelines. Returns its serial.
-    package mutating func submitted(nowNs: UInt64, compiledPipelines: UInt64) -> UInt64 {
-        var timing =
-            composing
-            ?? FrameTiming(
-                requestedNs: nil, armedNs: 0, earliestNs: 0, previousCutoffNs: nil,
-                targetNs: 0, scheduledNs: 0, latchNs: 0)
-        timing.commitNs = nowNs
+    // MARK: Replies
+
+    // Each settles the frame being composed only as the reply to its own
+    // request, and returns whether it did. A reply to an abandoned request
+    // changes nothing here.
+
+    /// The display accepted `request` at `acceptedNs`, showing `revision`,
+    /// having compiled `compiledPipelines` GPU pipelines.
+    @discardableResult
+    package mutating func submitted(
+        _ request: FrameRequestID, revision: UInt64, acceptedNs: UInt64,
+        compiledPipelines: UInt64
+    ) -> Bool {
+        guard var timing = composing, timing.request == request else { return false }
+        timing.commitNs = acceptedNs
         timing.compiledPipelines = compiledPipelines
         resetRetry()
         composing = nil
+        acknowledgedRevision = revision
         submittedSerial &+= 1
         flight = .frame(serial: submittedSerial, timing: timing)
         // The commit carries the cursor where it is now.
         cursorPending = false
-        return submittedSerial
+        return true
     }
 
-    /// A proven unchanged frame leaves the output showing its latest flip.
-    package mutating func unchanged(nowNs: UInt64) {
-        guard let unchanged = composing else { return }
+    /// A proven unchanged frame leaves the output showing its latest flip,
+    /// which is also what `revision` shows.
+    @discardableResult
+    package mutating func unchanged(
+        _ request: FrameRequestID, revision: UInt64, nowNs: UInt64
+    ) -> Bool {
+        guard let unchanged = composing, unchanged.request == request else { return false }
         resetRetry()
         composing = nil
+        acknowledgedRevision = revision
         lastUnchangedNs = unchanged.latchNs
         arm(nowNs: nowNs)
+        return true
     }
 
-    /// Hold the newest work until the binding returns its credit. Requests
-    /// coalesce even when the tree continues to animate on other outputs.
-    package mutating func blocked(generation: UInt64) {
+    /// Hold the newest work until the binding returns the credit `request`
+    /// lacked. Requests coalesce even when the tree continues to animate on
+    /// other outputs.
+    @discardableResult
+    package mutating func blocked(_ request: FrameRequestID) -> Bool {
+        guard composing?.request == request else { return false }
         restoreDemand()
-        waitingGeneration = generation
+        awaiting = .binding(request)
+        return true
     }
 
-    package mutating func ready(generation: UInt64, nowNs: UInt64) {
-        guard waitingGeneration == generation else { return }
-        waitingGeneration = nil
+    /// The scene for `request` could not be published: hold the newest work
+    /// until the store has room for it.
+    package mutating func publicationDenied(_ request: FrameRequestID) {
+        guard composing?.request == request else { return }
+        restoreDemand()
+        awaiting = .publication
+    }
+
+    /// `credit` came back. Credit for another request releases nothing.
+    package mutating func credited(_ credit: Credit, nowNs: UInt64) {
+        guard awaiting == credit else { return }
+        awaiting = nil
         arm(nowNs: nowNs)
     }
 
     /// No flip will arrive. Permit two autonomous retries on successive
     /// refresh opportunities, then wait for new input or device recovery.
-    package mutating func retry(nowNs: UInt64) {
+    @discardableResult
+    package mutating func retry(_ request: FrameRequestID, nowNs: UInt64) -> Bool {
+        guard composing?.request == request else { return false }
         restoreDemand()
         consecutiveFailures += 1
         retryAfterNs = nowNs &+ refreshNs
         arm(nowNs: nowNs)
+        return true
+    }
+
+    /// The output's binding was replaced. The request, the flip and the
+    /// credit the old one still owes settle nothing here: the new one has
+    /// shown no frame, and what the old one was composing is wanted again.
+    package mutating func rebound(nowNs: UInt64) {
+        restoreDemand()
+        awaiting = nil
+        flight = nil
+        acknowledgedRevision = nil
+        arm(nowNs: nowNs)
     }
 
     private mutating func restoreDemand() {
+        guard let composing else { return }
         demand.formUnion(composingDemand)
-        requestedNs = composing?.requestedNs ?? requestedNs
-        composing = nil
+        composingDemand = []
+        requestedNs = composing.requestedNs ?? requestedNs
+        self.composing = nil
     }
 
     private mutating func resetRetry() {
@@ -410,13 +473,23 @@ package struct PresentationClock: Sendable {
 
     // MARK: Flips
 
-    /// The committed frame presented at `presentationNs`. `readyNs` is when
-    /// it was ready to flip: its commit, or its render's completion if
-    /// later.
+    /// Whether the commit in flight is the frame composed for `request`.
+    package func awaitsFlip(of request: FrameRequestID) -> Bool {
+        guard case .frame(_, let timing) = flight else { return false }
+        return timing.request == request
+    }
+
+    /// The frame committed for `request` presented at `presentationNs`.
+    /// `readyNs` is when it was ready to flip: its commit, or its render's
+    /// completion if later. Returns the frame's timing, or nil when the
+    /// flip is not the one this clock awaits.
+    @discardableResult
     package mutating func presented(
-        atNs presentationNs: UInt64, readyNs: UInt64?, nowNs: UInt64
-    ) {
-        guard case .frame(let serial, var timing) = flight else { return }
+        _ request: FrameRequestID, atNs presentationNs: UInt64, readyNs: UInt64?, nowNs: UInt64
+    ) -> FrameTiming? {
+        guard case .frame(let serial, var timing) = flight, timing.request == request else {
+            return nil
+        }
         let targetNs = timing.targetNs
         let scheduledNs = timing.scheduledNs
         timing.readyNs = readyNs
@@ -463,6 +536,7 @@ package struct PresentationClock: Sendable {
             burstPeakNs = nil
         }
         arm(nowNs: nowNs)
+        return timing
     }
 
     /// Cold GPU work can take a whole refresh, then fall to a fraction
@@ -481,13 +555,13 @@ package struct PresentationClock: Sendable {
         return maximum
     }
 
-    /// The committed frame flipped without a usable timestamp: the grid keeps
-    /// its phase, and the frame's content is composed again.
-    package mutating func discarded(nowNs: UInt64) {
-        guard case .frame = flight else { return }
+    /// The frame committed for `request` flipped without a usable timestamp:
+    /// the grid keeps its phase, and the frame's content is composed again.
+    package mutating func discarded(_ request: FrameRequestID, nowNs: UInt64) {
+        guard case .frame(_, let timing) = flight, timing.request == request else { return }
         flight = nil
         acknowledgedRevision = nil
-        request(.surfaceDamage, nowNs: nowNs)
+        self.request(.surfaceDamage, nowNs: nowNs)
     }
 
     // MARK: The cursor
@@ -531,11 +605,11 @@ package struct PresentationClock: Sendable {
     // MARK: Suspension
 
     /// Withhold the output from presentation. Its demand waits for resume;
-    /// any commit in flight is abandoned with the pipeline.
+    /// any request or commit in flight is abandoned with the pipeline.
     package mutating func suspend() {
         suspended = true
         armed = nil
-        composing = nil
+        restoreDemand()
         flight = nil
         cursorPending = false
     }
@@ -561,7 +635,7 @@ package struct PresentationClock: Sendable {
     /// frame armed for a timer gives way to demand that arrives before it.
     private mutating func arm(nowNs: UInt64) {
         guard !suspended, composing == nil, flight == nil,
-            waitingGeneration == nil, consecutiveFailures <= 2
+            awaiting == nil, consecutiveFailures <= 2
         else { return }
         let notBefore: UInt64
         if !demand.isEmpty {

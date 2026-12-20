@@ -3507,7 +3507,9 @@ struct WaylandProtocolConformanceTests {
         surface.renderClientSurfaceID = 300
         compositor.submitFrame(
             outputID: 1, outputGeneration: 1, submissionID: 9,
-            contributions: [.direct(clientSurfaceID: 300, width: 640, height: 480)],
+            contributions: [
+                .direct(clientSurfaceID: 300, content: nil, width: 640, height: 480)
+            ],
             shownRootSurfaceIDs: [])
         let timed: WpPresentationFeedbackKind = [.vsync, .hwClock, .hwCompletion, .fixedRate]
         compositor.presentSubmittedFrame(
@@ -3539,7 +3541,9 @@ struct WaylandProtocolConformanceTests {
             surface.didImportContent(generation: serial)
             compositor.submitFrame(
                 outputID: 1, outputGeneration: 1, submissionID: serial,
-                contributions: [.direct(clientSurfaceID: 300, width: 640, height: 480)],
+                contributions: [
+                    .direct(clientSurfaceID: 300, content: serial, width: 640, height: 480)
+                ],
                 shownRootSurfaceIDs: [], clientDriven: index != 2)
             compositor.presentSubmittedFrame(
                 outputID: 1, outputGeneration: 1, submissionID: serial,

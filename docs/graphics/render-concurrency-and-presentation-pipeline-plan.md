@@ -2,9 +2,9 @@
 
 Status: active. Phase 2 is complete on the current executor. The [frame inspector](render-benchmarking.md#frame-inspector)
 connects native responses and 4K presentation to the current synchronous renderer.
-Phase 3 is active on the current executor. Land its request and outcome
-contract, then freeze the Phase 1 baseline before any owner leaves the
-main actor. [Desktop concurrency](../desktop/desktop-concurrency-plan.md)
+Phase 3 is active on the current executor. Its [request and outcome contract](#frame-requests-and-replies)
+is in place. Freeze the Phase 1 baseline before any owner leaves the main
+actor. [Desktop concurrency](../desktop/desktop-concurrency-plan.md)
 Phase 3 is complete. Recheck the [service budgets](../desktop/desktop-handoff-qualification.md#service-budgets)
 as each owner moves.
 Pause after Phase 3 for desktop input and cursor work. Resume through Phase 7
@@ -181,10 +181,10 @@ Freeze only what moving an owner can change:
 - Input and Wayland response under render load.
 - Sustained commits in each clock state.
 
-Freeze them after the Phase 3 contract lands and immediately before the
-first owner leaves the main actor. The contract changes the dispatch path
+Freeze them immediately before the first owner leaves the main actor. The
+[Phase 3 contract](#frame-requests-and-replies) changed the dispatch path
 these runs measure. Run the window transition control once on each side
-of the contract so its own cost stays visible.
+of commit `2cab6358c`, the last before it, so its own cost stays visible.
 
 Every other baseline freezes before the phase that changes it. Drawing,
 paint and shell workloads precede Phase 4. Client promotion, device
@@ -301,26 +301,42 @@ Retire shared buffers after the last output, capture or submission use.
 
 ## Phase 3 — Separate rendering, GPU submission and display ownership
 
-Work in this order. Land the request and outcome contract on the existing
-executor. Finish the three ownership baselines in Phase 1 and freeze them.
-Move the render owner together with staging memory, then the display
-owner, then run the driver stall below.
+Work in this order. The request and outcome contract is in place on the
+existing executor. Finish the three ownership baselines in Phase 1 and
+freeze them. Move the render owner together with staging memory, then the
+display owner, then run the driver stall below.
 
-Begin on the existing executor. Replace the synchronous return from
-[desktop dispatch](../../desktop/compositor/Sources/RenderServerRuntime/Desktop.swift)
-with one immutable request per target and explicit outcomes. Bind the
-target, request identity, output binding, lock authority and revision
-lease to that request. Return the actual sampled generations with the
-offer. No acceptance callback may infer authority or revision from a
-current desktop property or the lifetime of the dispatch call.
+### Frame requests and replies
 
-Before moving executors, hold and reorder replies across two outputs.
-Replace one binding and revoke authorization while work is pending.
-Check that stale replies cannot acknowledge newer damage, install a
-flight on the replacement or release another request's credit. Deliver
-acceptance before revocation and the flip afterward in a separate case.
-Drain the accepted use and resolve feedback exactly once. Check unchanged,
-blocked, failed and direct targets independently of composition.
+The [desktop](../../desktop/compositor/Sources/RenderServerRuntime/Desktop.swift)
+sends one immutable request per target and settles it by its reply, under
+the [presentation contract](../architecture/nucleus-runtime-architecture.md#frame-requests).
+The [request tests](../../desktop/compositor/Tests/RenderServerRuntimeTests/FrameRequestTests.swift)
+run real Wayland clients over virtual outputs and deliver the backend's
+reports late:
+
+- Two outputs answer out of order, each after a newer commit.
+- A mode change or replug replaces the binding first.
+- The session locks before the acceptance, or between it and the flip.
+- The outcome is unchanged, blocked, rejected, failed or direct.
+- No room remains to publish the scene.
+
+Each callback and feedback resolves once. Deliberately settling with the
+current lock, the current revision or any reply fails these tests. On
+December 19, 2026 the virtual KMS lanes passed on the RTX 4090. In one
+traced `fullImageComposition` run on each side of the change, desktop
+dispatch took 0.583 ms at the median on both. Physical cost awaits the
+window transition control.
+
+That trace shows 503 of 1,042 requests finding nothing new, and 504 of
+1,045 before the contract. Each is the first request after a flip.
+Attribute that demand before Phase 4 changes scheduling.
+
+The cursor image, scanout candidates and client imports still reach the
+backend outside the request, so a frame shows the newest of each. Give
+them an order against requests when the render owner moves.
+
+### Move each owner
 
 After the move, stall recording with input, a Wayland request and an
 accepted flip pending. Require the desktop to dispatch both requests and
