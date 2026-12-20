@@ -1335,13 +1335,58 @@ after the preceding flip. Composition began 8.34–8.40 ms after that flip.
 The compositor observed those commits within 0.07 ms of the client send.
 Application followed receipt by 0.55–6.45 ms. Each accepted frame scheduled
 its latch one refresh after the prior flip and targeted the second refresh.
-Actual latches followed schedule by 3–65 µs. Check when each buffer became
-sampleable and which cost estimate selected the target before changing
-scheduling. GPU execution alone fits a refresh in this sweep.
+Actual latches followed schedule by 3–65 µs. GPU execution alone fits a
+whole refresh in this sweep.
 
 The replacement animation still missed 31 of 32
 ready deadlines with median GPU time 10.76 ms. Memory clock samples
 stayed at 405 MHz through replacement. Keep the lease in production.
+
+##### Why the second refresh was selected
+
+In the 033429 trace, match each submission to its preceding flip on the
+same output generation. Compare the redraw request with the prior flip
+plus 8.333 ms. The [clock](../../desktop/compositor/Sources/CompositorServer/PresentationClock.swift)
+recorded admission costs of 8.02–11.11 ms for submissions 119–125.
+The fixed-grid cap limited every selection lead to 7.333 ms, leaving
+1 ms after the flip to request the next refresh. The first post-idle
+frame cost 11.11 ms from scheduled latch to readiness. Even the cheapest
+later estimate exceeded the cap.
+
+| Submission | Request after flip ms | Time left ms | GPU ms | Latch to ready ms |
+| --- | ---: | ---: | ---: | ---: |
+| 119 | 2.12 | 6.21 | 6.42 | 7.99 |
+| 120 | 5.27 | 3.07 | 6.24 | 7.90 |
+| 121 | 8.24 | 0.09 | 6.46 | 8.35 |
+| 122 | 1.53 | 6.81 | 7.55 | 9.16 |
+| 123 | 1.62 | 6.71 | 7.23 | 8.71 |
+| 124 | 4.21 | 4.12 | 5.92 | 7.21 |
+| 125 | 4.28 | 4.05 | 5.95 | 7.57 |
+
+At the observed durations, starting immediately at each request would
+still miss the earlier refresh by 1.78–8.26 ms. Keep admission unchanged.
+The [shared-memory read](../../desktop/compositor/Sources/CompositorWaylandRuntime/WlSurface.swift)
+starts at commit. Application requires a completed CPU snapshot. GPU
+upload starts later, inside frame recording. The seven transfer batches
+took 0.18–0.77 ms on the GPU. Do not add overlapping times or treat
+application as the instant a texture became sampleable.
+
+For submissions 120, 121, 124 and 125, receipt to application took
+3.52–6.45 ms. Within those windows the compositor main thread ran for
+3.06–5.46 ms and the shared-memory worker for 0.30–0.96 ms. Resolve
+the main thread's perf samples against the matching compositor build
+ID. Thirteen of sixteen samples across those four windows included both
+[snapshot recycling](../../bindings/wayland/Sources/WaylandServer/WaylandShmSnapshot.swift)
+and [Vulkan staging destruction](../../backends/vulkan/Sources/RendererVulkan/ClientTransfers.swift).
+NVIDIA DMA unmap appeared in each window. Samples identify a path,
+not the exact duration of each free.
+
+Measure releases when the two idle slots fill during resize. Compare
+bounded staging reuse under the same byte and descriptor limits. Check
+the complete sweep, subsequent replacement and teardown for displaced
+stalls. Preserve per-client ownership, generation checks and last-reader
+release. The other three requests also missed the cutoff, so removing
+eviction stalls alone cannot establish 120 Hz.
 
 Separate a direct composition trial from client direct scanout. The current
 [accumulator](../../backends/skia/Sources/Renderer/render/OutputAccumulator.swift)
