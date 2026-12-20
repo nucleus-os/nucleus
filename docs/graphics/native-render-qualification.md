@@ -1639,11 +1639,46 @@ copies on the reused worker took 0.13–0.93 ms each. At 26.245 ms,
 staging destruction started while the fourth copy was still running.
 Its reply ended at 26.276 ms. Destruction lasted 10.29 ms and overlapped
 the following 10.16 ms upload. Seven main-thread samples showed lock
-waits during texture creation. The lock owner remains unknown. Check
-pending and active SHM reads as well as output clocks before starting
-idle destruction. Preserve pressure and shutdown drains. The second
-release preceded the next request, so measure overlap with new work
-separately.
+waits during texture creation. The lock owner remains unknown. The
+second release preceded the next request, so measure overlap with new
+work separately.
+
+##### Staging cleanup after snapshot reads
+
+Match `Wayland staging deferred for read` to the outstanding request,
+copy and reply. Check `Wayland staging destruction` against the next
+`renderer.client_upload_batch`. The
+[scheduler](../../bindings/wayland/Sources/WaylandServer/WaylandShmWorkers.swift)
+checks all connections before dispatching idle cleanup. A new request
+can arrive after dispatch. Pressure and shutdown drains remain independent.
+
+In the 044523 trace the fourth request began at 25.326 ms. The turn
+that dispatched cleanup finished rendering at 26.170 ms and entered
+the reactor wait at 26.236 ms. The reply ended at 26.276 ms. The
+read was active throughout that decision window. The
+[worker tests](../../bindings/wayland/Tests/WaylandServerTests/WaylandShmReuseTests.swift)
+exercise this condition and a read queued behind pool validation.
+They check cancellation before and after dispatch across two clients.
+
+The December 20 run at 045141 UTC repeated the physical RTX 4090 test
+at fixed 4K 120 Hz, native AB30, shader conversion and automatic clocks.
+Both triggers followed samples at 210/405 MHz with zero GPU and decoder
+use. The trace matched all 66 flips and ready margins with no reported
+data loss or lease requests and 10 skipped perf samples. The service
+logged no floor changes.
+
+All eight resizes met readiness. The last flip came at 65.35 ms versus
+82.52 ms previously. The eight upload batches took 0.14–0.39 ms each.
+Destruction began at 68.43 ms. No read deferral was recorded because
+output demand already covered the intervening reads. This comparison
+does not isolate a timing gain from the new check.
+
+Replacement first flipped at 8.53 ms. Its first frame started without
+a scheduled wait and missed readiness by 1.36 ms, finishing 26 µs
+before the actual flip. All 57 subsequent frames met readiness. Neither
+action had an interval over 12.5 ms. Recheck cleanup when new work
+arrives during a release and distinguish the timing of the first
+request from the cost of that frame.
 
 Separate a direct composition trial from client direct scanout. The current
 [accumulator](../../backends/skia/Sources/Renderer/render/OutputAccumulator.swift)

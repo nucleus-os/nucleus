@@ -935,7 +935,8 @@ everything in the frame is sampled at that presentation's time.
   content update's latch, and the waiting layout transactions' timeouts.
   Events arm nothing they leave waiting; one-shot requests (input, damage)
   are flags in the clocks. A frame that draws nothing new therefore never
-  strands an animation. When all clocks are idle after arming, dispatch
+  strands an animation. When all clocks are idle after arming and no
+  Wayland SHM snapshot read is queued or active, dispatch
   [retired staging storage](../desktop/wayland/swift-wayland-architecture.md#shm-snapshot-ownership)
   for destruction. Credit pressure and shutdown can force an earlier drain.
 - **The platform supplies every target.** The compositor's output clock

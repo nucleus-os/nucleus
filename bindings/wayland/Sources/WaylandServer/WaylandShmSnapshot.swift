@@ -92,6 +92,7 @@ final class ShmSnapshotCache {
 
     private var idle: [Slot] = []
     private var pending: [Slot] = []
+    var hasPendingRetirements: Bool { !pending.isEmpty }
     private let retirement = DispatchQueue(label: "org.nucleus.wayland.snapshot-retirement")
     private var sequence: UInt64 = 0
     private var retiring: [UInt64: [(WaylandCharge, WaylandCharge)]] = [:]

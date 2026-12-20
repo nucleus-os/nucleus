@@ -73,7 +73,7 @@ struct ShmBuffer {
         }
         let rows = image.begin(update)
         return workers.submit(
-            accounts: pool.accounts, bytes: 0, pool: pool,
+            accounts: pool.accounts, bytes: 0, pool: pool, readsSnapshot: true,
             // The mailbox holds the reservation across scheduler shutdown.
             retire: { withExtendedLifetime(image) { retire() } },
             work: { [file = pool.file, layout, destination = image.destination] reader in

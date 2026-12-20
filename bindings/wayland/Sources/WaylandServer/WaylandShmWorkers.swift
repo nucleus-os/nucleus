@@ -1,6 +1,7 @@
 import Dispatch
 import Glibc
 import NucleusSynchronization
+import Tracy
 import WaylandSocketC
 
 /// A worker has a single slot. The scheduler returns it to the idle
@@ -169,6 +170,7 @@ final class ShmWorkers: WaylandScheduler.Source {
     private struct Job {
         let client: ObjectIdentifier
         let ticket: Ticket
+        let readsSnapshot: Bool
         let reservation: Reservation
         let work: ShmThread.Work
         let finish: @MainActor (Result<Image, ShmFailure>) -> Void
@@ -204,8 +206,22 @@ final class ShmWorkers: WaylandScheduler.Source {
         mailbox.token = token
     }
 
+    /// An output can be idle while its next image is being copied. Active
+    /// jobs include replies the actor has not yet taken from the mailbox.
+    func releaseRetiredStorage() {
+        guard snapshots.hasPendingRetirements else { return }
+        if active.values.contains(where: { $0.job.readsSnapshot })
+            || pending.contains(where: { $0.readsSnapshot })
+        {
+            Trace.plot("Wayland staging deferred for read", Int64(1))
+            return
+        }
+        snapshots.releaseRetiredStorage()
+    }
+
     func submit(
         accounts: WaylandAccounts, bytes: Int, pool: ShmPool? = nil,
+        readsSnapshot: Bool = false,
         retire: @escaping @MainActor () -> Void = {},
         work: @escaping @Sendable (ShmReader) -> Result<[UInt8], ShmFailure>,
         finish: @escaping @MainActor @Sendable (Result<Image, ShmFailure>) -> Void
@@ -220,7 +236,7 @@ final class ShmWorkers: WaylandScheduler.Source {
         ticket.workers = self
         pending.append(
             Job(
-                client: client, ticket: ticket,
+                client: client, ticket: ticket, readsSnapshot: readsSnapshot,
                 reservation: Reservation(
                     operation: operation, storage: storage, pool: pool,
                     retire: {

@@ -85,6 +85,53 @@ extension WaylandResourceOwnershipTests {
         #expect(display.used[.snapshotSlots] == 0)
     }
 
+    @Test(arguments: [false, true])
+    func idleCleanupWaitsForSnapshotReads(queued: Bool) throws {
+        let scheduler = try #require(WaylandScheduler())
+        scheduler.shmStorage = { Staging($0) }
+        let workers = try #require(scheduler.shmWorkers())
+        let client = WaylandAccounts()
+        let fd = unsafe memfd_create("retirement", UInt32(MFD_CLOEXEC))
+        try #require(fd >= 0)
+        let pool = try ShmPool(
+            accounts: client, descriptor: WaylandOwnedFileDescriptor(fd), size: 4)
+        try #require(ftruncate(fd, 4) == 0)
+        let buffer = try ShmBuffer(pool: pool, format: 1, offset: 0, width: 1, height: 1, stride: 4)
+
+        // Retire another client's idle slot. An upload on this device can
+        // contend with destruction regardless of the slot's owner.
+        let other = WaylandAccounts()
+        try #require(workers.snapshots.acquire(other, layout: buffer.layout) != nil)
+        workers.cancelAll(other)
+        try #require(workers.snapshots.hasPendingRetirements)
+
+        // Jobs remain active until the actor drains the mailbox, so the
+        // validation deterministically holds the read in the queue.
+        if queued {
+            try #require(pool.validate(on: workers) { _ in } != nil)
+        }
+        let read = buffer.snapshot(on: workers) { _ in
+            Issue.record("delivered cancelled snapshot")
+        }
+        try #require(read != nil)
+        scheduler.releaseRetiredStorage()
+        #expect(workers.snapshots.hasPendingRetirements)
+        read?.cancel()
+        scheduler.releaseRetiredStorage()
+        // A queued cancellation leaves only validation. An active read
+        // still owns its destination until the actor takes its reply.
+        #expect(workers.snapshots.hasPendingRetirements == !queued)
+        let deadline = ContinuousClock.now + .seconds(3)
+        while client.used[.operations] != 0 && ContinuousClock.now < deadline {
+            try scheduler.dispatch()
+        }
+        try #require(client.used[.operations] == 0)
+        scheduler.releaseRetiredStorage()
+        #expect(!workers.snapshots.hasPendingRetirements)
+        workers.snapshots.stop()
+        #expect(other.used[.snapshots] == 0)
+    }
+
     @Test func stagingReuseChargesCapacityAndPublishesOnlyTheCurrentImage() throws {
         let cache = ShmSnapshotCache()
         cache.makeStorage = { Staging($0) }

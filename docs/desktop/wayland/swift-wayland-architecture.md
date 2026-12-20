@@ -143,8 +143,13 @@ The [snapshot cache](../../../bindings/wayland/Sources/WaylandServer/WaylandShmS
 sets aside renderer slots on eviction, disconnect and storage supplier
 replacement. Include slots returned after disconnect by the last reader.
 After [arming outputs](../../../desktop/compositor/Sources/RenderServerRuntime/CompositorRuntime.swift),
-start a serial batch only when every output clock is idle. Destruction
-can contend with texture allocation even from another thread. Transfer
+start a serial batch only when every output clock is idle and the
+[workers](../../../bindings/wayland/Sources/WaylandServer/WaylandShmWorkers.swift)
+have no queued or active snapshot reads on any connection. An active
+read includes a reply waiting in the mailbox, even after cancellation.
+Cancelling a queued read removes it immediately. Pool validation and
+capture writes alone leave cleanup eligible. Destruction can contend
+with texture allocation even from another thread. Transfer
 the destination mapping and its backing storage together. The Vulkan
 buffer retains its device.
 Release both resources before notifying the main actor to return the

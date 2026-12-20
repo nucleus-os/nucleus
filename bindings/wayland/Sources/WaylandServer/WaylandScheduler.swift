@@ -163,7 +163,7 @@ final class WaylandScheduler {
     }
 
     func releaseRetiredStorage() {
-        storage?.snapshots.releaseRetiredStorage()
+        storage?.releaseRetiredStorage()
     }
 
     func shmWorkers() -> ShmWorkers? {
