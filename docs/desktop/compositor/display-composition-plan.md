@@ -112,7 +112,7 @@ hardware cases open in [hardware qualification](compositor-hardware-qualificatio
 After the GPU and display owners separate, run the controls again.
 The [client pool](../../../platforms/linux/window-client/Sources/WindowClientRender/WaylandBufferPresenter.swift)
 reuses up to three buffers. Today the [Vulkan importer](../../../backends/vulkan/Sources/RendererVulkan/VulkanRenderGPU.swift)
-wraps a new image on attachment and the [presenter](../../../desktop/compositor/Sources/CompositorRendererLinux/RendererClientBuffers.swift)
+wraps a new image on attachment and the [scanout renderer](../../../desktop/compositor/Sources/CompositorRendererLinux/ScanoutRenderer.swift)
 replaces its scanout reference. Follow the per-buffer ownership in
 wlroots `render/vulkan/texture.c` and `backend/drm/fb.c`. Separate three
 lifetimes.
@@ -268,7 +268,7 @@ their dependencies wherever a split would change pixels. Use RGB for
 direct client planes. [YCbCr sampling](../../graphics/gpu-driver-capability-adoption-plan.md#phase-5--multiplanar-ycbcr-client-buffers)
 has its own consumer gate.
 
-Extend the [tested atomic proposal](direct-scanout.md#stage-3--promotion-trydirectscanout)
+Extend the [tested atomic proposal](direct-scanout.md#stage-3--promotion-offer-and-answer)
 to every assigned plane, including clearing obsolete planes. Reserve
 time and resources for composition on rejection. Recheck
 authority, generations and plane availability at commit. On rejection

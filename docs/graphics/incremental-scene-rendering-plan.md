@@ -167,7 +167,7 @@ Carry bounded, disjoint regions across each boundary.
    working-space composition. Visit only contributors needed for repair
    or a separate copy.
 3. Carry destination repair through output conversion, PRIME transfers
-   and capture where contents survive. The [DRM render target](../../desktop/compositor/Sources/CompositorRendererLinux/RendererSubmission.swift)
+   and capture where contents survive. The [DRM render target](../../desktop/compositor/Sources/CompositorRendererLinux/ScanoutRenderer.swift)
    currently starts in `VK_IMAGE_LAYOUT_UNDEFINED`. Prove preservation,
    load and ownership transitions before clipping a pass. Otherwise draw
    the full target. Reconvert all affected pixels when the output profile,

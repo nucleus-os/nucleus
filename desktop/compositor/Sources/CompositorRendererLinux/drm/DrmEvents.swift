@@ -23,8 +23,8 @@ struct DrmPageFlipEvent: Sendable, Equatable {
 /// Per-output context carried as an atomic commit's `user_data` and recovered on
 /// flip completion. Ownership is a borrowed handoff: `commitUserData()` does not
 /// add an ARC retain. The owning output keeps the token alive while attached, and
-/// the runtime transfers tokens from replaced bindings into `retiredFlipTokens`
-/// until DRM-device teardown. That device-close lifetime barrier is what makes late
+/// the `DRMDisplayDevice` keeps those of replaced bindings until DRM-device
+/// teardown. That device-close lifetime barrier is what makes late
 /// kernel callbacks safe; retired tokens must never be trimmed before it.
 final class DrmPageFlipToken: Sendable {
     let onFlip: @MainActor @Sendable (DrmPageFlipEvent) -> Void

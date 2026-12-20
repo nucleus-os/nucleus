@@ -44,8 +44,8 @@ extension VirtualDisplayTests {
             content: 1)
         var flipped: UInt64?
         var fences: CompositeFenceTelemetry?
-        presenter.onOutputPresented = { _, _, _, frame, _, _, _, sample in
-            flipped = frame
+        presenter.onOutputFlipped = { flip, sample in
+            flipped = flip.frameSerial
             fences = sample
         }
         // The initial insertion is structural. Local damage requires both
@@ -110,8 +110,9 @@ extension VirtualDisplayTests {
             var captured: WritebackFrame??
             fences = nil
             try requireTrue(
-                presenter.captureNextScannedOutFrame(outputID: output.id) { captured = .some($0) },
-                "no writeback")
+                presenter.display.captureNextScannedOutFrame(outputID: output.id) {
+                    captured = .some($0)
+                }, "no writeback")
             let result = try presenter.renderOutput(output.id, of: scene)
             #expect(result.outcome == .submitted)
             let frame = try requireValue(result.telemetry, "no composition for \(control)")

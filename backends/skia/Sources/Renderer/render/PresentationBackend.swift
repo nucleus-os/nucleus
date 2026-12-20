@@ -6,8 +6,7 @@ package import NucleusGraphics
 // The render core drives the loop: for each presentable output it asks the
 // backend to acquire the GPU image to record into, records the retained tree into
 // it through Graphite, and asks the backend to scan out / queue-present it. The
-// backend owns output discovery, the per-output ring/slot or swapchain, page-flip
-// / present pacing, and session lifecycle.
+// backend owns the per-output ring/slot or swapchain.
 
 /// The platform presentation backend the agnostic render core drives. Outputs are
 /// identified by a stable `UInt64` id (the connector id on Linux, a single id on
@@ -83,12 +82,6 @@ package protocol PresentationBackend: AnyObject {
     /// backend can release any per-frame resources it deferred (e.g. signal a
     /// client buffer's release syncobj).
     func didPresentFrame()
-
-    /// Suspend presentation (VT-switch-away on Linux; surface loss on Android).
-    func pauseSession()
-
-    /// Resume presentation (VT-switch-back on Linux; surface re-create on Android).
-    func resumeSession()
 }
 
 extension PresentationBackend {

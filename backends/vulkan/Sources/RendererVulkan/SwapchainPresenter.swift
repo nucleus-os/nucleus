@@ -707,8 +707,6 @@ package enum SwapchainStatus: Sendable {
     }
 
     package func didPresentFrame() { collectRetiredGenerations() }
-    package func pauseSession() {}
-    package func resumeSession() {}
 
     private func releaseImage(generation: Generation, imageIndex: UInt32) {
         var index = imageIndex

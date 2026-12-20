@@ -38,20 +38,28 @@ import Testing
         let presenter = try DRMScanoutPresenter.create(
             renderer: renderer, renderPath: renderNode, displayFd: displayFd,
             displayPath: displayNode, close: { _ = Glibc.close($0) })
-        #expect(presenter.scanoutAllocation.crossesDevices, "vkms is not the GPU's own display")
+        #expect(presenter.frames.allocation.crossesDevices, "vkms is not the GPU's own display")
+        return (presenter, scene, try attachOutput(of: presenter))
+    }
 
+    /// Attach the device's first output at its preferred mode.
+    private func attachOutput(of presenter: DRMScanoutPresenter) throws -> ConnectedOutput {
+        let display = presenter.display
         let proposal = try requireValue(
-            presenter.proposeConnectedOutputTopology(), "the virtual display proposed no topology")
+            display.proposeTopology(), "the virtual display proposed no topology")
         let output = try requireValue(proposal.outputs.first, "the virtual display has no output")
-        let width = Float(output.preferredMode.pixelWidth)
-        let height = Float(output.preferredMode.pixelHeight)
-        try presenter.applyProposedOutput(
-            output, mode: .listed(output.preferredMode), logicalX: 0, logicalY: 0,
-            logicalWidth: Double(width),
-            logicalHeight: Double(height), fractionalScale: 1, color: .sRGBDefault)
-        presenter.commitProposedTopology(
-            generation: proposal.generation, appliedOutputIDs: [output.id])
-        return (presenter, scene, output)
+        try presenter.attach(output, Self.attachment(of: output))
+        display.commitTopology(generation: proposal.generation, appliedOutputIDs: [output.id])
+        return output
+    }
+
+    /// `output` alone at its preferred mode, a point for each pixel.
+    private static func attachment(of output: ConnectedOutput) -> OutputAttachment {
+        OutputAttachment(
+            mode: .listed(output.preferredMode), logicalX: 0, logicalY: 0,
+            logicalWidth: Double(output.preferredMode.pixelWidth),
+            logicalHeight: Double(output.preferredMode.pixelHeight),
+            fractionalScale: 1, adaptiveSync: nil, color: .sRGBDefault)
     }
 
     @Test func gpuDRM_shadowReusePreservesDisplayedPixels() throws {
@@ -94,8 +102,9 @@ import Testing
             }
             var captured: WritebackFrame??
             try requireTrue(
-                presenter.captureNextScannedOutFrame(outputID: output.id) { captured = .some($0) },
-                "no writeback")
+                presenter.display.captureNextScannedOutFrame(outputID: output.id) {
+                    captured = .some($0)
+                }, "no writeback")
             let result = try presenter.renderOutput(output.id, of: scene)
             let sample = try requireValue(result.telemetry, "no composition")
             #expect(sample.shadowRepaintCount == (step == 0 || step == 3 ? 1 : 0))
@@ -122,6 +131,8 @@ import Testing
     @Test func gpuDRM_framesRenderedOnTheGPUScanOutOnAVirtualDisplay() throws {
         let (presenter, scene, output) = try virtualDisplay()
         let renderer = presenter.renderer
+        let display = presenter.display
+        let frames = presenter.frames
         let width = Float(output.preferredMode.pixelWidth)
         let height = Float(output.preferredMode.pixelHeight)
         // A green output with a red square: two colors, placed, so a frame
@@ -147,7 +158,7 @@ import Testing
         // The output scans out a first frame, then a capture rides a later
         // flip, as a capture of a running output does.
         var presented = 0
-        presenter.onOutputPresented = { _, _, _, _, _, _, _, _ in presented += 1 }
+        presenter.onOutputFlipped = { _, _ in presented += 1 }
         try #require(
             try presenter.renderOutput(output.id, of: scene).outcome == .submitted,
             "the first frame did not submit")
@@ -160,11 +171,12 @@ import Testing
 
         // Reject two recordings before the next real commit. Both must
         // get the spare slot, including its PRIME destination.
-        let binding = try requireValue(presenter.bindings[output.id], "missing binding")
+        let binding = try requireValue(display.bindings[output.id], "missing binding")
+        let swapchain = try requireValue(frames.swapchains[output.id], "missing buffers")
         func cancel() throws -> UInt32 {
-            _ = try requireValue(presenter.acquireTarget(output.id), "no spare target")
-            defer { presenter.discardAcquiredTarget(output.id) }
-            let frame = try requireValue(binding.recording, "no recording")
+            _ = try requireValue(frames.acquireTarget(output.id), "no spare target")
+            defer { frames.discardAcquiredTarget(output.id) }
+            let frame = try requireValue(swapchain.recording, "no recording")
             return frame.reservation.buffer.fbId
         }
         let spare = try cancel()
@@ -174,36 +186,45 @@ import Testing
         // earlier plan, even when the final filter looks identical.
         let published = try requireValue(scene.publish(), "no room for the scene")
         let unlocked = try requireValue(
-            presenter.core.planFrame(
+            renderer.core.planFrame(
                 outputID: output.id, adopted: published, forceFullDamage: true), "no initial plan")
         for (generation, lock) in [(1, [:]), (2, nil)] as [(UInt64, [UInt64: Set<ContextID>]?)] {
-            presenter.core.adopt(
+            renderer.core.adopt(
                 try requireValue(
                     scene.store.publishScene(lockComposition: lock, lockGeneration: generation),
                     "no room for the scene"))
         }
         let revoked = try requireValue(
-            presenter.acquireTarget(output.id), "no target for stale plan")
-        #expect(presenter.core.recordFrame(unlocked, target: revoked) == nil)
-        presenter.discardAcquiredTarget(output.id)
+            frames.acquireTarget(output.id), "no target for stale plan")
+        #expect(renderer.core.recordFrame(unlocked, target: revoked) == nil)
+        frames.discardAcquiredTarget(output.id)
 
         // Withdraw authority after the GPU and PRIME copy were submitted.
         // There is no flip to retire this frame. Even if the GPU has
-        // already signaled, the presenter must observe completion first.
+        // already signaled, the renderer must observe completion first.
         let current = try requireValue(scene.publish(), "no room for the scene")
-        let plan = try requireValue(
-            presenter.core.planFrame(outputID: output.id, adopted: current, forceFullDamage: true),
-            "no plan")
-        let target = try requireValue(presenter.acquireTarget(output.id), "no writable target")
-        let recorded = try requireValue(
-            presenter.core.recordFrame(plan, target: target), "recording failed")
-        try requireTrue(presenter.didSubmitTarget(recorded), "no PRIME submission")
-        let active = presenter.backendState
-        presenter.backendState = .pausing
-        #expect(presenter.present(recorded) == .refused)
-        presenter.backendState = active
-        #expect(binding.recording == nil)
-        #expect(binding.slots.reserve() == nil)
+        do {
+            let request = try requireValue(
+                display.beginFrame(outputID: output.id, cursor: nil, candidate: nil),
+                "the output takes no frame")
+            defer { display.finishFrame(outputID: output.id) }
+            let drawing = frames.draw(
+                ScanoutFrameRequest(
+                    outputID: request.outputID, cursor: request.cursor, wantsPresent: true,
+                    candidate: nil),
+                adopted: current)
+            #expect(drawing.outcome == .offered)
+            let offer = try requireValue(drawing.offer, "the renderer offered no frame")
+            let active = display.state
+            display.state = .pausing
+            guard case .refused = display.show(offer) else {
+                throw VulkanLaneTestFailure.requirement("a paused display took a frame")
+            }
+            display.state = active
+            frames.settle(offer, accepted: false)
+        }
+        #expect(swapchain.recording == nil && swapchain.undecided == nil)
+        #expect(swapchain.slots.reserve() == nil)
         renderer.waitForGpuIdle()
         presenter.handleDrmEvents()
         #expect(try cancel() == spare)
@@ -211,7 +232,7 @@ import Testing
 
         var captured: WritebackFrame??
         try requireTrue(
-            presenter.captureNextScannedOutFrame(outputID: output.id) { captured = .some($0) },
+            display.captureNextScannedOutFrame(outputID: output.id) { captured = .some($0) },
             "the virtual display has no writeback connector")
         try #require(
             try presenter.renderOutput(output.id, of: scene).outcome == .submitted,
@@ -233,27 +254,21 @@ import Testing
         #expect(frame.rgb(x: 132, y: 184) == 0x00FF00, "the square ends where it was drawn")
 
         try checkComposedCursor(presenter, of: scene, output: output.id)
-        let next = try requireValue(presenter.proposeConnectedOutputTopology(), "no inventory")
+        let next = try requireValue(display.proposeTopology(), "no inventory")
         let replacement = try requireValue(next.outputs.first, "display disappeared")
         var change = OutputDeviceChanges(generation: next.generation)
-        change.replace = [
-            .init(
-                replacement,
-                OutputAttachment(
-                    mode: .listed(replacement.preferredMode),
-                    logicalX: 0, logicalY: 0, logicalWidth: Double(width),
-                    logicalHeight: Double(height),
-                    fractionalScale: 1, adaptiveSync: nil, color: .sRGBDefault))
-        ]
+        change.replace = [.init(replacement, Self.attachment(of: replacement))]
         let before = presented
         #expect(presenter.configure(change, testing: true) == .complete)
-        #expect(presenter.bindings[output.id] === binding)
+        #expect(display.bindings[output.id] === binding)
+        #expect(frames.swapchains[output.id] === swapchain)
         try requireTrue(
             presenter.configure(change, testing: false) == .complete,
             "the staged modeset did not apply")
-        presenter.commitProposedTopology(generation: next.generation, appliedOutputIDs: [output.id])
-        #expect(presenter.bindings[output.id] !== binding)
-        #expect(presenter.bindings[output.id]?.drm.lifecycleState == .active)
+        display.commitTopology(generation: next.generation, appliedOutputIDs: [output.id])
+        #expect(display.bindings[output.id] !== binding)
+        #expect(frames.swapchains[output.id] !== swapchain)
+        #expect(display.bindings[output.id]?.drm.lifecycleState == .active)
         #expect(presented == before)
         #expect(presenter.configure(change, testing: false) == .failed)
         #expect(try presenter.renderOutput(output.id, of: scene).outcome == .submitted)
@@ -274,7 +289,8 @@ import Testing
         _ presenter: DRMScanoutPresenter, of scene: ScenePublisher<VulkanRenderGPU>,
         output: UInt64
     ) throws {
-        let width = Int32(presenter.cursorPlaneSize.width) + 1
+        let core = presenter.renderer.core
+        let width = Int32(presenter.display.cursorPlaneSize.width) + 1
         let pixel: [UInt8] = [0, 0, 128, 128]
         let pixels = Array(repeating: pixel, count: Int(width) * 8).flatMap { $0 }
         let image = OutputCursor(pixels: pixels, width: width, height: 8, x: 4, y: 4, generation: 1)
@@ -282,7 +298,7 @@ import Testing
         for draw in [false, true] {
             let source = FrameCopyRegion(x: 0, y: 0, width: 16, height: 16)
             try requireTrue(
-                presenter.core.requestFrameCopy(
+                core.requestFrameCopy(
                     draw ? 2 : 1,
                     FrameCopyRequest(
                         outputID: output, source: source,
@@ -295,7 +311,7 @@ import Testing
         func scanout(_ cursor: OutputCursor?) throws -> WritebackFrame {
             var result: WritebackFrame??
             try requireTrue(
-                presenter.captureNextScannedOutFrame(outputID: output) {
+                presenter.display.captureNextScannedOutFrame(outputID: output) {
                     result = .some($0)
                 }, "writeback unavailable")
             try #require(
@@ -304,7 +320,7 @@ import Testing
             let deadline = ContinuousClock.now.advanced(by: .seconds(5))
             while (result == nil || copies.count < 2), ContinuousClock.now < deadline {
                 presenter.handleDrmEvents()
-                presenter.core.pollCaptureWork()
+                core.pollCaptureWork()
                 usleep(1_000)
             }
             return try requireValue(result ?? nil, "no cursor writeback")
@@ -321,7 +337,7 @@ import Testing
         #expect(abs(Int((scan >> 16) & 255) - red) <= 3)
         #expect(abs(Int((scan >> 8) & 255) - green) <= 3)
         // The frame holds the cursor, so only another frame can take it away.
-        #expect(!presenter.showsCursorOnPlane(nil, outputID: output))
+        #expect(!presenter.display.showsCursorOnPlane(nil, outputID: output))
         let hidden = try scanout(nil)
         #expect(hidden.rgb(x: 6, y: 6) == 0x00FF00)
     }
@@ -355,18 +371,13 @@ import Testing
         let presenter = try DRMScanoutPresenter.create(
             renderer: renderer, renderPath: renderNode, displayFd: displayFd,
             displayPath: displayNode, close: { _ = Glibc.close($0) })
-        let proposal = try requireValue(
-            presenter.proposeConnectedOutputTopology(), "the virtual display proposed no topology")
-        let output = try requireValue(proposal.outputs.first, "the virtual display has no output")
+        let display = presenter.display
+        let output = try attachOutput(of: presenter)
         let width = Float(output.preferredMode.pixelWidth)
         let height = Float(output.preferredMode.pixelHeight)
-        try presenter.applyProposedOutput(
-            output, mode: .listed(output.preferredMode), logicalX: 0, logicalY: 0,
-            logicalWidth: Double(width),
-            logicalHeight: Double(height), fractionalScale: 1, color: .sRGBDefault)
-        presenter.commitProposedTopology(
-            generation: proposal.generation, appliedOutputIDs: [output.id])
-        let binding = try requireValue(presenter.bindings[output.id], "the output did not bind")
+        let binding = try requireValue(display.bindings[output.id], "the output did not bind")
+        let slots = try requireValue(
+            presenter.frames.swapchains[output.id]?.slots, "the output has no buffers")
         let pipelines = try requireValue(
             binding.drm.colorPipelines, "vkms's default device lists no color pipelines")
 
@@ -397,10 +408,10 @@ import Testing
             }
         }
         var plain: WritebackFrame?
-        for _ in 0..<binding.slots.count {
+        for _ in 0..<slots.count {
             var captured: WritebackFrame??
             try requireTrue(
-                presenter.captureNextScannedOutFrame(outputID: output.id) {
+                display.captureNextScannedOutFrame(outputID: output.id) {
                     captured = .some($0)
                 }, "the virtual display has no writeback connector")
             try #require(
@@ -421,16 +432,16 @@ import Testing
         var written: WritebackFrame??
         let capture = try requireValue(
             WritebackCapture.make(
-                gbm: presenter.gbm, device: presenter.drmDevice, width: binding.drm.width,
+                gbm: display.gbm, device: display.device, width: binding.drm.width,
                 height: binding.drm.height
             ) { written = .some($0) }, "no writeback buffer")
-        let slot = try requireValue(binding.slots.reserve(), "no retired frame for conversion")
+        let slot = try requireValue(slots.reserve(), "no retired frame for conversion")
         let result = binding.drm.commitScanout(
             retaining: slot, fbId: slot.buffer.fbId, requestedVrr: false, modeset: false,
             writeback: DrmAtomicOutputState.WritebackRequest(
                 framebufferID: capture.framebuffer.id,
                 outFencePointer: UInt64(UInt(bitPattern: unsafe capture.outFence))),
-            planeColor: solution, authorized: { presenter.bindings[binding.outputId] === binding })
+            planeColor: solution, authorized: { display.bindings[output.id] === binding })
         try requireTrue(result == 0, "the kernel refused the pipeline: \(result)")
         drain { capture.finishIfWritten() }
         let converted = try requireValue(written ?? nil, "the converted frame was not written back")

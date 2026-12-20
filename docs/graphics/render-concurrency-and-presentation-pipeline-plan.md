@@ -378,11 +378,27 @@ by its display's answer, which can come after the call that offered it. A
 [GPU test](../../desktop/compositor/Tests/CompositorRendererLinuxTests/ExternalImageDmaBufTests.swift)
 holds the answer while the scene changes, another output draws and copies
 wait, then accepts, refuses or detaches. On December 20, 2026 it passed on
-the RTX 4090. Every presenter still answers at once. The compositor's
-[DRM presenter](../../desktop/compositor/Sources/CompositorRendererLinux/DRMScanoutPresenter.swift)
-holds both the buffers it renders into and the plane state it commits.
-Separate the two halves before either owner moves, so that only offers and
-answers pass between them.
+the RTX 4090.
+
+The compositor's DRM presentation is [split at that answer](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation).
+One half draws into its buffers and offers each frame. The other commits
+it and reports the flip. Neither calls the other. A
+[test of the drawing half](../../desktop/compositor/Tests/CompositorRendererLinuxTests/ScanoutRendererTests.swift)
+plays the display. It refuses a client's buffer, takes the composed frame
+and keeps a buffer on screen after its client leaves. On December 20, 2026
+it passed on the RTX 4090.
+
+The [presenter](../../desktop/compositor/Sources/CompositorRendererLinux/DRMScanoutPresenter.swift)
+between the halves still runs on the main actor. Before either half moves:
+
+1. Carry an output's attachment, replacement and retirement as messages.
+   [One call](../../desktop/compositor/Sources/CompositorRendererLinux/RendererTopology.swift)
+   now allocates buffers, draws them black, tests the layout and commits
+   it across both halves.
+2. Guard the display device's [buffer handles](../../desktop/compositor/Sources/CompositorRendererLinux/drm/DrmClientScanout.swift).
+   Both halves import through one table of reference counts.
+3. Let the display answer in a later turn. The presenter now waits for
+   each commit inside the request that drew the frame.
 
 ### Move each owner
 

@@ -69,8 +69,6 @@ final class AndroidVulkanPresenter: @MainActor PresentationBackend {
     func present(_ frame: RecordedFrame) -> PresentationAnswer { swapchain.present(frame) }
     func discardAcquiredTarget(_ outputID: UInt64) { swapchain.discardAcquiredTarget(outputID) }
     func didPresentFrame() { swapchain.didPresentFrame() }
-    func pauseSession() { swapchain.pauseSession() }
-    func resumeSession() { swapchain.resumeSession() }
 
     private static func map(_ s: SwapchainStatus) -> RenderStatus {
         switch s {

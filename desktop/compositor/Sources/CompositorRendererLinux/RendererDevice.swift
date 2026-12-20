@@ -210,7 +210,7 @@ enum ScanoutAllocation {
     /// The renderer's GPU drives the display: buffers are allocated for
     /// scanout on the display device, in any layout both take, and clients'
     /// buffers can be scanned out directly.
-    case native
+    case native(GbmDeviceLifetime)
     /// Another device displays the renderer's frames, as a virtual display or
     /// a panel wired to another GPU does: buffers are allocated linear on the
     /// render GPU and imported into the display device (PRIME).
@@ -250,13 +250,13 @@ extension DRMScanoutPresenter {
         renderer: CompositorRenderer, renderPath: String, displayFd: Int32,
         displayPath: String, close: @escaping (Int32) -> Void
     ) throws(DisplayBringUpFailure) -> DRMScanoutPresenter {
-        let display = DrmDeviceLifetime(adopting: displayFd, close: close)
-        guard let gbm = GbmDeviceLifetime(drm: display) else {
+        let device = DrmDeviceLifetime(adopting: displayFd, close: close)
+        guard let gbm = GbmDeviceLifetime(drm: device) else {
             throw .noGBM(device: displayPath)
         }
         let allocation: ScanoutAllocation
-        if display.rendersOn(renderer.device) {
-            allocation = .native
+        if device.rendersOn(renderer.device) {
+            allocation = .native(gbm)
         } else {
             var prime: UInt64 = 0
             guard unsafe drmGetCap(displayFd, UInt64(DRM_CAP_PRIME), &prime) == 0,
@@ -274,15 +274,16 @@ extension DRMScanoutPresenter {
             }
             allocation = .prime(render: render)
         }
-        let caps = DrmCapabilities.discover(fd: display.fileDescriptor)
+        let caps = DrmCapabilities.discover(fd: device.fileDescriptor)
         rendererDrmLog.info(
             "display device ready scanout=\(allocation.name) "
                 + "kernel_timestamp_monotonic=\(caps.timestampMonotonic)")
-        let presenter = DRMScanoutPresenter(
-            renderer: renderer, display: display, gbm: gbm, scanoutAllocation: allocation,
-            drmCaps: caps)
-        renderer.presenter = presenter
-        return presenter
+        let display = DRMDisplayDevice(device: device, gbm: gbm, caps: caps)
+        let frames = ScanoutRenderer(
+            renderer: renderer, allocation: allocation, gemHandles: display.gemHandles,
+            clientStorage: display.driverPolicy.storage)
+        renderer.presenter = frames
+        return DRMScanoutPresenter(display: display, frames: frames)
     }
 }
 

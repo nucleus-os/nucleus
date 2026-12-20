@@ -118,16 +118,6 @@ struct CursorPlaneProps: Sendable, Equatable {
     }
 }
 
-/// An output's logical placement rectangle (compositor coordinates).
-struct OutputRect: Sendable, Equatable {
-    var x: Double
-    var y: Double
-    var width: Double
-    var height: Double
-    var maxX: Double { x + width }
-    var maxY: Double { y + height }
-}
-
 /// The computed cursor-plane geometry for an atomic commit.
 struct CursorPlacement: Sendable, Equatable {
     var crtcX: Int64

@@ -1,197 +1,157 @@
-internal import CompositorDisplayPlanning
-internal import NucleusGraphics
-// The DRM/KMS presenter: puts a `CompositorRenderer`'s frames on connectors. It
-// owns the GBM device, a `DrmOutput` (KMS atomic flip) per output with a
-// double-buffered ring of GBM scanout buffers (each imported as a Vulkan image +
-// a KMS framebuffer), connected-output self-enumeration, the DRM event pump, VT
-// session pause/resume, direct scanout of client buffers, and the cursor plane.
-// It conforms to `PresentationBackend`: `RenderCore.renderWithScanout(backend:)` asks
-// it to reserve a writable slot's image, records the retained tree into it,
-// and asks it to flip.
-//
-// LIFETIME: every object retains its parent — a scanout slot its framebuffer
-// and buffer, a framebuffer the DRM device, a buffer the GBM device, an image
-// the Vulkan device — so releasing the presenter releases its graph in any
-// order. The only explicit step is `prepareShutdown()`, the atomic commit that
-// disables the outputs.
+package import CompositorDisplayPlanning
+package import DmaBufLayout
+package import FramePlanning
+package import NucleusRendering
+package import RenderModel
+package import Renderer
 
-import Drm
-import Glibc
-import CompositorDrmC
-internal import RenderModel
-internal import Renderer
-internal import RendererVulkan
-internal import Vulkan
-internal import VulkanC
+/// Facts about one primary-plane attempt. Never retain the candidate.
+package struct ScanoutDecision: Sendable, Equatable {
+    package var reason = "no-candidate"
+    package var copy = false
+    package var planeConversion = false
+    package var cursorPlane = false
+    package var linkLimit: Int?
+}
 
-/// The DRM/KMS presentation backend. Constructed at compositor bring-up with the
-/// DRM master fd; outputs are attached as the display layout resolves; the reactor
-/// drives `renderOutput`. `@MainActor`: the render path runs on the main-loop
-/// executor alongside Wayland and DRM ownership.
+/// A frame the display's atomic commit accepted.
+package struct AcceptedOutputFrame: Sendable {
+    package let submissionID: UInt64
+    /// The composed frame's serial; nil for a client buffer on the plane.
+    package let frameSerial: UInt64?
+    /// When the commit returned, on `CLOCK_MONOTONIC`.
+    package let acceptedNs: UInt64
+    package let contributions: [FrameContribution]
+}
+
+/// What one attempt at an output's frame did. Only a submitted frame was
+/// accepted, and only a composed one has telemetry.
+package struct OutputRenderResult {
+    package var outcome: OutputRenderOutcome
+    package var accepted: AcceptedOutputFrame?
+    package var telemetry: RenderFrameTelemetry?
+    package var decision: ScanoutDecision?
+}
+
+/// Puts a `CompositorRenderer`'s frames on a display device's connectors. The
+/// `ScanoutRenderer` draws them and the `DRMDisplayDevice` commits them.
+/// Neither knows the other: this carries each frame across, and the answer,
+/// the flips and the topology changes back.
 @MainActor
-@safe package final class DRMScanoutPresenter: @MainActor DirectScanoutPresenter {
-
-    package var defersGpuResourceRetirement: Bool { true }
+@safe package final class DRMScanoutPresenter {
+    package let display: DRMDisplayDevice
+    let frames: ScanoutRenderer
     /// The render device whose frames this presenter scans out.
-    package let renderer: CompositorRenderer
-    var core: RenderCore<VulkanRenderGPU> { renderer.core }
-
-    /// GBM on the display device: the cursor buffers, and the scanout
-    /// buffers when the renderer's GPU drives the display.
-    let gbm: GbmDeviceLifetime
-    let scanoutAllocation: ScanoutAllocation
-
-    /// The primary node the session displays on, opened through the seat.
-    let drmDevice: DrmDeviceLifetime
-    var drmDeviceFd: Int32 { drmDevice.fileDescriptor }
-    let drmCaps: DrmCaps
-    let presentationClock: DrmPresentationClock
-
-    var bindings: [UInt64: RenderOutputBinding] = [:]
-    package var bindingGenerations: [UInt64: UInt64] { bindings.mapValues(\.generation) }
-    /// Bindings a session resume found still held: their kernel state is
-    /// unknown after another DRM master ran, so they attach again.
-    var staleBindings: Set<UInt64> = []
-    /// Register each write before attempting export or KMS handoff.
-    /// Even a retired output can have a rejected frame still in flight.
-    var framesAwaitingGpuCompletion: [CompositeFrame] = []
-    /// Borrowed page-flip user_data must remain valid even if a replaced driver's
-    /// kernel queues a late callback. These are released with the DRM runtime.
-    var retiredFlipTokens: [DrmPageFlipToken] = []
-    /// Source of per-binding generations (see `RenderOutputBinding.generation`).
-    var nextBindingGeneration: UInt64 = 0
-    /// Last successfully attached whole-device assignment set. Topology discovery
-    /// uses it to keep valid connector/CRTC/plane pipelines stable.
-    var appliedTopologySnapshot: OutputTopologySnapshot?
-    var nextTopologyGeneration: UInt64 = 1
-    var nextPresentationSubmissionID: UInt64 = 1
-    /// The most recently discovered, globally allocated topology. Discovery does
-    /// not mutate live KMS state; the composition root chooses which assignments
-    /// to attach and then commits the successful subset.
-    var pendingTopology:
-        (
-            inventory: DrmTopologyInventory,
-            result: DrmTopologyPlanningResult
-        )?
-    var backendState: DrmBackendState = .resuming
+    package var renderer: CompositorRenderer { frames.renderer }
 
     /// A flip completed or a slot's last writer finished: the output's
     /// binding `generation` can take work it refused.
     package var onOutputReady: (@MainActor (_ outputID: UInt64, _ generation: UInt64) -> Void)?
+    /// A frame `renderOutput` returned as accepted flipped. Without a time the
+    /// frame counts as discarded.
+    package var onOutputFlipped: (@MainActor (ScanoutFlip, CompositeFenceTelemetry) -> Void)?
+    /// A commit of the cursor plane alone flipped.
+    package var onCursorFlipped: (@MainActor (_ outputID: UInt64, ScanoutFlip.Time) -> Void)?
 
-    // The flips of the frames `renderOutput` returned as accepted. A composed
-    // frame's flip carries its exact frame serial; direct scanout's is zero.
-    /// A commit of the cursor plane alone flipped at the timestamp, as the
-    /// output's presentation `sequence`.
-    package var onCursorPresented:
-        (@MainActor (_ outputID: UInt64, _ presentationNs: UInt64, _ sequence: UInt64) -> Void)?
-    package var onOutputPresented:
-        (
-            @MainActor (
-                _ outputID: UInt64, _ outputGeneration: UInt64,
-                _ submissionID: UInt64, _ frameSerial: UInt64,
-                _ presentationNs: UInt64, _ sequence: UInt64,
-                _ variableRefresh: Bool,
-                _ fenceTelemetry: CompositeFenceTelemetry
-            ) -> Void
-        )?
-    package var onOutputPresentationDiscarded:
-        (
-            @MainActor (
-                _ outputID: UInt64,
-                _ outputGeneration: UInt64,
-                _ submissionID: UInt64,
-                _ frameSerial: UInt64
-            ) -> Void
-        )?
-
-    /// Refcounts GEM handles imported for client-buffer scanout, so two
-    /// buffers sharing an underlying dmabuf don't close each other's handle.
-    let gemHandleTable: GemHandleTable
-    let driverPolicy: DisplayDriverPolicy
-
-    // Direct-scanout. The primary plane's advertised (format, modifier) set per
-    // output, cached at attach — the last check the per-surface evaluator runs.
-    // Empty when another device displays the renderer's frames: a client's
-    // buffer is the renderer GPU's, in a layout the display device cannot
-    // take. Each frame's `ScanoutCandidate` is evaluated against these formats.
-    var primaryPlaneFormats: [UInt64: FormatSet] = [:]
-    /// Per-surface (keyed by client surface id) KMS-importable copy of the client's opaque
-    /// dmabuf, retained for potential direct scanout. Imported to a
-    /// framebuffer on demand by `clientScanoutFramebuffer`; replaced on the next commit
-    /// and dropped at surface teardown.
-    var clientScanoutBuffers: [UInt64: ClientScanoutBuffer] = [:]
-    /// Last logged decision string per output, so the per-frame evaluation logs only
-    /// on a transition (eligible ↔ a specific block reason), not every vblank.
-    var lastScanoutDecision: [UInt64: String] = [:]
-    /// What each output's primary plane converts the composition it presents
-    /// next with, where it takes the final pass's place.
-    var compositionPlaneColors: [UInt64: DrmPlaneColorSolution] = [:]
-    /// The outputs whose last frame the primary plane converted.
-    var planeConvertedCompositions: Set<UInt64> = []
-    /// What each output's primary plane converts each buffer space with,
-    /// and the output color pipeline it was solved for.
-    var planeColorSolutions:
-        [UInt64:
-            [SurfaceColorSpace: (pipeline: OutputColorPipeline, solution: DrmPlaneColorSolution?)]] =
-            [:]
-    var scanoutEligibilityChangeCount: UInt64 = 0
-
-    /// Captures waiting for their output's next commit, captures whose
-    /// commit awaits its flip, and flipped captures the controller is still
-    /// writing.
-    var writebackRequests: [UInt64: WritebackCapture] = [:]
-    var writebacksAwaitingFlip: [UInt64: WritebackCapture] = [:]
-    var writebacksBeingWritten: [UInt64: WritebackCapture] = [:]
-
-    /// Writebacks and rejected writes have no future page flip to wake a
-    /// blocked output. Wait on the final writer's sync file in the reactor.
-    package var pendingCompletionFences: [Int32] {
-        let writes = framesAwaitingGpuCompletion.compactMap { frame -> Int32? in
-            guard frame.binding?.waitingForSlot == true, frame.sync.syncFd >= 0 else { return nil }
-            return frame.sync.syncFd
+    init(display: DRMDisplayDevice, frames: ScanoutRenderer) {
+        self.display = display
+        self.frames = frames
+        display.onFlip = { [weak self] flip in
+            guard let self else { return }
+            onOutputFlipped?(flip, frames.noteFlipped(flip))
         }
-        return writes
-            + writebacksBeingWritten.values.map { unsafe $0.outFence.pointee }.filter { $0 >= 0 }
+        display.onCursorFlip = { [weak self] in self?.onCursorFlipped?($0, $1) }
+        display.onReady = { [weak self] in self?.onOutputReady?($0, $1) }
+        frames.onBufferReady = { [weak self] in self?.onOutputReady?($0, $1) }
     }
-    /// The driver's max cursor size (the cursor BO dimensions), queried once. Falls
-    /// back to 64×64 when the caps are unavailable.
-    lazy var cursorPlaneSize: (width: UInt32, height: UInt32) = {
-        return (
-            drmCaps.cursorWidth > 0 ? UInt32(drmCaps.cursorWidth) : 64,
-            drmCaps.cursorHeight > 0 ? UInt32(drmCaps.cursorHeight) : 64
-        )
-    }()
 
-    /// Bring up the render core + the DRM/KMS backend over the DRM master fd:
-    /// create the agnostic core (Vulkan instance/device, Graphite context, frame
-    /// driver), then a GBM device over the fd. Returns nil when the GPU/GBM stack
-    /// is unavailable (a fatal bring-up failure).
-    init(
-        renderer: CompositorRenderer, display: DrmDeviceLifetime, gbm: GbmDeviceLifetime,
-        scanoutAllocation: ScanoutAllocation, drmCaps: DrmCaps
-    ) {
-        self.renderer = renderer
-        self.drmDevice = display
-        self.gbm = gbm
-        self.scanoutAllocation = scanoutAllocation
-        self.drmCaps = drmCaps
-        self.presentationClock = DrmPresentationClock(
-            kernelUsesMonotonic: drmCaps.timestampMonotonic)
-        self.gemHandleTable = GemHandleTable(device: display)
-        self.driverPolicy = DisplayDriverPolicy(display: display)
-        if !driverPolicy.allowsPlaneConversion {
-            logScanout("primary plane conversion unqualified, using the final pass")
+    // MARK: - Frames
+
+    /// Compose and commit `id`'s next frame of the scene the renderer
+    /// adopted, with `cursor` over it. Where `scanout`'s client can fill the
+    /// output by itself, its buffer goes to the screen instead.
+    package func renderOutput(
+        _ id: UInt64, adopted publication: ScenePublication, cursor: OutputCursor?,
+        scanout: ScanoutCandidate?
+    ) -> OutputRenderResult {
+        var result = OutputRenderResult(outcome: .failed(.unavailable))
+        guard let binding = display.bindings[id] else { return result }
+        var decision = ScanoutDecision()
+        if binding.drm.props.connMaxBpc != 0 {
+            decision.linkLimit = binding.drm.props.linkBitsPerComponent
         }
+        result.decision = decision
+        guard
+            let request = display.beginFrame(outputID: id, cursor: cursor, candidate: scanout)
+        else {
+            result.outcome = .blocked
+            return result
+        }
+        defer { display.finishFrame(outputID: id) }
+        var drawing = frames.draw(request, adopted: publication)
+        result.decision?.reason = drawing.scanoutReason
+        while let offer = drawing.offer {
+            let offeredNs = rendererMonotonicNowNs()
+            switch display.show(offer) {
+            case .accepted(let accepted):
+                let shown = frames.settle(offer, accepted: true)
+                result.outcome = .submitted
+                result.accepted = AcceptedOutputFrame(
+                    submissionID: accepted.submissionID, frameSerial: offer.composedSerial,
+                    acceptedNs: accepted.acceptedNs, contributions: shown.contributions)
+                result.telemetry = shown.telemetry
+                result.telemetry?.backendPresentNs = accepted.acceptedNs - offeredNs
+                result.decision?.copy =
+                    !offer.isClientBuffer && frames.allocation.crossesDevices
+                result.decision?.planeConversion = offer.planeColor != nil
+                result.decision?.cursorPlane = accepted.showsCursorOnPlane
+                return result
+            case .refused(let reason):
+                frames.settle(offer, accepted: false)
+                guard offer.isClientBuffer else {
+                    result.outcome = .rejected
+                    return result
+                }
+                // The composed frame carries the same capture and cursor.
+                result.decision?.reason = reason
+                drawing = frames.draw(request, adopted: publication, composing: true)
+            }
+        }
+        result.outcome = drawing.outcome
+        return result
     }
+
+    /// The device `outputID` scans out from and the client layouts its planes
+    /// scan out that the renderer also samples; nil when the output cannot
+    /// scan out a client buffer.
+    package func scanoutFormats(
+        outputID: UInt64
+    ) -> (device: UInt64, formats: [DmaBufFormatModifier])? {
+        guard let formats = frames.clientScanoutFormats(outputID: outputID),
+            let device = display.deviceID
+        else { return nil }
+        return (device, formats)
+    }
+
+    /// The fences of writes that free a buffer or complete a capture, for the
+    /// reactor: neither has a page flip to wake it.
+    package var pendingCompletionFences: [Int32] { frames.awaitedFences + display.awaitedFences }
+
+    /// Drain the display device's events, and release what the GPU finished.
+    package func handleDrmEvents() {
+        display.handleEvents()
+        frames.retireCompletedFrames()
+    }
+
+    // MARK: - Session
 
     /// Suspend the session on VT-switch-away. This never blocks the main actor.
     /// Outstanding kernel presentation state leaves the backend in `.pausing`;
     /// the composition root retries without admitting new presents and
     /// acknowledges libseat only on a terminal result.
     @discardableResult
-    package func pauseSessionChecked() -> RendererRetirementResult {
-        switch backendState {
+    package func pauseSession() -> RendererRetirementResult {
+        switch display.state {
         case .inactive:
             return .complete
         case .failed:
@@ -199,9 +159,9 @@ internal import VulkanC
         case .pausing:
             break
         case .active, .resuming:
-            backendState = .pausing
+            display.state = .pausing
         }
-        switch retireOutputs(Set(bindings.keys)) {
+        switch retireOutputs(Set(display.bindings.keys)) {
         case .draining:
             return .draining
         case .failed:
@@ -211,44 +171,32 @@ internal import VulkanC
             // the enable path force-reattaches the topology transactionally.
             rendererDrmLog.warning(
                 "session pause could not disable outputs; preserving them for resume recovery")
-            pendingTopology = nil
-            backendState = .inactive
+            display.pendingTopology = nil
+            display.state = .inactive
             return .failed
         case .complete:
             break
         }
-        pendingTopology = nil
-        backendState = .inactive
+        display.pendingTopology = nil
+        display.state = .inactive
         return .complete
     }
 
     /// Resume starts a recovery transaction. Presentation remains disabled until
     /// the composition root discovers, applies, and commits a complete topology.
     @discardableResult
-    package func resumeSessionChecked() -> Bool {
-        guard case .inactive = backendState else {
-            return backendState.admitsPresentation
-        }
-        backendState = .resuming
-        guard DrmCapabilities.enableAtomicModesetting(fd: drmDeviceFd) else {
+    package func resumeSession() -> Bool {
+        guard case .inactive = display.state else { return display.state.admitsPresentation }
+        display.state = .resuming
+        guard DrmCapabilities.enableAtomicModesetting(fd: display.fd) else {
             rendererDrmLog.error(
                 "session resume could not restore required DRM client capabilities "
                     + "errno=\(rendererErrno())")
-            backendState = .inactive
+            display.state = .inactive
             return false
         }
-        staleBindings = Set(bindings.keys)
+        display.distrustBindings()
         return true
-    }
-
-    /// `PresentationBackend` lifecycle entry points. The composition root uses
-    /// the checked variants above so session-control failure can fail closed.
-    package func pauseSession() {
-        _ = pauseSessionChecked()
-    }
-
-    package func resumeSession() {
-        _ = resumeSessionChecked()
     }
 
     /// Disable every live output without waiting. The compositor calls this while
@@ -256,19 +204,6 @@ internal import VulkanC
     /// and retry while every scanout owner remains retained. Releasing the
     /// presenter afterwards, or after giving up, ends the rest.
     package func prepareShutdown() -> RendererRetirementResult {
-        retireOutputs(Set(bindings.keys))
-    }
-
-    // MARK: - Release
-
-    /// Submitted frames still use the ring images and render semaphores, so
-    /// releasing waits for the GPU. Every other object retains what it was
-    /// created on — framebuffers their buffers and the DRM device, buffers the
-    /// GBM device, images the Vulkan device — and releases in any order; a
-    /// framebuffer the kernel still scans out is removed with it.
-    isolated deinit {
-        renderer.waitForGpuIdle()
-        for outputID in bindings.keys { core.detachOutputGeometry(outputID: outputID) }
-        rendererDrmLog.info("released")
+        retireOutputs(Set(display.bindings.keys))
     }
 }

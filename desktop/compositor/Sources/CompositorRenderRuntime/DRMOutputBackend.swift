@@ -94,7 +94,7 @@ package final class DRMOutputBackend: OutputBackend {
     /// Discover and globally allocate every connected DRM output without changing
     /// live KMS bindings. The output topology owner applies the returned proposal.
     package func proposeTopology() -> OutputTopologyProposal? {
-        presenter?.proposeConnectedOutputTopology()
+        presenter?.display.proposeTopology()
     }
 
     /// Apply one member of the current topology proposal.
@@ -102,12 +102,7 @@ package final class DRMOutputBackend: OutputBackend {
         _ output: ConnectedOutput, _ attachment: OutputAttachment
     ) throws(OutputAttachFailure) {
         guard let presenter else { throw .backendInactive }
-        try presenter.applyProposedOutput(
-            output, mode: attachment.mode,
-            logicalX: attachment.logicalX, logicalY: attachment.logicalY,
-            logicalWidth: attachment.logicalWidth, logicalHeight: attachment.logicalHeight,
-            fractionalScale: attachment.fractionalScale,
-            adaptiveSync: attachment.adaptiveSync, color: attachment.color)
+        try presenter.attach(output, attachment)
     }
 
     package func configure(_ changes: OutputDeviceChanges, testing: Bool)
@@ -122,17 +117,12 @@ package final class DRMOutputBackend: OutputBackend {
     }
 
     package func reconfigure(_ outputID: UInt64, _ attachment: OutputAttachment) -> Bool {
-        presenter?.reconfigureOutput(
-            outputID,
-            logicalX: attachment.logicalX, logicalY: attachment.logicalY,
-            logicalWidth: attachment.logicalWidth, logicalHeight: attachment.logicalHeight,
-            fractionalScale: attachment.fractionalScale,
-            adaptiveSync: attachment.adaptiveSync, color: attachment.color) ?? false
+        presenter?.reconfigure(outputID, attachment) ?? false
     }
 
     /// Whether an output is currently set to drive variable refresh.
     package func adaptiveSyncEnabled(outputID: UInt64) -> Bool {
-        presenter?.adaptiveSyncEnabled(outputID: outputID) ?? false
+        presenter?.display.adaptiveSyncEnabled(outputID: outputID) ?? false
     }
 
     package func retire(_ outputIDs: Set<UInt64>) -> RendererRetirementResult {
@@ -149,9 +139,9 @@ package final class DRMOutputBackend: OutputBackend {
     }
 
     package func commit(generation: UInt64, appliedOutputIDs: Set<UInt64>) -> [UInt64: UInt64] {
-        presenter?.commitProposedTopology(
-            generation: generation, appliedOutputIDs: appliedOutputIDs)
-        return presenter?.bindingGenerations ?? [:]
+        guard let display = presenter?.display else { return [:] }
+        display.commitTopology(generation: generation, appliedOutputIDs: appliedOutputIDs)
+        return display.bindingGenerations
     }
 
     /// Capture what the display controller scans out of `outputID`'s next
@@ -160,7 +150,8 @@ package final class DRMOutputBackend: OutputBackend {
     package func captureScannedOut(
         outputID: UInt64, completion: @escaping @MainActor (WritebackFrame?) -> Void
     ) -> Bool {
-        presenter?.captureNextScannedOutFrame(outputID: outputID, completion: completion) ?? false
+        presenter?.display.captureNextScannedOutFrame(
+            outputID: outputID, completion: completion) ?? false
     }
 
     /// Writeback and slot-retirement fences for the reactor.
@@ -178,13 +169,13 @@ package final class DRMOutputBackend: OutputBackend {
     /// pending flips).
     @discardableResult
     package func pauseSession() -> RendererRetirementResult {
-        presenter?.pauseSessionChecked() ?? .complete
+        presenter?.pauseSession() ?? .complete
     }
 
     /// Resume the render session on VT-switch-back (reacquire DRM master).
     @discardableResult
     package func resumeSession() -> Bool {
-        presenter?.resumeSessionChecked() ?? false
+        presenter?.resumeSession() ?? false
     }
 
     package func prepareShutdown() -> RendererRetirementResult {
@@ -210,19 +201,20 @@ package final class DRMOutputBackend: OutputBackend {
         // history needs each revision.
         runtime.renderer.adopt(request.publication)
         blocked[outputID] = nil
-        guard runtime.bindingGeneration(of: outputID) == request.outputGeneration else {
+        guard runtime.display.bindingGenerations[outputID] == request.outputGeneration else {
             return OutputFrameReply(request: request.id, result: .failed(.unavailable))
         }
         runtime.renderer.setColorAdjustment(request.colorAdjustment, outputID: outputID)
         let rendered = runtime.renderOutput(
             outputID, adopted: request.publication, cursor: request.cursor,
             scanout: request.scanout)
-        let decision = runtime.decision(for: outputID)
         if Trace.enabled {
             // Closed sets of renderer outcomes and eligibility reasons.
             // Neither label contains client-provided strings.
             Trace.plot("frame.attempt.\(rendered.outcome)", UInt64(1))
-            if let decision { Trace.plot("frame.reason.\(decision.reason)", UInt64(1)) }
+            if let decision = rendered.decision {
+                Trace.plot("frame.reason.\(decision.reason)", UInt64(1))
+            }
         }
         let result: OutputFrameReply.Result
         switch rendered.outcome {
@@ -235,11 +227,11 @@ package final class DRMOutputBackend: OutputBackend {
         case .blocked:
             blocked[outputID] = (request.outputGeneration, request.id)
             result = .blocked
-        case .offered: preconditionFailure("the atomic commit answers at once")
+        case .offered: preconditionFailure("the presenter returns once the display answered")
         case .rejected: result = .rejected
         case .failed(let stage): result = .failed(stage)
         }
-        return OutputFrameReply(request: request.id, result: result, decision: decision)
+        return OutputFrameReply(request: request.id, result: result, decision: rendered.decision)
     }
 
     private func submission(
@@ -435,51 +427,48 @@ package final class DRMOutputBackend: OutputBackend {
             self.blocked[outputID] = nil
             self.presentationSink?.outputReady(outputID: outputID, request: blocked.request)
         }
-        runtime.onOutputPresented = {
-            [weak self]
-            outputID, outputGeneration, submissionID, frameSerial,
-            presentationNs, sequence, variableRefresh, fenceTelemetry in
+        runtime.onOutputFlipped = { [weak self] flip, fenceTelemetry in
             guard let self else { return }
-            if let sample = self.telemetryCorrelator.notePageflip(
-                outputID: outputID, frameSerial: frameSerial,
-                pageflipNs: presentationNs,
-                fenceTelemetry: fenceTelemetry)
+            guard let time = flip.time else {
+                if let serial = flip.frameSerial {
+                    self.telemetryCorrelator.discard(outputID: flip.outputID, frameSerial: serial)
+                }
+                self.presentationSink?.outputPresentationDiscarded(
+                    outputID: flip.outputID, outputGeneration: flip.outputGeneration,
+                    submissionID: flip.submissionID)
+                return
+            }
+            if let serial = flip.frameSerial,
+                let sample = self.telemetryCorrelator.notePageflip(
+                    outputID: flip.outputID, frameSerial: serial,
+                    pageflipNs: time.timestampNs,
+                    fenceTelemetry: fenceTelemetry)
             {
                 self.publishPresentedFrame(sample)
             }
             // Ready to flip once committed and, with IN_FENCE_FD, once
             // its render completed.
-            let accepted = self.acceptedNs.removeValue(forKey: outputID)
+            let accepted = self.acceptedNs.removeValue(forKey: flip.outputID)
             let readyNs = accepted.map { max($0, fenceTelemetry.renderCompleteNs ?? $0) }
             let presentation = OutputPresentation(
-                outputID: outputID, outputGeneration: outputGeneration,
-                submissionID: submissionID, presentationNs: presentationNs,
-                sequence: sequence, variableRefresh: variableRefresh, hardwareFlip: true,
-                readyNs: readyNs)
+                outputID: flip.outputID, outputGeneration: flip.outputGeneration,
+                submissionID: flip.submissionID, presentationNs: time.timestampNs,
+                sequence: time.sequence, variableRefresh: flip.variableRefresh,
+                hardwareFlip: true, readyNs: readyNs)
             self.presentationSink?.outputPresented(presentation)
         }
-        runtime.onCursorPresented = { [weak self] outputID, presentationNs, sequence in
+        runtime.onCursorFlipped = { [weak self] outputID, time in
             self?.presentationSink?.outputCursorPresented(
-                outputID: outputID, presentationNs: presentationNs, sequence: sequence)
-        }
-        runtime.onOutputPresentationDiscarded = {
-            [weak self]
-            outputID, outputGeneration, submissionID, frameSerial in
-            guard let self else { return }
-            self.telemetryCorrelator.discard(
-                outputID: outputID, frameSerial: frameSerial)
-            self.presentationSink?.outputPresentationDiscarded(
-                outputID: outputID, outputGeneration: outputGeneration,
-                submissionID: submissionID)
+                outputID: outputID, presentationNs: time.timestampNs, sequence: time.sequence)
         }
     }
 
     package func showsCursorOnPlane(_ image: OutputCursor?, outputID: UInt64) -> Bool {
-        presenter?.showsCursorOnPlane(image, outputID: outputID) ?? false
+        presenter?.display.showsCursorOnPlane(image, outputID: outputID) ?? false
     }
 
     package func commitCursor(_ image: OutputCursor?, outputID: UInt64) -> Bool {
-        guard let presenter, presenter.commitCursor(image, outputID: outputID) else {
+        guard let presenter, presenter.display.commitCursor(image, outputID: outputID) else {
             return false
         }
         presentationSink?.outputCursorSubmitted(outputID: outputID)

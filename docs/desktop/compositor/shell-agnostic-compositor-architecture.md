@@ -222,10 +222,11 @@ owns the per-window relay and its first consumer.
 - **The renderer and its presenters.** `CompositorRenderer` owns the render device: the
   render core, the DRM node that selected its Vulkan device, client buffers with their
   acquire and release points, snapshots, and captures. It is the server's render service.
-  A presenter puts its frames somewhere: `DRMScanoutPresenter` on KMS connectors, with
-  direct scanout, the cursor plane, and gamma; `OffscreenPresenter` on virtual outputs,
-  whose pixels a capture reads back. A presenter holding a client buffer on a plane takes
-  over that buffer's release and runs it when the plane lets go.
+  A presenter puts its frames somewhere: `DRMScanoutPresenter` on KMS connectors, where a
+  `ScanoutRenderer` draws them and a `DRMDisplayDevice` commits them with direct scanout and
+  the cursor plane; `OffscreenPresenter` on virtual outputs, whose pixels a capture reads
+  back. A plane holding a client buffer shares that buffer's release, which runs when the
+  last reader lets go.
 
 ## Focus, minimize, and tiling
 

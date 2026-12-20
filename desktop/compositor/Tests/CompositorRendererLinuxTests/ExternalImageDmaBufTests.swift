@@ -1231,6 +1231,4 @@ final class DmaBufTestPresenter: DirectScanoutPresenter {
         return answer
     }
     func didPresentFrame() {}
-    func pauseSession() {}
-    func resumeSession() {}
 }

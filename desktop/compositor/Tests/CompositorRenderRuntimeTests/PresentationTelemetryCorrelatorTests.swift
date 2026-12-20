@@ -42,16 +42,6 @@ private func frame(outputID: UInt64, serial: UInt64) -> RenderFrameTelemetry {
             outputID: 10, frameSerial: 1, pageflipNs: 400)?.atomicCommitAcceptedNs == 100)
 }
 
-@Test func directScanoutSerialZeroCannotShiftCompositeTelemetry() {
-    var correlator = PresentationTelemetryCorrelator()
-    _ = correlator.accept(frame(outputID: 5, serial: 9), atomicCommitAcceptedNs: 900)
-    #expect(
-        correlator.notePageflip(outputID: 5, frameSerial: 0, pageflipNs: 1_000) == nil)
-    #expect(
-        correlator.notePageflip(
-            outputID: 5, frameSerial: 9, pageflipNs: 1_100)?.frame.frameSerial == 9)
-}
-
 @Test func staleUnknownAndDiscardedPageflipsMatchNoFrame() {
     var correlator = PresentationTelemetryCorrelator()
     _ = correlator.accept(frame(outputID: 1, serial: 11), atomicCommitAcceptedNs: 100)

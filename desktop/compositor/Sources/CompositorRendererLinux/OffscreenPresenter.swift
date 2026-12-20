@@ -222,8 +222,6 @@ internal import VulkanC
     }
 
     package func didPresentFrame() {}
-    package func pauseSession() {}
-    package func resumeSession() {}
 
     /// Present `outputID` on the next frame even with nothing new to draw, as
     /// a display does for a cursor on its own plane.

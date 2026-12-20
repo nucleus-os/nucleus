@@ -14,8 +14,7 @@ struct PresentedCompositeFrame: Equatable {
 }
 
 /// Holds each accepted composed frame until its flip, by its exact output and
-/// serial. A client buffer on the plane flips as serial zero, which no composed
-/// frame has.
+/// serial. A client buffer on the plane is no composed frame and has none.
 struct PresentationTelemetryCorrelator {
     private struct Key: Hashable {
         let outputID: UInt64

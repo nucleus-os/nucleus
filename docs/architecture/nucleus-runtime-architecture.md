@@ -590,6 +590,18 @@ output shows what it did and takes no other frame, while other outputs
 draw and the scene moves on. Detaching the output refuses the frame, and
 an answer that arrives afterwards changes nothing.
 
+On DRM, drawing and display are separate objects that never call each
+other. The [scanout renderer](../../desktop/compositor/Sources/CompositorRendererLinux/ScanoutRenderer.swift)
+owns the buffers frames are drawn into, the fences that complete them and
+the client buffers a plane may show instead. The
+[display device](../../desktop/compositor/Sources/CompositorRendererLinux/DRMDisplayDevice.swift)
+owns each output's planes, cursor, atomic commits and flips, and knows no
+GPU. It settles the cursor before a frame is drawn and keeps every buffer
+it scans out reserved. The [presenter](../../desktop/compositor/Sources/CompositorRendererLinux/DRMScanoutPresenter.swift)
+carries [requests, offers, answers and flips](../../desktop/compositor/Sources/CompositorRendererLinux/ScanoutExchange.swift)
+between them. When the display refuses a client buffer, the presenter asks
+for the same frame composed.
+
 Whoever creates a render core owns it, with its device and everything
 they hold. The renderer names no actor, so the compiler keeps a core
 inside its owner's isolation, and any thread can own one. Every host
@@ -696,7 +708,7 @@ requires a validated replacement of the primary image.
 
 The [topology owner](../desktop/compositor/shell-agnostic-compositor-architecture.md#outputs)
 keeps output-management edits tentative across a pending flip. Device
-validation and submission share a full [atomic proposal](../desktop/compositor/direct-scanout.md#stage-3--promotion-trydirectscanout).
+validation and submission share a full [atomic proposal](../desktop/compositor/direct-scanout.md#stage-3--promotion-offer-and-answer).
 Only application changes the advertised layout. A cleared modeset
 buffer establishes no client timing or session-lock evidence.
 

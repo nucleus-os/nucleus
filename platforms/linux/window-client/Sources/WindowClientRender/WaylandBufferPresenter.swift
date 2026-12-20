@@ -394,9 +394,6 @@ import WaylandProtocolTypes
         retiring.removeAll { $0.isReleased }
     }
 
-    func pauseSession() {}
-    func resumeSession() {}
-
     // MARK: Pool
 
     private func availableBuffer() -> PoolBuffer? {

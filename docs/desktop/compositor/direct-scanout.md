@@ -38,14 +38,17 @@ check the required completion orders.
 
 ## The per-frame pipeline
 
-The composition root drives one pass per output per frame. Direct scanout inserts as a branch
-*before* compositing:
+Each frame request draws one output. Direct scanout is tried *before* compositing, and the
+display's refusal leads back to it:
 
 ```
 gather latched facts ──▶ candidate per output ──▶ render(request)
-                                                     │  (RenderCore.renderReady, one output)
-                                                     ├─▶ surface ID ──▶ client flip accepted
-                                                     └─▶ nil ──▶ acquireTarget ▸ record ▸ present
+                                                     │  (ScanoutRenderer.draw, one output)
+                                                     ├─▶ offer client buffer ──▶ DRMDisplayDevice.show
+                                                     │                             ├─▶ accepted ──▶ flip
+                                                     │        ┌──── refused ◀──────┘
+                                                     ▼        ▼
+                                                  acquire ▸ record ▸ offer composed frame ──▶ show
 ```
 
 The DRM backend must not depend on the window model, so the desktop **gathers** per-output facts
@@ -69,7 +72,7 @@ primary plane.
 requires qualified storage, coverage at rest, no remapping or alpha modifier, an opaque
 scanout format and a supported modifier. A whole-point buffer can extend
 past the last pixel at fractional scale. The plane crops that overhang.
-The [presenter](../../../desktop/compositor/Sources/CompositorRendererLinux/RendererSubmission.swift)
+The [scanout renderer](../../../desktop/compositor/Sources/CompositorRendererLinux/ScanoutRenderer.swift)
 also requires matching output encoding or a solution on the primary
 plane's [color pipeline](../../architecture/nucleus-runtime-architecture.md#output-color).
 It logs eligibility changes separately from kernel acceptance.
@@ -78,7 +81,7 @@ It logs eligibility changes separately from kernel acceptance.
 
 On attachment [CompositorRenderer](../../../desktop/compositor/Sources/CompositorRendererLinux/CompositorRenderer.swift)
 registers the image with Vulkan before the display decision. On the same
-device [clientBufferImported](../../../desktop/compositor/Sources/CompositorRendererLinux/RendererClientBuffers.swift)
+device the [scanout renderer](../../../desktop/compositor/Sources/CompositorRendererLinux/ScanoutRenderer.swift)
 also retains a new scanout reference where storage qualifies, the format
 has an opaque equivalent and the attachment provides explicit synchronization.
 This duplicates descriptors even for windowed content.
@@ -90,24 +93,27 @@ This duplicates descriptors even for windowed content.
   for the same underlying dmabuf, so a raw `drmCloseBufferHandle` per buffer would double-close a
   handle another buffer still uses. The table refcounts handles per device fd and closes only at
   zero.
-- `clientScanoutFramebuffer(clientSurfaceID:)` imports on demand and
-  verifies that the renderer still owns the same attachment.
+- The scanout renderer offers a reference only while the surface's
+  texture still holds the same attachment. The display keeps it from the
+  offer on, so a client that replaces its buffer meanwhile cannot reuse it.
 
-### Stage 3 — Promotion: `tryDirectScanout`
+### Stage 3 — Promotion: offer and answer
 
 Before acquiring a render target, [RenderCore](../../../backends/skia/Sources/Renderer/render/RenderCoreFrameRecording.swift)
-asks the presenter to try direct scanout. The backend and output must
-admit a commit and the eligible surface must have an explicit release
-point. [DrmOutput](../../../desktop/compositor/Sources/CompositorRendererLinux/drm/DrmOutput.swift)
+lets the scanout renderer [offer](../../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
+the client's buffer. The display must admit a commit before the frame is
+asked for, and the eligible surface must have an explicit release point.
+The [display device](../../../desktop/compositor/Sources/CompositorRendererLinux/DRMDisplayDevice.swift)
+imports the buffer and its [DrmOutput](../../../desktop/compositor/Sources/CompositorRendererLinux/drm/DrmOutput.swift)
 builds one atomic proposal with the framebuffer, geometry, color,
 cursor, VRR, borrowed acquire fence and writeback destination.
 Promotion and modeset tests carry the same modeset permission.
 Only the real request arms the writeback fence and nonblocking flip
-event. Recheck the binding, authority and client attachment after
-testing. An ordinary composition with unchanged mode permission goes
-straight to submission. Only acceptance returns the surface ID. On
-rejection composition keeps the capture request and its own acquire.
-Presentation feedback follows the flip.
+event. Recheck the binding and authority after testing. An ordinary
+composition with unchanged mode permission goes straight to submission.
+Only acceptance shows the client's buffer. On rejection the frame is
+drawn again as a composition, which keeps the capture request and its own
+acquire. Presentation feedback follows the flip.
 
 ### Buffer lifetime and deferred release
 
@@ -189,7 +195,7 @@ requests VRR on a capable connector when adaptive sync is allowed and
 one client fills the output at rest without a blocking overlay. This
 includes a fullscreen client composed for color conversion. Other frames
 request fixed refresh. A change in requested state allows a modeset.
-The presenter records the new state only on commit acceptance.
+The display device records the new state only on commit acceptance.
 For an invalid or over-budget variable proposal, retest once at fixed
 refresh with the same image and dependencies. Two fixed-only successes
 without a successful variable presentation request suspend VRR for that
@@ -197,7 +203,7 @@ binding until reconfiguration.
 
 ## Fallback and transitions
 
-Returning `nil` sends the output through normal composition. Reevaluate
+A refused offer sends the output through normal composition. Reevaluate
 eligibility on the next frame. Neither a failed promotion nor a submitted
 replacement proves the old front buffer has left the display.
 
@@ -218,7 +224,9 @@ Headless unit tests cover the pure logic: `evaluateDirectScanout`/`scanoutBlockR
 candidate→eligibility mapping (`ScanoutCandidateTests`), front and pending
 ownership across outputs (`DrmOutputTests`), attachment lifetime and fd bookkeeping
 (`DrmClientScanoutTests`), cursor geometry/packing, the cursor SHM repack (`CursorShmRepackTests`),
-and `set_cursor` authorization (`CursorRequestSerialTests`).
+and `set_cursor` authorization (`CursorRequestSerialTests`). The GPU lane plays the display for
+the offer itself (`ScanoutRendererTests`): a refused buffer, the composed frame that replaces it,
+an accepted buffer that outlives its client, and a cursor no plane shows.
 
 The KMS import, the plane substitution, the cursor plane programming, the deferred-release timing,
 and VRR are validated only on real hardware with a real fullscreen client — see the

@@ -1,7 +1,8 @@
-internal import CompositorDisplayPlanning
 import DrmC
 import Glibc
 import CompositorDrmC
+internal import FramePlanning
+internal import NucleusGraphics
 internal import NucleusRendering
 internal import Renderer
 internal import RendererVulkan
@@ -137,17 +138,17 @@ final class DiagnosticSyncFile {
 /// The GPU and KMS independently hold the reservation. The GPU owner
 /// also keeps the synchronizers through render and transfer completion.
 @safe final class CompositeFrame {
-    weak var binding: RenderOutputBinding?
+    weak var swapchain: ScanoutSwapchain?
     let reservation: OutputBufferPool<ScanoutSlot>.Reservation
     let sync: DrmRenderSync
     let copyWait: RenderCompletionSemaphore?
 
     init?(
-        binding: RenderOutputBinding,
+        swapchain: ScanoutSwapchain,
         reservation: OutputBufferPool<ScanoutSlot>.Reservation, device: VulkanDeviceLifetime
     ) {
         guard let sync = DrmRenderSync(device: device) else { return nil }
-        self.binding = binding
+        self.swapchain = swapchain
         self.reservation = reservation
         self.sync = sync
         let slot = reservation.buffer
@@ -163,17 +164,27 @@ final class DiagnosticSyncFile {
     }
 }
 
-/// All KMS, scanout-ring, cursor, and in-flight state owned by one output
-/// topology generation.
-@safe final class RenderOutputBinding {
-    let outputId: UInt64
+/// The buffers one output's frames are drawn into, with what drawing the next
+/// frame needs to know of the last. It belongs to one binding of its output,
+/// whose display keeps each buffer it scans out.
+@safe final class ScanoutSwapchain {
+    /// A frame the display has not answered, as it was when offered.
+    struct Undecided {
+        let frame: FrameOffer
+        let contributions: [FrameContribution]
+        /// The fences of a composed frame; nil for a client's buffer.
+        let sync: DrmRenderSync?
+    }
+
+    let outputID: UInt64
+    /// The binding the buffers belong to.
     let generation: UInt64
-    let drm: DrmOutput
+    let planes: DisplayPlaneFacts
     let slots: OutputBufferPool<ScanoutSlot>
     let finalPassHistory = FinalPassHistory()
     let format: VkFormat
-    /// The bits per component of its scanout buffers.
-    var scanoutBitsPerComponent: Int {
+    /// The bits per component of its buffers.
+    var bitsPerComponent: Int {
         switch format {
         case VK_FORMAT_A2B10G10R10_UNORM_PACK32, VK_FORMAT_A2R10G10B10_UNORM_PACK32: 10
         case VK_FORMAT_R16G16B16A16_SFLOAT: 16
@@ -183,50 +194,40 @@ final class DiagnosticSyncFile {
     let queueFamily: UInt32
     let width: Int32
     let height: Int32
-    var logicalRect: OutputRect
-    var fractionalScale: Double
-    let cursorPlane: DrmCursorPlane?
-    var cursor = CursorPresentation()
-    /// What the frame being made was asked to show besides its scene, until
-    /// `renderOutput` returns: the cursor, and the client that fills the
-    /// output.
-    var requestedCursor: OutputCursor?
-    var scanoutCandidate: ScanoutCandidate?
-    /// How that frame shows its cursor.
-    var cursorPlan = CursorPlan.hidden
+
+    /// The frame being drawn, from its buffer's reservation to its offer.
     var recording: CompositeFrame?
-    var decision = ScanoutDecision()
-    /// The frame this attempt committed, until `renderOutput` returns it.
-    var accepted: AcceptedOutputFrame?
+    var undecided: Undecided?
+    /// The fences of the composed frame whose flip is next.
+    var accepted: DrmRenderSync?
+    /// Every buffer is taken, and a write the GPU finishes returns one.
     var waitingForSlot = false
-    var pendingRenderSync: DrmRenderSync?
-    var pendingSubmissionSerial: UInt64 = 0
-    var pendingPresentationSubmissionID: UInt64 = 0
-    var presentationEvents = DrmPresentationEventState()
+
+    /// What the primary plane converts each buffer space with, and the output
+    /// color pipeline it was solved for.
+    var planeColors:
+        [SurfaceColorSpace: (pipeline: OutputColorPipeline, solution: DrmPlaneColorSolution?)] =
+            [:]
+    /// What the primary plane converts the composition being drawn with,
+    /// where it takes the final pass's place.
+    var compositionColor: DrmPlaneColorSolution?
+    /// Whether the plane converted the last composition.
+    var convertsCompositions = false
+    /// The last logged scanout decision, so each is logged only where it
+    /// differs from the last frame's.
+    var loggedEligibility: String?
 
     init(
-        outputId: UInt64,
-        generation: UInt64,
-        drm: DrmOutput,
-        slots: [ScanoutSlot],
-        format: VkFormat,
-        queueFamily: UInt32,
-        width: Int32,
-        height: Int32,
-        logicalRect: OutputRect,
-        fractionalScale: Double,
-        cursorPlane: DrmCursorPlane?
+        outputID: UInt64, generation: UInt64, planes: DisplayPlaneFacts, slots: [ScanoutSlot],
+        format: VkFormat, queueFamily: UInt32, width: Int32, height: Int32
     ) {
-        self.outputId = outputId
+        self.outputID = outputID
         self.generation = generation
-        self.drm = drm
+        self.planes = planes
         self.slots = OutputBufferPool(slots)
         self.format = format
         self.queueFamily = queueFamily
         self.width = width
         self.height = height
-        self.logicalRect = logicalRect
-        self.fractionalScale = fractionalScale
-        self.cursorPlane = cursorPlane
     }
 }
