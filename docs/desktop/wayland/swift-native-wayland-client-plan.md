@@ -185,9 +185,9 @@ Repeat the [Linux transaction and stall checks](../../graphics/application-rende
 against both transports with the same scripted peer. Compare observable
 order and outcomes across the change in read mechanics.
 
-Drive startup with ordered display sync callbacks and explicit readiness
-conditions for dependent binds. Keep startup cancellable with a finite
-deadline. Remove blocking roundtrips and prepared-read transactions.
+Preserve the [ordered startup barriers](../../architecture/nucleus-runtime-architecture.md#presentation-clocks)
+and explicit readiness conditions for dependent binds. Keep cancellation
+and the shared deadline when removing libwayland prepared reads.
 Service pending events before sleeping, request writable readiness only
 while output needs it and reschedule buffered work when a turn exhausts
 its budget. Bound bytes, messages, rights, objects and callback work.

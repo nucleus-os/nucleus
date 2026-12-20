@@ -148,7 +148,7 @@ package final class ShellHost {
             ConfigurationGeneration(rawValue: 0),
         configurationChannel: ConfigurationClientChannel? = nil,
         policyChannel: ShellPolicyChannel? = nil
-    ) {
+    ) async {
         // Block process-exit signals before Vulkan/Wayland initialization can
         // create worker threads; they inherit the mask and signalfd remains the
         // sole delivery path.
@@ -160,7 +160,7 @@ package final class ShellHost {
         let actionDispatcher = ShellActionDispatcher()
         guard let renderWake = NucleusDesktopRenderWakeSink() else { return nil }
         guard
-            let desktopHost = NucleusDesktopHost(
+            let desktopHost = await NucleusDesktopHost(
                 configuration: .init(
                     waylandSocketName: socketName,
                     connectedWaylandFileDescriptor:

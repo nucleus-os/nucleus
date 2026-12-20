@@ -626,8 +626,9 @@ cover a dropped receiver and registry destruction during dispatch. Both
 hosts use one read and flush implementation. Socketpair tests cover an
 abandoned read, nested preparation, write backpressure and peer loss.
 The release fixture now queues a typed display sync through the client.
-The native display and surface accessors are gone. Two blocking setup
-roundtrips remain in the desktop connection.
+The native display and surface accessors are gone. Startup now suspends
+through two ordered sync barriers. A same-actor peer completed discovery,
+and cancellation returned the outstanding read.
 The application and shell still service their displays on the UI actor.
 
 Move the [connection](../../bindings/wayland/Sources/WaylandClient/WaylandConnection.swift),

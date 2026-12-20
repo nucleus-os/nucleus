@@ -28,7 +28,7 @@ package enum LinuxMainRunLoop {
     @MainActor private static var sources: [Source] = []
     /// Whether the loop services this process's main actor. A source
     /// registered earlier is serviced once it does.
-    @MainActor private(set) static var isRunning = false
+    @MainActor package private(set) static var isRunning = false
 
     /// Call `handler` on the main thread whenever `fileDescriptor` is
     /// readable, until it is removed. The handler must consume what made it

@@ -68,7 +68,7 @@ package func runShell() async -> Int32 {
     var compositorLost = false
     do {
         guard
-            let host = ShellHost(
+            let host = await ShellHost(
                 socketName: socket,
                 waylandDescriptor: waylandDescriptor,
                 configuration: configuration,

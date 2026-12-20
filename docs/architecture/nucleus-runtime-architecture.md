@@ -292,9 +292,11 @@ disconnects the scenes and then releases the application. A failed
 launch unwinds adopted scenes through the same path.
 
 [Linux assembly](../../platforms/linux/window-client/Sources/LinuxHost/LinuxApplicationAssembly.swift)
-blocks process signals before creating the shared Wayland desktop and
-its rendering workers. The loop receives a connected desktop, wake
-source and exit descriptor. The seat owns one selection across windows.
+blocks process signals before entering the main loop. Standalone desktop
+clients enter through `NucleusDesktopHost.runMainLoop` and await host
+construction inside it. The shell already runs its own main loop.
+Both hosts discover globals before creating the renderer. The seat owns
+one selection across windows.
 Closing a window shuts down its image requests. Closing the host also
 retires the shared pasteboard and removes the global-change callback.
 One AT-SPI service shares the reactor with Wayland. Its bridge exports
@@ -1151,6 +1153,10 @@ retries a blocked flush. Completion or cancellation settles the read once,
 including when the reactor drops its interest. A sync request queues a
 callback on that same connection. Its caller can observe completion or
 connection failure, or drop the observation without reading the display.
+Startup awaits one sync after requesting the registry and another after
+binding the advertised globals. Both use the host reactor with a single
+five-second deadline. Cancellation, timeout and peer loss prevent renderer
+creation. A prepared read is completed or cancelled before startup returns.
 A callback takes ownership of descriptors and child proxies
 even if its receiver has gone away. The application and shell still
 prepare reads and dispatch events on the UI actor.

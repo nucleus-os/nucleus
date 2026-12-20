@@ -18,13 +18,58 @@ import WaylandProtocolTypes
 @MainActor
 @Suite(.serialized, .uiContext)
 struct NucleusDesktopTextInputWireTests {
-    @Test func disconnectDuringBootstrapRejectsConnection() throws {
+    @Test func discoveryWaitsForDependentBindsWhileServingOtherJobs() async throws {
+        let fixture = try #require(WaylandRouterTestFixture())
+        var sockets: [Int32] = [-1, -1]
+        try #require(unsafe socketpair(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0, &sockets) == 0)
+        try #require(fixture.runtime.attachClient(fileDescriptor: sockets[0]))
+        let client = try #require(NucleusDesktopConnection(connectedFileDescriptor: sockets[1]))
+        var turns = 0
+        var observedBind = false
+        let ready = await client.bootstrap { fd, events in
+            guard turns < 64 else { return nil }
+            turns += 1
+            if client.compositor != nil { observedBind = true }
+            // The peer needs the same actor. A blocking roundtrip would strand it.
+            await Task { @MainActor in
+                fixture.runtime.dispatchClientsNonBlocking()
+            }.value
+            var descriptor = pollfd(fd: fd, events: events, revents: 0)
+            guard unsafe poll(&descriptor, 1, 0) >= 0 else { return nil }
+            return descriptor.revents
+        }
+        #expect(ready)
+        #expect(observedBind)
+        #expect(client.capability(for: .compositor)?.isValid == true)
+    }
+
+    @Test func cancelledBootstrapReturnsItsPreparedRead() async throws {
+        var sockets: [Int32] = [-1, -1]
+        try #require(unsafe socketpair(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0, &sockets) == 0)
+        defer { close(sockets[0]) }
+        let client = try #require(NucleusDesktopConnection(connectedFileDescriptor: sockets[1]))
+        let startup = Task { @MainActor in
+            await client.bootstrap { _, _ in
+                // Cancel only the child at the prepared-read boundary. The
+                // borrowed task handle never leaves the synchronous closure.
+                unsafe withUnsafeCurrentTask { unsafe $0?.cancel() }
+                return 0
+            }
+        }
+        let ready = await startup.value
+        #expect(!ready)
+        #expect(!client.isCompositorDisconnected)
+        let next = try #require(client.prepareRead())
+        next.cancel()
+    }
+
+    @Test func disconnectDuringBootstrapRejectsConnection() async throws {
         var sockets: [Int32] = [-1, -1]
         try #require(unsafe socketpair(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0, &sockets) == 0)
         close(sockets[0])
-        let client = NucleusDesktopConnection(
-            connectedFileDescriptor: sockets[1], performInitialRoundtrips: true)
-        #expect(client == nil)
+        let client = try #require(NucleusDesktopConnection(connectedFileDescriptor: sockets[1]))
+        let ready = await client.bootstrap { _, _ in Int16(POLLHUP) }
+        #expect(!ready)
     }
 
     @Test func nestedReadDoesNotInvalidateConnection() throws {

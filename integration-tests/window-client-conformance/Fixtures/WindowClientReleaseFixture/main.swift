@@ -65,9 +65,9 @@ func fail(_ message: String) -> Never {
 /// Build every object into `Held`, so nothing else holds them once this
 /// returns.
 @MainActor
-func build() -> (Held, NucleusDesktopConnection, VulkanValidationReport) {
+func build() async -> (Held, NucleusDesktopConnection, VulkanValidationReport) {
     guard let wake = NucleusDesktopRenderWakeSink(),
-        let host = NucleusDesktopHost(
+        let host = await NucleusDesktopHost(
             configuration: .init(enableVulkanValidation: true), asyncRenderWakeSink: wake)
     else { fail("no desktop host") }
     let connection = host.wayland
@@ -217,11 +217,11 @@ func roundtrip(_ connection: NucleusDesktopConnection) -> Int32 {
 }
 
 @MainActor
-func run() -> Int32 {
+func run() async -> Int32 {
     guard let order = ProcessInfo.processInfo.environment["NUCLEUS_RELEASE_ORDER"] else {
         fail("NUCLEUS_RELEASE_ORDER is not set")
     }
-    let (held, connection, validation) = build()
+    let (held, connection, validation) = await build()
     guard roundtrip(connection) == 0 else { fail("the compositor rejected the setup") }
 
     for name in order.split(separator: ",") {
@@ -233,5 +233,5 @@ func run() -> Int32 {
     return validation.errorCount == 0 && protocolError == 0 ? 0 : 1
 }
 
-exit(MainActor.assumeIsolated { run() })
+NucleusDesktopHost.runMainLoop { await run() }
 #endif

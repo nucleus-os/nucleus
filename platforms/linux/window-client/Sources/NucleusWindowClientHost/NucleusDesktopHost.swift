@@ -1,4 +1,5 @@
 #if os(Linux)
+import Dispatch
 package import AppHostBundle
 public import NucleusRendering
 import NucleusDiagnostics
@@ -94,17 +95,28 @@ public final class NucleusDesktopHost {
             configuration: configuration)
     }
 
+    /// Run a standalone desktop process on the main thread. Call this from
+    /// a synchronous entry point and construct the host inside `body`.
+    /// The process exits with the status returned by `body`.
+    public static func runMainLoop(
+        _ body: @escaping @MainActor () async -> Int32
+    ) -> Never {
+        LinuxMainRunLoop.run(body)
+    }
+
+    /// Connect and await the initial Wayland globals before creating the renderer.
+    /// Call from the desktop main loop. Returns nil outside that loop, on
+    /// cancellation, connection failure, startup timeout or device failure.
+    /// An inherited display descriptor transfers to the host on entry.
     public init?(
         configuration: NucleusDesktopHostConfiguration = .init(),
         asyncRenderWakeSink: any AsyncRenderWakeSink
-    ) {
+    ) async {
         let wayland: NucleusDesktopConnection?
         if let descriptor =
             configuration.connectedWaylandFileDescriptor
         {
-            wayland = NucleusDesktopConnection(
-                connectedFileDescriptor: descriptor,
-                performInitialRoundtrips: true)
+            wayland = NucleusDesktopConnection(connectedFileDescriptor: descriptor)
         } else {
             wayland = NucleusDesktopConnection(
                 socketName: configuration.waylandSocketName)
@@ -114,11 +126,39 @@ public final class NucleusDesktopHost {
             log.error("cannot connect to the Wayland compositor")
             return nil
         }
+        guard LinuxMainRunLoop.isRunning else {
+            log.error("desktop startup requires the Linux main run loop")
+            return nil
+        }
         let reactor: LinuxHostReactor
         do {
             reactor = try LinuxHostReactor(queueDepth: configuration.reactorQueueDepth)
         } catch {
             log.error("cannot create the host reactor: \(error)")
+            return nil
+        }
+
+        // A chatty peer must not extend startup by sending unrelated events.
+        let deadline = DispatchTime.now() + .seconds(5)
+        let ready = await wayland.bootstrap { fd, events in
+            let now = DispatchTime.now()
+            guard now < deadline else { return nil }
+            let display = LinuxReactorInterest(token: 0, fileDescriptor: fd, events: events)
+            guard
+                let batch = try? await reactor.wait(
+                    interests: [display],
+                    timeoutNanoseconds: deadline.uptimeNanoseconds - now.uptimeNanoseconds),
+                !batch.didReachDeadline
+            else { return nil }
+            var returned: Int16 = 0
+            for event in batch.events where event.token == display.token {
+                guard event.failureCode == nil else { return nil }
+                returned |= event.returnedEvents
+            }
+            return returned
+        }
+        guard ready else {
+            log.error("Wayland registry startup did not complete")
             return nil
         }
 

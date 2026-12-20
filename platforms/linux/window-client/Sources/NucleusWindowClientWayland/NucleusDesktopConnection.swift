@@ -90,30 +90,17 @@ package final class NucleusDesktopConnection {
         guard let connection = WaylandConnection(socket: socketName) else {
             return nil
         }
-        self.init(
-            connection: connection,
-            performInitialRoundtrips: true)
+        self.init(connection: connection)
     }
 
-    package convenience init?(
-        connectedFileDescriptor: Int32,
-        performInitialRoundtrips: Bool = false
-    ) {
-        guard
-            let connection = WaylandConnection(
-                fd: connectedFileDescriptor)
-        else {
+    package convenience init?(connectedFileDescriptor: Int32) {
+        guard let connection = WaylandConnection(fd: connectedFileDescriptor) else {
             return nil
         }
-        self.init(
-            connection: connection,
-            performInitialRoundtrips: performInitialRoundtrips)
+        self.init(connection: connection)
     }
 
-    private init?(
-        connection: WaylandConnection,
-        performInitialRoundtrips: Bool
-    ) {
+    private init?(connection: WaylandConnection) {
         self.connection = connection
 
         let wanted: [AnyDesiredGlobal] = [
@@ -252,12 +239,36 @@ package final class NucleusDesktopConnection {
             return nil
         }
         self.registry = registry
+    }
 
-        if performInitialRoundtrips {
-            guard connection.bootstrapRoundtrip() >= 0,
-                connection.bootstrapRoundtrip() >= 0
-            else { return nil }
+    /// First discover globals, then observe initial events from the binds that
+    /// discovery issued. Both barriers share the caller's startup deadline.
+    package func bootstrap(
+        wait: @MainActor (Int32, Int16) async -> Int16?
+    ) async -> Bool {
+        for _ in 0..<2 {
+            guard !Task.isCancelled, let barrier = try? synchronize() else { return false }
+            while barrier.result == .pending {
+                guard !Task.isCancelled, let read = prepareRead() else { return false }
+                // Preparation may have dispatched the callback from buffered input.
+                if barrier.result != .pending {
+                    read.cancel()
+                    break
+                }
+                guard let events = await wait(read.fileDescriptor, read.events),
+                    !Task.isCancelled
+                else {
+                    read.cancel()
+                    return false
+                }
+                guard read.complete(revents: events) >= 0 else {
+                    markCompositorDisconnected()
+                    return false
+                }
+            }
+            guard barrier.result == .completed, !disconnected else { return false }
         }
+        return !Task.isCancelled
     }
 
     isolated deinit {}

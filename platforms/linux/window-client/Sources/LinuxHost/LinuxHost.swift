@@ -51,7 +51,7 @@ final class NucleusLinuxHost: PlatformAppHost {
     private var selection: NucleusDesktopSelectionAdapter?
     /// Every scene's clipboard: the one selection of the session.
     private let pasteboard: Pasteboard
-    private var running = true
+    private var running = false
     private var exitStatus: Int32 = 0
 
     init(
@@ -152,16 +152,15 @@ final class NucleusLinuxHost: PlatformAppHost {
         scene.transition(to: .active)
     }
 
-    /// Run the event loop on the main actor, which the main run loop keeps on
-    /// the main thread, until the last window closes, the compositor
-    /// disconnects, or the process receives SIGINT or SIGTERM, then exit with
-    /// the loop's status. Does not return.
+    /// Scene materialization is complete. The process loop that drove
+    /// discovery can now service the host's runtime sources.
     func run() {
-        LinuxMainRunLoop.run {
-            while await self.turn() {}
-            self.detach()
-            return self.exitStatus
-        }
+        running = !controllers.isEmpty
+    }
+
+    func serve() async -> Int32 {
+        while await turn() {}
+        return exitStatus
     }
 
     func tearDownScenes() {

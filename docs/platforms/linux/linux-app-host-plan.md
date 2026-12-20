@@ -54,7 +54,9 @@ macOS. It hard-requires xdg-shell, `wp_viewporter`, and
   close requests that end the scene. Its buffers render at the logical
   size times the compositor's preferred scale and the surface's viewport
   displays it at the logical size, so fractional scales are sharp.
-- `run()` drives the application's loop on the main actor. The
+- The standalone main loop starts before asynchronous desktop host
+  construction. [Discovery](../../architecture/nucleus-runtime-architecture.md#presentation-clocks)
+  and runtime share the host reactor. Once the scenes are ready, the
   io_uring reactor waits on the Wayland display, the eventfd render wake, and a signalfd for
   SIGINT and SIGTERM. Each due window samples its scene's `requestFrames`
   callbacks at the target from its own [surface clock](../../graphics/frame-scheduling-and-presentation-plan.md).
@@ -72,8 +74,9 @@ Gate: a `gpuDRM_` test launches a real `@main` application as a child
 process connected to the compositor's Wayland runtime through
 `WAYLAND_SOCKET`, observes it run frames in a configured window at the
 output's 1.5 fractional scale, and sees it exit with status 0 on SIGTERM. The
-application is a separate process because connection setup and its first
-buffers block on the compositor the test serves. Every frame the
+separate process exercises the actual entry point, display descriptor
+transfer and signal handling. A same-actor peer also completed registry
+discovery while startup was suspended. Every UI frame the
 application reports ran on the main thread. The compositor fixture now
 composites through the session's renderer onto offscreen outputs, and
 `gpuDRM_anAppWindowsPixelsReadBackFromItsOutput` reads the application's

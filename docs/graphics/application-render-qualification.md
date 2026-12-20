@@ -47,20 +47,24 @@ Run the standalone host and shell against a scripted peer. Keep a live
 server independent of the deliberately held client actor. Also run
 loopback tests with the server on its own main actor.
 
-1. Exercise buffered events, read cancellation, write backpressure and
+1. During discovery, arrange for the peer to need the same UI actor
+   before answering. Verify dependent binds precede readiness. Cancel
+   during a prepared wait and disconnect before the first sync. In each
+   case reject startup without leaving an active read.
+2. Exercise buffered events, read cancellation, write backpressure and
    disconnect. Count registrations per display. For libwayland account for
    every prepared read with one completion or cancellation. Verify that a
    writable wake drains pending output and then removes writable interest.
-2. Reenter from a callback, destroy its receiver and queue another event.
+3. Reenter from a callback, destroy its receiver and queue another event.
    Drop a receiver before descriptor and child-proxy delivery. Require
    no stale callback, leaked right, double destruction or nested commit.
-3. Hold a configure decision for the first surface. Send a replacement
+4. Hold a configure decision for the first surface. Send a replacement
    configure and allow the second surface to commit. Inspect the peer's
    requests for applicable acknowledgement, role and surface state,
    synchronization, frame and feedback requests, attachment, damage and
    commit. Reject the obsolete decision without partial state. Check the
    synchronized child changes take effect with their parent.
-4. Return feedback and release in both orders. Discard a presentation,
+5. Return feedback and release in both orders. Discard a presentation,
    replace the surface and deliver a late result for its previous use.
    Verify that only the old obligation settles.
 
@@ -114,6 +118,7 @@ borrow lifetime. Linux client and loopback suites passed with dropped
 descriptor delivery and registry destruction during dispatch. Socketpair
 tests also established read cancellation on abandonment, flush recovery
 on writable readiness, and independent sync outcomes after cancellation
-and peer disconnect. The
-independent recorder, connection, surface transaction and platform stall
+and peer disconnect. A peer on the same actor completed registry discovery
+and dependent binds. Cancelling startup returned its prepared read.
+The independent recorder, connection, surface transaction and platform stall
 checks remain open.

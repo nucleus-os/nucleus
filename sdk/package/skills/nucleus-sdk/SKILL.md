@@ -12,6 +12,12 @@ application imports `Nucleus`. Import `NucleusDesktop` to name the host’s
 `NucleusDesktopWindow`, `NucleusDesktopPopup` and `NucleusDesktopSubsurface`
 handles in callbacks and stored properties.
 
+For a standalone Linux desktop process, enter `NucleusDesktopHost.runMainLoop`
+from a synchronous main entry point. Inside its main-actor closure, use
+`await NucleusDesktopHost(configuration:asyncRenderWakeSink:)` and handle
+a nil result before creating windows. Return the process exit status from
+the closure. An ordinary `App` already enters the loop through `App.main()`.
+
 - `Nucleus`: NucleusUI (views, controls, text, layout, events) and the app model (`App`, scenes,
   windows), with each platform's host chosen at runtime. Use `Font`, `TextRun`,
   `TextLayout` and `TextLayoutLine` through `import Nucleus`. Supply the owning

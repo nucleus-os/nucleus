@@ -1,6 +1,4 @@
-// Owner of a wl_display client connection and its event-loop integration — the client mirror of the
-// server's WaylandDisplay. Runtime reads are prepared here and completed by the process's one reactor;
-// the only blocking operation is the explicitly setup-only bootstrap roundtrip.
+// The connection owns display dispatch from the first registry request to disconnect.
 
 #if os(Linux)
 import WaylandClientC
@@ -85,16 +83,6 @@ import Glibc
     /// backpressure (`-1`/`EAGAIN`) from a disconnected compositor.
     @discardableResult
     package func flush() -> Int32 { unsafe wl_display_flush(display) }
-
-    /// Block until the server has processed everything issued so far during bootstrap.
-    /// Runtime event loops must use `prepareRead()` instead.
-    @discardableResult
-    package func bootstrapRoundtrip() -> Int32 {
-        precondition(phase == .idle, "cannot roundtrip during a display turn")
-        phase = .dispatching
-        defer { phase = .idle }
-        return unsafe wl_display_roundtrip(display)
-    }
 
     /// Service pending callbacks and flush before publishing the reactor interest.
     /// A callback may issue requests but cannot start a nested display turn.

@@ -38,7 +38,9 @@ extension App {
         #if os(macOS)
         NucleusAppRuntime.launch(Self.self, defaultHost: MacApplicationAssembly.makeHost)
         #elseif os(Linux)
-        NucleusAppRuntime.launch(Self.self, defaultHost: LinuxApplicationAssembly.makeHost)
+        NucleusAppRuntime.launch(Self.self) {
+            LinuxApplicationAssembly.run(Self.self)
+        }
         #elseif os(Windows)
         NucleusAppRuntime.launch(Self.self, defaultHost: WindowsApplicationAssembly.makeHost)
         #else

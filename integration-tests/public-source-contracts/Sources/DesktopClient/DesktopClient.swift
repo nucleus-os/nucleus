@@ -12,8 +12,8 @@ public func makeDesktopInput(surface: SurfaceID) -> ApplicationInputEvent {
 @MainActor
 public func makeDesktopHost(
     wakeSink: any AsyncRenderWakeSink
-) -> NucleusDesktopHost? {
-    NucleusDesktopHost(
+) async -> NucleusDesktopHost? {
+    await NucleusDesktopHost(
         configuration: makeDesktopConfiguration(),
         asyncRenderWakeSink: wakeSink
     )
