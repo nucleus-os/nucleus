@@ -2,8 +2,8 @@
 
 Status: active. Phase 1 is open. Output queries distinguish accepted and
 displayed paths. The trace counts the [import work](../../graphics/render-benchmarking.md#client-imports)
-behind each client attachment, and the timed client-pool run on the
-physical display is outstanding. Finish each [hardware control](compositor-hardware-qualification.md#presentation-failure-cases)
+behind each client attachment, and one timed run on the physical
+display recorded the client pool under background load. Finish each [hardware control](compositor-hardware-qualification.md#presentation-failure-cases)
 before the phase here that changes its path.
 Complete Phases 2 and 3 here at the end of Phase 3 of [render concurrency](../../graphics/render-concurrency-and-presentation-pipeline-plan.md).
 Use the execution graph built in render Phase 4. Complete Phases 4 and 5

@@ -1147,10 +1147,41 @@ alone:
   no client framebuffer and duplicates no descriptor for KMS. Count
   framebuffer additions on a driver with qualified client scanout.
 
-The timed run on the physical display is outstanding. It records cold
-and warm import and probe time, compositor CPU time and missed targets
-for each workload. [Display composition Phase 2](../desktop/compositor/display-composition-plan.md#phase-2--keep-imports-for-the-lifetime-of-reusable-storage)
-starts from these counts.
+Trace 20261220T224424 UTC timed one run on the RTX 4090 at PCI
+`01:00.0`, which rendered for and drove HDMI-A-1 at 3840 × 2160 and
+120 Hz with driver 620.73.04 and automatic clocks. A parallel track's two
+Swift compilers and a ThreadSanitizer harness ran throughout, at a load
+average of 11. Perf skipped 49 samples. Split each workload by the
+interval its test reported, through `to_monotonic`. Times are µs as
+median, p95 and maximum of the renderer's whole import request.
+
+| Workload | Attachments | Cold | Warm | After eviction | Evictions | Missed |
+| --- | ---: | --- | --- | --- | ---: | ---: |
+| One native window, 1,200 frames | 1,205 | 2: 111, 124 | 1,203: 29, 59, 222 | none | 0 | 0 |
+| Ten native windows, 1,200 frames each | 12,203 | 22: 169, 567, 706 | 7,561: 12, 37, 764 | 4,620: 187, 523, 2,025 | 4,626 | 5 |
+| Two 4K GPU images, 240 commits | 240 | 1: 644 | 239: 26, 47, 112 | none | 0 | 0 |
+| A new 4K GPU image per commit, 240 commits | 240 | 240: 370, 525, 808 | none | none | 0 | 0 |
+
+Each new buffer was also probed at creation, with medians of 211 µs for
+the single native window, 243 µs for ten windows and 515 µs at 4K, and
+a 4K maximum of 1.04 ms. The single window's pool cycled two of its
+three buffers. Fresh images held at most one orphaned import and
+168.6 MB of client allocations. The sessions' compositors used 3.02,
+7.18 and 2.30 s of CPU from start, with peaks of 273 to 275 MB resident.
+
+- Reattaching an idle import costs 12 to 29 µs. A new 4K buffer costs
+  about 0.9 ms on the renderer, probe and import together.
+- Ten windows imported 38% of their attachments again after eviction.
+  Imports averaged 0.93 ms of each 8.33 ms refresh, with 3.8 creations.
+  The five late submissions followed 0.72 to 2.52 ms of import work in
+  the preceding refresh. Their evidence stayed unresolved under the
+  compile load, so the run assigns them no cause.
+
+[Display composition Phase 2](../desktop/compositor/display-composition-plan.md#phase-2--keep-imports-for-the-lifetime-of-reusable-storage)
+starts from these counts. Retaining the probe removes one import per
+new buffer, and charging idle imports per client keeps one busy desktop
+from evicting every window's storage. Repeat this run on an idle machine
+before comparing Phase 2 against it.
 
 ## Wayland protocol measurements
 
