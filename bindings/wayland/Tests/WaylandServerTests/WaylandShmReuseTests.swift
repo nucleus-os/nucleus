@@ -6,8 +6,9 @@ import Testing
 extension WaylandResourceOwnershipTests {
     private final class Staging: WaylandShmStorage {
         let descriptor: Int32
+        private let onRelease: @Sendable () -> Void
 
-        init?(_ size: Int) {
+        init?(_ size: Int, onRelease: @escaping @Sendable () -> Void = {}) {
             let fd = unsafe memfd_create("staging", UInt32(MFD_CLOEXEC))
             guard fd >= 0 else { return nil }
             guard ftruncate(fd, size) == 0 else {
@@ -15,9 +16,73 @@ extension WaylandResourceOwnershipTests {
                 return nil
             }
             descriptor = fd
+            self.onRelease = onRelease
         }
 
-        deinit { _ = close(descriptor) }
+        deinit {
+            onRelease()
+            _ = close(descriptor)
+        }
+    }
+
+    @Test func stagingEvictionReturnsBeforeDestructionAndKeepsCredit() async throws {
+        let cache = ShmSnapshotCache()
+        let client = WaylandAccounts()
+        let entered = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        cache.makeStorage = { size in
+            Staging(size) {
+                if size == 4 {
+                    entered.signal()
+                    if release.wait(timeout: .now() + 5) == .timedOut {
+                        Issue.record("eviction blocked the actor")
+                    }
+                }
+            }
+        }
+        for width: Int32 in 1...3 {
+            let layout = try ShmLayout(
+                format: 0, offset: 0, width: width, height: 1, stride: width * 4, extent: 12)
+            try #require(cache.acquire(client, layout: layout) != nil)
+        }
+        #expect(entered.wait(timeout: .now()) == .timedOut)
+        cache.releaseRetiredStorage()
+        try #require(entered.wait(timeout: .now() + 5) == .success)
+        #expect(cache.idleBytes(for: client) == 20)
+        #expect(client.used[.snapshots] == 24)
+        #expect(client.used[.snapshotSlots] == 3)
+        release.signal()
+        let deadline = ContinuousClock.now + .seconds(5)
+        while client.used[.snapshotSlots] == 3 && ContinuousClock.now < deadline {
+            await Task.yield()
+        }
+        #expect(client.used[.snapshots] == 20)
+        #expect(client.used[.snapshotSlots] == 2)
+        cache.stop()
+        #expect(client.used[.snapshots] == 0)
+    }
+
+    @Test func disconnectedStagingDrainsUnderPressureAndAtShutdown() throws {
+        let display = WaylandAccounts(limits: [.snapshotSlots: 1])
+        let first = WaylandAccounts(parent: display)
+        let second = WaylandAccounts(parent: display)
+        let cache = ShmSnapshotCache()
+        let destroyed = DispatchSemaphore(value: 0)
+        cache.makeStorage = { size in Staging(size) { destroyed.signal() } }
+        let layout = try ShmLayout(format: 0, offset: 0, width: 1, height: 1, stride: 4, extent: 4)
+        try #require(cache.acquire(first, layout: layout) != nil)
+        cache.disconnect(first)
+        #expect(cache.idleBytes(for: first) == 0)
+        #expect(display.used[.snapshotSlots] == 1)
+        try #require(cache.acquire(second, layout: layout) != nil)
+        #expect(destroyed.wait(timeout: .now()) == .success)
+        #expect(first.used[.snapshots] == 0)
+        #expect(display.used[.snapshots] == 4)
+        cache.stop()
+        #expect(destroyed.wait(timeout: .now()) == .success)
+        #expect(display.used[.snapshots] == 0)
+        #expect(display.used[.snapshotSlots] == 0)
     }
 
     @Test func stagingReuseChargesCapacityAndPublishesOnlyTheCurrentImage() throws {

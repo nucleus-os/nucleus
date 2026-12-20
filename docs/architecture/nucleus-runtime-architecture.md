@@ -935,7 +935,9 @@ everything in the frame is sampled at that presentation's time.
   content update's latch, and the waiting layout transactions' timeouts.
   Events arm nothing they leave waiting; one-shot requests (input, damage)
   are flags in the clocks. A frame that draws nothing new therefore never
-  strands an animation.
+  strands an animation. When all clocks are idle after arming, dispatch
+  [retired staging storage](../desktop/wayland/swift-wayland-architecture.md#shm-snapshot-ownership)
+  for destruction. Credit pressure and shutdown can force an earlier drain.
 - **The platform supplies every target.** The compositor's output clock
   reads DRM page flips and the mode's timings, and latches client commits
   at its repaint deadline: the vblank less the slowest composition of the

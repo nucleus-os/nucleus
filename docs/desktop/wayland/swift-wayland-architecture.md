@@ -128,9 +128,23 @@ times the requested bytes. This covers halving both dimensions without
 retaining an arbitrarily large buffer for a tiny image. Sealed-file
 destinations require an exact fit. Allocate the requested size on a miss.
 Expose only the completed image's stride times height, never the unused
-tail. Admission reclaims idle
-slots under pressure. Disconnect and scheduler shutdown drop idle slots
-and prevent later returns from repopulating the cache.
+tail. Disconnect and scheduler shutdown remove idle slots and prevent
+later returns from repopulating the cache.
+
+The [snapshot cache](../../../bindings/wayland/Sources/WaylandServer/WaylandShmSnapshot.swift)
+sets aside renderer slots on eviction, disconnect and storage supplier
+replacement. Include slots returned after disconnect by the last reader.
+After [arming outputs](../../../desktop/compositor/Sources/RenderServerRuntime/CompositorRuntime.swift),
+start a serial batch only when every output clock is idle. Destruction
+can contend with texture allocation even from another thread. Transfer
+the destination mapping and its backing storage together. The Vulkan
+buffer retains its device.
+Release both resources before notifying the main actor to return the
+byte and slot charges. These limits bound outstanding retirements.
+The queue never waits for the actor. Under credit pressure the actor
+drains pending retirements before reclaiming additional idle slots
+synchronously. Shutdown drains queued destruction. Neither path waits
+for a client file or takes a slot from a reader.
 
 An idle slot can supply unchanged rows only when its last successful
 [generation](../../../bindings/wayland/Sources/WaylandServer/WaylandShmUpdate.swift)

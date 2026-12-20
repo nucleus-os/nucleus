@@ -1,4 +1,6 @@
+import Dispatch
 import Glibc
+import NucleusSynchronization
 import Tracy
 import WaylandSocketC
 
@@ -6,8 +8,9 @@ import WaylandSocketC
 /// reads a client's image where the copier wrote it. A copier maps
 /// `descriptor` writable and the display maps it readable. The memory keeps
 /// its size and outlives every snapshot written into it.
+/// Final release of idle storage can run on the cache's retirement queue.
 @MainActor
-package protocol WaylandShmStorage: AnyObject {
+package protocol WaylandShmStorage: AnyObject, Sendable {
     var descriptor: Int32 { get }
 }
 
@@ -88,17 +91,63 @@ final class ShmSnapshotCache {
     }
 
     private var idle: [Slot] = []
+    private var pending: [Slot] = []
+    private let retirement = DispatchQueue(label: "org.nucleus.wayland.snapshot-retirement")
+    private var sequence: UInt64 = 0
+    private var retiring: [UInt64: [(WaylandCharge, WaylandCharge)]] = [:]
     private var stopped = false
     /// Supplies the memory of each new slot; nil, or a nil result, keeps the
     /// slot in a sealed file. Idle slots hold memory from the previous
     /// supplier, so a change drops them.
     var makeStorage: (@MainActor (_ byteCount: Int) -> (any WaylandShmStorage)?)? {
-        didSet { idle.removeAll() }
+        didSet { discardIdle() }
     }
+
+    private func retire(_ slot: Slot) {
+        if slot.memory != nil { pending.append(slot) }
+    }
+
+    /// Device memory destruction can contend with the next upload even
+    /// off the main thread. Start it between bursts of output work. Keep
+    /// both charges on the actor to bound queued and in-progress storage.
+    func releaseRetiredStorage() {
+        guard !pending.isEmpty else { return }
+        sequence += 1
+        let id = sequence
+        retiring[id] = pending.map { ($0.charge, $0.storage) }
+        // Clear the payload explicitly before posting completion. Dispatch
+        // may retain the work item's captures after its body returns.
+        let payload = Lock(pending.map { ($0.destination, $0.memory) })
+        pending.removeAll(keepingCapacity: true)
+        retirement.async { [weak self] in
+            Trace.zone("Wayland staging destruction") {
+                payload.withLock { $0.removeAll() }
+            }
+            DispatchQueue.main.async { [weak self] in
+                self?.retiring[id] = nil
+            }
+        }
+    }
+
+    private func discardIdle() {
+        while let slot = idle.popLast() { retire(slot) }
+    }
+
+    /// The serial queue never waits for the actor. Completion callbacks
+    /// arriving after a drain cannot release a newer slot's charges.
+    private func drainRetirements() {
+        releaseRetiredStorage()
+        guard !retiring.isEmpty else { return }
+        Trace.zone("Wayland staging drain") { retirement.sync {} }
+        retiring.removeAll()
+    }
+
+    isolated deinit { drainRetirements() }
 
     func stop() {
         stopped = true
-        idle.removeAll()
+        discardIdle()
+        drainRetirements()
     }
 
     func idleBytes(for accounts: WaylandAccounts) -> Int {
@@ -110,6 +159,7 @@ final class ShmSnapshotCache {
             accounts.credit(.snapshots) < bytes || accounts.credit(.snapshotSlots) < slots
         }
         guard needsSpace() else { return }
+        drainRetirements()
         // A request over its own limit cannot evict a different client's slots.
         while needsSpace(),
             let index = idle.firstIndex(where: { $0.accounts === accounts })
@@ -166,19 +216,25 @@ final class ShmSnapshotCache {
     }
 
     fileprivate func recycle(_ slot: Slot) {
-        guard !stopped, !slot.accounts.disconnected else { return }
+        guard !stopped else { return }
+        if slot.accounts.disconnected {
+            retire(slot)
+            return
+        }
         // Two alternating images cover one committed image and its successor.
         // Bound idle entries even for clients attaching one-pixel buffers.
         let matching = idle.indices.filter { idle[$0].accounts === slot.accounts }
         if matching.count == 2 {
-            Trace.zone("Wayland snapshot eviction") { _ = idle.remove(at: matching[0]) }
+            Trace.zone("Wayland snapshot eviction") { retire(idle.remove(at: matching[0])) }
         }
         idle.append(slot)
     }
 
     func disconnect(_ accounts: WaylandAccounts) {
         accounts.disconnected = true
-        idle.removeAll { $0.accounts === accounts }
+        for index in idle.indices.reversed() where idle[index].accounts === accounts {
+            retire(idle.remove(at: index))
+        }
     }
 }
 

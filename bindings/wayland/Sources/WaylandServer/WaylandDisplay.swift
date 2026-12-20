@@ -38,6 +38,11 @@ import Glibc
         set { scheduler.shmStorage = newValue }
     }
 
+    /// Start retiring unused renderer storage when output work is idle.
+    package func releaseRetiredStorage() {
+        scheduler.releaseRetiredStorage()
+    }
+
     /// Each account's highest charge since the display started beside its
     /// limit, as `account connection/limit display/limit`: what the limits
     /// are checked against after real clients have run.

@@ -235,7 +235,7 @@ final class RenderServiceSpy: CompositorRenderService {
 /// An image whose rows do not start on a pixel reaches the render service
 /// packed, in staging of its own, and the snapshot is released at once.
 @MainActor
-@Test func renderServiceReceivesOffPixelRowsPacked() throws {
+@Test func renderServiceReceivesOffPixelRowsPacked() async throws {
     let scheduler = try #require(WaylandScheduler())
     let workers = try #require(scheduler.shmWorkers())
     let display = WaylandAccounts()
@@ -267,7 +267,15 @@ final class RenderServiceSpy: CompositorRenderService {
     #expect(spy.heldShm?.opaque == false)
     #expect(spy.heldShm?.rows == nil)
     #expect(spy.shmSnapshot?.pixels == [1, 2, 3, 4, 7, 8, 9, 10])
+    // The packed upload holds its own buffer. The original slot remains
+    // charged until the actor receives the retirement completion.
+    #expect(display.used[.snapshots] == 12)
+    scheduler.releaseRetiredStorage()
+    while display.used[.snapshots] != 0 && ContinuousClock.now < deadline {
+        await Task.yield()
+    }
     #expect(display.used[.snapshots] == 0)
+    #expect(spy.heldShm != nil)
 }
 
 @MainActor
@@ -308,6 +316,8 @@ final class RenderServiceSpy: CompositorRenderService {
     #expect(
         spy.shmSnapshot?.pixels == [1, 2, 3, 4, 0, 0, 0, 0, 9, 10, 11, 12, 0, 0, 0, 0])
     spy.heldShm = nil
+    #expect(display.used[.snapshots] == 16)
+    workers.snapshots.stop()
     #expect(display.used[.snapshots] == 0)
 }
 

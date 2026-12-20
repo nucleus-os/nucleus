@@ -125,6 +125,10 @@ package final class WaylandRuntime {
         host.runtime.router.display.configureCopyWorkers(count)
     }
 
+    package func releaseRetiredStorage() {
+        host.runtime.router.display.releaseRetiredStorage()
+    }
+
     /// Service a bounded round of ready sources. The host flushes once
     /// after the rest of this batch's content changes are visible.
     package func dispatch(until deadline: ContinuousClock.Instant) {

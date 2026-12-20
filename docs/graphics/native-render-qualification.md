@@ -1515,10 +1515,45 @@ The first two replacement frames missed readiness by 1.37 and 1.59 ms.
 The second latched 3.18 ms late after a 4.07 ms completion drain.
 Samples placed [staging destruction](../../backends/vulkan/Sources/RendererVulkan/ClientTransfers.swift)
 under [snapshot cache disconnect](../../bindings/wayland/Sources/WaylandServer/WaylandShmSnapshot.swift).
-Measure deferred destruction of evicted and disconnected idle slots
-next. Keep bytes charged through final release, bound outstanding work,
-preserve device lifetime and drain it on shutdown. Check first-frame
-readiness separately before changing clock policy.
+
+##### Staging destruction at output idle
+
+The December 20 runs at 042531 and 043048 UTC repeated the physical
+041552 test on the RTX 4090 with fixed 4K 120 Hz native AB30, shader
+conversion and automatic clocks. Both matched all 67 flips and ready
+margins. Neither trace reported data loss or lease requests. Perf
+skipped 12 and 11 samples respectively. The service logged no floor
+changes. Before each action the GPU sampled at 210/405 MHz with zero
+decoder use and 1% GPU use in the first run and 0% in the second.
+
+| Cleanup | Resize last flip ms | Resize intervals over 12.5 ms | Replacement first flip ms | Replacement intervals over 12.5 ms |
+| --- | ---: | ---: | ---: | ---: |
+| On actor, 041552 | 82.91 | 1/7 | 8.52 | 1/56 |
+| Immediate worker, 042531 | 83.12 | 2/7 | 8.27 | 1/58 |
+| Worker at output idle, 043048 | 65.89 | 0/7 | 16.30 | 0/58 |
+
+Match `Wayland staging destruction` on the worker to main-thread upload
+and completion slices. Immediate dispatch moved the destruction off the
+actor but overlapped a 12.17 ms worker release with an 11.00 ms upload.
+During replacement a 19.71 ms completion drain included the last release
+of a disconnected surface's current buffer. Both main-thread stacks
+showed lock waits. The trace does not identify the lock owner.
+
+The [idle policy](../desktop/wayland/swift-wayland-architecture.md#shm-snapshot-ownership)
+includes late returns after disconnect. The two main-thread resize
+evictions took about 1 µs each. Worker destruction began 26.62 and
+67.69 ms after the trigger. An idle gap can occur within a sweep and
+new work can overlap destruction. Replacement cleanup began 0.26 ms
+after its final flip. No synchronous drain occurred during either action.
+Use the [cache tests](../../bindings/wayland/Tests/WaylandServerTests/WaylandShmReuseTests.swift)
+to check capacity accounting through completion, pressure and shutdown.
+
+Only the first frame of each action missed readiness, by 1.42 and
+0.75 ms. First flips took 8.46 and 16.30 ms. Each first latch followed
+its scheduled time by under 0.03 ms, after a request-to-schedule delay
+of 1.44 and 6.16 ms respectively. One run per policy cannot establish
+a reliable timing gain. Check post-idle target selection and admission
+against measured first-frame costs before changing clock policy.
 
 Separate a direct composition trial from client direct scanout. The current
 [accumulator](../../backends/skia/Sources/Renderer/render/OutputAccumulator.swift)

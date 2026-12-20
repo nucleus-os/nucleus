@@ -449,6 +449,9 @@ final class CompositorRuntime {
             // a frame that committed nothing flips nothing, so no event would
             // follow it to ask for the next one.
             desktop.armFrames()
+            if desktop.server.layout.displays.allSatisfy({ $0.clock.isIdle }) {
+                desktop.wayland.releaseRetiredStorage()
+            }
 
             // Block up to the earliest output's repaint deadline. A real event (a page-flip
             // completion, a client request, input) arrives on its fd and preempts this bound, so
