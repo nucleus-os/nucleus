@@ -1,6 +1,6 @@
 # Prebuilt Swift SDK plan
 
-Status: active. Phases 1 to 3 are complete and Phase 4 is next. The [published SDK](swift-sdk-distribution.md)
+Status: active. Phases 1 to 4 are complete. Phase 5 waits for the Windows host. The [published SDK](swift-sdk-distribution.md)
 is the prebuilt form on macOS and Linux, as 0.0.1.
 
 ## Invariant
@@ -41,12 +41,16 @@ a client with plain `swift run`: no compiler or linker arguments, no
   target by configuration. Windows clients must use the release C runtime in
   both, as Swift Build does by default. API misuse a client can cause is
   checked with `precondition`, because the archive compiles `assert` out.
+- **One Swift version.** An SDK version supports the release it was built
+  with, currently Swift 6.4.4, which Xcode 27.3 carries. The package's tools
+  version names it, so SwiftPM refuses an older compiler and says why. A
+  newer one is not refused and not supported until the SDK moves to it.
 - **Static on macOS too.** Dynamic frameworks make every command-line client
   carry an `unsafeFlags` runpath and every bundle embed and sign them.
 - **Auxiliary link files travel in the `DebugSymbolsPath` directory.** Swift
   Build copies that directory's contents beside the library. This is observed
-  behavior, not a documented contract. Phase 4 holds it to every supported
-  toolchain, and the plan ends the use where upstream makes it unnecessary.
+  behavior, not a documented contract. Each role's consumer check holds it
+  to the supported toolchain. End the use where upstream makes it unnecessary.
   - Linux: the declared library is a linker script naming a `GROUP` of the
     real archive and the Swift libraries it uses, because the default gold
     linker resolves archives in order.
@@ -173,27 +177,16 @@ Both forms ended at launch on a display link's frame-rate range until
 `MacHost` asked for one AppKit accepts. The launch comparison corrects the range in
 both. No hosted job opens a window, so no check had shown it.
 
-## Phase 4 — Hold the package to its toolchains and release it
+## Phase 4 — Release it for one Swift version
 
-Build the consumer in CI with the oldest supported Swift 6.4 release, the
-declared release and the newest swift.org development snapshot. The first
-two are gates. The snapshot reports early that a new Swift rejects the
-interfaces or stops copying the auxiliary files.
+Complete. Swift 6.4.4 is the one supported version, so no check builds a
+client with another. The README, the `nucleus-sdk` skill and the package's
+tools version state it.
 
-State the supported compiler range in the README. Reject an SDK build by a
-compiler whose interfaces the oldest supported release cannot read.
-
-Update the README, the `nucleus-sdk` skill, the [distribution](swift-sdk-distribution.md)
-and [Collider](../collider/collider-architecture.md) documents and the samples. Note the
-removed client settings in the release.
-
-Ask SwiftPM upstream, with the owner's approval of each post, to accept
-`.lib` in XCFrameworks and to expose Swift modules from static-library
-artifact bundles.
-
-**Gate.** The joined candidate passes on both native platforms in fresh
-clients that resolve it by URL and checksum. The public samples pass against
-the published version.
+**Gate evidence.** Version 0.0.1, replaced on 2026-12-20, passed in fresh
+clients that resolve it by URL and checksum on both native platforms, in
+[delivery 50567134667](https://github.com/nucleus-os/nucleus/actions/runs/50567134667).
+The public samples build and pass against it without client linker settings.
 
 ## Phase 5 — Add the Windows archive
 
@@ -213,7 +206,10 @@ is then a product decision.
 
 ## Outside this plan
 
-The application command-line tool and the skill that takes an agent from
-nothing to a running app build on the published package after Phase 4. They
-add toolchain checks and project creation, never a build flag: a project they
-create stays an ordinary SwiftPM package.
+The [command-line tool](nucleus-command-line-tool-plan.md) and its skill build
+on the published package. They add toolchain checks and project creation,
+never a build flag.
+
+Two SwiftPM changes would simplify the package: accepting `.lib` in
+XCFrameworks, and exposing Swift modules from static-library artifact
+bundles. Ask for them upstream only with the owner's approval of each post.

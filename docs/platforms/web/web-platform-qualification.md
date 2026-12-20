@@ -856,6 +856,17 @@ produced the same resized pixels and allowed the next click. This forces
 the host response. The [lifetime tests](../../graphics/render-benchmarking.md#held-revision-publication)
 exercise actual credit exhaustion and release in Swift.
 
+### Browser compiler version
+
+The installed Swift, 6.4.4, reads manifests. The browser compiler stays the
+December 11, 2026 development snapshot. On 2026-12-19 the runtime was
+configured from the 6.4.4 release's compiler and sources. It stopped at the
+first C++ files, which found no Emscripten system headers. That release has
+no `EmscriptenLibc` module, no Emscripten cases in the concurrency clocks and
+executors, and no importer search paths for it, which are in the compiler
+itself. All of them are on Swift's `release/6.5.x` branch. Replace the
+snapshot with the first release that has them and repeat the browser checks.
+
 ### Web 0.9.0 preview 2
 
 The [experimental archive](https://github.com/nucleus-os/nucleus/releases/tag/web-0.9.0-preview.2)

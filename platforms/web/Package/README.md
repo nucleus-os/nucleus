@@ -10,7 +10,7 @@ an application.
 
 Verify the published SHA-256 before extracting the archive into a new
 directory. Use a trusted Swift package. SwiftPM executes its manifest.
-The tested build host has Ubuntu 26.10, Swift 6.4.3, Python 3.14, Node 25,
+The tested build host has Ubuntu 26.10, Swift 6.4.4, Python 3.14, Node 25,
 GNU tar, xz and permission to create offline bubblewrap namespaces.
 Python 3.12 or newer is required. Run this command from the package root.
 

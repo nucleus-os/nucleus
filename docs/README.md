@@ -69,8 +69,8 @@ pending work.
 Execute these phases in the declared order. The build hosts are Apple
 silicon Macs and x86_64 Linux. Linux also builds for Android arm64.
 `NucleusGPU` exposes general GPU interfaces, math, profiling and Metal.
-The [native SDK](distribution/swift-sdk-distribution.md) ships macOS
-binaries and Linux sources through `nucleus-os/nucleus-sdk`. Signed Linux
+The [native SDK](distribution/swift-sdk-distribution.md) ships one
+prebuilt static archive each for macOS and Linux through `nucleus-os/nucleus-sdk`. Signed Linux
 repositories remain deferred.
 [Hosted CI](collider/ci-architecture.md) shares attested products between machines.
 
@@ -229,11 +229,23 @@ record holds the matrix and the rows no protected run has shown yet.
    Preserve each downstream project's independent pin and qualification.
 4. Follow the [prebuilt Swift SDK plan](distribution/prebuilt-swift-sdk-plan.md)
    to ship one static XCFramework per platform, so an application compiles
-   only its own code. Its Windows phase waits for the Windows host.
+   only its own code. macOS and Linux ship it. Its Windows phase follows
+   the [Windows host](#windows-applications).
 5. Follow the [native Swift deployment plan](collider/native-swift-deployment-plan.md)
    for the desktop and Collider's own builds, independently of the SDK.
    Qualify the compiler and isolate desktop installations before changing
    Collider's framework defaults and reuse rules.
+
+### Windows applications
+
+1. Follow the [Windows Vulkan host](platforms/windows/windows-vulkan-app-host-plan.md)
+   from its build role to a window that draws. Hosted CI runs its tests on
+   Windows. Linux workstations run the same programs under Proton during
+   development.
+2. Ship the [static Windows SDK](distribution/prebuilt-swift-sdk-plan.md#phase-5--add-the-windows-archive)
+   with Phase 5 of that plan.
+3. After Windows Phase 4, qualify graphics Phase 2's Vulkan backend and the
+   [D3D12 backend](graphics/d3d12-backend-plan.md) independently.
 
 ### macOS application host
 
@@ -294,7 +306,7 @@ after the [NitroUI decision](desktop/shell/nitroui-shell-plan.md).
    Phase 2 for persistent portal choices.
 3. Before screen capture Phase 5, complete surface hosting Phases 2 and 3,
    then configuration and control Phase 3 for the shell command channel,
-   binds and `nucleus msg`. Check exclusion in captured frames with screen
+   binds and `nucomp msg`. Check exclusion in captured frames with screen
    capture Phase 5 and in the screenshot tools with Phase 6.
 4. Resume native shell completion at Phase 2 after screen capture and
    Linux SDK qualification. Land configuration and control Phase 4, then
@@ -434,12 +446,8 @@ Public builds require only platform sources and independent fixtures.
 3. After those stages, complete [game input](engine/nucleus-game-input-plan.md)
    and then the [terminal](desktop/nucleus-terminal-plan.md). Their public
    interfaces support independent applications.
-4. Preserve the editor and tools stages before the
-   [Windows Vulkan host](platforms/windows/windows-vulkan-app-host-plan.md). Its prerequisites
-   remain engine core completion and hosted CI qualification.
-   After Windows Phase 4, graphics Phase 2 qualifies Vulkan and the
-   [D3D12 backend](graphics/d3d12-backend-plan.md) independently.
-   Follow with launch selection in graphics Phase 3. Graphics Phase 4
+4. After the [Windows host](#windows-applications) qualifies both
+   backends, follow with launch selection in graphics Phase 3. Graphics Phase 4
    adds mixed SDK delivery after Windows Phase 7 and native SDK publication.
    Keep the first Vulkan SDK and the Web track independent of this work.
 5. After the intervening downstream stages, extend
@@ -542,11 +550,9 @@ and the following work independent of each other.
 - [Console platform feasibility](platforms/console-platform-feasibility.md)
   requires authorized SDK and hardware access for restricted gates.
   Windows development trials can supply preliminary evidence only.
-- [Windows Vulkan app host](platforms/windows/windows-vulkan-app-host-plan.md) waits until the
-  engine core and hosted CI plans are complete. Start the
-  [Linux development checks](platforms/windows/windows-vulkan-app-host-plan.md#linux-development-checks)
-  with the first native Windows fixture. Qualify cross-compilation and
-  Proton independently. Windows owns release builds and native validation.
+- [Nucleus command-line tool](distribution/nucleus-command-line-tool-plan.md),
+  with the skill that takes an agent to a running application, waits for
+  the owner to start it.
 
 ## Research and qualification
 

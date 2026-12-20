@@ -1,0 +1,147 @@
+# Nucleus command-line tool plan
+
+Status: deferred until the owner starts it. The
+[published SDK](swift-sdk-distribution.md) already meets its prerequisite on
+macOS and Linux.
+
+## Invariant
+
+One command takes a person or an agent from a clean machine to a running
+Nucleus application:
+
+```sh
+nucleus new MyApp && cd MyApp && nucleus run
+```
+
+- `nucleus` serves applications built on the SDK. Collider builds the
+  monorepo, and `nucomp` runs and controls the desktop. None of them calls
+  another.
+- A project the tool creates is an ordinary SwiftPM package. `swift build`,
+  `swift run`, `swift test` and Xcode work on it without the tool, and it
+  holds no file that only the tool reads.
+- The tool adds no build flag. A setting every application needs belongs in
+  the SDK package.
+- The tool does not link Nucleus, so it starts at once and runs on a machine
+  that cannot yet build an application.
+- It works the same for an agent as for a person. Every command has a
+  stable exit status, `--json` output and no prompt when its input is not a
+  terminal.
+
+## Decisions
+
+- **Swift, in the monorepo.** The tool is an Apache-2.0 executable under
+  `sdk/`, built and tested by Collider on each native role. It is one file:
+  Linux links the Swift runtime statically.
+- **The template travels with the SDK.** The SDK package holds the starter
+  application, and the tool copies it from the version it selects. The
+  release check builds and runs that template, so a published version never
+  carries one that fails, and the tool needs no release when the API moves.
+- **No version of its own to choose.** `new` takes the newest published SDK
+  version and writes `.upToNextMinor(from:)`. An installed tool works with
+  every later SDK version.
+- **One Swift version.** An SDK version [supports one](prebuilt-swift-sdk-plan.md#decisions),
+  currently 6.4.4. `doctor` reads it from the SDK package and compares it
+  with the compiler in use.
+- **The tool asks before it installs.** It names the exact command and what
+  it changes. On Linux it can install Swift through Swiftly. On macOS it
+  names the Xcode version to install, because only the App Store or an Apple
+  account provides it. `--yes` gives consent in advance.
+- **No telemetry.** The only hosts it contacts are those that serve the SDK,
+  Swift and the tool itself.
+
+## Commands
+
+| Command | Result |
+| --- | --- |
+| `nucleus new NAME` | A package with a window, a control, a test, a `.gitignore` and the agent instructions that name the SDK skill. It refuses a directory that is not empty. |
+| `nucleus run` | Builds and opens the application. On macOS it assembles and ad hoc signs an application bundle below `.build`, so the Dock, the menu bar and permissions behave as in a shipped application. Program output stays attached. |
+| `nucleus run --check` | Ends after the first frame is on screen, with success, or with the reason no frame came. `--capture FILE` also writes that frame as a PNG. |
+| `nucleus doctor` | Each requirement, whether it is met, and the command that meets it: Swift, the system version, the processor, the GPU and its driver, and on Linux the system libraries and a Wayland compositor. |
+| `nucleus upgrade` | Moves the project to the newest SDK version and prints what each version between breaks, from their release notes. |
+| `nucleus package` | A release build for distribution: a signed and notarized bundle on macOS, and an archive with its desktop entry on Linux. |
+
+`swift package` keeps dependency editing and `swift test` keeps tests. Add a
+command only where SwiftPM has none.
+
+## Phase 1 — Report the first frame
+
+The SDK's hosts report that a window's first frame reached the screen, and
+can write that frame to a file. The contract is the same on every platform
+and names the failure when no frame comes: no display, no suitable GPU, or
+a surface error.
+
+Make it a release check at once. The
+[display-link fault](prebuilt-swift-sdk-plan.md#phase-3--ship-the-macos-archive)
+ended every windowed application on one Mac and reached a published version,
+because no hosted job opens a window. Establish whether the hosted macOS
+runner can present one. If it cannot, the check runs on a development Mac and
+its record is required before a release.
+
+**Gate.** A windowed client passes the check on both native platforms. With
+that fault restored, the check fails and names it.
+
+## Phase 2 — Create, run and diagnose
+
+Build `new`, `run` and `doctor`, and put the template in the SDK package. The
+release check creates a project with the tool from the candidate, builds it
+with the tool and with plain SwiftPM, and runs its test.
+
+**Gate.** In a clean Ubuntu 26.04 container and on a Mac with Xcode alone,
+`new` and `run --check` succeed with the commands `doctor` prints and nothing
+else. A wrong Swift version, a missing library and a missing display each
+produce one message that names the remedy.
+
+## Phase 3 — Install
+
+Publish the tool beside the SDK with a checksum and provenance from
+protected main. Offer one command that installs it on both platforms into
+the user's own directory, without `sudo`, and a Homebrew formula.
+`nucleus` checks for its own update only when asked.
+
+Record the time and the bytes from a clean machine to the first frame, split
+into the tool, Swift, the SDK and the build. Report them for a fast and a
+limited connection. Then reduce the largest part that is ours.
+
+**Gate.** The install command, `new` and `run --check` succeed in order in a
+clean container and on a fresh macOS account. Removing the tool leaves no
+file outside the project.
+
+## Phase 4 — Teach agents
+
+Add a `new-nucleus-app` skill to the [SDK repository's plugin](swift-sdk-distribution.md#decisions).
+It covers the path from a request to a running application: install the tool,
+run `doctor`, create the project, change it, and confirm the result with
+`run --check --capture`. API guidance stays in the `nucleus-sdk` skill, which
+it names.
+
+**Gate.** An agent given the skill and one sentence describing an
+application, in a clean container with a virtual display, produces one whose
+captured frame shows what was asked. Repeat with three different requests
+and record where it needed a correction. Fix each in the tool, the
+template or the SDK before adding words to the skill.
+
+## Phase 5 — Package for distribution
+
+Build `package` on the identity and signing the developer supplies. Keep
+credentials in the system's keychain, never in the project or a log.
+
+**Gate.** A bundle made on one Mac opens on another without a warning. A
+Linux archive runs on a clean desktop with no Swift installation.
+
+## Windows
+
+Every command gains its Windows form after the
+[Windows archive](prebuilt-swift-sdk-plan.md#phase-5--add-the-windows-archive)
+ships. Keep paths, process control and bundle assembly behind one platform
+interface from Phase 2 on.
+
+## Open decisions
+
+Settle these before the phase that needs them.
+
+- **Phase 2.** Whether `run` also rebuilds and relaunches when a source file
+  changes. It shortens the loop most after the first run and adds a file
+  watcher on each platform.
+- **Phase 3.** The address of the install command, and whether Linux also
+  gets a distribution package.
+- **Phase 5.** Whether the first Linux package is an archive or a Flatpak.

@@ -1,7 +1,9 @@
 # Windows Vulkan app host plan
 
-Status: deferred until the downstream engine core milestones
-and the [hosted CI plan](../../collider/hosted-ci-plan.md) are complete.
+Status: active. Phase 1 is next. No part of the host, its build role or the
+static SDK needs the downstream engine core. Linux already cross-compiles
+and runs the [development experiments](../../graphics/native-render-qualification.md#windows-graphics-experiments)
+under Proton. Settle the [builder](#open-decision) before Phase 1.
 
 ## Invariant
 
@@ -76,6 +78,26 @@ A Proton failure leaves native Windows execution available.
   vtables. That is an external C contract demanding `@convention(c)` entry
   points, so it is the permitted use of that convention. Every first-party C++
   seam still uses `std::function`.
+
+## Open decision
+
+Choose which machine builds the Windows products. The phases below assume
+the first.
+
+- **A native Windows role.** Collider itself runs on Windows, with its own
+  launcher, isolation and toolchain checks. The tools are the ones Swift and
+  Microsoft support.
+- **The Linux role.** It cross-compiles every Windows product in its existing
+  environment. A hosted Windows runner executes those exact bytes and builds
+  the SDK's consumer with the stock Windows toolchain, and Proton executes
+  the same bytes on a workstation. Collider needs no Windows port beyond a
+  test runner, and local and hosted builds share products. Each Linux builder
+  then has to acquire Microsoft's SDK under its license, and Swift's Linux
+  toolchain does not officially target Windows.
+
+Decide on two facts: whether the license permits the acquisition on hosted
+runners, and whether a cross-built SDK archive links and passes in a client
+built on Windows.
 
 ## Linux development checks
 

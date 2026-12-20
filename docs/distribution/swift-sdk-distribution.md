@@ -310,7 +310,7 @@ site root redirecting to the newest version.
 
 ## Linux SDK
 
-The published package builds on Linux with the official swift.org Swift 6.4
+The published package builds on Linux with the official swift.org Swift 6.4.4
 toolchain and plain `swift build`, from the same package identity and
 repository as macOS.
 

@@ -48,11 +48,11 @@ belong to NucleusUI. Move placement to arranged views and implement
 solver entry points have been removed. This change breaks source and binary
 compatibility.
 
-Both platforms use Swift 6.4 and `swift build`, and an application compiles
-none of Nucleus. A target needs `.interoperabilityMode(.Cxx)` only for C++
+Swift 6.4.4 is the one supported version, on both platforms. Build with
+`swift build`. An application compiles none of Nucleus. A target needs `.interoperabilityMode(.Cxx)` only for C++
 of its own.
 
-- macOS 27 on Apple silicon with Xcode uses one prebuilt static archive. An
+- macOS 27 on Apple silicon with Xcode 27.3 uses one prebuilt static archive. An
   application needs no linker setting and has no framework to embed or sign.
 - Linux on x86_64 with glibc 2.43 or newer (Ubuntu 26.04 LTS or newer) uses the official
   swift.org toolchain and one prebuilt static archive. It needs no

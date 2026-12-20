@@ -9,7 +9,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
 )
 
-const manifestHeader = "// swift-tools-version: 6.4\nimport PackageDescription\n"
+const manifestHeader = "// swift-tools-version: 6.4.4\nimport PackageDescription\n"
 const nativePlatforms = `platforms: [.macOS("27")]`
 
 // Products selects only library products among the target's build roots.
