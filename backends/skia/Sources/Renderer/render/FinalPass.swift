@@ -1,4 +1,56 @@
 import SkiaGraphiteBridge
+internal import RenderModel
+
+/// One fixed pool per output generation. An absent slot needs a full draw.
+/// Keep one bounding box per image, even if it stays reserved for many frames.
+package final class FinalPassHistory {
+    private var pipeline: OutputColorPipeline?
+    private var pending: [ObjectIdentifier: Region] = [:]
+
+    package init() {}
+
+    package struct Target {
+        fileprivate let history: FinalPassHistory
+        fileprivate let slot: ObjectIdentifier
+
+        /// Consume the old contents before recording. Only a successful
+        /// submission makes the new contents reusable.
+        func begin(pipeline: OutputColorPipeline?, damage: Region?) -> RegionRect? {
+            guard let pipeline else {
+                history.invalidate()
+                return nil
+            }
+            guard pipeline == history.pipeline, let damage else {
+                history.invalidate()
+                history.pipeline = pipeline
+                return nil
+            }
+            if !damage.isEmpty {
+                for id in history.pending.keys {
+                    history.pending[id] = history.pending[id]?.union(damage).conservative(
+                        maxRectangles: 1)
+                }
+            }
+            guard let repair = history.pending.removeValue(forKey: slot) else { return nil }
+            // A forced present still needs a real render submission to
+            // signal the display fence, even on an already current image.
+            return repair.bounds ?? RegionRect(x: 0, y: 0, width: 1, height: 1)
+        }
+
+        func submitted() {
+            if history.pipeline != nil { history.pending[slot] = Region() }
+        }
+    }
+
+    package func target(for slot: AnyObject) -> Target {
+        Target(history: self, slot: ObjectIdentifier(slot))
+    }
+
+    package func invalidate() {
+        pipeline = nil
+        pending.removeAll(keepingCapacity: true)
+    }
+}
 
 /// The final pass: one shader per output that converts its composition, in
 /// extended sRGB, into the values its display is sent, and dithers them to
@@ -53,12 +105,11 @@ import SkiaGraphiteBridge
         outputs[outputID] = nil
     }
 
-    /// Convert `source`, the output's composition, onto `target` through
-    /// `pipeline`, replacing its pixels. False if either side is unusable or
-    /// a table could not be made.
+    /// Draw in absolute output coordinates so both sampling and dither
+    /// stay aligned on partial repairs. A nil repair covers the entire target.
     func draw(
         _ source: nucleus.skia.Image, onto target: nucleus.skia.Surface,
-        outputID: UInt64, pipeline: OutputColorPipeline
+        outputID: UInt64, pipeline: OutputColorPipeline, repair: RegionRect? = nil
     ) -> Bool {
         guard unsafe target.isValid(), unsafe source.isValid(),
             let (parameters, tables) = prepared(outputID, pipeline)
@@ -90,8 +141,15 @@ import SkiaGraphiteBridge
         let shader = unsafe effect.makeShaderWithChildren(uniforms.span, children)
         guard unsafe shader.isValid() else { return false }
         var rect = nucleus.skia.RectF()
-        rect.width = Float(unsafe target.width())
-        rect.height = Float(unsafe target.height())
+        if let repair {
+            rect.x = Float(repair.x)
+            rect.y = Float(repair.y)
+            rect.width = Float(repair.width)
+            rect.height = Float(repair.height)
+        } else {
+            rect.width = Float(unsafe target.width())
+            rect.height = Float(unsafe target.height())
+        }
         var paint = nucleus.skia.Paint()
         paint.alpha = 1
         paint.blend = nucleus.skia.BlendMode.src

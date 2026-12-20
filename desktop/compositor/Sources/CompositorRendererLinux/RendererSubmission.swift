@@ -350,6 +350,13 @@ extension DRMScanoutPresenter {
         return target(for: binding, frame: frame)
     }
 
+    package func finalPassTarget(_ outputID: UInt64) -> FinalPassHistory.Target? {
+        guard let binding = bindings[outputID], let slot = binding.recording?.reservation.buffer,
+            slot.crossDevice == nil
+        else { return nil }
+        return binding.finalPassHistory.target(for: slot)
+    }
+
     func target(for binding: RenderOutputBinding, frame: CompositeFrame) -> VulkanFrameTarget {
         let slot = frame.reservation.buffer
         // A copied frame signals its copy, which signals the fence KMS waits on.
@@ -360,7 +367,7 @@ extension DRMScanoutPresenter {
             format: binding.format,
             tiling:
                 VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
-            initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
+            initialLayout: slot.hasSubmitted ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_UNDEFINED,
             usageFlags: DmaBufImageUse.renderTarget.usage,
             queueFamily: binding.queueFamily,
             hasAlpha: false,
@@ -383,6 +390,7 @@ extension DRMScanoutPresenter {
         let slot = frame.reservation.buffer
         precondition(sync.submissionSerial == 0 && core.lastSubmittedSerial != 0)
         sync.submissionSerial = core.lastSubmittedSerial
+        slot.hasSubmitted = slot.crossDevice == nil
         framesAwaitingGpuCompletion.append(frame)
         Trace.plot(
             "swift.renderer.render_syncs_awaiting_gpu_completion",
@@ -545,6 +553,9 @@ extension DRMScanoutPresenter {
             return nil
         }
         binding.decision.reason = "direct"
+        // The plane can replace a composed cursor without recording its
+        // removal in any of the compositor's images.
+        binding.finalPassHistory.invalidate()
         binding.decision.planeConversion = planeColor != nil
         binding.decision.cursorPlane = binding.cursorPlan.plane.reservation != nil
         noteWritebackCommitted(outputID, accepted: true)

@@ -13,6 +13,44 @@ import Testing
 @Suite struct FinalPassTests {
     private static let sRGB8 = OutputColorPipeline(color: .sRGBDefault, targetBits: 8)
 
+    @Test func finalPassRepairsFromEachImagesLastSubmission() {
+        final class Slot {}
+        let slots = [Slot(), Slot(), Slot()]
+        defer { withExtendedLifetime(slots) {} }
+        let history = FinalPassHistory()
+        let targets = slots.map { history.target(for: $0) }
+        let left = RegionRect(x: 5, y: 7, width: 4, height: 6)
+        let right = RegionRect(x: 29, y: 11, width: 2, height: 8)
+        func draw(_ index: Int, _ damage: Region?, _ pipeline: OutputColorPipeline? = Self.sRGB8)
+            -> RegionRect?
+        {
+            let repair = targets[index].begin(pipeline: pipeline, damage: damage)
+            targets[index].submitted()
+            return repair
+        }
+        #expect(draw(0, nil) == nil)
+        #expect(draw(1, Region(left)) == nil)
+        #expect(draw(2, Region(right)) == nil)
+        #expect(draw(0, Region()) == RegionRect(x: 5, y: 7, width: 26, height: 12))
+        #expect(draw(1, Region()) == right)
+        // A discarded recording cannot establish new contents.
+        _ = targets[0].begin(pipeline: Self.sRGB8, damage: Region(left))
+        #expect(draw(0, Region()) == nil)
+        #expect(draw(1, Region()) == left)
+        var warm = Self.sRGB8
+        warm.nightLightKelvin = 3400
+        #expect(draw(1, Region(), warm) == nil)
+        #expect(draw(0, Region(), warm) == nil)
+        #expect(draw(0, Region(right), warm) == right)
+        #expect(draw(1, nil, warm) == nil)
+        #expect(draw(0, Region(), warm) == nil)
+        #expect(draw(1, Region(), nil) == nil)
+        #expect(draw(0, Region(), warm) == nil)
+        #expect(draw(0, Region(), warm) == RegionRect(x: 0, y: 0, width: 1, height: 1))
+        history.invalidate()
+        #expect(draw(0, Region(right), warm) == nil)
+    }
+
     private static func display(
         _ primaries: DisplayPrimaries, _ transfer: OutputTransferFunction = .sRGB,
         lut: OutputColorLUT? = nil

@@ -39,6 +39,8 @@ final class DiagnosticSyncFile {
 @safe final class ScanoutSlot {
     /// The buffer the renderer draws the frame into.
     let buffer: ScanoutBuffer
+    /// Same-device submits leave this image in GENERAL before signaling KMS.
+    var hasSubmitted = false
     /// The framebuffer the plane scans out.
     let framebuffer: DrmFramebuffer?
     /// For a display on another device, the linear image in system memory
@@ -166,6 +168,7 @@ final class DiagnosticSyncFile {
     let generation: UInt64
     let drm: DrmOutput
     let slots: OutputBufferPool<ScanoutSlot>
+    let finalPassHistory = FinalPassHistory()
     let format: VkFormat
     /// The bits per component of its scanout buffers.
     var scanoutBitsPerComponent: Int {

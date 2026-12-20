@@ -794,6 +794,18 @@ sRGB carries wide-gamut and EDR values.
   display's linear channels to a black body's white. `FinalPassParameters`'
   CPU evaluation is the shader's reference. The CRTC's legacy `DEGAMMA_LUT`,
   `CTM`, and `GAMMA_LUT` stay identity.
+- **Repair each scanout image from its own last submission.** The
+  same-device DRM pool keeps the final shader's output in Vulkan's
+  general layout across reuse. Each submission returns the image to
+  that layout before signaling its KMS fence. The reservation still
+  waits for both GPU and display retirement. Accumulate the bounds of
+  intervening changes, including composed cursor damage, for each
+  initialized slot. Sample and dither in absolute output coordinates.
+  Only a successful submission establishes contents. Rejected frames
+  invalidate the accumulator and force full repair on the next draw.
+  Redraw in full on unknown history, full damage, modeset, return from
+  direct scanout or a change of conversion. Cross-device copies retain
+  their full draw. Capture continues to read the cursor-free accumulator.
 - **Scanout depth follows the link.** `ABGR2101010` when the link carries
   ten bits and plane and renderer share the layout, `XRGB8888` otherwise; a
   connector's `max bpc` is set to its top. HDR10 scans out ten bits only.

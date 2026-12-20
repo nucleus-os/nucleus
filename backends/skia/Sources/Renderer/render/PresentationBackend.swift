@@ -52,6 +52,9 @@ package protocol PresentationBackend: AnyObject {
     /// same one.
     func acquireTarget(_ outputID: UInt64) -> DrawingTarget?
 
+    /// Only for acquired images whose contents survive presentation.
+    func finalPassTarget(_ outputID: UInt64) -> FinalPassHistory.Target?
+
     /// Close the backend's frame slot after the renderer successfully submitted
     /// work for the acquired target. WSI uses this to enqueue a fence-bearing
     /// completion marker after Graphite's opaque queue submission.
@@ -89,6 +92,7 @@ package protocol PresentationBackend: AnyObject {
 }
 
 extension PresentationBackend {
+    package func finalPassTarget(_ outputID: UInt64) -> FinalPassHistory.Target? { nil }
     package func prepareSurfaceHints(_ frame: PlannedOutputFrame) {}
     package var defersGpuResourceRetirement: Bool { false }
     package func didSubmitTarget(_ outputID: UInt64) -> Bool { true }

@@ -304,8 +304,10 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
             }
             let signal = unsafe UInt(
                 bitPattern: UnsafeMutableRawPointer(signalSemaphore.handle.raw))
-            result = unsafe graphiteContext.submitWithSemaphores(
-                recording, waits.span, signal, submissionSerial, true)
+            // The next reservation rewraps this image with the same layout.
+            result = unsafe graphiteContext.submitTransitioningTarget(
+                surface, recording, waits.span, signal,
+                VK_IMAGE_LAYOUT_GENERAL.rawValue, target.queueFamily, submissionSerial, true)
         case .clientBackingStore:
             let signal =
                 target.signalSemaphore.map {

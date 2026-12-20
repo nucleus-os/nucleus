@@ -1267,15 +1267,44 @@ partial draws covered 581–1,239 of 12,288 pixels each. Restricting
 repair to the latest frame's changes left 835–3,140 differing bytes
 on every partial draw. All three full repairs still matched.
 
-This temporary check establishes preservation across Graphite wraps
-on the graphics queue. It leaves ten-bit equality, KMS handoff, real
-cursor composition, capture and performance open. The current
-[DRM acquisition](../../desktop/compositor/Sources/CompositorRendererLinux/RendererSubmission.swift)
-starts every image in undefined layout. Before clipping the final draw,
-establish a preserved layout across reuse and track repair per slot.
+The [render-node regression](../../desktop/compositor/Tests/CompositorRendererLinuxTests/ScanoutBufferTests.swift)
+compares a rewrapped XRGB8888 image with a full draw after intervening
+changes. The [history tests](../../desktop/compositor/Tests/CompositorRendererLinuxTests/FinalPassTests.swift)
+check skipped slots, abandoned recordings, pipeline changes and full
+invalidation. Keep ten-bit equality and same-device KMS pixel validation
+open. Virtual KMS writeback exercises the cross-device path.
 
-Measure the full-target transfer on physical output. Compare per-slot damage repair
-against the full draw with identical conversion. Separate a direct
+#### Physical resize with per-image repair
+
+The December 20 run at 032353 UTC repeated the 025511 shader workload with
+[per-image repair](../../backends/skia/Sources/Renderer/render/FinalPass.swift).
+It used the same lease-free diagnostic, fixed 4K 120 Hz output, RTX 4090,
+620.73.04 driver, native AB30 scanout and shader conversion. Within
+each dispatch compare `swift.nucleus.renderer.final_pass_pixels` with
+`swift.renderer.frame.damage_pixels`. The former counts the final draw's
+area, including older damage on that image. It does not measure traffic.
+
+| Eight resizes | Full draw | Per-image repair |
+| --- | ---: | ---: |
+| Fraction of output drawn, mean | 100% | 20.0% |
+| GPU ms, median | 14.47 | 11.26 |
+| First / last flip ms | 23.69 / 199.22 | 23.16 / 198.15 |
+| Late frames | 8/8 | 8/8 |
+| Intervals over 12.5 ms | 7/7 | 7/7 |
+
+The first draw covered all 8,294,400 pixels and took 15.56 ms on the
+GPU. The next seven covered 532,560–846,720 pixels and took 11.02–11.50 ms.
+All eight had 16 operations. All 54 flips and ready margins including
+replacement matched the watch. The trace recorded zero clock requests,
+eight skipped perf samples and no reported trace loss. The service log
+showed no floor changes. Both pre-trigger windows sampled 210/405 MHz
+and zero decoder use. GPU use sampled zero before resize and reached
+19% once before replacement. Codex, the sampler and a terminal remained
+active. Treat these separate runs as diagnostics. Even the fastest
+repaired frame missed the 8.33 ms budget. Keep the lease in production.
+
+Isolate the cost of taking the accumulator snapshot next. Check for
+full-image copies before changing composition. Separate a direct
 composition trial from client direct scanout. The current
 [accumulator](../../backends/skia/Sources/Renderer/render/OutputAccumulator.swift)
 supplies cursor-free snapshots for captures and for sampling earlier

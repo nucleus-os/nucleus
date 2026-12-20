@@ -511,6 +511,7 @@ extension DRMScanoutPresenter {
             var frames: [CompositeFrame] = []
             for (prepared, slot) in selected {
                 let binding = prepared.binding
+                binding.finalPassHistory.invalidate()
                 guard
                     let frame = CompositeFrame(
                         binding: binding, reservation: slot, device: core.gpu.device),

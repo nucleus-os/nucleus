@@ -537,6 +537,7 @@ struct FrameRenderResult {
         scanout: nucleus.skia.Surface,
         resolver: any FrameResourceResolver,
         cursor: CursorComposition = .init(),
+        finalPassTarget: FinalPassHistory.Target? = nil,
         copying: ((nucleus.skia.Image, _ damage: [FrameCopyRegion]?) -> Void)? = nil,
         submit: (
             _ recording: nucleus.skia.Recording,
@@ -612,7 +613,22 @@ struct FrameRenderResult {
         // through the output's final pass when it has one.
         phaseStart = clock.now
         let presented: Bool
+        let repair = finalPassTarget?.begin(
+            pipeline: planned.colorPipeline,
+            damage: damage.full
+                ? nil
+                : damage.bounds.map {
+                    Region(
+                        RegionRect(
+                            x: $0.x, y: $0.y, width: Int32($0.width), height: Int32($0.height)))
+                } ?? Region())
         if let colorPipeline = planned.colorPipeline {
+            if Trace.enabled {
+                let pixels =
+                    repair.map { UInt64($0.width) * UInt64($0.height) }
+                    ?? UInt64(target.pixelSize.width) * UInt64(target.pixelSize.height)
+                Trace.plot("swift.nucleus.renderer.final_pass_pixels", pixels)
+            }
             // Blend in working space before color conversion. The retained
             // accumulator must stay cursor-free for later frames and copies.
             var input = unsafe accumulator.snapshotImage()
@@ -634,7 +650,7 @@ struct FrameRenderResult {
             presented =
                 unsafe finalPass?.draw(
                     input, onto: scanout, outputID: target.outputId,
-                    pipeline: colorPipeline) ?? false
+                    pipeline: colorPipeline, repair: repair) ?? false
         } else {
             presented = unsafe accumulator.present(onto: scanout)
             if presented, let image = cursor.image {
@@ -699,6 +715,7 @@ struct FrameRenderResult {
         let submitted = submissionResult.isOk()
         settleRecording(submitted: submitted)
         if presented && submitted {
+            finalPassTarget?.submitted()
             submittedLayerSnapshots[target.outputId] = plan.layerSnapshots
         }
         timings.totalNs = elapsedNanoseconds(totalStart, clock.now)
