@@ -116,6 +116,8 @@ runs:
       if: runner.os == 'Linux' && steps.resolve.outputs.hit != 'true'
     - uses: ./.github/actions/windows-role
       if: runner.os == 'Windows' && steps.resolve.outputs.hit != 'true'
+      with:
+        close: ${{ inputs.mode == 'reproduce' }}
     - name: Run the runner user's systemd manager
       if: runner.os == 'Linux' && steps.resolve.outputs.hit != 'true'
       shell: bash

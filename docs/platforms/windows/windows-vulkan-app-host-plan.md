@@ -203,10 +203,14 @@ Collider builds, runs, and tests on Windows:
   holds the capabilities of the paths it declares. A tree is therefore opened
   once, not for each action.
 
+  Windows opens a program for whoever starts it, which is Collider, outside
+  the container, so no access list keeps an action from starting one. Collider
+  refuses a program that the action does not declare and Windows does not own.
+
   Every AppContainer reads Program Files, a less-privileged one included, so
-  nothing yet catches a recipe that reads an undeclared tool there by its full
-  path. Removing that access closes it. Do that on CI's machines and never on
-  a developer's, whose installed applications rely on it.
+  an action on a developer's machine can read an undeclared file there by its
+  full path. The reproduction job removes that access first. Never do it on a
+  developer's machine, whose installed applications rely on it.
 
   A less-privileged AppContainer adds nothing here: the driver of `swiftc`
   opens a local socket pair to run several jobs, which that container allows
@@ -247,9 +251,13 @@ Collider builds, runs, and tests on Windows:
   role can run never falls to this one. `.github/workflows/windows.yml` runs
   the same steps for the role's branch and goes when the branch lands.
 
-  Closing both Program Files directories to containers takes about nine
-  minutes on a hosted runner. Do it in the reproduction job, which every
-  release waits for, and not in each build.
+  Closing both Program Files directories to containers takes five to eleven
+  minutes on a hosted runner, so the `windows-role` action does it in the
+  reproduction job, which every release waits for, and not in each build. It
+  reads a file there from a container before and after. The directories that
+  Windows itself keeps there, such as Common Files and Reference Assemblies,
+  name containers in their own access lists and stay open. No release reads a
+  Windows product yet, so the job has no work until the SDK holds one.
 - **Declarations.** Select Windows imports, headers and C modules by the
   output target on both builders. Select tools by the machine running them.
 

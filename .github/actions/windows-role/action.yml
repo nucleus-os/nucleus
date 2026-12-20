@@ -4,9 +4,34 @@ description: >-
   Swift toolchain, and the hosted image holds the C++ toolset and the Windows
   SDK. Building in the role's container needs an administrator, which the
   runner's account is.
+inputs:
+  close:
+    description: >-
+      Whether to keep containers from reading Program Files, so that a tool
+      read there without being declared fails the task. It rewrites the access
+      list of every file there.
+    default: 'false'
 runs:
   using: composite
   steps:
+    # A container reads a file there before and not after, so the step proves
+    # what it did. Windows' own program reads it, as a container starts any.
+    - name: Close Program Files to containers
+      if: inputs.close == 'true'
+      shell: bash
+      env:
+        # Git Bash would make a path of the program's flags.
+        MSYS_NO_PATHCONV: 1
+      run: |
+        contained() {
+          tools/collider --run-contained -- "$SYSTEMROOT\\System32\\findstr.exe" /m /r . "$PROGRAMFILES\\Git\\LICENSE.txt"
+        }
+        contained
+        pwsh -NoProfile -File .github/actions/windows-role/close-program-files.ps1
+        if contained; then
+          echo "a container still reads Program Files" >&2
+          exit 1
+        fi
     - name: Install what the runner lacks
       shell: bash
       run: tools/collider setup --install
