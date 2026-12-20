@@ -1,6 +1,7 @@
 package import CompositorDisplayPlanning
 package import DmaBufLayout
 package import FramePlanning
+package import NucleusGraphics
 package import NucleusRendering
 package import RenderModel
 package import Renderer
@@ -29,6 +30,8 @@ package struct AcceptedOutputFrame: Sendable {
 package struct OutputRenderResult {
     package var outcome: OutputRenderOutcome
     package var accepted: AcceptedOutputFrame?
+    /// The copies a submitted or unchanged frame took.
+    package var copies: TakenFrameCopies?
     package var telemetry: RenderFrameTelemetry?
     package var decision: ScanoutDecision?
 }
@@ -43,22 +46,26 @@ package struct OutputRenderResult {
     let frames: ScanoutRenderer
     /// The render device whose frames this presenter scans out.
     package var renderer: CompositorRenderer { frames.renderer }
+    /// Whether each composed frame is copied to the display's device.
+    private let copiesFrames: Bool
 
     /// A flip completed or a slot's last writer finished: the output's
     /// binding `generation` can take work it refused.
     package var onOutputReady: (@MainActor (_ outputID: UInt64, _ generation: UInt64) -> Void)?
     /// A frame `renderOutput` returned as accepted flipped. Without a time the
     /// frame counts as discarded.
-    package var onOutputFlipped: (@MainActor (ScanoutFlip, CompositeFenceTelemetry) -> Void)?
+    package var onOutputFlipped: (@MainActor (ScanoutFlip) -> Void)?
     /// A commit of the cursor plane alone flipped.
     package var onCursorFlipped: (@MainActor (_ outputID: UInt64, ScanoutFlip.Time) -> Void)?
 
     init(display: DRMDisplayDevice, frames: ScanoutRenderer) {
         self.display = display
         self.frames = frames
+        copiesFrames = frames.allocation.crossesDevices
         display.onFlip = { [weak self] flip in
             guard let self else { return }
-            onOutputFlipped?(flip, frames.noteFlipped(flip))
+            frames.noteFlipped(flip)
+            onOutputFlipped?(flip)
         }
         display.onCursorFlip = { [weak self] in self?.onCursorFlipped?($0, $1) }
         display.onReady = { [weak self] in self?.onOutputReady?($0, $1) }
@@ -67,42 +74,51 @@ package struct OutputRenderResult {
 
     // MARK: - Frames
 
-    /// Compose and commit `id`'s next frame of the scene the renderer
-    /// adopted, with `cursor` over it. Where `scanout`'s client can fill the
-    /// output by itself, its buffer goes to the screen instead.
+    /// Compose and commit a frame of `publication`'s scene on `id`'s binding
+    /// `generation`, in `colorAdjustment`'s colors and with `cursor` over it.
+    /// Where `scanout`'s client can fill the output by itself, its buffer goes
+    /// to the screen instead. The renderer takes every publication, also one
+    /// for a binding that is gone. `requestID` names the frame in traces.
+    ///
+    /// The display commits a drawn frame without asking the renderer again,
+    /// which hears the answer later.
     package func renderOutput(
-        _ id: UInt64, adopted publication: ScenePublication, cursor: OutputCursor?,
-        scanout: ScanoutCandidate?
-    ) -> OutputRenderResult {
+        _ id: UInt64, generation: UInt64, requestID: UInt64, publication: ScenePublication,
+        colorAdjustment: OutputColorAdjustment, cursor: OutputCursor?, scanout: ScanoutCandidate?
+    ) async -> OutputRenderResult {
         var result = OutputRenderResult(outcome: .failed(.unavailable))
-        guard let binding = display.bindings[id] else { return result }
+        guard let binding = display.bindings[id], binding.generation == generation else {
+            frames.adopt(publication)
+            return result
+        }
         var decision = ScanoutDecision()
         if binding.drm.props.connMaxBpc != 0 {
             decision.linkLimit = binding.drm.props.linkBitsPerComponent
         }
         result.decision = decision
         guard
-            let request = display.beginFrame(outputID: id, cursor: cursor, candidate: scanout)
+            let request = display.beginFrame(
+                outputID: id, requestID: requestID, cursor: cursor, candidate: scanout)
         else {
+            frames.adopt(publication)
             result.outcome = .blocked
             return result
         }
-        defer { display.finishFrame(outputID: id) }
-        var drawing = frames.draw(request, adopted: publication)
+        defer { display.finishFrame(request) }
+        var drawing = await frames.draw(
+            request, of: publication, colorAdjustment: colorAdjustment)
         result.decision?.reason = drawing.scanoutReason
         while let offer = drawing.offer {
-            let offeredNs = rendererMonotonicNowNs()
             switch display.show(offer) {
             case .accepted(let accepted):
-                let shown = frames.settle(offer, accepted: true)
+                frames.settle(offer, accepted: true)
                 result.outcome = .submitted
                 result.accepted = AcceptedOutputFrame(
                     submissionID: accepted.submissionID, frameSerial: offer.composedSerial,
-                    acceptedNs: accepted.acceptedNs, contributions: shown.contributions)
-                result.telemetry = shown.telemetry
-                result.telemetry?.backendPresentNs = accepted.acceptedNs - offeredNs
-                result.decision?.copy =
-                    !offer.isClientBuffer && frames.allocation.crossesDevices
+                    acceptedNs: accepted.acceptedNs, contributions: offer.contributions)
+                result.copies = drawing.copies
+                result.telemetry = drawing.telemetry
+                result.decision?.copy = !offer.isClientBuffer && copiesFrames
                 result.decision?.planeConversion = offer.planeColor != nil
                 result.decision?.cursorPlane = accepted.showsCursorOnPlane
                 return result
@@ -114,10 +130,11 @@ package struct OutputRenderResult {
                 }
                 // The composed frame carries the same capture and cursor.
                 result.decision?.reason = reason
-                drawing = frames.draw(request, adopted: publication, composing: true)
+                drawing = await frames.compose(request, of: publication)
             }
         }
         result.outcome = drawing.outcome
+        result.copies = drawing.copies
         return result
     }
 

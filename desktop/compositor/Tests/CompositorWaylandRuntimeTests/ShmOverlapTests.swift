@@ -217,15 +217,15 @@ extension WaylandProtocolConformanceTests {
         var results: [OutputCaptureResult?] = []
         let id = driver.captureOutput(request(storage)) { results.append($0) }
         try #require(id != nil)
-        let event = spy.frameCopies[0].onEvent
-        event(.presented(directScanout: false, frame: 3, damage: nil))
-        copies.noteSubmitted(outputID: 1, submissionID: 7, frame: 3)
+        copies.noteTaken(
+            RenderTakenCopies(ids: [spy.frameCopies[0].id], frame: 3, damage: nil),
+            outputID: 1, submissionID: 7, directScanout: false)
         let gate = DispatchSemaphore(value: 0)
         defer { gate.signal() }
         var source: Readback? = Readback(gate: gate)
         weak var retained: Readback?
         retained = source
-        event(.copied(source))
+        spy.frameCopies[0].completion(.copied(source))
         source = nil
         #expect(storage.accounts.used[.operations] == 1)
         #expect(storage.accounts.used[.snapshots] == 16)
@@ -234,8 +234,10 @@ extension WaylandProtocolConformanceTests {
         copies.copy(RenderFrameCopy(outputID: 2, width: 1, height: 2, destination: .pixels)) {
             independent = $0 != nil
         }
-        spy.frameCopies[1].onEvent(.unchanged(frame: 1))
-        spy.frameCopies[1].onEvent(.copied(nil))
+        copies.noteTaken(
+            RenderTakenCopies(ids: [spy.frameCopies[1].id], frame: 1, damage: nil),
+            outputID: 2, submissionID: nil, directScanout: false)
+        spy.frameCopies[1].completion(.copied(nil))
         #expect(independent)
         if writeFirst {
             gate.signal()
@@ -248,7 +250,6 @@ extension WaylandProtocolConformanceTests {
             gate.signal()
             try storage.drain()
         }
-        event(.failed)
         #expect(results.count == 1)
         #expect(results.first??.presentationNs == 123)
         #expect(storage.accounts.used[.snapshots] == 0)
@@ -266,20 +267,18 @@ extension WaylandProtocolConformanceTests {
         let copies = driver.frameCopies
         var results: [OutputCaptureResult?] = []
         let id = try #require(driver.captureOutput(request(storage)) { results.append($0) })
-        let event = spy.frameCopies[0].onEvent
         if action == "seal" {
             try #require(fcntl(storage.fd, F_ADD_SEALS, F_SEAL_WRITE) == 0)
         }
         if action == "unchanged" {
             copies.notePresented(outputID: 1, submissionID: 1, presentationNs: 123, sequence: 9)
-            event(.unchanged(frame: 1))
-        } else {
-            event(.presented(directScanout: false, frame: 3, damage: nil))
-            copies.noteSubmitted(outputID: 1, submissionID: 7, frame: 3)
         }
+        copies.noteTaken(
+            RenderTakenCopies(ids: [spy.frameCopies[0].id], frame: 3, damage: nil),
+            outputID: 1, submissionID: action == "unchanged" ? nil : 7, directScanout: false)
         let gate = DispatchSemaphore(value: 0)
         defer { gate.signal() }
-        event(.copied(Readback(gate: gate)))
+        spy.frameCopies[0].completion(.copied(Readback(gate: gate)))
         switch action {
         case "remove": copies.outputRemoved(1)
         case "cancel": driver.cancelOutputCapture(id)
@@ -299,8 +298,6 @@ extension WaylandProtocolConformanceTests {
         if action == "disconnectAfterWrite" {
             copies.notePresented(outputID: 1, submissionID: 7, presentationNs: 456, sequence: 10)
         }
-        #expect(results.count == (action == "cancel" ? 0 : 1))
-        event(.failed)
         #expect(results.count == (action == "cancel" ? 0 : 1))
         if action == "unchanged" {
             #expect(results.first??.presentationNs == 123)
@@ -329,7 +326,7 @@ extension WaylandProtocolConformanceTests {
         let end = LinuxMonotonicClock.nowNanoseconds()
         try #require(id != nil)
         #expect(spy.layerCopies[0].publication.scene.revision == publisher.store.revision)
-        spy.layerCopies[0].onEvent(.copied(Readback()))
+        spy.layerCopies[0].completion(.copied(Readback()))
         #expect(answers.isEmpty)
         try storage.drain()
         try #require(answers.count == 1)

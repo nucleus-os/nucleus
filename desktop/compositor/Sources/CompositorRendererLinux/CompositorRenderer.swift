@@ -301,12 +301,12 @@ package struct ImportedClientBuffer {
     /// Copy `request.outputID`'s next frame; see `RenderCore.requestFrameCopy`.
     package func requestFrameCopy(
         _ id: UInt64, _ request: FrameCopyRequest<VulkanFrameTarget>,
-        onEvent: @escaping @MainActor (FrameCopyEvent) -> Void
+        completion: @escaping @MainActor (FrameCopyOutcome) -> Void
     ) -> Bool {
-        core.requestFrameCopy(id, request, onEvent: onEvent)
+        core.requestFrameCopy(id, request, completion: completion)
     }
 
-    /// Stop the copy `id`'s events; see `RenderCore.cancelFrameCopy`.
+    /// Drop the completion of the copy `id`; see `RenderCore.cancelFrameCopy`.
     package func cancelFrameCopy(_ id: UInt64) { core.cancelFrameCopy(id) }
 
     /// Draw layers of the adopted `publication` into a copy; see
@@ -314,9 +314,9 @@ package struct ImportedClientBuffer {
     package func copyLayers(
         _ id: UInt64, _ request: LayerCopyRequest<VulkanFrameTarget>,
         adopted publication: ScenePublication,
-        onEvent: @escaping @MainActor (FrameCopyEvent) -> Void
+        completion: @escaping @MainActor (FrameCopyOutcome) -> Void
     ) -> Bool {
-        core.copyLayers(id, request, adopted: publication, onEvent: onEvent)
+        core.copyLayers(id, request, adopted: publication, completion: completion)
     }
 
     /// Make a copy waiting for a change take its output's next frame; see
@@ -328,9 +328,9 @@ package struct ImportedClientBuffer {
     /// Copy what `request.outputID` shows now; see `RenderCore.copyShownFrame`.
     package func copyShownFrame(
         _ id: UInt64, _ request: FrameCopyRequest<VulkanFrameTarget>,
-        onEvent: @escaping @MainActor (FrameCopyEvent) -> Void
+        completion: @escaping @MainActor (FrameCopyOutcome) -> Void
     ) -> Bool {
-        core.copyShownFrame(id, request, onEvent: onEvent)
+        core.copyShownFrame(id, request, completion: completion)
     }
 
     /// Import a client DMA-BUF as a frame copy's destination; nil when it
@@ -374,9 +374,6 @@ package struct ImportedClientBuffer {
     /// The store had no room for a publication; see
     /// `RenderCore.releaseSceneBaseline`.
     package func releaseSceneBaseline() { core.releaseSceneBaseline() }
-
-    /// How many frames `outputID` has shown; see `RenderCore.shownFrame`.
-    package func shownFrame(outputID: UInt64) -> UInt64 { core.shownFrame(outputID: outputID) }
 
     // MARK: GPU
 

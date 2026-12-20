@@ -67,7 +67,7 @@ extension CompositorRenderer {
 
     func copyFrame(
         _ id: UInt64, _ copy: RenderFrameCopy,
-        onEvent: @escaping @MainActor (RenderFrameCopyEvent) -> Void
+        completion: @escaping @MainActor (RenderFrameCopyOutcome) -> Void
     ) -> Bool {
         guard let width = Int32(exactly: copy.width), let height = Int32(exactly: copy.height),
             width > 0, height > 0,
@@ -83,14 +83,14 @@ extension CompositorRenderer {
                 outputID: copy.outputID, source: source, width: width, height: height,
                 destination: destination,
                 cursor: copy.cursor, waitsForChange: copy.waitsForChange)
-        ) { onEvent(RenderFrameCopyEvent($0)) }
+        ) { completion(RenderFrameCopyOutcome($0)) }
     }
 
     /// Copy layers as `publication`, which the renderer has adopted, holds
     /// them.
     func copyLayers(
         _ id: UInt64, _ copy: RenderLayerCopy, adopted publication: ScenePublication,
-        onEvent: @escaping @MainActor (RenderFrameCopyEvent) -> Void
+        completion: @escaping @MainActor (RenderFrameCopyOutcome) -> Void
     ) -> Bool {
         guard let width = Int32(exactly: copy.width), let height = Int32(exactly: copy.height),
             width > 0, height > 0,
@@ -105,7 +105,7 @@ extension CompositorRenderer {
                 logicalWidth: copy.logicalWidth, logicalHeight: copy.logicalHeight,
                 width: width, height: height, destination: destination),
             adopted: publication
-        ) { onEvent(RenderFrameCopyEvent($0)) }
+        ) { completion(RenderFrameCopyOutcome($0)) }
     }
 
     /// `destination` as the renderer writes it: a DMA-BUF imported as a
@@ -147,19 +147,23 @@ extension CompositorRenderer {
     }
 }
 
-extension RenderFrameCopyEvent {
-    fileprivate init(_ event: FrameCopyEvent) {
+extension RenderFrameCopyOutcome {
+    fileprivate init(_ outcome: FrameCopyOutcome) {
         self =
-            switch event {
-            case .presented(let scannedOutDirectly, let frame, let damage):
-                .presented(
-                    directScanout: scannedOutDirectly, frame: frame,
-                    damage: damage?.map {
-                        RenderCaptureRegion(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
-                    })
-            case .unchanged(let frame): .unchanged(frame: frame)
+            switch outcome {
             case .copied(let pixels): .copied(pixels)
             case .failed: .failed
             }
+    }
+}
+
+extension RenderTakenCopies {
+    /// What a reply says of the copies its frame took.
+    init(_ taken: TakenFrameCopies) {
+        self.init(
+            ids: taken.ids, frame: taken.frame,
+            damage: taken.damage?.map {
+                RenderCaptureRegion(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
+            })
     }
 }

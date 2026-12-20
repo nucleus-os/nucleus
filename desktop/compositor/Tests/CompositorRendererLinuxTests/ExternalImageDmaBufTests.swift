@@ -20,6 +20,23 @@ private struct IgnoredWakeSink: AsyncRenderWakeSink {
     nonisolated func signalRenderWork() {}
 }
 
+/// Records how a frame copy ended.
+private final class CopyLog {
+    private(set) var outcomes: [String] = []
+    /// A finished copy's pixels, where it has any.
+    private(set) var pixels: [UInt8]?
+    var isDone: Bool { !outcomes.isEmpty }
+
+    func receive(_ outcome: FrameCopyOutcome) {
+        switch outcome {
+        case .copied(let copied):
+            outcomes.append("copied")
+            pixels = copied?.bytes()
+        case .failed: outcomes.append("failed")
+        }
+    }
+}
+
 /// Records which frames were released, in order.
 @MainActor
 private final class ReleaseLog {
@@ -331,29 +348,23 @@ private final class ReleaseLog {
         func render(
             _ id: UInt64, expecting outcome: OutputRenderOutcome = .submitted
         ) -> RenderFrameTelemetry? {
-            var result: OutputRenderOutcome?
-            var samples: [RenderFrameTelemetry] = []
-            scene.renderWithScanout(backend: presenter, outputs: [id]) { _, actual, frame in
-                result = actual
-                if let frame { samples.append(frame) }
-            }
-            #expect(samples.map(\.outputID) == (outcome == .submitted ? [id] : []))
+            var reports: [OutputFrameReport] = []
+            scene.renderWithScanout(backend: presenter, outputs: [id]) { reports.append($0) }
+            #expect(reports.map(\.outputID) == [id])
+            #expect(reports.map(\.outcome) == [outcome])
+            let telemetry = reports.first?.telemetry
+            #expect(telemetry?.outputID == (outcome == .submitted ? id : nil))
             core.waitForGpuIdle()
-            #expect(result == outcome)
-            return samples.first
+            return telemetry
         }
         func copy(_ id: UInt64) throws -> [UInt8]? {
-            var result: [UInt8]?
-            var failed = false
+            let copied = CopyLog()
             try requireTrue(
                 core.copyShownFrame(
-                    id, FrameCopyRequest(outputID: id, width: 64, height: 64, destination: .pixels)
-                ) { event in
-                    if case .copied(let pixels) = event { result = pixels?.bytes() }
-                    if case .failed = event { failed = true }
-                }, "could not request a frame copy")
-            try waitForCopy(core: core) { failed || result != nil }
-            return result
+                    id, FrameCopyRequest(outputID: id, width: 64, height: 64, destination: .pixels),
+                    completion: copied.receive), "could not request a frame copy")
+            try waitForCopy(core: core) { copied.isDone }
+            return copied.pixels
         }
         attach(1)
         attach(2)
@@ -431,14 +442,12 @@ private final class ReleaseLog {
         }
         func render(
             _ id: UInt64, _ answer: PresentationAnswer = .accepted
-        ) -> (outcome: OutputRenderOutcome?, telemetry: RenderFrameTelemetry?) {
+        ) -> OutputFrameReport? {
             presenter.answer = answer
-            var result: (OutputRenderOutcome?, RenderFrameTelemetry?)
-            scene.renderWithScanout(backend: presenter, outputs: [id]) { _, outcome, frame in
-                result = (outcome, frame)
-            }
+            var report: OutputFrameReport?
+            scene.renderWithScanout(backend: presenter, outputs: [id]) { report = $0 }
             core.waitForGpuIdle()
-            return result
+            return report
         }
         // Two small squares over a background: what one changes is its own
         // damage.
@@ -468,84 +477,145 @@ private final class ReleaseLog {
             change.propertyUpdates = [update]
             try scene.store.ingest(change).get()
         }
-        final class Copy {
-            var events: [String] = []
-            var damage: [FrameCopyRegion]?
-            var pixels: [UInt8]?
-            var isDone: Bool { events.last == "copied" || events.last == "failed" }
-            func receive(_ event: FrameCopyEvent) {
-                events.append(ExternalImageDmaBufTests.name(event))
-                if case .presented(_, _, let damage) = event { self.damage = damage }
-                if case .copied(let pixels) = event { self.pixels = pixels?.bytes() }
-            }
-            /// The BGRA bytes inside the first square.
-            var square: [UInt8]? { pixels.map { Array($0[(8 * 64 + 8) * 4..<(8 * 64 + 9) * 4]) } }
+        /// The BGRA bytes inside the first square.
+        func square(of copy: CopyLog) -> [UInt8]? {
+            copy.pixels.map { Array($0[(8 * 64 + 8) * 4..<(8 * 64 + 9) * 4]) }
         }
         let request = FrameCopyRequest<VulkanFrameTarget>(
             outputID: 1, width: 64, height: 64, destination: .pixels)
         attach(1)
         attach(2)
-        #expect(render(1).outcome == .submitted)
-        #expect(render(2).outcome == .submitted)
+        #expect(render(1)?.outcome == .submitted)
+        #expect(render(2)?.outcome == .submitted)
 
-        // The display takes its time over the first square's change.
+        // The display takes its time over the first square's change. The
+        // frame names the copy it took before the display answers.
         try paint(2, red)
-        let drawn = Copy()
-        try requireTrue(core.requestFrameCopy(1, request, onEvent: drawn.receive), "no copy")
-        #expect(render(1, .pending).outcome == .offered)
+        let drawn = CopyLog()
+        try requireTrue(core.requestFrameCopy(1, request, completion: drawn.receive), "no copy")
+        let drawing = try #require(render(1, .pending))
         let offer = try #require(presenter.undecided)
-        let shown = Copy()
-        let dropped = Copy()
-        try requireTrue(core.copyShownFrame(2, request, onEvent: shown.receive), "no copy")
-        try requireTrue(core.copyShownFrame(3, request, onEvent: dropped.receive), "no copy")
+        #expect(drawing.outcome == .offered)
+        #expect(drawing.telemetry?.frameSerial == offer.serial)
+        #expect(drawing.copies?.ids == [1])
+        #expect(drawing.copies?.frame == 2)
+        #expect(drawing.copies?.damage == [FrameCopyRegion(x: 0, y: 0, width: 16, height: 16)])
+        let shown = CopyLog()
+        let dropped = CopyLog()
+        try requireTrue(core.copyShownFrame(2, request, completion: shown.receive), "no copy")
+        try requireTrue(core.copyShownFrame(3, request, completion: dropped.receive), "no copy")
         core.cancelFrameCopy(3)
         // Nothing else reaches that output until it answers; the other one
         // draws both changes, within the box around them.
         try paint(3, green)
-        #expect(render(1).outcome == .blocked)
-        #expect(render(2).telemetry?.damagePixelCount == 48 * 48)
+        #expect(render(1)?.outcome == .blocked)
+        #expect(render(2)?.telemetry?.damagePixelCount == 48 * 48)
         core.pollCaptureWork()
-        #expect(drawn.events.isEmpty && shown.events.isEmpty)
+        #expect(!drawn.isDone && !shown.isDone)
         #expect(core.shownFrame(outputID: 1) == 1)
 
-        #expect(core.settle(offer, accepted: true)?.frameSerial == offer.serial)
+        core.settle(offer, accepted: true)
         try waitForCopy(core: core) { drawn.isDone && shown.isDone }
-        #expect(drawn.events == ["presented", "copied"])
-        #expect(drawn.damage == [FrameCopyRegion(x: 0, y: 0, width: 16, height: 16)])
-        #expect(shown.events == ["unchanged", "copied"])
-        #expect(drawn.square == Self.bgra(red))
-        #expect(shown.square == Self.bgra(red))
+        #expect(square(of: drawn) == Self.bgra(red))
+        #expect(square(of: shown) == Self.bgra(red))
         #expect(core.shownFrame(outputID: 1) == 2)
         // The frame after it repairs the newer change alone, and the answer
         // counts once.
-        #expect(render(1).telemetry?.damagePixelCount == 8 * 8)
+        #expect(render(1)?.telemetry?.damagePixelCount == 8 * 8)
         core.settle(offer, accepted: false)
-        #expect(render(1).outcome == .unchanged)
+        #expect(render(1)?.outcome == .unchanged)
 
         // A refused frame was never shown: its copy fails, and the next frame
         // draws everything again.
         try paint(2, green)
-        let refused = Copy()
-        try requireTrue(core.requestFrameCopy(4, request, onEvent: refused.receive), "no copy")
-        #expect(render(1, .pending).outcome == .offered)
-        #expect(core.settle(try #require(presenter.undecided), accepted: false) == nil)
-        #expect(refused.events == ["failed"])
+        let refused = CopyLog()
+        try requireTrue(core.requestFrameCopy(4, request, completion: refused.receive), "no copy")
+        #expect(render(1, .pending)?.copies?.ids == [4])
+        core.settle(try #require(presenter.undecided), accepted: false)
+        #expect(refused.outcomes == ["failed"])
         #expect(core.shownFrame(outputID: 1) == 3)
-        #expect(render(1).telemetry?.fullDamage == true)
+        #expect(render(1)?.telemetry?.fullDamage == true)
 
         // An output that goes away takes its undecided frame with it.
         try paint(2, blue)
-        let orphaned = Copy()
-        try requireTrue(core.requestFrameCopy(5, request, onEvent: orphaned.receive), "no copy")
-        #expect(render(1, .pending).outcome == .offered)
+        let orphaned = CopyLog()
+        try requireTrue(core.requestFrameCopy(5, request, completion: orphaned.receive), "no copy")
+        #expect(render(1, .pending)?.outcome == .offered)
         core.detachOutputGeometry(outputID: 1)
-        #expect(orphaned.events == ["failed"])
+        #expect(orphaned.outcomes == ["failed"])
         attach(1)
-        #expect(core.settle(try #require(presenter.undecided), accepted: true) == nil)
+        core.settle(try #require(presenter.undecided), accepted: true)
         #expect(core.shownFrame(outputID: 1) == 0)
-        #expect(render(1).telemetry?.fullDamage == true)
-        #expect(dropped.events.isEmpty)
+        #expect(render(1)?.telemetry?.fullDamage == true)
+        #expect(drawn.outcomes == ["copied"] && shown.outcomes == ["copied"])
+        #expect(!dropped.isDone)
         #expect(validation.errorCount == 0)
+    }
+
+    /// The scene can move on between the request for a frame and its drawing.
+    /// A frame of a publication that was replaced meanwhile fails before it
+    /// draws, and leaves the output and its copies to the next.
+    @Test func gpuDRM_aReplacedPublicationDrawsNothing() throws {
+        let node = try NodeCore(applicationName: "ReplacedPublicationTests")
+        let scene = node.scene
+        let core = node.core
+        let images = WindowClientExternalImages(core: core, renderDevice: node.renderDevice)
+        let target = try requireValue(
+            ScanoutBuffer.allocate(
+                gbm: node.gbm, drmFormat: DrmFourcc.argb8888, width: 64, height: 64,
+                modifiers: node.renderableAdvertisedModifiers(images), usage: .renderableOnly,
+                device: core.gpu.device, keepDmaBufFdForKms: false),
+            "could not allocate the output's target")
+        let presenter = DmaBufTestPresenter(
+            target: VulkanFrameTarget(
+                image: target.imageHandle, width: 64, height: 64,
+                format: vulkanFormatForDrm(target.drmFormat),
+                tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
+                initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
+                usageFlags: DmaBufImageUse.renderTarget.usage,
+                queueFamily: core.gpu.device.graphicsQueueFamily, hasAlpha: true,
+                kind: .clientBackingStore))
+        defer {
+            core.waitForGpuIdle()
+            core.shutdownRenderResources()
+            withExtendedLifetime((node, target)) {}
+        }
+        core.attachOutputGeometry(
+            outputID: 1, logicalX: 0, logicalY: 0, logicalWidth: 64, logicalHeight: 64,
+            pixelWidth: 64, pixelHeight: 64, fractionalScale: 1)
+        var layer = LayerCreated(
+            nodeId: 1, kind: .container, position: Point2D(x: 0, y: 0),
+            anchorPoint: Point2D(x: 0, y: 0), bounds: Bounds(w: 64, h: 64))
+        layer.visualStyle = VisualStyle(backgroundColor: Color(1, 0, 0, 1))
+        var create = Transaction(contextId: compositorContextId)
+        create.created = [layer]
+        create.inserted = [LayerInserted(nodeId: 1, parentId: 0, index: 0)]
+        try scene.store.ingest(create).get()
+        let earlier = try requireValue(scene.publish(), "no room for the scene")
+        var update = LayerPropertyUpdate(nodeId: 1)
+        update.visualStyle = .set(VisualStyle(backgroundColor: Color(0, 1, 0, 1)))
+        var change = Transaction(contextId: compositorContextId)
+        change.propertyUpdates = [update]
+        try scene.store.ingest(change).get()
+        let current = try requireValue(scene.publish(), "no room for the scene")
+
+        let copy = CopyLog()
+        try requireTrue(
+            core.requestFrameCopy(
+                1, FrameCopyRequest(outputID: 1, width: 64, height: 64, destination: .pixels),
+                completion: copy.receive), "no copy")
+        var reports: [OutputFrameReport] = []
+        core.renderReady(backend: presenter, adopted: earlier) { reports.append($0) }
+        #expect(reports.map(\.outcome) == [.failed(.planning)])
+        #expect(reports.first?.copies == nil)
+        #expect(!copy.isDone)
+        #expect(core.shownFrame(outputID: 1) == 0)
+
+        core.renderReady(backend: presenter, adopted: current) { reports.append($0) }
+        #expect(reports.last?.outcome == .submitted)
+        #expect(reports.last?.copies?.ids == [1])
+        try waitForCopy(core: core) { copy.isDone }
+        #expect(copy.pixels.map { Array($0.prefix(4)) } == Self.bgra(Color(0, 1, 0, 1)))
     }
 
     /// Replace the surface before the first GPU read of its direct frame, and
@@ -615,26 +685,21 @@ private final class ReleaseLog {
         #expect(!core.gpu.hasRetiringClientImages)
         let request = FrameCopyRequest<VulkanFrameTarget>(
             outputID: 1, width: 16, height: 16, destination: .pixels)
-        var pixels: [UInt8]?
-        var events: [String] = []
+        let copy = CopyLog()
         try requireTrue(
-            core.copyShownFrame(1, request) { event in
-                events.append(Self.name(event))
-                if case .copied(let result) = event { pixels = result?.bytes() }
-            }, "could not request a copy")
-        try waitForCopy(core: core) { pixels != nil || events.last == "failed" }
-        let bytes = try requireValue(pixels, "the direct frame has no pixels")
-        #expect(events == ["unchanged", "copied"])
+            core.copyShownFrame(1, request, completion: copy.receive), "could not request a copy")
+        try waitForCopy(core: core) { copy.isDone }
+        let bytes = try requireValue(copy.pixels, "the direct frame has no pixels")
         #expect(Array(bytes.prefix(4)) == [0, 0, 255, 255])
         #expect(core.gpu.hasPendingAcquire(forClientSurface: surface))
         core.releaseRetiredGpuResources()
         #expect(log.released.isEmpty)
 
         let beforeCopy = core.lastSubmittedSerial
+        let cancelled = CopyLog()
         try requireTrue(
-            core.copyShownFrame(2, request) {
-                events.append(Self.name($0))
-            }, "could not request a second copy")
+            core.copyShownFrame(2, request, completion: cancelled.receive),
+            "could not request a second copy")
         core.cancelFrameCopy(2)
         core.detachOutputGeometry(outputID: 1)
         core.releaseRetiredGpuResources(completedSubmissionSerial: beforeCopy)
@@ -643,7 +708,7 @@ private final class ReleaseLog {
         try waitForCopy(core: core) { !core.hasPendingCaptureWork }
         core.waitForGpuIdle()
         core.releaseRetiredGpuResources()
-        #expect(events == ["unchanged", "copied", "unchanged"])
+        #expect(copy.outcomes == ["copied"] && !cancelled.isDone)
         #expect(log.released == ["shown"])
         var successor: RenderCorePixelCapture?
         try requireTrue(
@@ -725,10 +790,16 @@ private final class ReleaseLog {
             }
             return color
         }
-        func pass() throws {
-            try requireTrue(
-                scene.renderWithScanout(backend: presenter), "the frame did not present")
+        @discardableResult
+        func pass(
+            expecting outcome: OutputRenderOutcome = .submitted
+        ) throws -> OutputFrameReport {
+            var reported: OutputFrameReport?
+            scene.renderWithScanout(backend: presenter) { reported = $0 }
+            let report = try requireValue(reported, "the pass reported nothing")
+            try requireTrue(report.outcome == outcome, "the frame came to \(report.outcome)")
             core.waitForGpuIdle()
+            return report
         }
         _ = try repaint()
         try pass()
@@ -743,18 +814,17 @@ private final class ReleaseLog {
             let memory = try requireValue(
                 FrameCopyMemory(fd: memfd, offset: 0, stride: stride, height: Int(height)),
                 "could not map the copy's memory")
-            var events: [String] = []
+            let copied = CopyLog()
             try requireTrue(
                 core.requestFrameCopy(
                     copy,
                     FrameCopyRequest(
                         outputID: 1, width: width, height: height,
-                        destination: .memory(memory))
-                ) { event in events.append(Self.name(event)) },
+                        destination: .memory(memory)), completion: copied.receive),
                 "could not ask for a frame copy")
-            try pass()
-            try waitForCopy(core: core) { events.last == "copied" || events.last == "failed" }
-            #expect(events == ["presented", "copied"])
+            #expect(try pass().copies?.ids == [copy])
+            try waitForCopy(core: core) { copied.isDone }
+            #expect(copied.outcomes == ["copied"])
             #expect(
                 try Self.pixel(memfd, stride: stride, x: 1920, y: 1080)
                     == Self.bgra(color), "the copy holds the frame that took it")
@@ -779,45 +849,33 @@ private final class ReleaseLog {
         try pass()
 
         // Nothing changes: the copy holds what the output shows.
-        var unchangedEvents: [String] = []
-        var unchangedPixels: [UInt8]?
-        var shownFrame: UInt64?
+        let unchanged = CopyLog()
         try requireTrue(
             core.requestFrameCopy(
-                6, FrameCopyRequest(outputID: 1, width: 64, height: 36, destination: .pixels)
-            ) { event in
-                unchangedEvents.append(Self.name(event))
-                if case .unchanged(let frame) = event { shownFrame = frame }
-                if case .copied(let pixels) = event { unchangedPixels = pixels?.bytes() }
-            },
-            "could not ask for a frame copy")
-        #expect(!scene.renderWithScanout(backend: presenter), "an unchanged frame presents nothing")
-        try waitForCopy(core: core) { unchangedPixels != nil || unchangedEvents.last == "failed" }
-        #expect(unchangedEvents == ["unchanged", "copied"])
+                6, FrameCopyRequest(outputID: 1, width: 64, height: 36, destination: .pixels),
+                completion: unchanged.receive), "could not ask for a frame copy")
+        let nothingNew = try pass(expecting: .unchanged)
+        let shownCopies = try requireValue(
+            nothingNew.copies, "the unchanged frame took no copy")
+        #expect(shownCopies.ids == [6])
+        try waitForCopy(core: core) { unchanged.isDone }
+        #expect(unchanged.pixels != nil)
 
         // A copy that waits for a change asks for no frame and stays through
         // a pass that draws nothing new; the next frame that changes the
         // output takes it, numbered one past the frame shown, with what it
         // changed.
-        var waitingEvents: [String] = []
-        var waitingFrame: UInt64?
-        var waitingDamage: [FrameCopyRegion]?
+        let waiting = CopyLog()
         try requireTrue(
             core.requestFrameCopy(
                 7,
                 FrameCopyRequest(
                     outputID: 1, width: 64, height: 36, destination: .pixels,
-                    waitsForChange: true)
-            ) { event in
-                waitingEvents.append(Self.name(event))
-                if case .presented(_, let frame, let damage) = event {
-                    waitingFrame = frame
-                    waitingDamage = damage
-                }
-            },
+                    waitsForChange: true), completion: waiting.receive),
             "could not ask for a waiting frame copy")
-        #expect(!scene.renderWithScanout(backend: presenter), "a waiting copy asks for no frame")
-        #expect(waitingEvents.isEmpty, "a frame that drew nothing new took the waiting copy")
+        #expect(
+            try pass(expecting: .unchanged).copies == nil,
+            "a frame that drew nothing new took the waiting copy")
         var recolor = LayerPropertyUpdate(nodeId: 2)
         recolor.visualStyle = .set(VisualStyle(backgroundColor: Color(1, 0, 0, 1)))
         var change = Transaction(contextId: compositorContextId)
@@ -825,20 +883,19 @@ private final class ReleaseLog {
         guard case .success = scene.store.ingest(change) else {
             throw VulkanLaneTestFailure.requirement("the badge's recolor was rejected")
         }
-        try pass()
-        try waitForCopy(core: core) {
-            waitingEvents.last == "copied" || waitingEvents.last == "failed"
-        }
-        #expect(waitingEvents == ["presented", "copied"])
-        #expect(waitingFrame == shownFrame.map { $0 + 1 }, "the copy's frame follows the shown one")
+        let recolored = try pass()
+        let changed = try requireValue(recolored.copies, "the changed frame took no copy")
+        #expect(changed.ids == [7])
+        #expect(changed.frame == shownCopies.frame + 1, "the copy's frame follows the shown one")
         #expect(
-            waitingDamage == [FrameCopyRegion(x: 100, y: 100, width: 50, height: 40)],
+            changed.damage == [FrameCopyRegion(x: 100, y: 100, width: 50, height: 40)],
             "the recolored badge is the frame's damage")
+        try waitForCopy(core: core) { waiting.isDone }
+        #expect(waiting.outcomes == ["copied"])
 
         // A layer copy draws only its subtree, as it is now, over
         // transparency: the badge, without the background around it.
-        var layerEvents: [String] = []
-        var layerPixels: [UInt8]?
+        let badgeCopy = CopyLog()
         let current = try requireValue(scene.publish(), "the store had no room for the scene")
         try requireTrue(
             core.copyLayers(
@@ -846,15 +903,11 @@ private final class ReleaseLog {
                 LayerCopyRequest(
                     contextID: compositorContextId.raw, rootLayerID: 2, outputID: 1,
                     logicalX: 90, logicalY: 90, logicalWidth: 70, logicalHeight: 60, width: 70,
-                    height: 60, destination: .pixels), adopted: current
-            ) { event in
-                layerEvents.append(Self.name(event))
-                if case .copied(let pixels) = event { layerPixels = pixels?.bytes() }
-            },
+                    height: 60, destination: .pixels), adopted: current,
+                completion: badgeCopy.receive),
             "could not copy the badge's layers")
-        try waitForCopy(core: core) { layerPixels != nil || layerEvents.last == "failed" }
-        #expect(layerEvents == ["copied"])
-        let layer = try requireValue(layerPixels, "the layer copy has no pixels")
+        try waitForCopy(core: core) { badgeCopy.isDone }
+        let layer = try requireValue(badgeCopy.pixels, "the layer copy has no pixels")
         func layerPixel(_ x: Int, _ y: Int) -> [UInt8] {
             let offset = (y * 70 + x) * 4
             return Array(layer[offset..<(offset + 4)])
@@ -887,20 +940,20 @@ private final class ReleaseLog {
             "the client frame was not accepted")
         presenter.scannedOut = surface
         _ = try repaint()
-        var scanoutEvents: [String] = []
-        var scanoutPixels: [UInt8]?
+        let scannedOut = CopyLog()
         try requireTrue(
             core.requestFrameCopy(
-                9, FrameCopyRequest(outputID: 1, width: 64, height: 36, destination: .pixels)
-            ) { event in
-                scanoutEvents.append(Self.name(event))
-                if case .copied(let pixels) = event { scanoutPixels = pixels?.bytes() }
-            },
-            "could not ask for a frame copy")
-        _ = scene.renderWithScanout(backend: presenter)
-        try waitForCopy(core: core) { scanoutPixels != nil || scanoutEvents.last == "failed" }
-        #expect(scanoutEvents == ["presented(direct)", "copied"])
-        let pixels = try requireValue(scanoutPixels, "the scanned-out copy has no pixels")
+                9, FrameCopyRequest(outputID: 1, width: 64, height: 36, destination: .pixels),
+                completion: scannedOut.receive), "could not ask for a frame copy")
+        // A client's buffer is composed by nobody, so nothing was drawn and
+        // what it changed is not known.
+        let direct = try pass()
+        #expect(direct.telemetry == nil)
+        #expect(direct.copies?.ids == [9])
+        #expect(direct.copies?.frame == changed.frame + 1)
+        #expect(direct.copies?.damage == nil)
+        try waitForCopy(core: core) { scannedOut.isDone }
+        let pixels = try requireValue(scannedOut.pixels, "the scanned-out copy has no pixels")
         let center = (18 * 64 + 32) * 4
         let shown = Array(pixels[center..<(center + 4)])
         #expect(
@@ -913,15 +966,6 @@ private final class ReleaseLog {
         core.releaseRetiredGpuResources()
         core.shutdownRenderResources()
         images.invalidate()
-    }
-
-    private nonisolated static func name(_ event: FrameCopyEvent) -> String {
-        switch event {
-        case .presented(let direct, _, _): direct ? "presented(direct)" : "presented"
-        case .unchanged: "unchanged"
-        case .copied: "copied"
-        case .failed: "failed"
-        }
     }
 
     private func waitForCopy(core: RenderCore<VulkanRenderGPU>, until done: () -> Bool) throws {
@@ -1140,19 +1184,14 @@ private final class ReleaseLog {
         try requireTrue(
             core.requestFrameCopy(
                 1, FrameCopyRequest(outputID: 1, width: 64, height: 64, destination: .pixels)
-            ) { event in
-                switch event {
-                case .copied(let pixels):
-                    capture = pixels.flatMap { pixels in
-                        pixels.bytes().map {
-                            RenderCorePixelCapture(
-                                pixels: $0, width: pixels.width, height: pixels.height)
-                        }
+            ) { outcome in
+                if case .copied(let pixels?) = outcome {
+                    capture = pixels.bytes().map {
+                        RenderCorePixelCapture(
+                            pixels: $0, width: pixels.width, height: pixels.height)
                     }
-                    completed = true
-                case .failed: completed = true
-                case .presented, .unchanged: break
                 }
+                completed = true
             },
             "could not ask for a frame copy")
         try requireTrue(

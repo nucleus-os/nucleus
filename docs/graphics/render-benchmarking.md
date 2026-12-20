@@ -173,9 +173,15 @@ response. Using the last flip would have reported 107.145 ms.
   establish when the fence signaled. Join `nucleus_imports` by `upid`
   and use. Count the probe once per storage identity. The first
   observed import need not be the first actual use in a partial trace.
-- Inspect request attempts even without an accepted frame. The desktop
-  accepts a frame outside the renderer's interval, so `nucleus_stages`
-  joins it by request (`frame_request`), never by time.
+- Inspect request attempts even without an accepted frame. The renderer
+  draws a frame, the display commits it and the desktop accepts it in three
+  separate intervals, so `nucleus_stages` joins them by request
+  (`frame_request`), never by time. `dispatch_ns` is drawing alone and
+  `atomic_commit_ns` the display's `display.commit` slice. Traces recorded
+  before December 20, 2026 hold the commit inside the drawing. An attempt
+  is the renderer's outcome: an `offered` frame without a submission is one
+  the display refused. A refused client buffer has its request drawn twice,
+  and only the last drawing carries the submission.
   Prepared age starts with a built plan. Join `nucleus_dispatch_cost`
   on `request_id` only with full scheduler coverage. Separate blocked
   and runnable time. Use sampled stacks to identify a particular wait.

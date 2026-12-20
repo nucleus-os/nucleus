@@ -130,8 +130,6 @@ package final class VirtualOutputBackend: OutputBackend {
         /// first frame.
         var presentedRevision: UInt64?
         var presentedLockGeneration: UInt64?
-        /// How many frames the output has shown.
-        var shownFrames: UInt64 = 0
         /// A test keeps the output from taking work.
         var creditWithheld = false
         /// The request the output could not take, until it can.
@@ -314,18 +312,12 @@ package final class VirtualOutputBackend: OutputBackend {
                 server.makeRenderRequestID(),
                 FrameCopyRequest(
                     outputID: outputID, width: width, height: height, destination: .pixels),
-                onEvent: { event in
-                    switch event {
-                    case .copied(let pixels):
-                        result = pixels.flatMap { pixels in
-                            pixels.bytes().map {
-                                RenderCorePixelCapture(
-                                    pixels: $0, width: pixels.width, height: pixels.height)
-                            }
-                        }
-                        finished = true
-                    case .failed: finished = true
-                    case .presented, .unchanged: break
+                completion: { outcome in
+                    finished = true
+                    guard case .copied(let pixels?) = outcome else { return }
+                    result = pixels.bytes().map {
+                        RenderCorePixelCapture(
+                            pixels: $0, width: pixels.width, height: pixels.height)
                     }
                 })
         else { return nil }
@@ -508,36 +500,42 @@ package final class VirtualOutputBackend: OutputBackend {
 
     package func render(_ request: OutputFrameRequest) {
         scanoutOffers[request.outputID] = request.scanout
-        let reply = OutputFrameReply(request: request.id, result: result(of: request))
+        let reply = reply(to: request)
         replies[request.outputID] = reply
         report(on: request.outputID) { $0.outputReplied(reply) }
     }
 
     package func releaseSceneBaseline() { presenter?.renderer.releaseSceneBaseline() }
 
-    private func result(of request: OutputFrameRequest) -> OutputFrameReply.Result {
+    private func reply(to request: OutputFrameRequest) -> OutputFrameReply {
+        func reply(
+            _ result: OutputFrameReply.Result, copies: RenderTakenCopies? = nil
+        ) -> OutputFrameReply {
+            OutputFrameReply(request: request.id, result: result, copies: copies)
+        }
         let id = request.outputID
         let scene = request.publication.scene
         presenter?.renderer.adopt(request.publication)
         guard applied.contains(id), var output = attached[id],
             output.generation == request.outputGeneration
-        else { return .failed(.unavailable) }
+        else { return reply(.failed(.unavailable)) }
         output.blockedRequest = nil
         let interruption = interruptNextFrame.removeValue(forKey: id)
         if case .blocked = interruption { output.creditWithheld = true }
         guard output.inFlight == nil, !output.creditWithheld else {
             output.blockedRequest = request.id
             attached[id] = output
-            return .blocked
+            return reply(.blocked)
         }
         switch interruption {
         case .blocked: preconditionFailure("the output withholds its credit")
-        case .failed(let stage): return .failed(stage)
-        case .rejected: return .rejected
+        case .failed(let stage): return reply(.failed(stage))
+        case .rejected: return reply(.rejected)
         case nil: break
         }
 
         let contributions: [FrameContribution]
+        var copies: RenderTakenCopies?
         var measuredCostNs: UInt64 = 0
         var compiled: UInt64 = 0
         let cursorChanged = request.cursor != output.presentedCursor
@@ -549,11 +547,12 @@ package final class VirtualOutputBackend: OutputBackend {
             presenter.renderer.setColorAdjustment(request.colorAdjustment, outputID: id)
             let frame = presenter.renderOutput(
                 id, adopted: request.publication, cursor: onPlane ? nil : request.cursor)
-            switch frame.outcome {
+            copies = frame.report.copies.map { RenderTakenCopies($0) }
+            switch frame.report.outcome {
             case .submitted: break
-            case .unchanged: return .unchanged
-            case .rejected: return .rejected
-            case .failed(let stage): return .failed(stage)
+            case .unchanged: return reply(.unchanged, copies: copies)
+            case .rejected: return reply(.rejected)
+            case .failed(let stage): return reply(.failed(stage))
             // An attached output without a commit in flight has its target,
             // and takes each frame at once.
             case .blocked, .offered: preconditionFailure("an offscreen output refused work")
@@ -561,15 +560,13 @@ package final class VirtualOutputBackend: OutputBackend {
             presenter.renderer.waitForGpuIdle()
             measuredCostNs = DesktopTimeSource.monotonicNowNs() &- start
             contributions = frame.contributions
-            compiled = frame.telemetry?.compiledPipelines ?? 0
-            output.shownFrames = presenter.renderer.shownFrame(outputID: id)
+            compiled = frame.report.telemetry?.compiledPipelines ?? 0
         } else {
             guard
                 output.presentedRevision != scene.revision || scene.lockComposition != nil
                     || output.presentedLockGeneration != scene.lockGeneration || cursorChanged
                     || output.presentedAdjustment != request.colorAdjustment
-            else { return .unchanged }
-            output.shownFrames &+= 1
+            else { return reply(.unchanged) }
             let attachment = output.attachment
             contributions = FrameSampling.contributions(
                 tree: scene.tree,
@@ -593,11 +590,13 @@ package final class VirtualOutputBackend: OutputBackend {
         output.presentedCursor = request.cursor
         output.presentedAdjustment = request.colorAdjustment
         attached[id] = output
-        return .submitted(
-            OutputSubmission(
-                outputID: id, outputGeneration: output.generation,
-                submissionID: submissionID, acceptedNs: nowNs, shownFrame: output.shownFrames,
-                contributions: contributions, compiledPipelines: compiled))
+        return reply(
+            .submitted(
+                OutputSubmission(
+                    outputID: id, outputGeneration: output.generation,
+                    submissionID: submissionID, acceptedNs: nowNs,
+                    contributions: contributions, compiledPipelines: compiled)),
+            copies: copies)
     }
 
     // MARK: Display planes

@@ -6,7 +6,6 @@ internal import Layers
 import RenderHost
 package import RenderModel
 internal import Renderer
-import Tracy
 
 // The DRM output backend: brings up the Swift render path over a DRM master fd,
 // discovers, attaches, and retires connectors, drives per-frame rendering, and
@@ -30,12 +29,9 @@ package final class DRMOutputBackend: OutputBackend {
     /// The server's render service, once brought up. The session's loop gives
     /// it a turn.
     package private(set) var renderService: DesktopRenderService?
-    private var telemetryCorrelator = PresentationTelemetryCorrelator()
     package weak var presentationSink: (any OutputPresentationSink)?
     private var renderNode: String?
     private var displayNode: String?
-    /// When each output's commit in flight was accepted.
-    private var acceptedNs: [UInt64: UInt64] = [:]
     /// The request each output's binding could not take, until it can.
     private var blocked: [UInt64: (generation: UInt64, request: FrameRequestID)] = [:]
 
@@ -76,7 +72,6 @@ package final class DRMOutputBackend: OutputBackend {
         } catch {
             throw .display(error)
         }
-        telemetryCorrelator = PresentationTelemetryCorrelator()
         self.renderNode = renderNode
         self.displayNode = displayNode
         presenter = runtime
@@ -133,10 +128,7 @@ package final class DRMOutputBackend: OutputBackend {
         return result
     }
 
-    private func forgetBinding(_ outputID: UInt64) {
-        acceptedNs[outputID] = nil
-        blocked[outputID] = nil
-    }
+    private func forgetBinding(_ outputID: UInt64) { blocked[outputID] = nil }
 
     package func commit(generation: UInt64, appliedOutputIDs: Set<UInt64>) -> [UInt64: UInt64] {
         guard let display = presenter?.display else { return [:] }
@@ -182,40 +174,25 @@ package final class DRMOutputBackend: OutputBackend {
         presenter?.prepareShutdown() ?? .complete
     }
 
-    /// Render `request`'s scene and flip it on its output.
+    /// Render `request`'s scene and flip it on its output. The reply comes
+    /// once the display answered the frame.
     package func render(_ request: OutputFrameRequest) {
-        // The reply's own work is the desktop's, outside the request's zone.
-        presentationSink?.outputReplied(reply(to: request))
+        Task.immediate {
+            let reply = await reply(to: request)
+            presentationSink?.outputReplied(reply)
+        }
     }
 
-    private func reply(to request: OutputFrameRequest) -> OutputFrameReply {
-        guard let runtime = presenter else {
+    private func reply(to request: OutputFrameRequest) async -> OutputFrameReply {
+        guard let presenter else {
             return OutputFrameReply(request: request.id, result: .failed(.unavailable))
         }
         let outputID = request.outputID
-        let dispatch = Trace.beginZone("renderer.output_request")
-        defer { dispatch.end() }
-        Trace.plot("frame.request_id", request.id.serial)
-        Trace.plot("swift.renderer.request.output_id", outputID)
-        // Also for an output that cannot show it: every output's damage
-        // history needs each revision.
-        runtime.renderer.adopt(request.publication)
         blocked[outputID] = nil
-        guard runtime.display.bindingGenerations[outputID] == request.outputGeneration else {
-            return OutputFrameReply(request: request.id, result: .failed(.unavailable))
-        }
-        runtime.renderer.setColorAdjustment(request.colorAdjustment, outputID: outputID)
-        let rendered = runtime.renderOutput(
-            outputID, adopted: request.publication, cursor: request.cursor,
-            scanout: request.scanout)
-        if Trace.enabled {
-            // Closed sets of renderer outcomes and eligibility reasons.
-            // Neither label contains client-provided strings.
-            Trace.plot("frame.attempt.\(rendered.outcome)", UInt64(1))
-            if let decision = rendered.decision {
-                Trace.plot("frame.reason.\(decision.reason)", UInt64(1))
-            }
-        }
+        let rendered = await presenter.renderOutput(
+            outputID, generation: request.outputGeneration, requestID: request.id.serial,
+            publication: request.publication, colorAdjustment: request.colorAdjustment,
+            cursor: request.cursor, scanout: request.scanout)
         let result: OutputFrameReply.Result
         switch rendered.outcome {
         case .submitted:
@@ -231,26 +208,20 @@ package final class DRMOutputBackend: OutputBackend {
         case .rejected: result = .rejected
         case .failed(let stage): result = .failed(stage)
         }
-        return OutputFrameReply(request: request.id, result: result, decision: rendered.decision)
+        return OutputFrameReply(
+            request: request.id, result: result,
+            copies: rendered.copies.map { RenderTakenCopies($0) }, decision: rendered.decision)
     }
 
     private func submission(
         _ accepted: AcceptedOutputFrame, for request: OutputFrameRequest,
         rendered: OutputRenderResult
     ) -> OutputSubmission {
-        acceptedNs[request.outputID] = accepted.acceptedNs
-        if let frame = rendered.telemetry, let stats = presenter?.renderer.clientUploadStats {
-            publishAcceptedFrame(
-                telemetryCorrelator.accept(
-                    frame, atomicCommitAcceptedNs: accepted.acceptedNs),
-                uploadStats: stats)
-        }
         // A client buffer on the plane has no composed frame, so it compiled
         // nothing.
         var submission = OutputSubmission(
             outputID: request.outputID, outputGeneration: request.outputGeneration,
             submissionID: accepted.submissionID, acceptedNs: accepted.acceptedNs,
-            shownFrame: presenter?.renderer.shownFrame(outputID: request.outputID) ?? 0,
             contributions: accepted.contributions,
             compiledPipelines: rendered.telemetry?.compiledPipelines ?? 0)
         submission.frameSerial = accepted.frameSerial
@@ -261,164 +232,8 @@ package final class DRMOutputBackend: OutputBackend {
 
     package func releaseSceneBaseline() { presenter?.renderer.releaseSceneBaseline() }
 
-    private func plotNanoseconds(_ name: String, _ nanoseconds: UInt64) {
-        Trace.plot(name, nanoseconds)
-    }
-
-    private func plotSignedIntervalNanoseconds(
-        _ name: String, from startNs: UInt64, to endNs: UInt64
-    ) {
-        Trace.plot(name, Int64(bitPattern: endNs &- startNs))
-    }
-
-    private func saturatingSum(_ values: [UInt64]) -> UInt64 {
-        values.reduce(0) { partial, value in
-            let (sum, overflow) = partial.addingReportingOverflow(value)
-            return overflow ? UInt64.max : sum
-        }
-    }
-
-    private func saturatingResidual(total: UInt64, phases: [UInt64]) -> UInt64 {
-        let measured = saturatingSum(phases)
-        return total >= measured ? total - measured : 0
-    }
-
-    private func publishAcceptedFrame(
-        _ accepted: AcceptedCompositeFrame, uploadStats: RenderCoreClientUploadStats
-    ) {
-        let frame = accepted.frame
-        let timing = frame.timings
-        Trace.plot("swift.renderer.frame.output_id", frame.outputID)
-        Trace.plot("swift.renderer.frame.serial", frame.frameSerial)
-        plotNanoseconds("swift.renderer.frame.acquire_target_ns", frame.acquireTargetNs)
-        plotNanoseconds("swift.renderer.frame.target_wrap_ns", frame.targetWrapNs)
-        plotNanoseconds("swift.renderer.frame.tree_snapshot_ns", frame.treeSnapshotNs)
-        plotNanoseconds("swift.renderer.frame.plan_ns", timing.planNs)
-        plotNanoseconds("swift.renderer.frame.resolve_ns", timing.resolveNs)
-        plotNanoseconds("swift.renderer.frame.accumulator_ns", timing.accumulatorNs)
-        plotNanoseconds("swift.renderer.frame.damage_ns", timing.damageNs)
-        plotNanoseconds("swift.renderer.frame.composite_ns", timing.compositeNs)
-        plotNanoseconds("swift.renderer.frame.blit_ns", timing.blitNs)
-        plotNanoseconds("swift.renderer.frame.frame_snap_ns", timing.frameSnapNs)
-        plotNanoseconds("swift.renderer.frame.submit_ns", timing.submitNs)
-        plotNanoseconds("swift.renderer.frame.driver_total_ns", timing.totalNs)
-        plotNanoseconds(
-            "swift.renderer.frame.driver_residual_ns",
-            saturatingResidual(
-                total: timing.totalNs,
-                phases: [
-                    timing.planNs, timing.resolveNs, timing.accumulatorNs, timing.damageNs,
-                    timing.compositeNs, timing.blitNs, timing.frameSnapNs,
-                    timing.submitNs,
-                ]))
-        plotNanoseconds(
-            "swift.renderer.frame.resource_summary_ns",
-            timing.resourceSummaryNs)
-        plotNanoseconds("swift.renderer.frame.record_total_ns", frame.recordNs)
-        plotNanoseconds(
-            "swift.renderer.frame.record_residual_ns",
-            saturatingResidual(
-                total: frame.recordNs,
-                phases: [
-                    frame.targetWrapNs, frame.treeSnapshotNs, timing.totalNs,
-                ]))
-        plotNanoseconds("swift.renderer.frame.fence_export_ns", frame.backendFinalizeNs)
-        plotNanoseconds("swift.renderer.frame.atomic_commit_ns", frame.backendPresentNs)
-        plotNanoseconds("swift.renderer.frame.record_to_submit_ns", frame.recordToSubmitNs)
-        Trace.plot("swift.renderer.frame.operations", frame.operationCount)
-        Trace.plot("swift.renderer.frame.referenced_surfaces", frame.referencedSurfaceCount)
-        Trace.plot("swift.renderer.frame.unique_textures", frame.uniqueTextureCount)
-        Trace.plot("swift.renderer.frame.paint_requests", frame.paintRequestCount)
-        Trace.plot("swift.renderer.frame.shadow_materials", frame.shadowMaterialCount)
-        Trace.plot(
-            "swift.renderer.frame.backdrop_blur_regions",
-            frame.backdropBlurRegionCount)
-        Trace.plot("swift.renderer.frame.changed_surfaces", frame.changedSurfaceCount)
-        Trace.plot("swift.renderer.frame.damage_rects", frame.damageRectCount)
-        Trace.plot("swift.renderer.frame.damage_pixels", frame.damagePixelCount)
-        Trace.plot("swift.renderer.frame.full_damage", UInt64(frame.fullDamage ? 1 : 0))
-        for duration in frame.clientCommitToRenderNs {
-            plotNanoseconds("swift.renderer.client_commit_to_render_ns", duration)
-        }
-        Trace.plot("swift.renderer.client_upload.enqueued", uploadStats.enqueued)
-        Trace.plot("swift.renderer.client_upload.coalesced", uploadStats.coalesced)
-        Trace.plot("swift.renderer.client_upload.uploaded", uploadStats.uploaded)
-        Trace.plot("swift.renderer.client_upload.failed", uploadStats.failed)
-        Trace.plot("swift.renderer.client_upload.pending_bytes", uploadStats.pendingBytes)
-        Trace.plot("swift.renderer.client_upload.staged_bytes", uploadStats.stagedBytes)
-    }
-
-    private func publishPresentedFrame(_ presented: PresentedCompositeFrame) {
-        let submitToPageflipNs =
-            presented.pageflipNs >= presented.atomicCommitAcceptedNs
-            ? presented.pageflipNs - presented.atomicCommitAcceptedNs : 0
-        Trace.plot("swift.renderer.pageflip.output_id", presented.frame.outputID)
-        Trace.plot("swift.renderer.pageflip.frame_serial", presented.frame.frameSerial)
-        // Join the reported display time to presentation feedback. The
-        // trace event itself is stamped later, when the actor drains DRM.
-        Trace.plot("swift.renderer.pageflip.timestamp_ns", presented.pageflipNs)
-        plotNanoseconds("swift.renderer.frame.submit_to_pageflip_ns", submitToPageflipNs)
-        let fences = presented.fenceTelemetry
-        Trace.plot(
-            "swift.renderer.frame.client_acquire_fences",
-            fences.clientAcquireFenceCount)
-        Trace.plot(
-            "swift.renderer.frame.client_acquire_timestamp_available",
-            UInt64(fences.latestClientAcquireSignalNs == nil ? 0 : 1))
-        Trace.plot(
-            "swift.renderer.frame.render_fence_timestamp_available",
-            UInt64(fences.renderCompleteNs == nil ? 0 : 1))
-        Trace.plot(
-            "swift.renderer.frame.gpu_timestamp_available",
-            UInt64(fences.gpuElapsedNs == nil ? 0 : 1))
-        if let gpuElapsedNs = fences.gpuElapsedNs {
-            plotNanoseconds("swift.renderer.frame.gpu_execution_ns", gpuElapsedNs)
-        }
-        if let clientAcquireNs = fences.latestClientAcquireSignalNs {
-            plotSignedIntervalNanoseconds(
-                "swift.renderer.frame.client_acquire_ready_after_submit_ns",
-                from: presented.atomicCommitAcceptedNs, to: clientAcquireNs)
-            if let renderCompleteNs = fences.renderCompleteNs {
-                plotSignedIntervalNanoseconds(
-                    "swift.renderer.frame.client_acquire_to_render_complete_ns",
-                    from: clientAcquireNs, to: renderCompleteNs)
-            }
-        }
-        if let renderCompleteNs = fences.renderCompleteNs {
-            let submitToRenderNs =
-                renderCompleteNs >= presented.atomicCommitAcceptedNs
-                ? renderCompleteNs - presented.atomicCommitAcceptedNs : 0
-            plotSignedIntervalNanoseconds(
-                "swift.renderer.frame.submit_to_render_complete_ns",
-                from: presented.atomicCommitAcceptedNs, to: renderCompleteNs)
-            if let gpuElapsedNs = fences.gpuElapsedNs {
-                plotNanoseconds(
-                    "swift.renderer.frame.gpu_queue_residual_ns",
-                    submitToRenderNs >= gpuElapsedNs ? submitToRenderNs - gpuElapsedNs : 0)
-                // The render fence's signal time ends the composition's GPU
-                // work, which ran for its measured elapsed time.
-                if renderCompleteNs >= gpuElapsedNs {
-                    Trace.interval(
-                        track: "GPU", "composite output \(presented.frame.outputID)",
-                        start: renderCompleteNs - gpuElapsedNs, end: renderCompleteNs)
-                }
-            }
-            plotSignedIntervalNanoseconds(
-                "swift.renderer.frame.render_complete_to_pageflip_ns",
-                from: renderCompleteNs, to: presented.pageflipNs)
-        }
-        for commitToRenderNs in presented.frame.clientCommitToRenderNs {
-            let clientCommitToPageflipNs = saturatingSum([
-                commitToRenderNs, presented.frame.recordToSubmitNs, submitToPageflipNs,
-            ])
-            plotNanoseconds(
-                "swift.renderer.client_commit_to_pageflip_ns",
-                clientCommitToPageflipNs)
-        }
-    }
-
     /// Route the presenter's page flips and discarded flips to the
-    /// presentation sink, folding presenter telemetry on the way.
+    /// presentation sink.
     private func installPresentationReports(_ runtime: DRMScanoutPresenter) {
         runtime.onOutputReady = { [weak self] outputID, generation in
             guard let self, let blocked = self.blocked[outputID],
@@ -427,35 +242,19 @@ package final class DRMOutputBackend: OutputBackend {
             self.blocked[outputID] = nil
             self.presentationSink?.outputReady(outputID: outputID, request: blocked.request)
         }
-        runtime.onOutputFlipped = { [weak self] flip, fenceTelemetry in
-            guard let self else { return }
+        runtime.onOutputFlipped = { [weak self] flip in
             guard let time = flip.time else {
-                if let serial = flip.frameSerial {
-                    self.telemetryCorrelator.discard(outputID: flip.outputID, frameSerial: serial)
-                }
-                self.presentationSink?.outputPresentationDiscarded(
+                self?.presentationSink?.outputPresentationDiscarded(
                     outputID: flip.outputID, outputGeneration: flip.outputGeneration,
                     submissionID: flip.submissionID)
                 return
             }
-            if let serial = flip.frameSerial,
-                let sample = self.telemetryCorrelator.notePageflip(
-                    outputID: flip.outputID, frameSerial: serial,
-                    pageflipNs: time.timestampNs,
-                    fenceTelemetry: fenceTelemetry)
-            {
-                self.publishPresentedFrame(sample)
-            }
-            // Ready to flip once committed and, with IN_FENCE_FD, once
-            // its render completed.
-            let accepted = self.acceptedNs.removeValue(forKey: flip.outputID)
-            let readyNs = accepted.map { max($0, fenceTelemetry.renderCompleteNs ?? $0) }
-            let presentation = OutputPresentation(
-                outputID: flip.outputID, outputGeneration: flip.outputGeneration,
-                submissionID: flip.submissionID, presentationNs: time.timestampNs,
-                sequence: time.sequence, variableRefresh: flip.variableRefresh,
-                hardwareFlip: true, readyNs: readyNs)
-            self.presentationSink?.outputPresented(presentation)
+            self?.presentationSink?.outputPresented(
+                OutputPresentation(
+                    outputID: flip.outputID, outputGeneration: flip.outputGeneration,
+                    submissionID: flip.submissionID, presentationNs: time.timestampNs,
+                    sequence: time.sequence, variableRefresh: flip.variableRefresh,
+                    hardwareFlip: true, readyNs: flip.readyNs))
         }
         runtime.onCursorFlipped = { [weak self] outputID, time in
             self?.presentationSink?.outputCursorPresented(

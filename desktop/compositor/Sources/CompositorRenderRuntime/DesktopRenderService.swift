@@ -10,14 +10,11 @@ import Tracy
 /// keeps who asked. What the renderer answers waits here for the desktop's
 /// next turn, so an answer never runs inside the call that asked or inside
 /// the renderer's own work, and a request cancelled meanwhile gets none.
-///
-/// How a frame showed the copies it took is the exception. That belongs to
-/// the frame, so it arrives ahead of the reply to the frame's request.
 @MainActor
 package final class DesktopRenderService {
     private let renderer: CompositorRenderer
     private let answers = RenderAnswers()
-    private var frameCopies: [UInt64: @MainActor (RenderFrameCopyEvent) -> Void] = [:]
+    private var frameCopies: [UInt64: @MainActor (RenderFrameCopyOutcome) -> Void] = [:]
     private var surfaceReads: [UInt64: @MainActor (RenderPixelCapture?) -> Void] = [:]
 
     package init(renderer: CompositorRenderer) {
@@ -45,13 +42,8 @@ package final class DesktopRenderService {
 
     // MARK: Answers
 
-    private func report(_ event: RenderFrameCopyEvent, of id: UInt64) {
-        switch event {
-        case .presented, .unchanged:
-            frameCopies[id]?(event)
-        case .copied, .failed:
-            answers.add { [weak self] in self?.frameCopies.removeValue(forKey: id)?(event) }
-        }
+    private func report(_ outcome: RenderFrameCopyOutcome, of id: UInt64) {
+        answers.add { [weak self] in self?.frameCopies.removeValue(forKey: id)?(outcome) }
     }
 
     private func report(_ pixels: RenderPixelCapture?, of id: UInt64) {
@@ -103,9 +95,9 @@ extension DesktopRenderService: CompositorRenderService {
 
     package func requestFrameCopy(
         _ id: UInt64, _ copy: RenderFrameCopy,
-        onEvent: @escaping @MainActor (RenderFrameCopyEvent) -> Void
+        completion: @escaping @MainActor (RenderFrameCopyOutcome) -> Void
     ) {
-        frameCopies[id] = onEvent
+        frameCopies[id] = completion
         let accepted = renderer.copyFrame(id, copy) { [weak self] in self?.report($0, of: id) }
         if !accepted { report(.failed, of: id) }
     }
@@ -116,9 +108,9 @@ extension DesktopRenderService: CompositorRenderService {
 
     package func requestLayerCopy(
         _ id: UInt64, _ copy: RenderLayerCopy, of publication: ScenePublication,
-        onEvent: @escaping @MainActor (RenderFrameCopyEvent) -> Void
+        completion: @escaping @MainActor (RenderFrameCopyOutcome) -> Void
     ) {
-        frameCopies[id] = onEvent
+        frameCopies[id] = completion
         // Also for a copy refused below: the next publication carries only
         // the damage since this one.
         renderer.adopt(publication)

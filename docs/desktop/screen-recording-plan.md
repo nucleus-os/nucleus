@@ -45,14 +45,12 @@ draw:
 A client DMA-BUF is drawn into directly, complete at the submission's serial.
 Workers write GPU readback rows into the control socket's memfd or the
 client's `wl_shm` buffer. A capture retains the destination and the readback
-through the final write. The
-Wayland runtime's `FrameCopyScheduler` pairs each copy with the submission of
-the frame that took it, at the end of the render pass, and delivers it with
-that submission's presentation: `wlr-screencopy`'s `ready` carries the
+through the final write. The renderer's reply to a frame
+[names the copies it took](../architecture/nucleus-runtime-architecture.md#frame-requests),
+and the Wayland runtime's `FrameCopyScheduler` delivers each with that
+submission's presentation: `wlr-screencopy`'s `ready` carries the
 presentation time, and the control socket's `capture` carries the
-presentation's sequence and time. The Skia readback of the last composed
-image, the screencopy wait for a later submission, and the main-thread memfd
-copy are deleted.
+presentation's sequence and time.
 
 Gate evidence: `gpuDRM_frameCopiesMatchPresentedPixelsAt4K` on the RTX 4070 Ti
 rendered 3840×2160 frames with a shared-memory copy, and each copy held the
@@ -60,9 +58,10 @@ frame's pixels. What a copy costs is
 [measured on the physical display](../graphics/render-benchmarking.md#frame-copies-and-live-scheduling).
 The same test copies a directly scanned-out client buffer and
 matches its color, and copies an unchanged frame without presenting one.
-`FrameCopySchedulerTests` covers the pairing in both report orders, a late
-submission report, unchanged and discarded frames, cancellation, and output
-removal.
+`FrameCopySchedulerTests` covers a copy whose pixels arrive before and after
+its frame's reply, unchanged and discarded frames, cancellation, and output
+removal. `gpuDRM_aFramesReplyNamesTheCopiesItTook` reads the names from the
+production renderer's replies.
 
 ## Phase 2 — Complete modern Wayland capture adapters
 

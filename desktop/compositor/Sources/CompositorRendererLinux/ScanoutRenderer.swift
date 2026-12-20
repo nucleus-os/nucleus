@@ -12,19 +12,11 @@ import Tracy
 internal import Vulkan
 internal import VulkanC
 
-/// What asking for a frame came to before its display saw anything.
-struct ScanoutDrawing {
-    var outcome: OutputRenderOutcome
-    /// The frame to show, where `outcome` is `.offered`.
-    var offer: ScanoutOffer?
-    /// Why the frame offers no client's buffer.
-    var scanoutReason = "no-candidate"
-}
-
 /// The drawing half of DRM presentation: the buffers each output's frames are
 /// drawn into, the fences that complete them, and the clients' buffers a
 /// display may show instead. It offers every frame and learns later whether
-/// the display took it, and it makes no KMS commit.
+/// the display took it, and it makes no KMS commit. Nothing waits for it
+/// except what asks it to draw or to make buffers.
 ///
 /// LIFETIME: a buffer retains its framebuffer, GBM device and Vulkan device,
 /// and the display keeps the ones it scans out by their reservations, so this
@@ -87,16 +79,41 @@ struct ScanoutDrawing {
 
     // MARK: - Frames
 
-    /// Draw `request`'s frame of the scene the renderer adopted, or offer its
-    /// client's buffer where that fills the output by itself. `composing`
-    /// draws even then, after the display refused the buffer.
+    /// Take `publication` as what frames show from now on, for a request that
+    /// gets no frame: every output's damage needs each revision.
+    func adopt(_ publication: ScenePublication) { renderer.adopt(publication) }
+
+    /// Take `publication` as what frames show from now on and draw `request`'s
+    /// frame of it in `colorAdjustment`'s colors, or offer its client's buffer
+    /// where that fills the output by itself.
     func draw(
-        _ request: ScanoutFrameRequest, adopted publication: ScenePublication,
-        composing: Bool = false
-    ) -> ScanoutDrawing {
-        guard let swapchain = swapchains[request.outputID] else {
-            return ScanoutDrawing(outcome: .failed(.unavailable))
+        _ request: ScanoutFrameRequest, of publication: ScenePublication,
+        colorAdjustment: OutputColorAdjustment
+    ) async -> ScanoutDrawing {
+        tracing(request) {
+            renderer.adopt(publication)
+            if swapchains[request.outputID]?.generation == request.generation {
+                renderer.setColorAdjustment(colorAdjustment, outputID: request.outputID)
+            }
+            return draw(request, adopted: publication, composing: false)
         }
+    }
+
+    /// Draw `request`'s frame of `publication`, whose display refused the
+    /// client's buffer that `draw` offered. It fails once a later publication
+    /// is adopted.
+    func compose(
+        _ request: ScanoutFrameRequest, of publication: ScenePublication
+    ) async -> ScanoutDrawing {
+        tracing(request) { draw(request, adopted: publication, composing: true) }
+    }
+
+    private func draw(
+        _ request: ScanoutFrameRequest, adopted publication: ScenePublication, composing: Bool
+    ) -> ScanoutDrawing {
+        guard let swapchain = swapchains[request.outputID],
+            swapchain.generation == request.generation
+        else { return ScanoutDrawing(outcome: .failed(.unavailable)) }
         retireCompletedFrames()
         swapchain.compositionColor = nil
         self.request = request
@@ -105,34 +122,53 @@ struct ScanoutDrawing {
             self.request = nil
             offer = nil
         }
-        var outcome = OutputRenderOutcome.failed(.unavailable)
+        var report: OutputFrameReport?
         if composing {
             core.renderReady(
                 backend: self, outputs: [request.outputID], adopted: publication
-            ) { _, reported, _ in outcome = reported }
+            ) { report = $0 }
         } else {
             core.renderWithScanout(
                 backend: self, outputs: [request.outputID], adopted: publication
-            ) { _, reported, _ in outcome = reported }
+            ) { report = $0 }
         }
-        if outcome == .failed(.acquisition), swapchain.waitingForSlot { outcome = .blocked }
-        return ScanoutDrawing(outcome: outcome, offer: offer, scanoutReason: scanoutReason)
+        guard let report else { preconditionFailure("each output asked for has a report") }
+        swapchain.undecided?.telemetry = report.telemetry
+        let waits = report.outcome == .failed(.acquisition) && swapchain.waitingForSlot
+        return ScanoutDrawing(
+            outcome: waits ? .blocked : report.outcome, offer: offer,
+            scanoutReason: scanoutReason, copies: report.copies, telemetry: report.telemetry)
     }
 
-    /// The display's answer to `offer`. Returns what an accepted frame shows of
-    /// each client, and the telemetry of one that was composed.
-    @discardableResult
-    func settle(
-        _ offer: ScanoutOffer, accepted: Bool
-    ) -> (contributions: [FrameContribution], telemetry: RenderFrameTelemetry?) {
-        let telemetry = core.settle(offer.frame, accepted: accepted)
+    /// Trace `body` as the renderer's work on `request`. What is plotted
+    /// meanwhile is about that request.
+    private func tracing(
+        _ request: ScanoutFrameRequest, _ body: () -> ScanoutDrawing
+    ) -> ScanoutDrawing {
+        let zone = Trace.beginZone("renderer.output_request")
+        defer { zone.end() }
+        guard Trace.enabled else { return body() }
+        Trace.plot("frame.request_id", request.requestID)
+        Trace.plot("swift.renderer.request.output_id", request.outputID)
+        let drawing = body()
+        // Closed sets of outcomes and reasons, none of which names a client.
+        Trace.plot("frame.attempt.\(drawing.outcome)", UInt64(1))
+        Trace.plot("frame.reason.\(drawing.scanoutReason)", UInt64(1))
+        drawing.telemetry?.traceDrawing(uploads: renderer.clientUploadStats)
+        return drawing
+    }
+
+    /// The display's answer to `offer`. One about a frame whose buffers were
+    /// replaced meanwhile changes nothing.
+    func settle(_ offer: ScanoutOffer, accepted: Bool) {
+        core.settle(offer.frame, accepted: accepted)
         guard let swapchain = swapchains[offer.outputID],
             let undecided = swapchain.undecided, undecided.frame == offer.frame
-        else { return ([], nil) }
+        else { return }
         swapchain.undecided = nil
-        guard accepted else { return ([], nil) }
+        guard accepted else { return }
         undecided.sync?.closeSyncFd()
-        swapchain.accepted = undecided.sync
+        swapchain.accepted = undecided
         if case .client(let buffer, let clientSurfaceID) = offer.image {
             // The plane can replace a composed cursor without recording its
             // removal in any of the compositor's images.
@@ -141,22 +177,33 @@ struct ScanoutDrawing {
                 renderer.noteScannedOutDirectly(clientSurfaceID)
             }
         }
-        return (undecided.contributions, telemetry)
     }
 
-    /// `flip` put the frame accepted last on the screen. Returns when the
-    /// fences of a composed one signaled, and how long the GPU drew it.
-    func noteFlipped(_ flip: ScanoutFlip) -> CompositeFenceTelemetry {
-        let sync = swapchains[flip.outputID]?.accepted
-        swapchains[flip.outputID]?.accepted = nil
-        var telemetry = CompositeFenceTelemetry()
-        if let serial = flip.frameSerial {
-            telemetry = sync?.takeFenceTelemetry() ?? telemetry
-            telemetry.gpuElapsedNs = core.takeCompletedSubmissionGpuElapsedNs(serial)
-            core.releaseRetiredGpuResources(completedSubmissionSerial: serial)
+    /// `flip` put the frame its output accepted last on the screen. Returns
+    /// what a composed frame waited for and how long the GPU drew it; nil for
+    /// a client's buffer, or a frame of buffers replaced since.
+    @discardableResult
+    func noteFlipped(_ flip: ScanoutFlip) -> CompositionCost? {
+        defer { retireCompletedFrames() }
+        var accepted: ScanoutSwapchain.OfferedFrame?
+        if let swapchain = swapchains[flip.outputID],
+            swapchain.generation == flip.outputGeneration
+        {
+            accepted = swapchain.accepted
+            swapchain.accepted = nil
         }
-        retireCompletedFrames()
-        return telemetry
+        guard let serial = flip.frameSerial else { return nil }
+        let gpuElapsedNs = core.takeCompletedSubmissionGpuElapsedNs(serial)
+        core.releaseRetiredGpuResources(completedSubmissionSerial: serial)
+        guard let accepted, accepted.frame.serial == serial, let sync = accepted.sync else {
+            return nil
+        }
+        let cost = CompositionCost(
+            clientAcquireCount: sync.clientAcquires.count,
+            latestClientAcquireNs: sync.clientAcquires.compactMap { $0.signalTimestampNs() }.max(),
+            gpuElapsedNs: gpuElapsedNs)
+        accepted.telemetry?.traceFlip(flip, offeredNs: accepted.offeredNs, cost: cost)
+        return cost
     }
 
     /// Release what the GPU finished. A flip alone does not retire a Graphite
@@ -228,17 +275,17 @@ struct ScanoutDrawing {
         }
         // The framebuffer holds the import the surface's texture does.
         swapchain.undecided = .init(
-            frame: frame,
+            frame: frame, sync: nil, offeredNs: rendererMonotonicNowNs())
+        scanoutReason = "direct"
+        offer = ScanoutOffer(
+            frame: frame, generation: request.generation, requestID: request.requestID,
+            image: .client(buffer, clientSurfaceID: clientSurfaceID), planeColor: planeColor,
             contributions: [
                 .direct(
                     clientSurfaceID: clientSurfaceID,
                     content: core.clientContent(clientSurfaceID: clientSurfaceID),
                     width: UInt32(swapchain.width), height: UInt32(swapchain.height))
-            ], sync: nil)
-        scanoutReason = "direct"
-        offer = ScanoutOffer(
-            frame: frame, image: .client(buffer, clientSurfaceID: clientSurfaceID),
-            planeColor: planeColor)
+            ])
         return .pending(clientSurfaceID: clientSurfaceID)
     }
 
@@ -454,7 +501,7 @@ struct ScanoutDrawing {
                     + (copied ? "vkGetSemaphoreFdKHR failed" : "the frame's copy was refused"))
             return false
         }
-        sync.attachClientAcquireFenceDiagnostics(diagnostics)
+        sync.clientAcquires = diagnostics
         return true
     }
 
@@ -462,16 +509,16 @@ struct ScanoutDrawing {
 
     /// Offer the recorded frame. Its display answers once `draw` returned it.
     func present(_ recorded: RecordedFrame) -> PresentationAnswer {
-        guard let swapchain = swapchains[recorded.outputID], let frame = swapchain.recording else {
-            return .refused
-        }
+        guard let request, let swapchain = swapchains[recorded.outputID],
+            let frame = swapchain.recording
+        else { return .refused }
         swapchain.recording = nil
         swapchain.undecided = .init(
-            frame: recorded.offer, contributions: recorded.contributions, sync: frame.sync)
+            frame: recorded.offer, sync: frame.sync, offeredNs: rendererMonotonicNowNs())
         offer = ScanoutOffer(
-            frame: recorded.offer,
+            frame: recorded.offer, generation: request.generation, requestID: request.requestID,
             image: .composed(frame.reservation, fence: frame.sync.syncFd),
-            planeColor: swapchain.compositionColor)
+            planeColor: swapchain.compositionColor, contributions: recorded.contributions)
         return .pending
     }
 

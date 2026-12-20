@@ -42,11 +42,9 @@ extension VirtualDisplayTests {
                 DmaBufPlane(offset: UInt64($0.offset), rowPitch: UInt64($0.stride))
             },
             content: 1)
-        var flipped: UInt64?
-        var fences: CompositeFenceTelemetry?
-        presenter.onOutputFlipped = { flip, sample in
-            flipped = flip.frameSerial
-            fences = sample
+        var flipped: (flip: ScanoutFlip, cost: CompositionCost?)?
+        presenter.display.onFlip = { [frames = presenter.frames] flip in
+            flipped = (flip, frames.noteFlipped(flip))
         }
         // The initial insertion is structural. Local damage requires both
         // snapshots to be free of structural changes.
@@ -108,12 +106,12 @@ extension VirtualDisplayTests {
                 throw VulkanLaneTestFailure.requirement("rejected \(control) scene")
             }
             var captured: WritebackFrame??
-            fences = nil
+            flipped = nil
             try requireTrue(
                 presenter.display.captureNextScannedOutFrame(outputID: output.id) {
                     captured = .some($0)
                 }, "no writeback")
-            let result = try presenter.renderOutput(output.id, of: scene)
+            let result = try await presenter.renderOutput(output.id, of: scene)
             #expect(result.outcome == .submitted)
             let frame = try requireValue(result.telemetry, "no composition for \(control)")
             let accepted = try requireValue(result.accepted, "no acceptance for \(control)")
@@ -122,24 +120,27 @@ extension VirtualDisplayTests {
                 #expect(accepted.contributions.map(\.content) == [1])
             }
             let deadline = ContinuousClock.now.advanced(by: .seconds(5))
-            while (captured == nil || fences == nil), ContinuousClock.now < deadline {
+            while (captured == nil || flipped == nil), ContinuousClock.now < deadline {
                 presenter.handleDrmEvents()
                 usleep(1_000)
             }
-            let sample = try requireValue(fences, "no flip for \(control)")
-            #expect(flipped == accepted.frameSerial)
+            let (flip, sampled) = try requireValue(flipped, "no flip for \(control)")
+            let cost = try requireValue(sampled, "no cost for \(control)")
+            #expect(flip.frameSerial == accepted.frameSerial)
+            #expect(flip.submissionID == accepted.submissionID)
+            #expect(flip.acceptedNs == accepted.acceptedNs)
+            #expect(flip.readyNs >= accepted.acceptedNs)
             let image = try requireValue(captured ?? nil, "no writeback for \(control)")
             #expect(image.rgb(x: 0, y: 0) == (control == .full ? 0xFF0000 : rgb))
             #expect(image.rgb(x: 31, y: 31) == (control == .full ? 0xFF0000 : rgb))
             #expect(image.rgb(x: 32, y: 32) == rgb)
             #expect(image.rgb(x: 100, y: 100) == rgb)
-            #expect(sample.clientAcquireFenceCount == (control == .acquire ? 1 : 0))
+            #expect(cost.clientAcquireCount == (control == .acquire ? 1 : 0))
             #expect(frame.paintRepaintCount == (control == .acquire ? 0 : 1))
             if control == .sparse { #expect(frame.damagePixelCount == 32 * 32) }
             if control == .full { #expect(frame.fullDamage) }
-            if let acquire = sample.latestClientAcquireSignalNs, let ready = sample.renderCompleteNs
-            {
-                #expect(acquire <= ready)
+            if let acquired = cost.latestClientAcquireNs, let drawn = flip.renderCompleteNs {
+                #expect(acquired <= drawn)
             }
         }
         // A buffer the renderer cannot import leaves the surface blank, not on

@@ -1,5 +1,7 @@
 internal import CompositorDisplayPlanning
+internal import FramePlanning
 internal import NucleusGraphics
+internal import NucleusRendering
 internal import Renderer
 
 // Everything that passes between the two halves of DRM presentation. The
@@ -49,6 +51,11 @@ struct PreparedScanoutBuffers {
 /// drawing starts.
 struct ScanoutFrameRequest {
     let outputID: UInt64
+    /// The binding that shows it.
+    let generation: UInt64
+    /// The desktop's number for the request, which joins the traces of
+    /// everyone who worked on its frame.
+    let requestID: UInt64
     /// The pointer the frame must hold, because no plane shows it.
     let cursor: CursorComposition
     /// The display needs a frame even where the scene shows nothing new.
@@ -57,23 +64,29 @@ struct ScanoutFrameRequest {
     let candidate: ScanoutCandidate?
 }
 
-/// A frame for an output's primary plane. The renderer keeps everything else
-/// about it until the display's answer.
+/// A frame for an output's primary plane, with all its display needs to show
+/// it and say what it showed.
 struct ScanoutOffer {
     enum Image {
         /// A composed frame in the renderer's buffer. The display keeps the
         /// reservation as long as it may scan the buffer out. The renderer
-        /// keeps the fence, which signals the finished frame, open until the
-        /// answer.
+        /// keeps the fence, which signals the finished frame, open until it
+        /// hears the answer.
         case composed(OutputBufferPool<ScanoutSlot>.Reservation, fence: Int32)
         /// A client's own buffer.
         case client(ClientScanoutBuffer, clientSurfaceID: UInt64)
     }
 
     let frame: FrameOffer
+    /// The binding the frame is for. No other shows it.
+    let generation: UInt64
+    /// The request it answers; see `ScanoutFrameRequest.requestID`.
+    let requestID: UInt64
     let image: Image
     /// What the primary plane converts the image with; nil shows it as it is.
     let planeColor: DrmPlaneColorSolution?
+    /// What the image shows of each client.
+    let contributions: [FrameContribution]
 
     var outputID: UInt64 { frame.outputID }
     var isClientBuffer: Bool {
@@ -81,6 +94,20 @@ struct ScanoutOffer {
     }
     /// The composed frame's serial; nil for a client's buffer.
     var composedSerial: UInt64? { isClientBuffer ? nil : frame.serial }
+}
+
+/// What asking for a frame came to before its display saw anything.
+struct ScanoutDrawing {
+    var outcome: OutputRenderOutcome
+    /// The frame to show, where `outcome` is `.offered`.
+    var offer: ScanoutOffer?
+    /// Why the frame offers no client's buffer.
+    var scanoutReason = "no-candidate"
+    /// The copies the frame took. Those of an offer count once its display
+    /// accepts it.
+    var copies: TakenFrameCopies?
+    /// How an offered composition was drawn.
+    var telemetry: RenderFrameTelemetry?
 }
 
 /// The display's answer to an offer.
@@ -117,4 +144,12 @@ package struct ScanoutFlip: Sendable {
     /// Nil when the kernel reported no usable time.
     package let time: Time?
     package let variableRefresh: Bool
+    /// When the commit returned, on `CLOCK_MONOTONIC`.
+    package let acceptedNs: UInt64
+    /// When the GPU finished a composed frame; nil for a client's buffer, or
+    /// where its fence tells no time.
+    package let renderCompleteNs: UInt64?
+    /// When the frame could flip: once committed and, because the commit
+    /// waits for its fence, once drawn.
+    package var readyNs: UInt64 { max(acceptedNs, renderCompleteNs ?? 0) }
 }

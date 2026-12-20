@@ -68,14 +68,19 @@ package struct OutputFrameReply: Sendable, Equatable {
 
     package let request: FrameRequestID
     package let result: Result
+    /// The copies a submitted or unchanged frame took; nil for none. A copy a
+    /// frame took whose reply is any other fails.
+    package let copies: RenderTakenCopies?
     /// What an output with planes decided about scanning a client buffer out.
     package let decision: ScanoutDecision?
 
     package init(
-        request: FrameRequestID, result: Result, decision: ScanoutDecision? = nil
+        request: FrameRequestID, result: Result, copies: RenderTakenCopies? = nil,
+        decision: ScanoutDecision? = nil
     ) {
         self.request = request
         self.result = result
+        self.copies = copies
         self.decision = decision
     }
 }
@@ -87,9 +92,6 @@ package struct OutputSubmission: Sendable, Equatable {
     package var submissionID: UInt64
     /// When the display accepted the frame, on `CLOCK_MONOTONIC`.
     package var acceptedNs: UInt64
-    /// The output's count of frames shown, this one included: the number a
-    /// copy of the frame carries.
-    package var shownFrame: UInt64
     /// One entry per view of a surface in the accepted image.
     package var contributions: [FrameContribution]
     package var frameSerial: UInt64?
@@ -102,13 +104,12 @@ package struct OutputSubmission: Sendable, Equatable {
 
     package init(
         outputID: UInt64, outputGeneration: UInt64, submissionID: UInt64, acceptedNs: UInt64,
-        shownFrame: UInt64, contributions: [FrameContribution], compiledPipelines: UInt64
+        contributions: [FrameContribution], compiledPipelines: UInt64
     ) {
         self.outputID = outputID
         self.outputGeneration = outputGeneration
         self.submissionID = submissionID
         self.acceptedNs = acceptedNs
-        self.shownFrame = shownFrame
         self.contributions = contributions
         self.compiledPipelines = compiledPipelines
     }

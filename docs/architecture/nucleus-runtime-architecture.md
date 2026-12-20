@@ -495,8 +495,8 @@ Destroying a window cancels its waiting transaction.
   returned client buffers and the trial import behind a
   `zwp_linux_dmabuf_v1` buffer. `create` answers the client when the renderer
   does. `create_immed` gives the client its buffer at once and reports only a
-  refusal. How a frame showed the copies it took is part of that frame, so it
-  arrives ahead of the frame's reply.
+  refusal. Which copies a frame took is part of that frame, so its reply
+  names them.
 - A [snapshot](../../frameworks/rendering/Sources/RenderModel/RenderSnapshot.swift)
   has a name before it has a picture. A closing or resizing window's layers
   show the name from the moment the transition starts, and draw nothing for
@@ -602,6 +602,14 @@ carries [requests, offers, answers and flips](../../desktop/compositor/Sources/C
 between them. When the display refuses a client buffer, the presenter asks
 for the same frame composed.
 
+The display prepares one frame per output at a time and commits no cursor
+for that output meanwhile, because the frame was drawn for the cursor it
+carries. It holds the buffers of an accepted frame and reports the flip with
+the frame's submission, its acceptance and the moment its fences signaled.
+The renderer may hear of either late, so each message names the binding it
+was made for. The display refuses a frame drawn for a replaced binding. A
+flip on one frees what its frame used and completes nothing on the new one.
+
 An output's [attachment or replacement](../../desktop/compositor/Sources/CompositorRendererLinux/RendererTopology.swift)
 crosses them as requests too. The display names the planes, size and color
 of its new binding. The renderer answers with the buffers, and before a
@@ -694,9 +702,14 @@ the reply against that latch, never against current state:
 - Callbacks committed during composition wait for the next frame.
 
 A rejected promotion followed by composition contributes one submission.
-Only a proven unchanged image settles motion against an earlier flip. A
-copy taken for a new submission must match that pass. A subsequent frame
-cannot supply its timestamp.
+Only a proven unchanged image settles motion against an earlier flip.
+
+A reply names the copies of the output its frame took, with that frame's
+number and damage. They wait for the frame's own flip, or carry the last
+one when the frame was unchanged. A subsequent frame cannot supply their
+timestamp. Their pixels can arrive before the reply or after the flip. A
+client buffer the display refuses leaves its copies to the composition that
+replaces it. A refused composition already drew its own, so they fail.
 
 ### Cursor, topology and publication
 

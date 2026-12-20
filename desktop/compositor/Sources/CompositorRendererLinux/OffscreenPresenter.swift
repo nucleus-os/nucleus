@@ -142,28 +142,20 @@ internal import VulkanC
     // MARK: Frames
 
     /// Compose `id`'s next frame of the scene the renderer adopted, with
-    /// `cursor` drawn over it. Only a submitted frame has contributions and
-    /// telemetry.
+    /// `cursor` drawn over it. Only a submitted frame has contributions.
     package func renderOutput(
         _ id: UInt64, adopted publication: ScenePublication, cursor: OutputCursor?
-    ) -> (
-        outcome: OutputRenderOutcome, contributions: [FrameContribution],
-        telemetry: RenderFrameTelemetry?
-    ) {
+    ) -> (report: OutputFrameReport, contributions: [FrameContribution]) {
         releaseCompletedWork()
         requestedCursor = cursor
         defer {
             requestedCursor = nil
             contributions = []
         }
-        var outcome = OutputRenderOutcome.failed(.unavailable)
-        var telemetry: RenderFrameTelemetry?
-        core.renderReady(backend: self, outputs: [id], adopted: publication) {
-            _, result, frame in
-            outcome = result
-            telemetry = frame
-        }
-        return (outcome, contributions, telemetry)
+        var report: OutputFrameReport?
+        core.renderReady(backend: self, outputs: [id], adopted: publication) { report = $0 }
+        guard let report else { preconditionFailure("each output asked for has a report") }
+        return (report, contributions)
     }
 
     /// The highest submission serial the GPU has completed, releasing what

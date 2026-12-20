@@ -174,17 +174,6 @@ enum DrmBackendState {
     }
 }
 
-package struct CompositeFenceTelemetry:
-    Sendable, Equatable
-{
-    package var clientAcquireFenceCount: UInt64 = 0
-    package var latestClientAcquireSignalNs: UInt64?
-    package var renderCompleteNs: UInt64?
-    package var gpuElapsedNs: UInt64?
-
-    package init() {}
-}
-
 /// The DRM renderer's log: bring-up and topology facts at info, per-frame
 /// steps at debug, recovered anomalies as warnings, failures as errors.
 let rendererDrmLog = NucleusLogger(subsystem: "renderer-drm")

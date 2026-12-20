@@ -162,13 +162,13 @@ extension RenderCore {
         captureWorkStalled = true
         let pixelFailures = pendingPixelCaptureJobs.values.compactMap(\.completion)
         for pending in pendingPixelCaptureJobs.values { pending.completion = nil }
-        let copyFailures = inFlightFrameCopies.values.compactMap(\.onEvent)
-        for copy in inFlightFrameCopies.values { copy.onEvent = nil }
+        let copyFailures = inFlightFrameCopies.values.compactMap(\.completion)
+        for copy in inFlightFrameCopies.values { copy.completion = nil }
         let waiting = takeWaitingFrameCopies()
         Trace.plot("swift.nucleus.renderer.capture.stalled", UInt64(1))
         for completion in pixelFailures { completion(nil) }
-        for onEvent in copyFailures { onEvent(.failed) }
-        for copy in waiting { copy.onEvent(.failed) }
+        for completion in copyFailures { completion(.failed) }
+        for copy in waiting { copy.completion(.failed) }
     }
 
     func publishCaptureQueueTelemetry() {

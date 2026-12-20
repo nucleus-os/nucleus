@@ -318,14 +318,13 @@ package final class WaylandRuntime {
     }
 
     /// The display accepted the frame that latched `latched`, as `submissionID`
-    /// on the binding `outputGeneration` and as the output's frame
-    /// `shownFrame`. Its commits are the ones the latch holds, whatever the
-    /// clients and the session lock did while it was composed.
+    /// on the binding `outputGeneration`. Its commits are the ones the latch
+    /// holds, whatever the clients and the session lock did while it was
+    /// composed.
     package func noteSubmitted(
         _ latched: LatchedFrame,
         outputGeneration: UInt64,
         submissionID: UInt64,
-        shownFrame: UInt64,
         contributions: [FrameContribution], clientDriven: Bool
     ) {
         if contributions.first?.path != .direct {
@@ -339,21 +338,26 @@ package final class WaylandRuntime {
             submissionID: submissionID,
             contributions: contributions,
             clientDriven: clientDriven)
-        host.runtime.frameCopies.noteSubmitted(
-            outputID: latched.outputID, submissionID: submissionID, frame: shownFrame)
     }
 
     /// The output already showed what the frame that latched `latched` would
     /// have. It answers its callbacks as if it had presented at `targetNs`.
     package func noteUnchanged(_ latched: LatchedFrame, targetNs: UInt64) {
         host.runtime.compositor.estimateCallbacks(latched, targetNs: targetNs)
-        host.runtime.frameCopies.noteUnchanged(outputID: latched.outputID)
     }
 
     /// The frame that latched `latched` was not shown: what it held waits for
     /// the next.
     package func noteNotShown(_ latched: LatchedFrame) {
         host.runtime.compositor.releaseFrame(latched)
+    }
+
+    /// A reply named the copies its frame took; see `FrameCopyScheduler.noteTaken`.
+    package func noteTaken(
+        _ copies: RenderTakenCopies, outputID: UInt64, submissionID: UInt64?, directScanout: Bool
+    ) {
+        host.runtime.frameCopies.noteTaken(
+            copies, outputID: outputID, submissionID: submissionID, directScanout: directScanout)
     }
 
     /// Copy `request.outputID`'s next frame; see `FrameCopyScheduler.copy`.

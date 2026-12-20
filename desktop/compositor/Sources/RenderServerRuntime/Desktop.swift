@@ -368,6 +368,13 @@ extension Desktop: OutputPresentationSink {
             }
             wayland.noteNotShown(frame.latched)
         }
+        if let copies = reply.copies {
+            var submission: OutputSubmission?
+            if case .submitted(let submitted) = reply.result { submission = submitted }
+            wayland.noteTaken(
+                copies, outputID: outputID, submissionID: submission?.submissionID,
+                directScanout: submission?.directScanout ?? false)
+        }
         if let display { updateCursor(on: display) }
         frameDemand.settlePresented()
         onFrameReply?(outputID)
@@ -418,7 +425,6 @@ extension Desktop: OutputPresentationSink {
             frame.latched,
             outputGeneration: submission.outputGeneration,
             submissionID: submission.submissionID,
-            shownFrame: submission.shownFrame,
             contributions: submission.contributions,
             clientDriven: frame.clientDriven)
     }

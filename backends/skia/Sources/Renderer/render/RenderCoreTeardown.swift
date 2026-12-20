@@ -27,10 +27,10 @@ extension RenderCore {
         let inFlight = Array(inFlightFrameCopies.values)
         inFlightFrameCopies.removeAll()
         directFrames.removeAll()
-        for copy in waiting { copy.onEvent(.failed) }
+        for copy in waiting { copy.completion(.failed) }
         for copy in inFlight {
             copy.releaseSurface()
-            copy.onEvent?(.failed)
+            copy.completion?(.failed)
         }
         captureWorkStalled = false
         snapshots.releaseAll()

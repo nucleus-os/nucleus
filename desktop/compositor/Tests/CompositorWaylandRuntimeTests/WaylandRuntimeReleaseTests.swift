@@ -240,7 +240,7 @@ struct WaylandRuntimeReleaseTests {
             #expect(client.drainEvents().allSatisfy { $0.objectId != 4 })
             runtime.noteSubmitted(
                 runtime.latchFrame(outputID: 1), outputGeneration: 4, submissionID: 8,
-                shownFrame: 1, contributions: [], clientDriven: false)
+                contributions: [], clientDriven: false)
             runtime.notePresented(
                 1, 4, 8, 1_000, 16_666_667, 1, variableRefresh: false, hardwareFlip: false)
             client.pump()
@@ -270,7 +270,7 @@ struct WaylandRuntimeReleaseTests {
             @MainActor func show(_ latched: LatchedFrame, as submission: UInt64) -> [WireMessage] {
                 runtime.noteSubmitted(
                     latched, outputGeneration: 4, submissionID: submission,
-                    shownFrame: submission, contributions: [], clientDriven: false)
+                    contributions: [], clientDriven: false)
                 runtime.notePresented(
                     1, 4, submission, submission * 1_000, 16_666_667, submission,
                     variableRefresh: false, hardwareFlip: false)

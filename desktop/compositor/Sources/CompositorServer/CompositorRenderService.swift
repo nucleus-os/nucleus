@@ -123,21 +123,32 @@ package protocol RenderFrameCopyPixels: AnyObject, Sendable {
     func copy(into destination: UnsafeMutableRawBufferPointer, stride: Int) -> Bool
 }
 
-/// What became of a frame copy: how its frame showed, then `copied` or
-/// `failed`; or `failed` alone, for a copy the renderer refuses too. How the
-/// frame showed arrives ahead of the reply to that frame's request.
-package enum RenderFrameCopyEvent: Sendable {
-    /// The copy holds a frame the backend accepted. `frame` numbers the
-    /// output's frames, one more than the frame before, and the reply to the
-    /// request that frame answers carries the same number; `damage` is what
-    /// the frame changed since the one before, in output pixels, nil when it
-    /// may have changed everything.
-    case presented(directScanout: Bool, frame: UInt64, damage: [RenderCaptureRegion]?)
-    /// The copy holds what the output already showed, frame number `frame`.
-    case unchanged(frame: UInt64)
+/// What became of a frame or layer copy.
+package enum RenderFrameCopyOutcome: Sendable {
     /// The copy's pixels are in place; for a `.pixels` destination, these.
     case copied((any RenderFrameCopyPixels)?)
     case failed
+}
+
+/// The copies one frame took, which the reply to the frame's request names.
+/// They hold that frame, or what the output already showed where the frame
+/// drew nothing new. Each copy's outcome comes by itself, before the reply or
+/// after it.
+package struct RenderTakenCopies: Equatable, Sendable {
+    /// The names the requests gave their copies.
+    package let ids: [UInt64]
+    /// The number of the frame they hold. It counts the output's frames: one
+    /// more than the frame before.
+    package let frame: UInt64
+    /// What that frame changed since the one before, in output pixels; nil
+    /// when it may have changed everything.
+    package let damage: [RenderCaptureRegion]?
+
+    package init(ids: [UInt64], frame: UInt64, damage: [RenderCaptureRegion]?) {
+        self.ids = ids
+        self.frame = frame
+        self.damage = damage
+    }
 }
 
 /// Pixels read back from a client texture.
@@ -245,24 +256,24 @@ package protocol CompositorRenderService: AnyObject {
     func probeDmabuf(_ buffer: RenderDmabuf, answer: @escaping @MainActor (Bool) -> Void)
 
     /// Copy `copy.outputID`'s next frame, which renders for it even when
-    /// nothing on the output changed, unless the copy waits for a change.
+    /// nothing on the output changed, unless the copy waits for a change. The
+    /// reply to that frame's request names the copy.
     /// `id` names this copy; see `NucleusCompositorServer.makeRenderRequestID`.
     func requestFrameCopy(
         _ id: UInt64, _ copy: RenderFrameCopy,
-        onEvent: @escaping @MainActor (RenderFrameCopyEvent) -> Void)
+        completion: @escaping @MainActor (RenderFrameCopyOutcome) -> Void)
     /// Make the copy `id`, waiting for a change, take its output's next
     /// frame instead, with `cursor` drawn into it. One a frame already took
     /// keeps the cursor it had.
     func releaseWaitingFrameCopy(_ id: UInt64, cursor: OutputCursor?)
     /// Draw `copy`'s layers as `publication` holds them into its destination,
-    /// without waiting for a frame. `onEvent` reports only the outcome, which
-    /// is `failed` while the session is locked. The service takes
-    /// `publication` either way.
+    /// without waiting for a frame, which fails while the session is locked.
+    /// The service takes `publication` either way.
     func requestLayerCopy(
         _ id: UInt64, _ copy: RenderLayerCopy, of publication: ScenePublication,
-        onEvent: @escaping @MainActor (RenderFrameCopyEvent) -> Void)
-    /// Stop the frame or layer copy `id`'s events; work already submitted for
-    /// it still completes.
+        completion: @escaping @MainActor (RenderFrameCopyOutcome) -> Void)
+    /// Drop the completion of the frame or layer copy `id`; work already
+    /// submitted for it still completes.
     func cancelFrameCopy(_ id: UInt64)
 
     /// Read back what client surface `clientSurfaceID` shows; nil when the

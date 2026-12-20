@@ -402,10 +402,27 @@ in one locked table. A [test](../../desktop/compositor/Tests/CompositorRendererL
 imports and releases one buffer from two threads. It fails when an import
 is counted outside the lock. On December 20, 2026 it passed on the RTX 4090.
 
-The [presenter](../../desktop/compositor/Sources/CompositorRendererLinux/DRMScanoutPresenter.swift)
-between the halves still runs on the main actor and waits for each commit
-inside the request that drew the frame. Before either half moves, let the
-display answer in a later turn.
+The display commits a frame, answers for it and reports its flip
+[without the renderer](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation).
+Each message names the request and binding it belongs to, and the reply
+names the copies the frame took. The [tests](../../desktop/compositor/Tests/CompositorRendererLinuxTests/VirtualDisplayTests.swift)
+replace a binding while its frame is drawn and hold a copy until the
+display takes its frame. On December 20, 2026 the DRM lane passed on the
+RTX 4090.
+
+Four things rest on both halves and the desktop sharing a thread. Settle
+each with the move that ends it:
+
+- A reply that arrives after `render` returned changes nothing the desktop
+  waits on. The render owner's answers go through one locked queue that
+  wakes the reactor.
+- A buffer that becomes ready while a blocked reply travels finds no request
+  waiting. Keep the readiness until the reply arrives.
+- Shutdown waits for frames still being drawn, so the display device's last
+  release stays with its owner.
+- The [frame inspector](render-benchmarking.md#frame-inspector) assigns
+  counters to the enclosing interval by time across the process. Assign them
+  by thread once two owners record.
 
 ### Move each owner
 

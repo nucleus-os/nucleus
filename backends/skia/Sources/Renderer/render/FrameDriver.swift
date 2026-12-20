@@ -74,8 +74,8 @@ package struct RenderFrameTelemetry: Sendable, Equatable {
     package var treeSnapshotNs: UInt64 = 0
     package var recordNs: UInt64 = 0
     package var backendFinalizeNs: UInt64 = 0
-    package var backendPresentNs: UInt64 = 0
-    package var recordToSubmitNs: UInt64 = 0
+    /// From the start of recording until the frame went to its display.
+    package var recordToOfferNs: UInt64 = 0
     /// Pipelines Graphite compiled while recording the frame, which the
     /// frame's snap waited on.
     package var compiledPipelines: UInt64 = 0

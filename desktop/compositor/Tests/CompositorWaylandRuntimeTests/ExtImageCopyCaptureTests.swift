@@ -190,8 +190,7 @@ private final class SolidPixels: RenderFrameCopyPixels {
         /// events.
         func finishLayerCopy() -> [WireMessage] {
             let copy = service.layerCopies[service.layerCopies.count - 1]
-            copy.onEvent(.unchanged(frame: 0))
-            copy.onEvent(
+            copy.completion(
                 .copied(
                     SolidPixels(
                         width: Int(Self.windowLayers.pixelWidth),
@@ -263,11 +262,11 @@ private final class SolidPixels: RenderFrameCopyPixels {
             let copy = service.frameCopies[service.frameCopies.count - 1]
             let submission = nextSubmission
             nextSubmission += 1
-            copy.onEvent(.presented(directScanout: false, frame: frame, damage: damage))
-            frameCopies.noteSubmitted(
+            frameCopies.noteTaken(
+                RenderTakenCopies(ids: [copy.id], frame: frame, damage: damage),
                 outputID: ExtImageCopyCaptureTests.outputID, submissionID: submission,
-                frame: frame)
-            copy.onEvent(
+                directScanout: false)
+            copy.completion(
                 .copied(
                     SolidPixels(
                         width: Int(ExtImageCopyCaptureTests.width),

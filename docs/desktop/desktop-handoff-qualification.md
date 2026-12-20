@@ -410,9 +410,12 @@ where t.name glob 'Wayland display peak *' or t.name glob 'swift.renderer.decode
 or t.name glob 'swift.nucleus.renderer.capture.*'
 or t.name in ('Wayland runnable','Wayland service (ns)','Wayland ready delay (ns)',
   'Wayland SHM commit to pixels (ns)','swift.renderer.frame.gpu_execution_ns',
-  'swift.renderer.frame.atomic_commit_ns','swift.runtime.loop.main_actor_resume_ns',
-  'swift.runtime.loop.completion_budget_exhausted')
+  'swift.runtime.loop.main_actor_resume_ns','swift.runtime.loop.completion_budget_exhausted')
 group by 1,2 order by 1,2;
+
+select pid,s.name,count(*) n,round(percentile(s.dur,99)) p99,max(s.dur) peak
+from slice s join thread_track t on s.track_id=t.id join thread using(utid) join process using(upid)
+where s.name='display.commit' group by 1,2;
 ```
 
 ### Matching an input to GPU work
@@ -434,13 +437,13 @@ Use injection as the origin. No kernel tracepoint or external light
 measurement is implied.
 
 Join to selection and composition by flip timestamp on the one output.
-Match the same timestamp to the DRM report below. Use its serial for
-the accepted frame. The two queries rely on the counter order in
-[DRMOutputBackend](../../desktop/compositor/Sources/CompositorRenderRuntime/DRMOutputBackend.swift)
-within each filtered set. Require unique matches and check counter order
-on changes. All 500 timestamps matched distinct frame serials on output
-58 with GPU times. Exclude the other 43 flips. There was no positive
-data-loss statistic. Perfetto skipped 14 perf samples.
+The query below reads a new trace once the
+[frame inspector](../graphics/render-benchmarking.md#frame-inspector) is
+loaded. It joins each flip to the drawing and the display's commit of the
+same frame. Require unique matches. All 500 timestamps matched distinct
+frame serials on output 58 with GPU times. Exclude the other 43 flips.
+There was no positive data-loss statistic. Perfetto skipped 14 perf
+samples.
 
 | Interval, ms | Median | p99 |
 |---|---:|---:|
@@ -467,28 +470,13 @@ fence timing. The intervals overlap. Separate waits for earlier queue
 work, transfers and signaling before changing the scheduling margin.
 
 ```sql
-with events as (
-  select p.pid,c.ts,c.id,t.name,cast(c.value as int) v
-  from counter c join process_counter_track t on c.track_id=t.id join process p using(upid)
-  where t.name in ('swift.renderer.pageflip.timestamp_ns','swift.renderer.pageflip.frame_serial',
-    'swift.renderer.pageflip.output_id','swift.renderer.frame.gpu_execution_ns')
-), flips as (
-  select pid,name,v stamp,lag(v,2) over w output,lag(v) over w serial,
-    case when lead(name) over w='swift.renderer.frame.gpu_execution_ns' then lead(v) over w end gpu
-  from events window w as (partition by pid order by ts,id)
-)
-select stamp,output,serial,gpu from flips where name='swift.renderer.pageflip.timestamp_ns' order by stamp;
-
-with events as (
-  select p.pid,c.ts,c.id,t.name,cast(c.value as int) v
-  from counter c join process_counter_track t on c.track_id=t.id join process p using(upid)
-  where t.name in ('swift.renderer.frame.serial','swift.renderer.frame.record_total_ns',
-    'swift.renderer.frame.submit_ns','swift.renderer.frame.atomic_commit_ns')
-), frames as (
-  select pid,name,v serial,lead(v) over w submit,lead(v,2) over w record,lead(v,3) over w atomic
-  from events window w as (partition by pid order by ts,id)
-)
-select serial,submit,record,atomic from frames where name='swift.renderer.frame.serial' order by serial;
+select f.flip_ns,f.output,g.serial,g.gpu_ns,s.submit_ns,r.value record_ns,s.atomic_commit_ns
+from nucleus_frames f
+join nucleus_stages s using(upid,output,generation,submission)
+left join nucleus_gpu g using(upid,output,generation,submission)
+left join nucleus_request_points r
+  on r.request_id=s.request_id and r.name='swift.renderer.frame.record_total_ns'
+where f.flip_ns is not null order by f.flip_ns;
 ```
 
 ## Retained storage after window close

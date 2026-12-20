@@ -64,23 +64,35 @@ package struct FrameCopyRequest<Target> {
     }
 }
 
-/// What became of a frame copy. A copy reports how its frame showed, then
-/// either `copied` or `failed`; or `failed` alone.
-package enum FrameCopyEvent {
-    /// The copy holds a frame the presentation backend accepted, which the
-    /// backend's next submission report for the output names. `frame`
-    /// numbers the output's frames, one more than the frame before; `damage`
-    /// is what the frame changed since that frame, in output pixels, nil when
-    /// it may have changed everything.
-    case presented(scannedOutDirectly: Bool, frame: UInt64, damage: [FrameCopyRegion]?)
-    /// The copy holds what the output already showed, frame number `frame`:
-    /// its frame drew nothing new.
-    case unchanged(frame: UInt64)
+/// What became of a frame copy, which it reports once.
+package enum FrameCopyOutcome {
     /// The copy's pixels are in place: in its target or memory, or, for a
     /// `.pixels` destination, in the rows given here.
     case copied(FrameCopyPixels?)
     /// The copy will not complete.
     case failed
+}
+
+/// The copies one frame took, and what they hold: that frame, once its
+/// display accepts it, or what the output already showed, where the frame
+/// drew nothing new. Each copy still reports its own outcome.
+package struct TakenFrameCopies: Sendable, Equatable {
+    /// The names the requests gave their copies.
+    package let ids: [UInt64]
+    /// The number of the frame they hold. It counts the output's frames: one
+    /// more than the frame shown before.
+    package let frame: UInt64
+    /// What that frame changed since the one before, in output pixels; nil
+    /// when it may have changed everything.
+    package let damage: [FrameCopyRegion]?
+
+    /// Nil for a frame that took no copies.
+    init?(ids: [UInt64], frame: UInt64, damage: [FrameCopyRegion]?) {
+        guard !ids.isEmpty else { return nil }
+        self.ids = ids
+        self.frame = frame
+        self.damage = damage
+    }
 }
 
 /// Shared memory a frame copy writes rows into, mapped until the rows are

@@ -44,10 +44,10 @@ package struct DeliveredFrameCopy {
 }
 
 /// Copies outputs' next frames and delivers each with the presentation of the
-/// frame it holds. The renderer reports a copy as taken by a frame the backend
-/// accepted, and the reply to that frame's request names its submission: the
-/// frame's number pairs them, however long the reply takes. The submission's
-/// presentation, or its discard, then completes the copy once the GPU has.
+/// frame it holds. The reply to a frame's request names the copies the frame
+/// took. The submission's presentation, or its discard, then completes a copy
+/// once its pixels are in place, which the renderer reports by itself and can
+/// come before the reply.
 @MainActor
 package final class FrameCopyScheduler {
     private final class Copy {
@@ -97,14 +97,8 @@ package final class FrameCopyScheduler {
     private static let log = NucleusLogger(subsystem: "capture")
     private let server: NucleusCompositorServer
     private var copies: [UInt64: Copy] = [:]
-    /// Copies taken by frames the backend accepted whose reply has not come,
-    /// per output, in the order the frames took them.
-    private var awaitingReply: [UInt64: [Copy]] = [:]
     private var awaitingPresentation: [SubmissionKey: [Copy]] = [:]
     private var latest: [UInt64: FrameCopyPresentation] = [:]
-    /// Copies of an unchanged output whose `taken` runs at the reply that
-    /// says so, per output.
-    private var unchangedCopies: [UInt64: [Copy]] = [:]
 
     package init(server: NucleusCompositorServer) {
         self.server = server
@@ -141,8 +135,8 @@ package final class FrameCopyScheduler {
         copy.image = request.cursor
         copy.writeTo = writeTo
         copies[copy.id] = copy
-        service.requestFrameCopy(copy.id, request) { [weak self, weak copy] event in
-            if let copy { self?.handle(event, of: copy) }
+        service.requestFrameCopy(copy.id, request) { [weak self, weak copy] outcome in
+            if let copy { self?.finish(copy, outcome) }
         }
         if !request.waitsForChange { display.requestRedraw(.screencopy) }
         return copy.id
@@ -163,8 +157,8 @@ package final class FrameCopyScheduler {
         copy.writeTo = writeTo
         copy.presentation = .some(nil)
         copies[copy.id] = copy
-        service.requestLayerCopy(copy.id, request, of: scene) { [weak self, weak copy] event in
-            if let copy { self?.handle(event, of: copy) }
+        service.requestLayerCopy(copy.id, request, of: scene) { [weak self, weak copy] outcome in
+            if let copy { self?.finish(copy, outcome) }
         }
         return copy.id
     }
@@ -208,44 +202,34 @@ package final class FrameCopyScheduler {
 
     // MARK: Reply and presentation reports
 
-    /// The backend accepted `submissionID` for `outputID`, showing the
-    /// output's frame `frame`: pair the copies that frame took with it.
-    package func noteSubmitted(outputID: UInt64, submissionID: UInt64, frame: UInt64) {
-        let waiting = awaitingReply[outputID] ?? []
-        guard let last = waiting.lastIndex(where: { $0.frame == frame }) else {
-            runTaken(takeUnchanged(outputID))
-            return
+    /// `outputID`'s frame took `taken`, which hold what `submissionID` shows;
+    /// without one, what the output already showed.
+    package func noteTaken(
+        _ taken: RenderTakenCopies, outputID: UInt64, submissionID: UInt64?, directScanout: Bool
+    ) {
+        // A copy that failed or was cancelled meanwhile is no longer known.
+        let holding = taken.ids.compactMap { copies[$0] }
+        for copy in holding {
+            copy.cursor = nil
+            copy.waitsForChange = false
+            copy.directScanout = directScanout
+            copy.frame = taken.frame
+            copy.frameDamage = taken.damage
+            if let submissionID {
+                let key = SubmissionKey(outputID: outputID, submissionID: submissionID)
+                copy.awaiting = key
+                awaitingPresentation[key, default: []].append(copy)
+            } else {
+                copy.presentation = .some(latest[outputID])
+            }
         }
-        let answered = waiting[...last]
-        let later = Array(waiting[(last + 1)...])
-        awaitingReply[outputID] = later.isEmpty ? nil : later
-        let key = SubmissionKey(outputID: outputID, submissionID: submissionID)
-        let taken = answered.filter { $0.frame == frame }
-        for copy in taken { copy.awaiting = key }
-        awaitingPresentation[key, default: []].append(contentsOf: taken)
-        // Replies on one output come in order, so a copy from an earlier
-        // frame has none to come. This submission shows other pixels and
-        // cannot time it.
-        for copy in answered where copy.frame != frame { fail(copy) }
-        runTaken(takeUnchanged(outputID) + taken)
-    }
-
-    /// `outputID`'s frame changed nothing.
-    package func noteUnchanged(outputID: UInt64) {
-        runTaken(takeUnchanged(outputID))
-    }
-
-    private func takeUnchanged(_ outputID: UInt64) -> [Copy] {
-        unchangedCopies.removeValue(forKey: outputID) ?? []
-    }
-
-    /// A failure or an earlier callback can revoke a later one.
-    private func runTaken(_ copies: [Copy]) {
-        for copy in copies {
+        // One callback can cancel a later copy, whose own then never runs.
+        for copy in holding {
             let callback = copy.taken
             copy.taken = nil
             callback?()
         }
+        for copy in holding { deliverIfDone(copy) }
     }
 
     /// `submissionID` reached the screen on `outputID`.
@@ -275,22 +259,11 @@ package final class FrameCopyScheduler {
 
     // MARK: Copies
 
-    private func handle(_ event: RenderFrameCopyEvent, of copy: Copy) {
+    /// The renderer is done with `copy`. Its pixels still reach the client's
+    /// memory here where the client gave some.
+    private func finish(_ copy: Copy, _ outcome: RenderFrameCopyOutcome) {
         guard copies[copy.id] === copy else { return }
-        switch event {
-        case .presented(let directScanout, let frame, let damage):
-            copy.cursor = nil
-            copy.waitsForChange = false
-            copy.directScanout = directScanout
-            copy.frame = frame
-            copy.frameDamage = damage
-            awaitingReply[copy.outputID, default: []].append(copy)
-        case .unchanged(let frame):
-            copy.cursor = nil
-            copy.waitsForChange = false
-            copy.frame = frame
-            copy.presentation = .some(latest[copy.outputID])
-            if copy.taken != nil { unchangedCopies[copy.outputID, default: []].append(copy) }
+        switch outcome {
         case .copied(let pixels):
             guard !copy.copied, copy.cancelWrite == nil else { return }
             if let destination = copy.writeTo {
@@ -311,11 +284,10 @@ package final class FrameCopyScheduler {
             }
             copy.copied = true
             copy.pixels = pixels
+            deliverIfDone(copy)
         case .failed:
             fail(copy)
-            return
         }
-        deliverIfDone(copy)
     }
 
     private func settle(_ key: SubmissionKey, _ presentation: FrameCopyPresentation?) {
@@ -354,12 +326,9 @@ package final class FrameCopyScheduler {
         copy.completion(nil)
     }
 
-    /// Remove `copy` from every list that waits on a report.
+    /// Stop `copy` from waiting for its frame's reply and presentation.
     private func forget(_ copy: Copy) {
         copy.taken = nil
-        let outputID = copy.outputID
-        awaitingReply[outputID]?.removeAll { $0 === copy }
-        if awaitingReply[outputID]?.isEmpty == true { awaitingReply[outputID] = nil }
         if let key = copy.awaiting {
             copy.awaiting = nil
             awaitingPresentation[key]?.removeAll { $0 === copy }

@@ -69,7 +69,7 @@ final class RenderServiceSpy: CompositorRenderService {
     var frameCopies:
         [(
             id: UInt64, request: RenderFrameCopy,
-            onEvent: @MainActor (RenderFrameCopyEvent) -> Void
+            completion: @MainActor (RenderFrameCopyOutcome) -> Void
         )] = []
     var cancelledFrameCopies: [UInt64] = []
     var surfaceReads:
@@ -152,21 +152,21 @@ final class RenderServiceSpy: CompositorRenderService {
     var layerCopies:
         [(
             id: UInt64, request: RenderLayerCopy, publication: ScenePublication,
-            onEvent: @MainActor (RenderFrameCopyEvent) -> Void
+            completion: @MainActor (RenderFrameCopyOutcome) -> Void
         )] = []
 
     func requestLayerCopy(
         _ id: UInt64, _ request: RenderLayerCopy, of publication: ScenePublication,
-        onEvent: @escaping @MainActor (RenderFrameCopyEvent) -> Void
+        completion: @escaping @MainActor (RenderFrameCopyOutcome) -> Void
     ) {
-        layerCopies.append((id, request, publication, onEvent))
+        layerCopies.append((id, request, publication, completion))
     }
 
     func requestFrameCopy(
         _ id: UInt64, _ request: RenderFrameCopy,
-        onEvent: @escaping @MainActor (RenderFrameCopyEvent) -> Void
+        completion: @escaping @MainActor (RenderFrameCopyOutcome) -> Void
     ) {
-        frameCopies.append((id, request, onEvent))
+        frameCopies.append((id, request, completion))
     }
 
     func cancelFrameCopy(_ id: UInt64) { cancelledFrameCopies.append(id) }

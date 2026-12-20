@@ -76,8 +76,8 @@ final class DiagnosticSyncFile {
     private(set) var syncFd: Int32 = -1
     private var exported = false
     var submissionSerial: UInt64 = 0
-    private var renderFenceDiagnostic: DiagnosticSyncFile?
-    private var clientAcquireFenceDiagnostics: [DiagnosticSyncFile] = []
+    /// The acquire fences of the client buffers the frame waited on.
+    var clientAcquires: [DiagnosticSyncFile] = []
 
     /// The copy that signals the semaphore, for a frame copied into another
     /// device's buffer, and its number: the semaphore stays alive until it
@@ -98,28 +98,7 @@ final class DiagnosticSyncFile {
         guard !exported, let fd = (signal ?? completion).exportSyncFile() else { return false }
         exported = true
         syncFd = fd
-        renderFenceDiagnostic = DiagnosticSyncFile(duplicating: fd)
         return true
-    }
-
-    func attachClientAcquireFenceDiagnostics(
-        _ diagnostics: [DiagnosticSyncFile]
-    ) {
-        clientAcquireFenceDiagnostics = diagnostics
-    }
-
-    func takeFenceTelemetry() -> CompositeFenceTelemetry {
-        var telemetry = CompositeFenceTelemetry()
-        telemetry.clientAcquireFenceCount =
-            UInt64(clientAcquireFenceDiagnostics.count)
-        telemetry.latestClientAcquireSignalNs =
-            clientAcquireFenceDiagnostics.compactMap {
-                $0.signalTimestampNs()
-            }.max()
-        telemetry.renderCompleteNs = renderFenceDiagnostic?.signalTimestampNs()
-        clientAcquireFenceDiagnostics.removeAll()
-        renderFenceDiagnostic = nil
-        return telemetry
     }
 
     func closeSyncFd() {
@@ -168,12 +147,15 @@ final class DiagnosticSyncFile {
 /// frame needs to know of the last. It belongs to one binding of its output,
 /// whose display keeps each buffer it scans out.
 @safe final class ScanoutSwapchain {
-    /// A frame the display has not answered, as it was when offered.
-    struct Undecided {
+    /// A frame from its offer to its flip.
+    struct OfferedFrame {
         let frame: FrameOffer
-        let contributions: [FrameContribution]
         /// The fences of a composed frame; nil for a client's buffer.
         let sync: DrmRenderSync?
+        /// When it was offered, on `CLOCK_MONOTONIC`.
+        let offeredNs: UInt64
+        /// How a composed frame was drawn.
+        var telemetry: RenderFrameTelemetry?
     }
 
     let outputID: UInt64
@@ -197,9 +179,10 @@ final class DiagnosticSyncFile {
 
     /// The frame being drawn, from its buffer's reservation to its offer.
     var recording: CompositeFrame?
-    var undecided: Undecided?
-    /// The fences of the composed frame whose flip is next.
-    var accepted: DrmRenderSync?
+    /// The frame the display has not answered.
+    var undecided: OfferedFrame?
+    /// The frame whose flip is next.
+    var accepted: OfferedFrame?
     /// Every buffer is taken, and a write the GPU finishes returns one.
     var waitingForSlot = false
 

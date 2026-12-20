@@ -97,56 +97,51 @@ private struct IgnoredWakeSink: AsyncRenderWakeSink {
     /// output shows.
     @Test func aFrameCopyHoldsTheFrameThatTookIt() throws {
         try commitSolidAndRoundedRect()
-        let presented = try copyFrame {
-            try #require(scene.renderReady(backend: presenter))
-        }
-        #expect(presented.events == ["presented"])
-        let unchanged = try copyFrame {
-            #expect(!scene.renderReady(backend: presenter))
-        }
-        #expect(unchanged.events == ["unchanged"])
-        for pixels in [presented.pixels, unchanged.pixels] {
+        let shown = try copyNextFrame(as: 1)
+        #expect(shown.report.outcome == .submitted)
+        #expect(shown.report.copies?.ids == [1])
+        #expect(shown.report.copies?.frame == 1)
+        let unchanged = try copyNextFrame(as: 2)
+        #expect(unchanged.report.outcome == .unchanged)
+        #expect(unchanged.report.copies?.ids == [2])
+        #expect(unchanged.report.copies?.frame == 1)
+        for pixels in [shown.pixels, unchanged.pixels] {
             #expect(pixels.width == Self.size && pixels.height == Self.size)
             let offset = (32 * Self.size + 32) * 4
             #expect(Array(pixels.pixels[offset..<offset + 4]) == [0, 0, 255, 255])
         }
     }
 
-    /// Ask for a copy of the output's next frame, run `pass`, and wait for
-    /// the copy: the events before it and its pixels.
-    private func copyFrame(
-        _ pass: () throws -> Void
-    ) throws -> (events: [String], pixels: RenderCorePixelCapture) {
-        var events: [String] = []
+    /// Ask for a copy of the output's next frame, draw that, and wait for the
+    /// copy: what the frame came to, and the copy's pixels.
+    private func copyNextFrame(
+        as id: UInt64
+    ) throws -> (report: OutputFrameReport, pixels: RenderCorePixelCapture) {
         var capture: RenderCorePixelCapture?
         var completed = false
         try #require(
             core.requestFrameCopy(
-                1,
+                id,
                 FrameCopyRequest(
                     outputID: Self.outputID, width: Int32(Self.size), height: Int32(Self.size),
                     destination: .pixels)
-            ) { event in
-                switch event {
-                case .presented: events.append("presented")
-                case .unchanged: events.append("unchanged")
-                case .copied(let pixels):
-                    capture = pixels.flatMap { pixels in
-                        pixels.bytes().map {
-                            RenderCorePixelCapture(
-                                pixels: $0, width: pixels.width, height: pixels.height)
-                        }
+            ) { outcome in
+                if case .copied(let pixels?) = outcome {
+                    capture = pixels.bytes().map {
+                        RenderCorePixelCapture(
+                            pixels: $0, width: pixels.width, height: pixels.height)
                     }
-                    completed = true
-                case .failed: completed = true
                 }
+                completed = true
             })
-        try pass()
+        let publication = try #require(scene.publish())
+        var report: OutputFrameReport?
+        core.renderReady(backend: presenter, adopted: publication) { report = $0 }
         let deadline = ContinuousClock.now.advanced(by: .seconds(10))
         while !completed, ContinuousClock.now < deadline {
             core.pollCaptureWork()
         }
-        return (events, try #require(capture))
+        return (try #require(report), try #require(capture))
     }
 
     /// The presented target holds what the scene draws: 8-bit sRGB for sRGB

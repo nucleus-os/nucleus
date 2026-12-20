@@ -25,7 +25,7 @@ extension RenderCore {
 
     /// How many frames `outputID` has shown since it was attached: the number
     /// the latest one's copies carry.
-    package func shownFrame(outputID: UInt64) -> UInt64 { shownFrameCounts[outputID] ?? 0 }
+    func shownFrame(outputID: UInt64) -> UInt64 { shownFrameCounts[outputID] ?? 0 }
 
     package func attachOutputGeometry(
         outputID: UInt64,

@@ -96,7 +96,7 @@ private func onGrid(_ ns: UInt64, period: UInt64, phase: UInt64) -> Bool {
         func submit(_ id: UInt64, direct: Bool) {
             let submission = OutputSubmission(
                 outputID: 1, outputGeneration: initial.generation, submissionID: id,
-                acceptedNs: Clocks.start, shownFrame: id,
+                acceptedNs: Clocks.start,
                 contributions: direct
                     ? [.direct(clientSurfaceID: 7, content: nil, width: 800, height: 600)] : [],
                 compiledPipelines: 0)

@@ -11,13 +11,15 @@ CREATE PERFETTO TABLE nucleus_spans AS
 SELECT s.id, s.ts, s.dur, s.name, th.upid, tt.utid
 FROM slice s JOIN thread_track tt ON tt.id = s.track_id
 JOIN thread th ON th.utid = tt.utid
-WHERE s.dur >= 0 AND (s.name GLOB 'desktop.*' OR s.name GLOB 'renderer.*');
+WHERE s.dur >= 0
+  AND (s.name GLOB 'desktop.*' OR s.name GLOB 'renderer.*' OR s.name GLOB 'display.*');
 
 CREATE PERFETTO TABLE nucleus_events AS
 WITH stream AS (
   SELECT ts, upid, id, name, dur, NULL AS value FROM nucleus_spans
   WHERE name IN ('desktop.accept','desktop.flip','desktop.discard','desktop.sample',
-                 'desktop.surface_commit','desktop.apply','renderer.buffer_probe','renderer.buffer_import')
+                 'desktop.surface_commit','desktop.apply','renderer.buffer_probe','renderer.buffer_import',
+                 'display.commit')
   UNION ALL
   SELECT ts, upid, NULL, name, NULL, value FROM nucleus_points WHERE name GLOB 'frame.*'
 ), marked AS (
@@ -116,11 +118,17 @@ SELECT s.id AS request_id, m.upid, s.ts, s.dur, m.name, m.value
 FROM marked m JOIN slice s ON s.id=m.req
 WHERE m.ts>=s.ts AND m.ts<s.ts+s.dur;
 
--- The desktop accepts a frame after the renderer answers, so the reply's
--- request joins them, never their times. A request without an accepted
--- frame keeps its attempt and has no submission.
+-- The display commits a frame after the renderer drew it, and the desktop
+-- accepts it after that, so the request joins the three, never their times.
+-- A client buffer the display refuses has its request drawn again, and the
+-- last drawing is the one shown. A request without an accepted frame keeps
+-- its attempt and has no submission.
 CREATE PERFETTO TABLE nucleus_stages AS
-WITH requests AS (
+WITH commits AS (
+  SELECT upid, output, frame_request, max(dur) AS atomic_commit_ns
+  FROM nucleus_events WHERE name='display.commit' AND submission IS NOT NULL
+  GROUP BY upid, output, frame_request HAVING count(*)=1
+), requests AS (
   SELECT request_id, upid, ts, dur AS dispatch_ns,
        max(CASE WHEN name='frame.request_id' THEN value END) AS frame_request,
        max(CASE WHEN name='swift.renderer.request.output_id' THEN value END) AS output,
@@ -143,16 +151,22 @@ WITH requests AS (
        max(CASE WHEN name='swift.renderer.frame.damage_pixels' THEN value END) AS damage_pixels,
        max(CASE WHEN name='swift.renderer.frame.operations' THEN value END) AS operations,
        max(CASE WHEN name='swift.renderer.frame.fence_export_ns' THEN value END) AS fence_export_ns,
-       max(CASE WHEN name='swift.renderer.frame.atomic_commit_ns' THEN value END) AS atomic_commit_ns,
        sum(CASE WHEN name='swift.producer.paint.hit_ns' THEN value ELSE 0 END) AS paint_hit_ns,
        sum(CASE WHEN name='swift.producer.paint.miss_ns' THEN value ELSE 0 END) AS paint_miss_ns,
        sum(CASE WHEN name='swift.producer.shadow.hit_ns' THEN value ELSE 0 END) AS shadow_hit_ns,
        sum(CASE WHEN name='swift.producer.shadow.miss_ns' THEN value ELSE 0 END) AS shadow_miss_ns
   FROM nucleus_request_points GROUP BY request_id
+), attempts AS (
+  SELECT *, request_id = max(request_id) OVER (PARTITION BY upid,output,frame_request) AS last_drawing
+  FROM requests
 )
-SELECT r.*, f.generation, f.submission, f.direct, f.terminal, f.flip_ns, f.ready_margin_ns,
-       f.submit_to_flip_ns
-FROM requests r LEFT JOIN nucleus_frames f USING (upid,output,frame_request);
+SELECT r.*, c.atomic_commit_ns, f.generation, f.submission, f.direct, f.terminal, f.flip_ns,
+       f.ready_margin_ns, f.submit_to_flip_ns
+FROM attempts r
+LEFT JOIN nucleus_frames f ON f.upid=r.upid AND f.output=r.output
+  AND f.frame_request=r.frame_request AND r.last_drawing
+LEFT JOIN commits c ON c.upid=r.upid AND c.output=r.output
+  AND c.frame_request=r.frame_request AND r.last_drawing;
 
 -- Use the monotonic input and last verified flip to bound the search.
 -- Pass zero for an unknown visual. Multiple changed commits are ambiguous.
@@ -180,12 +194,19 @@ LEFT JOIN nucleus_frames f ON f.upid=c.upid AND f.output=c.output
 -- Per-output nearest-rank tails. Filter by a measured interval first for
 -- matched comparisons. Never pool across sessions or hardware.
 CREATE PERFETTO VIEW nucleus_stage_distributions AS
-WITH ranked AS (
-  SELECT upid,output,generation,name,value,
-         row_number() OVER (PARTITION BY upid,output,generation,name ORDER BY value) AS n,
+WITH shown AS (
+  SELECT * FROM nucleus_stages WHERE terminal='desktop.flip' AND flip_ns IS NOT NULL AND direct=0
+), samples AS (
+  SELECT s.upid,s.output,s.generation,p.name,p.value
+  FROM shown s JOIN nucleus_request_points p USING (request_id,upid)
+  WHERE p.name GLOB 'swift.renderer.frame.*_ns'
+  UNION ALL
+  SELECT upid,output,generation,'display.commit_ns',atomic_commit_ns
+  FROM shown WHERE atomic_commit_ns IS NOT NULL
+), ranked AS (
+  SELECT *, row_number() OVER (PARTITION BY upid,output,generation,name ORDER BY value) AS n,
          count(*) OVER (PARTITION BY upid,output,generation,name) AS total
-  FROM nucleus_stages JOIN nucleus_request_points USING (request_id,upid)
-  WHERE terminal='desktop.flip' AND flip_ns IS NOT NULL AND direct=0 AND name GLOB 'swift.renderer.frame.*_ns'
+  FROM samples
 )
 SELECT upid,output,generation,name,count(*) AS samples,
        min(CASE WHEN 100*n>=50*total THEN value END) AS p50,

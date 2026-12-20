@@ -66,39 +66,30 @@ struct RenderAnswerTests {
         #expect(turns.nextTurnDelay == nil)
     }
 
-    /// A copy learns of the frame that took it ahead of that frame's reply,
-    /// which is how the desktop tells the copies of two frames apart. Its
-    /// pixels follow once the GPU has them.
-    @Test func gpuDRM_aCopyHearsOfItsFrameBeforeTheReply() throws {
+    /// The reply to a frame names the copies the frame took. Their pixels
+    /// follow once the GPU has them, and each copy arrives once.
+    @Test func gpuDRM_aFramesReplyNamesTheCopiesItTook() throws {
         let fixture = try makeFixture()
         let desktop = fixture.desktop
         let turns = try #require(desktop.backend.renderService)
-        let display = try #require(desktop.server.layout.display(id: Self.outputID))
         for _ in 0..<3 { fixture.presentFrame() }
 
         var reports: [String] = []
-        desktop.onFrameReply = { _ in reports.append("reply") }
-        desktop.server.renderService?.requestFrameCopy(
-            desktop.server.makeRenderRequestID(),
+        let copy = desktop.wayland.copyFrame(
             RenderFrameCopy(
-                outputID: Self.outputID, width: 64, height: 36, destination: .pixels)
-        ) { event in
-            switch event {
-            case .presented, .unchanged: reports.append("shown")
-            case .copied(let pixels): reports.append("\(pixels?.width ?? 0) wide")
-            case .failed: reports.append("failed")
-            }
-        }
-        display.requestRedraw(.screencopy)
+                outputID: Self.outputID, width: 64, height: 36, destination: .pixels),
+            taken: { reports.append("taken") }
+        ) { reports.append("\($0?.pixels?.width ?? 0) wide") }
+        try #require(copy != nil)
         #expect(reports.isEmpty)
         fixture.presentFrame()
+        #expect(reports.first == "taken")
         let deadline = ContinuousClock.now + .seconds(10)
-        while reports.count < 3, ContinuousClock.now < deadline {
+        while reports.count < 2, ContinuousClock.now < deadline {
             turns.takeTurn()
             usleep(1_000)
         }
-        #expect(reports == ["shown", "reply", "64 wide"])
-        desktop.onFrameReply = nil
+        #expect(reports == ["taken", "64 wide"])
     }
 
     private func makeFixture() throws -> WaylandRouterTestFixture {

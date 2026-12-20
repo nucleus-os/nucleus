@@ -44,15 +44,14 @@ package struct LayerCopyRequest<Target> {
 
 extension RenderCore {
     /// Draw `request`'s layers as the adopted `publication` holds them and
-    /// copy them into its destination, without waiting for a frame. `onEvent`
-    /// reports only the outcome, `copied` or `failed`, and is never called
-    /// from this call. Returns whether the copy is under way, which one that
-    /// is refused or could not be drawn is not; see `requestFrameCopy` for
-    /// `id`.
+    /// copy them into its destination, without waiting for a frame.
+    /// `completion` gets the outcome, never from this call. Returns whether
+    /// the copy is under way, which one that is refused or could not be drawn
+    /// is not; see `requestFrameCopy` for `id`.
     package func copyLayers(
         _ id: UInt64, _ request: LayerCopyRequest<GPU.FrameTarget>,
         adopted publication: ScenePublication,
-        onEvent: @escaping (FrameCopyEvent) -> Void
+        completion: @escaping (FrameCopyOutcome) -> Void
     ) -> Bool {
         guard lockComposition == nil, !captureWorkStalled, let driver = frameDriver,
             outputTargets[request.outputID] != nil, request.width > 0, request.height > 0,
@@ -61,15 +60,14 @@ extension RenderCore {
             rejectCapture()
             return false
         }
-        // Events wait for the submission: a copy that fails before it is
-        // refused instead.
+        // A copy that fails before its submission is refused instead.
         let submission = LayerCopySubmission()
         let copy = PendingFrameCopy(
             id: id,
             request: FrameCopyRequest(
                 outputID: request.outputID, width: request.width, height: request.height,
                 destination: request.destination),
-            onEvent: { event in if submission.submitted { onEvent(event) } })
+            completion: { outcome in if submission.submitted { completion(outcome) } })
         var target = RenderTargetAssembly.make(
             OutputTargetMetadata(
                 outputId: request.outputID,
@@ -115,13 +113,13 @@ extension RenderCore {
         }
         guard let submitted, acceptGraphiteSubmission(submitted) else { return false }
         lastSubmittedSerial = serial
-        showFrameCopies(trackFrameCopies(recorded, serial: serial), event: nil)
+        showFrameCopies(trackFrameCopies(recorded, serial: serial))
         submission.submitted = true
         return inFlightFrameCopies[id] != nil
     }
 }
 
-/// Whether a layer copy is under way, before which its events are dropped.
+/// Whether a layer copy is under way, before which its outcome is dropped.
 private final class LayerCopySubmission {
     var submitted = false
 }

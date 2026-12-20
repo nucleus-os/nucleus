@@ -42,9 +42,26 @@ private final class CopyScene {
         return id
     }
 
-    /// The renderer's report for the copy `id`.
-    func event(_ event: RenderFrameCopyEvent, for id: UInt64) {
-        service.frameCopies[Int(id) - 1].onEvent(event)
+    /// The renderer is done with the copy `id`.
+    func finish(_ id: UInt64, _ outcome: RenderFrameCopyOutcome = .copied(nil)) {
+        service.frameCopies[Int(id) - 1].completion(outcome)
+    }
+
+    /// The reply to the output's frame `frame`, which took `ids`. Without a
+    /// submission it showed nothing new.
+    func reply(
+        taking ids: [UInt64], frame: UInt64 = 1, damage: [RenderCaptureRegion]? = nil,
+        submission: UInt64?, directScanout: Bool = false
+    ) {
+        scheduler.noteTaken(
+            RenderTakenCopies(ids: ids, frame: frame, damage: damage), outputID: Self.output,
+            submissionID: submission, directScanout: directScanout)
+    }
+
+    func present(_ submission: UInt64, at presentationNs: UInt64, sequence: UInt64 = 1) {
+        scheduler.notePresented(
+            outputID: Self.output, submissionID: submission, presentationNs: presentationNs,
+            sequence: sequence)
     }
 }
 
@@ -58,101 +75,106 @@ private final class CopyScene {
             calls.append(1)
             scene.scheduler.cancel(second)
         }
-        for id in [first, second] {
-            scene.event(.presented(directScanout: false, frame: 1, damage: nil), for: id)
-        }
-        scene.scheduler.noteSubmitted(outputID: CopyScene.output, submissionID: 1, frame: 1)
+        scene.reply(taking: [first, second], submission: 1)
         #expect(calls == [1])
         scene.scheduler.cancel(first)
     }
 
+    /// The last reply of an output that is gone names copies that failed with
+    /// it. The next output's copies, whose frames count from one again, wait
+    /// for their own.
     @Test func aReplacementOutputCannotInheritASubmission() throws {
         let scene = CopyScene()
         var calls = 0
         let old = scene.copy { calls += 1 }
-        scene.event(.presented(directScanout: false, frame: 9, damage: nil), for: old)
         scene.scheduler.outputRemoved(CopyScene.output)
         #expect(scene.delivered[old].map { $0 == nil } == true)
 
-        // The replacement counts its frames from one again, and the old
-        // binding's reply still comes.
         let next = scene.copy { calls += 1 }
-        scene.event(.presented(directScanout: false, frame: 1, damage: nil), for: next)
-        scene.event(.copied(nil), for: next)
-        scene.scheduler.noteSubmitted(outputID: CopyScene.output, submissionID: 1, frame: 9)
-        scene.scheduler.notePresented(
-            outputID: CopyScene.output, submissionID: 1, presentationNs: 1_000, sequence: 1)
+        scene.finish(next)
+        scene.reply(taking: [old], frame: 9, submission: 1)
+        scene.present(1, at: 1_000)
         #expect(scene.delivered[next] == nil)
         #expect(calls == 0)
 
-        scene.scheduler.noteSubmitted(outputID: CopyScene.output, submissionID: 2, frame: 1)
-        scene.scheduler.notePresented(
-            outputID: CopyScene.output, submissionID: 2, presentationNs: 2_000, sequence: 1)
+        scene.reply(taking: [next], submission: 2)
+        scene.present(2, at: 2_000)
         let delivered = try #require(scene.delivered[next] ?? nil)
         #expect(delivered.presentation?.presentationNs == 2_000)
         #expect(calls == 1)
     }
 
-    @Test func aCopyCarriesThePresentationOfTheFrameThatTookIt() throws {
+    /// The pixels can be in place before the reply, after it, or after the
+    /// flip. Each order delivers once, with the frame's own presentation.
+    @Test(arguments: 0..<3)
+    func aCopyCarriesThePresentationOfTheFrameThatTookIt(copiedAfter step: Int) throws {
         let scene = CopyScene()
         var taken = 0
         let id = scene.copy { taken += 1 }
         #expect(scene.server.layout.display(id: CopyScene.output)?.clock.hasDemand == true)
 
-        scene.event(.presented(directScanout: true, frame: 1, damage: nil), for: id)
-        scene.event(.copied(nil), for: id)
+        if step == 0 { scene.finish(id) }
         #expect(taken == 0)
-        scene.scheduler.noteSubmitted(outputID: CopyScene.output, submissionID: 7, frame: 1)
+        scene.reply(taking: [id], submission: 7, directScanout: true)
         #expect(taken == 1)
+        if step == 1 { scene.finish(id) }
         #expect(scene.delivered[id] == nil)
 
-        scene.scheduler.notePresented(
-            outputID: CopyScene.output, submissionID: 7, presentationNs: 5_000, sequence: 31)
+        scene.present(7, at: 5_000, sequence: 31)
+        if step == 2 {
+            #expect(scene.delivered[id] == nil)
+            scene.finish(id)
+        }
         let delivered = try #require(scene.delivered[id] ?? nil)
         #expect(
             delivered.presentation == FrameCopyPresentation(sequence: 31, presentationNs: 5_000))
         #expect(delivered.directScanout)
+        #expect(taken == 1)
     }
 
     /// A frame's reply can come after its copy is ready and after an earlier
-    /// frame flips: only its own submission times it. A copy whose frame
-    /// never had a reply fails at the next one.
+    /// frame flips: only its own submission times it.
     @Test func aCopyCannotBorrowAnotherFramesTime() throws {
         let scene = CopyScene()
-        let lost = scene.copy()
-        scene.event(.presented(directScanout: false, frame: 2, damage: nil), for: lost)
-        scene.event(.copied(nil), for: lost)
         let id = scene.copy()
-        scene.event(.presented(directScanout: false, frame: 3, damage: nil), for: id)
-        scene.event(.copied(nil), for: id)
-
-        scene.scheduler.noteSubmitted(outputID: CopyScene.output, submissionID: 1, frame: 1)
-        scene.scheduler.notePresented(
-            outputID: CopyScene.output, submissionID: 1, presentationNs: 1_000, sequence: 10)
+        scene.finish(id)
+        scene.present(1, at: 1_000, sequence: 10)
         #expect(scene.delivered.isEmpty)
 
-        scene.scheduler.noteSubmitted(outputID: CopyScene.output, submissionID: 3, frame: 3)
-        #expect(scene.delivered[lost].map { $0 == nil } == true)
-        scene.scheduler.notePresented(
-            outputID: CopyScene.output, submissionID: 3, presentationNs: 2_000, sequence: 11)
+        scene.reply(taking: [id], frame: 3, submission: 3)
+        scene.present(2, at: 1_500, sequence: 11)
+        #expect(scene.delivered.isEmpty)
+        scene.present(3, at: 2_000, sequence: 12)
         let delivered = try #require(scene.delivered[id] ?? nil)
         #expect(
-            delivered.presentation == FrameCopyPresentation(sequence: 11, presentationNs: 2_000))
+            delivered.presentation == FrameCopyPresentation(sequence: 12, presentationNs: 2_000))
+    }
+
+    /// A copy that fails before its frame's reply is over: the reply names it
+    /// to no effect.
+    @Test func aReplyNamingAFailedCopyDoesNothing() {
+        let scene = CopyScene()
+        var taken = 0
+        let id = scene.copy { taken += 1 }
+        scene.finish(id, .failed)
+        #expect(scene.delivered[id].map { $0 == nil } == true)
+        scene.reply(taking: [id], submission: 1)
+        scene.present(1, at: 1_000)
+        #expect(taken == 0)
+        #expect(scene.delivered[id].map { $0 == nil } == true)
     }
 
     /// A frame that draws nothing new copies what the output shows: its
     /// latest presentation.
     @Test func anUnchangedFrameCarriesTheShownPresentation() throws {
         let scene = CopyScene()
-        scene.scheduler.notePresented(
-            outputID: CopyScene.output, submissionID: 1, presentationNs: 9_000, sequence: 4)
+        scene.present(1, at: 9_000, sequence: 4)
         var taken = 0
         let id = scene.copy { taken += 1 }
-        scene.event(.unchanged(frame: 1), for: id)
-        #expect(taken == 0)
-        scene.scheduler.noteUnchanged(outputID: CopyScene.output)
+        scene.reply(taking: [id], submission: nil)
         #expect(taken == 1)
-        scene.event(.copied(nil), for: id)
+        #expect(scene.delivered[id] == nil)
+        scene.finish(id)
         let delivered = try #require(scene.delivered[id] ?? nil)
         #expect(delivered.presentation == FrameCopyPresentation(sequence: 4, presentationNs: 9_000))
     }
@@ -161,9 +183,8 @@ private final class CopyScene {
     @Test func aDiscardedPresentationDeliversWithoutOne() throws {
         let scene = CopyScene()
         let id = scene.copy()
-        scene.event(.presented(directScanout: false, frame: 1, damage: nil), for: id)
-        scene.scheduler.noteSubmitted(outputID: CopyScene.output, submissionID: 5, frame: 1)
-        scene.event(.copied(nil), for: id)
+        scene.reply(taking: [id], submission: 5)
+        scene.finish(id)
         scene.scheduler.noteDiscarded(outputID: CopyScene.output, submissionID: 5)
         let delivered = try #require(scene.delivered[id] ?? nil)
         #expect(delivered.presentation == nil)
@@ -175,8 +196,8 @@ private final class CopyScene {
         let cancelled = scene.copy()
         scene.scheduler.cancel(cancelled)
         #expect(scene.service.cancelledFrameCopies == [cancelled])
-        scene.event(.presented(directScanout: false, frame: 1, damage: nil), for: cancelled)
-        scene.event(.copied(nil), for: cancelled)
+        scene.reply(taking: [cancelled], submission: nil)
+        scene.finish(cancelled)
 
         let removed = scene.copy()
         scene.scheduler.outputRemoved(CopyScene.output)
@@ -191,7 +212,7 @@ private final class CopyScene {
         let scene = CopyScene()
         let id = scene.copy()
         #expect(scene.delivered.isEmpty)
-        scene.event(.failed, for: id)
+        scene.finish(id, .failed)
         #expect(scene.delivered[id].map { $0 == nil } == true)
         scene.scheduler.cancel(id)
         #expect(scene.service.cancelledFrameCopies.isEmpty)
@@ -241,7 +262,7 @@ private final class CopyScene {
             pixels: [1, 2, 3, 255], width: 1, height: 1, x: 8, y: 7, generation: 1)
         #expect(!scene.scheduler.refreshCursor(on: CopyScene.output))
         #expect(scene.service.releasedFrameCopies.last?.cursor == image)
-        scene.event(.presented(directScanout: false, frame: 1, damage: []), for: id)
+        scene.reply(taking: [id], damage: [], submission: 1)
         image = nil
         #expect(!scene.scheduler.refreshCursor(on: CopyScene.output))
         #expect(scene.service.releasedFrameCopies.count == 2)
@@ -253,11 +274,9 @@ private final class CopyScene {
         let scene = CopyScene()
         let id = scene.copy()
         let changed = [RenderCaptureRegion(x: 1, y: 2, width: 3, height: 4)]
-        scene.event(.presented(directScanout: false, frame: 8, damage: changed), for: id)
-        scene.scheduler.noteSubmitted(outputID: CopyScene.output, submissionID: 1, frame: 8)
-        scene.event(.copied(nil), for: id)
-        scene.scheduler.notePresented(
-            outputID: CopyScene.output, submissionID: 1, presentationNs: 1, sequence: 1)
+        scene.reply(taking: [id], frame: 8, damage: changed, submission: 1)
+        scene.finish(id)
+        scene.present(1, at: 1)
         let delivered = try #require(scene.delivered[id] ?? nil)
         #expect(delivered.frame == 8)
         #expect(delivered.damage(since: 7) == changed)

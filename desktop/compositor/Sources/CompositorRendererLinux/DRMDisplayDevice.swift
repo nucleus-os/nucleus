@@ -4,6 +4,7 @@ import Glibc
 import CompositorDrmC
 package import NucleusRendering
 internal import Renderer
+import Tracy
 
 /// One output topology generation: its KMS pipeline, its cursor, and the
 /// commit awaiting its flip.
@@ -18,6 +19,16 @@ final class DisplayBinding {
         let clientFillsOutput: Bool
     }
 
+    /// A frame the kernel accepted, until it flips.
+    struct AcceptedFrame {
+        let submissionID: UInt64
+        let acceptedNs: UInt64
+        /// The composed frame's serial, and the fence that signals it drawn.
+        /// Nil for a client's buffer.
+        let composedSerial: UInt64?
+        let drawn: DiagnosticSyncFile?
+    }
+
     let outputID: UInt64
     /// Names the binding in flips and replies, so one that outlives it is
     /// told from its replacement's.
@@ -25,9 +36,13 @@ final class DisplayBinding {
     let drm: DrmOutput
     let cursorPlane: DrmCursorPlane?
     var cursor = CursorPresentation()
+    /// Nil while no frame is being drawn.
     var frame: FrameState?
+    /// Another frame was asked for while one was being drawn, and waits to
+    /// hear that it can be asked for again.
+    var refusedFrame = false
     /// The frame whose flip is next.
-    var pending: (submissionID: UInt64, composedSerial: UInt64?)?
+    var pending: AcceptedFrame?
     var presentationEvents = DrmPresentationEventState()
 
     init(outputID: UInt64, generation: UInt64, drm: DrmOutput, cursorPlane: DrmCursorPlane?) {
@@ -215,36 +230,70 @@ final class DisplayBinding {
 
     /// Settle what `outputID` shows besides the scene of its next frame: the
     /// cursor and where it goes, and whether that or a capture needs a frame
-    /// by itself. Nil while the output takes no commit. `finishFrame` ends it.
+    /// by itself. Nil while the output takes no commit or another of its
+    /// frames is being drawn; `onReady` follows. `finishFrame` ends it.
     func beginFrame(
-        outputID: UInt64, cursor: OutputCursor?, candidate: ScanoutCandidate?
+        outputID: UInt64, requestID: UInt64, cursor: OutputCursor?, candidate: ScanoutCandidate?
     ) -> ScanoutFrameRequest? {
         guard state.admitsPresentation, let binding = bindings[outputID],
             binding.drm.lifecycleState.admitsScanoutCommit
         else { return nil }
+        guard binding.frame == nil else {
+            binding.refusedFrame = true
+            return nil
+        }
         // A locked output takes no promotion and still shows its cursor.
         let plan = binding.cursor.plan(cursor) { binding.cursorPlane?.prepare($0) }
         binding.frame = .init(
             cursor: cursor, cursorPlan: plan,
             clientFillsOutput: candidate?.clientFillsOutput ?? false)
         return ScanoutFrameRequest(
-            outputID: outputID,
+            outputID: outputID, generation: binding.generation, requestID: requestID,
             cursor: CursorComposition(previous: binding.cursor.composed, image: plan.image),
             wantsPresent: binding.cursor.needsPresent(of: cursor)
                 || writebackRequests[outputID] != nil,
             candidate: candidate)
     }
 
-    func finishFrame(outputID: UInt64) { bindings[outputID]?.frame = nil }
+    /// Nothing more comes of `request`. A binding that replaced the one it was
+    /// for has its own frame, which this leaves alone.
+    func finishFrame(_ request: ScanoutFrameRequest) {
+        guard let binding = bindings[request.outputID], binding.generation == request.generation
+        else { return }
+        binding.frame = nil
+        guard binding.refusedFrame else { return }
+        binding.refusedFrame = false
+        // After a commit, its flip says so.
+        if state.admitsPresentation, binding.drm.lifecycleState.admitsScanoutCommit {
+            onReady?(binding.outputID, binding.generation)
+        }
+    }
 
     /// Commit `offer` to its output's planes, with the cursor `beginFrame`
     /// settled. An accepted frame flips later. A refused one leaves the output
-    /// as it was.
+    /// as it was, as does one drawn for a binding that is gone.
     func show(_ offer: ScanoutOffer) -> ScanoutAnswer {
+        let zone = Trace.beginZone("display.commit")
+        defer { zone.end() }
+        let answer = commit(offer)
+        if Trace.enabled {
+            Trace.plot("frame.request_id", offer.requestID)
+            Trace.plot("frame.output", offer.outputID)
+            switch answer {
+            case .accepted(let accepted): Trace.plot("frame.submission", accepted.submissionID)
+            // A closed set of reasons, none of which names a client.
+            case .refused(let reason): Trace.plot("frame.refusal.\(reason)", UInt64(1))
+            }
+        }
+        return answer
+    }
+
+    private func commit(_ offer: ScanoutOffer) -> ScanoutAnswer {
         let outputID = offer.outputID
-        guard state.admitsPresentation, let binding = bindings[outputID],
-            let frame = binding.frame
-        else {
+        guard let binding = bindings[outputID], binding.generation == offer.generation else {
+            return .refused("binding")
+        }
+        guard state.admitsPresentation, let frame = binding.frame else {
             // Composition carries the capture a client's buffer does not.
             if !offer.isClientBuffer { noteWritebackCommitted(outputID, accepted: false) }
             return .refused("authorization")
@@ -309,7 +358,10 @@ final class DisplayBinding {
             submissionID: nextSubmissionID, acceptedNs: rendererMonotonicNowNs(),
             showsCursorOnPlane: cursor.reservation != nil)
         nextSubmissionID += 1
-        binding.pending = (accepted.submissionID, offer.composedSerial)
+        binding.pending = .init(
+            submissionID: accepted.submissionID, acceptedNs: accepted.acceptedNs,
+            composedSerial: offer.composedSerial,
+            drawn: offer.isClientBuffer ? nil : DiagnosticSyncFile(duplicating: fence))
         return .accepted(accepted)
     }
 
@@ -322,11 +374,12 @@ final class DisplayBinding {
     }
 
     /// Commit `outputID`'s cursor plane alone, showing `image`. Returns false
-    /// when the output is mid-flip, not yet scanning out, or the kernel
-    /// rejects the commit.
+    /// when the output is mid-flip or not yet scanning out, a frame being
+    /// drawn carries the cursor settled for it, or the kernel rejects the
+    /// commit.
     package func commitCursor(_ image: OutputCursor?, outputID: UInt64) -> Bool {
         guard state.admitsPresentation,
-            let binding = bindings[outputID],
+            let binding = bindings[outputID], binding.frame == nil,
             binding.drm.lifecycleState == .active,
             !staleBindings.contains(outputID), binding.cursor.canCommitPlaneAlone(image),
             let plane = binding.cursorPlane
@@ -391,7 +444,9 @@ final class DisplayBinding {
                 time: time,
                 // One flip is in flight per output, so the committed VRR state
                 // is the completed flip's.
-                variableRefresh: binding.drm.vrr.enabled))
+                variableRefresh: binding.drm.vrr.enabled,
+                acceptedNs: pending.acceptedNs,
+                renderCompleteNs: pending.drawn?.signalTimestampNs()))
     }
 
     // MARK: - Writeback
