@@ -123,8 +123,8 @@ package struct PresentationClock: Sendable {
     /// outlier can keep rejecting ready damage. Wake-up still covers the max.
     private var historyCostNs: UInt64 = 0
     /// After a quiet second, keep the old costs for waking and for the
-    /// first target. Once a frame presents, cap admission at this burst's
-    /// peak plus the margin until the old samples leave the window.
+    /// first target. Cap admission at the peak since idle or recovery,
+    /// plus the margin. The historical estimate can still be cheaper.
     private var burstPeakNs: UInt64?
     package var admissionCostNs: UInt64 {
         guard let peak = burstPeakNs else { return historyCostNs }
@@ -451,12 +451,28 @@ package struct PresentationClock: Sendable {
             if !variableRefresh, startsBurst {
                 burstPeakNs = costNs
             } else if let peak = burstPeakNs {
-                burstPeakNs = max(peak, costNs)
+                burstPeakNs = recoveredPeak(after: peak) ?? max(peak, costNs)
             }
         } else {
             burstPeakNs = nil
         }
         arm(nowNs: nowNs)
+    }
+
+    /// Cold GPU work can take a whole refresh, then fall to a fraction
+    /// of one. Require four consecutive cheap samples before retiring
+    /// that peak for admission. Keep all samples for the wake deadline.
+    private func recoveredPeak(after peak: UInt64) -> UInt64? {
+        let samples = 4
+        guard peak >= refreshNs, recentCostsNs.count >= samples else { return nil }
+        var maximum: UInt64 = 0
+        for offset in 1...samples {
+            let index = (nextCostIndex + Self.costWindow - offset) % Self.costWindow
+            let cost = recentCostsNs[index]
+            guard cost <= refreshNs / 4 else { return nil }
+            maximum = max(maximum, cost)
+        }
+        return maximum
     }
 
     /// The committed frame flipped without a usable timestamp: the grid keeps

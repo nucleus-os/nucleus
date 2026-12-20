@@ -916,7 +916,10 @@ everything in the frame is sampled at that presentation's time.
   On a fixed grid, a start more than one second after the preceding
   flip uses the full historical estimate. Once that frame presents with
   known readiness, cap admission at the slowest scheduled-to-ready cost
-  since that idle interval plus 1 ms. Keep the wake history intact.
+  since that idle interval plus 1 ms. If the peak reaches a full
+  refresh, [four consecutive costs](../graphics/native-render-qualification.md#cadence-after-gpu-recovery)
+  each at most a quarter refresh establish recovery. Restart the peak
+  at the largest of those four. Keep the wake history intact.
   Timestamped updates use the same boundary when calculating their
   earliest start. A mode change, resume or missing readiness clears
   the cap. See the [physical comparison](../graphics/native-render-qualification.md#live-admission-after-idle).

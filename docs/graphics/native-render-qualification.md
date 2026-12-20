@@ -1506,6 +1506,50 @@ Memory was at 405 MHz throughout the sampled pre-burst intervals.
 One session each cannot establish an energy saving. The trigger aids
 recovery after misses. First presentation still needs advance demand.
 
+##### Cadence after GPU recovery
+
+After idle the first few cold frames can cost a full refresh. Their
+peak kept the scheduler selecting the second refresh even after GPU
+execution fell below 1 ms. Keep the historical wake lead, the first
+admission after idle and the 1 ms margin. Once the burst peak reaches
+one period, replace it with the maximum of four consecutive
+scheduled-to-ready costs each at most a quarter period. A new costly
+frame raises the peak immediately.
+
+Replay the four clock policies, input sweep and three strip sessions
+above with the same fixed-grid calculation as [admission after idle](#admission-after-idle).
+The preceding rule reproduced the target and scheduled start of 5527
+of 5664 updates. Some recordings predate that rule. Among exact matches,
+three samples below or equal to half a period would introduce a miss.
+Four at most a quarter period advanced 257 targets with a minimum
+modeled margin of 1.55 ms.
+
+Repeat the physical strip test with the same lease triggers, floors
+and hold. Match rounds 3, 5 and 7 against the preceding session as its
+first burst was already warm. Each row covers 93 intervals and excludes
+the three initial updates from readiness counts. A gap exceeds 12.5 ms.
+
+| Unkeyed rounds | Second-refresh targets | Gaps | Late ready | Median interval ms | Mean span ms | Mean board W over 8 s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Burst peak | 93 | 53 | 8 | 15.71 | 422.13 | 33.51 |
+| Recovery | 26 | 20 | 8 | 8.33 | 324.90 | 32.45 |
+
+Replaying recovery on its own trace reproduced all 256 targets.
+Across all four unkeyed bursts, targeting the next refresh resumed
+on updates 10, 10, 11 and 11. All 90 advanced frames met readiness
+by at least 2.48 ms. Their longest presentation interval was 8.357 ms.
+The matched keyed rounds had no gaps or late frames in either session.
+The first-second unkeyed board means were 38.23 and 36.42 W. These
+single sessions cannot establish a power saving.
+
+All three matched cold first updates missed readiness in both sessions.
+On the recovery run only 2.14–6.85 ms elapsed from the client's observed
+surface commit to latch. Moving the lease request to that commit would
+give less warning than the [input sweep](#input-lead-on-physical-output)
+found effective. For first-frame work, measure clients that queue a
+future presentation timestamp and compare their actual lead with
+immediate damage before extending the lease to more redraws.
+
 ### Moving the physical output
 
 Move the monitor to the RTX 4090 while keeping Niri's renderer on the

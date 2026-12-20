@@ -255,6 +255,39 @@ import Testing
         #expect(clock.targetLeadNs == 14_000_000)
     }
 
+    @Test(arguments: [0, PresentationClock.costWindow - 8])
+    func recoveryAdmitsTheNextRefreshWithoutDelayingWake(warmup: Int) throws {
+        var clock = Self.clock()
+        var phase = Self.flip
+        func present(_ cost: UInt64, idle: Bool = false) throws {
+            clock.request(.surfaceDamage, nowNs: phase + (idle ? 2_000_000_000 : 0))
+            let tick = try #require(clock.nextTickNs)
+            let started = clock.tick(nowNs: tick)
+            let target = try #require(started)
+            _ = clock.submitted(nowNs: tick, compiledPipelines: 0)
+            phase = tick + cost <= target ? target : target + Self.refresh
+            clock.presented(atNs: phase, readyNs: tick + cost, nowNs: phase)
+        }
+        for _ in 0..<warmup { try present(Self.margin) }
+        try present(Self.refresh, idle: true)
+        try present(Self.refresh)
+        let quarter = Self.refresh / 4
+        let cheap = Self.margin
+        for cost in [cheap, cheap, cheap, quarter + 1, cheap, quarter, cheap] {
+            try present(cost)
+            let target = clock.target(composingNoEarlierThan: phase + 2 * Self.margin)
+            #expect(target == phase + 2 * Self.refresh)
+        }
+        try present(Self.margin)
+        #expect(clock.targetLeadNs == quarter + Self.margin)
+        #expect(clock.leadNs == Self.refresh)
+        let next = clock.schedule(composingNoEarlierThan: phase + 2 * Self.margin)
+        #expect(next.targetNs == phase + Self.refresh)
+        #expect(next.tickNs == phase + 2 * Self.margin)
+        try present(Self.refresh)
+        #expect(clock.targetLeadNs == Self.refresh - Self.margin)
+    }
+
     @Test func anOverrunUsesAvailableTimeWithoutSkippingTheNextVblank() {
         var clock = Self.clock()
         let vblank = Self.flip + Self.refresh
