@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/nucleus-os/nucleus/collider/internal/acquire"
+	"github.com/nucleus-os/nucleus/collider/internal/cache"
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/winroot"
@@ -77,5 +78,25 @@ func setupWindows(cmd *cobra.Command, workspace string, facts []plan.Fact, insta
 		return err
 	}
 	fmt.Fprintf(out, "\nInstalling Swift %s\n", baseline.Windows.Swift.Version)
-	return run(cmd, workspace, installer, "/quiet", "/norestart")
+	if err := run(cmd, workspace, installer, "/quiet", "/norestart"); err != nil {
+		return fmt.Errorf("install Swift: %w", err)
+	}
+	// The survey above read the host before the installer ran.
+	installation, err := winroot.Locate(baseline)
+	if err != nil {
+		return err
+	}
+	account, err := cache.Root()
+	if err != nil {
+		return err
+	}
+	held, err := installation.Observe(winroot.Swift, filepath.Join(account, winroot.Records))
+	if err != nil {
+		return fmt.Errorf("the installer ended without the toolchain: %w", err)
+	}
+	if declared := baseline.Windows.Swift.Fact(); held != declared {
+		return fmt.Errorf("the installed Swift toolchain is %s, and the role declares %s", held, declared)
+	}
+	fmt.Fprintf(out, "Installed Swift %s: ok\n", held)
+	return nil
 }

@@ -35,6 +35,10 @@ const (
 	WindowsSDK = "windows-sdk"
 )
 
+// Records is the directory of the account's cache that keeps the trees'
+// digests.
+const Records = "windows-trees"
+
 // Tools are the trees every compile and link reads.
 var Tools = []string{Swift, Toolset, WindowsSDK}
 

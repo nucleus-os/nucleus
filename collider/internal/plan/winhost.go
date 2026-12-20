@@ -45,7 +45,7 @@ func windowsTrees() func(role.Baseline, string) (string, error) {
 			}
 			var account string
 			if account, read.err = cache.Root(); read.err == nil {
-				read.fact, read.err = installation.Observe(name, filepath.Join(account, "windows-trees"))
+				read.fact, read.err = installation.Observe(name, filepath.Join(account, winroot.Records))
 			}
 		})
 		return read.fact, read.err
