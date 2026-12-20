@@ -1,9 +1,9 @@
 # Windows Vulkan app host plan
 
-Status: active. Phase 1 is next. No part of the host, its build role or the
+Status: active. Phase 1 is in progress. No part of the host, its build role or the
 static SDK needs the downstream engine core. Linux already cross-compiles
 and runs the [development experiments](../../graphics/native-render-qualification.md#windows-graphics-experiments)
-under Proton. Settle the [builder](#open-decision) before Phase 1.
+under Proton. The [native role](#builder) builds every Windows product.
 
 ## Invariant
 
@@ -68,7 +68,7 @@ A Proton failure leaves native Windows execution available.
   Setup checks the tools for the selected builder and reports missing
   components before compilation.
 - **Isolation.** Acquire inputs on the host. Run native Windows builds in
-  an AppContainer and Linux builds in Collider's Linux sandbox. Both work
+  a less-privileged AppContainer and Linux builds in Collider's Linux sandbox. Both work
   offline with declared inputs. Run host generators and Swift macros on
   the builder. Keep tools that require Windows on the native role.
 - **Clean machines.** A fresh GitHub-hosted runner is also a machine that has
@@ -79,57 +79,33 @@ A Proton failure leaves native Windows execution available.
   points, so it is the permitted use of that convention. Every first-party C++
   seam still uses `std::function`.
 
-## Open decision
+## Builder
 
-Choose which machine builds the Windows products. The phases below assume
-the first.
+Windows products come from the native `windows-x86_64` role. Collider runs on
+Windows and uses the toolset of the Visual Studio a hosted Windows runner
+already carries. On a Linux workstation the same Windows Collider runs under
+Proton, with the toolchains installed there under their own licenses.
 
-- **A native Windows role.** Collider itself runs on Windows, with its own
-  launcher, isolation and toolchain checks. The tools are the ones Swift and
-  Microsoft support.
-- **The Linux role.** It cross-compiles every Windows product in its existing
-  environment. A hosted Windows runner executes those exact bytes and builds
-  the SDK's consumer with the stock Windows toolchain, and Proton executes
-  the same bytes on a workstation. Collider needs no Windows port beyond a
-  test runner, and local and hosted builds share products. Each Linux builder
-  then has to acquire Microsoft's SDK under its license, and Swift's Linux
-  toolchain does not officially target Windows.
+Wine has the kernel facilities Collider needs: file locks, symbolic links,
+atomic renames and jobs that end a whole process tree. It has no
+AppContainer, so the Linux sandbox around Proton withholds the network there.
+Nothing there limits what one action reads, so a build under Proton has keys
+of its own, is never published and cannot show that a recipe is hermetic.
 
-A cross-built SDK archive links and passes in a client built on Windows. A
-Linux-built archive of the portable stack, NucleusUI included, went into the
-planned package and hosted Windows runners built a client of it with the
-stock Swift 6.4.4 toolchain, in debug and release without flags:
+A cross-built archive also works. A Linux-built archive of the portable
+stack, NucleusUI included, links into a client built by the stock Swift 6.4.4
+toolchain on Windows and passes 800 runs across debug and release, with
+Visual Studio 2022 and 2026. The native role is chosen because Microsoft's
+[Build Tools terms](https://visualstudio.microsoft.com/license-terms/vs2026-ga-diagnostic-buildtools/)
+limit build machines to ones the licensee owns, has hosted on Azure, or has an
+outsourcer dedicate to it, and do not say whether a hosted Linux runner that
+downloads the toolset qualifies. They also forbid sharing the software, so no
+public store or cache holds it.
 
-| Client | Visual Studio 2022 | Visual Studio 2026 |
-| --- | --- | --- |
-| Swift alone | 400 of 400 runs pass, with the C++ client below | 400 of 400 runs pass |
-| C++ passing strings, vectors, callbacks and exceptions to the archive | Passes | Does not compile |
-
-Visual Studio 2026's C++ library requires Clang 22 and Swift 6.4.4 has an
-older one, so every C++ standard header fails there, with or without Nucleus.
-A Swift program that only imports `CxxStdlib` compiles once
-`_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH` is defined. Build Windows products
-with the 14.44 toolset. The archive held no Skia, window host or
-GPU code, so those remain unproven.
-
-The license leaves one question open. This is a reading of Microsoft's text,
-not legal advice:
-
-- The [Build Tools terms](https://visualstudio.microsoft.com/license-terms/vs2026-ga-diagnostic-buildtools/)
-  require a license to a Visual Studio product, and the
-  [Community terms](https://visualstudio.microsoft.com/license-terms/vs2026-ga-community/)
-  let any organization develop applications under approved open source
-  licenses. Their separate exception for open source dependencies covers
-  third-party code only.
-- Neither those terms nor the [Windows SDK's](https://learn.microsoft.com/en-us/legal/windows-sdk/license)
-  were found to require a Windows build machine.
-- Build machines must be owned by the licensee, hosted on Microsoft Azure for
-  the licensee, or run by its outsourcer and dedicated to it. The terms do not
-  say whether a runner GitHub hosts qualifies. A workstation does.
-- Sharing the software is forbidden, so no public store or cache may hold it.
-
-Choosing the Linux role therefore means accepting that a hosted Linux runner
-qualifies, or getting Microsoft's answer first.
+Build with the 14.44 toolset of Visual Studio 2022. The C++ library of Visual
+Studio 2026 requires Clang 22 and Swift 6.4.4 has an older one, so every C++
+standard header fails there, with or without Nucleus. A client without C++ of
+its own builds with either.
 
 ## Linux development checks
 
@@ -186,13 +162,28 @@ Collider builds, runs, and tests on Windows:
   producer; one that differs keys what it builds by what it has and keeps the
   results local, and a machine without the Build Tools or the toolchain fails
   with what it lacks.
-- **Environment.** Build actions get the toolset's environment (`INCLUDE`,
-  `LIB`, `LIBPATH`, and `PATH`) captured once from `vcvarsall.bat x64` per
-  command, rather than inheriting a developer prompt.
-- **Isolation.** Actions marked isolated run in an AppContainer without
-  network capabilities, created through `golang.org/x/sys/windows` with
-  access granted to the action's inputs and workspace only: the counterpart of
-  the Linux role's `bwrap` sandbox.
+- **Toolchain trees.** The role keys on content. `roles.json` declares the
+  SHA-256 digest of each tree an action reads: the Swift toolchain and
+  Windows SDK that Collider unpacks from swift.org's pinned installer, the
+  MSVC toolset, and the Windows SDK's headers and libraries. Collider hashes
+  the two Microsoft trees where the machine holds them and never copies them
+  to a store. A toolset serviced under an unchanged version then changes the
+  digest and is caught. The system's own DLLs stay the host's, and the role
+  declares the Windows build, as the macOS role does.
+- **Environment.** An action's environment is exactly what its recipe
+  declares. `INCLUDE`, `LIB` and `PATH` name the declared trees, and nothing
+  comes from a developer prompt, the registry or the account.
+- **Isolation.** Every compile, link, package and isolated test action runs
+  in a less-privileged AppContainer, the counterpart of the Linux role's root
+  and the macOS role's profile. It has no network capability, reads the
+  declared trees, sources and products, and writes its own scratch and output
+  directories. An ordinary AppContainer is not enough: it reads all of
+  Program Files, so an undeclared tool there would go unnoticed. A recipe
+  that reads something undeclared fails and names the path.
+- **Reproduction.** Outputs hold no clock, checkout path or account name:
+  deterministic COFF and PE timestamps, mapped source prefixes and relative
+  PDB names. CI's reproduction job builds the role's products twice from
+  different checkout paths and compares the bytes.
 - **Setup.** `collider setup` reports what differs from the role, and
   `--install` installs the pinned Swift toolchain after verifying its
   installer and the Build Tools workload through the Visual Studio installer.
@@ -208,7 +199,9 @@ Collider builds, runs, and tests on Windows:
 Gate: the `collider` check passes on a GitHub-hosted Windows runner; a
 fixture package with a C++ target over the MSVC STL, Swift/C++
 interoperability in both directions, and a Swift macro in its graph builds in
-the AppContainer, cannot reach the network there, and its tests pass with
+the AppContainer, where reads of an undeclared Program Files tool, the
+account's files and the network all fail, and reproduces byte for byte from a
+second checkout path; its tests pass with
 MSVC runtime validation, as `test.fixture.windows-x86_64` in protected-main
 CI; and on the dual-boot installation the same task is fetched unchanged when
 its toolchains match the role, and builds under a local key when they do not.

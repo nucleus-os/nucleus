@@ -82,7 +82,7 @@ with Xcode 27.3, on 2026-12-19, before Phase 1 froze any layout.
 Proton needed local replacements for functions it lacks, so its result
 does not qualify native Windows.
 
-[Native Windows](../platforms/windows/windows-vulkan-app-host-plan.md#open-decision)
+[Native Windows](../platforms/windows/windows-vulkan-app-host-plan.md#builder)
 runs a client of the same stack without a stall in 800 runs.
 
 ## Phase 1 — Build the SDK's objects once on every role
