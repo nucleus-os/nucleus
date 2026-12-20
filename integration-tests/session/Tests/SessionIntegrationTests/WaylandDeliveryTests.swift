@@ -28,14 +28,18 @@ func monotonicNS() -> UInt64 {
     return UInt64(t.tv_sec) * 1_000_000_000 + UInt64(t.tv_nsec)
 }
 
-/// One real SHM toplevel. All timing observations come from the public
-/// socket, kernel input devices and the session's normal frame counters.
+/// One real toplevel over shared memory, or over images the GPU drew. All
+/// timing observations come from the public socket, kernel input devices and
+/// the session's normal frame counters.
 @MainActor
 final class DeliveryClient {
     private let peer: WaylandSocketPeer
     private var inbox: [WireMessage] = []
     private var image: OwnedTestFD?
+    private var gpuImages: GPUDeliveryImages?
     private var capture: OwnedTestFD?
+    /// The buffer on the wire. A client of GPU images holds a second one at
+    /// the id before it.
     private let imageId: UInt32
     private var feedbackId: UInt32 { imageId + 1 }
     private var copyId: UInt32 { imageId + 2 }
@@ -57,11 +61,12 @@ final class DeliveryClient {
 
     init(
         _ session: TestSession, width: Int, height: Int, verifyPixels: Bool, alpha: Bool = false,
-        fill: UInt32? = nil
+        fill: UInt32? = nil, gpu: Bool = false
     )
         throws
     {
-        imageId = alpha ? 17 : 15
+        try #require(!(alpha && gpu))
+        imageId = alpha ? 17 : gpu ? 16 : 15
         self.verifyPixels = verifyPixels && TestSession.tier == .kms
         self.width = width
         self.height = height
@@ -112,9 +117,63 @@ final class DeliveryClient {
         let clock = try event(6, 0)
         try #require(clock.u32(0) == UInt32(CLOCK_MONOTONIC))
         _ = try event(11, 0)
-        image = try makeBuffer(
-            pool: imageId - 1, width: width, height: height, stride: stride, format: 1)
+        if gpu {
+            let sharing = try #require(globals.first { $0.interface == "zwp_linux_dmabuf_v1" })
+            gpuImages = try shareImages(
+                manager: 14, global: sharing, color: fill ?? Self.oddColor)
+        } else {
+            image = try makeBuffer(
+                pool: imageId - 1, width: width, height: height, stride: stride, format: 1)
+        }
         _ = try present(fill: fill)
+    }
+
+    /// Draw both GPU images and make a buffer of each. Version 3 of the
+    /// protocol lists the layouts the compositor takes as plain events.
+    private func shareImages(
+        manager: UInt32, global: (name: UInt32, interface: String, version: UInt32), color: UInt32
+    ) throws -> GPUDeliveryImages {
+        var bind = WireBuilder()
+        bind.message(object: 2, opcode: 0) {
+            $0.uint(global.name)
+            $0.string(global.interface)
+            $0.uint(3)
+            $0.newId(manager)
+        }
+        bind.message(object: 1, opcode: 0) { $0.newId(imageId - 1) }
+        try send(bind)
+        try deleted(imageId - 1)
+        let modifiers = inbox.filter {
+            $0.objectId == manager && $0.opcode == 1 && $0.u32(0) == GPUDeliveryImages.format
+        }.map { UInt64($0.u32(4)) << 32 | UInt64($0.u32(8)) }
+        inbox.removeAll()
+        let images = try GPUDeliveryImages(width: width, height: height, modifiers: modifiers)
+        for second in [false, true] {
+            images.draw(second: second, color: color)
+            let plane = try images.plane(second: second)
+            let buffer = second ? imageId : imageId - 1
+            let params = buffer + 1
+            var create = WireBuilder()
+            create.message(object: manager, opcode: 1) { $0.newId(params) }
+            create.message(object: params, opcode: 1) {
+                $0.uint(0)
+                $0.uint(plane.offset)
+                $0.uint(plane.stride)
+                $0.uint(UInt32(plane.modifier >> 32))
+                $0.uint(UInt32(truncatingIfNeeded: plane.modifier))
+            }
+            create.message(object: params, opcode: 3) {
+                $0.newId(buffer)
+                $0.int(Int32(width))
+                $0.int(Int32(height))
+                $0.uint(GPUDeliveryImages.format)
+                $0.uint(0)
+            }
+            create.message(object: params, opcode: 0) { _ in }
+            try peer.send(create, fds: plane.file)
+            try deleted(params)
+        }
+        return images
     }
 
     /// Replace the SHM allocation on the same surface. The preceding
@@ -176,7 +235,9 @@ final class DeliveryClient {
                 default: break
                 }
                 if !response.bytes.isEmpty { try send(response) }
-                if [1, 2, 6, 11, 13, imageId, feedbackId, copyId].contains(message.objectId) {
+                if [1, 2, 6, 11, 13, 14, 15, imageId, feedbackId, copyId]
+                    .contains(message.objectId)
+                {
                     inbox.append(message)
                 }
             }
@@ -229,11 +290,63 @@ final class DeliveryClient {
         rows: Range<Int>? = nil, progress: (step: Int, total: Int)? = nil, fill: UInt32? = nil,
         chart: [[UInt32]]? = nil
     ) throws -> UInt64 {
-        let image = try #require(image)
         frameNumber += 1
         let color =
             fill ?? (verifyPixels && frameNumber.isMultiple(of: 2) ? Self.evenColor : Self.oddColor)
         let painted = rows ?? 0..<height
+        // The compositor releases a shared memory image once it has copied
+        // it, and a GPU image once the next one replaces it.
+        var buffer = imageId
+        var released: UInt32? = imageId
+        if let gpuImages {
+            try #require(rows == nil && progress == nil && chart == nil)
+            let second = frameNumber.isMultiple(of: 2)
+            gpuImages.draw(second: second, color: color)
+            buffer = second ? imageId : imageId - 1
+            released = frameNumber == 1 ? nil : second ? imageId - 1 : imageId
+        } else {
+            try paint(painted, color: color, progress: progress, chart: chart)
+        }
+        if rows == nil { wholeFrameNumber = frameNumber }
+        band = rows
+        var commit = WireBuilder()
+        commit.message(object: 10, opcode: 1) {
+            $0.object(buffer)
+            $0.int(0)
+            $0.int(0)
+        }
+        commit.message(object: 10, opcode: 2) {
+            $0.int(0)
+            $0.int(Int32(painted.lowerBound))
+            $0.int(Int32(width))
+            $0.int(Int32(painted.count))
+        }
+        commit.message(object: 6, opcode: 1) {
+            $0.object(10)
+            $0.newId(feedbackId)
+        }
+        commit.message(object: 10, opcode: 6) { _ in }
+        let start = monotonicNS()
+        try send(commit)
+        lastCommitStart = start
+        let feedback = try event(feedbackId, 1)
+        lastFeedbackReceipt = monotonicNS()
+        let sec = UInt64(feedback.u32(0)) << 32 | UInt64(feedback.u32(4))
+        let presented = sec * 1_000_000_000 + UInt64(feedback.u32(8))
+        if let released { _ = try event(released, 0) }
+        try deleted(feedbackId)
+        inbox.removeAll()
+        try #require(presented >= start)
+        lastPresentation = presented
+        return presented - start
+    }
+
+    /// Write `painted` rows of the shared memory image.
+    private func paint(
+        _ painted: Range<Int>, color: UInt32, progress: (step: Int, total: Int)?,
+        chart: [[UInt32]]?
+    ) throws {
+        let image = try #require(image)
         var pixels = [UInt32](repeating: color, count: painted.count * width)
         if let chart {
             try #require(!chart.isEmpty && chart.allSatisfy { !$0.isEmpty })
@@ -261,38 +374,6 @@ final class DeliveryClient {
                 image.rawValue, $0.baseAddress, $0.count, off_t(painted.lowerBound * stride))
         }
         try #require(written == painted.count * stride)
-        if rows == nil { wholeFrameNumber = frameNumber }
-        band = rows
-        var commit = WireBuilder()
-        commit.message(object: 10, opcode: 1) {
-            $0.object(imageId)
-            $0.int(0)
-            $0.int(0)
-        }
-        commit.message(object: 10, opcode: 2) {
-            $0.int(0)
-            $0.int(Int32(painted.lowerBound))
-            $0.int(Int32(width))
-            $0.int(Int32(painted.count))
-        }
-        commit.message(object: 6, opcode: 1) {
-            $0.object(10)
-            $0.newId(feedbackId)
-        }
-        commit.message(object: 10, opcode: 6) { _ in }
-        let start = monotonicNS()
-        try send(commit)
-        lastCommitStart = start
-        let feedback = try event(feedbackId, 1)
-        lastFeedbackReceipt = monotonicNS()
-        let sec = UInt64(feedback.u32(0)) << 32 | UInt64(feedback.u32(4))
-        let presented = sec * 1_000_000_000 + UInt64(feedback.u32(8))
-        _ = try event(imageId, 0)
-        try deleted(feedbackId)
-        inbox.removeAll()
-        try #require(presented >= start)
-        lastPresentation = presented
-        return presented - start
     }
 
     func input(_ session: TestSession) throws -> UInt64 {
@@ -746,7 +827,14 @@ extension SessionTests {
         /// only those shows them, and nothing else changes.
         @Test func changedRows() async throws {
             try await Self.measure(
-                loaded: false, width: 3840, height: 2160, fullOutput: true, band: 1000..<1064)
+                loaded: false, width: 3840, height: 2160, fullOutput: true,
+                content: .rows(1000..<1064))
+        }
+
+        /// A client whose images the GPU draws shows each of them.
+        @Test func gpuImages() async throws {
+            try await Self.measure(
+                loaded: false, width: 3840, height: 2160, fullOutput: true, content: .gpu)
         }
 
         /// `phases` commits each a further step of the refresh after the last
@@ -755,11 +843,14 @@ extension SessionTests {
         /// Otherwise precede it with a key and a capture.
         fileprivate static func measure(
             loaded: Bool, width: Int, height: Int, fullOutput: Bool,
-            recordTiming: Bool = false, band: Range<Int>? = nil, phases: Bool = false,
+            recordTiming: Bool = false, content: DeliveryContent = .image, phases: Bool = false,
             keys: Bool = false
         )
             async throws
         {
+            let band = content.rows
+            var gpu = false
+            if case .gpu = content { gpu = true }
             let configuration = """
                 {"config_version": 1, "outputs": [{"name": "@CONNECTOR-1@",
                  "scale": 1, "mode": {"width": \(width), "height": \(height), "refresh": 60, "custom": true}}]}
@@ -770,7 +861,7 @@ extension SessionTests {
                     try #require(Int(mode.width) == width && Int(mode.height) == height)
                 }
                 let client = try DeliveryClient(
-                    session, width: width, height: height, verifyPixels: !phases)
+                    session, width: width, height: height, verifyPixels: !phases, gpu: gpu)
                 let window = try await session.awaitWindow {
                     $0.title == DeliveryClient.title && $0.focused && !$0.animating
                 }
@@ -781,8 +872,10 @@ extension SessionTests {
                     (phases ? (keys ? "keyed-phases-" : "phases-") : "")
                     + (band != nil
                         ? "rows-\(width)x\(height)"
-                        : fullOutput
-                            ? "full-\(width)x\(height)" : (loaded ? "pressure" : "delivery"))
+                        : gpu
+                            ? "gpu-\(width)x\(height)"
+                            : fullOutput
+                                ? "full-\(width)x\(height)" : (loaded ? "pressure" : "delivery"))
                 for _ in 0..<3 {
                     try pressure?.begin()
                     _ = try client.input(session)
@@ -797,7 +890,10 @@ extension SessionTests {
                 var presentations: [UInt64] = []
                 var inputs: [[UInt64]] = []
                 let before = try #require(try session.frames().first { $0.output == output })
-                let pairs = TestSession.measures ? 10 : 1
+                // Starting a session raises the GPU's clocks for the first
+                // seconds. On the machine's own display keep committing long
+                // enough to sample the clocks the driver settles at.
+                let pairs = TestSession.measures ? (TestSession.tier == .seat ? 20 : 10) : 1
                 let perSide = 25
                 for pair in 0..<pairs {
                     for side in 0..<2 {
@@ -965,16 +1061,16 @@ extension SessionTests {
         @Test func changedRowsComposition() async throws {
             try await WaylandDeliveryTests.measure(
                 loaded: false, width: 3840,
-                height: 2160, fullOutput: true, recordTiming: true, band: 1000..<1064)
+                height: 2160, fullOutput: true, recordTiming: true, content: .rows(1000..<1064))
         }
 
         /// A client that commits at every point of the refresh, with nothing
         /// else asking for frames: alone, and after a key each time.
-        @Test(arguments: [nil, 1000..<1064], [false, true])
-        func commitPhases(band: Range<Int>?, keys: Bool) async throws {
+        @Test(arguments: DeliveryContent.phased, [false, true])
+        func commitPhases(content: DeliveryContent, keys: Bool) async throws {
             try await WaylandDeliveryTests.measure(
                 loaded: false, width: 3840,
-                height: 2160, fullOutput: true, recordTiming: true, band: band, phases: true,
+                height: 2160, fullOutput: true, recordTiming: true, content: content, phases: true,
                 keys: keys)
         }
     }
@@ -1030,11 +1126,12 @@ extension SessionTests {
             }
         }
 
-        @Test(arguments: [false, true])
-        func commitPhasesOnTheOwnDisplay(keys: Bool) async throws {
+        /// The window stays one muted color. Nothing visible changes.
+        @Test(arguments: DeliveryContent.phased, [false, true])
+        func commitPhasesOnTheOwnDisplay(content: DeliveryContent, keys: Bool) async throws {
             try await WaylandDeliveryTests.measure(
                 loaded: false, width: 3840, height: 2160, fullOutput: false,
-                recordTiming: true, phases: true, keys: keys)
+                recordTiming: true, content: content, phases: true, keys: keys)
         }
     }
 }
