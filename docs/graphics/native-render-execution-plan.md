@@ -115,6 +115,15 @@ Replay the transition baseline on Graphite with those identities.
 Account for allocation and destruction separately from logical reuse
 and compare the time from last use to release under turnover.
 
+Queue uploads by exact content generation. Admit the dependency closure
+of the target, including backdrop and capture readers. Hold an unrelated
+upload and prove it cannot delay a ready target. Replace a surface while
+an older reader is pending and check both images. Bound pending, resident
+and retiring storage by bytes and slots. Under continuous demand, fill
+each budget and verify bounded admission, progress of retirement and
+recovery after the last reader releases. Trace allocator waits alongside
+destruction even when cleanup runs on another thread.
+
 Resolve a physical plan on the device owner. Choose load, clear, discard
 and store from proven coverage and preservation. For opaque library work
 model the entire declared use until backend completion. Leave internal

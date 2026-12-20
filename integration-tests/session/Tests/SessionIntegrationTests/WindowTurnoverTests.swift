@@ -9,19 +9,24 @@ struct WindowTransition {
     let step: Int
     let advance: Bool
     let before: ControlOutputFrames
+    let path: ControlDisplayPath?
     let trigger: UInt64
     let start: UInt64
 
     init(
         _ step: Int, total: Int, advance: Bool, session: TestSession,
-        background: DeliveryClient, window: ControlWindow
+        background: DeliveryClient, window: ControlWindow, drag: Bool = false,
+        checkPixels: Bool = false
     ) async throws {
         self.step = step
         self.advance = advance
         let output = try #require(window.output)
-        _ = try background.present(
-            rows: 1400..<1424, progress: (step + 1, total))
-        try await Task.sleep(for: .seconds(8))
+        if !checkPixels {
+            _ = try background.present(
+                rows: 1400..<1424, progress: (step + 1, total))
+            try await Task.sleep(for: .seconds(8))
+        }
+        path = drag ? try #require(try session.outputs().first { $0.id == output }?.path) : nil
         before = try #require(try session.frames().first { $0.output == output })
         trigger = monotonicNS()
         if advance {
@@ -41,22 +46,35 @@ struct WindowTransition {
         let after = try #require(try session.frames().first { $0.output == output })
         let last = try #require(after.latest?.presentationNanoseconds)
         try #require(last >= start)
+        print(
+            "Transition \(step) \(action) advance=\(advance) trigger=\(trigger) start=\(start) commit=\(commit) last=\(last) refresh=\(after.refreshNanoseconds) variable=\(after.variableRefresh)"
+        )
         _ = try await recorder.awaitEvent {
             $0.kind == .framePresented && $0.output == output
                 && $0.presentation?.presentationNanoseconds == last
         }
-        let frames = recorder.events.compactMap { event -> ControlPresentation? in
+        let events = recorder.events.compactMap { event -> ControlPresentation? in
             guard event.kind == .framePresented, event.output == output,
                 let frame = event.presentation,
                 (start...last).contains(frame.presentationNanoseconds)
             else { return nil }
             return frame
         }
-        print(
-            "Transition \(step) \(action) advance=\(advance) trigger=\(trigger) start=\(start) commit=\(commit) last=\(last) refresh=\(after.refreshNanoseconds) variable=\(after.variableRefresh)"
-        )
+        let frames = events.filter { $0.composition != nil }
+        print("Transition events \(events.count) composed=\(frames.count)")
+        try #require(events.last?.presentationNanoseconds == last)
+        try #require(UInt64(events.count) == after.presentedFrames - before.presentedFrames)
         try #require(!frames.isEmpty)
-        #expect(UInt64(frames.count) == after.presentedFrames - before.presentedFrames)
+        if let path {
+            let end = try #require(try session.outputs().first { $0.id == output }?.path)
+            try #require(end.generation == path.generation)
+            #expect(end.presentedDirect == path.presentedDirect)
+            #expect(end.presented - path.presented == UInt64(frames.count))
+            #expect(
+                end.cursorPresented - path.cursorPresented == UInt64(events.count - frames.count))
+        } else {
+            #expect(frames.count == events.count)
+        }
         for frame in frames {
             let timing = try #require(frame.composition)
             let sample = [
@@ -79,6 +97,91 @@ extension SessionTests {
 
         /// Only the virtual output uses contrasting generation markers.
         private static let colors: [UInt32] = [0xff_24_58_94, 0xff_98_48_28]
+
+        @Test(.seatTier)
+        func residentDragAfterIdle() async throws {
+            try await Self.residentDrag(checkPixels: false)
+        }
+
+        @Test(.kmsTier)
+        func residentDragPreservesContent() async throws {
+            try await Self.residentDrag(checkPixels: true)
+        }
+
+        /// Move the same mapped buffer in both directions. Keep capture,
+        /// contrasting colors and geometry queries out of the timed motion.
+        private static func residentDrag(checkPixels: Bool) async throws {
+            let configuration = """
+                {"config_version": 1, "input": {"mouse": {"accel_profile": "flat", "accel_speed": 0}}}
+                """
+            try await TestSession.run(configuration: configuration) { session in
+                let background = try DeliveryClient(
+                    session, width: 3840, height: 2160, verifyPixels: false)
+                let base = try await session.awaitWindow {
+                    $0.title == DeliveryClient.title && $0.focused && !$0.animating
+                }
+                let output = try #require(base.output)
+                let mode = try #require(try session.outputs().first { $0.id == output }?.mode)
+                print("Transition output=\(output.rawValue) mode=\(mode)")
+                try await session.awaitQuiet(output)
+                let reference = checkPixels ? try session.capture(output, source: .composited) : nil
+                let ink: UInt32 = checkPixels ? Self.colors[0] : 0xff_34_34_34
+                let client = try DeliveryClient(
+                    session, width: 480, height: 300, verifyPixels: false, fill: ink)
+                defer { withExtendedLifetime((client, background)) {} }
+                var window = try await session.awaitWindow {
+                    $0.id != base.id && $0.title == DeliveryClient.title && $0.focused
+                        && !$0.animating
+                }
+                // The control service rate-limits all flips together. A
+                // cursor-only flip can precede a scene flip by less than 1 ms.
+                let recorder = TestEventRecorder(session.client, framesPerSecond: 1_000_000_000)
+                try await recorder.awaitWatching()
+                defer { _ = recorder.stop() }
+                session.pointer.move(dx: -10_000, dy: -10_000)
+                session.pointer.move(
+                    dx: Int32((window.frame.x + window.frame.width / 2).rounded()),
+                    dy: Int32((window.frame.y + 14).rounded()))
+                for (step, dx) in [Int32(4), -4].enumerated() {
+                    try await session.awaitQuiet(output)
+                    let transition = try await WindowTransition(
+                        step, total: 2, advance: step == 1, session: session,
+                        background: background, window: base, drag: true, checkPixels: checkPixels)
+                    var moves: [UInt64] = []
+                    moves.reserveCapacity(30)
+                    session.pointer.press(TestSeatInputDevice.Code.buttonLeft)
+                    do {
+                        defer { session.pointer.release(TestSeatInputDevice.Code.buttonLeft) }
+                        for _ in 0..<30 {
+                            moves.append(monotonicNS())
+                            session.pointer.move(dx: dx, dy: 0)
+                            try await Task.sleep(for: .milliseconds(16))
+                        }
+                    }
+                    print("Resident drag \(step) dx=\(dx) moves=\(moves)")
+                    let frames = try await transition.report(
+                        "drag", commit: 0, session: session, recorder: recorder)
+                    #expect(frames.count >= 2)
+                    let previous = window
+                    window = try await session.awaitWindow {
+                        $0.id == previous.id && $0.output == output && $0.focused && !$0.animating
+                            && abs($0.frame.x - previous.frame.x - Double(dx * 30)) <= 1
+                    }
+                    #expect(window.frame.y == previous.frame.y)
+                    #expect(window.frame.width == previous.frame.width)
+                    #expect(window.frame.height == previous.frame.height)
+                    if let reference {
+                        try await session.awaitQuiet(output)
+                        let image = try session.capture(output, source: .composited)
+                        try Self.check(image, window: window, width: 480, ink: ink)
+                        let x = Int(previous.frame.x + (dx > 0 ? 48 : previous.frame.width - 48))
+                        let y = Int(previous.frame.y + 160)
+                        try #require(x >= 0 && x < image.width && y >= 0 && y < image.height)
+                        #expect(image.color(x: x, y: y) == reference.color(x: x, y: y))
+                    }
+                }
+            }
+        }
 
         /// Exercise a new allocation on a stable surface separately from
         /// replacing the entire client at the same size. All content stays

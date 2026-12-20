@@ -62,6 +62,25 @@ use browser frame opportunities and observed GPU completion. Preserve
 the host clock domain. Never combine these samples with KMS display
 timestamps or infer scanout latency from a callback.
 
+## Render ownership baseline
+
+Freeze the synchronous Graphite workload before transferring ownership in
+[render Phase 3](render-concurrency-and-presentation-pipeline-plan.md#phase-3--separate-rendering-gpu-submission-and-display-ownership).
+Use the same inputs, rendering commands, clock policy and presentation
+path on both sides. The following evidence covers parts of Phase 1.
+
+| Control | Evidence on the current executor | Still required |
+| --- | --- | --- |
+| [Application and shell](#application-and-shell-traces) | The inspector joins native responses to flips. Sparse tree controls bound visits. | Trace the Swift shell's own mutations, distinguish cold compilation, blocked UI and delayed release, and match pixels across the fixture matrix. |
+| [Window transitions](#physical-window-transition-control) | Physical open, disconnect, resize and replacement have output watches. Virtual KMS checks settled pixels and a held recording slot. | Match changed pixels to the first two displayed responses, include scale and opacity on resident content, and force eviction with old readers through idle. |
+| [Frame attribution](native-render-qualification.md#frame-attribution-controls) | Virtual controls distinguish producer, damage, acquire and overload. Physical traces separate transfer and drawing. | Replay cold and warm retained, paint, text, path, image burst and backdrop workloads. Track cache misses, queue depth, memory peaks and simultaneous input service. |
+| [Display paths](../desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases) | Composed and virtual retirement controls cover only part of the matrix. | Qualify client promotion on eligible hardware, forced device crossing, mixed physical outputs, failure recovery, link depth and idle power. Keep unsupported configurations unmeasured. |
+| [Noise and service limits](#frame-inspector) | The native response pairs still have unstable stage tails. | Pair at least ten independent same-build trials on fixed hardware per workload. Preserve input, dispatch and presentation distributions, trace loss, drops, CPU and peak memory. Reject unstable allowances. |
+
+Review each missing result against the [Phase 1 gate](render-concurrency-and-presentation-pipeline-plan.md#phase-1--establish-complete-frame-stage-evidence).
+Do not infer a passing baseline from a single clean run or substitute
+virtual timing for missing hardware.
+
 ## Application and shell traces
 
 Extend the [input correlation procedure](#follow-an-input-through-a-displayed-frame)
@@ -382,6 +401,50 @@ the read as the wake time would hide the lead. Keep the two sessions
 as diagnostics. Neither establishes tracing cost or a noise allowance.
 Disconnect bounds the first output response. Verifying the departing
 snapshot's first changed pixels still requires a matched visual run.
+
+#### Resident window drag
+
+Keep the 480×300 client mapped over the progress window. Use a flat
+pointer curve and send 30 horizontal moves of four units at nominal
+16 ms intervals. Move right after idle and back after a separate idle
+with the Shift lead. Zero commit denotes no new foreground buffer.
+
+```sh
+collider test session-kms.linux-x86_64 --filter residentDragPreservesContent
+collider test session-seat.linux-x86_64 --trace --filter residentDragAfterIdle
+```
+
+Match all events to the output counters and split cursor-only flips
+from compositions using the binding's display path. Use only compositions
+in `nucleus_transition`. The initial watch timed out waiting for the last
+flip. Its 1 ms sampling interval could omit closely spaced flips. The
+repeat requested 1 ns resolution. Virtual KMS verified settled content,
+dimensions and exposed background in both directions.
+
+The December 20 050323 UTC physical trace used the RTX 4090 for rendering
+and native scanout at fixed 3840×2160 120 Hz with driver 620.73.04,
+shader conversion and the production lease. Both triggers followed two
+seconds sampled at 250 ms with 210/405 MHz and zero GPU and decoder use.
+The service applied 900/5001 MHz floors for both actions. The trace
+matched all 61 composed flips and ready margins with GPU timestamps and
+dispatch coverage. Perf skipped nine samples with no reported data loss.
+Upload counts and staged bytes stayed constant within each drag.
+
+Times are ms. Measure composed flips from the button press request.
+
+| Drag | Composed | Cursor only | First flip | Second flip | First GPU | Minimum ready margin | Longest composed interval |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Right after idle | 31 | 29 | 6.18 | 14.50 | 2.83 | 1.49 | 24.60 |
+| Left with lead | 30 | 29 | 5.00 | 21.66 | 0.14 | 4.71 | 16.68 |
+
+The 24.60 ms interval spanned 15.31 ms before the next move was sent.
+Composition began 2.80 ms after that send and used 0.105 ms of GPU
+time. Readiness met the selected target. Direction and input lead
+changed together. Do not infer a lease effect or identify the first
+changed pixel from this control. Match displayed geometry per sample
+and repeat each direction under both leads before comparing them.
+
+#### Resize and turnover
 
 The [resize and turnover fixture](../../integration-tests/session/Tests/SessionIntegrationTests/WindowTurnoverTests.swift)
 uses the same output watch, idle interval and input lead. Run the

@@ -169,6 +169,10 @@ as a gate at each transition that changes shared rendering.
 
 ## Phase 1 — Establish complete frame-stage evidence
 
+Use the [baseline audit](render-benchmarking.md#render-ownership-baseline) to distinguish
+workload coverage from frozen acceptance limits. Keep the current executor
+and production rendering path through this gate.
+
 Complete [native execution Phase 1](native-render-execution-plan.md#phase-1--attribute-the-existing-frame)
 and [display composition Phase 1](../desktop/compositor/display-composition-plan.md#phase-1--measure-the-work-behind-each-presentation)
 in these traces. Preserve the same scene and workload identities through
@@ -181,7 +185,8 @@ replacement. The [automatic clock control](native-render-qualification.md#automa
 isolates cold GPU execution from clock service waits. A
 [full-output copy](native-render-qualification.md#full-output-copy-without-the-color-shader)
 still missed every cold resize deadline. Measure per-slot repair and
-the transfer separately from color conversion. Keep [resident motion and eviction](native-render-qualification.md#window-transitions-and-resource-churn),
+the transfer separately from color conversion. The [resident drag](render-benchmarking.md#resident-window-drag)
+isolates translation without new uploads. Keep [scale, opacity and eviction](native-render-qualification.md#window-transitions-and-resource-churn),
 per-frame pixel references and same-build allowances open.
 
 Establish the [application and shell traces](render-benchmarking.md#application-and-shell-traces)
@@ -268,6 +273,29 @@ Track sampled surfaces separately from acquire waits, including SHM.
 Retire shared buffers after the last output, capture or submission use.
 
 ## Phase 3 — Separate rendering, GPU submission and display ownership
+
+Begin on the existing executor. Replace the synchronous return from
+[desktop dispatch](../../desktop/compositor/Sources/RenderServerRuntime/Desktop.swift)
+with one immutable request per target and explicit outcomes. Bind the
+target, request identity, output binding, lock authority and revision
+lease to that request. Return the actual sampled generations with the
+offer. No acceptance callback may infer authority or revision from a
+current desktop property or the lifetime of the dispatch call.
+
+Before moving executors, hold and reorder replies across two outputs.
+Replace one binding and revoke authorization while work is pending.
+Check that stale replies cannot acknowledge newer damage, install a
+flight on the replacement or release another request's credit. Deliver
+acceptance before revocation and the flip afterward in a separate case.
+Drain the accepted use and resolve feedback exactly once. Check unchanged,
+blocked, failed and direct targets independently of composition.
+
+After the move, stall recording with input, a Wayland request and an
+accepted flip pending. Require the desktop to dispatch both requests and
+the display owner to service the flip before releasing the stall. Then
+hold one display's credit and require another eligible output to advance.
+Keep this test independent of GPU speed. Measure service tails on physical
+outputs against the frozen workload separately.
 
 The [Web handoff review](../platforms/web/web-render-concurrency-plan.md#phase-2--transfer-immutable-revisions)
 passed on full Swift Wasm. Keep the immutable snapshot independent of

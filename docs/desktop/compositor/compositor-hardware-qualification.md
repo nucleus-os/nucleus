@@ -52,8 +52,10 @@ max bpc as an applied limit. Verify actual wire depth independently.
 The December 17 virtual KMS controls establish composed presentation
 and buffer retirement. Keep the following physical evidence open.
 Use hardware with qualified client scanout for promotion under a volume
-change, subtitle and floating video. Measure the first drag after idle,
-a same-device and forced split pair, active link depth and idle power.
+change, subtitle and floating video. The [resident drag](../../graphics/render-benchmarking.md#resident-window-drag)
+measured the first composed flips after idle on one output. Match the
+first visible movement to input. Measure a same-device and forced split
+pair, active link depth and idle power.
 Preserve the NVIDIA client scanout restriction. A virtual flip, a
 synthetic direct result and a single render node cannot establish
 those physical outcomes.
