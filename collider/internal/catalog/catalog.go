@@ -89,7 +89,7 @@ func Tasks(test framework.Configuration) []task.Task { return From(Graph(), test
 func Local(test framework.Configuration, patterns []string) []task.Task {
 	graph := Graph()
 	tasks := From(graph, test)
-	local := append(windispatch.Tasks(), swifttesting.Task(), winfixture.Task())
+	local := append(windispatch.Tasks(), swifttesting.Task())
 	if test.Name == framework.Release.Name {
 		applemodule.Attach(tasks, framework.Build{Graph: graph, Role: role.MacOS, Configuration: test})
 		for _, owner := range []string{role.Linux, role.MacOS} {
@@ -192,6 +192,7 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 		wayland.Generate("wayland.generate", "wayland.libwayland-current"),
 		Generators[1].Check(),
 		wayland.GeneratorTests("test.wayland-generator.linux-x86_64"),
+		winfixture.Task(),
 		cxxinterop.Generate("swift-cxx-interop.generate"),
 		Generators[2].Check(),
 	}

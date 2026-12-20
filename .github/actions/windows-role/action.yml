@@ -1,0 +1,12 @@
+name: Prepare the Windows role
+description: >-
+  Give a runner what the Windows role declares: Collider installs the pinned
+  Swift toolchain, and the hosted image holds the C++ toolset and the Windows
+  SDK. Building in the role's container needs an administrator, which the
+  runner's account is.
+runs:
+  using: composite
+  steps:
+    - name: Install what the runner lacks
+      shell: bash
+      run: tools/collider setup --install

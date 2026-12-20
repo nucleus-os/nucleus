@@ -97,6 +97,7 @@ func CheckCoverage(ctx context.Context, client *http.Client, workspace string) (
 		{"hygiene", "Check the tree's hygiene"},
 		{"collider (ubuntu-26.04)", "Test Collider and its launcher"},
 		{"collider (xcode-27)", "Test Collider and its launcher"},
+		{"collider (windows-2025-vs2026)", "Test Collider and its launcher"},
 	} {
 		ok := false
 		for _, j := range jobs.Jobs {

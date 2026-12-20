@@ -420,13 +420,13 @@ func TestEachSuspensionOfTheCatalogKeepsTheOtherTargetsChecks(t *testing.T) {
 				return d.Role != role.MacOS && !slices.Contains(d.Scope.Targets, catalog.MacOSTarget)
 			},
 			gone:    func(d task.Task) bool { return d.Role == role.MacOS },
-			runners: []string{"ubuntu-26.04"},
+			runners: []string{"ubuntu-26.04", "windows-2025-vs2026"},
 		},
 		{
 			entry:   Suspension{Role: role.Linux},
 			kept:    func(d task.Task) bool { return d.Role == role.MacOS && only(d, catalog.MacOSTarget) },
 			gone:    func(d task.Task) bool { return d.Role == role.Linux },
-			runners: []string{"xcode-27"},
+			runners: []string{"windows-2025-vs2026", "xcode-27"},
 		},
 		{
 			entry: Suspension{Target: catalog.LinuxTarget},
@@ -436,7 +436,7 @@ func TestEachSuspensionOfTheCatalogKeepsTheOtherTargetsChecks(t *testing.T) {
 			gone: func(d task.Task) bool {
 				return strings.HasPrefix(d.Name, "sanitize.") || d.Name == "sdk.consumer.linux-x86_64"
 			},
-			runners: []string{"ubuntu-26.04", "xcode-27"},
+			runners: []string{"ubuntu-26.04", "windows-2025-vs2026", "xcode-27"},
 		},
 		{
 			entry: Suspension{Target: catalog.MacOSTarget},
@@ -444,19 +444,19 @@ func TestEachSuspensionOfTheCatalogKeepsTheOtherTargetsChecks(t *testing.T) {
 			gone: func(d task.Task) bool {
 				return strings.HasSuffix(d.Name, ".macos-arm64") && strings.HasPrefix(d.Name, "test.")
 			},
-			runners: []string{"ubuntu-26.04", "xcode-27"},
+			runners: []string{"ubuntu-26.04", "windows-2025-vs2026", "xcode-27"},
 		},
 		{
 			entry:   Suspension{Target: catalog.AndroidTarget},
 			kept:    func(d task.Task) bool { return !slices.Contains(d.Scope.Targets, catalog.AndroidTarget) },
 			gone:    func(d task.Task) bool { return only(d, catalog.AndroidTarget) },
-			runners: []string{"ubuntu-26.04", "xcode-27"},
+			runners: []string{"ubuntu-26.04", "windows-2025-vs2026", "xcode-27"},
 		},
 		{
 			entry:   Suspension{Target: catalog.WasmTarget},
 			kept:    func(d task.Task) bool { return !slices.Contains(d.Scope.Targets, catalog.WasmTarget) },
 			gone:    func(d task.Task) bool { return only(d, catalog.WasmTarget) },
-			runners: []string{"ubuntu-26.04", "xcode-27"},
+			runners: []string{"ubuntu-26.04", "windows-2025-vs2026", "xcode-27"},
 		},
 	} {
 		name := trial.entry.Role + trial.entry.Target
@@ -757,6 +757,7 @@ func TestAReleaseIsHeldWhileACheckItRequiresIsOutstanding(t *testing.T) {
 		return selection.Fetches(releases)
 	}
 	linux, mac := Host{Role: role.Linux, Runner: "ubuntu-26.04"}, Host{Role: role.MacOS, Runner: "xcode-27"}
+	windows := Host{Role: role.Windows, Runner: "windows-2025-vs2026"}
 	for _, row := range []struct {
 		availability Availability
 		want         []Fetch
@@ -773,7 +774,7 @@ func TestAReleaseIsHeldWhileACheckItRequiresIsOutstanding(t *testing.T) {
 	}
 
 	_, selection = standing(t, graph, stored(graph, "*"), suspending(Suspension{Role: role.MacOS}))
-	if hosts := selection.Available(); len(hosts) != 1 || hosts[0] != (Host{Role: role.Linux, Runner: "ubuntu-26.04"}) {
+	if hosts := selection.Available(); !slices.Equal(hosts, []Host{linux, windows}) {
 		t.Fatalf("with the Mac suspended checks run on %+v", hosts)
 	}
 	probes := selection.Probes()
@@ -781,7 +782,7 @@ func TestAReleaseIsHeldWhileACheckItRequiresIsOutstanding(t *testing.T) {
 		t.Fatalf("with the Mac suspended the probes are %+v", probes)
 	}
 	_, selection = standing(t, graph, nil, Availability{Hosts: catalog.Hosts})
-	if hosts, probes := selection.Available(), selection.Probes(); len(hosts) != 2 || hosts[0].Role != role.Linux || hosts[1].Role != role.MacOS || len(probes) != 0 {
+	if hosts, probes := selection.Available(), selection.Probes(); !slices.Equal(hosts, []Host{linux, mac, windows}) || len(probes) != 0 {
 		t.Fatalf("with nothing suspended checks run on %+v and probes are %+v", hosts, probes)
 	}
 	if _, err := selection.Releases([]string{"absent"}); err == nil {

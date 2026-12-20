@@ -65,6 +65,20 @@ jobs:
       - name: Test Collider and its launcher
         uses: ./.github/actions/collider-check
 
+  collider-windows:
+    needs: plan
+    if: ${{ !cancelled() && (needs.plan.result != 'success' || contains(needs.plan.outputs.checks, '"windows-x86_64"')) }}
+    name: collider (windows-2025-vs2026)
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 30
+    steps:
+      - name: Check out the revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test Collider and its launcher
+        uses: ./.github/actions/collider-check
+
   # The whole tree's hygiene, as the pre-push hook checks a push's changes.
   # The pinned Swift tree's swift-format formats as every developer's does:
   # the check assembles that tree from the role's fetched files.
@@ -84,9 +98,11 @@ jobs:
           path: |
             ~/.cache/nucleus/collider/toolchains
             ~/Library/Caches/Nucleus/Collider/toolchains
+            ~/AppData/Local/nucleus/collider/toolchains
             ~/go/pkg/mod
             ~/.cache/go-build
             ~/Library/Caches/go-build
+            ~/AppData/Local/go-build
           key: go-check-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}
           restore-keys: |
             go-check-${{ runner.os }}-${{ runner.arch }}-
@@ -121,10 +137,12 @@ jobs:
       protected: ${{ env.PROTECTED }}
       jobs-linux-x86_64: ${{ steps.plan.outputs.jobs-linux-x86_64 }}
       jobs-macos-arm64: ${{ steps.plan.outputs.jobs-macos-arm64 }}
+      jobs-windows-x86_64: ${{ steps.plan.outputs.jobs-windows-x86_64 }}
       keys: ${{ steps.plan.outputs.keys }}
       shares: ${{ steps.plan.outputs.shares }}
       reproduce-linux-x86_64: ${{ steps.plan.outputs.reproduce-linux-x86_64 }}
       reproduce-macos-arm64: ${{ steps.plan.outputs.reproduce-macos-arm64 }}
+      reproduce-windows-x86_64: ${{ steps.plan.outputs.reproduce-windows-x86_64 }}
       checks: ${{ steps.plan.outputs.checks }}
     steps:
       - name: Check out the revision
@@ -207,6 +225,41 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.jobs-macos-arm64) }}
+    # A pull request from a fork receives a read-only token whatever this
+    # requests; only protected main's mode publishes.
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+      id-token: write
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 150
+    env:
+      COLLIDER_SHARED_TASKS: ${{ matrix.shared }}
+      COLLIDER_REGISTRY_SHARES: ${{ needs.plan.outputs.shares }}
+    steps:
+      - name: Check out the revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Produce this job's tasks
+        uses: ./.github/actions/products
+        with:
+          name: ${{ matrix.name }}
+          mode: ${{ needs.plan.outputs.protected == 'true' && 'publish' || 'share' }}
+          tasks: ${{ matrix.tasks }}
+          keys: ${{ needs.plan.outputs.keys }}
+          token: ${{ needs.plan.outputs.protected == 'true' && secrets.GITHUB_TOKEN || '' }}
+
+  build-windows:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.jobs-windows-x86_64 != '[]' }}
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.jobs-windows-x86_64) }}
     # A pull request from a fork receives a read-only token whatever this
     # requests; only protected main's mode publishes.
     permissions:
@@ -335,6 +388,50 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  reproduce-windows:
+    needs: plan
+    if: >-
+      !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.protected == 'true' &&
+      needs.plan.outputs.reproduce-windows-x86_64 != ''
+    name: reproduce-windows-x86_64
+    # The record is written to the product store and signed.
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 150
+    steps:
+      # The actions and the role's scripts run from the workspace.
+      - name: Check out the revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Check out the revision where no job built it
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: reproduction
+          persist-credentials: false
+      - name: Rebuild and compare this role's share
+        uses: ./.github/actions/products
+        with:
+          name: reproduce-windows-x86_64
+          mode: reproduce
+          tasks: ${{ needs.plan.outputs.reproduce-windows-x86_64 }}
+          keys: ${{ needs.plan.outputs.keys }}
+          directory: reproduction
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Keep the reproduction results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: reproduce-windows-x86_64
+          path: ${{ runner.temp }}/results.json
+          if-no-files-found: ignore
+          retention-days: 14
+
   # Once every check of the attempt has ended, protected main judges each
   # release alone against the closed list of what it requires: its gates in
   # this attempt, a product under this revision's key for every required
@@ -350,10 +447,13 @@ jobs:
       - hygiene
       - collider-linux
       - collider-macos
+      - collider-windows
       - build-linux
       - build-macos
+      - build-windows
       - reproduce-linux
       - reproduce-macos
+      - reproduce-windows
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.protected == 'true' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 15
@@ -395,10 +495,13 @@ jobs:
       - hygiene
       - collider-linux
       - collider-macos
+      - collider-windows
       - build-linux
       - build-macos
+      - build-windows
       - reproduce-linux
       - reproduce-macos
+      - reproduce-windows
       - qualify
     if: ${{ !cancelled() && needs.plan.result == 'success' }}
     runs-on: ubuntu-26.04

@@ -38,9 +38,11 @@ jobs:
           path: |
             ~/.cache/nucleus/collider/toolchains
             ~/Library/Caches/Nucleus/Collider/toolchains
+            ~/AppData/Local/nucleus/collider/toolchains
             ~/go/pkg/mod
             ~/.cache/go-build
             ~/Library/Caches/go-build
+            ~/AppData/Local/go-build
           key: go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}
           restore-keys: |
             go-${{ runner.os }}-${{ runner.arch }}-
@@ -64,6 +66,9 @@ jobs:
         include: ${{ fromJSON(needs.plan.outputs.probes) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
     steps:
       - name: Check out the revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -83,9 +88,14 @@ jobs:
         if: runner.os == 'macOS'
         continue-on-error: true
         uses: ./.github/actions/select-xcode
+      - name: Prepare the Windows role
+        id: windows
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        uses: ./.github/actions/windows-role
       - name: Compare the runner with its role
         id: setup
-        if: steps.linux.outcome == 'success' || steps.xcode.outcome == 'success'
+        if: steps.linux.outcome == 'success' || steps.xcode.outcome == 'success' || steps.windows.outcome == 'success'
         continue-on-error: true
         run: |
           # Setup reports every declared fact beside what this runner has.
@@ -96,7 +106,7 @@ jobs:
           OWNER: ${{ matrix.owner }}
           REASON: ${{ matrix.reason }}
           RESUME: ${{ matrix.resume }}
-          PREPARED: ${{ steps.linux.outcome == 'success' || steps.xcode.outcome == 'success' }}
+          PREPARED: ${{ steps.linux.outcome == 'success' || steps.xcode.outcome == 'success' || steps.windows.outcome == 'success' }}
         run: |
           if [[ "$PREPARED" == true ]]; then
             found="This runner prepared the role's declared toolchain."

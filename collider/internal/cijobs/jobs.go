@@ -12,7 +12,7 @@ import (
 )
 
 // Runners are the hosted runner labels of each role.
-var Runners = map[string]string{role.Linux: "ubuntu-26.04", role.MacOS: "xcode-27"}
+var Runners = map[string]string{role.Linux: "ubuntu-26.04", role.MacOS: "xcode-27", role.Windows: "windows-2025-vs2026"}
 
 // A Job runs on one runner and builds one tree: the tasks of a role and
 // group. Every job of a run starts at once; a job awaits the products of

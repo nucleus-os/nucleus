@@ -1,7 +1,7 @@
 name: Test Collider on this role
 description: >-
-  Prepare the runner as its role declares, run Collider's tests with the race
-  detector, and compare the runner with the role. A job runs this as one
+  Prepare the runner as its role declares, run Collider's tests, with the race
+  detector where the role has one, and compare the runner with the role. A job runs this as one
   step, named "Test Collider and its launcher": a later run asks, by the
   job's and that step's name, which push last ran every role's checks in
   full.
@@ -12,6 +12,8 @@ runs:
       if: runner.os == 'Linux'
     - uses: ./.github/actions/select-xcode
       if: runner.os == 'macOS'
+    - uses: ./.github/actions/windows-role
+      if: runner.os == 'Windows'
     # The check job keeps its own cache: its race-instrumented test builds
     # would otherwise lose the shared key to the faster chain jobs. The key
     # follows the module's dependencies only: Go's build cache reuses what
@@ -23,9 +25,11 @@ runs:
         path: |
           ~/.cache/nucleus/collider/toolchains
           ~/Library/Caches/Nucleus/Collider/toolchains
+          ~/AppData/Local/nucleus/collider/toolchains
           ~/go/pkg/mod
           ~/.cache/go-build
           ~/Library/Caches/go-build
+          ~/AppData/Local/go-build
         key: go-check-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}
         restore-keys: |
           go-check-${{ runner.os }}-${{ runner.arch }}-
@@ -44,7 +48,13 @@ runs:
         if [[ "$RUNNER_OS" == Linux ]]; then
           tools/collider environment provision
         fi
-        tools/collider --go-tool test -race -count=1 ./...
+        # The race detector needs a C compiler, which the Windows role
+        # gives its actions and not Go.
+        race=(-race)
+        if [[ "$RUNNER_OS" == Windows ]]; then
+          race=()
+        fi
+        tools/collider --go-tool test "${race[@]}" -count=1 ./...
         # Setup reports this runner against its role from a subdirectory.
         (cd collider/cmd && ../../tools/collider setup)
         # The trees are the largest thing this job puts on the runner.

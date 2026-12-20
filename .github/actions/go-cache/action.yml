@@ -11,9 +11,11 @@ runs:
         path: |
           ~/.cache/nucleus/collider/toolchains
           ~/Library/Caches/Nucleus/Collider/toolchains
+          ~/AppData/Local/nucleus/collider/toolchains
           ~/go/pkg/mod
           ~/.cache/go-build
           ~/Library/Caches/go-build
+          ~/AppData/Local/go-build
         key: go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}
         restore-keys: |
           go-${{ runner.os }}-${{ runner.arch }}-

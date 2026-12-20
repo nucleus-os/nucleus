@@ -51,18 +51,35 @@ runs:
         path: |
           ~/.cache/nucleus/collider/toolchains
           ~/Library/Caches/Nucleus/Collider/toolchains
+          ~/AppData/Local/nucleus/collider/toolchains
           ~/go/pkg/mod
           ~/.cache/go-build
           ~/Library/Caches/go-build
+          ~/AppData/Local/go-build
         # One entry per dependency set: Go's build cache reuses what is
         # unchanged within it.
         key: go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}
         restore-keys: |
           go-${{ runner.os }}-${{ runner.arch }}-
+    # Windows tells a container no file's name on a drive it counts as
+    # removable, which some of the hosted machines' own work drive is, and
+    # Swift's compiler stops without it. Build on the system drive.
+    - name: Choose the checkout to build in
+      id: checkout
+      shell: bash
+      env:
+        DIRECTORY: ${{ inputs.directory }}
+      run: |
+        directory="$DIRECTORY"
+        if [[ "$RUNNER_OS" == Windows ]]; then
+          directory="C:/nucleus-$([[ "$DIRECTORY" == . ]] && echo build || echo "$DIRECTORY")"
+          git -C "$DIRECTORY" worktree add --quiet --detach "$directory" HEAD
+        fi
+        printf 'directory=%s\n' "$directory" >> "$GITHUB_OUTPUT"
     - name: Resolve the products
       id: resolve
       shell: bash
-      working-directory: ${{ inputs.directory }}
+      working-directory: ${{ steps.checkout.outputs.directory }}
       env:
         TASKS: ${{ inputs.tasks }}
         MODE: ${{ inputs.mode }}
@@ -97,6 +114,8 @@ runs:
     # compilers, SDKs and Java are outside every root.
     - uses: ./.github/actions/linux-role
       if: runner.os == 'Linux' && steps.resolve.outputs.hit != 'true'
+    - uses: ./.github/actions/windows-role
+      if: runner.os == 'Windows' && steps.resolve.outputs.hit != 'true'
     - name: Run the runner user's systemd manager
       if: runner.os == 'Linux' && steps.resolve.outputs.hit != 'true'
       shell: bash
@@ -114,7 +133,7 @@ runs:
       id: reproduce
       if: inputs.mode == 'reproduce'
       shell: bash
-      working-directory: ${{ inputs.directory }}
+      working-directory: ${{ steps.checkout.outputs.directory }}
       env:
         TASKS: ${{ inputs.tasks }}
         AWAIT: ${{ inputs.await }}
@@ -129,7 +148,7 @@ runs:
       id: build
       if: inputs.mode == 'publish' && steps.resolve.outputs.hit != 'true'
       shell: bash
-      working-directory: ${{ inputs.directory }}
+      working-directory: ${{ steps.checkout.outputs.directory }}
       env:
         TASKS: ${{ inputs.tasks }}
         COLLIDER_REGISTRY_USER: ${{ github.actor }}
@@ -148,7 +167,7 @@ runs:
       id: share
       if: inputs.mode == 'share' && steps.resolve.outputs.hit != 'true'
       shell: bash
-      working-directory: ${{ inputs.directory }}
+      working-directory: ${{ steps.checkout.outputs.directory }}
       env:
         TASKS: ${{ inputs.tasks }}
         AWAIT: ${{ inputs.await }}
@@ -174,6 +193,15 @@ runs:
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
       with:
         name: collider-runs-${{ inputs.name }}
-        path: ${{ inputs.directory }}/.nucleus/runs
+        path: ${{ steps.checkout.outputs.directory }}/.nucleus/runs
         if-no-files-found: ignore
         retention-days: 14
+    # A compiler that crashes can say nothing, and Windows' own record names
+    # the module and the instruction it stopped at.
+    - name: Report the programs that crashed
+      if: ${{ failure() && runner.os == 'Windows' }}
+      shell: pwsh
+      run: |
+        Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Application Error' } -MaxEvents 5 -ErrorAction SilentlyContinue |
+          Where-Object Id -eq 1000 | ForEach-Object Message
+        exit 0

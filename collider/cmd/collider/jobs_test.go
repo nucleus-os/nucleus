@@ -166,7 +166,7 @@ func TestHostedKeysFitOneEnvironmentVariable(t *testing.T) {
 	if err := writeOutputs(&output, hostedPlan{Keys: keys}); err != nil {
 		t.Fatal(err)
 	}
-	line, ok := strings.CutPrefix(output.String(), "shares={}\nsweep=[]\nchecks=[]\nprobes=[]\nfetches=[]\njobs-linux-x86_64=[]\njobs-macos-arm64=[]\nreproduce-linux-x86_64=\nreproduce-macos-arm64=\nkeys=")
+	line, ok := strings.CutPrefix(output.String(), "shares={}\nsweep=[]\nchecks=[]\nprobes=[]\nfetches=[]\njobs-linux-x86_64=[]\njobs-macos-arm64=[]\njobs-windows-x86_64=[]\nreproduce-linux-x86_64=\nreproduce-macos-arm64=\nreproduce-windows-x86_64=\nkeys=")
 	if !ok || strings.Count(line, "\n") != 1 || len("KEYS=")+len(line) > 128*1024 {
 		t.Fatalf("invalid job output or oversized environment entry (%d bytes)", output.Len())
 	}

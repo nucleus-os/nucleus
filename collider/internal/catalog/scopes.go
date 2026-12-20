@@ -11,6 +11,7 @@ import (
 const (
 	LinuxTarget   = "linux-x86_64"
 	MacOSTarget   = "macos-arm64"
+	WindowsTarget = "windows-x86_64"
 	AndroidTarget = "android-arm64"
 	WasmTarget    = wasm.Target
 )
@@ -22,12 +23,13 @@ const (
 var Hosts = map[string]string{
 	LinuxTarget:   role.Linux,
 	MacOSTarget:   role.MacOS,
+	WindowsTarget: role.Windows,
 	AndroidTarget: role.Linux,
 	WasmTarget:    role.Linux,
 }
 
 // native is the target a role's own machine is.
-var native = map[string]string{role.Linux: LinuxTarget, role.MacOS: MacOSTarget}
+var native = map[string]string{role.Linux: LinuxTarget, role.MacOS: MacOSTarget, role.Windows: WindowsTarget}
 
 var (
 	everyTarget = task.Scope{Shared: true}

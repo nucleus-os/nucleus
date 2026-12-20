@@ -366,9 +366,9 @@ func ReproduceJob(host string) string { return "reproduce-" + host }
 
 // home is the task whose role and group t runs with: t itself, or for a
 // portable task its first need that resolves to an available role. A
-// portable task that reads no such task runs on the Linux role, or on the
-// first role still available. It has no role when every role is suspended,
-// or when t's own is.
+// portable task that reads no such task runs on the Linux role, or else on
+// the macOS role: the Windows role runs its own tasks alone. It has no role
+// when both are suspended, or when t's own is.
 func (s *Selection) home(t task.Task) task.Task {
 	if t.Role != "" {
 		if _, paused := s.paused[t.Role]; paused {
@@ -381,8 +381,7 @@ func (s *Selection) home(t task.Task) task.Task {
 			return found
 		}
 	}
-	candidates := append([]string{role.Linux}, Roles()...)
-	for _, candidate := range candidates {
+	for _, candidate := range []string{role.Linux, role.MacOS} {
 		if _, paused := s.paused[candidate]; !paused {
 			return task.Task{Role: candidate}
 		}

@@ -5,6 +5,13 @@
 # server.
 set -euo pipefail
 
+# Git's shell on Windows runs the launcher Windows has.
+case "$(uname -s)" in
+MINGW* | MSYS*)
+  exec powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "${BASH_SOURCE[0]}").ps1" "$@"
+  ;;
+esac
+
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 module="$root/collider"
 toolchain="$(awk '$1 == "toolchain" {print $2}' "$module/go.mod")"

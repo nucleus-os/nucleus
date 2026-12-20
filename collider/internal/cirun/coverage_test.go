@@ -97,6 +97,7 @@ func TestCheckCoverage(t *testing.T) {
 					}
 					mac := job("collider (xcode-27)", "Test Collider and its launcher", "success")
 					linux := job("collider (ubuntu-26.04)", "Test Collider and its launcher", "success")
+					windows := job("collider (windows-2025-vs2026)", "Test Collider and its launcher", "success")
 					hygiene := job("hygiene", "Check the tree's hygiene", "success")
 					switch scenario {
 					case "skipped":
@@ -108,9 +109,9 @@ func TestCheckCoverage(t *testing.T) {
 					case "wrong revision":
 						mac["head_sha"] = strings.Repeat("b", 40)
 					}
-					body = map[string]any{"jobs": []map[string]any{hygiene, linux, mac}}
+					body = map[string]any{"jobs": []map[string]any{hygiene, linux, mac, windows}}
 					if scenario == "suspended role" {
-						body = map[string]any{"jobs": []map[string]any{hygiene, linux}}
+						body = map[string]any{"jobs": []map[string]any{hygiene, linux, windows}}
 					}
 				case "/repos/nucleus-os/nucleus/git/trees/" + sha:
 					body = map[string]any{"truncated": scenario == "truncated", "tree": []entry{{"old.swift", "100644", "blob", sha}}}

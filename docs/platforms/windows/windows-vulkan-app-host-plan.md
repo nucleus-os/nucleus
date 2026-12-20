@@ -191,15 +191,22 @@ Collider builds, runs, and tests on Windows:
   - A `LOCALAPPDATA` of the action's own. Windows puts the container's
     temporary directory under it, whatever `TEMP` says.
 
+  Windows names no file to a container on some drives. Measured on the hosted
+  machines whose work drive is a local NVMe disk with removal policy 2, where
+  Windows expects the disk to be removed: the mount manager refuses, whatever
+  access the volume grants and with the removable storage capability. The boot
+  drive is exempt. The driver of `swiftc` then stops at an illegal
+  instruction and prints nothing. A failed action asks whether its drives are
+  among these and says so. Keep the checkout on a drive that is not.
+
   A path's access list names a capability derived from the path, and an action
   holds the capabilities of the paths it declares. A tree is therefore opened
   once, not for each action.
 
   Every AppContainer reads Program Files, a less-privileged one included, so
   nothing yet catches a recipe that reads an undeclared tool there by its full
-  path. Removing that access from Visual Studio's directory closes it. Do that
-  on CI's machines and never on a developer's, whose installed applications
-  rely on it. It is still to be done for all of Program Files.
+  path. Removing that access closes it. Do that on CI's machines and never on
+  a developer's, whose installed applications rely on it.
 
   A less-privileged AppContainer adds nothing here: the driver of `swiftc`
   opens a local socket pair to run several jobs, which that container allows
@@ -218,8 +225,7 @@ Collider builds, runs, and tests on Windows:
   step in the container: C++ over the standard library, Swift and C++ calling
   each other, Foundation and Swift concurrency. It passes on
   `windows-2025-vs2026` and resolves from the cache when nothing changed.
-  Collider selects it by name until the role has hosted jobs. It does not run
-  under MSVC's runtime validation yet. Two rules come from it:
+  It does not run under MSVC's runtime validation yet. Two rules come from it:
   - The container's environment names the toolset and the SDK as a developer
     prompt does. `swiftc` passes its own flags for them to no compiler that it
     starts to build a module from its interface, such as `Testing`.
@@ -233,9 +239,17 @@ Collider builds, runs, and tests on Windows:
   `~/.local/bin`, which finds the checkout at or above the working directory.
   The command interpreter reads `|`, `%` and quotes in what it is given, so
   pass such an argument to `tools/collider.ps1` itself.
-- **CI.** `cijobs` gains the Windows runner label, so the role's jobs appear
-  when its tasks have work; the products action installs the pinned toolchain
-  on Windows as it installs the Linux one.
+- **CI.** The role is a hosted one like the others: its own check, build and
+  reproduction jobs, which run when its tasks have work. A runner installs the
+  pinned Swift toolchain when a task executes. A host without the role's
+  toolchains derives the declared keys, so it fetches what CI built. The build
+  jobs use a checkout on the system drive, for the reason above. A task any
+  role can run never falls to this one. `.github/workflows/windows.yml` runs
+  the same steps for the role's branch and goes when the branch lands.
+
+  Closing both Program Files directories to containers takes about nine
+  minutes on a hosted runner. Do it in the reproduction job, which every
+  release waits for, and not in each build.
 - **Declarations.** Select Windows imports, headers and C modules by the
   output target on both builders. Select tools by the machine running them.
 

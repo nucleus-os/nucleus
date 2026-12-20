@@ -249,7 +249,8 @@ func TestTheReleaseDividesIntoReproductions(t *testing.T) {
 			placed[name] = true
 		}
 	}
-	if len(placed) != len(read) || len(jobs) != len(Runners) {
+	// No release reads a Windows product yet.
+	if len(placed) != len(read) || len(jobs) != 2 {
 		t.Fatalf("%d jobs repeat %d of the release's %d tasks", len(jobs), len(placed), len(read))
 	}
 }
