@@ -358,7 +358,9 @@ Include a client paced by presentation feedback after idle. Check
 against the first drop in GPU execution time. Include the
 [repeated overrun trigger](../../graphics/native-render-qualification.md#sustained-composition-after-cold-gpu-misses)
 and check its first-second power cost. Compare advance notice
-of animation with redraws that have no advance signal.
+of animation with redraws that have no advance signal. Use the
+[scheduled updates and window transitions](../../graphics/native-render-qualification.md#advance-notice-after-idle)
+to separate GPU execution from allocation stalls and early flips.
 Repeat [sustained updates without input](../../graphics/native-render-qualification.md#input-and-gpu-performance)
 on each placement through lease expiry. Correlate readiness with link
 speed and clocks. A faster link can coincide with higher GPU clocks,

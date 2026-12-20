@@ -1550,6 +1550,59 @@ found effective. For first-frame work, measure clients that queue a
 future presentation timestamp and compare their actual lead with
 immediate damage before extending the lease to more redraws.
 
+##### Advance notice after idle
+
+On the physical RTX 4090 at 3840×2160 and 120 Hz, idle eight seconds
+before each single 64-row SHM update. Set its Wayland commit timestamp
+to the start of painting plus the indicated number of periods. Pair
+each with a synthetic key immediately before painting to approximate
+requesting the existing lease at commit. Alternate pair order, starting
+without a key. Leave scheduling, floors and the five-second hold intact.
+Match feedback to flips and measure from compositor commit to latch.
+Positive margin means ready before the compositor target. Each cell
+gives **no key / key** in ms, one observation each.
+
+| Periods | Commit to latch | GPU execution | Ready margin | Paint start to flip |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 2.16 / 4.05 | 6.75 / 6.86 | −3.02 / +0.38 | 16.43 / 16.13 |
+| 2 | 7.05 / 7.40 | 8.01 / 6.87 | −0.80 / +0.33 | 17.12 / 16.33 |
+| 4 | 23.99 / 24.04 | 6.98 / 2.87 | −0.30 / +3.91 | 33.32 / 32.86 |
+| 8 | 56.95 / 57.47 | 6.88 / 0.42 | −0.22 / +6.76 | 66.15 / 59.27 |
+| 12 | 90.65 / 90.44 | 6.84 / 0.39 | +0.18 / +7.25 | 99.77 / 91.81 |
+
+The key began 0.25–0.43 ms before painting. At one period the keyed
+target moved from about 8 to 16 ms after paint start. Both flips took
+about 16 ms. At eight and twelve periods the keyed flips preceded the
+requested timestamp by 7.39 and 8.19 ms and the selected target by
+6.72 and 7.23 ms. Check the physical refresh grid after idle and KMS
+submission timing before counting those early flips as latency gains.
+
+At 250 ms sampling all ten preceding two-second windows showed
+210/405 MHz graphics/memory. Decoder utilization was zero. Mean board
+power without/with the key was 14.15/13.76 W before and 14.00/32.75 W
+over eight seconds from the trigger, including the next progress redraw.
+Only the keyed rounds held the floors. The native fixed-rate client
+normally targets the next refresh and can reserve one outstanding flip
+on an early callback. It sends the timestamp after rendering. Keep
+the current triggers. Revisit scheduled wake for a workload that
+actually queues several periods ahead and uses enough of the hold.
+
+In the same session, open a second 480×300 SHM window after idle and
+disconnect it after another idle interval. Trace map, fade authoring,
+departure and the existing animation demand callback. Map preceded
+demand by 6.14 ms. Fade authoring and departure preceded demand by
+0.023 and 0.045 ms. Client setup to first feedback took 383.23 ms,
+including a 325.32 ms compositor event wait before map. The initial
+bufferless setup is an earlier candidate signal. Measure its frequency,
+time to first buffer and abandoned windows before using it for wake.
+
+The first opening and closing frames missed readiness by 37.41 and
+14.69 ms. Latch to submit took 44.63 and 16.41 ms versus 1.08 and
+6.48 ms of GPU execution. Opening included a 21.58 ms client upload
+batch and 20.28 ms in Vulkan image memory allocation. Closing spent
+15.08 ms freeing memory. Trace these calls against driver clock changes
+and resource reuse before assigning the misses to cold GPU execution.
+
 ### Moving the physical output
 
 Move the monitor to the RTX 4090 while keeping Niri's renderer on the
