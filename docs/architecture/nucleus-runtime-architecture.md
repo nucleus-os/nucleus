@@ -912,7 +912,15 @@ everything in the frame is sampled at that presentation's time.
   margin. Admission uses the larger of the latest cost and the second
   highest of the last 64, counting repeats. One expensive startup frame
   protects the following frame, then stops delaying fresh damage once
-  a cheaper sample arrives. Two expensive frames retain the allowance. The clock allows a margin after the preceding flip when
+  a cheaper sample arrives. Two expensive frames retain the allowance.
+  On a fixed grid, a start more than one second after the preceding
+  flip uses the full historical estimate. Once that frame presents with
+  known readiness, cap admission at the slowest scheduled-to-ready cost
+  since that idle interval plus 1 ms. Keep the wake history intact.
+  Timestamped updates use the same boundary when calculating their
+  earliest start. A mode change, resume or missing readiness clears
+  the cap. See the [physical comparison](../graphics/native-render-qualification.md#live-admission-after-idle).
+  The clock allows a margin after the preceding flip when
   choosing a target, so a late wakeup need not skip a refresh. Expensive
   frames can start as early as that preceding flip, once demand or a
   timer permits. An output's first frame after a mode set leaves the

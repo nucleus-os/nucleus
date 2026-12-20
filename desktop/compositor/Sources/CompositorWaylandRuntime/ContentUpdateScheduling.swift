@@ -251,10 +251,9 @@ extension WlCompositor {
                 // Invert the clock's target selection. The extra time a
                 // costly frame can use after selection must not make an
                 // earlier vblank eligible for this timestamp.
-                let lead =
-                    Self.timestampSlack(refreshNs: display.clock.refreshNs)
-                    &+ display.clock.targetLeadNs
-                display.wake(atNanoseconds: timestamp > lead ? timestamp - lead : 0)
+                let slack = Self.timestampSlack(refreshNs: display.clock.refreshNs)
+                let target = timestamp > slack ? timestamp - slack : 0
+                display.wake(atNanoseconds: display.clock.startForTarget(target))
             } else {
                 display.wake(atNanoseconds: display.now())
             }

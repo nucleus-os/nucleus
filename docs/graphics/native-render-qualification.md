@@ -1443,10 +1443,36 @@ presented within 12.5 ms despite the later target. The replay fixes
 subsequent requests and costs even when an earlier flip would change
 client pacing. It cannot establish how many gaps would disappear.
 
-Compare the candidate live against this workload before adopting it.
-Keep the first admission and wake history intact. Check actual gaps,
-ready margins and new misses separately, including the unkeyed rounds
-where expensive frames in the current burst still govern admission.
+##### Live admission after idle
+
+Repeat the strip workload with the [clock](../../desktop/compositor/Sources/CompositorServer/PresentationClock.swift)
+using the burst maximum plus 1 ms to cap historical admission. Preserve
+the first target and wake history. One physical session per policy
+matched all 256 composed updates to feedback and readiness. Each row
+excludes the four first updates and counts 124 intervals. The span is
+the mean time from the first presentation to the last in each burst.
+
+| Input | Admission | Second-refresh targets | Gaps >12.5 ms | Late ready | Mean span ms |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Key | Historical | 124 | 64 | 0 | 390.64 |
+| Key | Capped | 0 | 0 | 0 | 257.37 |
+| None | Historical | 124 | 77 | 13 | 437.34 |
+| None | Capped | 124 | 88 | 47 | 518.81 |
+
+All 124 advanced targets met readiness with at least 2.99 ms left.
+The longest keyed interval was 8.352 ms. The historical rule replayed
+on the new trace reproduced every unkeyed target and scheduled start
+exactly, including the first updates. It would have deferred all 124
+keyed follow-ups. Keep the cap for fixed refresh.
+
+Without input, first updates missed readiness in four of four baseline
+rounds and three of four capped rounds. In both 256-row capped rounds,
+four submissions first fit within eight refreshes at submissions 25 and
+15, versus four in both baseline rounds. The service logged the floor
+649 and 410 ms after the burst began, versus 154 and 144 ms. No late
+frame had GPU execution below 1 ms. The comparison leaves cold wake
+unresolved. Test the sustained trigger separately with feedback-paced
+clients that produce no advance signal.
 
 ### Moving the physical output
 

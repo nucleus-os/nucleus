@@ -121,7 +121,23 @@ package struct PresentationClock: Sendable {
     /// A just-observed expensive frame needs its full allowance immediately.
     /// Once cheaper work succeeds, require a second observation before one
     /// outlier can keep rejecting ready damage. Wake-up still covers the max.
-    package private(set) var admissionCostNs: UInt64 = 0
+    private var historyCostNs: UInt64 = 0
+    /// After a quiet second, keep the old costs for waking and for the
+    /// first target. Once a frame presents, cap admission at this burst's
+    /// peak plus the margin until the old samples leave the window.
+    private var burstPeakNs: UInt64?
+    package var admissionCostNs: UInt64 {
+        guard let peak = burstPeakNs else { return historyCostNs }
+        return min(historyCostNs, peak + min(Self.commitMarginNs, UInt64.max - peak))
+    }
+
+    private static let idleNs: UInt64 = 1_000_000_000
+
+    private func followsIdle(_ start: UInt64) -> Bool {
+        guard let phase = lastFlipNs, start > phase else { return false }
+        return start - phase > Self.idleNs
+    }
+
     /// What the next frame must show.
     package private(set) var demand: RedrawReasons = []
     private var requestedNs: UInt64?
@@ -175,10 +191,23 @@ package struct PresentationClock: Sendable {
     /// can start immediately. Reserve the measured cost with the commit
     /// margin as a floor. Keep one margin of tolerance after the previous
     /// flip even when the last composition overran a full refresh.
-    package var targetLeadNs: UInt64 {
+    var targetLeadNs: UInt64 { selectionLead(at: lastFlipNs ?? 0) }
+
+    /// Invert the lead for timestamped updates. When the interval straddles
+    /// idle, the longer historical allowance starts only after that boundary.
+    package func startForTarget(_ targetNs: UInt64) -> UInt64 {
+        let lead = targetLeadNs
+        let start = targetNs - min(targetNs, lead)
+        guard followsIdle(start), let phase = lastFlipNs else { return start }
+        let idleLead = selectionLead(at: start)
+        return max(phase + Self.idleNs + 1, targetNs - min(targetNs, idleLead))
+    }
+
+    private func selectionLead(at start: UInt64) -> UInt64 {
         let most = refreshNs - min(Self.commitMarginNs, refreshNs / 2)
         if !variableRefresh, lastFlipNs != nil {
-            return min(max(Self.commitMarginNs, admissionCostNs), most)
+            let cost = followsIdle(start) ? historyCostNs : admissionCostNs
+            return min(max(Self.commitMarginNs, cost), most)
         }
         return min(desiredLeadNs, most)
     }
@@ -227,7 +256,7 @@ package struct PresentationClock: Sendable {
     /// The first presentation a frame composed no earlier than `notBeforeNs`
     /// can make.
     package func target(composingNoEarlierThan notBeforeNs: UInt64) -> UInt64 {
-        let earliest = notBeforeNs &+ targetLeadNs
+        let earliest = notBeforeNs &+ selectionLead(at: notBeforeNs)
         guard let phase = lastFlipNs else { return earliest }
         if variableRefresh { return max(earliest, phase &+ refreshNs) }
         guard earliest > phase else { return phase &+ refreshNs }
@@ -243,6 +272,7 @@ package struct PresentationClock: Sendable {
         let refreshNs = max(refreshNs, 1)
         guard refreshNs != self.refreshNs else { return }
         self.refreshNs = refreshNs
+        burstPeakNs = nil
         lastFlipNs = nil
         rearm(nowNs: nowNs)
     }
@@ -250,6 +280,7 @@ package struct PresentationClock: Sendable {
     /// Present on the mode's fixed grid, or as soon as a frame is ready.
     package mutating func setVariableRefresh(_ enabled: Bool, nowNs: UInt64) {
         guard enabled != variableRefresh else { return }
+        burstPeakNs = nil
         variableRefresh = enabled
         rearm(nowNs: nowNs)
     }
@@ -391,6 +422,7 @@ package struct PresentationClock: Sendable {
         // its cost is the bring-up's (the modeset, the renderer's first
         // frame), not a composition's.
         let phased = lastFlipNs != nil
+        let startsBurst = followsIdle(timing.earliestNs)
         if phased, presentationNs > targetNs &+ refreshNs / 2 { missedFrames &+= 1 }
         lastFlipNs = presentationNs
         if phased, let readyNs, readyNs >= scheduledNs {
@@ -415,7 +447,14 @@ package struct PresentationClock: Sendable {
                 second = max(second, min(largest, sample))
                 largest = max(largest, sample)
             }
-            admissionCostNs = max(second, costNs)
+            historyCostNs = max(second, costNs)
+            if !variableRefresh, startsBurst {
+                burstPeakNs = costNs
+            } else if let peak = burstPeakNs {
+                burstPeakNs = max(peak, costNs)
+            }
+        } else {
+            burstPeakNs = nil
         }
         arm(nowNs: nowNs)
     }
@@ -483,6 +522,7 @@ package struct PresentationClock: Sendable {
     /// the output.
     package mutating func resume(nowNs: UInt64) {
         suspended = false
+        burstPeakNs = nil
         lastFlipNs = nil
         request(.recovery, nowNs: nowNs)
     }
@@ -517,14 +557,13 @@ package struct PresentationClock: Sendable {
             next.tickNs = min(next.tickNs, max(notBefore, paced))
         }
         if let armed, armed.tickNs <= next.tickNs { return }
-        // Use the lead that selected the target. The tick can be earlier
-        // on a saturated output or later for a timer. After a flip the cost
-        // window can change before an observer reads this frame.
+        // The previous target can fall on the other side of the idle
+        // boundary. Its cutoff is the last start before we advance past it.
         var cutoff: UInt64?
         if !variableRefresh, let phase = lastFlipNs, next.targetNs > phase,
             next.targetNs - phase > refreshNs
         {
-            cutoff = next.targetNs - refreshNs - targetLeadNs
+            cutoff = startForTarget(next.targetNs - refreshNs + 1) - 1
         }
         armed = (next.targetNs, next.tickNs, nowNs, notBefore, cutoff)
     }

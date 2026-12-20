@@ -215,6 +215,46 @@ import Testing
         #expect(clock.target(composingNoEarlierThan: phase + 3_000_000) == phase + 2 * Self.refresh)
     }
 
+    @Test func aNewBurstKeepsTheFirstTargetAndWakeHistory() throws {
+        var clock = Self.clock()
+        var phase = Self.flip
+        func present(request: UInt64, cost: UInt64) throws {
+            clock.request(.surfaceDamage, nowNs: request)
+            let tick = try #require(clock.nextTickNs)
+            let started = clock.tick(nowNs: tick)
+            let target = try #require(started)
+            _ = clock.submitted(nowNs: tick, compiledPipelines: 0)
+            phase = tick + cost <= target ? target : target + Self.refresh
+            clock.presented(atNs: phase, readyNs: tick + cost, nowNs: phase)
+        }
+        try present(request: phase, cost: 14_000_000)
+        try present(request: phase, cost: 14_000_000)
+        let arrival = phase + 61 * Self.refresh + 4_000_000
+        #expect(clock.target(composingNoEarlierThan: arrival) == phase + 63 * Self.refresh)
+        try present(request: arrival, cost: 2_000_000)
+        #expect(clock.leadNs == 15_000_000)
+        #expect(clock.targetLeadNs == 3_000_000)
+        let cutoff = phase + Self.refresh - 3_000_000
+        #expect(clock.target(composingNoEarlierThan: cutoff) == phase + Self.refresh)
+        #expect(clock.target(composingNoEarlierThan: cutoff + 1) == phase + 2 * Self.refresh)
+        #expect(clock.startForTarget(phase + Self.refresh) == cutoff)
+        #expect(clock.startForTarget(phase + 1_008_000_000) == phase + 1_000_000_001)
+        #expect(clock.startForTarget(phase + 2_000_000_000) == phase + 1_986_000_000)
+        var boundary = clock
+        boundary.request(.surfaceDamage, nowNs: phase + 1_000_000_001)
+        #expect(boundary.armed?.targetNs == phase + 61 * Self.refresh)
+        #expect(boundary.armed?.previousCutoffNs == phase + 60 * Self.refresh - 3_000_000)
+        let idleAgain = phase + 61 * Self.refresh + 4_000_000
+        #expect(clock.target(composingNoEarlierThan: idleAgain) == phase + 63 * Self.refresh)
+        try present(request: phase, cost: 6_000_000)
+        try present(request: phase, cost: 1_000_000)
+        #expect(clock.targetLeadNs == 7_000_000)
+        clock.setVariableRefresh(true, nowNs: phase)
+        #expect(clock.targetLeadNs == 15_000_000)
+        clock.setVariableRefresh(false, nowNs: phase)
+        #expect(clock.targetLeadNs == 14_000_000)
+    }
+
     @Test func anOverrunUsesAvailableTimeWithoutSkippingTheNextVblank() {
         var clock = Self.clock()
         let vblank = Self.flip + Self.refresh
