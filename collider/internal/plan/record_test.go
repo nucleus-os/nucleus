@@ -72,6 +72,7 @@ func spans(t *testing.T, directory, name string) []string {
 }
 
 // library reads the checkout's src/ and program reads library's output.
+// Each works for at least pause, which a trace on any host's clock can show.
 func editCatalog(root string, pause time.Duration) []task.Task {
 	library := task.Task{
 		Name: "library", Role: role.Linux, Recipe: identity.Module + "/internal/recipe", Outputs: []string{"out"},
@@ -107,6 +108,7 @@ func editCatalog(root string, pause time.Duration) []task.Task {
 			if err != nil {
 				return nil, err
 			}
+			time.Sleep(pause)
 			data, err := os.ReadFile(library)
 			output := filepath.Join(directory, "out")
 			return map[string]string{"out": output}, errors.Join(err, os.WriteFile(output, append(data, " linked"...), 0644))
