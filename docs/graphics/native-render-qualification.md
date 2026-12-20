@@ -1653,6 +1653,45 @@ first readiness, first two flips and subsequent cadence. Any texture
 reuse must wait for the last sampling submission and all transfer
 writers and require a full upload before another surface can sample it.
 
+##### Animation demand after submission
+
+Repeat the [window texture comparison](#window-texture-lifetime-during-clock-changes)
+in the same order on the physical RTX 4090 at 4K 120 Hz. In a test
+build defer only the animation callback to the first accepted composed
+submission. Leave input, sustained composition, floors and hold unchanged.
+Trace both the scene signal and the deferred callback. Across all 12
+transitions the callback followed submission by 11–22 µs. The same
+pre-transition windows showed 210/405 MHz and zero sampled GPU and
+decoder utilization. Match all six opening feedback timestamps to flips.
+Use the first frame after departure for each close.
+
+Each row covers three cold opens and three cold closes in one session.
+Time opens from client setup and closes from disconnect. Count late
+frames and long intervals in the same 300 ms windows as above.
+
+| Animation request | First open flip ms | Second open flip ms | First close flip ms | Second close flip ms | First late | All late | Long intervals |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Scene commit | 33.11–58.22 | 49.71–66.41 | 33.16–33.19 | 58.20–74.81 | 6/6 | 7 | 4/206 |
+| After submission | 24.82–33.15 | 42.06–74.83 | 33.08–33.22 | 66.45–74.86 | 6/6 | 18 | 14/190 |
+
+Deferring cut cold client texture allocation to 0.15–0.24 ms. No first
+dispatch blocked, but first-frame GPU execution took 16.97–17.44 ms.
+The first opening's second dispatch spent 43.74 ms in six Skia frees,
+including 43.27 ms of blocked time across the dispatch. The second flip
+followed the first by 49.96 ms. The other two cold openings had no
+second-dispatch blocking. Their second frames spent 15.56 and 15.59 ms
+on the GPU. Together those openings accounted for ten long intervals.
+On close the client texture free still took 17.79–34.05 ms between
+the first flip and the next latch.
+
+Advance input kept all six first frames ready on time in each session
+with zero long intervals out of 214 at commit and 213 after submission.
+The small samples cannot establish a typical latency difference.
+Keep demand at scene commit. Deferral left all cold first frames late
+and exposed stalls on the second frame. Test retirement separately
+by measuring how long completed client textures can wait for release
+under a byte limit and whether the free still blocks later frames.
+
 ### Moving the physical output
 
 Move the monitor to the RTX 4090 while keeping Niri's renderer on the
