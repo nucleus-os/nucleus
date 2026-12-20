@@ -16,7 +16,7 @@ authoritative for clock ownership and executor changes.
 
 | Reference | Adopt | Boundary |
 | --- | --- | --- |
-| [CADisplayLink](https://developer.apple.com/documentation/quartzcore/cadisplaylink) | Follow the view and evaluate animations at the upcoming target. | A callback cannot prove display. |
+| [CAMetalDisplayLink](https://developer.apple.com/documentation/quartzcore/cametaldisplaylink) | Use the update drawable and evaluate animations at the upcoming target. | A callback cannot prove display. |
 | [CAFrameRateRange](https://developer.apple.com/documentation/quartzcore/cadisplaylink/preferredframeraterange) | Negotiate preferences with the system. | Display modes, power and workload can change the delivered rate. |
 | [CAMetalDisplayLink.Update](https://developer.apple.com/documentation/quartzcore/cametaldisplaylink/update) | Distinguish a drawable, a rendering deadline and predicted display time. | Other hosts may supply only a time or no drawable. |
 | [Preferred latency](https://developer.apple.com/documentation/quartzcore/cametaldisplaylink/preferredframelatency) | Treat latency as a scheduling decision. | Buffer capacity bounds ownership independently. |
@@ -25,8 +25,8 @@ authoritative for clock ownership and executor changes.
 
 ## Phase 1 — Audit the clocks
 
-Complete. The Wayland grid follows presentation feedback, AppKit attaches
-a display link to a view, Android passes the preferred Choreographer
+Complete. The Wayland grid follows presentation feedback, the Mac render thread attaches
+a Metal display link to each visible layer, Android passes the preferred Choreographer
 timeline and Web advances a scene from browser animation callbacks.
 A 120 Hz Wayland trace reported 8,333,333 ns while the producer updated
 at about 60 Hz. A host target and a producer's simulation step can differ.

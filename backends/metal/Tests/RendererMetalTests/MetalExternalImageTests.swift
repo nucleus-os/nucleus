@@ -283,7 +283,9 @@ private final class Producer {
         producer.event.signaledValue = 11
     }
 
-    @Test func contextReplacementReturnsOutstandingImportsOnce() throws {
+    @Test(arguments: [true, false]) func contextReplacementReturnsOutstandingImportsOnce(
+        retireFirst: Bool
+    ) throws {
         attachOutput(scale: 1)
         let texture = try producer.makeTexture(width: 32, height: 32)
         try producer.clear(
@@ -293,7 +295,7 @@ private final class Producer {
         var returned: [UInt64] = []
         core.onSurfaceReleaseSync = { returned.append($0) }
         try #require(scene.renderReady(backend: presenter))
-        core.releaseSurfaceTexture(clientSurfaceID: surfaceID)
+        if retireFirst { core.releaseSurfaceTexture(clientSurfaceID: surfaceID) }
         core.releaseRetiredGpuResources(completedSubmissionSerial: 0)
         #expect(returned.isEmpty)
         // Exercise the path used when a submission reports an unusable context.

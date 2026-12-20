@@ -1,9 +1,6 @@
 // The content view of one scene's window: backed by a `CAMetalLayer`, flipped
 // so its points match NucleusUI's top-left window space, and the source of the
-// window's input and frame pacing. It reads each AppKit event into a
-// `MacInputRecord` and hands it to its controller; it forwards geometry,
-// backing-scale, and live-resize changes; and its display link — which follows
-// the view to whatever screen it is on — paces the scene's frames.
+// window's input. Geometry and attachment changes go to the controller.
 
 #if os(macOS)
 import AppKit
@@ -14,8 +11,6 @@ import QuartzCore
 final class MacSceneView: NSView {
     weak var controller: MacSceneController?
     let metalLayer = CAMetalLayer()
-    /// The window's presentation clock, on whatever screen the view is on.
-    let clock = MacDisplayLinkClock()
     private var trackingArea: NSTrackingArea?
 
     override init(frame frameRect: NSRect) {
@@ -43,12 +38,7 @@ final class MacSceneView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        guard unsafe window != nil else {
-            clock.detach()
-            return
-        }
-        clock.attach(to: self)
-        controller?.requestFrame()
+        controller?.viewAttachmentChanged(unsafe window != nil)
     }
 
     // MARK: Geometry
@@ -65,12 +55,12 @@ final class MacSceneView: NSView {
 
     override func viewWillStartLiveResize() {
         super.viewWillStartLiveResize()
-        controller?.liveResizeDidChange(isResizing: true)
+        controller?.viewGeometryDidChange()
     }
 
     override func viewDidEndLiveResize() {
         super.viewDidEndLiveResize()
-        controller?.liveResizeDidChange(isResizing: false)
+        controller?.viewGeometryDidChange()
     }
 
     override func updateTrackingAreas() {

@@ -5,7 +5,8 @@ connects native responses and 4K presentation to the renderer. Phase 3 is
 active. [Application stage 3A](#3a--freeze-text-replay) is complete.
 [Stage 3B](#3b--move-linux-connection-ownership) is complete. [Stage 3C](#3c--order-surface-transactions-and-outcomes)
 is complete. [Stage 3D](#3d--move-linux-application-rendering) is complete.
-[Stage 3E](#3e--move-macos-presentation) is next. The
+[Stage 3E](#3e--move-macos-presentation) is complete.
+[Stage 3F](#3f--move-android-presentation) is next. The
 [request and outcome contract](#frame-requests-and-replies) is
 in place, and the compositor's [renderer](#the-render-owner) and
 [display](#the-display-owner) each run on a thread of their own. The
@@ -672,14 +673,18 @@ await GPU teardown asynchronously before exit.
 
 #### 3E — Move macOS presentation
 
-Replace the [view display link](../../platforms/macos/Sources/MacHost/MacDisplayLinkClock.swift)
-with a `CAMetalDisplayLink` on the render executor's run loop. Keep
-[AppKit view changes](../../platforms/macos/Sources/MacHost/MacSceneView.swift)
-on the main actor. Transfer layer configuration and screen changes in
-order. Scope drawable use and completion to the attachment that supplied it.
+Complete. The UI publishes immutable snapshots before the render
+thread samples them, keeping mutable scene state on the main actor. The [render run loop](../../platforms/macos/Sources/MacPresentation/MacRenderExecutor.swift)
+owns Graphite, Metal and each window's [display link](../../platforms/macos/Sources/MacPresentation/MetalLayerPresenter.swift).
+[AppKit](../../platforms/macos/Sources/MacHost/MacSceneView.swift) controls
+geometry and visibility. Attachment generations fence ticks, range
+changes and drawable submission. Completion serials survive detach.
 
-**Gate.** On macOS verify independent ticks, UI frame order, screen
-changes, live resize, pause and detach with a drawable outstanding.
+**Gate.** The Mac Studio submitted and retired successive animation
+samples from one publication with the next UI response withheld.
+[Offscreen checks](application-render-qualification.md) covered ordered
+targets, changes of screen parameters, resize, pause and teardown.
+Physical window migration and live-resize appearance remain manual checks.
 
 #### 3F — Move Android presentation
 

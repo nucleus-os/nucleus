@@ -3,14 +3,7 @@
 // lifecycle into scene lifecycle, routes translated input into the scene, and
 // runs the scene's frames.
 //
-// A frame, whether the window's display-link clock or a live-resize step asks
-// for it: run the scene's frame at the frame's target presentation (its held
-// input, per-frame callbacks, value animations, layout, and one publication),
-// advance the retained tree's layer animations, and let the render core record
-// and present the window's output. The clock ticks once per request: a frame
-// re-arms it while something animates or waits to present, and the scene asks
-// for a frame whenever anything would change what it shows.
-
+// AppKit runs one requested UI frame per delivered presentation target.
 #if os(macOS)
 import AppKit
 internal import MacPresentation
@@ -31,18 +24,17 @@ final class MacSceneController: NSObject, NSWindowDelegate {
     private let view: MacSceneView
     private let presenter: any MacWindowOutput
 
-    /// Set when something changed that a frame has not presented yet.
-    private var framePending = true
     private var cursor: Cursor = .arrow
     private var isClosed = false
+    private var attached = false
 
-    init(
+    init?(
         host: NucleusMacHost,
         request: ScenePresentationRequest,
         scene: WindowScene,
         window: Window,
         outputID: UInt64,
-        makeOutput: (UInt64, CAMetalLayer) -> any MacWindowOutput
+        makeOutput: (UInt64, CAMetalLayer) -> (any MacWindowOutput)?
     ) {
         self.host = host
         self.request = request
@@ -69,11 +61,12 @@ final class MacSceneController: NSObject, NSWindowDelegate {
         nsWindow.title =
             request.title.isEmpty ? ProcessInfo.processInfo.processName : request.title
         view = MacSceneView(frame: contentRect)
-        presenter = makeOutput(outputID, view.metalLayer)
+        guard let output = makeOutput(outputID, view.metalLayer) else { return nil }
+        presenter = output
         super.init()
 
         view.controller = self
-        view.clock.onTick = { [weak self] target in self?.renderFrame(target: target) }
+        presenter.onTick = { [weak self] target in self?.renderFrame(target: target) }
         nsWindow.contentView = view
         nsWindow.delegate = self
         nsWindow.acceptsMouseMovedEvents = true
@@ -104,8 +97,7 @@ final class MacSceneController: NSObject, NSWindowDelegate {
     /// Ask for a frame at the next display refresh.
     func requestFrame() {
         guard !isClosed else { return }
-        framePending = true
-        if presenter.isVisible { view.clock.arm() }
+        presenter.arm()
     }
 
     private func renderFrame(target: FrameTarget) {
@@ -115,12 +107,6 @@ final class MacSceneController: NSObject, NSWindowDelegate {
         updateDisplayHeadroom()
         // The scene asks for its own next frame while it animates.
         runSceneFrame(target)
-        guard !isClosed else { return }
-        let outcome = presenter.render(at: target)
-        if outcome.consumed { framePending = false }
-        if presenter.isVisible && (framePending || outcome.needsFrame) {
-            view.clock.arm()
-        }
     }
 
     /// Run the scene's frame and route the window's published root to this
@@ -138,7 +124,9 @@ final class MacSceneController: NSObject, NSWindowDelegate {
             let root = published.visualContent.first {
                 $0.id == window.id.rawValue && $0.visible && $0.rootLayerID != 0
             }?.rootLayerID
+            guard !isClosed else { return }
             presenter.publish(
+                target: target,
                 contextID: scene.visualContext.id.rawValue, root: root,
                 input: frame.inputTimestampsNanoseconds)
         } catch {
@@ -150,15 +138,16 @@ final class MacSceneController: NSObject, NSWindowDelegate {
     // MARK: Geometry
 
     /// The view's size or backing scale changed: resize the drawables, tell the
-    /// window and the render core, and redraw. During live resize the frame
-    /// renders now, presenting with the transaction that resizes the window.
+    /// window and the render core, and request an asynchronous frame.
     func viewGeometryDidChange() {
         guard !isClosed else { return }
         let size = view.bounds.size
         let scale = Double(nsWindow.backingScaleFactor)
         let width = max(1, Double(size.width))
         let height = max(1, Double(size.height))
-        presenter.resize(width: width, height: height, scale: scale)
+        presenter.resize(
+            width: width, height: height, scale: scale,
+            maximumFPS: nsWindow.screen?.maximumFramesPerSecond ?? 0)
         window.setFrame(Rect(x: 0, y: 0, width: width, height: height))
         window.setSurfaceAssociation(
             WindowSurfaceAssociation(
@@ -166,16 +155,12 @@ final class MacSceneController: NSObject, NSWindowDelegate {
                 transform: WindowSurfaceTransform(
                     backingScaleFactor: BackingScaleFactor(scale))))
         scene.displayBounds = Rect(x: 0, y: 0, width: width, height: height)
-        if view.inLiveResize {
-            presenter.waitForFrameSlot()
-            renderFrame(target: .immediate(FrameTarget.nanoseconds(CACurrentMediaTime())))
-        } else {
-            requestFrame()
-        }
+        requestFrame()
     }
 
-    func liveResizeDidChange(isResizing: Bool) {
-        presenter.presentsWithTransaction = isResizing
+    func viewAttachmentChanged(_ attached: Bool) {
+        self.attached = attached
+        presenter.setVisible(attached && nsWindow.occlusionState.contains(.visible))
         requestFrame()
     }
 
@@ -228,7 +213,7 @@ final class MacSceneController: NSObject, NSWindowDelegate {
 
     func windowDidChangeScreen(_ notification: Notification) {
         updateDisplayHeadroom()
-        requestFrame()
+        viewGeometryDidChange()
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
@@ -242,11 +227,11 @@ final class MacSceneController: NSObject, NSWindowDelegate {
     }
 
     func windowDidChangeOcclusionState(_ notification: Notification) {
-        if nsWindow.occlusionState.contains(.visible) {
-            presenter.resumeSession()
+        if attached && nsWindow.occlusionState.contains(.visible) {
+            presenter.setVisible(true)
             requestFrame()
         } else {
-            presenter.pauseSession()
+            presenter.setVisible(false)
         }
     }
 
@@ -254,15 +239,14 @@ final class MacSceneController: NSObject, NSWindowDelegate {
         close()
     }
 
-    /// Tear the scene down: stop frames, let in-flight frames finish, disconnect
+    /// Tear the scene down: stop frames, revoke the output, disconnect
     /// the scene, and release its output. Idempotent.
     func close() {
         guard !isClosed else { return }
         isClosed = true
         window.requestFullScreen = nil
         window.confirmFullScreen(false)
-        view.clock.detach()
-        presenter.waitForIdle()
+        presenter.detach()
         scene.onCursorChange = nil
         do {
             try scene.disconnect()
@@ -272,7 +256,6 @@ final class MacSceneController: NSObject, NSWindowDelegate {
         }
         scene.uiContext.imageRequests.shutdown()
         scene.uiContext.services.pasteboard.shutdown()
-        presenter.detach()
         nsWindow.delegate = nil
         view.controller = nil
         host.sceneDidClose(self)

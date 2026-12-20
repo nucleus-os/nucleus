@@ -18,31 +18,31 @@ package import NucleusPresentation
 /// The output owns acquisition, rendering and retirement for that window.
 @MainActor
 package protocol MacWindowOutput: AnyObject {
-    var isVisible: Bool { get }
-    var presentsWithTransaction: Bool { get set }
-    func resize(width: Double, height: Double, scale: Double)
+    nonisolated var gate: MacTickGate { get }
+    var onTick: (@MainActor (FrameTarget) -> Void)? { get set }
+    func arm()
+    func setVisible(_ visible: Bool)
+    func resize(width: Double, height: Double, scale: Double, maximumFPS: Int)
     func setHeadroom(_ headroom: Float)
-    func publish(contextID: UInt32, root: UInt64?, input: [UInt64])
-    func render(at target: FrameTarget) -> (consumed: Bool, needsFrame: Bool)
-    func waitForFrameSlot()
-    func pauseSession()
-    func resumeSession()
-    func waitForIdle()
+    func publish(target: FrameTarget, contextID: UInt32, root: UInt64?, input: [UInt64])
     func detach()
 }
 
 @MainActor
 package final class MacApplicationServices {
     private let resourceHost: SwiftResourceHost
-    private let scene: ScenePublisher<MetalRenderGPU>
+    private let executor: MacRenderExecutor
+    private let store: RetainedTreeStore
+    private var contexts: [UInt64: [RenderModel.ContextID]] = [:]
+    private var roots: [UInt64: [UInt64]] = [:]
     private let hostBundle: NucleusAppHostBundle
     private let textSystem: TextSystem
     private let externalImages: MacExternalImages
 
     package init?(wakeSink: any AsyncRenderWakeSink) {
         let log = NucleusLogger(subsystem: "mac-host")
-        guard let device = MTLCreateSystemDefaultDevice(),
-            let gpu = MetalRenderGPU(device: device)
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsFamily(.apple7),
+            device.supportsFamily(.metal3)
         else {
             log.error("no Metal device with Apple7 and Metal 3 support")
             return nil
@@ -53,21 +53,14 @@ package final class MacApplicationServices {
             return nil
         }
         let resourceHost = SwiftResourceHost()
-        guard
-            let core = RenderCore(
-                gpu: gpu,
-                resourceHost: resourceHost,
-                asyncRenderWakeSink: wakeSink)
-        else {
-            log.error("Graphite cannot record on the Metal device")
-            return nil
-        }
         self.resourceHost = resourceHost
-        self.scene = ScenePublisher(
-            store: RetainedTreeStore(resourceHost: resourceHost), core: core, wake: wakeSink)
+        store = RetainedTreeStore(resourceHost: resourceHost)
+        store.publicationWake = { wakeSink.signalRenderWork() }
+        executor = MacRenderExecutor()
         self.hostBundle = NucleusAppHostBundle(resourceHost: resourceHost)
         self.textSystem = textSystem
-        self.externalImages = MacExternalImages(core: core)
+        self.externalImages = MacExternalImages(device: device, executor: executor)
+        executor.start(device: device, resources: resourceHost, wake: wakeSink)
     }
 
     package func makeContext(requestFrame: @escaping @MainActor () -> Void)
@@ -75,7 +68,7 @@ package final class MacApplicationServices {
         -> Context
     {
         let sink = RenderCommitSink(
-            store: scene.store, resourceHost: resourceHost,
+            store: store, resourceHost: resourceHost,
             runtimeHost: hostBundle.layersHost, requestFrame: requestFrame)
         do {
             return try Context(commitSink: sink)
@@ -99,13 +92,45 @@ package final class MacApplicationServices {
             })
     }
 
-    package func makeOutput(id: UInt64, layer: CAMetalLayer) -> any MacWindowOutput {
-        MetalLayerPresenter(scene: scene, outputID: id, layer: layer)
+    package func makeOutput(id: UInt64, layer: CAMetalLayer) -> (any MacWindowOutput)? {
+        guard executor.reserveWindow(id) else { return nil }
+        return MacOutput(
+            id: id, layer: layer, device: externalImages.device, services: self, executor: executor)
+    }
+
+    func remove(_ id: UInt64) {
+        contexts[id] = nil
+        roots[id] = nil
+        executor.send(.detach(id))
+    }
+
+    func publish(
+        id: UInt64, target: FrameTarget, context: UInt32, root: UInt64?, input: [UInt64],
+        headroom: Float
+    ) -> Bool {
+        contexts[id] = context == 0 ? [] : [RenderModel.ContextID(raw: context)]
+        roots[id] = root.map { [$0] } ?? []
+        let active = store.evaluateAnimations(atPresentationNs: target.presentationNanoseconds)
+        guard let scene = store.publishScene(rootContexts: contexts, rootLayers: roots) else {
+            if store.snapshotUsage.pending == 0 { executor.send(.dropBaseline) }
+            return true
+        }
+        executor.send(.publish(id, scene, Array(input.suffix(256)), headroom))
+        return active
+    }
+
+    func settle(_ revision: UInt64) {
+        if store.revision == revision { store.markPresented() }
+    }
+
+    package func whenStopped(_ reply: @escaping @MainActor @Sendable () -> Void) {
+        executor.whenStopped(reply)
     }
 
     package func invalidate() {
         externalImages.invalidate()
         hostBundle.invalidate()
+        executor.send(.stop)
     }
 }
 #endif

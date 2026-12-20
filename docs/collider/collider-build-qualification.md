@@ -2109,7 +2109,7 @@ reach nothing beyond their own files. `RendererTests` and `UITests` keep
 image fixtures in the temporary directory, and `UITests` passes without
 the font service it asks for. `SkiaGraphiteTests` opens a Metal device and
 the window server and runs on the host, as do `GPUMetalTests`,
-`RendererMetalTests` and `GPUViewportTests`, which need an Apple GPU family
+`RendererMetalTests`, `MacPresentationTests` and `GPUViewportTests`, which need an Apple GPU family
 and run on a developer's Mac alone.
 
 Programs inside a profile asked for these and were refused. None fails an

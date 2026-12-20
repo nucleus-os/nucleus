@@ -268,7 +268,7 @@ storage. A malformed slice drops that draw and leaves other slices usable.
 converts elapsed durations and finite second readings into bounded
 nanoseconds. It has no clock source or epoch. [UIClock](../../frameworks/ui/Sources/NucleusUI/UIClock.swift)
 owns interaction deadlines relative to its injected origin. Animation
-sampling uses the presentation clock. The [Mac display link](../../platforms/macos/Sources/MacHost/MacDisplayLinkClock.swift)
+sampling uses the presentation clock. The [Mac display link](../../platforms/macos/Sources/MacPresentation/MacDisplayLinkClock.swift)
 supplies media time rounded to the nearest nanosecond. Elapsed telemetry
 and animation durations discard sub-nanosecond fractions. Equal units
 alone do not allow subtraction across clock domains.
@@ -335,8 +335,8 @@ The controller supplies a window layer, logical size, backing scale,
 published root and display target to the [window output](../../platforms/macos/Sources/MacHost/MacSceneController.swift).
 The [Metal adapter](../../platforms/macos/Sources/MacPresentation/MetalLayerPresenter.swift)
 owns output geometry, acquisition, presentation and retirement.
-The controller stops its clock and drains the output before disconnecting
-the scene and detaching its output. Each window owns its pasteboard. `NucleusUI.PasteboardAdapter` supplies
+The controller revokes the attachment before disconnecting the scene.
+The render thread drains the queue before AppKit receives the termination reply. Each window owns its pasteboard. `NucleusUI.PasteboardAdapter` supplies
 asynchronous transfer, cancellation and shutdown. The desktop product uses
 the same adapter through its application facade.
 
@@ -1141,10 +1141,27 @@ Recheck these observations when the draw vocabulary or driver changes.
 
 ### Presentation clocks
 
-Linux delivers surface ticks directly to rendering. macOS uses a view
-display link on the main run loop. Android enters main-actor rendering
+Linux delivers surface ticks directly to rendering. macOS runs a
+`CAMetalDisplayLink` per visible window on one [Metal thread](../../platforms/macos/Sources/MacPresentation/MacRenderExecutor.swift). Android enters main-actor rendering
 from its JNI frame callback. The [application handoffs](#application-frame-handoffs)
 below specify the contract as each host moves.
+
+AppKit changes the backing layer on the main actor. Screen, scale,
+size, range and visibility changes revoke the previous attachment before
+the next configuration enters the render inbox. The delegate checks link
+identity and texture dimensions and format. It consumes only the update's
+drawable and reserves a serial on the current attachment before submission.
+Each window allows two outstanding markers across attachment changes.
+A completion returns only its serial. Closing a window never waits for it.
+
+The [tick gate](../../platforms/macos/Sources/MacPresentation/MacOutput.swift)
+keeps one unclaimed target and one scheduled delivery per window.
+The UI runs its normal frame order and publishes immutable roots and scene
+state. The Metal thread adopts every publication and samples retained
+animation independently while the UI owes a response. The UI alone
+advances animation lifecycle. Configuration and arm requests coalesce per
+window. Admission limits are 128 windows through detach, 64 external
+surfaces and 128 imported or queued frames through GPU release.
 
 Each Linux client connection has one Swift actor running its reactor on a
 dedicated thread. That thread connects, polls the display alongside its
@@ -1304,9 +1321,9 @@ everything in the frame is sampled at that presentation's time.
   `wl_surface.frame` and aims at the next available refresh on the grid
   its `wp_presentation` feedback reports. A fixed-rate client reserves one
   slot for an outstanding presentation when its callback arrives early.
-  macOS uses the view's
-  display link target and requests the current screen's maximum cadence.
-  Neither desktop client clock supplies a latch deadline. Android uses the expected presentation and
+  macOS requests the screen's maximum cadence and uses
+  `targetPresentationTimestamp` for presentation and `targetTimestamp`
+  for the submission deadline. Wayland supplies no latch deadline. Android uses the expected presentation and
   deadline of `Choreographer`'s vsync callback. No host timer or assumed
   refresh interval stands in for any of them.
 - **Animations are functions of presentation time.** A running animation's

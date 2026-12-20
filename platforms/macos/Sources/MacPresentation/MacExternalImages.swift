@@ -13,39 +13,37 @@ import NucleusUI
 
 @MainActor
 final class MacExternalImages: MetalExternalImageService {
-    private let core: RenderCore<MetalRenderGPU>
+    private let executor: MacRenderExecutor
+    private var nextID: UInt64 = 1
+    let device: any MTLDevice
     /// Cleared at shutdown, after which the core no longer accepts frames and
     /// views leaving their hierarchy have nothing to return.
     private var isActive = true
 
-    init(core: RenderCore<MetalRenderGPU>) {
-        self.core = core
+    init(device: any MTLDevice, executor: MacRenderExecutor) {
+        self.device = device
+        self.executor = executor
     }
 
-    /// The core belongs to this actor, so its release runs there.
-    isolated deinit {}
-
-    var device: any MTLDevice { core.gpu.device }
-
     func makeSurface() -> UInt64 {
-        UInt64(core.allocSurfaceId())
+        defer { nextID += 1 }
+        return nextID
     }
 
     func releaseSurface(_ surfaceID: UInt64) {
         guard isActive, surfaceID != 0 else { return }
-        core.releaseSurfaceTexture(clientSurfaceID: surfaceID)
+        executor.send(.release(surfaceID))
     }
 
     func present(_ frame: MetalImageFrame, on surfaceID: UInt64) -> Bool {
         guard isActive, surfaceID != 0 else { return false }
-        return core.registerClientSurfaceImage(
-            clientSurfaceID: surfaceID,
-            image: MetalClientImage(
-                texture: frame.texture, event: frame.event,
-                readyValue: frame.readyValue, releaseValue: frame.releaseValue),
-            width: UInt32(clamping: frame.texture.width),
-            height: UInt32(clamping: frame.texture.height),
-            contentGeneration: core.freshContentGeneration())
+        guard frame.texture.device.registryID == device.registryID else { return false }
+        return executor.send(
+            .image(
+                surfaceID,
+                MetalClientImage(
+                    texture: frame.texture, event: frame.event,
+                    readyValue: frame.readyValue, releaseValue: frame.releaseValue)))
     }
 
     func invalidate() {

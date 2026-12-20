@@ -29,7 +29,9 @@ private struct OffscreenWake: AsyncRenderWakeSink {
     core.attachOutputGeometry(
         outputID: 1, logicalX: 0, logicalY: 0, logicalWidth: 16, logicalHeight: 16,
         pixelWidth: 16, pixelHeight: 16, fractionalScale: 1)
-    let images = MacExternalImages(core: core)
+    let executor = MacRenderExecutor()
+    let session = MacRenderExecutor.Session(core: core, executor: executor)
+    let images = MacExternalImages(device: metal, executor: executor)
     let surface = images.makeSurface()
     var producer = try MetalDevice(
         device: images.device, shaders: .source("kernel void unused() {}"))
@@ -50,6 +52,7 @@ private struct OffscreenWake: AsyncRenderWakeSink {
             texture: producer.presentationTexture(color), event: event,
             readyValue: 1, releaseValue: 2)
         try #require(images.present(image, on: surface))
+        session.drain()
         var layer = LayerCreated(
             nodeId: 1, kind: .container, position: Point2D(x: 0, y: 0),
             anchorPoint: Point2D(x: 0, y: 0), bounds: Bounds(w: 16, h: 16))
@@ -63,6 +66,7 @@ private struct OffscreenWake: AsyncRenderWakeSink {
         }
         try #require(scene.renderReady(backend: presenter))
         images.releaseSurface(surface)
+        session.drain()
         core.releaseRetiredGpuResources(completedSubmissionSerial: 0)
         #expect(event.signaledValue < 2)
         presenter.waitForPresentation()
@@ -93,7 +97,9 @@ private struct OffscreenWake: AsyncRenderWakeSink {
     let host = SwiftResourceHost()
     let core = try #require(
         RenderCore(gpu: gpu, resourceHost: host, asyncRenderWakeSink: OffscreenWake()))
-    let images = MacExternalImages(core: core)
+    let executor = MacRenderExecutor()
+    let session = MacRenderExecutor.Session(core: core, executor: executor)
+    let images = MacExternalImages(device: metal, executor: executor)
     let surface = images.makeSurface()
     // Resume device delivery after the host disappears. No timer decides the ordering.
     let delivered: any MTLDevice = await withCheckedContinuation { continuation in
@@ -113,6 +119,7 @@ private struct OffscreenWake: AsyncRenderWakeSink {
             texture: producer.presentationTexture(texture), event: event,
             readyValue: 1, releaseValue: 2)
         #expect(!images.present(image, on: surface))
+        session.drain()
         #expect(!gpu.hasPendingAcquire(forClientSurface: surface))
         #expect(event.signaledValue == 0)
     }

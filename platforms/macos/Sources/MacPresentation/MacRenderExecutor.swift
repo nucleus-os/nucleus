@@ -1,0 +1,206 @@
+#if os(macOS)
+import Foundation
+import Metal
+import NucleusRendering
+import NucleusSynchronization
+import Renderer
+import RendererMetal
+import RenderModel
+
+final class MacRenderExecutor: Sendable {
+    enum Command: Sendable {
+        case configure(MacAttachment)
+        case arm(UInt64)
+        case detach(UInt64)
+        case publish(UInt64, ScenePublication, [UInt64], Float)
+        case dropBaseline
+        case image(UInt64, MetalClientImage)
+        case release(UInt64)
+        case stop
+    }
+
+    // Only CFRunLoopPerformBlock and CFRunLoopWakeUp cross threads. The
+    // loop is registered and removed by the thread that runs it.
+    private struct Inbox: @unchecked Sendable {
+        var loop: CFRunLoop?
+        var commands: [Command] = []
+        var windows: Set<UInt64> = []
+        var surfaces: Set<UInt64> = []
+        var images = 0
+        var stopping = false
+        var stopped = false
+        var reply: (@MainActor @Sendable () -> Void)?
+    }
+    private let inbox = Lock(Inbox())
+
+    // Charge slots until the render owner processes detach. A stalled
+    // renderer cannot accumulate windows by repeated open/close.
+    func reserveWindow(_ id: UInt64) -> Bool {
+        inbox.withLock {
+            !$0.stopping && $0.windows.count < 128 && $0.windows.insert(id).inserted
+        }
+    }
+
+    @discardableResult
+    func send(_ command: Command) -> Bool {
+        inbox.withLock { state in
+            guard !state.stopping else { return false }
+            // Publications are credit limited by the store and require a
+            // render tick. Never drop their intervening damage or releases.
+            let wake = state.commands.isEmpty
+            switch command {
+            case .configure(let attachment):
+                state.commands.removeAll {
+                    if case .configure(let prior) = $0 {
+                        return prior.output.id == attachment.output.id
+                    }
+                    return false
+                }
+            case .arm(let id):
+                if state.commands.contains(where: { if case .arm(id) = $0 { true } else { false } })
+                {
+                    return true
+                }
+            case .image(let id, _):
+                // Reserve replacement capacity beyond current content.
+                guard state.images < 128,
+                    state.surfaces.contains(id) || state.surfaces.count < 64
+                else { return false }
+                state.images += 1
+                state.surfaces.insert(id)
+            case .release(let id):
+                guard state.surfaces.remove(id) != nil else { return false }
+            case .stop: state.stopping = true
+            default: break
+            }
+            state.commands.append(command)
+            if wake, let loop = state.loop {
+                CFRunLoopPerformBlock(loop, CFRunLoopMode.defaultMode.rawValue) {
+                    CFRunLoopStop(CFRunLoopGetCurrent())
+                }
+                CFRunLoopWakeUp(loop)
+            }
+            return true
+        }
+    }
+
+    func whenStopped(_ reply: @escaping @MainActor @Sendable () -> Void) {
+        if inbox.withLock({ state in
+            if state.stopped { return true }
+            state.reply = reply
+            return false
+        }) {
+            Task { @MainActor in reply() }
+        }
+    }
+
+    func start(device: any MTLDevice, resources: SwiftResourceHost, wake: any AsyncRenderWakeSink) {
+        Thread.detachNewThread { [self] in
+            Thread.current.name = "Nucleus Metal"
+            autoreleasepool {
+                guard let gpu = MetalRenderGPU(device: device),
+                    let core = RenderCore(
+                        gpu: gpu, resourceHost: resources, asyncRenderWakeSink: wake)
+                else { fatalError("Cannot initialize the Metal render device") }
+                run(core)
+            }
+            let reply = inbox.withLock {
+                $0.loop = nil
+                $0.stopped = true
+                defer { $0.reply = nil }
+                return $0.reply
+            }
+            if let reply { Task { @MainActor in reply() } }
+        }
+    }
+
+    private func run(_ core: RenderCore<MetalRenderGPU>) {
+        precondition(!Thread.isMainThread)
+        let port = Port()
+        RunLoop.current.add(port, forMode: .default)
+        defer { port.invalidate() }
+        inbox.withLock { $0.loop = CFRunLoopGetCurrent() }
+        let session = Session(core: core, executor: self)
+        while !session.stopping {
+            autoreleasepool {
+                session.drain()
+                if core.gpu.hasRetiredClientImages { core.releaseRetiredGpuResources() }
+                if !session.stopping {
+                    // Retirement can outlive the last visible window.
+                    CFRunLoopRunInMode(
+                        .defaultMode, core.gpu.hasRetiredClientImages ? 0.01 : 86400, true)
+                }
+            }
+        }
+        core.gpu.waitForIdle()
+    }
+
+    /// The owner drains one finite batch before returning to the display
+    /// loop. Offscreen consumers can drive the same batch explicitly.
+    final class Session {
+        private let core: RenderCore<MetalRenderGPU>
+        private let executor: MacRenderExecutor
+        private let owner = Thread.current
+        private var outputs: [UInt64: MetalLayerPresenter] = [:]
+        private var publication: ScenePublication?
+        private(set) var stopping = false
+
+        init(core: RenderCore<MetalRenderGPU>, executor: MacRenderExecutor) {
+            self.core = core
+            self.executor = executor
+            core.onSurfaceReleaseSync = { [inbox = executor.inbox] _ in
+                inbox.withLock { $0.images -= 1 }
+            }
+        }
+
+        func drain() {
+            precondition(Thread.current === owner)
+            let inbox = executor.inbox
+            let commands = inbox.withLock {
+                defer { $0.commands = [] }
+                return $0.commands
+            }
+            for command in commands {
+                switch command {
+                case .configure(let attachment):
+                    let id = attachment.output.id
+                    let output = outputs[id] ?? MetalLayerPresenter(core: core, outputID: id)
+                    outputs[id] = output
+                    output.configure(attachment, publication: publication)
+                case .arm(let id): outputs[id]?.arm()
+                case .detach(let id):
+                    outputs.removeValue(forKey: id)?.invalidate()
+                    core.detachOutputGeometry(outputID: id)
+                    _ = inbox.withLock { $0.windows.remove(id) }
+                case .publish(let id, let scene, let input, let headroom):
+                    core.setOutputHeadroom(outputID: id, headroom: headroom)
+                    core.adopt(scene)
+                    publication = scene
+                    for output in outputs.values {
+                        output.adopt(scene, input: output.outputID == id ? input : [])
+                    }
+                case .dropBaseline:
+                    publication = nil
+                    for output in outputs.values { output.publication = nil }
+                    core.releaseSceneBaseline()
+                case .image(let id, let image):
+                    if !core.registerClientSurfaceImage(
+                        clientSurfaceID: id, image: image,
+                        width: UInt32(clamping: image.texture.width),
+                        height: UInt32(clamping: image.texture.height),
+                        contentGeneration: core.freshContentGeneration())
+                    {
+                        image.release()
+                        inbox.withLock { $0.images -= 1 }
+                    }
+                case .release(let id): core.releaseSurfaceTexture(clientSurfaceID: id)
+                case .stop:
+                    for output in outputs.values { output.invalidate() }
+                    outputs.removeAll()
+                    stopping = true
+                }
+            }
+        }
+    }
+}
+#endif

@@ -18,11 +18,13 @@ package struct MetalFrameTarget {
 /// the texture only after `event` reaches `readyValue`; once the last composition
 /// that sampled it completes, the renderer signals `releaseValue`, after which
 /// the producer may write the texture again.
-package struct MetalClientImage {
-    package var texture: any MTLTexture
-    package var event: any MTLSharedEvent
-    package var readyValue: UInt64
-    package var releaseValue: UInt64
+/// The producer transfers exclusive texture use through the shared event.
+/// Metal does not declare its texture protocol Sendable.
+package struct MetalClientImage: @unchecked Sendable {
+    package let texture: any MTLTexture
+    package let event: any MTLSharedEvent
+    package let readyValue: UInt64
+    package let releaseValue: UInt64
 
     package init(
         texture: any MTLTexture, event: any MTLSharedEvent,
@@ -36,7 +38,7 @@ package struct MetalClientImage {
 
     /// Hand the texture back to its producer. Events only move forward, so a
     /// release that completes after a later one leaves the later value.
-    fileprivate func release() {
+    package func release() {
         if event.signaledValue < releaseValue {
             event.signaledValue = releaseValue
         }
@@ -231,8 +233,10 @@ package final class MetalRenderGPU:
     package func releaseAllClientResources() -> [UInt64] {
         for retired in retiredClientImages { retired.image.release() }
         for image in clientImages.values { image.release() }
+        // Context loss also retires the current import. Return one credit
+        // per image, including repeated imports of the same surface.
+        let releasedIDs = retiredClientImages.map(\.releaseID) + clientImages.keys
         clientImages.removeAll()
-        let releasedIDs = retiredClientImages.map(\.releaseID)
         retiredClientImages.removeAll()
         return releasedIDs
     }

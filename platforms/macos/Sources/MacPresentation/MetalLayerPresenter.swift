@@ -1,212 +1,173 @@
-import NucleusGraphics
-internal import TimeConversion
-// The presentation backend for one window: a `CAMetalLayer` whose drawables the
-// render core records into. Each frame acquires the layer's next drawable;
-// the presenter displays it through a command buffer committed after the
-// frame's Graphite work, or, while the window is live-resizing, inside the Core
-// Animation transaction that carries the new window size. A completion marker
-// committed behind each frame bounds the frames in flight, so acquiring a
-// drawable never stalls the main thread on a saturated layer.
-
 #if os(macOS)
-import CoreGraphics
+import Foundation
 import Metal
 import NucleusPresentation
+import NucleusGraphics
+import NucleusSynchronization
 import RenderModel
 import Renderer
 import RendererMetal
 import QuartzCore
 
-@MainActor
-final class MetalLayerPresenter: @MainActor PresentationBackend, MacWindowOutput {
-
-    /// One frame records while the previous one may still execute.
-    private static let maximumFramesInFlight = 2
-
+/// One render-loop delegate per output. Link identity separates successive
+/// attachments. Submitted markers keep their own slot until GPU completion.
+final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLinkDelegate {
     let outputID: UInt64
-    let layer: CAMetalLayer
-    private let scene: ScenePublisher<MetalRenderGPU>
-    private var core: RenderCore<MetalRenderGPU> { scene.core }
-    private var gpu: MetalRenderGPU { core.gpu }
+    private let core: RenderCore<MetalRenderGPU>
+    private let owner = Thread.current
+    private var attachment: MacAttachment?
+    private var link: CAMetalDisplayLink?
+    private var previous: UInt64?
+    private var requested = false
+    private var dirty = false
+    private var sampling = false
+    private var changingRange = false
+    var publication: ScenePublication?
+    private var offered: (any CAMetalDrawable)?
     private var acquired: (any CAMetalDrawable)?
-    private var inFlight: [any MTLCommandBuffer] = []
-    private(set) var isVisible = true
-    /// Set when the layer could not supply a drawable, so the frame must be
-    /// retried rather than treated as presented.
-    private(set) var acquisitionFailed = false
-    /// The colors the layer's drawables hold, chosen from the content.
-    private(set) var contentRange: ContentRange = .standard
-    /// Latency from input to the presentation that showed it.
-    private(set) var inputLatency = InputLatencyLog()
-    /// When the input the next drawable shows occurred.
     private var pendingInput: [UInt64] = []
+    private let latency = Lock(InputLatencyLog())
 
-    init(scene: ScenePublisher<MetalRenderGPU>, outputID: UInt64, layer: CAMetalLayer) {
-        self.scene = scene
+    init(core: RenderCore<MetalRenderGPU>, outputID: UInt64) {
+        self.core = core
         self.outputID = outputID
-        self.layer = layer
-        layer.device = gpu.device
-        layer.pixelFormat = .bgra8Unorm
-        layer.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
-        // Graphite reads its own target back for snapshots and captures.
-        layer.framebufferOnly = false
-        layer.isOpaque = true
-        layer.maximumDrawableCount = 3
-        layer.allowsNextDrawableTimeout = true
     }
 
-    /// Resize the drawables. The layer keeps presenting its last drawable,
-    /// scaled, until a frame at the new size presents.
-    func resize(width: Double, height: Double, scale: Double) {
-        let pixelWidth = Int((width * scale).rounded())
-        let pixelHeight = Int((height * scale).rounded())
-        layer.contentsScale = scale
-        let size = CGSize(width: max(1, pixelWidth), height: max(1, pixelHeight))
-        if layer.drawableSize != size {
-            layer.drawableSize = size
-        }
+    func invalidate() {
+        precondition(Thread.current === owner)
+        link?.invalidate()
+        link = nil
+        previous = nil
+        attachment = nil
+        publication = nil
+        changingRange = false
+    }
+
+    func configure(_ value: MacAttachment, publication: ScenePublication?) {
+        invalidate()
+        guard value.output.gate.accepts(value.generation) else { return }
+        attachment = value
+        self.publication = publication
         core.attachOutputGeometry(
             outputID: outputID, logicalX: 0, logicalY: 0,
-            logicalWidth: width, logicalHeight: height,
-            pixelWidth: UInt32(pixelWidth), pixelHeight: UInt32(pixelHeight),
-            fractionalScale: scale)
+            logicalWidth: value.width, logicalHeight: value.height,
+            pixelWidth: UInt32(max(1, (value.width * value.scale).rounded())),
+            pixelHeight: UInt32(max(1, (value.height * value.scale).rounded())),
+            fractionalScale: value.scale)
+        guard value.visible else { return }
+        let clock = CAMetalDisplayLink(metalLayer: value.layer)
+        clock.preferredFrameRateRange = CAFrameRateRange(upTo: value.maximumFPS)
+        clock.delegate = self
+        link = clock
+        requested = true
+        dirty = true
+        clock.add(to: .current, forMode: .default)
     }
 
-    func setHeadroom(_ headroom: Float) {
-        core.setOutputHeadroom(outputID: outputID, headroom: headroom)
+    func arm() {
+        requested = true
+        link?.isPaused = false
     }
 
-    func publish(contextID: UInt32, root: UInt64?, input: [UInt64]) {
-        noteFrameInput(input)
-        scene.setOutputRoots(
-            outputID: outputID, contextID: contextID, rootLayerIDs: root.map { [$0] } ?? [])
+    func adopt(_ scene: ScenePublication, input: [UInt64]) {
+        publication = scene
+        pendingInput = Array((pendingInput + input).suffix(256))
+        dirty = true
+        link?.isPaused = false
     }
 
-    func render(at target: FrameTarget) -> (consumed: Bool, needsFrame: Bool) {
-        let animating = scene.store.evaluateAnimations(
-            atPresentationNs: target.presentationNanoseconds)
-        let ready = isReadyToPresent(outputID)
-        if ready {
-            scene.renderReady(backend: self)
+    func metalDisplayLink(_ link: CAMetalDisplayLink, needsUpdate update: CAMetalDisplayLink.Update)
+    {
+        precondition(Thread.current === owner)
+        guard link === self.link, let attachment, !changingRange,
+            attachment.output.gate.accepts(attachment.generation)
+        else { return }
+        let target = FrameTarget(
+            presentation: update.targetPresentationTimestamp,
+            deadline: update.targetTimestamp, previous: previous)
+        previous = target.presentationNanoseconds
+        let output = attachment.output
+        if output.gate.offer(target, generation: attachment.generation, requested: requested) {
+            Task { @MainActor in output.deliver() }
         }
-        // Even a frame with no new drawable can retire the last use of a client image.
-        if gpu.hasRetiredClientImages { core.releaseRetiredGpuResources() }
-        return (
-            ready && !acquisitionFailed,
-            animating || acquisitionFailed || gpu.hasRetiredClientImages
-        )
-    }
-
-    func detach() {
-        scene.detachOutput(outputID)
-    }
-
-    /// During live resize every frame presents with the window's transaction.
-    var presentsWithTransaction: Bool {
-        get { layer.presentsWithTransaction }
-        set { layer.presentsWithTransaction = newValue }
-    }
-
-    var hasFrameSlot: Bool {
-        retireCompletedFrames()
-        return inFlight.count < Self.maximumFramesInFlight
-    }
-
-    /// Block until a frame slot is free. Live resize renders synchronously with
-    /// the window change, so it waits here rather than skip the size.
-    func waitForFrameSlot() {
-        while !hasFrameSlot, let oldest = inFlight.first {
-            oldest.waitUntilCompleted()
+        requested = false
+        defer {
+            link.isPaused = changingRange || !(requested || dirty || sampling)
+            if link.isPaused { previous = nil }
+        }
+        guard let publication else { dirty = false; sampling = false; return }
+        let sample = publication.scene.samplingAnimations(at: target.presentationNanoseconds)
+        sampling = sample != nil
+        guard dirty || sampling, output.gate.usage.outstanding < 2 else { return }
+        let texture = update.drawable.texture
+        guard texture.width == Int(max(1, (attachment.width * attachment.scale).rounded())),
+            texture.height == Int(max(1, (attachment.height * attachment.scale).rounded())),
+            texture.pixelFormat == (attachment.extended ? .rgba16Float : .bgra8Unorm)
+        else { return }
+        offered = update.drawable
+        defer { offered = nil; acquired = nil }
+        let scene = sample.map { ScenePublication(scene: $0, elapsedNs: 0) } ?? publication
+        let revision = scene.scene.revision
+        let submitted = core.renderReady(backend: self, adopted: scene)
+        if dirty && (submitted || core.everyOutputShows(revision)) {
+            dirty = false
+            if core.everyOutputShows(revision) {
+                Task { @MainActor in
+                    if output.gate.accepts(attachment.generation) {
+                        output.services.settle(revision)
+                    }
+                }
+            }
         }
     }
 
-    /// Block until every submitted frame has completed.
-    func waitForIdle() {
-        for frame in inFlight { frame.waitUntilCompleted() }
-        inFlight.removeAll()
-    }
-
-    private func retireCompletedFrames() {
-        inFlight.removeAll {
-            $0.status == .completed || $0.status == .error
-        }
-    }
-
-    // MARK: PresentationBackend
-
-    func presentableOutputIDs() -> [UInt64] {
-        isVisible && layer.drawableSize.width > 0 && layer.drawableSize.height > 0
-            ? [outputID] : []
-    }
-
+    func presentableOutputIDs() -> [UInt64] { [outputID] }
+    func wantsPresent(_ outputID: UInt64) -> Bool { dirty || sampling }
     func isReadyToPresent(_ outputID: UInt64) -> Bool {
-        outputID == self.outputID && isVisible && acquired == nil && hasFrameSlot
+        outputID == self.outputID && offered != nil && acquired == nil && !changingRange
     }
 
-    /// Standard content presents as 8-bit sRGB. Extended content presents as
-    /// half-float extended sRGB with extended dynamic range, so Core Animation
-    /// shows wide-gamut colors on a wide-gamut display and values above one
-    /// as EDR. The next drawable takes the new format.
     func prepareTarget(_ outputID: UInt64, contentRange: ContentRange) {
-        guard outputID == self.outputID, contentRange != self.contentRange else { return }
-        self.contentRange = contentRange
-        switch contentRange {
-        case .standard:
-            layer.pixelFormat = .bgra8Unorm
-            layer.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
-            layer.wantsExtendedDynamicRangeContent = false
-        case .extended:
-            layer.pixelFormat = .rgba16Float
-            layer.colorspace = CGColorSpace(name: CGColorSpace.extendedSRGB)
-            layer.wantsExtendedDynamicRangeContent = true
+        guard let attachment, attachment.extended != (contentRange == .extended) else { return }
+        changingRange = true
+        Task { @MainActor in
+            attachment.output.changeRange(!attachment.extended, generation: attachment.generation)
         }
     }
 
     func acquireTarget(_ outputID: UInt64) -> MetalFrameTarget? {
-        guard isReadyToPresent(outputID) else { return nil }
-        guard let drawable = layer.nextDrawable() else {
-            acquisitionFailed = true
-            return nil
-        }
-        acquisitionFailed = false
+        guard isReadyToPresent(outputID), let drawable = offered else { return nil }
         acquired = drawable
-        let input = pendingInput
-        pendingInput.removeAll()
-        if !input.isEmpty {
-            // The drawable reports when it reached the display, on the Core
-            // Animation clock the frame's target and input timestamps use.
-            drawable.addPresentedHandler { [weak self] drawable in
-                let presented = drawable.presentedTime
-                guard presented > 0 else { return }
-                Task { @MainActor in
-                    self?.inputLatency.presented(
-                        input,
-                        atNanoseconds: saturatingNanoseconds(
-                            seconds: presented, roundToNearest: true))
-                }
-            }
-        }
         return MetalFrameTarget(texture: drawable.texture)
     }
 
     func didSubmitTarget(_ frame: RecordedFrame) -> Bool {
+        precondition(Thread.current === owner)
         guard frame.outputID == outputID, let drawable = acquired,
-            let marker = gpu.queue.makeCommandBuffer()
+            let marker = core.gpu.queue.makeCommandBuffer(), let attachment,
+            let serial = attachment.output.gate.reserve(attachment.generation)
         else { return false }
-        // Graphite already committed this frame on the same queue.
-        if layer.presentsWithTransaction {
-            marker.commit()
-            marker.waitUntilScheduled()
-            drawable.present()
-        } else {
-            marker.present(drawable)
-            marker.commit()
+        marker.addCompletedHandler { [gate = attachment.output.gate] buffer in
+            gate.retire(serial, success: buffer.status == .completed)
         }
-        inFlight.append(marker)
+        let input = pendingInput
+        pendingInput.removeAll()
+        if !input.isEmpty {
+            drawable.addPresentedHandler {
+                [latency, gate = attachment.output.gate, generation = attachment.generation]
+                drawable in
+                guard gate.accepts(generation), drawable.presentedTime > 0 else { return }
+                latency.withLock {
+                    $0.presented(
+                        input, atNanoseconds: FrameTarget.nanoseconds(drawable.presentedTime))
+                }
+            }
+        }
+        marker.present(drawable)
+        marker.commit()
         return true
     }
 
-    /// The submission marker schedules display. Close the frame here.
     func present(_ frame: RecordedFrame) -> PresentationAnswer {
         guard frame.outputID == outputID, acquired != nil else { return .refused }
         acquired = nil
@@ -221,15 +182,5 @@ final class MetalLayerPresenter: @MainActor PresentationBackend, MacWindowOutput
 
     func didPresentFrame() {}
 
-    /// The frame about to render shows input that occurred at `timestamps`;
-    /// its drawable's presentation closes their latency.
-    func noteFrameInput(_ timestamps: [UInt64]) {
-        pendingInput.append(contentsOf: timestamps)
-    }
-
-    /// The window left the screen (occluded or minimized).
-    func pauseSession() { isVisible = false }
-
-    func resumeSession() { isVisible = true }
 }
 #endif

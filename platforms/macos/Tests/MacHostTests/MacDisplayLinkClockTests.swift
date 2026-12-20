@@ -1,6 +1,6 @@
 #if os(macOS)
 import NucleusPresentation
-import MacHost
+import MacPresentation
 import QuartzCore
 import Testing
 
@@ -15,14 +15,15 @@ import Testing
     }
 
     @Test func aTickTargetsTheLinksNextFrame() {
-        let target = FrameTarget(displayLinkTimestamp: 100.0, targetTimestamp: 100.008_333_333)
+        let target = FrameTarget(
+            presentation: 100.008_333_333, deadline: 100.004, previous: 100_000_000_000)
         #expect(target.presentationNanoseconds == 100_008_333_333)
         #expect(target.refreshIntervalNanoseconds == 8_333_333)
-        #expect(target.deadlineNanoseconds == nil)
+        #expect(target.deadlineNanoseconds == 100_004_000_000)
     }
 
     @Test func aTickWithoutAnIntervalPresentsWhenReady() {
-        let target = FrameTarget(displayLinkTimestamp: 100.0, targetTimestamp: 100.0)
+        let target = FrameTarget(presentation: 100, deadline: 0, previous: nil)
         #expect(target == .immediate(100_000_000_000))
     }
 
@@ -40,9 +41,52 @@ import Testing
 
     @Test func targetsShareTheMediaTimeBase() {
         let now = CACurrentMediaTime()
-        let target = FrameTarget(displayLinkTimestamp: now, targetTimestamp: now + 1.0 / 60.0)
+        let target = FrameTarget(presentation: now + 1.0 / 60.0, deadline: now, previous: nil)
         #expect(target.presentationNanoseconds > FrameTarget.nanoseconds(now))
         #expect(target.presentationNanoseconds - FrameTarget.nanoseconds(now) < 17_000_000)
     }
+    @Test func drawableRetirementCannotReleaseAReplacement() throws {
+        let gate = MacTickGate()
+        let old = gate.revoke()
+        let first = try #require(gate.reserve(old))
+        let second = try #require(gate.reserve(old))
+        let replacement = gate.revoke()
+        #expect(gate.reserve(replacement) == nil)
+        gate.retire(second, success: false)
+        #expect(gate.reserve(old) == nil)
+        let next = try #require(gate.reserve(replacement))
+        gate.retire(second, success: true)
+        #expect(gate.usage.outstanding == 2)
+        _ = gate.revoke()
+        gate.retire(first, success: true)
+        gate.retire(next, success: true)
+        #expect(gate.usage.completed == 2)
+        #expect(gate.usage.failed == 1)
+        #expect(gate.usage.outstanding == 0)
+    }
+
+    @Test func busyUIKeepsOneLatestTickAndRevocationCancelsDelivery() async {
+        let gate = MacTickGate()
+        let generation = gate.revoke()
+        await Task.detached {
+            for tick in 1...1000 {
+                let queued = gate.offer(
+                    .immediate(UInt64(tick)), generation: generation, requested: tick == 1)
+                #expect(queued == (tick == 1))
+            }
+        }.value
+        #expect(gate.take() == .immediate(1000))
+        #expect(gate.take() == nil)
+        #expect(gate.offer(.immediate(1001), generation: generation, requested: true))
+        let replacement = gate.revoke()
+        #expect(!gate.accepts(generation))
+        #expect(!gate.offer(.immediate(1002), generation: generation, requested: true))
+        #expect(!gate.offer(.immediate(1003), generation: replacement, requested: true))
+        #expect(gate.take() == .immediate(1003))
+        #expect(gate.offer(.immediate(1004), generation: replacement, requested: true))
+        _ = gate.revoke()
+        #expect(gate.take() == nil)
+    }
+
 }
 #endif

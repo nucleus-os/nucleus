@@ -34,7 +34,7 @@ package struct FrameTarget: Equatable, Sendable {
 
 /// One presented surface's frame clock, supplied by the platform that
 /// displays it: `wl_surface.frame` with `wp_presentation` feedback on Wayland,
-/// the view's display link on macOS, and `Choreographer` on Android.
+/// the layer's Metal display link on macOS, and `Choreographer` on Android.
 ///
 /// `arm()` requests one tick. When the platform grants it, the clock delivers
 /// the frame's target to `onTick`. A clock with nothing armed delivers

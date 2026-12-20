@@ -1,0 +1,182 @@
+#if os(macOS)
+import Metal
+import QuartzCore
+import NucleusSynchronization
+package import NucleusPresentation
+
+/// The UI owns layer configuration. Only the render thread attaches the
+/// display link to this layer and consumes its update drawables.
+struct MacAttachment: @unchecked Sendable {
+    let output: MacOutput
+    let layer: CAMetalLayer
+    let generation: UInt64
+    let width, height, scale: Double
+    let maximumFPS: Int
+    let visible: Bool
+    let extended: Bool
+}
+
+/// A queued delivery holds one replaceable target. Revocation cancels it
+/// immediately, even if the render thread is still inside recording.
+package final class MacTickGate: Sendable {
+    private struct State: Sendable {
+        var generation: UInt64 = 0
+        var pending: FrameTarget?
+        var scheduled = false
+        var nextSerial: UInt64 = 0
+        var outstanding: Set<UInt64> = []
+        var completed: UInt64 = 0
+        var failed: UInt64 = 0
+    }
+    private let state = Lock(State())
+    package init() {}
+    /// All attachments share two slots. A late completion removes only its
+    /// own serial, even when the old link no longer exists.
+    package var usage: (submitted: UInt64, completed: UInt64, failed: UInt64, outstanding: Int) {
+        state.withLock { ($0.nextSerial, $0.completed, $0.failed, $0.outstanding.count) }
+    }
+
+    package func reserve(_ generation: UInt64) -> UInt64? {
+        state.withLock {
+            guard $0.generation == generation, $0.outstanding.count < 2 else { return nil }
+            $0.nextSerial += 1
+            $0.outstanding.insert($0.nextSerial)
+            return $0.nextSerial
+        }
+    }
+
+    package func retire(_ serial: UInt64, success: Bool) {
+        state.withLock {
+            guard $0.outstanding.remove(serial) != nil else { return }
+            if success { $0.completed += 1 } else { $0.failed += 1 }
+        }
+    }
+
+    package func revoke() -> UInt64 {
+        state.withLock {
+            $0.generation += 1
+            $0.pending = nil
+            return $0.generation
+        }
+    }
+    package func accepts(_ generation: UInt64) -> Bool {
+        state.withLock { $0.generation == generation }
+    }
+    package func offer(_ target: FrameTarget, generation: UInt64, requested: Bool) -> Bool {
+        state.withLock {
+            guard $0.generation == generation, requested || $0.pending != nil else { return false }
+            $0.pending = target
+            defer { $0.scheduled = true }
+            return !$0.scheduled
+        }
+    }
+    package func take() -> FrameTarget? {
+        state.withLock {
+            defer { $0.pending = nil; $0.scheduled = false }
+            return $0.pending
+        }
+    }
+}
+
+@MainActor
+final class MacOutput: MacWindowOutput {
+    nonisolated let id: UInt64
+    nonisolated let gate = MacTickGate()
+    let services: MacApplicationServices
+    private let layer: CAMetalLayer
+    private let executor: MacRenderExecutor
+    private var visible = false
+    private var detached = false
+    private var extended = false
+    private var width = 1.0, height = 1.0, scale = 1.0
+    private var maximumFPS = 0
+    private var headroom: Float = 1
+    private var awaitingPublication: FrameTarget?
+    var onTick: (@MainActor (FrameTarget) -> Void)?
+
+    init(
+        id: UInt64, layer: CAMetalLayer, device: any MTLDevice, services: MacApplicationServices,
+        executor: MacRenderExecutor
+    ) {
+        self.id = id
+        self.layer = layer
+        self.services = services
+        self.executor = executor
+        layer.device = device
+        layer.framebufferOnly = false
+        layer.isOpaque = true
+        layer.maximumDrawableCount = 3
+    }
+
+    func arm() {
+        if visible && !detached { executor.send(.arm(id)) }
+    }
+
+    func deliver() {
+        guard let target = gate.take(), !detached, visible else { return }
+        awaitingPublication = target
+        onTick?(target)
+    }
+
+    func setVisible(_ visible: Bool) {
+        guard self.visible != visible else { return }
+        self.visible = visible
+        configure()
+    }
+
+    func resize(width: Double, height: Double, scale: Double, maximumFPS: Int) {
+        self.width = width
+        self.height = height
+        self.scale = scale
+        self.maximumFPS = maximumFPS
+        configure()
+    }
+
+    func changeRange(_ extended: Bool, generation: UInt64) {
+        guard gate.accepts(generation) else { return }
+        self.extended = extended
+        configure()
+    }
+
+    private func configure() {
+        guard !detached else { return }
+        // AppKit can reenter during a scene callback. Its old frame must
+        // not publish geometry or input for the replacement attachment.
+        awaitingPublication = nil
+        let generation = gate.revoke()
+        layer.contentsScale = scale
+        layer.drawableSize = CGSize(
+            width: max(1, (width * scale).rounded()), height: max(1, (height * scale).rounded()))
+        layer.pixelFormat = extended ? .rgba16Float : .bgra8Unorm
+        layer.colorspace = CGColorSpace(
+            name: extended ? CGColorSpace.extendedSRGB : CGColorSpace.sRGB)
+        layer.wantsExtendedDynamicRangeContent = extended
+        executor.send(
+            .configure(
+                MacAttachment(
+                    output: self, layer: layer, generation: generation, width: width,
+                    height: height, scale: scale, maximumFPS: maximumFPS, visible: visible,
+                    extended: extended)))
+    }
+
+    func setHeadroom(_ headroom: Float) { self.headroom = headroom }
+
+    func publish(target: FrameTarget, contextID: UInt32, root: UInt64?, input: [UInt64]) {
+        guard !detached, awaitingPublication == target else { return }
+        awaitingPublication = nil
+        if services.publish(
+            id: id, target: target, context: contextID, root: root, input: input, headroom: headroom
+        ) {
+            arm()
+        }
+    }
+
+    func detach() {
+        guard !detached else { return }
+        detached = true
+        _ = gate.revoke()
+        onTick = nil
+        services.remove(id)
+    }
+}
+#endif

@@ -16,10 +16,9 @@ launches on the AppKit host without host-installation code.
 Keep GPU types inside backends and their integrations. Preserve the
 Phase 3 rendering behavior through the [rendering and presentation](../../architecture/nucleus-runtime-architecture.md#rendering-and-presentation).
 The macOS integration owns drawable acquisition and transaction timing.
-Use the view's display link for [frame scheduling](../../graphics/frame-scheduling-and-presentation-plan.md).
-Check the current screen preference when arming it. A future Metal display
-link must replace the window's grant source if adopted, so an external
-producer never races a second display clock.
+The render thread's `CAMetalDisplayLink` supplies both drawable and
+target for [frame scheduling](../../graphics/frame-scheduling-and-presentation-plan.md).
+AppKit forwards display preferences with geometry and backing scale.
 Metal device and queue operations also serve offscreen targets without
 AppKit. Preserve Linux and Android behavior as these responsibilities move.
 
@@ -210,8 +209,8 @@ the backend instead of taking an existential.
 `RendererMetal` (Apple) holds `MetalRenderGPU` over `MTLDevice` and
 `MTLCommandQueue`. Its `MetalFrameTarget` carries the target texture.
 `MacPresentation` retains the drawable. Its marker follows
-Graphite on the same queue and schedules display or waits for scheduling
-before presenting in the live-resize transaction.
+Graphite on the same queue and schedules display. Completion returns the
+submission's slot even after a window changes screen or closes.
 
 `Graphite.hpp` stays one header with per-platform seams, as Phase 2 left it.
 The compositor's `RendererDevice`, the window-client render engine, and the
@@ -251,9 +250,9 @@ test on the Skia text stack.
 - **Windows.**
   - Each scene becomes an `NSWindow` whose content view is backed by a
     `CAMetalLayer`.
-  - During live resize the layer uses `presentsWithTransaction`.
+  - Live resize replaces the attachment asynchronously.
   - Backing-scale changes reach the render core as scale changes.
-  - Frame pacing comes from the view's display link.
+  - Frame pacing comes from the render run loop's Metal display link.
 - **Roles.**
   - `ScenePresentationRequest.role` maps to `NSWindow` for ordinary windows.
   - Roles with no macOS equivalent map to `NSPanel`.
@@ -318,7 +317,7 @@ Achieved on macOS:
   it through a Metal wait semaphore (`GraphiteContext::submitWaitingOnEvents`).
   The release value is signalled from the CPU when the completion poll shows
   the last composition that sampled the frame has finished; the Mac host keeps
-  its display link polling while any replaced frame awaits release.
+  its render loop polling while any replaced frame awaits release.
 - Gate evidence: `MetalExternalImageTests` (a producer on its own
   `MTL4CommandQueue`: ordering against siblings above and below, the ready
   wait, release after completion, byte-exact pixels at backing scale 2,

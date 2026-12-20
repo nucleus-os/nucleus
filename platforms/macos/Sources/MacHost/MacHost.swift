@@ -62,13 +62,17 @@ final class NucleusMacHost: PlatformAppHost {
         }
         let outputID = nextOutputID
         nextOutputID &+= 1
-        let controller = MacSceneController(
-            host: self,
-            request: request,
-            scene: scene,
-            window: window,
-            outputID: outputID,
-            makeOutput: services.makeOutput)
+        guard
+            let controller = MacSceneController(
+                host: self,
+                request: request,
+                scene: scene,
+                window: window,
+                outputID: outputID,
+                makeOutput: services.makeOutput)
+        else {
+            throw .presentationFailed("Metal output capacity exhausted")
+        }
         controllers[request.id] = controller
         controller.apply(colorScheme)
         scene.transition(to: .active)
@@ -105,6 +109,15 @@ final class NucleusMacHost: PlatformAppHost {
         let center = NotificationCenter.default
         let workspaceCenter = NSWorkspace.shared.notificationCenter
         notificationObservers = [
+            center.addObserver(
+                forName: NSApplication.didChangeScreenParametersNotification, object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    for controller in self.controllers.values { controller.viewGeometryDidChange() }
+                }
+            },
             center.addObserver(
                 forName: NSColor.systemColorsDidChangeNotification, object: nil,
                 queue: .main
@@ -193,6 +206,13 @@ final class NucleusMacHost: PlatformAppHost {
         notificationObservers.removeAll()
         services.invalidate()
     }
+
+    func terminate() {
+        detach()
+        services.whenStopped {
+            NSApplication.shared.reply(toApplicationShouldTerminate: true)
+        }
+    }
 }
 
 /// Activates the application at launch, ends it with its last window, and
@@ -209,6 +229,12 @@ final class MacApplicationDelegate: NSObject, NSApplicationDelegate {
         true
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let host else { return .terminateNow }
+        host.terminate()
+        return .terminateLater
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         host?.detach()
     }
@@ -218,6 +244,7 @@ final class MacApplicationDelegate: NSObject, NSApplicationDelegate {
 final class MacRenderWakeSink: AsyncRenderWakeSink {
     private struct Target: Sendable {
         weak var host: NucleusMacHost?
+        var scheduled = false
     }
 
     private let target = Lock(Target())
@@ -227,8 +254,20 @@ final class MacRenderWakeSink: AsyncRenderWakeSink {
     }
 
     nonisolated func signalRenderWork() {
-        guard let host = target.withLock({ $0.host }) else { return }
-        Task { @MainActor in host.renderWorkArrived() }
+        guard
+            target.withLock({ state in
+                guard !state.scheduled, state.host != nil else { return false }
+                state.scheduled = true
+                return true
+            })
+        else { return }
+        Task { @MainActor [target] in
+            let host = target.withLock {
+                $0.scheduled = false
+                return $0.host
+            }
+            host?.renderWorkArrived()
+        }
     }
 }
 #endif

@@ -96,6 +96,17 @@ resources with the initial baseline.
 On macOS follow the window across screens, resize it live, hide and
 restore it, and detach during drawable delivery. Check the run-loop
 owner, target identity, drawable completion and link invalidation.
+Run `MacHostTests` and `apple-gpu.MacPresentationTests` on the Mac.
+The [offscreen layer test](../../platforms/macos/Tests/MacPresentationTests/MacPresentationTests.swift)
+changed scale and rate preference, replaced geometry repeatedly, resumed
+after a reentrant pause and withheld the next UI response. At least three more Metal
+markers completed from one retained animation. Shutdown drained all
+submitted markers. The [gate tests](../../platforms/macos/Tests/MacHostTests/MacDisplayLinkClockTests.swift)
+replaced a pending target across 1,000 offers and delivered failed,
+duplicate and out-of-order completions across revocation. The viewport
+suite checked producer pixels and release ordering through the inbox. Inspect real
+window movement and live resize separately on a physical display.
+
 On Android exercise the deterministic Vulkan scene, then repeat with
 NitroUI when available. Verify the looper, preferred presentation and
 deadline, one callback registration per armed clock, and window retention
