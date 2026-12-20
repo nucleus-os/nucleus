@@ -68,7 +68,7 @@ A Proton failure leaves native Windows execution available.
   Setup checks the tools for the selected builder and reports missing
   components before compilation.
 - **Isolation.** Acquire inputs on the host. Run native Windows builds in
-  a less-privileged AppContainer and Linux builds in Collider's Linux sandbox. Both work
+  an AppContainer and Linux builds in Collider's Linux sandbox. Both work
   offline with declared inputs. Run host generators and Swift macros on
   the builder. Keep tools that require Windows on the native role.
 - **Clean machines.** A fresh GitHub-hosted runner is also a machine that has
@@ -176,12 +176,28 @@ Collider builds, runs, and tests on Windows:
   declares. `INCLUDE`, `LIB` and `PATH` name the declared trees, and nothing
   comes from a developer prompt, the registry or the account.
 - **Isolation.** Every compile, link, package and isolated test action runs
-  in a less-privileged AppContainer, the counterpart of the Linux role's root
-  and the macOS role's profile. It has no network capability, reads the
-  declared trees, sources and products, and writes its own scratch and output
-  directories. An ordinary AppContainer is not enough: it reads all of
-  Program Files, so an undeclared tool there would go unnoticed. A recipe
-  that reads something undeclared fails and names the path.
+  in an ordinary AppContainer, the counterpart of the Linux role's root and
+  the macOS role's profile. It has no capabilities, so no network. It reads
+  the declared trees, sources and products, and writes its own scratch and
+  output directories. A recipe that reads something undeclared fails. On
+  `windows-2025-vs2026` this container compiles, links and runs C, C++, Swift
+  with Foundation, and Swift's C++ interoperability. It needs the following:
+  - Permission to list the drive root and each directory above a declared
+    tree. LLVM's tools expand their own path at startup and stop without it.
+  - Read access to the mount manager device, without which Windows gives no
+    drive path for an open file. Only an administrator can grant it.
+  - The Windows SDK and toolset passed to `swiftc` by root and version.
+    Without them it does not find the C runtime's modules in a declared tree.
+  - Debug information in the objects, with `/Z7`. `cl /Zi` writes it through a
+    server process that the container does not reach.
+  - No package access to Program Files. Its permissions let every AppContainer
+    read it, a less-privileged one included, so an undeclared tool there would
+    go unnoticed. Removing that from Visual Studio's directory closes it. The
+    rest of Program Files is still to be closed and tested.
+
+  A less-privileged AppContainer adds nothing here: the driver of `swiftc`
+  opens a local socket pair to run several jobs, which that container allows
+  only with a network capability.
 - **Reproduction.** Outputs hold no clock, checkout path or account name:
   deterministic COFF and PE timestamps, mapped source prefixes and relative
   PDB names. CI's reproduction job builds the role's products twice from
