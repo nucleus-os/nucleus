@@ -234,9 +234,15 @@ package struct PresentationClock: Sendable {
         return measured
     }
 
-    func schedule(composingNoEarlierThan earliest: UInt64) -> (targetNs: UInt64, tickNs: UInt64) {
+    func schedule(composingNoEarlierThan earliest: UInt64, ready: Bool = true)
+        -> (targetNs: UInt64, tickNs: UInt64)
+    {
         let target = target(composingNoEarlierThan: earliest)
-        return (target, max(earliest, target - leadNs))
+        // Warm costs can underestimate the first frame after idle. Give
+        // ready work the selected refresh interval, never an earlier one.
+        let useFullInterval =
+            ready && !variableRefresh && followsIdle(earliest) && lastPresented?.readyNs != nil
+        return (target, max(earliest, target - (useFullInterval ? refreshNs : leadNs)))
     }
 
     /// When the clock next composes a frame, nil when nothing is armed.
@@ -565,7 +571,8 @@ package struct PresentationClock: Sendable {
         } else {
             return
         }
-        var next = schedule(composingNoEarlierThan: notBefore)
+        var next = schedule(
+            composingNoEarlierThan: notBefore, ready: !demand.isEmpty && !copiesOnly)
         if copiesOnly {
             // Nothing to latch and no vblank to catch: compose now, at the
             // output's pace when the last frame also presented nothing.

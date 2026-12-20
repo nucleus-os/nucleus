@@ -952,8 +952,13 @@ everything in the frame is sampled at that presentation's time.
   protects the following frame, then stops delaying fresh damage once
   a cheaper sample arrives. Two expensive frames retain the allowance.
   On a fixed grid, a start more than one second after the preceding
-  flip uses the full historical estimate. Once that frame presents with
-  known readiness, cap admission at the slowest scheduled-to-ready cost
+  flip uses the full historical estimate to choose the target. When
+  the last presented frame reported readiness, give ready work the
+  [whole selected interval](../graphics/native-render-qualification.md#first-frame-wake-after-idle).
+  Start at the later of the earliest permitted start and the target
+  minus one refresh. Timer-only and capture-only work keep their usual
+  deadlines. Once that frame presents with known readiness, cap
+  admission at the slowest scheduled-to-ready cost
   since that idle interval plus 1 ms. If the peak reaches a full
   refresh, [four consecutive costs](../graphics/native-render-qualification.md#cadence-after-gpu-recovery)
   each at most a quarter refresh establish recovery. Restart the peak

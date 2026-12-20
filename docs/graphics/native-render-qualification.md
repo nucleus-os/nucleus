@@ -1552,8 +1552,54 @@ Only the first frame of each action missed readiness, by 1.42 and
 0.75 ms. First flips took 8.46 and 16.30 ms. Each first latch followed
 its scheduled time by under 0.03 ms, after a request-to-schedule delay
 of 1.44 and 6.16 ms respectively. One run per policy cannot establish
-a reliable timing gain. Check post-idle target selection and admission
-against measured first-frame costs before changing clock policy.
+a reliable timing gain.
+
+##### First frame wake after idle
+
+Keep the [clock's](../../desktop/compositor/Sources/CompositorServer/PresentationClock.swift)
+historical admission cutoff. For ready work on a phased fixed output
+after more than one second without a flip, allow the full selected
+refresh interval when the last frame reported readiness. In the
+043048 run this could recover 1.44 ms at resize and 1.71 ms at
+replacement. The other 4.45 ms at replacement came before the start
+of the chosen interval. Timer-only frames, capture pacing and VRR keep
+their existing rules.
+
+Replay the first resize and replacement frames of 041013, 041552,
+042531 and 043048 UTC. Hold the target and scheduled-to-ready cost
+fixed. Set the start to the later of request and target minus
+8,333,333 ns. Three of six negative margins become positive. The
+other three already started on request. This estimates available time
+without predicting a change in GPU execution or actual flip time.
+
+The December 20 run at 043706 UTC repeated the physical RTX 4090 test
+at fixed 4K 120 Hz, native AB30, shader conversion and automatic clocks.
+Before both triggers samples showed 210/405 MHz with zero GPU and decoder
+use. Chrome and Codex were active during replacement. The trace matched
+all 67 flips and ready margins with no lease requests or reported data
+loss and 14 skipped perf samples. The service logged no floor changes.
+
+| First frame | Trigger to request ms | Request to scheduled start ms | Start advanced ms | Ready margin ms | Trigger to flip ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Resize | 1.68 | 0.00 | 1.06 | −0.37 | 7.40 |
+| Replacement | 104.79 | 2.18 | 1.66 | +0.62 | 115.13 |
+
+Compute the advance against the same frame's target minus the preceding
+`swift.frame.*.lead_ns`, bounded by the request. The counter records
+historical lead. Use `target - scheduled` for the actual allowance.
+The first resize was ready 0.055 ms before its actual flip. Every
+other frame met its readiness target. All flips were within 1.12 ms
+of target and none of the 65 within-action intervals exceeded 12.5 ms.
+
+Investigate the delay before the replacement request separately. A
+new [SHM copier](../../bindings/wayland/Sources/WaylandSocketC/ShmProcess.c)
+started 1.23 ms after the trigger. Its first running interval lasted
+102.24 ms while the storage thread spent 102.31 ms in uninterruptible
+sleep. The corresponding copier ran for 1.74 ms in 043048. Neither of
+the two perf samples for the new copier during this delay had a stack.
+Measure process launch separately from the first copy and reply before
+changing worker selection or startup policy. This run establishes no
+end-to-end improvement for replacement.
 
 Separate a direct composition trial from client direct scanout. The current
 [accumulator](../../backends/skia/Sources/Renderer/render/OutputAccumulator.swift)

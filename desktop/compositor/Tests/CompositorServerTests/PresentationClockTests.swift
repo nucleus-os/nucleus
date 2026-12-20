@@ -22,6 +22,61 @@ import Testing
         return clock
     }
 
+    @Test func postIdleDamageUsesOnlyTheSelectedRefreshInterval() throws {
+        let period: UInt64 = 8_333_333
+        var clock = PresentationClock(refreshNs: period)
+        clock.request(.surfaceDamage, nowNs: Self.flip - Self.margin)
+        _ = clock.tick(nowNs: Self.flip - Self.margin)
+        _ = clock.submitted(nowNs: Self.flip, compiledPipelines: 0)
+        clock.presented(atNs: Self.flip, readyNs: Self.flip, nowNs: Self.flip)
+        let phase = Self.flip + period
+        clock.request(.surfaceDamage, nowNs: Self.flip)
+        let tick = try #require(clock.nextTickNs)
+        _ = clock.tick(nowNs: tick)
+        _ = clock.submitted(nowNs: tick, compiledPipelines: 0)
+        clock.presented(atNs: phase, readyNs: tick + 3_000_000, nowNs: phase)
+
+        let grid = phase + 961 * period
+        let arrival = grid - 5_649_323
+        let measuredLead = clock.leadNs
+        let boundary = phase + 1_000_000_000
+        let warm = clock.schedule(composingNoEarlierThan: boundary)
+        #expect(warm.tickNs == warm.targetNs - measuredLead)
+        #expect(clock.schedule(composingNoEarlierThan: boundary + 1).tickNs == boundary + 1)
+        var resize = clock
+        resize.request(.surfaceDamage, nowNs: arrival)
+        #expect(resize.nextTickNs == arrival)
+        #expect(resize.tick(nowNs: arrival) == grid)
+        #expect(resize.leadNs == measuredLead)
+
+        // The preceding refresh was already out of reach at arrival.
+        let late = grid - 2_000_000
+        var replacement = clock
+        replacement.request(.surfaceDamage, nowNs: late)
+        #expect(replacement.armed?.previousCutoffNs == grid - 3_000_000)
+        #expect(replacement.nextTickNs == grid)
+        #expect(replacement.tick(nowNs: grid - 1) == nil)
+        #expect(replacement.tick(nowNs: grid) == grid + period)
+
+        var timer = clock
+        timer.wake(atNs: arrival, nowNs: phase)
+        #expect(timer.nextTickNs == grid - measuredLead)
+        timer.request(.surfaceDamage, nowNs: arrival)
+        #expect(timer.nextTickNs == arrival)
+        var capture = clock
+        capture.request(.screencopy, nowNs: arrival)
+        _ = capture.tick(nowNs: arrival)
+        capture.unchanged(nowNs: arrival)
+        capture.request(.screencopy, nowNs: arrival + 1)
+        #expect(capture.nextTickNs == grid - measuredLead)
+
+        // Without readiness timestamps the clock cannot learn a cold cost.
+        let untimed = Self.clock()
+        let deadline = Self.flip + 120 * Self.refresh
+        let next = untimed.schedule(composingNoEarlierThan: deadline - 3_000_000)
+        #expect(next.tickNs == deadline - Self.margin)
+    }
+
     @Test func aRejectedFirstLockFrameRetriesAtMostTwiceWithoutAnotherRequest() throws {
         var clock = PresentationClock(refreshNs: Self.refresh)
         clock.request(.lockTransition, nowNs: Self.flip)
