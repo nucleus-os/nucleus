@@ -376,25 +376,6 @@ SELECT *, CASE WHEN boundary IN ('submit','render fence','ready by target') THEN
     ELSE 'unresolved' END AS evidence
 FROM samples;
 
--- One live connection per compositor. A new request ends the preceding
--- search even if its reply was lost. These times mark a successful send
--- and the loop reading the answer, not the GPU's actual clock change.
-CREATE PERFETTO VIEW nucleus_clock_requests AS
-WITH changes AS (
-  SELECT extract_arg(t.dimension_arg_set_id, 'upid') AS upid, c.ts, t.name
-  FROM counter c JOIN counter_track t ON c.track_id=t.id
-  WHERE t.name IN ('gpu.lease.requested','gpu.lease.granted','gpu.lease.refused')
-), answers AS (
-  SELECT *, lead(name) OVER sequence AS next_name, lead(ts) OVER sequence AS next_ts
-  FROM changes WINDOW sequence AS (PARTITION BY upid ORDER BY ts)
-)
-SELECT upid, ts AS requested_ns,
-       CASE WHEN next_name IN ('gpu.lease.granted','gpu.lease.refused') THEN next_ts END AS reply_ns,
-       CASE next_name WHEN 'gpu.lease.granted' THEN 'granted'
-                      WHEN 'gpu.lease.refused' THEN 'refused'
-                      ELSE 'unresolved' END AS outcome
-FROM answers WHERE name='gpu.lease.requested';
-
 -- Bound a single-output transition by exact observed flips. Require a
 -- unique output generation and a complete run of composed submissions.
 -- No rows means unresolved. Check every timestamp against the event log.

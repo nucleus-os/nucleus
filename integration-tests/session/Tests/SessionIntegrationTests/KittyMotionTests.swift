@@ -50,17 +50,14 @@ extension SessionTests {
             }
         }
 
-        /// Seat tier: a tile by key chord after the session sat idle long
-        /// enough for the GPU to fall to its idle clocks presents at every
-        /// refresh, as the compositor's performance lease raises them from
-        /// the chord's first key, held a moment before the arrow as a hand
-        /// holds it, at the display's own resolution and refresh.
+        /// Exercise the first tile after idle at the display's native
+        /// mode. Hold the modifiers briefly before pressing the arrow.
         @Test(.seatTier) func aKeyChordTileAfterIdlePresentsAtEveryRefresh() async throws {
             try await TestSession.run { session in
                 var window = try await Self.openKitty(in: session)
                 let output = try #require(window.output)
                 for direction in [TileDirection.left, .right] {
-                    // Longer than the lease's hold and the driver's decay.
+                    // Allow the driver to return to idle between gestures.
                     try await Task.sleep(for: .seconds(10))
                     window = try await tile(
                         session, window: window, output: output, to: direction,

@@ -167,7 +167,7 @@ direct-scanout control free of composition work.
 Run the [window transition comparison](native-render-qualification.md#window-transitions-and-resource-churn)
 with both encoders. Compare resident motion with opening, closing,
 resizing and storage turnover after idle and with advance input.
-Keep allocation policy and clock requests fixed for the encoder swap.
+Keep allocation policy and automatic clocks fixed for the encoder swap.
 Qualify changes to either independently.
 
 Carry the [offscreen upload and shader test](native-render-qualification.md#protected-reuse-and-native-sampling)

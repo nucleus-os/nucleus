@@ -32,7 +32,6 @@ var sessionExecutables = []executable{
 	{"NucleusCompositor", "bin/NucleusCompositor"},
 	{"SessionCommand", "bin/nucomp"},
 	{"WaylandShmWorker", "bin/WaylandShmWorker"},
-	{"GPUPerformanceService", "libexec/nucleus-gpu-performance"},
 }
 
 var shellExecutables = []executable{
@@ -45,8 +44,6 @@ type integrationFile struct{ source, path string }
 // sessionFiles are copied from the session package into the prefix.
 var sessionFiles = []integrationFile{
 	{"nucleus-wayland.desktop", "share/nucleus/host-integration/wayland/nucleus.desktop.in"},
-	{"nucleus-gpu-performance.socket", "share/nucleus/host-integration/systemd/nucleus-gpu-performance.socket"},
-	{"nucleus-gpu-performance.service.in", "share/nucleus/host-integration/systemd/nucleus-gpu-performance.service.in"},
 }
 
 var shellFiles = []integrationFile{

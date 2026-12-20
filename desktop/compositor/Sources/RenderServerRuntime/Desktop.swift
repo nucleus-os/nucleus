@@ -32,10 +32,6 @@ package final class Desktop<Backend: OutputBackend> {
     package let observation: DesktopObservation
     /// Called after each presentation an output reports.
     package var onPresentation: (() -> Void)?
-    /// Called for each frame the GPU composed, with its output's refresh
-    /// period. A client buffer scanned out directly composes nothing.
-    var onComposition: ((_ refreshNs: UInt64, _ repeatedOverrun: Bool) -> Void)?
-    private var overruns = CompositionOverruns()
     /// Log each due output's redraw reasons and whether it submitted.
     package var traceFrameDemand = false
     /// Work waiting for each output's next composition to end.
@@ -77,7 +73,7 @@ package final class Desktop<Backend: OutputBackend> {
                     store: store,
                     resourceHost: resourceHost,
                     runtimeHost: hostBundle.layersHost,
-                    requestFrame: { frameDemand.sceneCommitted() })
+                    requestFrame: { frameDemand.requestFrame() })
             },
             presentedValue: { layerID, keyPath in
                 let path: RenderAnimationKeyPath
@@ -288,15 +284,9 @@ extension Desktop: OutputPresentationSink {
             zone.end()
         }
         let clientDriven = display.clock.composingClientUpdate
-        let repeatedOverrun = overruns.continues(
-            output: submission.outputID, generation: submission.outputGeneration,
-            clock: display.clock, request: display.clock.composing?.requestedNs)
         _ = display.clock.submitted(
             nowNs: submittedNs, compiledPipelines: submission.compiledPipelines)
         frameDemand.didSubmit(display)
-        if !submission.directScanout {
-            onComposition?(display.clock.refreshNs, repeatedOverrun)
-        }
         observation.noteSubmitted(submission, hdr: display.state.color.hdr != nil)
         wayland.noteSubmitted(
             outputID: submission.outputID,
@@ -325,7 +315,6 @@ extension Desktop: OutputPresentationSink {
                 target = nil
             }
             display.clock.setVariableRefresh(presentation.variableRefresh, nowNs: nowNs)
-            overruns.presented(presentation, clock: display.clock)
             display.clock.presented(
                 atNs: presentation.presentationNs, readyNs: presentation.readyNs, nowNs: nowNs)
             frameDemand.didPresent(
@@ -361,7 +350,6 @@ extension Desktop: OutputPresentationSink {
             // The flip itself completed, but its timestamp was unusable: the
             // grid keeps its phase and the frame composes again.
             display.clock.discarded(nowNs: backend.time.nowNs)
-            overruns = CompositionOverruns()
             commitPendingCursor(display)
         }
         if Trace.enabled {

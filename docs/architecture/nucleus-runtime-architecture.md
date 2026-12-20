@@ -182,7 +182,6 @@ that still cross domain boundaries. Use this ownership map for changes to those 
 | `platforms/linux/window-client/` | Linux application host and shared Wayland client stack |
 | `platforms/linux/system/` | Linux primitives, reactor, D-Bus, process and DRM adapters |
 | `platforms/linux/desktop/`, `platforms/linux/presentation/` | Accessibility and environment projection for applications, and dmabuf image import |
-| `platforms/linux/gpu-performance/` | GPU performance service and its native adapter |
 | `desktop/compositor/`, `desktop/shell/` | Wayland/DRM compositor and out-of-process desktop UI |
 | `desktop/session/` | Session protocol, supervisor, command and host packaging |
 | `desktop/ipc/`, `desktop/control/`, `desktop/config/` | Transport, control protocol, configuration and their services |
@@ -1097,57 +1096,19 @@ by more than half a period. Ignore older feedback for grid updates.
 
 ### GPU clocks
 
-The first frame of motion after idle meets its deadline, and a desktop
-nobody uses idles at the driver's own power. The compositor raises a GPU's
-clocks ahead of work it must deliver on time, through the driver's own
-mechanism, and never holds them high otherwise.
+The driver controls GPU frequency. The compositor submits useful work
+and communicates deadlines through fences. It never requests a clock
+floor, generates work to keep clocks high or schedules a wakeup for
+power management.
 
-- **Fence deadlines.** A commit's readiness asks its buffer's fence to
-  signal by the earliest next latch of the outputs its surface is on, or the
-  primary output's: `SYNC_IOC_SET_DEADLINE` on the sync_file its DMA-BUF
-  exports, or a `DRM_SYNCOBJ_WAIT_FLAGS_WAIT_DEADLINE` wait that times out at
-  once on its syncobj acquire point. The kernel's atomic helpers already
-  give a plane's in-fence the vblank it aims at. A driver that implements
-  deadlines raises its clocks for them; others ignore them.
-- **A performance lease where the driver offers only a privileged
-  control.** NVIDIA's driver implements no deadlines and leaves its idle
-  clocks for about a second after work begins, so `nucleus-gpu-performance`,
-  a root system service started on `/run/nucleus/gpu-performance.sock`,
-  holds a clock floor on a GPU while a lease on it is open. A client sends
-  the GPU's render node name and a newline; the service answers `1` and
-  holds the floor, or `0` and closes. It grants a lease only to a user
-  whose logind session is active on the seat udev assigned the GPU's card,
-  from the socket's peer credentials, and only for a GPU its table has a
-  floor for, keyed by generation: 900 MHz graphics over 5001 MHz memory for
-  compute capability 8.9, the RTX 40 series.
-- **A lease is its connection.** Closing it, or its holder dying, releases
-  it; the floor clears when the last lease on the GPU closes, and the
-  service's unit clears every floor it recorded when the service stops. Once
-  started, the service stays resident. [Wake time](../graphics/native-render-qualification.md#input-lead-on-physical-output)
-  varies with load. A request never blocks rendering on acknowledgement.
-- **Input, window animation and sustained composition hold the lease.**
-  The compositor takes the lease on the first input event after quiet,
-  which for a key chord is the modifier's press, ahead of the key that
-  starts the motion. With outputs available, a window scene commit with
-  active animation requests the same lease before rendering, even when
-  the animation begins during the latch. A commit at latch gives little
-  lead for the first frame. Four composed submissions within eight
-  refreshes also hold the lease. When feedback from a cold GPU slows
-  submissions, [two consecutive overruns](../graphics/native-render-qualification.md#sustained-composition-after-cold-gpu-misses)
-  qualify the next composition. Each must submit before target, become
-  ready late and spend more than half a refresh on the GPU without a
-  client acquire fence. The second and third requests must each arrive
-  within one refresh of the preceding flip or already be queued on the
-  same output generation at the same rate. Missing evidence leaves
-  the cadence rule in effect. The lease lapses after all sources have been quiet for
-  5 s. Occasional redraws, such as a blinking cursor, and client buffers
-  scanned out directly take none. A machine without the service, or a GPU
-  the service refuses, stops the compositor asking for the session.
-- **The service is trusted computing base.** It and every library it loads
-  live in a root-owned directory that its unit puts ahead of the loader's
-  search path, with home directories and the network hidden from it. It
-  takes nothing from a client but the render node and sets only its table's
-  floor, logging each change.
+A commit's readiness asks its buffer's fence to signal by the earliest
+next latch of the outputs its surface is on, or the primary output's.
+Use `SYNC_IOC_SET_DEADLINE` on the sync_file exported by a DMA-BUF or
+a zero-timeout `DRM_SYNCOBJ_WAIT_FLAGS_WAIT_DEADLINE` wait on its syncobj
+acquire point. The kernel's atomic helpers give a plane's in-fence the
+vblank it aims at. Drivers may ignore these hints. Measure the
+[first response after idle](../graphics/render-benchmarking.md#resident-window-drag)
+separately from sustained work and return to idle.
 
 ## Session and configuration
 

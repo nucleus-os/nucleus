@@ -74,7 +74,6 @@ var grants = map[string]string{
 	"platform":             "foundation package",
 	"gbm":                  "drm",
 	"drm":                  "",
-	"gpu-performance":      "",
 	"desktop-adapter":      "ui platform",
 	"accessibility":        "ui platform",
 	"messages":             "model",

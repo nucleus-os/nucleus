@@ -434,14 +434,11 @@ package final class DRMOutputBackend: OutputBackend {
             // its render completed.
             let accepted = self.acceptedNs.removeValue(forKey: outputID)
             let readyNs = accepted.map { max($0, fenceTelemetry.renderCompleteNs ?? $0) }
-            var presentation = OutputPresentation(
+            let presentation = OutputPresentation(
                 outputID: outputID, outputGeneration: outputGeneration,
                 submissionID: submissionID, presentationNs: presentationNs,
                 sequence: sequence, variableRefresh: variableRefresh, hardwareFlip: true,
                 readyNs: readyNs)
-            if frameSerial != 0, fenceTelemetry.clientAcquireFenceCount == 0 {
-                presentation.unblockedGpuNs = fenceTelemetry.gpuElapsedNs
-            }
             self.presentationSink?.outputPresented(presentation)
         }
         runtime.onCursorPresented = { [weak self] outputID, presentationNs, sequence in

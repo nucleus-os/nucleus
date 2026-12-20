@@ -36,7 +36,7 @@ until the high-water mark stabilizes and report the actual repetition count.
 | VRR | Record connector support, requested and applied state, flip intervals and modeset outcomes. Test stable fixed refresh after persistent VRR failure in a deterministic fixture and verify actual transitions on capable hardware. |
 | Session | Switch VT, pause, suspend and resume with active clients and pending capture. Replace DRM identities in fixtures and exercise available physical recovery paths. Ignore late completions from the old generation. Present fresh content or remain securely locked. |
 | Pressure and loss | Repeat connection churn, device loss and shutdown with pending work. Inject deterministic device failure in the backend fixture. Check real recovery where supported. No duplicate completion or leaked descriptor, fence, framebuffer or client owner survives teardown. |
-| Wake from idle | Trace the first composite after idle on a driver implementing fence deadlines, including Intel graphics. Demonstrate deadline delivery with fence deadlines alone. Record any performance lease separately on other hardware. |
+| Wake from idle | Trace the first composite after idle with automatic clocks. Verify fence deadline delivery on supporting drivers, including Intel graphics. Record the first two responses and sustained cadence on drivers that ignore deadlines. |
 
 ## Presentation failure cases
 
@@ -587,7 +587,7 @@ Keep physical pixel evidence open if only the compositor copy was checked.
    sustained animation. Repeat each interaction directly from idle.
    Add direct scanout, capture and unexpected plane rejection. Record
    the first frame, whole-task energy and return to idle after each case.
-   Repeat on battery and with an unavailable performance service.
+   Repeat on battery where supported.
 
 ### Fullscreen video and edge reveal
 
@@ -627,7 +627,7 @@ On an exclusive seat, compare cursor motion, dragging and typing during
 continuous full-output updates. Trace input dispatch, composition, copy
 and fence completion through the flip. Record missed refreshes and tail
 latency alongside PCIe width, negotiated speed, traffic in each direction
-and GPU clocks. Repeat through idle, wake and lease expiry. For vkms,
+and GPU clocks. Repeat through idle, wake and return to idle. For vkms,
 also record the host desktop's GPU pair and activity. Both workloads
 can compete for the same link even on separate seats.
 
@@ -827,8 +827,8 @@ the actual revision and hardware before making product claims.
   each time. With the lease, both transitions presented every refresh
   and returned to 210 MHz and 12.3 W after the five-second hold. Without
   it the trace recorded six missed deadlines and gaps of 50 and 67 ms.
-  A killed holder released its floor. Repeat lease and deadline-only
-  checks separately.
+  Those results predate removal of the privileged service. Recheck
+  first-frame latency and sustained cadence with automatic clocks.
 - Color pipeline reference evaluation on an 18³ grid agreed within half
   a ten-bit code for the synthetic RGB and vkms chains. The
   [NVIDIA tone mapper](#nvidia-plane-color-qualification) invalidated

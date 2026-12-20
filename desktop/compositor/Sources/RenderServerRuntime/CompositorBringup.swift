@@ -108,8 +108,6 @@ extension CompositorRuntime {
             logRuntime("render runtime: bring-up failed: \(error)")
             return false
         }
-        performanceLease = GPUPerformanceLease(
-            renderNode: String(drmDevice.renderPath.split(separator: "/").last ?? ""))
         // XDG_RUNTIME_DIR (set by the isolated session) is required for the router's
         // wl_display_add_socket_auto.
         let hasRuntimeDirectory = unsafe getenv("XDG_RUNTIME_DIR") != nil

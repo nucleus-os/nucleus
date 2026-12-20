@@ -7,6 +7,12 @@ recording that delays presentation, loses a capture, changes an edge or
 moves work to another process fails. Qualify an operation on a particular
 backend and workload. Keep an independent reference for its semantics.
 
+Use [driver-managed clocks](../architecture/nucleus-runtime-architecture.md#gpu-clocks)
+for current qualification. The clock service and its client have been
+removed. The leased runs and temporary clock controls below document
+historical comparisons only. Repeat the automatic controls on physical
+output before attributing a change to rendering or scheduling.
+
 ## Frame attribution controls
 
 Which measured operation can exceed a frame budget on its own? Run
@@ -350,14 +356,10 @@ JOIN stack_profile_mapping m ON m.id=f.mapping
 GROUP BY 1,2 ORDER BY 3 DESC LIMIT 32;
 ```
 
-The evidence points to driver contention during the
-[clock lease](../architecture/nucleus-runtime-architecture.md#gpu-clocks).
-It does not identify a specific driver lock or NVML operation. Trace
-lease request, graphics and memory clock calls and reply separately.
-Compare the same opening with an already active lease and one triggered
-by sustained composition. Check idle release and first-frame readiness
-before changing lease timing. Preserve the blur footprint and image
-keys in that comparison.
+The observations suggest contention during privileged clock changes.
+They do not identify a specific driver lock or NVML operation. Repeat
+the opening with automatic clocks, holding blur footprint and image
+keys fixed. Attribute any remaining waits separately.
 
 ### Backdrop scratch storage
 
@@ -1122,7 +1124,7 @@ Start with the [4K 120 Hz fixture](#window-texture-lifetime-during-clock-changes
 where available. Keep a resident
 background visible to require composition. Match source pixels, damage,
 animation curves, sample times, target history and in-flight depth.
-Keep the existing lease triggers, floors and hold fixed across encoders.
+Keep automatic clocks and the same driver settings across encoders.
 Run after eight seconds of idle and separately with Shift 250 ms before
 the action. Verify actual clock state before grouping samples. Separate
 first use of a pipeline from a repeat after clocks fall.
@@ -1168,10 +1170,8 @@ reason to switch.
 #### Automatic clocks during resize and replacement
 
 Use the [physical resize and turnover fixture](render-benchmarking.md#physical-window-transition-control)
-with the compositor's lease construction omitted from
-[bring-up](../../desktop/compositor/Sources/RenderServerRuntime/CompositorBringup.swift)
-for the diagnostic build. Verify zero requests in `nucleus_clock_requests`
-and no service floor changes. Retain the Shift lead as a control.
+with automatic clocks. Measure actual clock residency and retain the
+Shift lead as a control.
 Keep clock policy constant within each renderer comparison.
 
 December 20 at 023843 UTC repeated the 022256 workload on the same
@@ -1301,7 +1301,7 @@ showed no floor changes. Both pre-trigger windows sampled 210/405 MHz
 and zero decoder use. GPU use sampled zero before resize and reached
 19% once before replacement. Codex, the sampler and a terminal remained
 active. Treat these separate runs as diagnostics. Even the fastest
-repaired frame missed the 8.33 ms budget. Keep the lease in production.
+repaired frame missed the 8.33 ms budget.
 
 #### Physical resize with a shared accumulator image
 
@@ -1340,7 +1340,7 @@ whole refresh in this sweep.
 
 The replacement animation still missed 31 of 32
 ready deadlines with median GPU time 10.76 ms. Memory clock samples
-stayed at 405 MHz through replacement. Keep the lease in production.
+stayed at 405 MHz through replacement.
 
 ##### Why the second refresh was selected
 
@@ -1793,12 +1793,10 @@ on a native output before applying this cost to a device without PRIME.
 ### Input and GPU performance
 
 The delivery client sends a key each cycle. The resident comparison
-normally sends none. The [GPU performance lease](../architecture/nucleus-runtime-architecture.md#gpu-clocks)
-can change the hardware state between these workloads. Repeat the
-sequential comparison for 18 measured pairs per session. Send one
-virtual key before pair five, keep drawing and observe the service
-reply and release after five seconds of quiet. Run three sessions per
-GPU. Record PCIe speed from sysfs every 20 ms and match the nearest
+normally sends none. The former service could change hardware state
+between workloads. The historical comparison used 18 measured pairs
+per session and one virtual key before pair five, with three sessions
+per GPU. Record PCIe speed from sysfs every 20 ms and match the nearest
 sample to display commit within 12 ms. Verify the device in each session
 log. Collider can reuse a passing test selection across render nodes.
 
@@ -1829,12 +1827,11 @@ resident frames on the RTX 4070 Ti met their targets.
 
 The RTX 4090 rendered and drove a physical 3840 × 2160 HDMI output at
 120 Hz with driver 620.73.04. A temporary delivery client probe ran
-one traced seat session per policy, in order of current lease, automatic,
-graphics floor alone and memory floor alone. Disable the compositor's
-lease for the last three. Hold each single range throughout its session,
-including idle (900–3120 MHz graphics or 5001–10501 MHz memory). Reset
-each range before the next test. The current lease raises both floors
-on demand.
+one traced seat session per policy in order of the former lease,
+automatic clocks, graphics floor alone and memory floor alone. Only
+the first used the service. The single ranges held throughout their
+sessions including idle (900–3120 MHz graphics or 5001–10501 MHz
+memory), with a reset between sessions.
 
 Run six rounds with a key in rounds 2, 3 and 6. Present a static progress
 message and wait ten seconds each round. For keyed rounds send one key
@@ -1864,19 +1861,19 @@ the two seconds before and eight seconds from the key or unkeyed start.
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Automatic | No | 24.72 | 17.72 | 0.82 | 2.17 | 36 | 33 | 12.30 | 41.87 |
 | Automatic | Yes | 25.21 | 17.68 | 0.83 | 2.17 | 42 | 38 | 12.09 | 43.15 |
-| Current lease | No | 24.80 | 18.36 | 0.81 | 2.18 | 33 | 30 | 12.66 | 50.31 |
-| Current lease | Yes | 7.65 | 1.15 | 1.45 | 2.81 | 0 | 0 | 12.78 | 43.36 |
+| Former lease | No | 24.80 | 18.36 | 0.81 | 2.18 | 33 | 30 | 12.66 | 50.31 |
+| Former lease | Yes | 7.65 | 1.15 | 1.45 | 2.81 | 0 | 0 | 12.78 | 43.36 |
 | Graphics | No | 16.47 | 7.71 | 0.84 | 2.18 | 65 | 27 | 24.04 | 45.69 |
 | Graphics | Yes | 15.92 | 7.71 | 0.85 | 2.19 | 103 | 58 | 23.85 | 46.49 |
 | Memory | No | 7.74 | 3.61 | 3.78 | 5.49 | 1 | 192 | 39.42 | 42.83 |
 | Memory | Yes | 8.44 | 3.61 | 3.59 | 4.54 | 1 | 73 | 39.61 | 43.11 |
 
-With key lead the current lease eliminated long intervals while holding
+With key lead the former lease eliminated long intervals while holding
 900/5001 MHz graphics/memory during motion. Automatic clocks rose from
 210/405 to 2535/10501 MHz and delivered lower steady costs once awake.
-Without lead the current lease left the first update as slow as automatic.
-Measure how much warning a real interaction provides before changing the
-trigger. Include animation that starts without input.
+Without lead the former lease left the first update as slow as automatic.
+Measure how much warning a real interaction provides. Include animation
+that starts without input.
 
 The single floors changed other clocks too. Graphics alone idled at
 900/810 MHz. Memory alone idled at 225/5001 and typically ran at 255/5001
@@ -1890,15 +1887,12 @@ Across 4608 matched dispatches no traced Vulkan allocator call fell
 wholly inside its dispatch on the same thread. Maximum blocked time was
 under 0.46 ms. An SDK build overlapped the memory session. These single
 sessions and sampled board readings include background activity and
-the post-motion hold. Repeat under matched load with on-demand controls
-before drawing energy conclusions or choosing a single floor.
+the post-motion hold. Repeat under matched load before drawing energy conclusions.
 
 ##### Wake and target selection
 
-Without input, the [lease](../../desktop/compositor/Sources/RenderServerRuntime/GPUPerformanceLease.swift)
-counts four composed submissions within eight refreshes. The
-[desktop](../../desktop/compositor/Sources/RenderServerRuntime/Desktop.swift)
-reports composition after submission. In the three unkeyed lease rounds
+Without input, the old policy counted four composed submissions
+within eight refreshes. In the three unkeyed lease rounds
 the median first request arrived 0.31 ms after loop entry, the latch at
 3.88 ms, submission at 4.51 ms and readiness at 23.28 ms. GPU execution
 alone took 18.36 ms against an 8.33 ms period. Advancing the latch alone
@@ -2070,14 +2064,14 @@ frame had GPU execution below 1 ms.
 
 ##### Sustained composition after cold GPU misses
 
-Replay the preceding capped session with the [lease rule](../architecture/nucleus-runtime-architecture.md#gpu-clocks).
+The repeated-overrun policy was tested on the preceding capped session.
 Match each request to the previous flip and check submission, target,
 readiness, GPU execution and client acquire waits. The two slow 256-row
 rounds qualified on submission three at 59 and 50 ms, versus submissions
 25 and 15 at 592 and 335 ms under the cadence rule alone.
 
-Repeat the eight rounds with both triggers active. Keep the floors,
-five-second hold, physical output and workload unchanged. All 256
+The eight rounds ran with both triggers active and unchanged floors,
+five-second hold, physical output and workload. All 256
 updates matched GPU and readiness records with zero client acquire
 fences. The floor was already held before the first unkeyed burst.
 Exclude that pair from both sessions. Across matched unkeyed rounds
@@ -2120,8 +2114,8 @@ three samples below or equal to half a period would introduce a miss.
 Four at most a quarter period advanced 257 targets with a minimum
 modeled margin of 1.55 ms.
 
-Repeat the physical strip test with the same lease triggers, floors
-and hold. Match rounds 3, 5 and 7 against the preceding session as its
+The strip test used the same triggers, floors and hold. Match rounds
+3, 5 and 7 against the preceding session as its
 first burst was already warm. Each row covers 93 intervals and excludes
 the three initial updates from readiness counts. A gap exceeds 12.5 ms.
 
@@ -2144,7 +2138,7 @@ surface commit to latch. Moving the lease request to that commit would
 give less warning than the [input sweep](#input-lead-on-physical-output)
 found effective. For first-frame work, measure clients that queue a
 future presentation timestamp and compare their actual lead with
-immediate damage before extending the lease to more redraws.
+immediate damage.
 
 ##### Advance notice after idle
 
@@ -2152,8 +2146,8 @@ On the physical RTX 4090 at 3840×2160 and 120 Hz, idle eight seconds
 before each single 64-row SHM update. Set its Wayland commit timestamp
 to the start of painting plus the indicated number of periods. Pair
 each with a synthetic key immediately before painting to approximate
-requesting the existing lease at commit. Alternate pair order, starting
-without a key. Leave scheduling, floors and the five-second hold intact.
+the former request at commit. The comparison alternated pair order,
+starting without a key, with scheduling, floors and hold fixed.
 Match feedback to flips and measure from compositor commit to latch.
 Positive margin means ready before the compositor target. Each cell
 gives **no key / key** in ms, one observation each.
@@ -2205,8 +2199,8 @@ Repeat the 480×300 SHM open and disconnect on the physical RTX 4090
 at 3840×2160, fixed 120 Hz. Keep the 4K progress window behind it.
 Wait eight seconds after each progress redraw. In one session run
 cold, advance, advance, cold, cold, advance pairs. For advance, strike
-Shift 250 ms before each transition. In a separate test build start
-the compositor with the lease unavailable and run three unkeyed pairs.
+Shift 250 ms before each transition. The historical control used
+three unkeyed pairs with the service unavailable.
 The service logged both floors set 56–114 ms after cold transitions,
 207–216 ms before advance transitions and no requests in the control.
 At 250 ms sampling, from two seconds to 260 ms before each transition
@@ -2241,21 +2235,16 @@ closing frame itself spent 16.71–17.10 ms on the GPU.
 The large host stalls coincided with requesting clocks during the
 transition. Neither session identifies a driver lock. With the lease
 unavailable, first-frame GPU execution still took 16.73–17.35 ms.
-Keep the lease. Before adding a cross-client texture pool, compare
-requesting animation-only demand immediately after first submission
-with demand at scene commit. Preserve earlier input demand. Check
-whether blocking moves to the next dispatch or retirement and compare
-first readiness, first two flips and subsequent cadence. Any texture
+Check first readiness, the first two flips and subsequent cadence
+before adding a cross-client texture pool. Any texture
 reuse must wait for the last sampling submission and all transfer
 writers and require a full upload before another surface can sample it.
 
 ##### Animation demand after submission
 
-Repeat the [window texture comparison](#window-texture-lifetime-during-clock-changes)
-in the same order on the physical RTX 4090 at 4K 120 Hz. In a test
-build defer only the animation callback to the first accepted composed
-submission. Leave input, sustained composition, floors and hold unchanged.
-Trace both the scene signal and the deferred callback. Across all 12
+A repeat of the [window texture comparison](#window-texture-lifetime-during-clock-changes)
+on the physical RTX 4090 at 4K 120 Hz deferred the former animation
+callback to the first accepted composed submission. Across all 12
 transitions the callback followed submission by 11–22 µs. The same
 pre-transition windows showed 210/405 MHz and zero sampled GPU and
 decoder utilization. Match all six opening feedback timestamps to flips.
@@ -2283,14 +2272,14 @@ the first flip and the next latch.
 Advance input kept all six first frames ready on time in each session
 with zero long intervals out of 214 at commit and 213 after submission.
 The small samples cannot establish a typical latency difference.
-Keep demand at scene commit. Deferral left all cold first frames late
+Deferral left all cold first frames late
 and exposed stalls on the second frame.
 
 ##### Delayed release of completed client textures
 
-Repeat the [window texture comparison](#window-texture-lifetime-during-clock-changes)
-on the physical RTX 4090 at 4K 120 Hz with the original clock triggers
-and the same pair order. In a test build hold one retired client texture
+A repeat of the [window texture comparison](#window-texture-lifetime-during-clock-changes)
+on the physical RTX 4090 at 4K 120 Hz kept the original clock triggers
+and the same pair order. A test build held one retired client texture
 of at most 1 MiB by Vulkan allocation size. Require completion of the
 last sampling submission and zero transfer writers before starting the
 hold. Release on the first cleanup pass at least 100 ms later or at
@@ -2326,9 +2315,8 @@ with GPU execution above 14 ms. The other two had separate causes.
 With advance input neither session had a long closing interval
 (0/106 immediate, 0/108 delayed). Keep immediate retirement. The fixed
 delay shortened the worst observed gap but left fewer timely frames.
-Before testing another release policy, trace the service reply alongside
-GPU execution and blocked submissions. The reply follows both driver
-calls. It cannot establish when execution first accelerated.
+Check GPU execution and blocked submissions with automatic clocks
+before testing another release policy.
 
 ### Moving the physical output
 
@@ -2780,7 +2768,7 @@ with the current single recording. Charge storage until the last GPU
 reader retires. Measure discarded work, input latency and presentation
 together. For [GPU policy](../desktop/compositor/display-composition-plan.md#phase-6--meet-deadlines-with-automatic-gpu-clocks)
 include sustained client updates without input, the first frame and
-lease expiry. Require power and idle measurements before changing policy.
+return to idle. Require power and idle measurements before changing policy.
 Backend replacement and desktop qualification still require their
 controlled comparisons.
 
@@ -3536,9 +3524,8 @@ against 13.3 to 13.7 ms.
 
 **Performance regime.** The slow regime is the GPU's idle performance
 state, which [input and GPU performance](#input-and-gpu-performance)
-measured through the shipped path. The probe opened the
-[performance lease](../architecture/nucleus-runtime-architecture.md#gpu-clocks)
-itself and ran light loops with it released, held and released again.
+measured through the then-current path. The probe ran light loops
+with the former performance lease released, held and released again.
 On an idle RTX 4090, 8 of 48 light loops without the lease rendered in
 6.7 to 10.2 ms and the rest in 1.6 to 2.4 ms. None of 24 did with it
 held, at 1.7 to 2.2 ms. Every sample under the lease showed 900 MHz
@@ -3561,10 +3548,8 @@ GPU time in 7 of 8 loops against 0.64 ms in all 8 without it, and a
 64-row transfer with its frame 1.14 to 1.15 ms against 0.63 to
 0.65 ms. On the RTX 4090 light Graphite frames took 0.59 to 0.63 ms
 under the lease against 0.29 to 0.31 ms at the driver's best. The
-lease's lock holds the range from the floor to the maximum; the driver
-then stays at the floor for this load. Sustained composition now holds
-the lease, so the floor is open: raise it if sustained frames under the
-lease run slower than the driver's best in a way that shows.
+former policy locked a range from the floor to the maximum. The
+driver stayed at the floor for this load.
 
 About 5.6 ms of every frame on the RTX 4070 Ti, and the larger part of
 the slow regime on the RTX 4090, is the copy to the virtual display
@@ -3663,9 +3648,8 @@ The state is the display's own too. On the machine's display at 120 Hz,
 driven directly, the client committing 3840×2160 images with no input
 took 10.2 ms of GPU time a frame and 270 of 500 frames missed their
 refresh; after a key each time it took 1.9 ms and none missed.
-Sustained composition therefore holds the
-[performance lease](../architecture/nucleus-runtime-architecture.md#gpu-clocks)
-as input does. With it, the no-input commits on the virtual display
+The former policy extended the clock floor to sustained composition.
+With it, the no-input commits on the virtual display
 fell from 16.2 to 4.1 ms from start to rendered for complete images and
 from 9.0 to 2.3 ms for changed rows, and misses from 197 and 216 of 500
 to 0 and 2, the same as after a key. Power under a sustained client is

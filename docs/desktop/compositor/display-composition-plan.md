@@ -340,8 +340,8 @@ or repaint unchanged content to maintain clocks. Preserve fence
 deadlines. Schedule useful work per device across outputs as soon
 as its dependencies and freshness limits allow.
 
-Compare automatic clocks with the [current lease](../../architecture/nucleus-runtime-architecture.md#gpu-clocks)
-on the same renderer. Separate the cold cost of the first useful
+Use the [automatic clock policy](../../architecture/nucleus-runtime-architecture.md#gpu-clocks)
+throughout. Separate the cold cost of the first useful
 submission from the time until sustained work fits a refresh.
 Measure the effect of reducing full-output work, reusing resident
 storage and submitting independent uploads earlier, one change at a
@@ -349,27 +349,16 @@ time. Distinguish cursor-only and direct frames from drag, scroll,
 animation, fallback and copy work. Include motion without input.
 Never poll or retain raw input for prediction.
 
-Use the [physical output clock comparison](../../graphics/native-render-qualification.md#physical-output-clock-comparison)
-as the baseline for wake from idle. Compare the [input lead sweep](../../graphics/native-render-qualification.md#input-lead-on-physical-output)
-with actual animation commits. Measure first presentation separately
-from sustained cost and measure added holds during ordinary window use.
-Include a client paced by presentation feedback after idle. Check
-[when the sustained trigger first qualifies](../../graphics/native-render-qualification.md#wake-and-target-selection)
-against the first drop in GPU execution time. Include the
-[repeated overrun trigger](../../graphics/native-render-qualification.md#sustained-composition-after-cold-gpu-misses)
-and check its first-second power cost. Compare advance notice
-of animation with redraws that have no advance signal. Use the
-[scheduled updates and window transitions](../../graphics/native-render-qualification.md#advance-notice-after-idle)
-to separate GPU execution from allocation stalls and early flips.
-For the leased control keep animation demand at scene commit. [Deferring until submission](../../graphics/native-render-qualification.md#animation-demand-after-submission)
-left the first frame late and increased long intervals in the physical
-comparison. Keep immediate retirement. [Delaying texture release](../../graphics/native-render-qualification.md#delayed-release-of-completed-client-textures)
-advanced the second closing flip but increased long intervals. Hold
-clock policy fixed through the [native compositor comparison](../../graphics/native-render-qualification.md#window-transitions-and-resource-churn).
-Compare the same stages separately under automatic clocks. Attribute
-driver waits during allocation and retirement as well as submission.
+Freeze a new automatic baseline for each renderer and placement. The
+[physical output clock comparison](../../graphics/native-render-qualification.md#physical-output-clock-comparison)
+records earlier policies. Do not pool those samples with new runs.
+Measure first presentation, sustained cost and return to idle. Include
+a feedback-paced client after idle, scheduled updates with advance
+notice and immediate damage. Compare requests with and without input.
+Measure driver waits during allocation, retirement and submission
+through the [native compositor comparison](../../graphics/native-render-qualification.md#window-transitions-and-resource-churn).
 Repeat [sustained updates without input](../../graphics/native-render-qualification.md#input-and-gpu-performance)
-on each placement through lease expiry. Correlate readiness with link
+on each placement through return to idle. Correlate readiness with link
 speed and clocks. A faster link can coincide with higher GPU clocks,
 and a busy link can still run at full speed.
 
@@ -377,9 +366,7 @@ and a busy link can still run at full speed.
 supported device. Aim for idle render clocks during continuous hardware
 cursor motion over static content. Require no additional first-frame
 misses after idle, no regression during sustained work and prompt return
-to idle. Keep the current policy while any gate remains open. Once
-automatic operation qualifies across supported paths, remove the
-lease client, privileged service and installation requirements together.
+to idle. Removing the privileged service did not establish these limits.
 Recalibrate deadlines and repeat the integrated native execution comparison.
 
 ## Phase 7 — Qualify the combined policy

@@ -751,9 +751,8 @@ extension SessionTests {
 
         /// `phases` commits each a further step of the refresh after the last
         /// presentation, so the samples cover every point a client can
-        /// commit at, with a key before each when `keys`, which holds the
-        /// GPU's performance lease; otherwise each commit follows a key and
-        /// a capture.
+        /// commit at. With `keys`, precede each commit with a key alone.
+        /// Otherwise precede it with a key and a capture.
         fileprivate static func measure(
             loaded: Bool, width: Int, height: Int, fullOutput: Bool,
             recordTiming: Bool = false, band: Range<Int>? = nil, phases: Bool = false,

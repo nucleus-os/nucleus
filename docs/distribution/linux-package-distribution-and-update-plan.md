@@ -111,8 +111,7 @@ One release publishes a version-matched package cohort:
   selects it by default. Keep trusted session recovery and lock enforcement
   available independently of that package.
 - `nucleus-session` contains systemd, PAM, Wayland-session, and host-integration
-  policy, including the `nucleus-gpu-performance` socket and service and the
-  root-owned directory that holds the service and the libraries it loads;
+  policy for the session and its helpers.
 - `nucleus-development-host` contains only the host capability dependencies
   needed to run user-owned development generations;
 - `nucleus` is the complete-installation meta-package; and

@@ -71,9 +71,6 @@ final class CompositorRuntime {
     /// When night light is next evaluated, on the monotonic clock; nil until a
     /// renderer exists to apply it.
     var nightLightDeadlineNs: UInt64? = 0
-    /// The GPU performance lease input and sustained composition hold, once
-    /// the renderer is up.
-    var performanceLease: GPUPerformanceLease?
     var configurationEpoch: ConfigurationServiceEpoch
     var configurationGeneration: ConfigurationGeneration
     let configurationChannel: ConfigurationClientChannel?
@@ -153,15 +150,6 @@ final class CompositorRuntime {
             configurationGeneration: configurationGeneration)
         desktop.onPresentation = { [weak self] in
             self?.reportCompositorReadyAfterPresentation()
-        }
-        desktop.frameDemand.onAnimationDemand = { [weak self] in
-            guard let self, !paused, !exitRequested else { return }
-            performanceLease?.noteMotionDemand(nowNs: Self.monotonicNowNs())
-        }
-        desktop.onComposition = { [weak self] refreshNs, repeatedOverrun in
-            self?.performanceLease?.noteComposition(
-                nowNs: Self.monotonicNowNs(), refreshNs: refreshNs,
-                repeatedOverrun: repeatedOverrun)
         }
     }
 
@@ -512,7 +500,6 @@ final class CompositorRuntime {
 
             desktop.wayland.idleTick(nowNs: Self.monotonicNowNs())
             desktop.wayland.expireXwaylandClipboardTransfers(nowNs: Self.monotonicNowNs())
-            performanceLease?.update(nowNs: Self.monotonicNowNs())
             if let deadline = nightLightDeadlineNs, Self.monotonicNowNs() >= deadline {
                 refreshNightLight()
             }
@@ -615,9 +602,6 @@ final class CompositorRuntime {
         if let nightLight = nightLightDeadlineNs {
             earliest = min(earliest, nightLight)
         }
-        if let lapse = performanceLease?.releaseDeadlineNs {
-            earliest = min(earliest, lapse)
-        }
         guard earliest != .max else { return nil }
         if now >= earliest { return 0 }
         return earliest - now
@@ -683,7 +667,6 @@ final class CompositorRuntime {
             }
         case .input:
             if result.isReadable {
-                performanceLease?.noteMotionDemand(nowNs: Self.monotonicNowNs())
                 desktop.wayland.drainLibinput()
             } else if result.isTerminal {
                 descriptorFailure(kind: kind, result: event.result)

@@ -194,9 +194,11 @@ the report back into the build. Recreate it from the catalog.
 
 ## Owners and reach
 
-The graph has 229 distinct modules. Counts include each root. The shipping
-set is the union of supported product and installed executable closures
-on each desktop, and the deployment package on Android.
+The original graph baseline covered 229 distinct modules. Counts include
+each root. The shipping set is the union of supported product and installed
+executable closures on each desktop, and the deployment package on Android.
+The recorded Linux closure predates removal of the three GPU clock service
+modules and their separate test suite. Exclude them from new runs.
 
 | Target | Shipped roots and closure sizes | Shipping modules | Additional reach |
 | --- | --- | ---: | --- |

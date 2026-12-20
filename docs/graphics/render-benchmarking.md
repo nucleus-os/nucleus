@@ -344,8 +344,7 @@ idle interval. Each 480×300 foreground window uses a fresh connection.
 Both runs watch output events. The fixture checks the event count
 against the output counters, matches opening feedback to the first flip
 and checks window presence after each action. The observation ends
-one second after opening feedback or disconnect. No action waits for
-a clock reply.
+one second after opening feedback or disconnect.
 
 Each `Transition frame` row gives composition start, display commit,
 readiness, target and flip in monotonic ns. Zero means unavailable.
@@ -358,16 +357,15 @@ first opening on December 20 at 015352 UTC had 50 frames.
 ```sql
 SELECT * FROM nucleus_transition(452360886817000,452361295127000,50)
 ORDER BY flip_ns;
-SELECT * FROM nucleus_clock_requests ORDER BY requested_ns;
 ```
 
 Require one output generation and compare every flip and ready margin
 with the log. Missing rows, different timestamps or incomplete
 dispatch coverage leave the corresponding measurement unresolved.
-Join the request by compositor process and the interval from trigger
-through the last flip. Reject ambiguous requests. The reply timestamp
-is when the loop read the grant or refusal. Check the service log
-separately. Use the GPU timestamps to judge acceleration.
+Match measured graphics and memory clocks to the trigger and the
+first two flips. Use GPU timestamps to judge execution. Historical
+runs with a privileged floor are separate controls. Recollect the
+baseline on automatic clocks before comparing execution owners.
 
 **Diagnostic.** The traced run and 015657 UTC untraced control used
 the RTX 4090 for rendering and native scanout at 3840×2160 fixed
@@ -423,7 +421,7 @@ dimensions and exposed background in both directions.
 
 The December 20 050323 UTC physical trace used the RTX 4090 for rendering
 and native scanout at fixed 3840×2160 120 Hz with driver 620.73.04,
-shader conversion and the production lease. Both triggers followed two
+shader conversion and the former performance lease. Both triggers followed two
 seconds sampled at 250 ms with 210/405 MHz and zero GPU and decoder use.
 The service applied 900/5001 MHz floors for both actions. The trace
 matched all 61 composed flips and ready margins with GPU timestamps and
@@ -443,6 +441,26 @@ time. Readiness met the selected target. Direction and input lead
 changed together. Do not infer a lease effect or identify the first
 changed pixel from this control. Match displayed geometry per sample
 and repeat each direction under both leads before comparing them.
+
+**Automatic clocks after service removal.** The December 20 050938 UTC
+repeat used the same physical output, device, mode, driver and shader.
+Both triggers followed two seconds with zero sampled GPU and decoder
+use. All 250 ms clock samples during both drags read 210/405 MHz. The
+trace matched all 61 composed flips and margins with GPU timestamps
+and dispatch coverage. Perf skipped 13 samples with no reported data
+loss.
+
+| Drag | Composed | Cursor only | First flip | Second flip | First GPU | Minimum ready margin | Longest composed interval |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Right after idle | 31 | 29 | 6.87 | 15.64 | 2.88 | 1.76 | 17.78 |
+| Left with lead | 30 | 28 | 6.84 | 23.63 | 1.92 | 0.97 | 25.57 |
+
+Every composition was ready by its selected target. Of the 25.57 ms
+interval, 11.42 ms elapsed before the next move was sent. Composition
+started 3.07 ms after that send. The frame was ready 0.97 ms before
+target and flipped 5.73 ms after target. Check displayed geometry
+before assigning a visual response to that move. This single trial
+leaves cold tiling, sustained updates, power and paired limits open.
 
 #### Resize and turnover
 
@@ -514,9 +532,8 @@ woken by the service. Neither isolated resize nor any advance action
 showed these waits. With advance input the floors were set 200–211 ms
 before each action.
 
-The [lease client](../../desktop/compositor/Sources/RenderServerRuntime/GPUPerformanceLease.swift)
-uses a nonblocking socket. The [service](../../platforms/linux/gpu-performance/Sources/GPUPerformanceC/GPUPerformanceC.h)
-sets graphics and memory clocks synchronously in a separate process.
+The former client used a nonblocking socket. Its privileged service
+set graphics and memory clocks synchronously in a separate process.
 The evidence points to contention inside the driver. The blocking
 function and individual clock call remain unresolved. Trace texture
 retirement before flip delivery and staging allocation before worker
@@ -843,7 +860,7 @@ display, capture and client costs separate and report the session total.
 | Renderer replacement versus ordinary repaint | Time from detection to secure coverage and first correct image per output, longest input stall, surviving connections, unrecoverable sources, outstanding uses and peak overlap between generations. |
 | One plane, multiple planes, mixed groups and full composition | Candidate count, rejection reason, atomic tests and commits, plane changes, damaged and repaired area, actual draws, submissions, transfer bytes, flip intervals and VRR transitions. |
 | Direct import versus PRIME copy | Both device identities, allocator, format and modifier, producer cost, display import, copy time, fence delays, measured traffic where available and energy on both devices. |
-| Current lease versus workload-based requests | Wake lead, hold duration, clock residency, energy from settled idle through return to idle, first input to displayed response, misses and sustained frame times. Record lease refusal separately. |
+| Automatic clocks | Measure clock residency, energy from settled idle through return to idle, first input to displayed response, misses and sustained frame times. Compare useful work with and without advance input. |
 
 For warm import counts, touch every buffer through each measured use
 before starting the steady interval. Change its pixel pattern on every
@@ -2387,7 +2404,7 @@ from runnable work delayed on an owner. Preserve the evidence for both.
 1. Fix the runtime, hardware, CPU allowance, display modes, render and
    display devices, driver, workload, offered rate, warmup, measurement
    duration, tracing policy and seeds. Record any scheduler hints and
-   active GPU performance lease. Use optimized builds without sanitizers
+   observed GPU clocks. Use optimized builds without sanitizers
    for timings. Run race, ownership and memory checks separately.
 2. Capture at least ten matched same-build pairs before a migration. Freeze
    the one-sided 95th percentile allowance per metric using the protocol

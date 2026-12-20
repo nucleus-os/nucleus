@@ -10,7 +10,6 @@ import Tracy
 package final class DisplayFrameDemand {
     private let server: NucleusCompositorServer
     private let store: RetainedTreeStore
-    var onAnimationDemand: (() -> Void)?
 
     init(
         server: NucleusCompositorServer,
@@ -18,15 +17,6 @@ package final class DisplayFrameDemand {
     ) {
         self.server = server
         self.store = store
-    }
-
-    /// A window transaction can start motion during the latch itself.
-    /// Signal it before rendering, without waiting for the next loop turn.
-    func sceneCommitted() {
-        if server.outputAvailability == .available, store.hasActiveAnimations {
-            onAnimationDemand?()
-        }
-        requestFrame()
     }
 
     /// Mark a one-shot frame need on every output.
