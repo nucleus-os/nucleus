@@ -164,7 +164,7 @@ func TestAUserInstallsNothingUnderALockFileRemovedBetweenItsLocks(t *testing.T) 
 		// the file during the look before them leaves what the user finds
 		// when it locks again.
 		if looks++; looks == 1 {
-			if err := os.Remove(path + lockSuffix); err != nil {
+			if err := filelock.Remove(path + lockSuffix); err != nil {
 				t.Error(err)
 			}
 		}

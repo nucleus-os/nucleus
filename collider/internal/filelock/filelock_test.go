@@ -77,7 +77,10 @@ func TestALockedFileIsReadRenamedAndRemoved(t *testing.T) {
 	if err := os.Rename(path, path+".named"); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Remove(path + ".named"); err != nil {
+	if err := os.Rename(path+".named", path); err != nil {
+		t.Fatal(err)
+	}
+	if err := Remove(path); err != nil {
 		t.Fatal(err)
 	}
 	if err := Try(opened(t, path), Exclusive); err != nil {

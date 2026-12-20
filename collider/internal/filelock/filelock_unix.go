@@ -19,6 +19,9 @@ func OpenExisting(path string) (*os.File, error) {
 	return os.OpenFile(path, os.O_RDWR, 0)
 }
 
+// Remove removes the file at path, held or not. The name is free at once.
+func Remove(path string) error { return os.Remove(path) }
+
 // Try takes the lock at once or returns ErrHeld. It gives up the lock file
 // already has, whether or not it takes the new one.
 func Try(file *os.File, mode Mode) error {

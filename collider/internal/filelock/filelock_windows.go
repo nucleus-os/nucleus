@@ -2,7 +2,10 @@ package filelock
 
 import (
 	"errors"
+	"fmt"
 	"os"
+	"path/filepath"
+	"time"
 
 	"golang.org/x/sys/windows"
 )
@@ -28,6 +31,18 @@ func open(path string, disposition uint32) (*os.File, error) {
 		return nil, &os.PathError{Op: "open", Path: path, Err: err}
 	}
 	return os.NewFile(uintptr(handle), path), nil
+}
+
+// Remove removes the file at path, held or not. The name is free at once:
+// where a removed file keeps its name until its last holder closes it, as it
+// does under Wine, that name is another, hidden one.
+func Remove(path string) error {
+	directory, name := filepath.Split(path)
+	removed := fmt.Sprintf("%s.%s.%d-%d.removed", directory, name, os.Getpid(), time.Now().UnixNano())
+	if err := os.Rename(path, removed); err != nil {
+		return err
+	}
+	return os.Remove(removed)
 }
 
 // region is the byte a lock covers. A Windows lock keeps others from reading

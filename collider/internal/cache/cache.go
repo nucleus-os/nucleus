@@ -372,7 +372,7 @@ func Entries(stores ...Store) ([]Entry, int64, error) {
 			// Another prune evicts an entry, and an installer replaces a
 			// damaged one, while this listing measures it.
 			size, err := diskSize(path)
-			if errors.Is(err, fs.ErrNotExist) {
+			if errors.Is(err, fs.ErrNotExist) || busy(err) {
 				continue
 			}
 			if err != nil {
@@ -511,7 +511,7 @@ func discard(path string) error {
 	if err := os.RemoveAll(stagingPath(path)); err != nil {
 		return err
 	}
-	if err := os.Remove(path + lockSuffix); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := filelock.Remove(path + lockSuffix); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	return nil
