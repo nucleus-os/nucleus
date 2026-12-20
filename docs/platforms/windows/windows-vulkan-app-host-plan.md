@@ -225,9 +225,14 @@ Collider builds, runs, and tests on Windows:
     starts to build a module from its interface, such as `Testing`.
   - A Swift module that C++ calls has another name than its types. The
     generated header does not compile in Clang when a class shares it.
-- **Launcher.** `tools/collider.ps1` does what the shell launcher
-  does: verifies the pinned Go, builds Collider into its cache, and runs it.
-  The `collider` command resolves to it on Windows.
+- **Launcher.** `tools/collider.ps1` does what the shell launcher does: it
+  installs the pinned Go when the host has none, builds Collider through Go's
+  cache and runs it. It needs only the Windows PowerShell every Windows has.
+  Windows does not replace a running program, so each build runs from a copy
+  named by its content. `collider setup --install` puts `collider.cmd` in
+  `~/.local/bin`, which finds the checkout at or above the working directory.
+  The command interpreter reads `|`, `%` and quotes in what it is given, so
+  pass such an argument to `tools/collider.ps1` itself.
 - **CI.** `cijobs` gains the Windows runner label, so the role's jobs appear
   when its tasks have work; the products action installs the pinned toolchain
   on Windows as it installs the Linux one.

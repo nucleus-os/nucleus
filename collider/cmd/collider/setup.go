@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -42,6 +43,65 @@ func absentSubmodules(ctx context.Context, workspace string) ([]string, error) {
 		}
 	}
 	return absent, nil
+}
+
+// checkout is what setup puts in place on every host: the submodules the
+// build reads and the collider command.
+type checkout struct {
+	absent  []string
+	command string
+	ready   bool
+}
+
+func checkoutState(ctx context.Context, workspace string) (checkout, error) {
+	absent, err := absentSubmodules(ctx, workspace)
+	if err != nil {
+		return checkout{}, err
+	}
+	command, ready, err := shimState()
+	return checkout{absent: absent, command: command, ready: ready}, err
+}
+
+func (state checkout) write(table io.Writer) {
+	for _, path := range buildSubmodules {
+		mark := "ok"
+		if slices.Contains(state.absent, path) {
+			mark = "not checked out"
+		}
+		fmt.Fprintf(table, "%s\t\t\t%s\n", path, mark)
+	}
+	fmt.Fprintf(table, "collider command\t\t\t%s\n", state.command)
+}
+
+// complete installs what the checkout lacks, or says how to.
+func (state checkout) complete(cmd *cobra.Command, workspace string, install bool) error {
+	out := cmd.OutOrStdout()
+	if !install {
+		if len(state.absent) > 0 || !state.ready {
+			fmt.Fprintln(out, "\nRun collider setup --install to initialize missing submodules and install the collider command.")
+		}
+		return nil
+	}
+	if len(state.absent) > 0 {
+		if err := run(cmd, workspace, "git", append([]string{"submodule", "update", "--init", "--"}, state.absent...)...); err != nil {
+			return err
+		}
+	}
+	if state.ready {
+		return nil
+	}
+	if err := installShim(); err != nil {
+		return err
+	}
+	status, _, err := shimState()
+	if err != nil {
+		return err
+	}
+	if status != "installed" {
+		path, _ := shimPath()
+		fmt.Fprintf(out, "\nInstalled %s, which is %s: put its directory first on PATH.\n", path, status)
+	}
+	return nil
 }
 
 func setupCommand() *cobra.Command {
@@ -131,45 +191,16 @@ func setupCommand() *cobra.Command {
 					packages = append(packages, fact.Name)
 				}
 			}
-			absent, err := absentSubmodules(cmd.Context(), workspace)
+			checkout, err := checkoutState(cmd.Context(), workspace)
 			if err != nil {
 				return err
 			}
-			for _, path := range buildSubmodules {
-				state := "ok"
-				if slices.Contains(absent, path) {
-					state = "not checked out"
-				}
-				fmt.Fprintf(table, "%s\t\t\t%s\n", path, state)
-			}
-			shimStatus, ready, err := shimState()
-			if err != nil {
-				return err
-			}
-			fmt.Fprintf(table, "collider command\t\t\t%s\n", shimStatus)
+			checkout.write(table)
 			if err := table.Flush(); err != nil {
 				return err
 			}
-			if install {
-				if len(absent) > 0 {
-					if err := run(cmd, workspace, "git", append([]string{"submodule", "update", "--init", "--"}, absent...)...); err != nil {
-						return err
-					}
-				}
-				if !ready {
-					if err := installShim(); err != nil {
-						return err
-					}
-					if shimStatus, _, err = shimState(); err != nil {
-						return err
-					}
-					if shimStatus != "installed" {
-						path, _ := shimPath()
-						fmt.Fprintf(out, "\nInstalled %s, which is %s: put its directory first on PATH.\n", path, shimStatus)
-					}
-				}
-			} else if len(absent) > 0 || !ready {
-				fmt.Fprintln(out, "\nRun collider setup --install to initialize missing submodules and install the collider command.")
+			if err := checkout.complete(cmd, workspace, install); err != nil {
+				return err
 			}
 			if host == role.MacOS {
 				for _, fact := range facts {

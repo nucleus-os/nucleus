@@ -17,20 +17,14 @@ jobs:
         with:
           persist-credentials: false
           submodules: true
-      - name: Test Collider
+      - name: Test Collider and its launcher
         shell: pwsh
-        working-directory: collider
         run: |
-          $env:GOTOOLCHAIN = ((Select-String -Path go.mod -Pattern '^toolchain (\S+)').Matches[0].Groups[1].Value)
-          $env:GOWORK = 'off'
-          $env:CGO_ENABLED = '0'
-          go version
-          $env:NUCLEUS_WORKSPACE_ROOT = Split-Path (Get-Location)
-          go run ./cmd/collider setup --install
+          tools/collider.ps1 setup --install
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          go vet ./...
+          tools/collider.ps1 --go-tool vet ./...
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          go test -timeout 10m ./...
+          tools/collider.ps1 --go-tool test -count=1 -timeout 10m ./...
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          go run ./cmd/collider test fixture.windows-x86_64
+          tools/collider.ps1 test fixture.windows-x86_64
           exit $LASTEXITCODE

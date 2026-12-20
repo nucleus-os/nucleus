@@ -33,7 +33,15 @@ func setupWindows(cmd *cobra.Command, workspace string, facts []plan.Fact, insta
 		}
 		fmt.Fprintf(table, "%s\t%s\t%s\t%s\n", fact.Name, fact.Declared, observed, mark)
 	}
+	checkout, err := checkoutState(cmd.Context(), workspace)
+	if err != nil {
+		return err
+	}
+	checkout.write(table)
 	if err := table.Flush(); err != nil {
+		return err
+	}
+	if err := checkout.complete(cmd, workspace, install); err != nil {
 		return err
 	}
 	baseline, err := role.Load(workspace)
