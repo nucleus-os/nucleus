@@ -307,8 +307,8 @@ import WaylandProtocolTypes
 
     /// The frame's rendering is submitted: its completion fence becomes the
     /// buffer's acquire point.
-    func didSubmitTarget(_ outputID: UInt64) -> Bool {
-        guard outputID == self.outputID, var frame else { return false }
+    func didSubmitTarget(_ recorded: RecordedFrame) -> Bool {
+        guard recorded.outputID == outputID, var frame else { return false }
         guard let fence = frame.buffer.completion.exportSyncFile() else {
             log.error("output \(outputID): the frame's completion fence did not export")
             failed = true
@@ -336,9 +336,9 @@ import WaylandProtocolTypes
 
     /// Commit the frame's buffer with its synchronization, damage, timing,
     /// and the frame clock's requests.
-    func present(_ outputID: UInt64) -> Bool {
-        guard outputID == self.outputID, let frame, let acquire = frame.acquirePoint else {
-            return false
+    func present(_ recorded: RecordedFrame) -> PresentationAnswer {
+        guard recorded.outputID == outputID, let frame, let acquire = frame.acquirePoint else {
+            return .refused
         }
         self.frame = nil
         let target = targetPresentationNanoseconds
@@ -376,10 +376,10 @@ import WaylandProtocolTypes
             // Uncommitted work only needs the producer's completion point.
             frame.buffer.releasePoint = acquire
             failed = true
-            return false
+            return .refused
         }
         frame.buffer.releasePoint = release
-        return true
+        return .accepted
     }
 
     /// The frame was not committed. A submitted frame's buffer is free once

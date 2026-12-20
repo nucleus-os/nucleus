@@ -22,8 +22,8 @@ extension RenderCore {
     func shutdownRenderResources() {
         pendingPixelCaptureJobs.removeAll()
         pendingPixelCaptureBytes = 0
-        let waiting = pendingFrameCopies.values.flatMap { $0 }
-        pendingFrameCopies.removeAll()
+        let waiting = takeWaitingFrameCopies()
+        offeredFrames.removeAll()
         let inFlight = Array(inFlightFrameCopies.values)
         inFlightFrameCopies.removeAll()
         directFrames.removeAll()
@@ -46,8 +46,6 @@ extension RenderCore {
         clientCommitInstants.removeAll()
         clientContents.removeAll()
         presentedCommitsAwaitingRevisionAck.removeAll()
-        lastFrameContributions.removeAll()
-        lastFrameAcquiredSurfaceIDs.removeAll()
         outputAcquisitionCount = 0
         frameDriver = nil
         for releaseID in gpu.releaseAllClientResources() {

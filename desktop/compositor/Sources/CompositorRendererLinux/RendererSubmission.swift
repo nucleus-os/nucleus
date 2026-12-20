@@ -358,21 +358,25 @@ extension DRMScanoutPresenter {
             signalSemaphore: frame.copyWait?.semaphore ?? frame.sync.semaphore)
     }
 
-    package func didSubmitTarget(
-        _ outputID: UInt64
-    ) -> Bool {
-        guard let binding = bindings[outputID], let frame = binding.recording else { return false }
-        return finalize(binding, frame: frame, clientSurfaces: core.lastFrameAcquiredSurfaceIDs)
+    package func didSubmitTarget(_ recorded: RecordedFrame) -> Bool {
+        guard let binding = bindings[recorded.outputID], let frame = binding.recording else {
+            return false
+        }
+        return finalize(
+            binding, frame: frame, serial: recorded.serial,
+            clientSurfaces: recorded.acquiredClientSurfaceIDs)
     }
 
-    func finalize(_ binding: RenderOutputBinding, frame: CompositeFrame, clientSurfaces: [UInt64])
-        -> Bool
-    {
+    /// `frame` was submitted to the GPU at `serial`.
+    func finalize(
+        _ binding: RenderOutputBinding, frame: CompositeFrame, serial: UInt64,
+        clientSurfaces: [UInt64]
+    ) -> Bool {
         let outputID = binding.outputId
         let sync = frame.sync
         let slot = frame.reservation.buffer
-        precondition(sync.submissionSerial == 0 && core.lastSubmittedSerial != 0)
-        sync.submissionSerial = core.lastSubmittedSerial
+        precondition(sync.submissionSerial == 0 && serial != 0)
+        sync.submissionSerial = serial
         slot.hasSubmitted = slot.crossDevice == nil
         framesAwaitingGpuCompletion.append(frame)
         Trace.plot(
@@ -410,14 +414,17 @@ extension DRMScanoutPresenter {
         bindings[outputID]?.recording = nil
     }
 
-    package func present(_ outputID: UInt64) -> Bool {
-        guard let binding = bindings[outputID], let frame = binding.recording else { return false }
+    package func present(_ recorded: RecordedFrame) -> PresentationAnswer {
+        let outputID = recorded.outputID
+        guard let binding = bindings[outputID], let frame = binding.recording else {
+            return .refused
+        }
         binding.recording = nil
         let slot = frame.reservation.buffer
         let sync = frame.sync
         guard backendState.admitsPresentation, sync.syncFd >= 0 else {
             noteWritebackCommitted(outputID, accepted: false)
-            return false
+            return .refused
         }
         let cursor = binding.cursorPlan.plane
         let needsModeset = !binding.drm.active
@@ -449,61 +456,57 @@ extension DRMScanoutPresenter {
             binding.cursor.rejectPlane(for: binding.requestedCursor)
             logScanout(
                 "output \(outputID): atomic combination refused rc=\(result), composing the cursor")
-            return false
+            return .refused
         }
         noteWritebackCommitted(outputID, accepted: result == 0)
-        if result == 0 {
-            binding.decision.copy = slot.crossDevice != nil
-            binding.decision.planeConversion = planeColor != nil
-            binding.decision.cursorPlane = cursor.reservation != nil
-            binding.cursor.accept(binding.requestedCursor, as: binding.cursorPlan)
-            let acceptedNs = rendererMonotonicNowNs()
-            let presentationSubmissionID =
-                allocatePresentationSubmissionID()
-            binding.pendingSubmissionSerial =
-                sync.submissionSerial
-            binding.pendingPresentationSubmissionID =
-                presentationSubmissionID
-            binding.pendingRenderSync = sync
-            sync.closeSyncFd()
-            binding.accepted = AcceptedOutputFrame(
-                submissionID: presentationSubmissionID, frameSerial: sync.submissionSerial,
-                acceptedNs: acceptedNs, contributions: core.lastFrameContributions)
-        } else {
+        guard result == 0 else {
             logScanout(
                 "output \(outputID): atomic scanout commit failed rc=\(result) errno=\(rendererErrno()) modeset=\(needsModeset)"
             )
+            return .refused
         }
-        return result == 0
+        binding.decision.copy = slot.crossDevice != nil
+        binding.decision.planeConversion = planeColor != nil
+        binding.decision.cursorPlane = cursor.reservation != nil
+        binding.cursor.accept(binding.requestedCursor, as: binding.cursorPlan)
+        let acceptedNs = rendererMonotonicNowNs()
+        let presentationSubmissionID = allocatePresentationSubmissionID()
+        binding.pendingSubmissionSerial = recorded.serial
+        binding.pendingPresentationSubmissionID = presentationSubmissionID
+        binding.pendingRenderSync = sync
+        sync.closeSyncFd()
+        binding.accepted = AcceptedOutputFrame(
+            submissionID: presentationSubmissionID, frameSerial: recorded.serial,
+            acceptedNs: acceptedNs, contributions: recorded.contributions)
+        return .accepted
     }
 
     package func didPresentFrame() {}
 
-    package func tryDirectScanout(
-        _ outputID: UInt64
-    ) -> UInt64? {
+    package func tryDirectScanout(_ offer: FrameOffer) -> DirectScanoutAnswer {
+        let outputID = offer.outputID
         guard backendState.admitsPresentation,
             let binding = bindings[outputID],
             binding.drm.lifecycleState.admitsScanoutCommit
-        else { return nil }
-        guard let eligibility = evaluateScanout(binding) else { return nil }
+        else { return .compose }
+        guard let eligibility = evaluateScanout(binding) else { return .compose }
         noteEligibility(eligibility, outputID: outputID)
         guard binding.cursorPlan.image == nil else {
             binding.decision.reason = "software-cursor"
-            return nil
+            return .compose
         }
         guard case .eligible(let clientSurfaceID, let planeColor) = eligibility,
             clientSurfaceID != 0
         else {
             binding.decision.reason = eligibility.reason
-            return nil
+            return .compose
         }
         binding.decision.reason = "framebuffer-unavailable"
         let framebufferID = clientScanoutFramebuffer(clientSurfaceID: clientSurfaceID)
         guard framebufferID != 0,
             let clientBuffer =
                 clientScanoutBuffers[clientSurfaceID]
-        else { return nil }
+        else { return .compose }
 
         let vrr = binding.drm.requestedVrr(clientFillsOutput: true)
         let result = binding.drm.commitScanout(
@@ -524,7 +527,7 @@ extension DRMScanoutPresenter {
         guard result == 0 else {
             binding.decision.reason = "promotion-\(binding.drm.lastAttempt)-rejected"
             // Composition carries the same capture and its own acquire.
-            return nil
+            return .compose
         }
         binding.decision.reason = "direct"
         // The plane can replace a composed cursor without recording its
@@ -552,6 +555,6 @@ extension DRMScanoutPresenter {
                     content: core.clientContent(clientSurfaceID: clientSurfaceID),
                     width: binding.drm.width, height: binding.drm.height)
             ])
-        return clientSurfaceID
+        return .accepted(clientSurfaceID: clientSurfaceID)
     }
 }

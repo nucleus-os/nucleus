@@ -115,7 +115,7 @@ extension RenderCore {
         }
         guard let submitted, acceptGraphiteSubmission(submitted) else { return false }
         lastSubmittedSerial = serial
-        submittedFrameCopies(recorded, serial: serial)
+        showFrameCopies(trackFrameCopies(recorded, serial: serial), event: nil)
         submission.submitted = true
         return inFlightFrameCopies[id] != nil
     }

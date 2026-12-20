@@ -378,11 +378,6 @@ package struct ImportedClientBuffer {
     /// How many frames `outputID` has shown; see `RenderCore.shownFrame`.
     package func shownFrame(outputID: UInt64) -> UInt64 { core.shownFrame(outputID: outputID) }
 
-    /// GPU pipelines compiled while recording the latest composed frame.
-    package var lastFrameCompiledPipelines: UInt64 {
-        core.lastFrameTelemetry.compiledPipelines
-    }
-
     // MARK: GPU
 
     /// How long until `pollGpuWork` next has something to look for; nil while

@@ -65,8 +65,8 @@ final class AndroidVulkanPresenter: @MainActor PresentationBackend {
     func acquireTarget(_ outputID: UInt64) -> VulkanFrameTarget? {
         swapchain.acquireTarget(outputID)
     }
-    func didSubmitTarget(_ outputID: UInt64) -> Bool { swapchain.didSubmitTarget(outputID) }
-    func present(_ outputID: UInt64) -> Bool { swapchain.present(outputID) }
+    func didSubmitTarget(_ frame: RecordedFrame) -> Bool { swapchain.didSubmitTarget(frame) }
+    func present(_ frame: RecordedFrame) -> PresentationAnswer { swapchain.present(frame) }
     func discardAcquiredTarget(_ outputID: UInt64) { swapchain.discardAcquiredTarget(outputID) }
     func didPresentFrame() { swapchain.didPresentFrame() }
     func pauseSession() { swapchain.pauseSession() }

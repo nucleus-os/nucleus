@@ -48,7 +48,6 @@ package struct RenderFrameTimings: Sendable, Equatable {
 }
 
 package struct RenderFrameTelemetry: Sendable, Equatable {
-    package var generation: UInt64 = 0
     package var outputID: UInt64 = 0
     package var frameSerial: UInt64 = 0
     package var operationCount: UInt64 = 0

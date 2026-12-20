@@ -55,13 +55,14 @@ package protocol PresentationBackend: AnyObject {
     func finalPassTarget(_ outputID: UInt64) -> FinalPassHistory.Target?
 
     /// Close the backend's frame slot after the renderer successfully submitted
-    /// work for the acquired target. WSI uses this to enqueue a fence-bearing
+    /// `frame` into the acquired target. WSI uses this to enqueue a fence-bearing
     /// completion marker after Graphite's opaque queue submission.
-    func didSubmitTarget(_ outputID: UInt64) -> Bool
+    func didSubmitTarget(_ frame: RecordedFrame) -> Bool
 
-    /// Scan out / queue-present the image last acquired for `outputID` (the frame
-    /// the core just recorded). Returns true on a successful flip/present.
-    func present(_ outputID: UInt64) -> Bool
+    /// Hand `frame`, recorded into the image last acquired for its output, to
+    /// the display: scan out / queue-present it. Nothing shows it, and the
+    /// core settles nothing about it, until the display accepts it.
+    func present(_ frame: RecordedFrame) -> PresentationAnswer
 
     /// Undo a successful `acquireTarget` whose frame the core could not submit.
     /// WSI consumes the acquire semaphore and releases the checked-out image with
@@ -78,7 +79,7 @@ package protocol PresentationBackend: AnyObject {
     /// A pointer the output pass must blend over the clean scene.
     func cursorComposition(_ outputID: UInt64) -> CursorComposition
 
-    /// Called after a render pass in which at least one output presented, so the
+    /// Called after a render pass in which a display accepted a frame, so the
     /// backend can release any per-frame resources it deferred (e.g. signal a
     /// client buffer's release syncobj).
     func didPresentFrame()
@@ -94,7 +95,7 @@ extension PresentationBackend {
     package func finalPassTarget(_ outputID: UInt64) -> FinalPassHistory.Target? { nil }
     package func prepareSurfaceHints(_ frame: PlannedOutputFrame) {}
     package var defersGpuResourceRetirement: Bool { false }
-    package func didSubmitTarget(_ outputID: UInt64) -> Bool { true }
+    package func didSubmitTarget(_ frame: RecordedFrame) -> Bool { true }
     /// A backend with no outstanding reservation has nothing to undo.
     package func discardAcquiredTarget(_ outputID: UInt64) {}
 
@@ -112,6 +113,7 @@ extension PresentationBackend {
 }
 
 package protocol DirectScanoutPresenter: PresentationBackend {
-    /// Return the accepted surface, or nil to compose into a reserved target.
-    func tryDirectScanout(_ outputID: UInt64) -> UInt64?
+    /// Offer the display a client's buffer for `offer`'s output, where one
+    /// can fill it by itself.
+    func tryDirectScanout(_ offer: FrameOffer) -> DirectScanoutAnswer
 }

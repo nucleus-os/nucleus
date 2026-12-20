@@ -373,6 +373,17 @@ still creates its core on the main actor. The compositor's
 [render device](../../desktop/compositor/Sources/CompositorRendererLinux/CompositorRenderer.swift)
 and presenters are declared there and move with their owners.
 
+The core [settles a frame](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
+by its display's answer, which can come after the call that offered it. A
+[GPU test](../../desktop/compositor/Tests/CompositorRendererLinuxTests/ExternalImageDmaBufTests.swift)
+holds the answer while the scene changes, another output draws and copies
+wait, then accepts, refuses or detaches. On December 20, 2026 it passed on
+the RTX 4090. Every presenter still answers at once. The compositor's
+[DRM presenter](../../desktop/compositor/Sources/CompositorRendererLinux/DRMScanoutPresenter.swift)
+holds both the buffers it renders into and the plane state it commits.
+Separate the two halves before either owner moves, so that only offers and
+answers pass between them.
+
 ### Move each owner
 
 After the move, stall recording with input, a Wayland request and an

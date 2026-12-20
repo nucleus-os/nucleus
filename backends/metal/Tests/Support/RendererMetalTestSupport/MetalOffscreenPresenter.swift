@@ -159,8 +159,8 @@ package final class MetalOffscreenPresenter: PresentationBackend {
         return MetalFrameTarget(texture: slots[index].texture)
     }
 
-    package func didSubmitTarget(_ outputID: UInt64) -> Bool {
-        guard outputID == self.outputID, let acquiredSlot,
+    package func didSubmitTarget(_ frame: RecordedFrame) -> Bool {
+        guard frame.outputID == outputID, let acquiredSlot,
             let marker = gpu.queue.makeCommandBuffer()
         else { return false }
         marker.commit()
@@ -168,12 +168,12 @@ package final class MetalOffscreenPresenter: PresentationBackend {
         return true
     }
 
-    package func present(_ outputID: UInt64) -> Bool {
-        guard outputID == self.outputID, let acquiredSlot else { return false }
+    package func present(_ frame: RecordedFrame) -> PresentationAnswer {
+        guard frame.outputID == outputID, let acquiredSlot else { return .refused }
         replacedSlot = frontSlot
         frontSlot = acquiredSlot
         self.acquiredSlot = nil
-        return true
+        return .accepted
     }
 
     package func discardAcquiredTarget(_ outputID: UInt64) {

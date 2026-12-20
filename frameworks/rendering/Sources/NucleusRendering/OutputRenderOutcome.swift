@@ -8,6 +8,9 @@ package enum OutputRenderOutcome: Sendable, Equatable {
 
     case unchanged
     case submitted
+    /// The display has the frame and decides later. The renderer's owner
+    /// hears `submitted` or `rejected` when it settles the frame.
+    case offered
     case blocked
     case rejected
     case failed(Failure)

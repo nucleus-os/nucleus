@@ -120,20 +120,21 @@ extension RenderCore {
     }
 
     /// Record `planned` into `target`, which the backend prepared for the
-    /// frame's content range.
-    package func recordFrame(_ planned: PlannedOutputFrame, target: GPU.FrameTarget) -> Bool {
-        recordFrame(planned, target: target, copies: []) != nil
+    /// frame's content range. Nil when nothing was submitted.
+    package func recordFrame(
+        _ planned: PlannedOutputFrame, target: GPU.FrameTarget
+    ) -> RecordedFrame? {
+        recordFrame(planned, target: target, copies: [])?.frame
     }
 
     /// Record `planned` into `target`, drawing `copies` of the composed frame
-    /// in the same recording. Returns the copies drawn and the frame's damage
-    /// in output pixels (nil for all of it), or nil when nothing was
-    /// submitted.
+    /// in the same recording. Nil when nothing was submitted; the copies have
+    /// then failed.
     func recordFrame(
         _ planned: PlannedOutputFrame, target: GPU.FrameTarget,
         copies: [PendingFrameCopy<GPU.FrameTarget>], cursor: CursorComposition = .init(),
         finalPassTarget: FinalPassHistory.Target? = nil
-    ) -> ([RecordedFrameCopy], [FrameCopyRegion]?)? {
+    ) -> ComposedFrame? {
         let renderStarted = telemetryClock.now
         if Trace.enabled {
             Trace.plot("swift.renderer.record.serial", planned.frameSerial)
@@ -146,9 +147,6 @@ extension RenderCore {
             )
             Trace.plot("swift.renderer.record.copies", UInt64(copies.count))
         }
-        lastFrameRenderStarted = renderStarted
-        lastFrameContributions.removeAll(keepingCapacity: true)
-        lastFrameAcquiredSurfaceIDs.removeAll(keepingCapacity: true)
         let outputID = planned.outputID
         guard let driver = frameDriver, planned.frameSerial == frameSerial,
             planned.lockGeneration == lockCompositionGeneration,
@@ -215,14 +213,12 @@ extension RenderCore {
         }
         // What each texture held when the recording read it. An upload still
         // waiting, or refused, leaves a surface's earlier content there.
-        lastFrameContributions = result.contributions.map { contribution in
+        let contributions = result.contributions.map { contribution in
             var contribution = contribution
             contribution.content = clientContents[contribution.clientSurfaceID]
             return contribution
         }
-        lastFrameAcquiredSurfaceIDs = result.acquiredSurfaceIDs
         var telemetry = RenderFrameTelemetry()
-        telemetry.generation = lastFrameTelemetry.generation &+ 1
         telemetry.outputID = outputID
         telemetry.frameSerial = frameSerial
         telemetry.operationCount = UInt64(result.operationCount)
@@ -288,10 +284,6 @@ extension RenderCore {
                     "output \(outputID) frame \(frameSerial) compiled a pipeline: \(String(label))")
             }
         }
-        lastFrameTelemetry = telemetry
-        lastFrameReferencedCommitInstants = result.referencedSurfaceIDs.reduce(into: [:]) {
-            if let instant = clientCommitInstants[$1] { $0[$1] = instant }
-        }
         if let submission = result.submissionResult,
             !submission.isOk()
         {
@@ -299,59 +291,68 @@ extension RenderCore {
         }
         guard result.presented, result.submitted else {
             if result.submitted {
-                abandonFrameCopies(recordedCopies, submittedAt: frameSerial)
+                abandonFrameCopies(trackFrameCopies(recordedCopies, serial: submissionSerial))
             } else {
                 if recordedCopies.isEmpty { for copy in copies { copy.onEvent(.failed) } }
                 for copy in recordedCopies { copy.onEvent(.failed) }
             }
             return nil
         }
-        lastSubmittedSerial = frameSerial
-        return (recordedCopies, copiedDamage)
+        lastSubmittedSerial = submissionSerial
+        return ComposedFrame(
+            frame: RecordedFrame(
+                offer: FrameOffer(outputID: outputID, serial: submissionSerial),
+                contributions: contributions,
+                acquiredClientSurfaceIDs: result.acquiredSurfaceIDs),
+            copies: trackFrameCopies(recordedCopies, serial: submissionSerial),
+            damage: copiedDamage,
+            referencedCommitInstants: result.referencedSurfaceIDs.reduce(into: [:]) {
+                if let instant = clientCommitInstants[$1] { $0[$1] = instant }
+            },
+            recordingStarted: renderStarted, telemetry: telemetry)
     }
 
     /// Initialize a new output before a blocking modeset. The old scene may
     /// be private and the new allocation contains no authorized pixels.
     /// This writes opaque black without sampling, acknowledging a revision,
-    /// advancing the damage ledger or creating presentation feedback.
-    package func clearForModeset(_ target: GPU.FrameTarget) -> Bool {
+    /// advancing the damage ledger or creating presentation feedback. Returns
+    /// the submission's serial, or nil when nothing was submitted.
+    package func clearForModeset(_ target: GPU.FrameTarget) -> UInt64? {
         guard let driver = frameDriver,
             let surface = unsafe gpu.makeSurface(for: target, recorder: driver.recorder),
             unsafe surface.isValid()
-        else { return false }
+        else { return nil }
         var black = nucleus.skia.Color()
         black.a = 1
         unsafe surface.getCanvas().clear(black)
-        frameSerial &+= 1
-        let serial = frameSerial
+        let serial = allocateSubmissionSerial()
         let result = unsafe driver.submitRecording { recording in
             unsafe gpu.submit(
                 recording, into: target, surface: surface,
                 waitingOnClientSurfaces: [], submissionSerial: serial)
         }
-        guard let result, acceptGraphiteSubmission(result) else { return false }
+        guard let result, acceptGraphiteSubmission(result) else { return nil }
         lastSubmittedSerial = serial
-        return true
+        return serial
     }
 
     /// Drive a render pass over `backend`: for each presentable output that is
     /// ready and has pending damage, acquire the image to record into, record the
-    /// adopted `publication`, and present. Report every scheduled result to the
-    /// compositor. Single-window hosts only need to know if they posted.
+    /// adopted `publication`, and hand the frame to its display. Report every
+    /// scheduled result to the compositor, with telemetry for each composed
+    /// frame the display accepted at once. Single-window hosts only need to
+    /// know if they posted. Hosts retain no timing history.
     @discardableResult
     package func renderReady<Backend: PresentationBackend>(
         backend: Backend, outputs: [UInt64]? = nil, adopted publication: ScenePublication,
-        report: (UInt64, OutputRenderOutcome) -> Void = { _, _ in }
+        report: (UInt64, OutputRenderOutcome, RenderFrameTelemetry?) -> Void = { _, _, _ in }
     ) -> Bool where Backend.DrawingTarget == GPU.FrameTarget {
         renderOutputs(
-            backend: backend, outputs: outputs, adopted: publication, scanout: { _ in nil }
-        ) { id, outcome, _ in
-            report(id, outcome)
-        }
+            backend: backend, outputs: outputs, adopted: publication, scanout: nil, report: report)
     }
 
-    /// Report telemetry with each accepted composition. Direct scanout and
-    /// unsuccessful attempts carry no sample. Hosts retain no timing history.
+    /// `renderReady` over a backend that can scan a client's buffer out
+    /// instead, which reports no telemetry.
     @discardableResult
     package func renderWithScanout<Backend: DirectScanoutPresenter>(
         backend: Backend, outputs: [UInt64]? = nil, adopted publication: ScenePublication,
@@ -359,15 +360,24 @@ extension RenderCore {
     ) -> Bool where Backend.DrawingTarget == GPU.FrameTarget, GPU: ScanoutImageExchange {
         renderOutputs(
             backend: backend, outputs: outputs, adopted: publication,
-            scanout: { output in
-                guard let id = backend.tryDirectScanout(output) else { return nil }
-                return (id, gpu.scanoutSource(forClientSurface: id))
+            scanout: { [gpu] offer in
+                switch backend.tryDirectScanout(offer) {
+                case .compose: nil
+                case .accepted(let id): (id, gpu.scanoutSource(forClientSurface: id), .accepted)
+                case .pending(let id): (id, gpu.scanoutSource(forClientSurface: id), .pending)
+                }
             }, report: report)
     }
 
+    /// The client surface a presenter took for an offer, its buffer, and
+    /// whether the display has accepted it.
+    private typealias DirectScanout = (
+        clientSurfaceID: UInt64, source: ScanoutSource?, answer: PresentationAnswer
+    )
+
     private func renderOutputs<Backend: PresentationBackend>(
         backend: Backend, outputs: [UInt64]?, adopted publication: ScenePublication,
-        scanout: (UInt64) -> (UInt64, ScanoutSource?)?,
+        scanout: ((FrameOffer) -> DirectScanout?)?,
         report: (UInt64, OutputRenderOutcome, RenderFrameTelemetry?) -> Void
     ) -> Bool where Backend.DrawingTarget == GPU.FrameTarget {
         let outputIDs = outputs ?? backend.presentableOutputIDs()
@@ -379,201 +389,159 @@ extension RenderCore {
         // materializes the latest generation after a composited target exists;
         // direct-scanout-only passes leave the CPU queue coalescing.
         frameDriver?.drainDecodedImages()
-        let targetRevision = publication.scene.revision
-        let targetLockGeneration = publication.scene.lockGeneration
+        var any = false
+        for outputID in outputIDs {
+            let (outcome, telemetry) = renderOutput(
+                outputID, backend: backend, adopted: publication, scanout: scanout)
+            if outcome == .submitted { any = true }
+            report(outputID, outcome, telemetry)
+        }
+        if any { backend.didPresentFrame() }
+        if !backend.defersGpuResourceRetirement { releaseRetiredGpuResources() }
+        return any
+    }
+
+    private func renderOutput<Backend: PresentationBackend>(
+        _ outputID: UInt64, backend: Backend, adopted publication: ScenePublication,
+        scanout: ((FrameOffer) -> DirectScanout?)?
+    ) -> (OutputRenderOutcome, RenderFrameTelemetry?)
+    where Backend.DrawingTarget == GPU.FrameTarget {
+        guard let binding = outputPresentationLedger.entries[outputID]?.binding,
+            !hasOfferedFrame(outputID: outputID), backend.isReadyToPresent(outputID)
+        else { return (.blocked, nil) }
+        let resourceGeneration = frameDriver?.imageResourceRevision(outputID: outputID) ?? 0
+        let invalidation = outputPresentationLedger.invalidation(
+            outputID: outputID,
+            treeRevision: publication.scene.revision,
+            lockGeneration: publication.scene.lockGeneration,
+            resourceGeneration: resourceGeneration)
         // Force a redraw across outputs while locked (keep the blank present) and on
         // the frame a lock begins/ends (the composition-time filter is not tree
         // damage). Otherwise the damage gate decides per output as normal.
         // Locked outputs redraw continuously. The transition into or out of lock is
         // acknowledged independently by every output, so a flip-pending output can
         // never miss the one-shot composition filter change.
-        var any = false
-        var acknowledgedUnchanged = false
-        for outputID in outputIDs {
-            guard let binding = outputPresentationLedger.entries[outputID]?.binding,
-                backend.isReadyToPresent(outputID)
-            else {
-                report(outputID, .blocked, nil)
-                continue
-            }
-            let hasCopies = hasPendingFrameCopies(outputID)
-            let targetResourceGeneration =
-                frameDriver?.imageResourceRevision(outputID: outputID) ?? 0
-            let invalidation = outputPresentationLedger.invalidation(
-                outputID: outputID,
-                treeRevision: targetRevision,
-                lockGeneration: targetLockGeneration,
-                resourceGeneration: targetResourceGeneration)
-            let forced =
-                publication.scene.lockComposition != nil
-                || invalidation.forceFullDamage
-            guard
-                OutputPresentationLedger.shouldRenderOutput(
-                    hasPendingDamage: invalidation.treeRevisionChanged,
-                    forced: forced,
-                    wantsPresent: backend.wantsPresent(outputID) || hasCopies,
-                    needsInitialFrame: outputsNeedingInitialFrame.contains(outputID)
-                )
-            else {
-                report(outputID, .unchanged, nil)
-                continue
-            }
-            // The frame rendered now takes the copies waiting for it.
-            let copies = takeFrameCopies(outputID)
-            // Direct scanout: if a fullscreen client buffer can go straight onto the
-            // primary plane, present it with no composition and skip the record pass.
-            // Any miss falls through to compositing this output normally.
-            if publication.scene.lockComposition == nil,
-                let (scannedOut, source) = scanout(outputID)
-            {
-                // Direct frames bypass composition. Its old snapshot
-                // cannot prove the next replacement unchanged.
-                frameDriver?.discardSubmittedSnapshot(output: outputID)
-                let image = unsafe frameDriver?.registry.resolve(.clientSurface(scannedOut))
-                directFrames[outputID] = unsafe DirectFrame(image: image, source: source)
-                let frame = (shownFrameCounts[outputID] ?? 0) &+ 1
-                shownFrameCounts[outputID] = frame
-                copyShownFrame(
-                    copies, outputID: outputID,
-                    event: .presented(scannedOutDirectly: true, frame: frame, damage: nil))
-                outputPresentationLedger.acknowledge(
-                    binding, treeRevision: targetRevision,
-                    lockGeneration: targetLockGeneration,
-                    resourceGeneration: targetResourceGeneration)
-                outputsNeedingInitialFrame.remove(outputID)
-                any = true
-                report(outputID, .submitted, nil)
-                continue
-            }
-            guard
-                var planned = planFrame(
-                    outputID: outputID, adopted: publication,
-                    forceFullDamage: invalidation.forceFullDamage)
-            else {
-                restoreFrameCopies(copies, outputID: outputID)
-                report(outputID, .failed(.planning), nil)
-                continue
-            }
-            // A revision that changed nothing this output shows (another
-            // output's window drew) presents nothing here: the output keeps
-            // its own pace. A present the backend asked for still happens.
-            if !forced, !outputsNeedingInitialFrame.contains(outputID),
-                !backend.wantsPresent(outputID),
-                let driver = frameDriver, driver.drawsNothingNew(planned.frame)
-            {
-                driver.adoptUnchangedFrame(planned.frame)
-                // The copies that asked for a frame show what the output
-                // already shows; those waiting for a change keep waiting.
-                restoreFrameCopies(
-                    copies.filter(\.request.waitsForChange), outputID: outputID)
-                copyShownFrame(
-                    copies.filter { !$0.request.waitsForChange }, outputID: outputID,
-                    event: .unchanged(frame: shownFrameCounts[outputID] ?? 0))
-                outputPresentationLedger.acknowledge(
-                    binding, treeRevision: targetRevision,
-                    lockGeneration: targetLockGeneration,
-                    resourceGeneration: targetResourceGeneration)
-                acknowledgedUnchanged = true
-                report(outputID, .unchanged, nil)
-                continue
-            }
-            // The display converts the frame where it can, and the frame then
-            // composes in its own colors.
-            if planned.convertsThroughFinalPass,
-                backend.convertsComposition(outputID, contentRange: planned.contentRange)
-            {
-                planned.leaveConversionToDisplay()
-            }
-            // The backend prepares a target that holds the frame's colors
-            // before acquiring it, so no frame presents clipped.
-            backend.prepareTarget(outputID, contentRange: planned.contentRange)
-            let acquireStarted = telemetryClock.now
-            guard let target = backend.acquireTarget(outputID) else {
-                restoreFrameCopies(copies, outputID: outputID)
-                report(outputID, .failed(.acquisition), nil)
-                continue
-            }
-            outputAcquisitionCount &+= 1
-            Trace.plot(
-                "swift.nucleus.renderer.output_acquisitions",
-                outputAcquisitionCount)
-            let acquireTargetNs = elapsedNanoseconds(acquireStarted, telemetryClock.now)
-            let recordStarted = telemetryClock.now
-            guard
-                let (recordedCopies, damage) = recordFrame(
-                    planned, target: target, copies: copies,
-                    cursor: backend.cursorComposition(outputID),
-                    finalPassTarget: backend.finalPassTarget(outputID))
-            else {
-                // The frame failed its copies.
-                // The acquire succeeded but the frame could not be recorded. Let the
-                // backend undo the acquire (WSI: consume the acquire semaphore +
-                // return the image via a blank present), so the next acquire does not
-                // wait on a still-signaled semaphore and eventually deadlock.
-                frameDriver?.discardSubmittedSnapshot(output: outputID)
-                backend.discardAcquiredTarget(outputID)
-                report(outputID, .failed(.recording), nil)
-                continue
-            }
-            lastFrameTelemetry.acquireTargetNs = acquireTargetNs
-            lastFrameTelemetry.recordNs = elapsedNanoseconds(recordStarted, telemetryClock.now)
-            let finalizeStarted = telemetryClock.now
-            backend.prepareSurfaceHints(planned)
-            let finalized = backend.didSubmitTarget(outputID)
-            lastFrameTelemetry.backendFinalizeNs = elapsedNanoseconds(
-                finalizeStarted, telemetryClock.now)
-            guard finalized else {
-                abandonFrameCopies(recordedCopies, submittedAt: frameSerial)
-                frameDriver?.discardSubmittedSnapshot(output: outputID)
-                backend.discardAcquiredTarget(outputID)
-                report(outputID, .failed(.finalization), nil)
-                continue
-            }
-            let presentStarted = telemetryClock.now
-            let accepted = backend.present(outputID)
-            // A frame after a scanned-out one changed everything the client
-            // buffer showed, whatever the composition's own damage says.
-            let followsScanout = accepted && directFrames.removeValue(forKey: outputID) != nil
-            lastFrameTelemetry.backendPresentNs = elapsedNanoseconds(
-                presentStarted, telemetryClock.now)
-            // The copies hold a frame shown only when the backend accepted it.
-            if accepted {
-                let frame = (shownFrameCounts[outputID] ?? 0) &+ 1
-                shownFrameCounts[outputID] = frame
-                for copy in recordedCopies {
-                    copy.onEvent(
-                        .presented(
-                            scannedOutDirectly: false, frame: frame,
-                            damage: followsScanout ? nil : damage))
-                }
-                submittedFrameCopies(recordedCopies, serial: frameSerial)
-            } else {
-                abandonFrameCopies(recordedCopies, submittedAt: frameSerial)
-            }
-            if accepted {
-                frameDriver?.commitSubmittedSnapshot(output: outputID)
-                if let renderStarted = lastFrameRenderStarted {
-                    lastFrameTelemetry.recordToSubmitNs = elapsedNanoseconds(
-                        renderStarted, telemetryClock.now)
-                }
-                outputPresentationLedger.acknowledge(
-                    binding, treeRevision: targetRevision,
-                    lockGeneration: targetLockGeneration,
-                    resourceGeneration: targetResourceGeneration)
-                outputsNeedingInitialFrame.remove(outputID)
-                presentedCommitsAwaitingRevisionAck.merge(
-                    lastFrameReferencedCommitInstants, uniquingKeysWith: { _, newest in newest })
-                any = true
-                report(outputID, .submitted, lastFrameTelemetry)
-            } else {
-                frameDriver?.discardSubmittedSnapshot(output: outputID)
-                report(outputID, .rejected, nil)
+        let forced = publication.scene.lockComposition != nil || invalidation.forceFullDamage
+        guard
+            OutputPresentationLedger.shouldRenderOutput(
+                hasPendingDamage: invalidation.treeRevisionChanged,
+                forced: forced,
+                wantsPresent: backend.wantsPresent(outputID) || hasPendingFrameCopies(outputID),
+                needsInitialFrame: outputsNeedingInitialFrame.contains(outputID))
+        else { return (.unchanged, nil) }
+        // Direct scanout: if a fullscreen client buffer can go straight onto the
+        // primary plane, present it with no composition and skip the record pass.
+        // Any miss falls through to compositing this output normally.
+        if publication.scene.lockComposition == nil, let scanout {
+            let offer = FrameOffer(outputID: outputID, serial: allocateSubmissionSerial())
+            if let taken = scanout(offer) {
+                let image = unsafe frameDriver?.registry.resolve(
+                    .clientSurface(taken.clientSurfaceID))
+                beginOffer(
+                    offer, binding: binding,
+                    direct: unsafe DirectFrame(image: image, source: taken.source),
+                    publication: publication, resourceGeneration: resourceGeneration)
+                return answered(offer, taken.answer)
             }
         }
-        if any { backend.didPresentFrame() }
-        if any || acknowledgedUnchanged { finishPresentedRevision() }
-        if !backend.defersGpuResourceRetirement { releaseRetiredGpuResources() }
-        return any
+        // The frame rendered now takes the copies waiting for it.
+        let copies = takeFrameCopies(outputID)
+        guard
+            var planned = planFrame(
+                outputID: outputID, adopted: publication,
+                forceFullDamage: invalidation.forceFullDamage)
+        else {
+            restoreFrameCopies(copies, outputID: outputID)
+            return (.failed(.planning), nil)
+        }
+        // A revision that changed nothing this output shows (another
+        // output's window drew) presents nothing here: the output keeps
+        // its own pace. A present the backend asked for still happens.
+        if !forced, !outputsNeedingInitialFrame.contains(outputID),
+            !backend.wantsPresent(outputID),
+            let driver = frameDriver, driver.drawsNothingNew(planned.frame)
+        {
+            driver.adoptUnchangedFrame(planned.frame)
+            // The copies that asked for a frame show what the output
+            // already shows; those waiting for a change keep waiting.
+            restoreFrameCopies(copies.filter(\.request.waitsForChange), outputID: outputID)
+            copyShownFrame(
+                copies.filter { !$0.request.waitsForChange }, outputID: outputID,
+                event: .unchanged(frame: shownFrame(outputID: outputID)))
+            outputPresentationLedger.acknowledge(
+                binding, treeRevision: publication.scene.revision,
+                lockGeneration: publication.scene.lockGeneration,
+                resourceGeneration: resourceGeneration)
+            finishPresentedRevision()
+            return (.unchanged, nil)
+        }
+        // The display converts the frame where it can, and the frame then
+        // composes in its own colors.
+        if planned.convertsThroughFinalPass,
+            backend.convertsComposition(outputID, contentRange: planned.contentRange)
+        {
+            planned.leaveConversionToDisplay()
+        }
+        // The backend prepares a target that holds the frame's colors
+        // before acquiring it, so no frame presents clipped.
+        backend.prepareTarget(outputID, contentRange: planned.contentRange)
+        let acquireStarted = telemetryClock.now
+        guard let target = backend.acquireTarget(outputID) else {
+            restoreFrameCopies(copies, outputID: outputID)
+            return (.failed(.acquisition), nil)
+        }
+        outputAcquisitionCount &+= 1
+        Trace.plot("swift.nucleus.renderer.output_acquisitions", outputAcquisitionCount)
+        let recordStarted = telemetryClock.now
+        guard
+            var composed = recordFrame(
+                planned, target: target, copies: copies,
+                cursor: backend.cursorComposition(outputID),
+                finalPassTarget: backend.finalPassTarget(outputID))
+        else {
+            // The frame failed its copies.
+            // The acquire succeeded but the frame could not be recorded. Let the
+            // backend undo the acquire (WSI: consume the acquire semaphore +
+            // return the image via a blank present), so the next acquire does not
+            // wait on a still-signaled semaphore and eventually deadlock.
+            frameDriver?.discardSubmittedSnapshot(output: outputID)
+            backend.discardAcquiredTarget(outputID)
+            return (.failed(.recording), nil)
+        }
+        let finalizeStarted = telemetryClock.now
+        composed.telemetry.acquireTargetNs = elapsedNanoseconds(acquireStarted, recordStarted)
+        composed.telemetry.recordNs = elapsedNanoseconds(recordStarted, finalizeStarted)
+        let frame = composed.frame
+        beginOffer(
+            frame.offer, binding: binding, composed: composed,
+            publication: publication, resourceGeneration: resourceGeneration)
+        backend.prepareSurfaceHints(planned)
+        let finalized = backend.didSubmitTarget(frame)
+        let presentStarted = telemetryClock.now
+        offeredFrames[outputID]?.composed?.telemetry.backendFinalizeNs = elapsedNanoseconds(
+            finalizeStarted, presentStarted)
+        guard finalized else {
+            settle(frame.offer, accepted: false)
+            backend.discardAcquiredTarget(outputID)
+            return (.failed(.finalization), nil)
+        }
+        let answer = backend.present(frame)
+        offeredFrames[outputID]?.composed?.telemetry.backendPresentNs = elapsedNanoseconds(
+            presentStarted, telemetryClock.now)
+        return answered(frame.offer, answer)
+    }
+
+    /// What handing `offer` over came to.
+    private func answered(
+        _ offer: FrameOffer, _ answer: PresentationAnswer
+    ) -> (OutputRenderOutcome, RenderFrameTelemetry?) {
+        switch answer {
+        case .accepted: return (.submitted, settle(offer, accepted: true))
+        case .refused:
+            settle(offer, accepted: false)
+            return (.rejected, nil)
+        case .pending: return (.offered, nil)
+        }
     }
 
     /// Whether every output shows `revision`, the latest one adopted. No

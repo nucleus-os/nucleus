@@ -235,6 +235,7 @@ package final class DRMOutputBackend: OutputBackend {
         case .blocked:
             blocked[outputID] = (request.outputGeneration, request.id)
             result = .blocked
+        case .offered: preconditionFailure("the atomic commit answers at once")
         case .rejected: result = .rejected
         case .failed(let stage): result = .failed(stage)
         }

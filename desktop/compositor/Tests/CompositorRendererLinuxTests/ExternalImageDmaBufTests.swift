@@ -327,7 +327,10 @@ private final class ReleaseLog {
                 throw VulkanLaneTestFailure.requirement("the scene rejected a client update")
             }
         }
-        func render(_ id: UInt64, expecting outcome: OutputRenderOutcome = .submitted) {
+        @discardableResult
+        func render(
+            _ id: UInt64, expecting outcome: OutputRenderOutcome = .submitted
+        ) -> RenderFrameTelemetry? {
             var result: OutputRenderOutcome?
             var samples: [RenderFrameTelemetry] = []
             scene.renderWithScanout(backend: presenter, outputs: [id]) { _, actual, frame in
@@ -337,6 +340,7 @@ private final class ReleaseLog {
             #expect(samples.map(\.outputID) == (outcome == .submitted ? [id] : []))
             core.waitForGpuIdle()
             #expect(result == outcome)
+            return samples.first
         }
         func copy(_ id: UInt64) throws -> [UInt8]? {
             var result: [UInt8]?
@@ -362,8 +366,7 @@ private final class ReleaseLog {
         // from its old contents. Damage is relative to the second frame.
         core.releaseRetiredGpuResources()
         try post(red: true, blue: true, changedX: 32, reusing: producers[0].0)
-        render(2)
-        #expect(core.lastFrameTelemetry.damagePixelCount == 32 * 64)
+        #expect(render(2)?.damagePixelCount == 32 * 64)
         render(1)
         attach(3)
         render(3)
@@ -374,14 +377,13 @@ private final class ReleaseLog {
         #expect(try copy(2) == expected)
 
         try post(red: false, blue: true, changedX: 0)
-        presenter.reject = true
+        presenter.answer = .refused
         render(1, expecting: .rejected)
         #expect(try copy(1) == nil)
-        presenter.reject = false
+        presenter.answer = .accepted
         try post(red: true, blue: true, changedX: 0)
         try post(red: true, blue: false, changedX: 32)
-        render(1)
-        #expect(core.lastFrameTelemetry.fullDamage)
+        #expect(render(1)?.fullDamage == true)
         render(2)
         core.detachOutputGeometry(outputID: 3)
         attach(3)
@@ -393,9 +395,164 @@ private final class ReleaseLog {
         #expect(validation.errorCount == 0)
     }
 
-    /// Replace the surface before the first GPU read of its direct frame.
-    /// Both the image and its acquire belong to the older attachment.
-    @Test func gpuDRM_lateCopyPinsTheAcceptedAttachment() throws {
+    /// A display that answers later shows a frame only once it accepts it.
+    /// Meanwhile the scene moves on, the other output keeps drawing, and
+    /// copies wait to learn what is shown.
+    @Test func gpuDRM_aFrameShowsOnceItsDisplayAcceptsIt() throws {
+        let node = try NodeCore(applicationName: "LateAnswerTests", enableValidation: true)
+        let scene = node.scene
+        let core = node.core
+        let validation = try #require(core.gpu.device.instance.validation)
+        let images = WindowClientExternalImages(core: core, renderDevice: node.renderDevice)
+        let target = try requireValue(
+            ScanoutBuffer.allocate(
+                gbm: node.gbm, drmFormat: DrmFourcc.argb8888, width: 64, height: 64,
+                modifiers: node.renderableAdvertisedModifiers(images), usage: .renderableOnly,
+                device: core.gpu.device, keepDmaBufFdForKms: false),
+            "could not allocate the outputs' target")
+        let presenter = DmaBufTestPresenter(
+            target: VulkanFrameTarget(
+                image: target.imageHandle, width: 64, height: 64,
+                format: vulkanFormatForDrm(target.drmFormat),
+                tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
+                initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
+                usageFlags: DmaBufImageUse.renderTarget.usage,
+                queueFamily: core.gpu.device.graphicsQueueFamily, hasAlpha: true,
+                kind: .clientBackingStore))
+        defer {
+            core.waitForGpuIdle()
+            core.shutdownRenderResources()
+            withExtendedLifetime((node, target)) {}
+        }
+        func attach(_ id: UInt64) {
+            core.attachOutputGeometry(
+                outputID: id, logicalX: 0, logicalY: 0, logicalWidth: 64, logicalHeight: 64,
+                pixelWidth: 64, pixelHeight: 64, fractionalScale: 1)
+        }
+        func render(
+            _ id: UInt64, _ answer: PresentationAnswer = .accepted
+        ) -> (outcome: OutputRenderOutcome?, telemetry: RenderFrameTelemetry?) {
+            presenter.answer = answer
+            var result: (OutputRenderOutcome?, RenderFrameTelemetry?)
+            scene.renderWithScanout(backend: presenter, outputs: [id]) { _, outcome, frame in
+                result = (outcome, frame)
+            }
+            core.waitForGpuIdle()
+            return result
+        }
+        // Two small squares over a background: what one changes is its own
+        // damage.
+        func square(_ id: UInt64, at position: Float, side: Float, _ color: Color) -> LayerCreated {
+            var layer = LayerCreated(
+                nodeId: id, kind: .container, position: Point2D(x: position, y: position),
+                anchorPoint: Point2D(x: 0, y: 0), bounds: Bounds(w: side, h: side))
+            layer.visualStyle = VisualStyle(backgroundColor: color)
+            return layer
+        }
+        let blue = Color(0, 0, 1, 1)
+        let red = Color(1, 0, 0, 1)
+        let green = Color(0, 1, 0, 1)
+        var create = Transaction(contextId: compositorContextId)
+        create.created = [
+            square(1, at: 0, side: 64, blue), square(2, at: 0, side: 16, blue),
+            square(3, at: 40, side: 8, blue),
+        ]
+        create.inserted = [1, 2, 3].enumerated().map {
+            LayerInserted(nodeId: UInt64($1), parentId: 0, index: UInt32($0))
+        }
+        try scene.store.ingest(create).get()
+        func paint(_ id: UInt64, _ color: Color) throws {
+            var update = LayerPropertyUpdate(nodeId: id)
+            update.visualStyle = .set(VisualStyle(backgroundColor: color))
+            var change = Transaction(contextId: compositorContextId)
+            change.propertyUpdates = [update]
+            try scene.store.ingest(change).get()
+        }
+        final class Copy {
+            var events: [String] = []
+            var damage: [FrameCopyRegion]?
+            var pixels: [UInt8]?
+            var isDone: Bool { events.last == "copied" || events.last == "failed" }
+            func receive(_ event: FrameCopyEvent) {
+                events.append(ExternalImageDmaBufTests.name(event))
+                if case .presented(_, _, let damage) = event { self.damage = damage }
+                if case .copied(let pixels) = event { self.pixels = pixels?.bytes() }
+            }
+            /// The BGRA bytes inside the first square.
+            var square: [UInt8]? { pixels.map { Array($0[(8 * 64 + 8) * 4..<(8 * 64 + 9) * 4]) } }
+        }
+        let request = FrameCopyRequest<VulkanFrameTarget>(
+            outputID: 1, width: 64, height: 64, destination: .pixels)
+        attach(1)
+        attach(2)
+        #expect(render(1).outcome == .submitted)
+        #expect(render(2).outcome == .submitted)
+
+        // The display takes its time over the first square's change.
+        try paint(2, red)
+        let drawn = Copy()
+        try requireTrue(core.requestFrameCopy(1, request, onEvent: drawn.receive), "no copy")
+        #expect(render(1, .pending).outcome == .offered)
+        let offer = try #require(presenter.undecided)
+        let shown = Copy()
+        let dropped = Copy()
+        try requireTrue(core.copyShownFrame(2, request, onEvent: shown.receive), "no copy")
+        try requireTrue(core.copyShownFrame(3, request, onEvent: dropped.receive), "no copy")
+        core.cancelFrameCopy(3)
+        // Nothing else reaches that output until it answers; the other one
+        // draws both changes, within the box around them.
+        try paint(3, green)
+        #expect(render(1).outcome == .blocked)
+        #expect(render(2).telemetry?.damagePixelCount == 48 * 48)
+        core.pollCaptureWork()
+        #expect(drawn.events.isEmpty && shown.events.isEmpty)
+        #expect(core.shownFrame(outputID: 1) == 1)
+
+        #expect(core.settle(offer, accepted: true)?.frameSerial == offer.serial)
+        try waitForCopy(core: core) { drawn.isDone && shown.isDone }
+        #expect(drawn.events == ["presented", "copied"])
+        #expect(drawn.damage == [FrameCopyRegion(x: 0, y: 0, width: 16, height: 16)])
+        #expect(shown.events == ["unchanged", "copied"])
+        #expect(drawn.square == Self.bgra(red))
+        #expect(shown.square == Self.bgra(red))
+        #expect(core.shownFrame(outputID: 1) == 2)
+        // The frame after it repairs the newer change alone, and the answer
+        // counts once.
+        #expect(render(1).telemetry?.damagePixelCount == 8 * 8)
+        core.settle(offer, accepted: false)
+        #expect(render(1).outcome == .unchanged)
+
+        // A refused frame was never shown: its copy fails, and the next frame
+        // draws everything again.
+        try paint(2, green)
+        let refused = Copy()
+        try requireTrue(core.requestFrameCopy(4, request, onEvent: refused.receive), "no copy")
+        #expect(render(1, .pending).outcome == .offered)
+        #expect(core.settle(try #require(presenter.undecided), accepted: false) == nil)
+        #expect(refused.events == ["failed"])
+        #expect(core.shownFrame(outputID: 1) == 3)
+        #expect(render(1).telemetry?.fullDamage == true)
+
+        // An output that goes away takes its undecided frame with it.
+        try paint(2, blue)
+        let orphaned = Copy()
+        try requireTrue(core.requestFrameCopy(5, request, onEvent: orphaned.receive), "no copy")
+        #expect(render(1, .pending).outcome == .offered)
+        core.detachOutputGeometry(outputID: 1)
+        #expect(orphaned.events == ["failed"])
+        attach(1)
+        #expect(core.settle(try #require(presenter.undecided), accepted: true) == nil)
+        #expect(core.shownFrame(outputID: 1) == 0)
+        #expect(render(1).telemetry?.fullDamage == true)
+        #expect(dropped.events.isEmpty)
+        #expect(validation.errorCount == 0)
+    }
+
+    /// Replace the surface before the first GPU read of its direct frame, and
+    /// before the display accepts it where that takes a while. Both the image
+    /// and its acquire belong to the older attachment.
+    @Test(arguments: [PresentationAnswer.accepted, .pending])
+    func gpuDRM_lateCopyPinsTheAcceptedAttachment(answer: PresentationAnswer) throws {
         let node = try NodeCore(applicationName: "ScanoutCopyTests")
         let scene = node.scene
         let core = node.core
@@ -439,9 +596,20 @@ private final class ReleaseLog {
             )
         }
         try attach("shown", red: true)
-        try requireTrue(scene.renderWithScanout(backend: presenter), "direct frame was refused")
+        presenter.answer = answer
+        let accepted = scene.renderWithScanout(backend: presenter)
+        #expect(accepted == (answer == .accepted))
+        if answer == .pending {
+            // A refused buffer was never shown, and the next frame offers it
+            // again.
+            core.settle(try #require(presenter.undecided), accepted: false)
+            #expect(core.shownFrame(outputID: 1) == 0)
+            scene.renderWithScanout(backend: presenter)
+        }
         #expect(core.gpu.hasPendingAcquire(forClientSurface: surface))
         try attach("successor", red: false)
+        if answer == .pending { core.settle(try #require(presenter.undecided), accepted: true) }
+        #expect(core.shownFrame(outputID: 1) == 1)
         core.releaseRetiredGpuResources()
         #expect(log.released.isEmpty)
         #expect(!core.gpu.hasRetiringClientImages)
@@ -747,7 +915,7 @@ private final class ReleaseLog {
         images.invalidate()
     }
 
-    private static func name(_ event: FrameCopyEvent) -> String {
+    private nonisolated static func name(_ event: FrameCopyEvent) -> String {
         switch event {
         case .presented(let direct, _, _): direct ? "presented(direct)" : "presented"
         case .unchanged: "unchanged"
@@ -1036,17 +1204,32 @@ final class DmaBufTestPresenter: DirectScanoutPresenter {
     private let target: VulkanFrameTarget?
     /// The client surface the output scans out directly; nil composites.
     var scannedOut: UInt64?
-    var reject = false
+    /// What the display answers when handed a frame.
+    var answer = PresentationAnswer.accepted
+    /// The frame it has not answered yet.
+    private(set) var undecided: FrameOffer?
 
     init(target: VulkanFrameTarget? = nil) { self.target = target }
 
-    func tryDirectScanout(_ outputID: UInt64) -> UInt64? { outputID == 1 ? scannedOut : nil }
+    func tryDirectScanout(_ offer: FrameOffer) -> DirectScanoutAnswer {
+        guard offer.outputID == 1, let scannedOut else { return .compose }
+        switch answer {
+        case .accepted: return .accepted(clientSurfaceID: scannedOut)
+        case .refused: return .compose
+        case .pending:
+            undecided = offer
+            return .pending(clientSurfaceID: scannedOut)
+        }
+    }
 
     func presentableOutputIDs() -> [UInt64] { [1] }
     func isReadyToPresent(_ outputID: UInt64) -> Bool { true }
     func prepareTarget(_ outputID: UInt64, contentRange: ContentRange) {}
     func acquireTarget(_ outputID: UInt64) -> VulkanFrameTarget? { target }
-    func present(_ outputID: UInt64) -> Bool { !reject }
+    func present(_ frame: RecordedFrame) -> PresentationAnswer {
+        if answer == .pending { undecided = frame.offer }
+        return answer
+    }
     func didPresentFrame() {}
     func pauseSession() {}
     func resumeSession() {}

@@ -21,6 +21,8 @@ extension RenderCore {
         frameDriver?.discardRecording()
         pipelineWarmup = nil
         waitForGpuIdle()
+        // What an undecided frame would settle goes with the old context.
+        for outputID in Array(offeredFrames.keys) { withdrawOffer(outputID: outputID) }
         directFrames.removeAll()
         frameDriver?.shutdown()
         frameDriver = nil

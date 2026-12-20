@@ -189,8 +189,8 @@ final class MetalLayerPresenter: @MainActor PresentationBackend, MacWindowOutput
         return MetalFrameTarget(texture: drawable.texture)
     }
 
-    func didSubmitTarget(_ outputID: UInt64) -> Bool {
-        guard outputID == self.outputID, let drawable = acquired,
+    func didSubmitTarget(_ frame: RecordedFrame) -> Bool {
+        guard frame.outputID == outputID, let drawable = acquired,
             let marker = gpu.queue.makeCommandBuffer()
         else { return false }
         // Graphite already committed this frame on the same queue.
@@ -207,10 +207,10 @@ final class MetalLayerPresenter: @MainActor PresentationBackend, MacWindowOutput
     }
 
     /// The submission marker schedules display. Close the frame here.
-    func present(_ outputID: UInt64) -> Bool {
-        guard outputID == self.outputID, acquired != nil else { return false }
+    func present(_ frame: RecordedFrame) -> PresentationAnswer {
+        guard frame.outputID == outputID, acquired != nil else { return .refused }
         acquired = nil
-        return true
+        return .accepted
     }
 
     /// An unsubmitted drawable returns to the layer's pool when released.

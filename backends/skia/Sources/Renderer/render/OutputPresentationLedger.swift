@@ -31,16 +31,30 @@ struct OutputPresentationLedger {
 
     private var generation: UInt64 = 0
 
+    /// A frame handed to the display: what it shows once accepted, and the
+    /// damage it repairs, which a refusal leaves to repair.
+    struct Offer: Equatable {
+        var treeRevision: UInt64
+        var lockGeneration: UInt64
+        var resourceGeneration: UInt64
+        var damage: [UInt64: DamageState]
+        var fullRepair: Bool
+    }
+
     struct Entry: Equatable {
         var binding: Binding?
         var publishedRevision: UInt64 = 0
         var treeRevision: UInt64 = 0
         var lockGeneration: UInt64 = 0
         var resourceGeneration: UInt64 = 0
+        /// What changed since the frame offered last, or since the one shown
+        /// when none is offered.
         var damage: [UInt64: DamageState] = [:]
         var fullRepair = false
+        var layerCount = 0
+        var offer: Offer?
 
-        mutating func accumulate(_ changes: [UInt64: DamageState], layerCount: Int) {
+        mutating func accumulate(_ changes: [UInt64: DamageState]) {
             guard !fullRepair else { return }
             for (id, next) in changes {
                 if next.flags.structure {
@@ -73,7 +87,8 @@ struct OutputPresentationLedger {
                 entries[id]?.fullRepair = true
             }
             entries[id]?.publishedRevision = snapshot.revision
-            entries[id]?.accumulate(snapshot.damage, layerCount: snapshot.tree.layers.count)
+            entries[id]?.layerCount = snapshot.tree.layers.count
+            entries[id]?.accumulate(snapshot.damage)
         }
     }
 
@@ -117,22 +132,62 @@ struct OutputPresentationLedger {
             lostDamageHistory: entries[outputID]?.fullRepair == true)
     }
 
+    /// The binding already shows these revisions: no frame needs to.
     mutating func acknowledge(
         _ binding: Binding?,
         treeRevision: UInt64,
         lockGeneration: UInt64,
         resourceGeneration: UInt64
     ) {
-        guard let binding, let entry = entries[binding.outputID], entry.binding == binding,
+        offer(
+            binding, treeRevision: treeRevision, lockGeneration: lockGeneration,
+            resourceGeneration: resourceGeneration)
+        settle(binding, accepted: true)
+    }
+
+    /// A frame of the latest publication goes to the binding's display. What
+    /// changes from now on is damage for the frame after it. A frame of any
+    /// other revision repairs no damage this ledger can name, so its offer
+    /// proves nothing.
+    mutating func offer(
+        _ binding: Binding?,
+        treeRevision: UInt64,
+        lockGeneration: UInt64,
+        resourceGeneration: UInt64
+    ) {
+        guard let binding, var entry = entries[binding.outputID], entry.binding == binding,
+            entry.offer == nil,
             treeRevision == entry.publishedRevision, treeRevision >= entry.treeRevision,
             lockGeneration >= entry.lockGeneration,
             resourceGeneration >= entry.resourceGeneration
         else { return }
-        entries[binding.outputID] = Entry(
-            binding: binding, publishedRevision: treeRevision,
-            treeRevision: treeRevision,
-            lockGeneration: lockGeneration,
-            resourceGeneration: resourceGeneration)
+        entry.offer = Offer(
+            treeRevision: treeRevision, lockGeneration: lockGeneration,
+            resourceGeneration: resourceGeneration, damage: entry.damage,
+            fullRepair: entry.fullRepair)
+        entry.damage = [:]
+        entry.fullRepair = false
+        entries[binding.outputID] = entry
+    }
+
+    /// The display's answer to the binding's offered frame. An accepted frame
+    /// repaired its damage; a refused one leaves it beside what changed since.
+    mutating func settle(_ binding: Binding?, accepted: Bool) {
+        guard let binding, var entry = entries[binding.outputID], entry.binding == binding,
+            let offer = entry.offer
+        else { return }
+        entry.offer = nil
+        if accepted {
+            entry.treeRevision = offer.treeRevision
+            entry.lockGeneration = offer.lockGeneration
+            entry.resourceGeneration = offer.resourceGeneration
+        } else if offer.fullRepair {
+            entry.damage = [:]
+            entry.fullRepair = true
+        } else {
+            entry.accumulate(offer.damage)
+        }
+        entries[binding.outputID] = entry
     }
 
     /// Detaching the final binding provides no evidence that any output

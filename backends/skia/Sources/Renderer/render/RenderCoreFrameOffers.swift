@@ -1,0 +1,173 @@
+package import FramePlanning
+internal import NucleusRendering
+internal import RenderModel
+import SkiaGraphiteBridge
+
+/// One frame given to an output's display, by which the display names it in
+/// its answer.
+package struct FrameOffer: Sendable, Hashable {
+    package let outputID: UInt64
+    /// For a composed frame, its GPU submission's serial.
+    package let serial: UInt64
+}
+
+/// A frame recorded into the target its presenter acquired and submitted to
+/// the GPU.
+package struct RecordedFrame: Sendable {
+    package let offer: FrameOffer
+    /// Every client view the frame resolved, retained composition included,
+    /// with the content each held when the recording read it.
+    package let contributions: [FrameContribution]
+    /// The client surfaces whose acquire fence this submission consumed.
+    package let acquiredClientSurfaceIDs: [UInt64]
+
+    package var outputID: UInt64 { offer.outputID }
+    package var serial: UInt64 { offer.serial }
+}
+
+/// What a presenter answers when it is handed a frame.
+package enum PresentationAnswer: Sendable, Equatable {
+    case accepted
+    case refused
+    /// The display decides later. The presenter then calls
+    /// `RenderCore.settle` once, never from the call that handed it the
+    /// frame, and the output takes no other frame until it does.
+    case pending
+}
+
+/// What a presenter answers when it may scan a client's buffer out instead of
+/// a composed frame.
+package enum DirectScanoutAnswer: Sendable, Equatable {
+    /// Nothing can be scanned out, or the display refused it: compose.
+    case compose
+    case accepted(clientSurfaceID: UInt64)
+    /// As `PresentationAnswer.pending`. After a refusal the output shows the
+    /// scene only once another attempt composes it.
+    case pending(clientSurfaceID: UInt64)
+}
+
+/// The composed frame an output's display decides on.
+struct ComposedFrame {
+    let frame: RecordedFrame
+    /// The copies drawn with the frame, by id.
+    let copies: [UInt64]
+    /// The frame's damage in output pixels; nil for all of it.
+    let damage: [FrameCopyRegion]?
+    let referencedCommitInstants: [UInt64: ContinuousClock.Instant]
+    let recordingStarted: ContinuousClock.Instant
+    var telemetry: RenderFrameTelemetry
+}
+
+/// A client buffer scanned out in place of a composed frame.
+@safe struct DirectFrame {
+    // A later commit may retag the same allocation with another
+    // color space. Preserve this output's accepted view.
+    let image: nucleus.skia.Image?
+    let source: ScanoutSource?
+}
+
+/// A frame whose display has not answered, with what its answer settles.
+struct OfferedFrame<Target> {
+    let offer: FrameOffer
+    let binding: OutputPresentationLedger.Binding
+    /// Nil for a client buffer scanned out directly.
+    var composed: ComposedFrame?
+    let direct: DirectFrame?
+    /// Whether the output had to show a frame, which a refusal leaves owed.
+    let neededInitialFrame: Bool
+    /// Copies of what the output shows, asked for while its composition
+    /// already held this frame. The answer decides which frame that is.
+    var shownFrameCopies: [PendingFrameCopy<Target>] = []
+}
+
+extension RenderCore {
+    /// Whether `outputID`'s display still decides on a frame.
+    package func hasOfferedFrame(outputID: UInt64) -> Bool { offeredFrames[outputID] != nil }
+
+    /// `offer`'s frame goes to its output's display. Until `settle`, the
+    /// output shows what it did, and what changes is damage for the frame
+    /// after this one.
+    func beginOffer(
+        _ offer: FrameOffer, binding: OutputPresentationLedger.Binding,
+        composed: ComposedFrame? = nil, direct: DirectFrame? = nil,
+        publication: ScenePublication, resourceGeneration: UInt64
+    ) {
+        let outputID = offer.outputID
+        precondition(offeredFrames[outputID] == nil, "an output decides on one frame at a time")
+        offeredFrames[outputID] = OfferedFrame(
+            offer: offer, binding: binding, composed: composed, direct: direct,
+            neededInitialFrame: outputsNeedingInitialFrame.remove(outputID) != nil)
+        outputPresentationLedger.offer(
+            binding, treeRevision: publication.scene.revision,
+            lockGeneration: publication.scene.lockGeneration,
+            resourceGeneration: resourceGeneration)
+    }
+
+    /// The display's one answer to `offer`. Returns an accepted composed
+    /// frame's telemetry. An answer about a frame that is no longer offered,
+    /// because its output went away, changes nothing.
+    @discardableResult
+    package func settle(_ offer: FrameOffer, accepted: Bool) -> RenderFrameTelemetry? {
+        let outputID = offer.outputID
+        guard let offered = offeredFrames[outputID], offered.offer == offer else { return nil }
+        offeredFrames[outputID] = nil
+        outputPresentationLedger.settle(offered.binding, accepted: accepted)
+        if !accepted, offered.neededInitialFrame { outputsNeedingInitialFrame.insert(outputID) }
+        var telemetry: RenderFrameTelemetry?
+        if let composed = offered.composed {
+            telemetry = settle(composed, accepted: accepted)
+        } else if accepted, let direct = offered.direct {
+            // Direct frames bypass composition. Its old snapshot
+            // cannot prove the next replacement unchanged.
+            frameDriver?.discardSubmittedSnapshot(output: outputID)
+            directFrames[outputID] = direct
+            let frame = countShownFrame(outputID)
+            copyShownFrame(
+                takeFrameCopies(outputID), outputID: outputID,
+                event: .presented(scannedOutDirectly: true, frame: frame, damage: nil))
+        }
+        copyShownFrame(
+            offered.shownFrameCopies, outputID: outputID,
+            event: .unchanged(frame: shownFrame(outputID: outputID)))
+        if accepted { finishPresentedRevision() }
+        return telemetry
+    }
+
+    /// Take `outputID`'s offered frame back: its display goes away, and no
+    /// answer to the frame counts anymore.
+    func withdrawOffer(outputID: UInt64) {
+        guard let offer = offeredFrames[outputID]?.offer else { return }
+        settle(offer, accepted: false)
+    }
+
+    private func settle(_ composed: ComposedFrame, accepted: Bool) -> RenderFrameTelemetry? {
+        let outputID = composed.frame.outputID
+        guard accepted else {
+            frameDriver?.discardSubmittedSnapshot(output: outputID)
+            abandonFrameCopies(composed.copies)
+            return nil
+        }
+        frameDriver?.commitSubmittedSnapshot(output: outputID)
+        // A frame after a scanned-out one changed everything the client
+        // buffer showed, whatever the composition's own damage says.
+        let followsScanout = directFrames.removeValue(forKey: outputID) != nil
+        let shown = countShownFrame(outputID)
+        showFrameCopies(
+            composed.copies,
+            event: .presented(
+                scannedOutDirectly: false, frame: shown,
+                damage: followsScanout ? nil : composed.damage))
+        presentedCommitsAwaitingRevisionAck.merge(
+            composed.referencedCommitInstants, uniquingKeysWith: { _, newest in newest })
+        var telemetry = composed.telemetry
+        telemetry.recordToSubmitNs = elapsedNanoseconds(
+            composed.recordingStarted, telemetryClock.now)
+        return telemetry
+    }
+
+    private func countShownFrame(_ outputID: UInt64) -> UInt64 {
+        let frame = shownFrame(outputID: outputID) &+ 1
+        shownFrameCounts[outputID] = frame
+        return frame
+    }
+}

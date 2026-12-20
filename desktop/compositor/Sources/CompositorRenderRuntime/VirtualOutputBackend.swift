@@ -536,13 +536,14 @@ package final class VirtualOutputBackend: OutputBackend {
             case .unchanged: return .unchanged
             case .rejected: return .rejected
             case .failed(let stage): return .failed(stage)
-            // An attached output without a commit in flight has its target.
-            case .blocked: preconditionFailure("an offscreen output refused work")
+            // An attached output without a commit in flight has its target,
+            // and takes each frame at once.
+            case .blocked, .offered: preconditionFailure("an offscreen output refused work")
             }
             presenter.renderer.waitForGpuIdle()
             measuredCostNs = DesktopTimeSource.monotonicNowNs() &- start
             contributions = frame.contributions
-            compiled = presenter.renderer.lastFrameCompiledPipelines
+            compiled = frame.telemetry?.compiledPipelines ?? 0
             output.shownFrames = presenter.renderer.shownFrame(outputID: id)
         } else {
             guard

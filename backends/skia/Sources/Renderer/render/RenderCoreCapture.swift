@@ -154,7 +154,8 @@ extension RenderCore {
             pendingPixelCaptureJobs.values.map { elapsedNanoseconds($0.startedAt, now) }.max()
             ?? 0
         let oldestCopy =
-            inFlightFrameCopies.values.map { elapsedNanoseconds($0.startedAt, now) }.max() ?? 0
+            inFlightFrameCopies.values.filter { !$0.awaitsDisplay }
+            .map { elapsedNanoseconds($0.startedAt, now) }.max() ?? 0
         guard max(oldestPixel, oldestCopy) >= RenderCaptureLimits.stallNanoseconds else {
             return
         }
@@ -163,8 +164,7 @@ extension RenderCore {
         for pending in pendingPixelCaptureJobs.values { pending.completion = nil }
         let copyFailures = inFlightFrameCopies.values.compactMap(\.onEvent)
         for copy in inFlightFrameCopies.values { copy.onEvent = nil }
-        let waiting = pendingFrameCopies.values.flatMap { $0 }
-        pendingFrameCopies.removeAll()
+        let waiting = takeWaitingFrameCopies()
         Trace.plot("swift.nucleus.renderer.capture.stalled", UInt64(1))
         for completion in pixelFailures { completion(nil) }
         for onEvent in copyFailures { onEvent(.failed) }

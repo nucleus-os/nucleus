@@ -1,7 +1,7 @@
 package import NucleusGraphics
 #if os(Linux) || os(Android)
 import NucleusDiagnostics
-internal import Renderer
+package import Renderer
 import Vulkan
 package import VulkanC
 
@@ -492,8 +492,8 @@ package enum SwapchainStatus: Sendable {
             signalSemaphore: generation.images[Int(imageIndex)].ready.borrowed)
     }
 
-    package func didSubmitTarget(_ outputID: UInt64) -> Bool {
-        guard outputID == self.outputID, var acquired
+    package func didSubmitTarget(_ frame: RecordedFrame) -> Bool {
+        guard frame.outputID == outputID, var acquired
         else { return false }
         let slot = frameSlots[acquired.slotIndex]
         acquired.rendererSubmitted = true
@@ -580,11 +580,11 @@ package enum SwapchainStatus: Sendable {
         return monotonicNanoseconds &+ timestamps[0] &- timestamps[1]
     }
 
-    package func present(_ outputID: UInt64) -> Bool {
-        guard outputID == self.outputID, let acquired, acquired.completionEnqueued
+    package func present(_ frame: RecordedFrame) -> PresentationAnswer {
+        guard frame.outputID == outputID, let acquired, acquired.completionEnqueued
         else {
             lastStatus = .presentFailed
-            return false
+            return .refused
         }
         self.acquired = nil
         let target = targetPresentationNanoseconds
@@ -613,7 +613,7 @@ package enum SwapchainStatus: Sendable {
                 frameSlots[acquired.slotIndex].completionFence, on: device, commands: commands)
             releaseImage(generation: generation, imageIndex: acquired.imageIndex)
             lastStatus = .presentFailed
-            return false
+            return .refused
         }
 
         var fenceInfo = unsafe VkSwapchainPresentFenceInfoKHR()
@@ -652,17 +652,17 @@ package enum SwapchainStatus: Sendable {
             }
             _ = createSwapchain(width: lastExtentWidth, height: lastExtentHeight)
             lastStatus = .recreated
-            return result == VK_SUBOPTIMAL_KHR
+            return result == VK_SUBOPTIMAL_KHR ? .accepted : .refused
         case .failed(let raw):
             NucleusLogger(subsystem: "vulkan-swapchain").error("vkQueuePresentKHR failed: \(raw)")
             unsafe waitForFence(
                 frameSlots[acquired.slotIndex].completionFence, on: device, commands: commands)
             releaseImage(generation: generation, imageIndex: acquired.imageIndex)
             lastStatus = .presentFailed
-            return false
+            return .refused
         }
         lastStatus = .posted
-        return true
+        return .accepted
     }
 
     package func discardAcquiredTarget(_ outputID: UInt64) {

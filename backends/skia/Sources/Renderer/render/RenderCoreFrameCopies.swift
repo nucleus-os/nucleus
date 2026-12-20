@@ -14,6 +14,9 @@ struct PendingFrameCopy<Target> {
 /// completed.
 @safe final class InFlightFrameCopy {
     @safe enum Stage {
+        /// Drawn at `serial` with a frame its display has not answered. The
+        /// copy holds a frame shown only once the display accepts it.
+        case offered(serial: UInt64, readsBack: Bool, memory: FrameCopyMemory?)
         /// Drawn into a target; done when the GPU completes `serial`.
         case target(serial: UInt64)
         /// Drawn into an offscreen surface the GPU reads back.
@@ -28,7 +31,8 @@ struct PendingFrameCopy<Target> {
     var backing: AnyObject?
     let width: Int
     let height: Int
-    let startedAt: ContinuousClock.Instant
+    /// When the wait for the GPU began: the display's decision is none of it.
+    var startedAt: ContinuousClock.Instant
     /// Nil once the copy reported its outcome or its consumer cancelled it.
     var onEvent: ((FrameCopyEvent) -> Void)?
 
@@ -45,6 +49,11 @@ struct PendingFrameCopy<Target> {
         self.height = height
         self.startedAt = startedAt
         self.onEvent = onEvent
+    }
+
+    /// Whether the copy waits for its frame's display rather than the GPU.
+    var awaitsDisplay: Bool {
+        if case .offered = stage { true } else { false }
     }
 
     /// Release the surface before the backing it wraps.
@@ -115,23 +124,29 @@ extension RenderCore {
 
     /// Copy what `request.outputID` shows now, in a submission of its own,
     /// without waiting for a frame: the client buffer it scans out directly,
-    /// or its composited image. `onEvent` can report `.unchanged` or
-    /// failure synchronously. Returns whether the copy is accepted; see
-    /// `requestFrameCopy` for `id`.
+    /// or its composited image. While the display decides on a composed frame,
+    /// whose pixels the composition already holds, the copy waits for its
+    /// answer. `onEvent` can report `.unchanged` or failure synchronously.
+    /// Returns whether the copy is accepted; see `requestFrameCopy` for `id`.
     package func copyShownFrame(
         _ id: UInt64, _ request: FrameCopyRequest<GPU.FrameTarget>,
         onEvent: @escaping (FrameCopyEvent) -> Void
     ) -> Bool {
-        guard !captureWorkStalled, frameDriver != nil, outputTargets[request.outputID] != nil,
+        let outputID = request.outputID
+        guard !captureWorkStalled, frameDriver != nil, outputTargets[outputID] != nil,
             request.width > 0, request.height > 0
         else {
             rejectCapture()
             return false
         }
-        copyShownFrame(
-            [PendingFrameCopy(id: id, request: request, onEvent: onEvent)],
-            outputID: request.outputID,
-            event: .unchanged(frame: shownFrameCounts[request.outputID] ?? 0))
+        let copy = PendingFrameCopy(id: id, request: request, onEvent: onEvent)
+        if offeredFrames[outputID]?.composed != nil, directFrames[outputID] == nil {
+            offeredFrames[outputID]?.shownFrameCopies.append(copy)
+        } else {
+            copyShownFrame(
+                [copy], outputID: outputID,
+                event: .unchanged(frame: shownFrame(outputID: outputID)))
+        }
         return true
     }
 
@@ -143,6 +158,9 @@ extension RenderCore {
             pendingFrameCopies[outputID] = copies.filter { $0.id != id }
             publishCaptureQueueTelemetry()
             return
+        }
+        for outputID in offeredFrames.keys {
+            offeredFrames[outputID]?.shownFrameCopies.removeAll { $0.id == id }
         }
         inFlightFrameCopies[id]?.onEvent = nil
     }
@@ -172,6 +190,18 @@ extension RenderCore {
     /// Take `outputID`'s waiting copies for the frame it renders now.
     func takeFrameCopies(_ outputID: UInt64) -> [PendingFrameCopy<GPU.FrameTarget>] {
         pendingFrameCopies.removeValue(forKey: outputID) ?? []
+    }
+
+    /// Take every copy not yet drawn: those waiting for a frame, and those
+    /// waiting to see which one a display shows.
+    func takeWaitingFrameCopies() -> [PendingFrameCopy<GPU.FrameTarget>] {
+        var waiting = pendingFrameCopies.values.flatMap { $0 }
+        pendingFrameCopies.removeAll()
+        for outputID in offeredFrames.keys {
+            waiting += offeredFrames[outputID]?.shownFrameCopies ?? []
+            offeredFrames[outputID]?.shownFrameCopies = []
+        }
+        return waiting
     }
 
     /// Return copies a frame took but could not serve; they wait for the
@@ -270,44 +300,65 @@ extension RenderCore {
         }
     }
 
-    /// Track copies whose recording was submitted at `serial`; read back the
-    /// ones whose destination is memory, after that submission.
-    func submittedFrameCopies(_ copies: [RecordedFrameCopy], serial: UInt64) {
+    /// Hold copies whose recording was submitted at `serial`, until
+    /// `showFrameCopies` or `abandonFrameCopies` says whether what they hold
+    /// was shown. Returns their ids.
+    func trackFrameCopies(_ copies: [RecordedFrameCopy], serial: UInt64) -> [UInt64] {
         let startedAt = telemetryClock.now
         for copy in copies {
-            let stage: InFlightFrameCopy.Stage
-            if copy.readsBack {
-                let readback = unsafe context.beginSurfaceReadbackBGRA(copy.surface)
-                guard unsafe readback.isValid() else {
-                    copy.onEvent(.failed)
-                    continue
-                }
-                stage = unsafe .readback(readback, memory: copy.memory)
-            } else {
-                stage = .target(serial: serial)
-            }
             inFlightFrameCopies[copy.id] = unsafe InFlightFrameCopy(
-                id: copy.id, stage: stage, surface: copy.surface, backing: copy.backing,
+                id: copy.id,
+                stage: .offered(serial: serial, readsBack: copy.readsBack, memory: copy.memory),
+                surface: copy.surface, backing: copy.backing,
                 width: copy.width, height: copy.height, startedAt: startedAt,
                 onEvent: copy.onEvent)
+        }
+        publishCaptureQueueTelemetry()
+        return copies.map(\.id)
+    }
+
+    /// Report `event` to the tracked copies `ids`, then complete them as the
+    /// GPU does, reading back the ones whose destination is memory.
+    func showFrameCopies(_ ids: [UInt64], event: FrameCopyEvent?) {
+        guard !ids.isEmpty else { return }
+        if let event { for id in ids { inFlightFrameCopies[id]?.onEvent?(event) } }
+        let startedAt = telemetryClock.now
+        for id in ids {
+            guard let copy = inFlightFrameCopies[id],
+                case .offered(let serial, let readsBack, let memory) = copy.stage
+            else { continue }
+            copy.startedAt = startedAt
+            // Nobody reads a cancelled copy, which only waits for the GPU.
+            guard readsBack, copy.onEvent != nil, let surface = unsafe copy.surface else {
+                copy.stage = .target(serial: serial)
+                continue
+            }
+            let readback = unsafe context.beginSurfaceReadbackBGRA(surface)
+            guard unsafe readback.isValid() else {
+                inFlightFrameCopies[id] = nil
+                copy.onEvent?(.failed)
+                continue
+            }
+            copy.stage = unsafe .readback(readback, memory: memory)
         }
         capturePollDelayNanoseconds = RenderCaptureLimits.pollMinimumNanoseconds
         publishCaptureQueueTelemetry()
     }
 
-    /// Fail copies whose recording was submitted at `serial` for a frame that
-    /// will not show; their destinations stay alive until the GPU completes
-    /// it.
-    func abandonFrameCopies(_ copies: [RecordedFrameCopy], submittedAt serial: UInt64) {
+    /// Fail the tracked copies `ids` of a frame that will not show; their
+    /// destinations stay alive until the GPU completes it.
+    func abandonFrameCopies(_ ids: [UInt64]) {
+        guard !ids.isEmpty else { return }
         let startedAt = telemetryClock.now
-        for copy in copies {
-            let abandoned = unsafe InFlightFrameCopy(
-                id: copy.id, stage: .target(serial: serial), surface: copy.surface,
-                backing: copy.backing, width: copy.width, height: copy.height,
-                startedAt: startedAt, onEvent: copy.onEvent)
-            abandoned.onEvent = nil
-            inFlightFrameCopies[copy.id] = abandoned
-            copy.onEvent(.failed)
+        for id in ids {
+            guard let copy = inFlightFrameCopies[id],
+                case .offered(let serial, _, _) = copy.stage
+            else { continue }
+            copy.startedAt = startedAt
+            copy.stage = .target(serial: serial)
+            let onEvent = copy.onEvent
+            copy.onEvent = nil
+            onEvent?(.failed)
         }
         capturePollDelayNanoseconds = RenderCaptureLimits.pollMinimumNanoseconds
     }
@@ -357,8 +408,7 @@ extension RenderCore {
         }
         // A client import replaced from now on retires after this copy.
         lastSubmittedSerial = serial
-        for copy in recorded { copy.onEvent(event) }
-        submittedFrameCopies(recorded, serial: serial)
+        showFrameCopies(trackFrameCopies(recorded, serial: serial), event: event)
     }
 
     // MARK: - Completion
@@ -375,6 +425,8 @@ extension RenderCore {
         }
         for copy in Array(inFlightFrameCopies.values) {
             switch copy.stage {
+            case .offered:
+                continue
             case .target(let serial):
                 guard serial <= completedSerial else { continue }
                 inFlightFrameCopies[copy.id] = nil

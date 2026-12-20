@@ -32,6 +32,8 @@ internal import VulkanC
     private var forced: Set<UInt64> = []
     /// The cursor the frame being made draws.
     private var requestedCursor: OutputCursor?
+    /// What that frame drew of each client, once it presented.
+    private var contributions: [FrameContribution] = []
     private var displayedCursors: [UInt64: OutputCursor] = [:]
 
     private init(renderer: CompositorRenderer, gbm: GbmDeviceLifetime) {
@@ -140,18 +142,28 @@ internal import VulkanC
     // MARK: Frames
 
     /// Compose `id`'s next frame of the scene the renderer adopted, with
-    /// `cursor` drawn over it.
+    /// `cursor` drawn over it. Only a submitted frame has contributions and
+    /// telemetry.
     package func renderOutput(
         _ id: UInt64, adopted publication: ScenePublication, cursor: OutputCursor?
-    ) -> (outcome: OutputRenderOutcome, contributions: [FrameContribution]) {
+    ) -> (
+        outcome: OutputRenderOutcome, contributions: [FrameContribution],
+        telemetry: RenderFrameTelemetry?
+    ) {
         releaseCompletedWork()
         requestedCursor = cursor
-        defer { requestedCursor = nil }
-        var outcome = OutputRenderOutcome.failed(.unavailable)
-        core.renderReady(backend: self, outputs: [id], adopted: publication) { _, result in
-            outcome = result
+        defer {
+            requestedCursor = nil
+            contributions = []
         }
-        return (outcome, outcome == .submitted ? core.lastFrameContributions : [])
+        var outcome = OutputRenderOutcome.failed(.unavailable)
+        var telemetry: RenderFrameTelemetry?
+        core.renderReady(backend: self, outputs: [id], adopted: publication) {
+            _, result, frame in
+            outcome = result
+            telemetry = frame
+        }
+        return (outcome, contributions, telemetry)
     }
 
     /// The highest submission serial the GPU has completed, releasing what
@@ -191,12 +203,14 @@ internal import VulkanC
             kind: .offscreen)
     }
 
-    package func present(_ outputID: UInt64) -> Bool {
-        guard targets[outputID] != nil else { return false }
+    package func present(_ frame: RecordedFrame) -> PresentationAnswer {
+        let outputID = frame.outputID
+        guard targets[outputID] != nil else { return .refused }
         forced.remove(outputID)
         displayedCursors[outputID] = requestedCursor
-        _ = renderer.takeAcquireFenceDiagnostics(for: core.lastFrameAcquiredSurfaceIDs)
-        return true
+        contributions = frame.contributions
+        _ = renderer.takeAcquireFenceDiagnostics(for: frame.acquiredClientSurfaceIDs)
+        return .accepted
     }
 
     package func wantsPresent(_ outputID: UInt64) -> Bool {

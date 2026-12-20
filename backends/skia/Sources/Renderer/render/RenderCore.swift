@@ -1,5 +1,5 @@
 internal import NucleusGraphics
-package import FramePlanning
+internal import FramePlanning
 internal import NucleusPresentation
 package import NucleusRendering
 package import RenderModel
@@ -79,19 +79,14 @@ import Tracy
     var outputPresentationLedger = OutputPresentationLedger()
     var frameSerial: UInt64 = 0
     package internal(set) var lastSubmittedSerial: UInt64 = 0
-    package internal(set) var lastFrameTelemetry = RenderFrameTelemetry()
-    /// Every resolved client view, including retained composition.
-    package internal(set) var lastFrameContributions: [FrameContribution] = []
-    /// Only the subset with an acquire fence consumed by this submission.
-    package internal(set) var lastFrameAcquiredSurfaceIDs: [UInt64] = []
+    /// The frame each output's display still decides on.
+    var offeredFrames: [UInt64: OfferedFrame<GPU.FrameTarget>] = [:]
     let telemetryClock = ContinuousClock()
-    var lastFrameRenderStarted: ContinuousClock.Instant?
     var clientCommitInstants: [UInt64: ContinuousClock.Instant] = [:]
     /// The client's own name for the content each surface's texture holds.
     var clientContents: [UInt64: UInt64] = [:]
     /// Each client surface's declared color space, where it isn't sRGB.
     var clientColorSpaces: [UInt64: ClientSurfaceColor] = [:]
-    var lastFrameReferencedCommitInstants: [UInt64: ContinuousClock.Instant] = [:]
     var presentedCommitsAwaitingRevisionAck: [UInt64: ContinuousClock.Instant] = [:]
 
     /// A staged client image waiting for the next frame, with the content
@@ -156,14 +151,9 @@ import Tracy
     /// Copies whose GPU work or memory write has not finished.
     var inFlightFrameCopies: [UInt64: InFlightFrameCopy] = [:]
     let frameCopyWriter = FrameCopyWriter()
-    /// A direct frame without a readable source fails a copy. It can
-    /// never silently fall back to an earlier composited image.
-    @safe struct DirectFrame {
-        // A later commit may retag the same allocation with another
-        // color space. Preserve this output's accepted view.
-        let image: nucleus.skia.Image?
-        let source: ScanoutSource?
-    }
+    /// The client buffer each output that shows one scans out. A direct frame
+    /// without a readable source fails a copy. It can never silently fall
+    /// back to an earlier composited image.
     var directFrames: [UInt64: DirectFrame] = [:]
     /// Each output's count of frames shown, which numbers frame copies.
     var shownFrameCounts: [UInt64: UInt64] = [:]

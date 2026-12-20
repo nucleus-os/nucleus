@@ -272,13 +272,13 @@ private struct MetalOffscreenContractAdapter: @MainActor PresentationBackendCont
         guard let published = scene.publish(),
             let planned = scene.core.planFrame(
                 outputID: outputID, adopted: published, forceFullDamage: true),
-            scene.core.recordFrame(planned, target: target),
-            presenter.didSubmitTarget(outputID)
+            let frame = scene.core.recordFrame(planned, target: target),
+            presenter.didSubmitTarget(frame)
         else {
             presenter.discardAcquiredTarget(outputID)
             return
         }
-        _ = presenter.present(outputID)
+        _ = presenter.present(frame)
     }
 
     mutating func completePresentation() {

@@ -582,6 +582,14 @@ agrees with drawing on the borrowed target type. DRM also supplies a
 direct scanout decision paired with the device's ability to pin the
 accepted image for copies. Both paths share the same output ledger.
 
+Drawing a frame does not show it. The core [offers](../../backends/skia/Sources/Renderer/render/RenderCoreFrameOffers.swift)
+each composed frame or client buffer to its output's display, which
+accepts it, refuses it or decides later. Only that answer settles the
+frame's damage, copies, count and revision, once. Until it comes the
+output shows what it did and takes no other frame, while other outputs
+draw and the scene moves on. Detaching the output refuses the frame, and
+an answer that arrives afterwards changes nothing.
+
 Whoever creates a render core owns it, with its device and everything
 they hold. The renderer names no actor, so the compiler keeps a core
 inside its owner's isolation, and any thread can own one. Every host
@@ -756,11 +764,13 @@ identifier can use only content covered by a live buffer commitment.
 Publication grants no additional use and cannot postpone a release fence.
 
 Distribute damage to every output before any can skip a render. Each [binding](../../backends/skia/Sources/Renderer/render/OutputPresentationLedger.swift)
-unions changes in layer-local coordinates until its own acknowledgement.
-An output projects these changes through every appearance of the layer.
-Missing a delta base or exceeding the live layer count requires full repair.
-An acknowledgement names the binding generation and cannot retire newer damage. Detach drops
-that history. Producer completions wait for every remaining binding.
+unions changes in layer-local coordinates until it offers a frame that
+repairs them. An output projects these changes through every appearance of
+the layer. Missing a delta base or exceeding the live layer count requires
+full repair. The offered frame takes its damage along: acceptance retires
+it, and a refusal returns it beside what changed since. An answer names the
+binding generation. Detach drops that history. Producer completions wait
+for every remaining binding.
 
 A texture holds what was recorded into it only once the recording that
 carries the upload or the drawing is submitted. The
@@ -808,8 +818,9 @@ output coordinates. Clear blur uses the canvas backdrop filter directly.
 Keep legacy cached snapshots off these surfaces.
 
 A failed recording, finalization or presentation invalidates the affected
-accumulator. A copy fails while that accumulator holds unaccepted pixels.
-The last accepted direct source remains available until its replacement
+accumulator. A copy of what the output shows waits while that accumulator
+holds a frame its display has not answered, and fails once those pixels are
+refused. The last accepted direct source remains available until its replacement
 succeeds. Returning to composition requires full repair. See the
 [presentation failure cases](../desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases).
 

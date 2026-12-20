@@ -515,8 +515,8 @@ extension DRMScanoutPresenter {
                 guard
                     let frame = CompositeFrame(
                         binding: binding, reservation: slot, device: core.gpu.device),
-                    core.clearForModeset(target(for: binding, frame: frame)),
-                    finalize(binding, frame: frame, clientSurfaces: []),
+                    let serial = core.clearForModeset(target(for: binding, frame: frame)),
+                    finalize(binding, frame: frame, serial: serial, clientSurfaces: []),
                     binding.drm.addAtomicState(
                         .active(
                             .init(

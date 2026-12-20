@@ -113,6 +113,82 @@ import Testing
         #expect(ledger.entries[1]?.fullRepair == false)
     }
 
+    /// The scene changes while a display decides on a frame. Acceptance keeps
+    /// only the newer change to repair; a refusal leaves both.
+    @Test(arguments: [true, false])
+    @MainActor func aChangeDuringAnOfferOutlivesItsAnswer(accepted: Bool) throws {
+        let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
+        var ledger = OutputPresentationLedger()
+        ledger.attach(1)
+        let binding = ledger.entries[1]?.binding
+        func change(_ rect: RenderRect) throws {
+            var transaction = Transaction(contextId: compositorContextId)
+            var content = LayerPropertyUpdate(nodeId: 7)
+            content.content = .external(ClientSurfaceID(raw: 41))
+            content.contentDamage = rect
+            transaction.propertyUpdates = [content]
+            try store.ingest(transaction).get()
+            ledger.publish(try #require(store.publish()))
+        }
+        func offer() {
+            ledger.offer(
+                binding, treeRevision: store.revision, lockGeneration: 0, resourceGeneration: 0)
+        }
+        var create = Transaction(contextId: compositorContextId)
+        var layer = LayerCreated(nodeId: 7, kind: .container, bounds: Bounds(w: 100, h: 100))
+        layer.initialContent = .external(ClientSurfaceID(raw: 41))
+        create.created = [layer]
+        create.inserted = [LayerInserted(nodeId: 7, parentId: 0, index: 0)]
+        try store.ingest(create).get()
+        ledger.publish(try #require(store.publish()))
+        offer()
+        ledger.settle(binding, accepted: true)
+
+        try change(RenderRect(x: 10, y: 10, w: 10, h: 10))
+        let offered = store.revision
+        offer()
+        #expect(ledger.entries[1]?.damage.isEmpty == true)
+        #expect(!ledger.everyOutputShows(offered))
+        let newer = RenderRect(x: 60, y: 40, w: 10, h: 20)
+        try change(newer)
+        // One frame is offered at a time: this one changes nothing.
+        offer()
+        ledger.settle(binding, accepted: accepted)
+
+        #expect(ledger.everyOutputShows(offered) == accepted)
+        #expect(!ledger.everyOutputShows(store.revision))
+        #expect(
+            ledger.entries[1]?.damage[7]?.localContentRect
+                == (accepted ? newer : RenderRect(x: 10, y: 10, w: 60, h: 50)))
+        // The answer is given once.
+        let settled = ledger.entries[1]
+        ledger.settle(binding, accepted: true)
+        #expect(ledger.entries[1] == settled)
+        offer()
+        ledger.settle(binding, accepted: true)
+        #expect(ledger.everyOutputShows(store.revision))
+        #expect(ledger.entries[1]?.damage.isEmpty == true)
+    }
+
+    @Test @MainActor func aRefusedRepairStaysARepair() throws {
+        let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
+        var ledger = OutputPresentationLedger()
+        ledger.attach(1)
+        let binding = ledger.entries[1]?.binding
+        var create = Transaction(contextId: compositorContextId)
+        create.created = [LayerCreated(nodeId: 7, kind: .container)]
+        try store.ingest(create).get()
+        _ = store.publish()
+        ledger.publish(try #require(store.publish()))
+        #expect(ledger.entries[1]?.fullRepair == true)
+        ledger.offer(
+            binding, treeRevision: store.revision, lockGeneration: 0, resourceGeneration: 0)
+        #expect(ledger.entries[1]?.fullRepair == false)
+        ledger.settle(binding, accepted: false)
+        #expect(ledger.entries[1]?.fullRepair == true)
+        #expect(ledger.entries[1]?.damage.isEmpty == true)
+    }
+
     @Test func resourceCompletionRequiresEveryOutputToPresent() {
         var ledger = OutputPresentationLedger()
         ledger.attach(1)

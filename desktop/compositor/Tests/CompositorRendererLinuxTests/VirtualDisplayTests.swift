@@ -184,7 +184,7 @@ import Testing
         }
         let revoked = try requireValue(
             presenter.acquireTarget(output.id), "no target for stale plan")
-        #expect(!presenter.core.recordFrame(unlocked, target: revoked))
+        #expect(presenter.core.recordFrame(unlocked, target: revoked) == nil)
         presenter.discardAcquiredTarget(output.id)
 
         // Withdraw authority after the GPU and PRIME copy were submitted.
@@ -195,11 +195,12 @@ import Testing
             presenter.core.planFrame(outputID: output.id, adopted: current, forceFullDamage: true),
             "no plan")
         let target = try requireValue(presenter.acquireTarget(output.id), "no writable target")
-        try requireTrue(presenter.core.recordFrame(plan, target: target), "recording failed")
-        try requireTrue(presenter.didSubmitTarget(output.id), "no PRIME submission")
+        let recorded = try requireValue(
+            presenter.core.recordFrame(plan, target: target), "recording failed")
+        try requireTrue(presenter.didSubmitTarget(recorded), "no PRIME submission")
         let active = presenter.backendState
         presenter.backendState = .pausing
-        #expect(!presenter.present(output.id))
+        #expect(presenter.present(recorded) == .refused)
         presenter.backendState = active
         #expect(binding.recording == nil)
         #expect(binding.slots.reserve() == nil)
