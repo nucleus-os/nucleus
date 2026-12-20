@@ -59,28 +59,13 @@ private final class ReleaseLog {
             var deviceStat = stat()
             let statSucceeded = unsafe fstat(drm.fileDescriptor, &deviceStat) == 0
             try requireTrue(statSucceeded, "fstat failed for DRM render node")
-            let identity = try ScanoutBufferTests.renderNodeIdentity(drm.fileDescriptor)
-            let bootstrap = try requireValue(
-                VulkanBootstrap.create(
-                    applicationName: applicationName, pipelineCache: nil, presentation: .dmaBuf,
-                    enableValidation: enableValidation),
-                "Vulkan bootstrap failed")
             let resourceHost = SwiftResourceHost()
             self.drm = drm
             self.gbm = gbm
             renderDevice = UInt64(deviceStat.st_rdev)
-            let core = try requireValue(
-                unsafe RenderCore<VulkanRenderGPU>.create(
-                    bootstrap: bootstrap,
-                    qualification: .platformProbe { getProperties, physicalDevice, _ in
-                        unsafe ScanoutBufferTests.physicalDevice(
-                            physicalDevice,
-                            belongsToRenderNode: identity,
-                            getProperties: getProperties)
-                    },
-                    resourceHost: resourceHost,
-                    asyncRenderWakeSink: IgnoredWakeSink()),
-                "no Vulkan render core on the provisioned render node")
+            let core = try makeRenderCore(
+                on: drm, applicationName: applicationName, enableValidation: enableValidation,
+                resourceHost: resourceHost)
             scene = ScenePublisher(
                 store: RetainedTreeStore(resourceHost: resourceHost), core: core,
                 wake: IgnoredWakeSink())
@@ -1045,8 +1030,8 @@ extension DmaBufImageFrame {
     }
 }
 
-@MainActor
-private final class DmaBufTestPresenter: DirectScanoutPresenter {
+/// Presents every frame into one target, or scans out the surface it is told.
+final class DmaBufTestPresenter: DirectScanoutPresenter {
 
     private let target: VulkanFrameTarget?
     /// The client surface the output scans out directly; nil composites.

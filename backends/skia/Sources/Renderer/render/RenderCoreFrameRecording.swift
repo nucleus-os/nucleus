@@ -42,7 +42,6 @@ package struct PlannedOutputFrame {
     mutating func leaveConversionToDisplay() { frame.colorPipeline = nil }
 }
 
-@MainActor
 extension RenderCore {
     /// The scene had no room for a publication and no release is on its way.
     /// A disposable baseline must never hold the credit needed for its own
@@ -96,6 +95,7 @@ extension RenderCore {
         for handle in resourceHost.runtimeEffects.takeEvictedHandles() {
             driver.evictCompiledEffect(handle)
         }
+        releaseRetiredSnapshots()
         frameSerial &+= 1
         let frame = FrameInfo(
             outputId: outputID,

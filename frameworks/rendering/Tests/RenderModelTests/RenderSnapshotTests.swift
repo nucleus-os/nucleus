@@ -6,7 +6,7 @@ import Testing
 @Suite struct RenderSnapshotTests {
     @Test func aNameHoldsItsPictureUntilItsLastHolderLetsGo() {
         let service = SnapshotService()
-        var retired = [TextureHandle]()
+        let retired = RetiredTextures()
         let first = service.reserve()
         let second = service.reserve()
         #expect(!first.isNone && !second.isNone && first != second)
@@ -15,9 +15,9 @@ import Testing
         let entry = SnapshotEntry(
             texture: TextureHandle(raw: 0x9000), size: Bounds(w: 17, h: 27),
             provenance: .liveClientSurface(ClientSurfaceID(raw: 55)))
-        service.fill(first, with: entry.texture, size: entry.size, provenance: entry.provenance) {
-            retired.append($0)
-        }
+        service.fill(
+            first, with: entry.texture, size: entry.size, provenance: entry.provenance,
+            retiringInto: retired)
         #expect(service.resolve(first) == entry)
         #expect(service.liveCount == 2)
 
@@ -27,7 +27,9 @@ import Testing
         #expect(service.resolve(first) == entry)
         #expect(retired.isEmpty)
         service.release(first)
-        #expect(retired == [entry.texture])
+        #expect(!retired.isEmpty)
+        #expect(retired.take() == [entry.texture])
+        #expect(retired.isEmpty, "the renderer takes a texture once")
         #expect(service.resolve(first) == nil)
         #expect(!service.retain(first), "nothing can hold a name that was let go")
         service.release(first)
@@ -41,7 +43,7 @@ import Testing
         service.releaseAll()
         service.release(second)
         #expect(service.liveCount == 0)
-        #expect(retired == [entry.texture])
+        #expect(retired.isEmpty)
     }
 
     /// The renderer can finish a picture after everything that wanted it is
@@ -51,29 +53,25 @@ import Testing
         let service = SnapshotService()
         let handle = service.reserve()
         if all { service.releaseAll() } else { service.release(handle) }
-        var retired = [TextureHandle]()
-        service.fill(handle, with: TextureHandle(raw: 7), size: Bounds(w: 1, h: 1)) {
-            retired.append($0)
-        }
-        #expect(retired == [TextureHandle(raw: 7)])
+        let retired = RetiredTextures()
+        service.fill(
+            handle, with: TextureHandle(raw: 7), size: Bounds(w: 1, h: 1), retiringInto: retired)
+        #expect(retired.take() == [TextureHandle(raw: 7)])
         #expect(service.resolve(handle) == nil)
         #expect(service.liveCount == 0)
     }
 
     @Test func aWorkerCanDropTheLastLayerReference() async {
         let service = SnapshotService()
-        let (retirements, writer) = AsyncStream.makeStream(of: UInt64.self)
+        let retired = RetiredTextures()
         let handle = service.reserve()
-        service.fill(handle, with: TextureHandle(raw: 42), size: Bounds(w: 1, h: 1)) {
-            MainActor.preconditionIsolated()
-            #expect(service.liveCount == 0)
-            writer.yield($0.raw)
-            writer.finish()
-        }
+        service.fill(
+            handle, with: TextureHandle(raw: 42), size: Bounds(w: 1, h: 1), retiringInto: retired)
         service.retain(handle)
         service.release(handle)
+        #expect(retired.isEmpty)
         await Task.detached { service.release(handle) }.value
-        var iterator = retirements.makeAsyncIterator()
-        #expect(await iterator.next() == 42)
+        #expect(service.liveCount == 0)
+        #expect(retired.take() == [TextureHandle(raw: 42)])
     }
 }

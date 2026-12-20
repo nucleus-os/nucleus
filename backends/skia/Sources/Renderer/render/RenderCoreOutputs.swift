@@ -7,7 +7,6 @@ import Tracy
 internal import struct NucleusGeometry.Rect
 internal import struct NucleusPresentation.OutputPixelSize
 
-@MainActor
 extension RenderCore {
     /// Observe whether an image handle has crossed the renderer's typed
     /// decode/upload boundary. This is an acceptance signal, not a draw API.

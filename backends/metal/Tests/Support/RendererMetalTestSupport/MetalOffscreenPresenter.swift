@@ -11,7 +11,6 @@ import Metal
 import Renderer
 import RendererMetal
 
-@MainActor
 package final class MetalOffscreenPresenter: PresentationBackend {
 
     private final class Slot {

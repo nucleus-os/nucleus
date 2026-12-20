@@ -102,7 +102,7 @@ import Testing
     @Test func deviceLossInvalidatesTextureWithoutRevivingClientContent() throws {
         let host = SwiftResourceHost()
         let store = RetainedTreeStore(resourceHost: host)
-        var retired: [TextureHandle] = []
+        let retired = RetiredTextures()
         let texture = TextureHandle(raw: 83)
         let handle = host.snapshots.reserve()
         var setup = Transaction(contextId: compositorContextId)
@@ -116,9 +116,8 @@ import Testing
         // The publication holds the name its layer shows, so the picture that
         // arrives after its creator let go still reaches the frame.
         host.snapshots.release(handle)
-        host.snapshots.fill(handle, with: texture, size: Bounds(w: 20, h: 10)) {
-            retired.append($0)
-        }
+        host.snapshots.fill(
+            handle, with: texture, size: Bounds(w: 20, h: 10), retiringInto: retired)
         #expect(host.snapshots.resolve(handle)?.texture == texture)
         #expect(store.snapshotUsage.restorationBytes == 0)
         host.snapshots.releaseAll()
@@ -126,7 +125,7 @@ import Testing
         #expect(held?.tree.get(1)?.presentedContent() == .snapshot(handle))
         held = nil
         while store.reclaimSnapshots() > 0 {}
-        #expect(retired == [texture])
+        #expect(retired.take() == [texture])
     }
 
     @Test func bytePressureWakesOnlyAfterReturningCredit() async throws {

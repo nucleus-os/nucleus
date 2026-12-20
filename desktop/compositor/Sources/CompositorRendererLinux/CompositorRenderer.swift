@@ -105,6 +105,9 @@ package struct ImportedClientBuffer {
         self.renderNodeID = renderNodeID
     }
 
+    /// The core belongs to this actor, so its release runs there.
+    isolated deinit {}
+
     /// Bring up the render device of the DRM render node at `path`, which the
     /// renderer opens and closes.
     package static func create(
@@ -381,16 +384,19 @@ package struct ImportedClientBuffer {
     // MARK: GPU
 
     /// How long until `pollGpuWork` next has something to look for; nil while
-    /// nothing waits on the GPU. Direct-to-direct flips, disconnects and late
-    /// copies can retire imports without another composed frame to notice
-    /// that the GPU is done with them.
+    /// nothing waits on the GPU or to be released. Direct-to-direct flips,
+    /// disconnects and late copies can retire imports without another composed
+    /// frame to notice that the GPU is done with them, and the last layer to
+    /// show a snapshot can go without one either.
     package var gpuWorkPollDelay: UInt64? {
-        core.capturePollDelay ?? (core.gpu.hasRetiringClientImages ? 16_000_000 : nil)
+        if core.hasRetiredSnapshots { return 0 }
+        return core.capturePollDelay ?? (core.gpu.hasRetiringClientImages ? 16_000_000 : nil)
     }
 
     /// Complete the copies and reads the GPU finished, and release the client
-    /// images it no longer reads.
+    /// images it no longer reads and the snapshots nothing shows.
     package func pollGpuWork() {
+        core.releaseRetiredSnapshots()
         core.pollCaptureWork()
         if core.gpu.hasRetiringClientImages { core.releaseRetiredGpuResources() }
     }

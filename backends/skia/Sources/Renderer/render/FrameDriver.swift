@@ -116,8 +116,8 @@ struct FrameRenderResult {
 
 /// Owns the per-frame GPU state — the Graphite context + recorder, the texture
 /// registry/producer, and per-output accumulators — and renders one frame.
-/// Render-thread-confined owner of Graphite context, recorder, surfaces, and
-/// cached C++ RAII values; `shutdown` drains work before context teardown.
+/// It belongs to its core's owner, with the surfaces and cached C++ RAII
+/// values it holds; `shutdown` drains work before context teardown.
 ///
 /// Everything drawn or uploaded through the recorder is recorded, and reaches
 /// the GPU only when the recording that carries it is submitted. The driver
@@ -132,6 +132,10 @@ struct FrameRenderResult {
     /// Records draws, uploads and surfaces. Only the driver snaps it.
     let recorder: nucleus.skia.Recorder
     let registry = TextureRegistry()
+    /// Snapshot textures of `registry` that nothing shows any more. They
+    /// belong to this driver: one that retires after the context was
+    /// replaced names nothing in the next driver's registry.
+    let retiredSnapshots = RetiredTextures()
     let producer: TextureProducer
     private var accumulators: [UInt64: OutputAccumulator] = [:]
     /// The outputs whose accumulators were drawn into since the last
@@ -404,7 +408,6 @@ struct FrameRenderResult {
         return created
     }
 
-    @MainActor
     private func resolveTextures(
         summary: FrameResourceSummary, target: RenderTarget, resolver: any FrameResourceResolver
     ) -> (
@@ -452,7 +455,6 @@ struct FrameRenderResult {
     /// Plan one output's frame and find the range of colors it draws: a
     /// layer's own colors, paint content and the images it draws, which are
     /// known once decoded.
-    @MainActor
     func planFrame(
         _ request: FramePlanRequest,
         resolver: any FrameResourceResolver
@@ -497,7 +499,6 @@ struct FrameRenderResult {
     /// transparency, resolving its resources as a frame does. Returns the
     /// image and the client surfaces whose pending acquires its submission
     /// must wait on; nil when no surface could be made.
-    @MainActor
     func renderOffscreen(
         _ plan: FramePlan, target: RenderTarget, resolver: any FrameResourceResolver
     ) -> (image: nucleus.skia.Image, acquiredSurfaceIDs: [UInt64])? {
@@ -530,7 +531,6 @@ struct FrameRenderResult {
     /// Returns nil if the accumulator could not be prepared. A frame that is
     /// not submitted, for any reason, has discarded what it recorded by the
     /// time this returns.
-    @MainActor
     func renderFrame(
         _ planned: PlannedFrame,
         scanout: nucleus.skia.Surface,

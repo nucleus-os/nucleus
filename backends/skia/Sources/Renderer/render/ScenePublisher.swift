@@ -56,6 +56,9 @@ package final class ScenePublisher<GPU: RenderDevice & GraphiteDrawing> {
         store.publicationWake = { wake.signalRenderWork() }
     }
 
+    /// The core belongs to the main actor here, so its release runs there.
+    isolated deinit {}
+
     /// Show exactly `rootLayerIDs` of `contextID` on `outputID`, so windows
     /// that overlap in one context cannot leak into each other's surface. An
     /// empty list clears the output until its window has published a root.

@@ -12,9 +12,8 @@ package import NucleusGraphics
 /// The platform presentation backend the agnostic render core drives. Outputs are
 /// identified by a stable `UInt64` id (the connector id on Linux, a single id on
 /// Android); the backend maps the id to its own per-output state (DRM output +
-/// scanout ring, or the swapchain). `@MainActor` because the render path runs on
-/// the compositor's single main-loop thread, alongside the retained store.
-@MainActor
+/// scanout ring, or the swapchain). The core calls it from the core's owner; a
+/// backend isolated to an actor can serve only a core that actor owns.
 package protocol PresentationBackend: AnyObject {
     associatedtype DrawingTarget
 

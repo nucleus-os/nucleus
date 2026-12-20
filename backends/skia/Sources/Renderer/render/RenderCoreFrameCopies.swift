@@ -7,7 +7,7 @@ import Tracy
 struct PendingFrameCopy<Target> {
     let id: UInt64
     var request: FrameCopyRequest<Target>
-    let onEvent: @MainActor (FrameCopyEvent) -> Void
+    let onEvent: (FrameCopyEvent) -> Void
 }
 
 /// A copy drawn into its destination surface, whose submission has not yet
@@ -30,12 +30,12 @@ struct PendingFrameCopy<Target> {
     let height: Int
     let startedAt: ContinuousClock.Instant
     /// Nil once the copy reported its outcome or its consumer cancelled it.
-    var onEvent: (@MainActor (FrameCopyEvent) -> Void)?
+    var onEvent: ((FrameCopyEvent) -> Void)?
 
     init(
         id: UInt64, stage: Stage, surface: nucleus.skia.Surface, backing: AnyObject?,
         width: Int, height: Int, startedAt: ContinuousClock.Instant,
-        onEvent: @escaping @MainActor (FrameCopyEvent) -> Void
+        onEvent: @escaping (FrameCopyEvent) -> Void
     ) {
         self.id = id
         self.stage = stage
@@ -65,10 +65,9 @@ struct PendingFrameCopy<Target> {
     let readsBack: Bool
     let width: Int
     let height: Int
-    let onEvent: @MainActor (FrameCopyEvent) -> Void
+    let onEvent: (FrameCopyEvent) -> Void
 }
 
-@MainActor
 extension RenderCore {
     // MARK: - Requests
 
@@ -80,7 +79,7 @@ extension RenderCore {
     /// that is not.
     package func requestFrameCopy(
         _ id: UInt64, _ request: FrameCopyRequest<GPU.FrameTarget>,
-        onEvent: @escaping @MainActor (FrameCopyEvent) -> Void
+        onEvent: @escaping (FrameCopyEvent) -> Void
     ) -> Bool {
         let refusal: String? =
             if captureWorkStalled {
@@ -121,7 +120,7 @@ extension RenderCore {
     /// `requestFrameCopy` for `id`.
     package func copyShownFrame(
         _ id: UInt64, _ request: FrameCopyRequest<GPU.FrameTarget>,
-        onEvent: @escaping @MainActor (FrameCopyEvent) -> Void
+        onEvent: @escaping (FrameCopyEvent) -> Void
     ) -> Bool {
         guard !captureWorkStalled, frameDriver != nil, outputTargets[request.outputID] != nil,
             request.width > 0, request.height > 0

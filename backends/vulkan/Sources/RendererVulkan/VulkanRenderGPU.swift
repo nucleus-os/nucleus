@@ -52,10 +52,10 @@ package typealias VulkanDeviceCapabilities = RenderDevice & GraphiteDrawing
 
 /// The Vulkan device every Linux and Android renderer records on.
 ///
-/// Main-actor isolation serializes every raw handle and C++ RAII value. Every
-/// resource it owns retains the device, and Graphite's context retains it too,
-/// so releasing them in any order never reaches a destroyed device.
-@MainActor
+/// It belongs to its core's owner, which serializes every raw handle and C++
+/// RAII value. Every resource it owns retains the device, and Graphite's
+/// context retains it too, so releasing them in any order never reaches a
+/// destroyed device.
 @safe
 package final class VulkanRenderGPU: VulkanDeviceCapabilities {
     #if os(Linux)
@@ -592,7 +592,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
             retiringPreviousAt: previousRetirementSerial)
     }
 
-    package func submitClientUploads(measure: (@MainActor (UInt64?) -> Void)?) -> Bool {
+    package func submitClientUploads(measure: ((UInt64?) -> Void)?) -> Bool {
         clientTransfers?.submit(measure: measure) ?? true
     }
 
@@ -681,7 +681,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
     /// images and acquire semaphores may still be in use by submitted work.
     /// Each of them, and the Graphite context, retains the device, which is
     /// destroyed after the last of them.
-    isolated deinit {
+    deinit {
         waitForIdle()
     }
 }

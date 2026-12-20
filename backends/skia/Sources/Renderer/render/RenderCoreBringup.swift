@@ -1,7 +1,6 @@
 import NucleusDiagnostics
 import SkiaGraphiteBridge
 
-@MainActor
 extension RenderCore {
     #if os(Linux)
     /// Prepare the compositor's narrow backdrop passes on the frame recorder.

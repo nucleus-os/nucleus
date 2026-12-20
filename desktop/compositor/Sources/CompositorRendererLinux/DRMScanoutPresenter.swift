@@ -29,7 +29,7 @@ internal import VulkanC
 /// drives `renderOutput`. `@MainActor`: the render path runs on the main-loop
 /// executor alongside Wayland and DRM ownership.
 @MainActor
-@safe package final class DRMScanoutPresenter: DirectScanoutPresenter {
+@safe package final class DRMScanoutPresenter: @MainActor DirectScanoutPresenter {
 
     package var defersGpuResourceRetirement: Bool { true }
     /// The render device whose frames this presenter scans out.

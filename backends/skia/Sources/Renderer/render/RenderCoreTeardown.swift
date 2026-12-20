@@ -2,7 +2,6 @@ internal import RenderModel
 import SkiaGraphiteBridge
 import Tracy
 
-@MainActor
 extension RenderCore {
     // MARK: - Pipeline warm-up
 
@@ -59,8 +58,8 @@ extension RenderCore {
     }
 
     /// Release resources whose last possible queue use is no newer than a completed
-    /// submission. Client mutation, recording, and submission are MainActor
-    /// serialized, so replacement retires against `lastSubmittedSerial`: using a
+    /// submission. The core's owner serializes client mutation, recording, and
+    /// submission, so replacement retires against `lastSubmittedSerial`: using a
     /// future serial would leak when no later frame is submitted. A KMS page flip
     /// gated by submission N proves every earlier item on the single graphics queue
     /// has completed, independent of other outputs' flip phase.

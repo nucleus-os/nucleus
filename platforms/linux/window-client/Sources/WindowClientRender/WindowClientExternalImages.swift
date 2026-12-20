@@ -35,6 +35,9 @@ package final class WindowClientExternalImages: DmaBufExternalImageService {
             })
     }
 
+    /// The core belongs to this actor, so its release runs there.
+    isolated deinit {}
+
     /// Whether a replaced or returned frame awaits its release, so the frame
     /// loop keeps polling GPU completion.
     package var awaitingRelease: Bool { releases.awaitingRelease }

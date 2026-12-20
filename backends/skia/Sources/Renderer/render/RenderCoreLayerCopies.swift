@@ -42,7 +42,6 @@ package struct LayerCopyRequest<Target> {
     }
 }
 
-@MainActor
 extension RenderCore {
     /// Draw `request`'s layers as the adopted `publication` holds them and
     /// copy them into its destination, without waiting for a frame. `onEvent`
@@ -53,7 +52,7 @@ extension RenderCore {
     package func copyLayers(
         _ id: UInt64, _ request: LayerCopyRequest<GPU.FrameTarget>,
         adopted publication: ScenePublication,
-        onEvent: @escaping @MainActor (FrameCopyEvent) -> Void
+        onEvent: @escaping (FrameCopyEvent) -> Void
     ) -> Bool {
         guard lockComposition == nil, !captureWorkStalled, let driver = frameDriver,
             outputTargets[request.outputID] != nil, request.width > 0, request.height > 0,
@@ -123,7 +122,6 @@ extension RenderCore {
 }
 
 /// Whether a layer copy is under way, before which its events are dropped.
-@MainActor
 private final class LayerCopySubmission {
     var submitted = false
 }

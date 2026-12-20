@@ -14,7 +14,7 @@ internal import VulkanC
 // Runtime behaviour is device/emulator-gated (deferred hardware validation); this lands
 // build-verified (compiles, links, WSI + render-core symbols resolve).
 @MainActor
-final class AndroidVulkanPresenter: PresentationBackend {
+final class AndroidVulkanPresenter: @MainActor PresentationBackend {
 
     // The single Android output id (one ANativeWindow surface).
     static let outputID: UInt64 = 1
@@ -33,6 +33,9 @@ final class AndroidVulkanPresenter: PresentationBackend {
         }
         self.swapchain = swapchain
     }
+
+    /// The swapchain belongs to this actor, so its release runs there.
+    isolated deinit {}
 
     /// The presentation the next frame was rendered for; see
     /// `SwapchainPresenter.targetPresentationNanoseconds`.

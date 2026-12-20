@@ -14,7 +14,6 @@ package import DmaBufLayout
 import Glibc
 #endif
 
-@MainActor
 extension RenderCore where GPU == VulkanRenderGPU {
     /// Bring up the render core over `bootstrap`'s instance and the device
     /// `qualification` admits, then finalize the bootstrap.

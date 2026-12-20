@@ -2,7 +2,6 @@ internal import RenderModel
 import SkiaGraphiteBridge
 import Tracy
 
-@MainActor
 extension RenderCore {
     // MARK: - Client texture readback
 
@@ -12,7 +11,7 @@ extension RenderCore {
     /// nor for a read that did not start. See `requestFrameCopy` for `id`.
     package func beginReadSurfaceTextureBGRA(
         _ id: UInt64, clientSurfaceID: UInt64,
-        completion: @escaping @MainActor (RenderCorePixelCapture?) -> Void
+        completion: @escaping (RenderCorePixelCapture?) -> Void
     ) -> Bool {
         guard !captureWorkStalled,
             pendingPixelCaptureJobs.count

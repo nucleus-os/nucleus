@@ -22,6 +22,9 @@ final class MacExternalImages: MetalExternalImageService {
         self.core = core
     }
 
+    /// The core belongs to this actor, so its release runs there.
+    isolated deinit {}
+
     var device: any MTLDevice { core.gpu.device }
 
     func makeSurface() -> UInt64 {

@@ -5,8 +5,7 @@ import SkiaGraphiteBridge
 /// The single resource-resolution owner installed by `RenderCore`.
 ///
 /// It borrows the core so the core remains the lifetime root. Every lookup runs
-/// on the render actor before `FrameDriver` begins recording.
-@MainActor
+/// before `FrameDriver` begins recording.
 final class RenderCoreFrameResourceResolver<
     GPU: RenderDevice & GraphiteDrawing
 >: FrameResourceResolver {

@@ -16,7 +16,7 @@ var frameworkModules = []Module{
 	{Name: "NucleusComposition", Domain: "model", Kind: Library, Public: true, Path: "frameworks/composition/Sources/NucleusComposition", Imports: Imports("NucleusGraphics")},
 	{Name: "NucleusGraphics", Domain: "model", Kind: Library, Public: true, Path: "frameworks/graphics/Sources/NucleusGraphics"},
 	{Name: "NucleusPresentation", Domain: "model", Kind: Library, Public: true, Path: "frameworks/presentation/Sources/NucleusPresentation", Imports: Imports("NucleusGraphics", "NucleusWindowing")},
-	{Name: "NucleusRendering", Domain: "model", Kind: Library, Public: true, Path: "frameworks/rendering/Sources/NucleusRendering", Imports: Imports("NucleusGraphics")},
+	{Name: "NucleusRendering", Domain: "model", Kind: Library, Public: true, Path: "frameworks/rendering/Sources/NucleusRendering", Imports: Imports("NucleusSynchronization", "NucleusGraphics"), HiddenStorage: true},
 	{Name: "NucleusWindowing", Domain: "model", Kind: Library, Public: true, Path: "frameworks/windowing/Sources/NucleusWindowing"},
 	{Name: "Layers", Domain: "model", Kind: Library, Path: "frameworks/composition/Sources/Layers", Imports: Imports("NucleusGeometry", "NucleusSynchronization", "NucleusAnimation", "NucleusComposition", "NucleusGraphics")},
 	{Name: "ObjectLivenessC", Domain: "swift-runtime", Kind: CLibrary, Path: "frameworks/ui/Sources/ObjectLivenessC"},

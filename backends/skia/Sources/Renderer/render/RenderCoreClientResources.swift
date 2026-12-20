@@ -5,7 +5,6 @@ internal import RenderModel
 import SkiaGraphiteBridge
 import Tracy
 
-@MainActor
 extension RenderCore {
     /// Allocate a fresh non-zero client surface id for a new client surface.
     package func allocSurfaceId() -> UInt32 {
@@ -36,8 +35,8 @@ extension RenderCore {
         }
         guard clientSurfaceID != 0 else { return fail("invalid-id") }
         guard let driver = frameDriver else { return fail("missing-frame-driver") }
-        // Client commits, frame recording, and submission are all MainActor
-        // serialized. The old backing's last possible use is therefore the most
+        // The core's owner serializes client commits, frame recording, and
+        // submission. The old backing's last possible use is therefore the most
         // recent submission, not a hypothetical future frame. Retiring at
         // lastSubmittedSerial also guarantees release when replacement is the last
         // commit and no later frame is submitted.
@@ -153,7 +152,7 @@ extension RenderCore {
                 StagedClientUpload(clientSurfaceID: id, pending: pending, image: image))
         }
         guard !staged.isEmpty else { return }
-        var measure: (@MainActor (UInt64?) -> Void)?
+        var measure: ((UInt64?) -> Void)?
         if Trace.enabled {
             // The first image's sequence identifies this batch even when
             // several images share a single submission.

@@ -581,6 +581,24 @@ The [presenter](../../backends/skia/Sources/Renderer/render/PresentationBackend.
 agrees with drawing on the borrowed target type. DRM also supplies a
 direct scanout decision paired with the device's ability to pin the
 accepted image for copies. Both paths share the same output ledger.
+
+Whoever creates a render core owns it, with its device and everything
+they hold. The renderer names no actor, so the compiler keeps a core
+inside its owner's isolation, and any thread can own one. Every host
+creates its core on the main actor today. Releasing a core waits for the
+GPU and frees native objects, so a main-actor class that stores one, or
+its device or swapchain presenter, ends in an `isolated deinit`. A plain
+deinit runs wherever the last reference goes, and the compiler does not
+report it.
+
+Three things cross owners. Publications are immutable. A
+[client upload](../../frameworks/rendering/Sources/NucleusRendering/ClientUpload.swift)
+carries staging, a receipt and a lease that each side may be the last to
+release. A [snapshot name](../../frameworks/rendering/Sources/RenderModel/RenderSnapshot.swift)
+can lose its last holder on any thread. Its texture then waits for the
+core's owner, which releases it when it plans a frame, takes a snapshot
+or polls the GPU.
+
 The [DMA-BUF layout](../../frameworks/rendering/Sources/DmaBufLayout/DmaBufImageDescriptor.swift)
 separates dimensions, format, modifier, planes and intended use from
 the Vulkan image, acquire wait and attachment release. The caller owns

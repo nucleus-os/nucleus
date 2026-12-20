@@ -39,46 +39,44 @@ package struct SnapshotEntry: Equatable, Sendable {
     }
 }
 
+/// Textures that nothing shows any more, until the renderer that owns them
+/// takes them. Whoever lets go last adds one, on any thread.
+package final class RetiredTextures: Sendable {
+    private let textures = Lock([TextureHandle]())
+
+    package init() {}
+
+    package var isEmpty: Bool { textures.withLock { $0.isEmpty } }
+
+    /// Every texture retired since the last call, oldest first.
+    package func take() -> [TextureHandle] {
+        textures.withLock { textures in
+            let taken = textures
+            textures = []
+            return taken
+        }
+    }
+
+    fileprivate func add(_ texture: TextureHandle) {
+        textures.withLock { $0.append(texture) }
+    }
+}
+
 /// Snapshots by name. Whoever wants one reserves its name and can give that
 /// to layers at once. The renderer fills in the picture when it has taken it,
 /// and until then the name draws nothing.
 ///
-/// The last reference can belong to either a layer or the renderer.
-/// Keep the retirement with the registration, never with its caller.
+/// The last reference can belong to either a layer or the renderer, so the
+/// registration keeps where its texture retires, never its caller.
 package final class SnapshotService: Sendable {
-    // The browser uses one executor and unshared memory. Its snapshots
-    // retire inline. Native workers must hand retirement to the main actor.
-    #if arch(wasm32)
-    package typealias Retire = @Sendable (TextureHandle) -> Void
-    #else
-    package typealias Retire = @MainActor @Sendable (TextureHandle) -> Void
-    #endif
-
-    #if !arch(wasm32)
-    @MainActor
-    #endif
-    private final class Retirement: Sendable {
-        let texture: TextureHandle
-        let retire: Retire
-
-        nonisolated init(
-            texture: TextureHandle, retire: @escaping Retire
-        ) {
-            self.texture = texture
-            self.retire = retire
-        }
-
-        #if arch(wasm32)
-        deinit { retire(texture) }
-        #else
-        isolated deinit { retire(texture) }
-        #endif
-    }
-
     private struct Registration {
         var references: UInt32 = 1
         /// Nil until the renderer has taken the picture.
-        var picture: (entry: SnapshotEntry, retirement: Retirement)?
+        var picture: (entry: SnapshotEntry, retired: RetiredTextures)?
+
+        func retire() {
+            if let picture { picture.retired.add(picture.entry.texture) }
+        }
     }
 
     private struct State {
@@ -114,17 +112,16 @@ package final class SnapshotService: Sendable {
         }
     }
 
-    /// Detach under the lock. Retirement can synchronously reenter this service.
     package func release(_ handle: SnapshotHandle) {
-        let removed = state.withLock { state -> Retirement? in
+        let removed = state.withLock { state -> Registration? in
             guard let count = state.registrations[handle]?.references else { return nil }
             if count > 1 {
                 state.registrations[handle]?.references -= 1
                 return nil
             }
-            return state.registrations.removeValue(forKey: handle)?.picture?.retirement
+            return state.registrations.removeValue(forKey: handle)
         }
-        withExtendedLifetime(removed) {}
+        removed?.retire()
     }
 
     package func releaseAll() {
@@ -133,7 +130,7 @@ package final class SnapshotService: Sendable {
             $0.registrations = [:]
             return registrations
         }
-        withExtendedLifetime(removed) {}
+        for registration in removed.values { registration.retire() }
     }
 
     /// Name a snapshot whose picture does not exist yet. The caller holds the
@@ -147,20 +144,20 @@ package final class SnapshotService: Sendable {
         }
     }
 
-    /// Give `handle` its picture, which it takes once. `retire` runs when
-    /// nothing holds the name any more: at once when that is already so.
+    /// Give `handle` its picture, which it takes once. The texture goes to
+    /// `retired` when nothing holds the name any more: at once when that is
+    /// already so.
     package func fill(
         _ handle: SnapshotHandle, with texture: TextureHandle, size: Bounds,
-        provenance: SnapshotProvenance = .unknown, retire: @escaping Retire
+        provenance: SnapshotProvenance = .unknown, retiringInto retired: RetiredTextures
     ) {
-        let retirement = Retirement(texture: texture, retire: retire)
-        state.withLock { state in
-            precondition(
-                state.registrations[handle]?.picture == nil, "a snapshot takes one picture")
-            state.registrations[handle]?.picture = (
-                SnapshotEntry(texture: texture, size: size, provenance: provenance), retirement
-            )
+        let entry = SnapshotEntry(texture: texture, size: size, provenance: provenance)
+        let isWanted = state.withLock { state in
+            guard let registration = state.registrations[handle] else { return false }
+            precondition(registration.picture == nil, "a snapshot takes one picture")
+            state.registrations[handle]?.picture = (entry, retired)
+            return true
         }
-        withExtendedLifetime(retirement) {}
+        if !isWanted { retired.add(texture) }
     }
 }

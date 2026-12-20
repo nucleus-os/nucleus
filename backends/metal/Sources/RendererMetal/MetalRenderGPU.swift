@@ -45,10 +45,9 @@ package struct MetalClientImage {
 
 /// The Metal device every Apple renderer records on.
 ///
-/// Main-actor isolation serializes the C++ RAII context value and the client
-/// texture tables. Graphite's context retains the device and queue, so they
-/// outlive it.
-@MainActor
+/// It belongs to its core's owner, which serializes the C++ RAII context value
+/// and the client texture tables. Graphite's context retains the device and
+/// queue, so they outlive it.
 @safe
 package final class MetalRenderGPU:
     RenderDevice, GraphiteDrawing, GraphiteImageExchange
@@ -249,7 +248,7 @@ package final class MetalRenderGPU:
     /// Waits for the queue, then hands every client frame back to its
     /// producer: no composition can still sample them. The context releases
     /// after them.
-    isolated deinit {
+    deinit {
         waitForIdle()
         _ = releaseAllClientResources()
     }

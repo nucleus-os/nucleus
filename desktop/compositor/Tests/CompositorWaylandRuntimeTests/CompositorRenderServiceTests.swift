@@ -12,7 +12,6 @@ import Testing
 
 /// Staging the spy hands the display: a file the copier writes and the spy
 /// reads back.
-@MainActor
 final class SpyStaging: ClientStaging {
     let descriptor: Int32
     let byteCount: Int

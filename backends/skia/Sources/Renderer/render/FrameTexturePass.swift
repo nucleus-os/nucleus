@@ -7,7 +7,6 @@ import SkiaGraphiteBridge
 ///
 /// Keeping all resource ownership behind one package interface prevents the
 /// recording and submission phases from retaining arbitrary Swift callbacks.
-@MainActor
 package protocol FrameResourceResolver: AnyObject {
     /// Whether a submission sampling the client surface must wait for its
     /// producer's acquire.
@@ -26,7 +25,6 @@ package protocol FrameResourceResolver: AnyObject {
     let recorder: nucleus.skia.Recorder
     let producer: TextureProducer
 
-    @MainActor
     func resolve(
         summary: FrameResourceSummary,
         target: RenderTarget,
@@ -79,7 +77,6 @@ package protocol FrameResourceResolver: AnyObject {
         return unsafe (resolved, shadows)
     }
 
-    @MainActor
     static func resolvePaintImages(
         _ handles: [UInt64],
         outputID: UInt64,
@@ -124,7 +121,6 @@ package protocol FrameResourceResolver: AnyObject {
         return unsafe resolved
     }
 
-    @MainActor
     static func resolveGenericTextures(
         summary: FrameResourceSummary,
         resolver: any FrameResourceResolver,

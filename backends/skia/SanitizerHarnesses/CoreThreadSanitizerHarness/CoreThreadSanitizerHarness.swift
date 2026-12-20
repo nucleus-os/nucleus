@@ -210,17 +210,20 @@ enum NucleusCoreThreadSanitizerHarness {
         else { return false }
 
         let snapshots = SnapshotService()
+        let retired = RetiredTextures()
         DispatchQueue.concurrentPerform(iterations: iterations) { index in
             let handle = snapshots.reserve()
             snapshots.retain(handle)
             snapshots.fill(
-                handle, with: TextureHandle(raw: UInt64(index + 1)), size: Bounds(w: 32, h: 32)
-            ) { _ in }
+                handle, with: TextureHandle(raw: UInt64(index + 1)), size: Bounds(w: 32, h: 32),
+                retiringInto: retired)
             _ = snapshots.resolve(handle)
             snapshots.release(handle)
             snapshots.release(handle)
         }
-        guard snapshots.liveCount == 0 else { return false }
+        guard snapshots.liveCount == 0,
+            retired.take().map(\.raw).sorted() == (1...UInt64(iterations)).map({ $0 })
+        else { return false }
 
         let paint = PaintContentStore()
         DispatchQueue.concurrentPerform(iterations: iterations) { _ in

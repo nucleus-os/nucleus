@@ -12,7 +12,6 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
     nonisolated func signalRenderWork() {}
 }
 
-@MainActor
 @safe final class TestFrameResourceResolver: FrameResourceResolver {
     var paintContents: [PaintContentHandle: PaintContentStore.Content] = [:]
     var paintImages: [UInt64: nucleus.skia.Image] = unsafe [:]

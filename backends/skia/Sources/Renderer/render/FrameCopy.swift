@@ -5,7 +5,7 @@ package import NucleusRendering
 // frame scanned out directly copies the client buffer it showed, waiting on
 // that buffer's acquire; and a frame that changes nothing copies what the
 // output already shows. The GPU scales each copy to its destination's size.
-// Pixels reach mapped memory on a worker, never on the main actor.
+// Pixels reach mapped memory on a worker, never on the renderer's thread.
 
 package import FramePlanning
 import SkiaGraphiteBridge
@@ -191,7 +191,7 @@ package enum FrameCopyEvent {
     }
 }
 
-/// Writes finished copies into their memory off the main actor. A write
+/// Writes finished copies into their memory off the renderer's thread. A write
 /// runs on the global executor; the render core collects what finished when
 /// it polls its copies.
 @safe final class FrameCopyWriter: @unchecked Sendable {

@@ -18,7 +18,7 @@ import RendererMetal
 import QuartzCore
 
 @MainActor
-final class MetalLayerPresenter: PresentationBackend, MacWindowOutput {
+final class MetalLayerPresenter: @MainActor PresentationBackend, MacWindowOutput {
 
     /// One frame records while the previous one may still execute.
     private static let maximumFramesInFlight = 2

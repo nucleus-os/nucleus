@@ -3,11 +3,12 @@
 // that changed into the surface's texture ahead of the frame that samples it.
 
 package import NucleusGraphics
+internal import NucleusSynchronization
 
 /// Backend storage a client image is staged in. A writer maps `descriptor`
-/// and fills rows; the backend reads them in a transfer.
-@MainActor
-package protocol ClientStaging: AnyObject {
+/// and fills rows; the backend reads them in a transfer. The renderer makes
+/// it and the producer keeps it, so either may be the last to let go.
+package protocol ClientStaging: AnyObject, Sendable {
     /// The storage's file descriptor, which the storage keeps open.
     var descriptor: Int32 { get }
     var byteCount: Int { get }
@@ -16,9 +17,9 @@ package protocol ClientStaging: AnyObject {
 /// What became of an upload. A producer names each upload's rows against an
 /// image an accepted upload carried, never against one still pending, so the
 /// renderer may drop a pending upload for a newer one. After a refusal the
-/// producer sends every row.
-@MainActor
-package final class ClientUploadReceipt {
+/// producer sends every row. The renderer resolves it while the producer may
+/// be reading it: a producer that still reads `pending` only sends more rows.
+package final class ClientUploadReceipt: Sendable {
     package enum State: Sendable {
         /// Not yet in the surface's texture, and it may never be.
         case pending
@@ -28,17 +29,17 @@ package final class ClientUploadReceipt {
         /// texture for it.
         case refused
     }
-    package private(set) var state = State.pending
+    private let current = Lock(State.pending)
+    package var state: State { current.withLock { $0 } }
 
     package init() {}
 
-    package func resolve(_ state: State) { self.state = state }
+    package func resolve(_ state: State) { current.withLock { $0 = state } }
 }
 
 /// Little-endian BGRA with premultiplied alpha, or BGRX with ignored X, staged
 /// in backend storage at `stride` bytes a row.
-@MainActor
-package struct ClientUpload {
+package struct ClientUpload: Sendable {
     package let staging: any ClientStaging
     package let width: Int32
     package let height: Int32
@@ -50,12 +51,12 @@ package struct ClientUpload {
     package let rows: [Range<Int>]?
     /// Kept alive until the transfer that reads the staging completes, or
     /// until the upload is dropped. Its owner reuses the staging after that.
-    package let lease: AnyObject?
+    package let lease: (any AnyObject & Sendable)?
     package let receipt: ClientUploadReceipt
 
     package init?(
         staging: any ClientStaging, width: Int, height: Int, stride: Int, format: ClientPixelFormat,
-        rows: [Range<Int>]?, lease: AnyObject?, receipt: ClientUploadReceipt
+        rows: [Range<Int>]?, lease: (any AnyObject & Sendable)?, receipt: ClientUploadReceipt
     ) {
         guard let w = Int32(exactly: width), let h = Int32(exactly: height),
             UInt32(exactly: stride / 4) != nil,
@@ -85,13 +86,7 @@ package struct ClientUpload {
 
     /// The bytes the transfer reads.
     package var transferBytes: UInt64 {
-        // A main-actor reduction closure pulls the executor into portable
-        // frame clients even when they never stage an upload.
-        var count = Int(height)
-        if let rows {
-            count = 0
-            for row in rows { count += row.count }
-        }
+        let count = rows?.reduce(0) { $0 + $1.count } ?? Int(height)
         return UInt64(count) * UInt64(width) * 4
     }
 }

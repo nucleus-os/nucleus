@@ -3,12 +3,12 @@ internal import NucleusRendering
 import Testing
 
 @Suite struct ClientUploadTests {
-    @MainActor private final class Staging: ClientStaging {
+    private final class Staging: ClientStaging {
         let descriptor: Int32 = -1
         let byteCount = 96
     }
 
-    @MainActor @Test func transferCountsOnlyPixelBytesInSelectedRows() throws {
+    @Test func transferCountsOnlyPixelBytesInSelectedRows() throws {
         func bytes(_ rows: [Range<Int>]?) throws -> UInt64 {
             let upload = ClientUpload(
                 staging: Staging(), width: 3, height: 6, stride: 16,

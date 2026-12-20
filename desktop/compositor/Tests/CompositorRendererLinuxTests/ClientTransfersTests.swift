@@ -13,7 +13,7 @@ import NucleusGraphics
 /// samples in the renderer's own submissions: complete images, row lists
 /// over an image the texture holds, and the lease each transfer keeps.
 @Suite struct ClientTransfersTests {
-    private final class Lease {}
+    private final class Lease: Sendable {}
 
     /// One BGRA pixel of a test image.
     private typealias Pixel = (b: UInt8, g: UInt8, r: UInt8, a: UInt8)
@@ -54,7 +54,7 @@ import NucleusGraphics
     private static func upload(
         device: VulkanDeviceLifetime, width: Int, height: Int, stride: Int,
         format: ClientPixelFormat,
-        rows: [Range<Int>]?, lease: AnyObject? = nil, pixel: (_ x: Int, _ y: Int) -> Pixel
+        rows: [Range<Int>]?, lease: Lease? = nil, pixel: (_ x: Int, _ y: Int) -> Pixel
     ) throws -> ClientUpload {
         let staging = try staging(
             device: device, width: width, height: height, stride: stride,

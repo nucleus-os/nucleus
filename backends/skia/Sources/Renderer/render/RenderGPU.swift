@@ -3,7 +3,6 @@ import SkiaGraphiteBridge
 
 /// Graphite borrows the GPU allocation. All views of this attachment
 /// share its allocation lifetime and the first GPU reader's acquire.
-@MainActor
 @safe package final class ScanoutSource {
     let submit: (nucleus.skia.Recording, UInt64) -> nucleus.skia.SubmissionResult
 
@@ -15,7 +14,6 @@ import SkiaGraphiteBridge
 }
 
 /// One queue owns retirement for all drawing and external image uses.
-@MainActor
 package protocol RenderDevice: AnyObject {
     /// Release every retired resource whose last use is no newer than
     /// `completedSerial`. Returns the client surfaces whose retired imports were
@@ -31,7 +29,6 @@ package protocol RenderDevice: AnyObject {
     func waitForIdle()
 }
 
-@MainActor
 package protocol GraphiteDrawing: AnyObject {
     /// The image one frame records into. The presentation backend owns it and
     /// lends it to the core for exactly one recorded frame.
@@ -75,7 +72,6 @@ package protocol GraphiteDrawing: AnyObject {
     ) -> nucleus.skia.SubmissionResult
 }
 
-@MainActor
 package protocol GraphiteImageExchange: AnyObject {
     /// An externally produced image that a client surface displays. The backend
     /// imports it and owns the import until the core retires it.
@@ -108,7 +104,6 @@ package protocol GraphiteImageExchange: AnyObject {
 }
 
 /// Only integrations accepting CPU-written client buffers need transfers.
-@MainActor
 package protocol ClientUploadQueue: AnyObject {
     /// Storage of `byteCount` bytes that a writer outside the renderer fills
     /// with a client image, or nil when the backend stages none.
@@ -135,10 +130,9 @@ package protocol ClientUploadQueue: AnyObject {
     /// surface displays what it did.
     /// While tracing, report the transfer interval only after the existing
     /// retirement fence signals. Nil means timestamps were unavailable.
-    func submitClientUploads(measure: (@MainActor (UInt64?) -> Void)?) -> Bool
+    func submitClientUploads(measure: ((UInt64?) -> Void)?) -> Bool
 }
 
-@MainActor
 package protocol ScanoutImageExchange: AnyObject {
     /// Pin the accepted direct image. Display and GPU reads wait independently.
     func scanoutSource(forClientSurface clientSurfaceID: UInt64) -> ScanoutSource?

@@ -2,7 +2,6 @@ package import RenderModel
 import SkiaGraphiteBridge
 import Tracy
 
-@MainActor
 extension RenderCore {
     // MARK: - Snapshots
 
@@ -16,6 +15,7 @@ extension RenderCore {
         _ snapshot: SnapshotHandle, of clientSurfaceID: UInt64
     ) -> Bool {
         Trace.zone("renderer.snapshot_capture", color: Trace.Color.blue) {
+            releaseRetiredSnapshots()
             snapshotTelemetry.captureAttempts &+= 1
             Trace.plot(
                 "swift.nucleus.renderer.snapshot_capture_attempts",
@@ -79,19 +79,7 @@ extension RenderCore {
             snapshots.fill(
                 snapshot, with: RenderModel.TextureHandle(raw: textureHandle),
                 size: Bounds(w: Float(width), h: Float(height)),
-                provenance: .renderTexture
-            ) { [weak self, weak driver] texture in
-                // An off-actor final release can arrive after device replacement.
-                // Handles are local to the driver that registered this image.
-                guard let self, let driver, self.frameDriver === driver else { return }
-                _ = driver.registry.release(.renderer(texture.raw))
-                self.snapshotTelemetry.retirements &+= 1
-                Trace.plot(
-                    "swift.nucleus.renderer.snapshot_retirements",
-                    self.snapshotTelemetry.retirements)
-                Trace.plot(
-                    "swift.nucleus.renderer.live_snapshots", UInt64(self.snapshots.liveCount))
-            }
+                provenance: .renderTexture, retiringInto: driver.retiredSnapshots)
             Trace.plot(
                 "swift.nucleus.renderer.live_snapshots",
                 UInt64(snapshots.liveCount))
@@ -102,5 +90,22 @@ extension RenderCore {
                 snapshotTelemetry.capturesSucceeded)
             return true
         }
+    }
+
+    /// Whether `releaseRetiredSnapshots` has textures to release.
+    package var hasRetiredSnapshots: Bool { frameDriver?.retiredSnapshots.isEmpty == false }
+
+    /// Release the snapshots nothing shows any more. Whoever shows one may
+    /// let go of it on any thread, and only the renderer's owner may release
+    /// its texture. Planning a frame and taking a snapshot do this; a host
+    /// that does neither for a while calls it.
+    package func releaseRetiredSnapshots() {
+        guard let driver = frameDriver else { return }
+        let retired = driver.retiredSnapshots.take()
+        guard !retired.isEmpty else { return }
+        for texture in retired { _ = driver.registry.release(.renderer(texture.raw)) }
+        snapshotTelemetry.retirements &+= UInt64(retired.count)
+        Trace.plot("swift.nucleus.renderer.snapshot_retirements", snapshotTelemetry.retirements)
+        Trace.plot("swift.nucleus.renderer.live_snapshots", UInt64(snapshots.liveCount))
     }
 }

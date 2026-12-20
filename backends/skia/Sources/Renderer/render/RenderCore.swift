@@ -25,8 +25,14 @@ import Tracy
 /// The agnostic render core. Constructed once at bring-up over its GPU (no
 /// platform fd); a `PresentationBackend` is supplied per render pass. It shows
 /// the publications its host hands it and never reads the retained tree they
-/// come from. `@MainActor` serializes every C++ RAII value.
-@MainActor
+/// come from.
+///
+/// Whoever creates the core owns it, with its GPU and everything they hold,
+/// and the compiler keeps all of it inside that owner's isolation. An actor
+/// that holds one releases it in an `isolated deinit`, so the core's teardown
+/// runs there too. Three things cross owners, each safe from any thread:
+/// publications, the uploads and staging a producer fills, and the snapshot
+/// service. The wake sink is how background work reaches the owner.
 @safe package final class RenderCore<GPU: RenderDevice & GraphiteDrawing> {
     package let resourceHost: SwiftResourceHost
 
@@ -47,7 +53,7 @@ import Tracy
 
     /// Releasing the core releases its render resources and reports each
     /// client surface whose import released.
-    isolated deinit {
+    deinit {
         shutdownRenderResources()
     }
 
@@ -115,8 +121,7 @@ import Tracy
     var nextContentGeneration: UInt64 = 1
 
     /// Keeps a client texture's readback and the surface it read alive until
-    /// completion on the main actor; neither crosses an actor or outlives the
-    /// context.
+    /// the core's owner completes it; neither outlives the context.
     @safe final class PendingPixelCaptureJob {
         let readback: nucleus.skia.SurfaceReadback
         var retainedSurface: nucleus.skia.Surface?
@@ -124,7 +129,7 @@ import Tracy
         let height: Int
         let byteCount: Int
         let startedAt: ContinuousClock.Instant
-        var completion: (@MainActor (RenderCorePixelCapture?) -> Void)?
+        var completion: ((RenderCorePixelCapture?) -> Void)?
 
         init(
             readback: nucleus.skia.SurfaceReadback,
@@ -133,7 +138,7 @@ import Tracy
             height: Int,
             byteCount: Int,
             startedAt: ContinuousClock.Instant,
-            completion: @escaping @MainActor (RenderCorePixelCapture?) -> Void
+            completion: @escaping (RenderCorePixelCapture?) -> Void
         ) {
             unsafe self.readback = unsafe readback
             unsafe self.retainedSurface = unsafe retainedSurface

@@ -16,7 +16,6 @@ package typealias VulkanQueuePresentationProbe = (
 }
 
 /// The native owner and instance both outlive the presentation surface.
-@MainActor
 @safe package final class VulkanSurface {
     let instance: VulkanInstanceLifetime
     let handle: VkSurfaceKHR
@@ -34,14 +33,13 @@ package typealias VulkanQueuePresentationProbe = (
         self.nativeOwner = nativeOwner
     }
 
-    isolated deinit {
+    deinit {
         unsafe destroy(instance.handle, handle, nil)
     }
 }
 
 /// Instance-only bring-up. Android creates its real surface at this stage before
 /// device selection; platforms with a pre-surface query finalize via a probe.
-@MainActor
 package final class VulkanBootstrap {
     let contract: VkRequirements.Contract
     let instance: VulkanInstanceLifetime

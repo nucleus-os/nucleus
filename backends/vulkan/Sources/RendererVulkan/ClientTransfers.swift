@@ -1,10 +1,10 @@
 internal import NucleusRendering
 // Client images that reach their textures in the renderer's own submission.
 // Graphite copies an upload into a transfer buffer it chooses while it
-// records, on the main actor, and takes complete images only. Here a writer
-// fills exported system memory off the main actor, and one submission a
-// frame, ahead of Graphite's, transfers the rows that changed into each
-// surface's texture. Graphite samples that texture and never writes it.
+// records, on the renderer's thread, and takes complete images only. Here a
+// writer elsewhere fills exported system memory, and one submission a frame,
+// ahead of Graphite's, transfers the rows that changed into each surface's
+// texture. Graphite samples that texture and never writes it.
 
 #if os(Linux)
 import Glibc
@@ -16,8 +16,12 @@ import VulkanC
 
 /// System memory a client image is staged in, exported as a DMA-BUF a writer
 /// in another process maps. The transfers keep it alive while one reads it.
-@MainActor
-@safe final class ClientStagingBuffer: ClientStaging {
+///
+/// Unchecked because it owns raw Vulkan handles. Nothing in it changes after
+/// `allocate`, and Vulkan asks only that a buffer and its memory are freed
+/// once nothing else uses them, on any thread: its last holder frees them, and
+/// a transfer that reads them is one.
+@safe final class ClientStagingBuffer: ClientStaging, @unchecked Sendable {
     let byteCount: Int
     /// The DMA-BUF of the memory. The buffer closes it.
     let descriptor: Int32
@@ -146,7 +150,6 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
 
 /// A client surface's texture: the complete image the transfers keep current
 /// and Graphite samples.
-@MainActor
 @safe private final class ClientTexture {
     /// Graphite's image of the texture, in the layout the transfers leave.
     /// Released before the texture it borrows.
@@ -176,7 +179,6 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
 
 /// Two queries per traced command slot, reset on the queue before use.
 /// The transfer fence protects both the commands and the query results.
-@MainActor
 @safe private final class TransferTimestamps {
     private let device: VulkanDeviceLifetime
     private let api: TimestampCommands
@@ -239,7 +241,7 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
         return UInt64(exactly: ns.rounded())
     }
 
-    isolated deinit { unsafe api.vkDestroyQueryPool(device.handle, pool, nil) }
+    deinit { unsafe api.vkDestroyQueryPool(device.handle, pool, nil) }
 }
 
 /// The transfers of client images into their textures: one submission a
@@ -247,7 +249,6 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
 /// staging lease returns when its transfer's fence signals. A texture is
 /// destroyed after the last frame that sampled it and the last transfer that
 /// wrote it.
-@MainActor
 @safe final class ClientTransfers {
     private let device: VulkanDeviceLifetime
     private let api: TransferCommands
@@ -292,7 +293,7 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
         var slot: Slot
         /// What the transfers read and write, alive until the fence signals.
         var transfers: [Transfer]
-        var measure: (@MainActor (UInt64?) -> Void)?
+        var measure: ((UInt64?) -> Void)?
     }
     /// Submissions whose fences have not been seen signaled, oldest first.
     private var submitted: [Submission] = []
@@ -356,7 +357,7 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
     /// Vulkan refuses any step; nothing is then submitted, the transfers are
     /// dropped and every surface displays what it did. With no transfers it
     /// submits nothing.
-    func submit(measure: (@MainActor (UInt64?) -> Void)?) -> Bool {
+    func submit(measure: ((UInt64?) -> Void)?) -> Bool {
         guard !batch.isEmpty else { return true }
         let transfers = batch
         batch.removeAll(keepingCapacity: true)
@@ -613,7 +614,7 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
             sampled: sampled, image: owned, width: width, height: height, opaque: opaque)
     }
 
-    isolated deinit {
+    deinit {
         waitForSubmissions()
     }
 }

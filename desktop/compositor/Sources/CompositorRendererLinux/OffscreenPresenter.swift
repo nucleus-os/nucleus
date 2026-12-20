@@ -21,7 +21,7 @@ internal import Vulkan
 internal import VulkanC
 
 @MainActor
-@safe package final class OffscreenPresenter: PresentationBackend {
+@safe package final class OffscreenPresenter: @MainActor PresentationBackend {
 
     package var defersGpuResourceRetirement: Bool { true }
     /// The render device whose frames this presenter composites.

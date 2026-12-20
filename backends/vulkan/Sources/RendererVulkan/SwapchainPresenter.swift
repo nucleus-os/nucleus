@@ -19,9 +19,10 @@ package enum SwapchainStatus: Sendable {
 ///   the `VK_KHR_swapchain_maintenance1` presentation-completion fence;
 /// - retired swapchain generations stay alive until every armed presentation
 ///   fence signals. No steady-state queue/device idle operation is used.
-@MainActor
-/// Main-actor isolation serializes every handle access. The presenter owns all
-/// synchronization objects and generations until their completion fences signal.
+///
+/// It belongs to the owner of the core it presents for, which serializes every
+/// handle access, and it owns all synchronization objects and generations until
+/// their completion fences signal.
 @safe package final class SwapchainPresenter: PresentationBackend {
 
     package let outputID: UInt64
@@ -191,7 +192,7 @@ package enum SwapchainStatus: Sendable {
     /// for every frame slot's submission, then releases each swapchain
     /// generation, which waits for its presentations. Every handle retains
     /// the device and every swapchain the surface.
-    isolated deinit {
+    deinit {
         if acquired != nil { discardAcquiredTarget(outputID) }
         frameSlots.removeAll()
         activeGeneration = nil

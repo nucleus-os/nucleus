@@ -33,7 +33,7 @@ import WaylandProtocolTypes
 /// per-buffer timelines. The compositor either signals a timeline point
 /// directly or returns a buffer whose reservation supplies the release fence.
 @MainActor
-@safe final class WaylandBufferPresenter: PresentationBackend {
+@safe final class WaylandBufferPresenter: @MainActor PresentationBackend {
 
     /// The buffers a surface keeps: one the compositor shows, one queued, one
     /// rendering.

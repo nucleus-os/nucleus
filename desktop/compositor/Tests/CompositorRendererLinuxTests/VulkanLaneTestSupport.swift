@@ -1,6 +1,8 @@
 internal import DmaBufLayout
+import Drm
 import Foundation
 import Glibc
+import RenderModel
 import SkiaGraphiteBridge
 internal import NucleusSynchronization
 import Testing
@@ -96,6 +98,31 @@ func requireTrue(
 }
 
 func keepAlive<T: ~Copyable>(_ value: borrowing T) {}
+
+/// A render core on the GPU whose render node `drm` opened. The caller owns it.
+func makeRenderCore(
+    on drm: DrmDeviceLifetime, applicationName: String, enableValidation: Bool = false,
+    resourceHost: SwiftResourceHost
+) throws -> RenderCore<VulkanRenderGPU> {
+    let identity = try ScanoutBufferTests.renderNodeIdentity(drm.fileDescriptor)
+    let bootstrap = try requireValue(
+        VulkanBootstrap.create(
+            applicationName: applicationName, pipelineCache: nil, presentation: .dmaBuf,
+            enableValidation: enableValidation),
+        "Vulkan bootstrap failed")
+    return try requireValue(
+        unsafe RenderCore<VulkanRenderGPU>.create(
+            bootstrap: bootstrap,
+            qualification: .platformProbe { getProperties, physicalDevice, _ in
+                unsafe ScanoutBufferTests.physicalDevice(
+                    physicalDevice,
+                    belongsToRenderNode: identity,
+                    getProperties: getProperties)
+            },
+            resourceHost: resourceHost,
+            asyncRenderWakeSink: RendererTestWakeSink()),
+        "no Vulkan render core on the provisioned render node")
+}
 
 extension VulkanDeviceLifetime {
     /// The DMA-BUF formats and modifiers the device imports for `use`.

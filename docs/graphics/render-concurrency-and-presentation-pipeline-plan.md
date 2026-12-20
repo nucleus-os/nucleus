@@ -46,8 +46,8 @@ separately from native display latency.
 ## Current constraint
 
 `RetainedTreeStore`, `DRMOutputBackend`, `RenderCore`, presentation backends, frame
-planning, Graphite recording, Vulkan submission, and DRM event handling are
-main-actor-isolated today. `RenderCore.planFrame` plans from an adopted
+planning, Graphite recording, Vulkan submission, and DRM event handling all
+run on the main actor today. `RenderCore.planFrame` plans from an adopted
 publication before target acquisition. `FrameDriver.renderFrame` resolves producers
 before calculating damage, then performs ordered composition, recording
 snap and submission on the synchronous frame path. The GPU
@@ -356,10 +356,15 @@ and a commit that waits for the grant holds only its own transaction. No
 call to the [render service](../../desktop/compositor/Sources/CompositorServer/CompositorRenderService.swift)
 waits for the renderer.
 
-One thing still ties the renderer to the main actor. The
-[render core](../../backends/skia/Sources/Renderer/render/RenderCore.swift)
-and its GPU backends are declared on it, for every host. Let whoever
-creates a renderer own it on its own executor before the render owner moves.
+The render core and its GPU backends name no actor.
+[Whoever creates a core owns it](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
+on any thread. A [GPU test](../../desktop/compositor/Tests/CompositorRendererLinuxTests/RenderOwnerTests.swift)
+blocks the main actor while another thread brings a renderer up, shows a
+client image that a third thread filled, takes a snapshot and releases
+everything. On December 20, 2026 it passed on the RTX 4090. Every host
+still creates its core on the main actor. The compositor's
+[render device](../../desktop/compositor/Sources/CompositorRendererLinux/CompositorRenderer.swift)
+and presenters are declared there and move with their owners.
 
 ### Move each owner
 
@@ -518,6 +523,12 @@ while its main actor is busy:
   the main actor as a message carrying its `FrameTarget`. Android stops
   treating the JNI frame-callback thread as `MainActor`. Its host uses the
   same render-device owner and typed handoff as the compositor.
+- A text layout is one Skia paragraph that the UI actor queries and the
+  recorder paints. Painting fills a glyph cache in each of its lines, and
+  the [text registry](../../backends/skia/Sources/TextBackendNative/TextRegistry.cpp)
+  locks only its table. Give the recorder text nothing else changes before
+  an application's renderer leaves the UI actor. The compositor draws no
+  text layouts.
 
 Exercise the shipped hosts at their current level of support. Use the
 existing Android Vulkan presenter and deterministic scenes before NitroUI
