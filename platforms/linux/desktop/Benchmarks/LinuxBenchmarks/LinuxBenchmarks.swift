@@ -1,28 +1,32 @@
 import Foundation  // FileHandle.standardError reports benchmark failures.
 import BenchmarkSupport
 import LinuxAccessibility
+import LinuxReactor
 import NucleusUI
 
 @main
 struct NucleusLinuxBenchmarks {
     @MainActor
-    static func main() async {
-        do {
-            try await BenchmarkProgram.run(
-                workloads: [
-                    atSPIProjectionWorkload(nodeCount: 10_000),
-                    reactorWakeCoalescingWorkload(wakeCount: 10_000),
-                    reactorReadinessBacklogWorkload(
-                        descriptorCount: 256,
-                        completionBudget: 32),
-                    reactorCancellationChurnWorkload(replacementCount: 4_096),
-                ],
-                arguments: Array(CommandLine.arguments.dropFirst()),
-                productName: "NucleusLinuxBenchmarks")
-        } catch {
-            FileHandle.standardError.write(
-                Data("benchmark error: \(error)\n".utf8))
-            exit(1)
+    static func main() {
+        LinuxMainRunLoop.run {
+            do {
+                try await BenchmarkProgram.run(
+                    workloads: [
+                        atSPIProjectionWorkload(nodeCount: 10_000),
+                        reactorWakeCoalescingWorkload(wakeCount: 10_000),
+                        reactorReadinessBacklogWorkload(
+                            descriptorCount: 256,
+                            completionBudget: 32),
+                        reactorCancellationChurnWorkload(replacementCount: 4_096),
+                    ],
+                    arguments: Array(CommandLine.arguments.dropFirst()),
+                    productName: "NucleusLinuxBenchmarks")
+                return 0
+            } catch {
+                FileHandle.standardError.write(
+                    Data("benchmark error: \(error)\n".utf8))
+                return 1
+            }
         }
     }
 }

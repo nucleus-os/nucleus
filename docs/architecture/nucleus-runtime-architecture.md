@@ -245,11 +245,14 @@ A failed write wakes the suspended waiter independently so the owner
 can report the terminal error. The actor claims render demand before
 servicing it. A budgeted drain requests another turn for ready work
 left behind. Shutdown closes admission before retiring the reactor.
-The [reactor](../../platforms/linux/system/Sources/LinuxReactor/LinuxHostReactor.swift)
-installs and resumes its wait on the main actor. The dispatch source
-drains the completion eventfd and signals the continuation from its own
-queue. Keep the wait itself actor-isolated so returning to the ring
-does not require an intermediate worker job.
+No worker thread stands between an event and the main actor. The
+[main run loop](../../platforms/linux/system/Sources/LinuxReactor/LinuxMainRunLoop.swift)
+waits on libdispatch's main queue and on the completion eventfd of each
+[reactor](../../platforms/linux/system/Sources/LinuxReactor/LinuxHostReactor.swift)
+together, and resumes the reactor's wait from the main thread. Keep the
+wait itself actor-isolated. A reactor wait therefore requires the main run
+loop: a test suite, harness or benchmark that waits on a reactor enters
+through it, as a shipping process does.
 See [desktop handoffs](../desktop/desktop-handoff-qualification.md).
 
 [PaintPayload](../../frameworks/graphics/Sources/NucleusGraphics/PaintPayload.swift)

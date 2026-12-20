@@ -177,9 +177,9 @@ final class CompositorRuntime {
         }
     }
 
-    func stopReactor() async {
+    func stopReactor() {
         renderWake.shutdown()
-        await reactor.shutdown()
+        reactor.shutdown()
     }
 
     func sessionResume() -> Bool {

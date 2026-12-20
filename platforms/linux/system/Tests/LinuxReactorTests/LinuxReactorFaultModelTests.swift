@@ -25,7 +25,7 @@ struct LinuxReactorFaultModelTests {
         await expectFailure(expected) {
             try await reactor.wait(interests: [], timeoutNanoseconds: nil)
         }
-        await reactor.shutdown()
+        reactor.shutdown()
     }
 
     @MainActor
@@ -47,7 +47,7 @@ struct LinuxReactorFaultModelTests {
             try await reactor.wait(
                 interests: [], timeoutNanoseconds: nil)
         }
-        await reactor.shutdown()
+        reactor.shutdown()
     }
 
     @MainActor
@@ -67,7 +67,7 @@ struct LinuxReactorFaultModelTests {
         }
         #expect(reactor.metrics.submissionCalls == 0)
         #expect(reactor.metrics.requestsSubmitted == 0)
-        await reactor.shutdown()
+        reactor.shutdown()
     }
 
     @MainActor
@@ -92,7 +92,7 @@ struct LinuxReactorFaultModelTests {
                 timeoutNanoseconds: nil)
         }
         #expect(reactor.metrics.activeContexts == 0)
-        await reactor.shutdown()
+        reactor.shutdown()
     }
 
     @MainActor
@@ -109,7 +109,7 @@ struct LinuxReactorFaultModelTests {
             interests: [], timeoutNanoseconds: 1_000_000_000)
         #expect(batch.wasExplicitlyWoken)
         #expect(reactor.metrics.activeContexts == 2)
-        await reactor.shutdown()
+        reactor.shutdown()
     }
 
     @MainActor
@@ -145,7 +145,7 @@ struct LinuxReactorFaultModelTests {
             try await reactor.wait(
                 interests: [], timeoutNanoseconds: nil)
         }
-        await reactor.shutdown()
+        reactor.shutdown()
     }
 
     @Test

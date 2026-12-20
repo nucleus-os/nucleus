@@ -9,9 +9,16 @@ private let nonblockingSocket: Int32 = 0o4000
 @main
 struct NucleusRenderServerThreadSanitizerHarness {
     @MainActor
-    static func main() async throws {
-        try await stressRenderWake()
-        stressWaylandClientAndRouterTeardown()
+    static func main() {
+        LinuxMainRunLoop.run {
+            do {
+                try await stressRenderWake()
+            } catch {
+                fatalError("the reactor failed under render wakes: \(error)")
+            }
+            stressWaylandClientAndRouterTeardown()
+            return 0
+        }
     }
 
     @MainActor
@@ -49,7 +56,7 @@ struct NucleusRenderServerThreadSanitizerHarness {
                 }
             }
             sink.shutdown()
-            await reactor.shutdown()
+            reactor.shutdown()
         }
         let requests = reactor.metrics.explicitWakeRequests
         sink.signalRenderWork()

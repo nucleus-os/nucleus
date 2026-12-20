@@ -521,9 +521,12 @@ missed target. The keyed case presented 500 with none. The user observed
 rapid dark gray and blue alternation consistent with the test colors.
 No desktop pixels were captured. The constant-color version passed the
 virtual full and partial redraw sweeps in run
-`20261217T033459.539Z-928091073` and has no physical visual sign-off.
+`20261217T033459.539Z-928091073`. On December 20 the user watched it on
+the physical output and saw solid gray windows with no flicker.
 These timings predate automatic clocks. The [December 20 run](../../graphics/native-render-qualification.md#sustained-full-image-commits-on-automatic-clocks)
-missed 179 and 274 of 500 on the same output.
+missed 179 and 274 of 500 on the same output. The sweep now takes 1,000
+commits from each of three clients: one repaints the whole image, one
+repaints 64 rows and one [shares images the GPU drew](../../graphics/native-render-qualification.md#changed-rows-and-images-the-gpu-drew).
 
 | Elapsed time in ms | Median | p95 | p99 |
 |---|---:|---:|---:|

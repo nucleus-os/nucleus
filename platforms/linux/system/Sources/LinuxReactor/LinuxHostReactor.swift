@@ -1,5 +1,4 @@
 #if os(Linux)
-import Dispatch
 import Glibc
 import LinuxPrimitives
 import LinuxReactorC
@@ -90,7 +89,8 @@ package struct LinuxReactorBatch: Sendable, Equatable {
     package let wasExplicitlyWoken: Bool
     /// The reactor intentionally left CQ work for the next host turn.
     package let didExhaustCompletionBudget: Bool
-    /// Dispatch-source wake to resumed-main-actor latency for this batch.
+    /// How long main-actor work already queued held this batch back after the
+    /// run loop saw its completion.
     package let executorResumeLatencyNanoseconds: UInt64?
 
     package init(
@@ -351,65 +351,6 @@ private final class ReactorWaitSignal: Sendable {
     }
 }
 
-private func makeCompletionEventHandler(
-    fileDescriptor: Int32,
-    waitSignal: ReactorWaitSignal
-) -> DispatchWorkItem {
-    DispatchWorkItem {
-        while nucleus_linux_reactor_drain_counter(fileDescriptor) > 0 {}
-        waitSignal.signal(measureExecutorResume: true)
-    }
-}
-
-/// Bridges DispatchSource's asynchronous cancellation handler into the
-/// reactor's structured-concurrency shutdown boundary.
-private final class ReactorShutdownSignal: Sendable {
-    private struct State {
-        var isComplete = false
-        var continuations: [CheckedContinuation<Void, Never>] = []
-    }
-
-    private let state = Lock(State())
-
-    func wait() async {
-        await withCheckedContinuation { continuation in
-            let resumeImmediately = state.withLock { state in
-                guard !state.isComplete else { return true }
-                state.continuations.append(continuation)
-                return false
-            }
-            if resumeImmediately {
-                continuation.resume()
-            }
-        }
-    }
-
-    func complete() {
-        let continuations = state.withLock { state in
-            guard !state.isComplete else {
-                return [CheckedContinuation<Void, Never>]()
-            }
-            state.isComplete = true
-            let continuations = state.continuations
-            state.continuations.removeAll(keepingCapacity: false)
-            return continuations
-        }
-        for continuation in continuations {
-            continuation.resume()
-        }
-    }
-}
-
-private func makeCloseHandler(
-    fileDescriptor: Int32,
-    shutdownSignal: ReactorShutdownSignal
-) -> DispatchWorkItem {
-    DispatchWorkItem {
-        _ = Glibc.close(fileDescriptor)
-        shutdownSignal.complete()
-    }
-}
-
 /// Serializes cross-thread eventfd writes with close so a late wake can never
 /// write through a recycled descriptor number after reactor teardown.
 private final class ReactorControlSignal: Sendable {
@@ -504,9 +445,10 @@ private final class ReactorControlSignal: Sendable {
 
 /// Single-owner io_uring reactor with an awaitable completion boundary.
 ///
-/// All ring mutation and CQ consumption stays on the main actor. The dispatch
-/// source only drains the kernel's completion eventfd and resumes the suspended
-/// actor task; it never touches the ring or host state.
+/// All ring mutation and CQ consumption stays on the main actor. The main run
+/// loop waits on the kernel's completion eventfd and resumes the suspended
+/// actor task itself, so no completion depends on another thread being
+/// scheduled.
 @MainActor
 package final class LinuxHostReactor {
     private static let controlToken = UInt64.max
@@ -544,8 +486,6 @@ package final class LinuxHostReactor {
     private let completionFileDescriptor: Int32
     private let timerFileDescriptor: Int32
     private let waitSignal: ReactorWaitSignal
-    private let shutdownSignal: ReactorShutdownSignal
-    private let completionSource: any DispatchSourceRead
     private var registrations: [UInt64: LinuxReactorRegistrationRecord] = [:]
     private var contextLedger = LinuxReactorContextLedger()
     private var nextContext: UInt64 = 1
@@ -606,13 +546,6 @@ package final class LinuxHostReactor {
 
         let ring: IORing
         do {
-            // MainActor serializes ring mutation. Under `LinuxMainRunLoop` its
-            // jobs all run on the main thread, but a process that drives the
-            // main actor through `dispatchMain()`, as an async test runner
-            // does, resumes them on different Linux tasks after suspension.
-            // IORING_SETUP_SINGLE_ISSUER promises the kernel a stable task
-            // identity, so using it here would make a valid actor hop fail the
-            // next io_uring_enter with EEXIST.
             ring = try IORing(queueDepth: queueDepth)
         } catch let error {
             throw .system(
@@ -630,25 +563,16 @@ package final class LinuxHostReactor {
         }
 
         let waitSignal = ReactorWaitSignal()
-        let shutdownSignal = ReactorShutdownSignal()
-        let source = DispatchSource.makeReadSource(
-            fileDescriptor: completionFD,
-            queue: DispatchQueue(
-                label: "org.nucleus.linux-reactor.completions",
-                qos: .userInteractive))
-        source.setEventHandler(
-            handler: makeCompletionEventHandler(
-                fileDescriptor: completionFD,
-                waitSignal: waitSignal))
-        source.activate()
+        LinuxMainRunLoop.addSource(fileDescriptor: completionFD) {
+            _ = nucleus_linux_reactor_drain_counter(completionFD)
+            waitSignal.signal(measureExecutorResume: true)
+        }
 
         self.controlSignal = ReactorControlSignal(fileDescriptor: controlFD, faults: faultPlan)
         self.controlFileDescriptor = controlFD
         self.completionFileDescriptor = completionFD
         self.timerFileDescriptor = timerFD
         self.waitSignal = waitSignal
-        self.shutdownSignal = shutdownSignal
-        self.completionSource = source
         self.completionBudget = completionBudget
         self.faultPlan = faultPlan
         closeCompletionFD = false
@@ -657,7 +581,7 @@ package final class LinuxHostReactor {
     }
 
     isolated deinit {
-        beginShutdown()
+        shutdown()
     }
 
     /// Interrupt an outstanding wait. Safe from renderer, JS, and other worker
@@ -693,10 +617,15 @@ package final class LinuxHostReactor {
             activeContexts: UInt64(contextLedger.count))
     }
 
+    /// Suspend the main actor until an interest is ready, the timeout elapses
+    /// or ``wake()`` is called. The process must run ``LinuxMainRunLoop``,
+    /// which resumes the wait.
     package func wait(
         interests: [LinuxReactorInterest],
         timeoutNanoseconds: UInt64?
     ) async throws(LinuxHostReactorError) -> LinuxReactorBatch {
+        precondition(
+            LinuxMainRunLoop.isRunning, "a reactor wait resumes only under LinuxMainRunLoop")
         incrementSaturating(&counters.waitCalls)
         guard !Task.isCancelled else { throw .cancelled }
         if let failure { throw failure }
@@ -757,24 +686,16 @@ package final class LinuxHostReactor {
         }
     }
 
-    /// Stops the reactor and returns only after its ring, kernel descriptors,
-    /// and dispatch-source event handler are no longer live.
-    package func shutdown() async {
-        beginShutdown()
-        await shutdownSignal.wait()
-    }
-
-    private func beginShutdown() {
+    /// Stops the reactor. Its ring and kernel descriptors are closed when this
+    /// returns, and an outstanding wait throws ``LinuxHostReactorError/stopped``.
+    package func shutdown() {
         guard !isStopped else { return }
         isStopped = true
         waitSignal.signal()
         try? ring!.unregisterEventFD()
         ring = nil
-        completionSource.setCancelHandler(
-            handler: makeCloseHandler(
-                fileDescriptor: completionFileDescriptor,
-                shutdownSignal: shutdownSignal))
-        completionSource.cancel()
+        LinuxMainRunLoop.removeSource(fileDescriptor: completionFileDescriptor)
+        _ = Glibc.close(completionFileDescriptor)
         controlSignal.close()
         _ = Glibc.close(timerFileDescriptor)
         registrations.removeAll()

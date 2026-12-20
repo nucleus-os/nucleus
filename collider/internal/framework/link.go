@@ -638,6 +638,9 @@ func (c compilation) compileProgramSwift(ctx context.Context, env *task.Env, cha
 	testing := false
 	if c.Kind == TestSuite {
 		source := entryPoint
+		if c.SuppliesEntry {
+			source = ""
+		}
 		if backtracesAbort(c.variant, c.Sanitizer) {
 			// Its own abort precedes libc's for the Swift runtime.
 			source += backtracedAbort
@@ -689,8 +692,9 @@ func (c compilation) compileProgramSwift(ctx context.Context, env *task.Env, cha
 	return (linking{Swift: true, Testing: testing}).write(objects)
 }
 
-// entryPoint is a test runner's main: Swift Testing's own entry point,
-// which runs every test the runner links unless its arguments filter them.
+// entryPoint is a test runner's main unless its suite supplies one: Swift
+// Testing's own entry point, which runs every test the runner links unless
+// its arguments filter them.
 const entryPoint = `import Testing
 
 @main enum Runner {

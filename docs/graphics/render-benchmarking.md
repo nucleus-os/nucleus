@@ -73,7 +73,7 @@ path on both sides.
 
 | Control | Freeze before | Evidence on the current executor | Still required |
 | --- | --- | --- | --- |
-| [Window transitions](#physical-window-transition-control) | Ownership transfer | Physical open, disconnect, resize and replacement have output watches. Virtual KMS checks settled pixels and a held recording slot. One run on each side of the [request contract](#across-the-request-contract) costs the same. | Remove or bound the [late reactor handoff](native-render-qualification.md#reactor-resume-after-idle), which skips refreshes at random. Match changed pixels to the first two displayed responses, include scale and opacity on resident content, and force eviction with old readers through idle. |
+| [Window transitions](#physical-window-transition-control) | Ownership transfer | Physical open, disconnect, resize and replacement have output watches. Virtual KMS checks settled pixels and a held recording slot. One run on each side of the [request contract](#across-the-request-contract) costs the same. | Match changed pixels to the first two displayed responses, include scale and opacity on resident content, and force eviction with old readers through idle. |
 | [Input and Wayland response](#wayland-session-delivery) | Ownership transfer | The inspector joins native responses to flips. The native response pairs still have [unstable stage tails](#frame-inspector). | Pair at least ten independent same-build trials on fixed hardware with rendering under load. Preserve input, dispatch and presentation distributions, trace loss, drops, CPU and peak memory. Reject unstable allowances. |
 | [Sustained commits](native-render-qualification.md#sustained-full-image-commits-on-automatic-clocks) | Ownership transfer | Traced physical runs on automatic clocks attribute the misses to the upload at the lowest link speed. [Changed rows and GPU images](native-render-qualification.md#changed-rows-and-images-the-gpu-drew) miss none. | Pair independent trials in matched clock states and add an untraced control. |
 | [Application and shell](#application-and-shell-traces) | Render Phase 4 | Sparse tree controls bound visits. | Trace the Swift shell's own mutations, distinguish cold compilation, blocked UI and delayed release, and match pixels across the fixture matrix. |
@@ -426,9 +426,12 @@ from the first buffer send when opening and from disconnect when closing.
 
 The contract adds no measurable cost per frame. The three long intervals
 come from a [late reactor handoff](native-render-qualification.md#reactor-resume-after-idle)
-that earlier traces also show. One run on each side sets no noise
-allowance. The raw log and trace of the run before the contract were not
-kept, so repeat that side to analyze it further.
+that earlier traces also show. The 065556 UTC run repeated the control
+once the main thread waited for events itself. Its 672 frames had no long
+interval, ten frames ready after target, and medians of 0.525 and
+1.484 ms. One run on each side sets no noise allowance. The raw log and
+trace of the run before the contract were not kept, so repeat that side
+to analyze it further.
 
 #### Resident window drag
 

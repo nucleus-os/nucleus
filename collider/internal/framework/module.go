@@ -104,6 +104,10 @@ type Module struct {
 	// A session owns its processes through a cgroup its user's systemd
 	// manager delegates to it, so the suite runs in a delegated unit.
 	StartsSessions bool
+	// SuppliesEntry marks a test suite whose own sources hold its runner's
+	// @main, because the code under test needs the main thread run in a way
+	// an async main does not.
+	SuppliesEntry bool
 	// HiddenStorage excludes a library from package optimization: a type of
 	// its stores a value whose module its clients do not load, so a client
 	// that laid the type out directly would leave that field out.

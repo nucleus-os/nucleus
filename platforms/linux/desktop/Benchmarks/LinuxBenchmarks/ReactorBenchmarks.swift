@@ -40,14 +40,14 @@ func reactorWakeCoalescingWorkload(
                 !batch.didReachDeadline,
                 batch.events.isEmpty
             else {
-                await reactor.shutdown()
+                reactor.shutdown()
                 throw BenchmarkFailure.semantic(
                     "reactor wake benchmark did not return the control wake")
             }
             let metrics = reactor.metrics
             let resources = try BenchmarkResourceSnapshot.capture()
             await phases.measure("teardown") {
-                await reactor.shutdown()
+                reactor.shutdown()
             }
 
             var checksum = metrics.explicitWakeRequests
@@ -129,7 +129,7 @@ func reactorReadinessBacklogWorkload(
                     timeoutNanoseconds: 1_000_000_000)
             }
             guard primingBatch.wasExplicitlyWoken else {
-                await reactor.shutdown()
+                reactor.shutdown()
                 throw BenchmarkFailure.semantic(
                     "reactor registration did not return its control wake")
             }
@@ -180,7 +180,7 @@ func reactorReadinessBacklogWorkload(
             let metrics = reactor.metrics
             let resources = try BenchmarkResourceSnapshot.capture()
             await phases.measure("teardown") {
-                await reactor.shutdown()
+                reactor.shutdown()
             }
 
             var checksum: UInt64 = 0
@@ -274,7 +274,7 @@ func reactorCancellationChurnWorkload(
             let metrics = reactor.metrics
             let resources = try BenchmarkResourceSnapshot.capture()
             await phases.measure("teardown") {
-                await reactor.shutdown()
+                reactor.shutdown()
             }
 
             var checksum = metrics.pollsPrepared

@@ -269,7 +269,7 @@ package final class SessionSupervisor {
     package func run() async -> Int32 {
         let status = await supervise()
         cgroup.remove()
-        await reactor.shutdown()
+        reactor.shutdown()
         environment.removeRuntimeDirectory()
         return status
     }

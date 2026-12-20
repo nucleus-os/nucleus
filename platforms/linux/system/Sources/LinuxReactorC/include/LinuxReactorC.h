@@ -19,11 +19,13 @@ int nucleus_linux_reactor_create_pipe(int descriptors[2]);
 // Whether the calling thread is the process's main thread.
 int nucleus_linux_is_main_thread(void);
 
-// Service libdispatch's main queue on the calling thread, which must be the
-// main thread, until the process exits: wait on the queue's eventfd and drain
-// the queue each time it signals. Returns only if waiting fails, with the
-// negated errno.
-int nucleus_linux_run_main_queue(void);
+// The eventfd libdispatch signals when its main queue gains work. libdispatch
+// owns it.
+int nucleus_linux_main_queue_handle(void);
+
+// Run what libdispatch's main queue holds on the calling thread, which must be
+// the main thread.
+void nucleus_linux_drain_main_queue(void);
 
 #ifdef __cplusplus
 }

@@ -184,9 +184,9 @@ Freeze only what moving an owner can change:
 Freeze them immediately before the first owner leaves the main actor. The
 [Phase 3 contract](#frame-requests-and-replies) changed the dispatch path
 these runs measure. The window transition control [cost the same](render-benchmarking.md#across-the-request-contract)
-on each side of it. First remove the [late reactor handoff](native-render-qualification.md#reactor-resume-after-idle)
-or bound how often it happens. It skips refreshes at random, so a freeze
-that includes it could hide or invent a regression.
+on each side of it. Freeze on a build whose main run loop [waits for events itself](native-render-qualification.md#reactor-resume-after-idle).
+Earlier builds passed them through worker threads, which skipped
+refreshes at random.
 
 Every other baseline freezes before the phase that changes it. Drawing,
 paint and shell workloads precede Phase 4. Client promotion, device
@@ -213,7 +213,8 @@ clocks, with or without input. At the lowest link speed the upload alone
 outlasts a refresh, so Phase 3 cannot recover these frames by moving
 owners. A DMA-BUF client and a client that changes a few rows [hold their refresh](native-render-qualification.md#changed-rows-and-images-the-gpu-drew)
 in the lowest clock state, so the failure is limited to large SHM
-uploads. Compare the same clock state before and after the move. Carry the failure into [display composition Phase 6](../desktop/compositor/display-composition-plan.md#phase-6--meet-deadlines-with-automatic-gpu-clocks).
+uploads. Compare the same clock state before and after the move. Carry
+the failure into [display composition Phase 6](../desktop/compositor/display-composition-plan.md#phase-6--meet-deadlines-with-automatic-gpu-clocks).
 It does not justify a clock floor.
 
 Establish the [application and shell traces](render-benchmarking.md#application-and-shell-traces)
@@ -302,9 +303,10 @@ Retire shared buffers after the last output, capture or submission use.
 ## Phase 3 — Separate rendering, GPU submission and display ownership
 
 Work in this order. The request and outcome contract is in place on the
-existing executor. Fix the reactor handoff, finish the three ownership
-baselines in Phase 1 and freeze them. Move the render owner together with
-staging memory, then the display owner, then run the driver stall below.
+existing executor. Finish the three ownership baselines in Phase 1 and
+freeze them. Move the render owner together with staging memory, then the
+display owner, then run the driver stall below. The display owner waits
+on [its own ring](native-render-qualification.md#reactor-resume-after-idle).
 
 ### Frame requests and replies
 

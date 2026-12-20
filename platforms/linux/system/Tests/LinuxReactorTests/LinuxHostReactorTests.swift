@@ -24,20 +24,11 @@ struct LinuxHostReactorTests {
         #expect(batch.wasExplicitlyWoken)
         #expect(!batch.didReachDeadline)
         let metrics = reactor.metrics
-        // A resume latency is reported only where there was a suspension to
-        // measure. A wake is available the instant it is issued, so it can
-        // resume the continuation immediately, or already be a completion by
-        // the time the first drain runs, and the reactor documents that it
-        // then has nothing to report. Which of those happens is the
-        // scheduler's to decide and not something this test can arrange, so
-        // what it holds the reactor to is that the two agree.
-        // `deadlineResumeReportsExecutorLatency` covers the measurement
-        // itself, against a wakeup that cannot arrive early.
-        if batch.executorResumeLatencyNanoseconds != nil {
-            #expect(metrics.immediateContinuationResumes == 0)
-        } else {
-            #expect(metrics.maximumExecutorResumeLatencyNanoseconds == 0)
-        }
+        // The task shares this thread, so it runs only once the wait has
+        // suspended, and the run loop then resumes the wait.
+        let latency = try #require(batch.executorResumeLatencyNanoseconds)
+        #expect(metrics.maximumExecutorResumeLatencyNanoseconds == latency)
+        #expect(metrics.immediateContinuationResumes == 0)
         #expect(metrics.waitCalls == 1)
         #expect(metrics.batchesReturned == 1)
         #expect(metrics.pollsPrepared == 2)
@@ -46,31 +37,48 @@ struct LinuxHostReactorTests {
         #expect(metrics.completionsConsumed >= 1)
         #expect(metrics.completionSourceWakeups >= 1)
         #expect(metrics.controlSignalWriteFailures == 0)
-        await reactor.shutdown()
+        reactor.shutdown()
     }
 
-    /// The measurement `waitingSuspendsTheMainActor` cannot pin down.
-    ///
-    /// A deadline is the one wakeup that cannot be ready early: nothing can
-    /// complete an idle wait before it elapses, so the continuation has to
-    /// suspend to observe it and the resume carries a latency by
-    /// construction.
+    /// The run loop polls for completions between drains of the main queue, so
+    /// main actor work that never runs out cannot keep them waiting.
     @Test
-    func deadlineResumeReportsExecutorLatency() async throws {
+    func completionsArriveWhileTheMainActorStaysBusy() async throws {
         let reactor = try LinuxHostReactor(queueDepth: 16)
+        var arrived = false
+        let busy = Task { @MainActor in
+            let clock = ContinuousClock()
+            let limit = clock.now.advanced(by: .seconds(10))
+            while !arrived, clock.now < limit { await Task.yield() }
+            return arrived
+        }
         let batch = try await reactor.wait(
-            interests: [],
-            // Far longer than the window this has to clear -- submitting the
-            // timeout and reaching the first drain -- which is the window
-            // that makes a wake-driven measurement racy under load.
-            timeoutNanoseconds: 200_000_000)
+            interests: [], timeoutNanoseconds: 1_000_000)
+        arrived = true
 
         #expect(batch.didReachDeadline)
-        let latency = try #require(batch.executorResumeLatencyNanoseconds)
-        let metrics = reactor.metrics
-        #expect(metrics.immediateContinuationResumes == 0)
-        #expect(metrics.maximumExecutorResumeLatencyNanoseconds == latency)
-        await reactor.shutdown()
+        #expect(await busy.value, "the completion waited for the main actor to go idle")
+        reactor.shutdown()
+    }
+
+    /// Waits on two reactors suspend together, and each resumes for its own
+    /// completions.
+    @Test
+    func reactorsShareTheRunLoop() async throws {
+        let first = try LinuxHostReactor(queueDepth: 16)
+        let second = try LinuxHostReactor(queueDepth: 16)
+        let waiter = Task { @MainActor in
+            try await second.wait(interests: [], timeoutNanoseconds: nil)
+        }
+        let deadline = try await first.wait(
+            interests: [], timeoutNanoseconds: 1_000_000)
+        #expect(deadline.didReachDeadline)
+        #expect(second.metrics.batchesReturned == 0)
+
+        first.shutdown()
+        second.wake()
+        #expect(try await waiter.value.wasExplicitlyWoken)
+        second.shutdown()
     }
 
     @Test
@@ -90,7 +98,7 @@ struct LinuxHostReactorTests {
         #expect(metrics.controlSignalWrites == 1)
         #expect(metrics.coalescedControlWakeRequests == 31)
         #expect(metrics.controlSignalWriteFailures == 0)
-        await reactor.shutdown()
+        reactor.shutdown()
     }
 
     @Test
@@ -131,7 +139,7 @@ struct LinuxHostReactorTests {
             batch.events.first.map {
                 $0.returnedEvents & Int16(POLLIN) != 0
             } == true)
-        await reactor.shutdown()
+        reactor.shutdown()
     }
 
     @Test
@@ -142,7 +150,7 @@ struct LinuxHostReactorTests {
             timeoutNanoseconds: 1_000_000)
         #expect(batch.didReachDeadline)
         #expect(batch.events.isEmpty)
-        await reactor.shutdown()
+        reactor.shutdown()
     }
 
     @Test
@@ -174,7 +182,7 @@ struct LinuxHostReactorTests {
                         fileDescriptor: descriptors[0],
                         events: Int16(POLLERR)))
         }
-        await reactor.shutdown()
+        reactor.shutdown()
     }
 
     @Test
@@ -205,7 +213,7 @@ struct LinuxHostReactorTests {
                 })
             drain(descriptors[0])
         }
-        await reactor.shutdown()
+        reactor.shutdown()
     }
 
     @Test
@@ -258,7 +266,7 @@ struct LinuxHostReactorTests {
         #expect(observedBoundedBacklog)
         #expect(reactor.metrics.completionBudgetExhaustions >= 1)
         #expect(reactor.metrics.pollsPrepared == 5)
-        await reactor.shutdown()
+        reactor.shutdown()
     }
 
     @Test
@@ -303,7 +311,7 @@ struct LinuxHostReactorTests {
         #expect(batch.events[0].token == 7)
         #expect(batch.events[0].failureCode == nil)
         #expect(reactor.metrics.cancellationsPrepared == 1)
-        await reactor.shutdown()
+        reactor.shutdown()
     }
 
     @Test
@@ -333,7 +341,7 @@ struct LinuxHostReactorTests {
             timeoutNanoseconds: 1_000_000)
         #expect(batch.didReachDeadline)
         #expect(batch.events.isEmpty)
-        await reactor.shutdown()
+        reactor.shutdown()
     }
 
     @Test
@@ -345,7 +353,7 @@ struct LinuxHostReactorTests {
                 timeoutNanoseconds: nil)
         }
         await Task.yield()
-        await reactor.shutdown()
+        reactor.shutdown()
 
         do {
             _ = try await waiter.value
@@ -378,13 +386,13 @@ struct LinuxHostReactorTests {
         }
 
         reactor.wake()
-        await reactor.shutdown()
+        reactor.shutdown()
     }
 
     @Test
     func wakeAfterShutdownCannotSignalAReusedDescriptor() async throws {
         let reactor = try LinuxHostReactor(queueDepth: 16)
-        await reactor.shutdown()
+        reactor.shutdown()
 
         var replacements: [Int32] = []
         for _ in 0..<4 {
@@ -409,7 +417,7 @@ struct LinuxHostReactorTests {
         _ = try await warmup.wait(
             interests: [],
             timeoutNanoseconds: 1_000_000_000)
-        await warmup.shutdown()
+        warmup.shutdown()
 
         let baselineDescriptors = try processEntryCount(at: "/proc/self/fd")
         let baselineWorkers = try ioUringWorkerCount()
@@ -420,7 +428,7 @@ struct LinuxHostReactorTests {
             _ = try await reactor.wait(
                 interests: [],
                 timeoutNanoseconds: 1_000_000_000)
-            await reactor.shutdown()
+            reactor.shutdown()
             #expect(
                 try processEntryCount(at: "/proc/self/fd")
                     == baselineDescriptors)

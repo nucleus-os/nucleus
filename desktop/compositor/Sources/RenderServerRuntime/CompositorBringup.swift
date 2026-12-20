@@ -188,9 +188,9 @@ extension CompositorRuntime {
     /// bring-up never presented. Releasing the runtime then frees
     /// everything else: the renderer goes with the server that owns it, and
     /// the seat closes the DRM device once its last user is released.
-    func teardown() async {
+    func teardown() {
         logRuntime("shutdown: stop accepting clients")
-        await stopReactor()
+        stopReactor()
         revokeShellSession()
         logRuntime("shutdown: Wayland peak charges: \(desktop.wayland.peakCharges)")
         logRuntime("shutdown: Wayland clients")

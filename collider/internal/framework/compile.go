@@ -48,6 +48,8 @@ type compilation struct {
 	Flags        []string `json:"flags,omitempty"`
 	Public       bool     `json:"public,omitempty"`
 	Client       bool     `json:"client,omitempty"`
+	// SuppliesEntry leaves a test runner's main to the suite's sources.
+	SuppliesEntry bool `json:"suppliesEntry,omitempty"`
 	// The module's own C and C++ settings. Include is the directory of a
 	// pinned submodule its sources include from, relative to the checkout.
 	Defines []string `json:"defines,omitempty"`
@@ -75,7 +77,7 @@ func (build Build) compilation(module Module) compilation {
 		Path: module.Path, Exclude: settings(module.Exclude, platform),
 		Upcoming: module.Upcoming, Experimental: module.Experimental, Cxx: module.Cxx,
 		SwiftDefines: settings(module.SwiftDefines, platform), Flags: module.Flags,
-		Public: module.Public, Client: module.Client,
+		Public: module.Public, Client: module.Client, SuppliesEntry: module.SuppliesEntry,
 		Defines: settings(module.Defines, platform),
 		Swift:   build.Configuration.Swift, C: build.Configuration.C, Sanitizer: build.Configuration.Sanitizer,
 	}

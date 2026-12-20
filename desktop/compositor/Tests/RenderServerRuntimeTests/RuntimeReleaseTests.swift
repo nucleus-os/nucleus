@@ -9,7 +9,7 @@ import Testing
 /// actions and releases everything it built, with nothing left to close.
 @MainActor
 @Suite struct RuntimeReleaseTests {
-    @Test func aRuntimeWhoseDeviceDiscoveryFailedReleasesItsGraph() async throws {
+    @Test func aRuntimeWhoseDeviceDiscoveryFailedReleasesItsGraph() throws {
         let pair = try Self.socketPair()
         defer { close(pair[1]) }
         let configuration = try SessionConfiguration(
@@ -25,7 +25,7 @@ import Testing
             releasedRuntime = runtime
             releasedServer = runtime.desktop.server
             #expect(!runtime.bringUp())
-            await runtime.teardown()
+            runtime.teardown()
         }
 
         #expect(releasedRuntime == nil)
@@ -36,7 +36,7 @@ import Testing
         #expect(unsafe recv(pair[1], &byte, 1, Int32(MSG_DONTWAIT)) == 0)
     }
 
-    @Test func aRuntimeReleasedBeforeBringUpReleasesItsGraph() async throws {
+    @Test func aRuntimeReleasedBeforeBringUpReleasesItsGraph() throws {
         let pair = try Self.socketPair()
         defer { close(pair[1]) }
 
@@ -48,7 +48,7 @@ import Testing
                     controlChannel: CompositorControlChannel(owning: pair[0])))
             releasedRuntime = runtime
             releasedServer = runtime.desktop.server
-            await runtime.teardown()
+            runtime.teardown()
         }
 
         #expect(releasedRuntime == nil)

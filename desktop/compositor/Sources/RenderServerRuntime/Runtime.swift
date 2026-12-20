@@ -44,10 +44,10 @@ package func runNucleusCompositor(
             readinessReporter: readinessReporter)
     else { return Int32(1) }
     guard runtime.bringUp() else {
-        await runtime.teardown()
+        runtime.teardown()
         return Int32(1)
     }
     await runtime.run()
-    await runtime.teardown()
+    runtime.teardown()
     return Int32(0)
 }

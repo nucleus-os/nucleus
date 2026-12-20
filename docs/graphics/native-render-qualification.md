@@ -1519,27 +1519,41 @@ under [snapshot cache disconnect](../../bindings/wayland/Sources/WaylandServer/W
 The long delays did recur. In the 062742 UTC [transition run](render-benchmarking.md#physical-window-transition-control)
 the kernel woke the main thread on time for two flips and one timer. The
 main thread posted the completion within 5 µs and slept. The compositor
-resumed about 8 ms later, and each delay cost a refresh. The event passes
-through three dispatch worker threads before it returns to the main
+resumed about 8 ms later, and each delay cost a refresh. The event passed
+through three dispatch worker threads before it returned to the main
 thread. In each case the last worker stayed on a processor for about
 8 ms. Perf took one sample there, at the switch, where other threads
 that ran as long took six or seven. The processor was assigned but barely
-executing. All three were efficiency cores. The cause is unknown.
+executing. All three were efficiency cores.
 
-Count a completion whose handoff exceeds 1 ms. The request contract did
-not introduce it.
+The [main run loop](../../platforms/linux/system/Sources/LinuxReactor/LinuxMainRunLoop.swift)
+now waits on the ring's completion descriptor itself, so a completion
+crosses no worker thread. The 065556 and 065754 UTC runs repeated the
+transitions and the commit sweep on the same output. Measure from the
+first time an interrupt or the display driver's thread wakes the main
+thread during `runtime.ioring_wait` to the end of that slice.
 
-| Trace (UTC) | Request contract | Completions | Over 1 ms |
-| --- | --- | ---: | ---: |
-| 051917, commit sweep | before | 2,050 | 4 |
-| 062542, transitions | before | 860 | 0 |
-| 062742, transitions | after | 1,124 | 5 |
-| 062952, commit sweep | after | 11,630 | 8 |
+| Trace (UTC) | Handoff | Kernel wakes | Median µs | Over 1 ms | Over 4 ms | Maximum ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 051917, commit sweep | workers | 2,100 | 24.0 | 4 | 2 | 4.18 |
+| 062742, transitions | workers | 1,137 | 22.3 | 5 | 4 | 8.18 |
+| 062952, commit sweep | workers | 11,760 | 22.2 | 10 | 4 | 7.75 |
+| 065556, transitions | main thread | 903 | 17.3 | 0 | 0 | 0.21 |
+| 065754, commit sweep | main thread | 11,591 | 15.7 | 1 | 0 | 1.26 |
 
-**Open.** Let the [main run loop](../../platforms/linux/system/Sources/LinuxReactor/LinuxMainRunLoop.swift)
-wait on the ring's completion descriptor itself, so a completion crosses
-no worker thread. Compare this table again before choosing the display
-owner's reactor.
+The other compositor threads ran 3,785 times during the transitions
+instead of 8,401, and 65,133 times during the sweep instead of 175,761.
+Compositor processor time fell from 1.90 to 1.87 s and from 18.6 to
+18.1 s. No transition interval exceeded 12.5 ms.
+
+The processor stall itself remains and its cause is unknown. Threads of
+an unrelated application stall the same way in every trace. The main
+thread did not stall in any of the four traces checked. If a later trace
+shows it there, look at the processor and its interrupts before the
+reactor.
+
+**Decision.** A thread that owns a deadline waits for its own events. Give
+the display owner its own ring and wait, with no dispatch source between.
 
 ##### Staging destruction at output idle
 
@@ -3780,7 +3794,16 @@ belongs to large SHM uploads. The GPU image leaves little room: its
 slowest frame took 8.11 ms of an 8.33 ms refresh, and two frames were
 ready just past their target and still made the flip. A client that draws
 more than a clear shares those clocks with composition, and this run does
-not measure that. Paired trials and an untraced control remain unmeasured.
+not measure that.
+
+The 065754 UTC run repeated the sweep with the [direct reactor handoff](#reactor-resume-after-idle).
+At the lowest clocks the whole image missed 725 of 729 and 785 of 785,
+the rows 0 of 631 and 663, and the GPU image 0 of 432 and 457. Three of
+the two light clients' 4,000 frames missed, all at higher clocks and all
+started within 0.1 ms of schedule. One recorded for 5.1 ms early in its
+session. Two GPU images cost 7.2 and 5.4 ms where the estimate allowed
+6.4 and 3.7 as the driver lowered its clocks. Paired trials and an
+untraced control remain unmeasured.
 
 **Decision.** Moving owners need not wait for a DMA-BUF deadline. Keep
 the whole image as the failing control for render Phase 3 and the other

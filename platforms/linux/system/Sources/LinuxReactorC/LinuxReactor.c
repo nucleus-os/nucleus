@@ -5,7 +5,6 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
-#include <poll.h>
 #include <stdint.h>
 #include <sys/eventfd.h>
 #include <sys/timerfd.h>
@@ -82,22 +81,11 @@ extern void _dispatch_main_queue_callback_4CF(void *ignored);
 
 int nucleus_linux_is_main_thread(void) { return gettid() == getpid(); }
 
-int nucleus_linux_run_main_queue(void) {
-  int handle = _dispatch_get_main_queue_handle_4CF();
-  struct pollfd descriptor = {.fd = handle, .events = POLLIN};
-  for (;;) {
-    // Clear the signal before draining: work enqueued while the drain runs
-    // signals again, so the next wait cannot miss it.
-    while (nucleus_linux_reactor_drain_counter(handle) > 0) {
-    }
-    _dispatch_main_queue_callback_4CF(NULL);
-    int result;
-    do {
-      result = poll(&descriptor, 1, -1);
-    } while (result < 0 && errno == EINTR);
-    if (result < 0) {
-      return -errno;
-    }
-  }
+int nucleus_linux_main_queue_handle(void) {
+  return _dispatch_get_main_queue_handle_4CF();
+}
+
+void nucleus_linux_drain_main_queue(void) {
+  _dispatch_main_queue_callback_4CF(NULL);
 }
 #endif  // defined(__linux__) && !defined(__ANDROID__)
