@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
@@ -133,7 +134,7 @@ func TestKeptOutputsOutliveTheTasksDirectory(t *testing.T) {
 	for slot, want := range map[string]string{"written": "written", "again": "written", "fetched": "fetched", "linked": "fetched"} {
 		path := filepath.Join(kept, "task", slot)
 		info, err := os.Lstat(path)
-		if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0755 {
+		if err != nil || !info.Mode().IsRegular() || (info.Mode().Perm() != 0755 && runtime.GOOS != "windows") {
 			t.Fatalf("%s: %v, %v", slot, info, err)
 		}
 		if data, err := os.ReadFile(path); err != nil || string(data) != want {

@@ -473,6 +473,7 @@ func TestAnIsolatedCacheLeavesTheAccountsRoot(t *testing.T) {
 	account := t.TempDir()
 	t.Setenv("HOME", account)
 	t.Setenv("XDG_CACHE_HOME", account)
+	t.Setenv("LocalAppData", account)
 	shared, err := Root()
 	if err != nil {
 		t.Fatal(err)
@@ -532,6 +533,9 @@ func TestMain(m *testing.M) {
 // A lease its holder leaves to the program that replaces it lasts as long
 // as that program does, which never heard of the cache.
 func TestABequeathedLeaseEndsWithTheProgramThatReplacedItsHolder(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows replaces no process: the holder waits for the program it starts")
+	}
 	root := t.TempDir()
 	store := At(root)
 	heir := exec.Command(os.Args[0], "-test.run=^$")

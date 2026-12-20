@@ -206,6 +206,7 @@ func planWorkspace(t *testing.T) (string, role.Baseline) {
 	cache := t.TempDir()
 	t.Setenv("HOME", cache)
 	t.Setenv("XDG_CACHE_HOME", cache)
+	t.Setenv("LocalAppData", cache)
 	root := t.TempDir()
 	write := func(path, body string) {
 		t.Helper()
@@ -244,9 +245,9 @@ var commands sync.Map
 func endCommand(p *planner) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	// A planner the test concluded has closed its own.
-	if p.session != nil && p.session.Context().Err() == nil {
-		_ = p.record.close()
+	_ = p.record.close()
+	// A planner the test concluded has closed its own, and only reports that.
+	if p.session != nil {
 		_ = p.session.Close()
 	}
 	p.session = nil

@@ -170,7 +170,7 @@ func archives(name, holds string, inputs ...string) Origin {
 			for _, entry := range archives {
 				pinned = append(pinned, entry.SHA256+" "+entry.Path)
 				for _, file := range slices.Sorted(maps.Keys(entry.Files)) {
-					pinned = append(pinned, filepath.Join(entry.Path, file)+"\n"+entry.Files[file])
+					pinned = append(pinned, filepath.ToSlash(filepath.Join(entry.Path, file))+"\n"+entry.Files[file])
 				}
 			}
 			return pinned, err

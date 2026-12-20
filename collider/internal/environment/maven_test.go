@@ -81,6 +81,7 @@ func TestFetchTakesTheFirstOriginThatServesThePinnedBytes(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	t.Setenv("LocalAppData", filepath.Join(home, ".cache"))
 	var lock sync.Mutex
 	asked := map[string]int{}
 	serve := func(name string, files map[string]string) *httptest.Server {
@@ -141,6 +142,7 @@ func TestAcquireAllStopsAtTheFirstArtifactNoOriginServes(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	t.Setenv("LocalAppData", filepath.Join(home, ".cache"))
 	var lock sync.Mutex
 	requests := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

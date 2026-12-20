@@ -27,6 +27,7 @@ func TestMain(m *testing.M) {
 	}
 	os.Setenv("HOME", account)
 	os.Setenv("XDG_CACHE_HOME", account)
+	os.Setenv("LocalAppData", account)
 	code := m.Run()
 	os.RemoveAll(account)
 	os.Exit(code)

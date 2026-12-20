@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -23,6 +24,9 @@ import (
 // Navigate from a client to a dependency compiled in another checkout.
 // Keep the original source around so a stale but valid path fails the test.
 func TestCheckoutNavigation(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no editor toolchain is provisioned on Windows yet")
+	}
 	host, err := role.Host()
 	if err != nil {
 		t.Fatal(err)

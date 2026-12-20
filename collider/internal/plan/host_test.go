@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -27,6 +28,9 @@ func TestPackageDeclarations(t *testing.T) {
 }
 
 func TestInstalledPackageAcrossArchitectures(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no Debian packages")
+	}
 	bin := t.TempDir()
 	// The fake dpkg-query prints what dpkg reports for each package name.
 	script := `#!/bin/sh

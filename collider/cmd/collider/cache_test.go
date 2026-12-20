@@ -173,7 +173,7 @@ type contention struct {
 // so that nothing reaches the cache of the user running the test.
 func (c *contention) environment(variables ...string) []string {
 	return append(append(os.Environ(),
-		cache.Isolated+"="+c.cache, "HOME="+c.home, "XDG_CACHE_HOME="+filepath.Join(c.home, ".cache")), variables...)
+		cache.Isolated+"="+c.cache, "HOME="+c.home, "XDG_CACHE_HOME="+filepath.Join(c.home, ".cache"), "LocalAppData="+c.home), variables...)
 }
 
 // reader starts a process that leases file from the origin, in a working
@@ -293,7 +293,8 @@ func (c *contention) files() map[string]int64 {
 		if err != nil || entry.IsDir() {
 			return nil
 		}
-		if info, err := entry.Info(); err == nil {
+		// Windows updates the size a directory lists when the file closes.
+		if info, err := os.Lstat(path); err == nil {
 			files[path] = info.Size()
 		}
 		return nil

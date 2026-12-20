@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A trace survives its writer: a final line cut short is dropped, every
@@ -18,8 +19,11 @@ func TestATraceKeepsEveryWholeEvent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { recorder.Finish("interrupted") })
 	span := recorder.Begin("task", SpanExecute, Event{Executing: 1})
 	recorder.Begin("task", SpanAction, Event{Action: "task.compile", Class: "compile"})
+	// Longer than the coarsest clock among the hosts ticks.
+	time.Sleep(20 * time.Millisecond)
 	span.Fail(os.ErrNotExist, false)
 	recorder.Emit(Event{Kind: KindTask, Task: "task", Result: &Task{State: "failed", Error: "/home/someone/file is missing"}})
 	file, err := os.OpenFile(filepath.Join(directory, File), os.O_WRONLY|os.O_APPEND, 0)

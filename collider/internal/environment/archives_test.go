@@ -55,6 +55,7 @@ func TestArchivesPlaceEachArchiveWithItsDeclaredFiles(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	t.Setenv("LocalAppData", filepath.Join(home, ".cache"))
 	served := map[string]string{
 		"platform": writeZip(t,
 			zipped{name: "android-9/android.jar", content: "platform", mode: 0644},

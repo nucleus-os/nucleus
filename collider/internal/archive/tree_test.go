@@ -237,15 +237,18 @@ func TestExtractFollowsLinksToFindWhatLeavesTheTree(t *testing.T) {
 	for name, test := range map[string]struct {
 		entries []tar.Header
 		refused bool
+		// staysOnWindows marks a link whose text leads back into the tree.
+		// Windows takes each ".." out of the text before it follows a link.
+		staysOnWindows bool
 	}{
 		"a file through a link placed through a link": {[]tar.Header{
-			directory("a/b"), link("a/b/up", "../.."), link("a/b/up/out", "../../.."), file}, true},
+			directory("a/b"), link("a/b/up", "../.."), link("a/b/up/out", "../../.."), file}, true, false},
 		"a link through a link": {[]tar.Header{
-			directory("a/b"), link("a/b/up", "../.."), link("out", "a/b/up/../..")}, true},
+			directory("a/b"), link("a/b/up", "../.."), link("out", "a/b/up/../..")}, true, true},
 		"a link whose way out comes after it": {[]tar.Header{
-			directory("a/b"), link("out", "a/b/up/../.."), link("a/b/up", "../..")}, true},
+			directory("a/b"), link("out", "a/b/up/../.."), link("a/b/up", "../..")}, true, true},
 		"links that stay": {[]tar.Header{
-			directory("a/b"), link("a/b/up", "../.."), link("out", "a/b/up/a"), file, link("dangling", "a/none")}, false},
+			directory("a/b"), link("a/b/up", "../.."), link("out", "a/b/up/a"), file, link("dangling", "a/none")}, false, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			base := t.TempDir()
@@ -266,8 +269,18 @@ func TestExtractFollowsLinksToFindWhatLeavesTheTree(t *testing.T) {
 			if err := errors.Join(writer.Close(), output.Close()); err != nil {
 				t.Fatal(err)
 			}
-			if err := Extract(path, destination); (err != nil) != test.refused {
-				t.Errorf("extracted with %v, want refused %t", err, test.refused)
+			stays := runtime.GOOS == "windows" && test.staysOnWindows
+			if err := Extract(path, destination); (err != nil) != (test.refused && !stays) {
+				t.Errorf("extracted with %v, want refused %t", err, test.refused && !stays)
+			}
+			if stays {
+				within, err := os.Stat(filepath.Join(destination, "a"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if reached, err := os.Stat(filepath.Join(destination, "out")); err != nil || !os.SameFile(reached, within) {
+					t.Errorf("the link leads to %v, %v and not to the tree's own directory", reached, err)
+				}
 			}
 			err = filepath.WalkDir(base, func(path string, entry fs.DirEntry, err error) error {
 				if err == nil && entry.Name() == "escaped" && !strings.HasPrefix(path, destination) {
