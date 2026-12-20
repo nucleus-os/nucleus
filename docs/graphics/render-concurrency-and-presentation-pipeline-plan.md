@@ -177,7 +177,9 @@ the later encoder and display comparisons.
 The [physical window controls](render-benchmarking.md#physical-window-transition-control)
 cover open, disconnect, client-driven resize and replacement. Virtual
 KMS checks settled resize pixels and a held recording slot across
-replacement. Keep [resident motion and eviction](native-render-qualification.md#window-transitions-and-resource-churn),
+replacement. The [automatic clock control](native-render-qualification.md#automatic-clocks-during-resize-and-replacement)
+isolates cold GPU execution from clock service waits. Measure final
+output conversion separately. Keep [resident motion and eviction](native-render-qualification.md#window-transitions-and-resource-churn),
 per-frame pixel references and same-build allowances open.
 
 Establish the [application and shell traces](render-benchmarking.md#application-and-shell-traces)
@@ -612,11 +614,12 @@ block preparation and submission for another ready output. Queue ordering,
 client acquire synchronization, resource retirement, and presentation
 acknowledgement remain device-authoritative.
 
-A deadline also needs the GPU's clocks, which the compositor raises ahead of
-deadline-bound work under the current [clock policy](../architecture/nucleus-runtime-architecture.md#gpu-clocks).
+Target first response and sustained cadence with automatic GPU clocks.
+Measure the cold GPU cost of useful work separately from contention
+under the current [clock policy](../architecture/nucleus-runtime-architecture.md#gpu-clocks).
 Include atomic validation, rejection and the cost of switching to composition
 in the latest safe start. Keep fence deadlines. After calibrating each path,
-complete [display composition Phase 6](../desktop/compositor/display-composition-plan.md#phase-6--raise-gpu-clocks-for-work-that-needs-them)
+complete [display composition Phase 6](../desktop/compositor/display-composition-plan.md#phase-6--meet-deadlines-with-automatic-gpu-clocks)
 and close native execution Phase 4 with the integrated comparison.
 
 Gate this phase with deterministic scheduler tests for fixed refresh, variable

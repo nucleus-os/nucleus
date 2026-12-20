@@ -332,22 +332,22 @@ route that shifts a greater cost elsewhere. Exercise a rejected modifier,
 late fence, capture, return to composition, hot unplug and loss of either
 device. Keep virtual KMS evidence separate from physical savings.
 
-## Phase 6 — Raise GPU clocks for work that needs them
+## Phase 6 — Meet deadlines with automatic GPU clocks
 
-After scheduling uses the measured costs of these paths, compare the
-[current lease](../../architecture/nucleus-runtime-architecture.md#gpu-clocks),
-which input, animated scene commits and sustained composition hold,
-with demand inferred from authorized interaction, pending GPU work,
-observed wake latency and remaining deadline margin. Preserve fence
-deadlines. Let the scheduler aggregate demand per device across outputs.
-Keep privileged clock control and lease lifetime with the existing service.
+Target responsive presentation without a privileged clock floor.
+Keep idle outputs quiescent. Never submit dummy work, poll the GPU
+or repaint unchanged content to maintain clocks. Preserve fence
+deadlines. Schedule useful work per device across outputs as soon
+as its dependencies and freshness limits allow.
 
-Distinguish cursor-only and direct frames from imminent drag, scroll,
-animation, fallback and copy work. A modifier press can precede the first
-expensive frame. Preserve that lead where measurements require it. Compare
-hold times and avoid repeated wake and release during short gaps. Release
-on idle, revocation and device replacement. Preserve service when a lease
-is unavailable. Never poll or retain raw input for prediction.
+Compare automatic clocks with the [current lease](../../architecture/nucleus-runtime-architecture.md#gpu-clocks)
+on the same renderer. Separate the cold cost of the first useful
+submission from the time until sustained work fits a refresh.
+Measure the effect of reducing full-output work, reusing resident
+storage and submitting independent uploads earlier, one change at a
+time. Distinguish cursor-only and direct frames from drag, scroll,
+animation, fallback and copy work. Include motion without input.
+Never poll or retain raw input for prediction.
 
 Use the [physical output clock comparison](../../graphics/native-render-qualification.md#physical-output-clock-comparison)
 as the baseline for wake from idle. Compare the [input lead sweep](../../graphics/native-render-qualification.md#input-lead-on-physical-output)
@@ -361,13 +361,13 @@ and check its first-second power cost. Compare advance notice
 of animation with redraws that have no advance signal. Use the
 [scheduled updates and window transitions](../../graphics/native-render-qualification.md#advance-notice-after-idle)
 to separate GPU execution from allocation stalls and early flips.
-Keep animation demand at scene commit. [Deferring until submission](../../graphics/native-render-qualification.md#animation-demand-after-submission)
+For the leased control keep animation demand at scene commit. [Deferring until submission](../../graphics/native-render-qualification.md#animation-demand-after-submission)
 left the first frame late and increased long intervals in the physical
 comparison. Keep immediate retirement. [Delaying texture release](../../graphics/native-render-qualification.md#delayed-release-of-completed-client-textures)
 advanced the second closing flip but increased long intervals. Hold
 clock policy fixed through the [native compositor comparison](../../graphics/native-render-qualification.md#window-transitions-and-resource-churn).
-Use its service replies, blocked submissions and GPU timings here
-before changing clock triggers or release timing.
+Compare the same stages separately under automatic clocks. Attribute
+driver waits during allocation and retirement as well as submission.
 Repeat [sustained updates without input](../../graphics/native-render-qualification.md#input-and-gpu-performance)
 on each placement through lease expiry. Correlate readiness with link
 speed and clocks. A faster link can coincide with higher GPU clocks,
@@ -377,7 +377,9 @@ and a busy link can still run at full speed.
 supported device. Aim for idle render clocks during continuous hardware
 cursor motion over static content. Require no additional first-frame
 misses after idle, no regression during sustained work and prompt return
-to idle. Keep the current policy if prediction fails those checks.
+to idle. Keep the current policy while any gate remains open. Once
+automatic operation qualifies across supported paths, remove the
+lease client, privileged service and installation requirements together.
 Recalibrate deadlines and repeat the integrated native execution comparison.
 
 ## Phase 7 — Qualify the combined policy

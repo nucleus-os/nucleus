@@ -1165,6 +1165,62 @@ outside those limits. Credit ownership, reuse and pass changes to the
 stage that introduced them. A stall shared by both encoders gives no
 reason to switch.
 
+#### Automatic clocks during resize and replacement
+
+Use the [physical resize and turnover fixture](render-benchmarking.md#physical-window-transition-control)
+with the compositor's lease construction omitted from
+[bring-up](../../desktop/compositor/Sources/RenderServerRuntime/CompositorBringup.swift)
+for the diagnostic build. Verify zero requests in `nucleus_clock_requests`
+and no service floor changes. Retain the Shift lead as a control.
+Keep clock policy constant within each renderer comparison.
+
+December 20 at 023843 UTC repeated the 022256 workload on the same
+RTX 4090 driving fixed 3840×2160 at 120 Hz, native scanout, driver
+620.73.04. The two seconds before every trigger sampled 210/405 MHz
+graphics/memory and zero GPU and decoder use at 250 ms intervals.
+No lease requests or service changes appeared. All 89 flips and ready
+margins matched the watch with GPU timestamps and dispatch coverage.
+All 22 client feedback timestamps matched. Perf skipped nine samples
+with no reported trace loss.
+
+Times are ms from action start. Each row is one observation. Count
+intervals over 12.5 ms after the first flip.
+
+| Action | First | Second | Last | Late ready / frames | Long intervals |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Grow | 23.83 | — | 23.83 | 1/1 | 0 |
+| Shrink | 23.05 | — | 23.05 | 1/1 | 0 |
+| Sweep | 23.65 | 48.65 | 198.86 | 8/8 | 7 |
+| Replace | 31.00 | 56.00 | 530.99 | 14/35 | 13 |
+| Shift then grow | 23.90 | — | 23.90 | 1/1 | 0 |
+| Shift then shrink | 24.55 | — | 24.55 | 1/1 | 0 |
+| Shift then sweep | 24.39 | 49.72 | 216.19 | 8/8 | 7 |
+| Shift then replace | 30.37 | 55.36 | 530.35 | 15/34 | 14 |
+
+The longest unkeyed sweep interval fell from 66.65 to 25.57 ms,
+yet the sweep still took about 199 ms. Neither sweep showed a
+service or monitor wake from uninterruptible sleep. All 16 updates
+took 14.13–15.62 ms on the GPU against an 8.33 ms period. No elevated
+memory clock was sampled in the eight seconds after either sweep.
+
+Only the replacement animations reached sustained fast execution.
+The first on-time flips came at 364.32 and 380.35 ms (frames 15
+and 16), then GPU work stayed within 0.43–0.55 ms. Both runs sampled
+2535/10501 MHz. Samples cannot date the clock transition precisely.
+The faster first replacement versus 57.16 ms under a cold lease came
+with only 35 flips versus 59. Preserve the shipped policy until the
+[automatic clock gate](../desktop/compositor/display-composition-plan.md#phase-6--meet-deadlines-with-automatic-gpu-clocks)
+passes. These observations establish neither a driver threshold nor
+an energy advantage.
+
+Isolate output conversion first. Each sweep repair covered
+402,480–846,720 of 8,294,400 pixels. The [frame driver](../../backends/skia/Sources/Renderer/render/FrameDriver.swift)
+limits accumulator repair, then the [final pass](../../backends/skia/Sources/Renderer/render/FinalPass.swift)
+shades the entire scanout target. Measure that pass separately on
+the GPU before attributing the cold cost to it. Any partial conversion
+must repair each rotating target since its own last valid contents
+and preserve color, dithering, cursor and capture correctness.
+
 ## Production matrix
 
 | Workload | Required observation |
@@ -2253,7 +2309,7 @@ images and preserve transition captures, release and rollback.
 For fully changing images compare bounded preparation before the latch
 with the current single recording. Charge storage until the last GPU
 reader retires. Measure discarded work, input latency and presentation
-together. For [GPU policy](../desktop/compositor/display-composition-plan.md#phase-6--raise-gpu-clocks-for-work-that-needs-them)
+together. For [GPU policy](../desktop/compositor/display-composition-plan.md#phase-6--meet-deadlines-with-automatic-gpu-clocks)
 include sustained client updates without input, the first frame and
 lease expiry. Require power and idle measurements before changing policy.
 Backend replacement and desktop qualification still require their

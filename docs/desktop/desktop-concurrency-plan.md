@@ -218,7 +218,7 @@ owner. Select one production implementation.
 
 Keep the existing lease timing through the input migration. Preserve
 the ordered activity and authorized interaction signals needed to
-[measure GPU demand](compositor/display-composition-plan.md#phase-6--raise-gpu-clocks-for-work-that-needs-them)
+[measure GPU demand](compositor/display-composition-plan.md#phase-6--meet-deadlines-with-automatic-gpu-clocks)
 later. Input acquisition makes no display or power decisions.
 
 Preserve key, modifier, button, gesture, touch, tablet, device and pointer
