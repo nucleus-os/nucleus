@@ -1,8 +1,16 @@
 internal import NucleusSynchronization
 
-/// What a renderer tells the desktop, oldest first. Any thread adds to it,
-/// and the desktop hears it in a turn of its own, never inside the call that
-/// asked. Whoever still owes an answer keeps this alive.
+/// Where the desktop's requests of a renderer go. Each runs where the
+/// renderer lives, after everything asked of it before, and answers later if
+/// it answers at all.
+@MainActor
+package protocol RendererRequestQueue: AnyObject {
+    func post(_ request: @escaping @Sendable (CompositorRenderer) -> Void)
+}
+
+/// What the renderer and the display tell the desktop, oldest first. Any
+/// thread adds to it, and the desktop hears it in a turn of its own, never
+/// inside the call that asked. Whoever still owes an answer keeps this alive.
 @MainActor
 package final class RenderAnswers {
     private let waiting = Lock<[@MainActor () -> Void]>([])
@@ -21,8 +29,8 @@ package final class RenderAnswers {
         if first { wake() }
     }
 
-    /// Give every answer that waits now. One can ask the renderer for more,
-    /// whose answers wait for the next delivery.
+    /// Give every answer that waits now. One can ask for more, whose answers
+    /// wait for the next delivery.
     package func deliver() {
         let due = waiting.withLock { waiting in
             defer { waiting = [] }
@@ -34,4 +42,32 @@ package final class RenderAnswers {
     /// The last client buffers a renderer held go back when no turn is left
     /// to hear of them.
     isolated deinit { deliver() }
+}
+
+/// One answer the desktop waits for, which travels with the request from
+/// thread to thread. The first one given counts. A request that ends with
+/// whoever was to answer it gives the answer it was made with.
+final class OwedAnswer<Answer: Sendable>: Sendable {
+    private let answers: RenderAnswers
+    private let unanswered: Answer
+    private let hear: Lock<(@MainActor (Answer) -> Void)?>
+
+    init(
+        _ answers: RenderAnswers, unanswered: Answer, hear: @escaping @MainActor (Answer) -> Void
+    ) {
+        self.answers = answers
+        self.unanswered = unanswered
+        self.hear = Lock(hear)
+    }
+
+    func give(_ answer: Answer) {
+        let hear = hear.withLock { waiting in
+            defer { waiting = nil }
+            return waiting
+        }
+        guard let hear else { return }
+        answers.add { hear(answer) }
+    }
+
+    deinit { give(unanswered) }
 }

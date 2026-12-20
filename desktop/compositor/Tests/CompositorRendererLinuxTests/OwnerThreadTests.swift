@@ -7,16 +7,16 @@ import Testing
 /// The thread a renderer lives on runs what it is given in one order, and the
 /// desktop hears its answers in turns of its own. Each wait here ends with
 /// what it waits for; the limits only keep a failure from hanging.
-@Suite struct RenderThreadTests {
+@Suite struct OwnerThreadTests {
     /// Something that lives on the thread, as a renderer does.
     private actor Resident {
-        private let thread: RenderThread
+        private let thread: OwnerThread
         nonisolated var unownedExecutor: UnownedSerialExecutor {
             unsafe thread.asUnownedSerialExecutor()
         }
         private let log: ReleaseLog
 
-        init(on thread: RenderThread, log: ReleaseLog) {
+        init(on thread: OwnerThread, log: ReleaseLog) {
             self.thread = thread
             self.log = log
         }
@@ -52,7 +52,7 @@ import Testing
     @MainActor
     @Test func callsAndJobsRunInTheOrderTheyWereGiven() async throws {
         let log = ReleaseLog()
-        let thread = try #require(RenderThread(name: "nucleus-test"))
+        let thread = try #require(OwnerThread(name: "nucleus-test"))
         defer { thread.end() }
         let resident = Resident(on: thread, log: log)
         var expected: [String] = []
@@ -72,7 +72,7 @@ import Testing
     @MainActor
     @Test func whatACallHeldIsGoneWhenTheNextJobRuns() async throws {
         let log = ReleaseLog()
-        let thread = try #require(RenderThread(name: "nucleus-test"))
+        let thread = try #require(OwnerThread(name: "nucleus-test"))
         defer { thread.end() }
         let resident = Resident(on: thread, log: log)
         for round in 0..<100 {
@@ -87,7 +87,7 @@ import Testing
     /// An idle thread takes a turn, then sleeps until new work or what the
     /// turn named.
     @Test func anIdleThreadTurnsWhenWhatItWaitsForIsReady() throws {
-        let thread = try #require(RenderThread(name: "nucleus-test"))
+        let thread = try #require(OwnerThread(name: "nucleus-test"))
         defer { thread.end() }
         var ends: [Int32] = [-1, -1]
         try #require(unsafe pipe2(&ends, O_CLOEXEC | O_NONBLOCK) == 0)
@@ -129,9 +129,9 @@ import Testing
     /// what lives on it, and takes nothing with it.
     @Test func anEndedThreadFinishesAndGoes() throws {
         let log = ReleaseLog()
-        weak var released: RenderThread?
+        weak var released: OwnerThread?
         do {
-            let thread = try #require(RenderThread(name: "nucleus-test"))
+            let thread = try #require(OwnerThread(name: "nucleus-test"))
             released = thread
             let resident = Resident(on: thread, log: log)
             for round in 0..<10 { resident.post("call \(round)") }
@@ -155,7 +155,7 @@ import Testing
         let wakes = Lock(0)
         let answers = RenderAnswers { wakes.withLock { $0 += 1 } }
         let log = ReleaseLog()
-        let thread = try #require(RenderThread(name: "nucleus-test"))
+        let thread = try #require(OwnerThread(name: "nucleus-test"))
         defer { thread.end() }
         let resident = Resident(on: thread, log: log)
         var heard: [Int] = []
@@ -182,11 +182,52 @@ import Testing
         #expect(wakes.withLock { $0 } == 2)
     }
 
+    /// What a `ThreadOwner` keeps for a test.
+    private final class Kept: ThreadResident {
+        private let released: @Sendable () -> Void
+        init(_ released: @escaping @Sendable () -> Void) { self.released = released }
+        deinit { released() }
+        func turn() -> OwnerThread.Wait { .init() }
+    }
+
+    /// Every request is answered once: by the first who answers it, or with
+    /// what it was made with when it ends with the thread it went to. It can
+    /// pass through two threads on its way.
+    @MainActor
+    @Test func everyRequestIsAnsweredOnceAlsoByAnOwnerThatEnded() async throws {
+        let log = ReleaseLog()
+        let answers = RenderAnswers(wake: {})
+        let first = try #require(
+            await ThreadOwner.start(named: "nucleus-test") { Kept(log.handler("first")) })
+        let second = try #require(
+            await ThreadOwner.start(named: "nucleus-test") { Kept(log.handler("second")) })
+        var heard: [Int] = []
+        func ask(_ request: Int) {
+            let answer = OwedAnswer(answers, unanswered: -request) { heard.append($0) }
+            first.post { _ in
+                second.post { _ in
+                    answer.give(request)
+                    answer.give(0)
+                }
+            }
+        }
+        for request in 1...100 { ask(request) }
+        // An owner that ends did everything asked of it before.
+        await first.end()
+        for request in 101...200 { ask(request) }
+        await second.end()
+        #expect(log.released == ["first", "second"])
+        await first.end()
+        answers.deliver()
+        #expect(heard.sorted() == (101...200).map { -$0 }.reversed() + Array(1...100))
+        #expect(await first.run { _ in true } == nil)
+    }
+
     /// The last answers are heard when no turn is left, wherever their last
     /// holder lets go.
     @MainActor
     @Test func answersThatNoTurnHeardAreHeardWithTheLastHolder() async throws {
-        let thread = try #require(RenderThread(name: "nucleus-test"))
+        let thread = try #require(OwnerThread(name: "nucleus-test"))
         defer { thread.end() }
         await withCheckedContinuation { heard in
             let answers = RenderAnswers(wake: {})

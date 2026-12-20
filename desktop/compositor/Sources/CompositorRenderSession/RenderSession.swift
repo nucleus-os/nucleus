@@ -9,7 +9,6 @@ import Glibc
     private var closeDevice: ((Int32) -> Void)?
 
     package private(set) var fd: Int32 = -1
-    package private(set) var generation: UInt64 = 0
 
     package init() {}
 
@@ -27,8 +26,6 @@ import Glibc
         guard let openDevice = unsafe openDevice else { return -1 }
         let opened = unsafe openDevice(path)
         guard opened >= 0 else { return -1 }
-        generation &+= 1
-        if generation == 0 { generation = 1 }
         fd = opened
         return opened
     }

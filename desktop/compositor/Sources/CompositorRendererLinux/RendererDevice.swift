@@ -153,9 +153,9 @@ package enum OutputAttachFailure: Error, Sendable, Equatable, CustomStringConver
 }
 
 /// Result of a nonblocking KMS lifetime transition. Draining is not an error:
-/// the compositor keeps the DRM fd in its reactor and retries after the kernel
-/// retires the outstanding presentation state. This covers both an explicitly
-/// tracked page flip and an atomic disable rejected with `EBUSY`.
+/// whoever asked tries again after the kernel retired the outstanding
+/// presentation state. This covers both an explicitly tracked page flip and an
+/// atomic disable rejected with `EBUSY`.
 package enum RendererRetirementResult: Sendable, Equatable {
     case complete
     case draining
@@ -163,16 +163,16 @@ package enum RendererRetirementResult: Sendable, Equatable {
 }
 
 enum DrmBackendState {
+    /// Outputs can attach, and none shows a frame before a topology was
+    /// applied.
     case resuming
-    case active(OutputTopologySnapshot)
+    case active
+    /// The display gives up its outputs.
     case pausing
     case inactive
-    case failed(String)
 
-    var admitsPresentation: Bool {
-        if case .active = self { return true }
-        return false
-    }
+    var admitsPresentation: Bool { self == .active }
+    var admitsChanges: Bool { self == .active || self == .resuming }
 }
 
 /// The DRM renderer's log: bring-up and topology facts at info, per-frame
@@ -218,9 +218,12 @@ package enum DisplayBringUpFailure: Error, Equatable, CustomStringConvertible {
     /// The display device is not the render GPU's, and the render GPU copies
     /// into no linear buffer, the one layout both devices share.
     case renderCopiesIntoNoLinearBuffer(display: String, render: String)
+    /// The system has no thread left to give.
+    case noThread
 
     package var description: String {
         switch self {
+        case .noThread: "the system has no thread left for the renderer and the display"
         case .noRenderer(let renderNode): "no renderer came up on \(renderNode)"
         case .noGBM(let device): "GBM is unavailable on \(device)"
         case .displayImportsNoBuffers(let display, let render):
@@ -233,15 +236,15 @@ package enum DisplayBringUpFailure: Error, Equatable, CustomStringConvertible {
 
 @MainActor
 extension DRMScanoutPresenter {
-    /// Bring up a renderer on the render node `renderPath`, on a thread of its
-    /// own, and KMS presentation of its frames on the primary node `displayFd`
-    /// at `displayPath`, which the presenter adopts. `close` ends that node on
-    /// the main actor, after the last object using it is released: once `end`
-    /// returned and the presenter is gone, or when bring-up fails. When the
-    /// renderer's GPU is not the display device's own, each frame is copied
+    /// Bring up a renderer on the render node `renderPath` and KMS presentation
+    /// of its frames on the primary node `displayFd` at `displayPath`, which
+    /// the presenter adopts, each on a thread of its own. `close` ends that
+    /// node on the main actor, after the last object using it is released: once
+    /// `end` returned and the presenter is gone, or when bring-up fails. When
+    /// the renderer's GPU is not the display device's own, each frame is copied
     /// into a linear DMA-BUF the display device imports.
     ///
-    /// `answers` carries what the renderer has to say without being asked.
+    /// `answers` carries what the renderer and the display have to say.
     package static func create(
         renderPath: String, enableValidation: Bool, resourceHost: SwiftResourceHost,
         asyncRenderWakeSink: any AsyncRenderWakeSink, answers: RenderAnswers,
@@ -254,7 +257,8 @@ extension DRMScanoutPresenter {
         let displayGbm = GbmDeviceLifetime(drm: device)
         let gemHandles = GemHandleTable(device: device)
         let policy = DisplayDriverPolicy(display: device)
-        let owner = try await RenderOwner.start { () throws(DisplayBringUpFailure) in
+        let renderer = try await RenderOwner.start(named: "nucleus-render") {
+            () throws(DisplayBringUpFailure) in
             guard
                 let renderer = CompositorRenderer.create(
                     renderNode: renderPath, enableValidation: enableValidation,
@@ -269,21 +273,27 @@ extension DRMScanoutPresenter {
             renderer.presenter = frames
             return frames
         }
-        guard let owner, let displayGbm,
-            let (identity, allocation) = await owner.run({
+        guard let renderer, let displayGbm,
+            let (identity, allocation) = await renderer.run({
                 ($0.renderer.identity, $0.allocation)
             })
-        else { throw .noRenderer(renderNode: renderPath) }
+        else { throw .noThread }
         let caps = DrmCapabilities.discover(fd: device.fileDescriptor)
+        let display = await DisplayOwner.start(named: "nucleus-display") {
+            DRMDisplayDevice(
+                device: device, gbm: displayGbm, caps: caps, driverPolicy: policy)
+        }
+        guard let display else {
+            await renderer.end()
+            throw .noThread
+        }
         rendererDrmLog.info(
             "display device ready scanout=\(allocation.name) "
                 + "kernel_timestamp_monotonic=\(caps.timestampMonotonic)")
         return DRMScanoutPresenter(
-            display: DRMDisplayDevice(
-                device: device, gbm: displayGbm, caps: caps, gemHandles: gemHandles,
-                driverPolicy: policy),
-            renderer: owner, identity: identity,
-            copiesFrames: allocation.crossesDevices, answers: answers)
+            display: display, renderer: renderer, device: device, identity: identity,
+            copiesFrames: allocation.crossesDevices, clientStorage: policy.storage,
+            answers: answers)
     }
 }
 
@@ -328,6 +338,13 @@ extension ScanoutAllocation {
 }
 
 extension DrmDeviceLifetime {
+    /// The `dev_t` of the node.
+    var deviceID: UInt64? {
+        var status = stat()
+        guard unsafe fstat(fileDescriptor, &status) == 0 else { return nil }
+        return UInt64(status.st_rdev)
+    }
+
     /// Whether `render`, a render node, is this primary node's own GPU.
     func rendersOn(_ render: DrmDeviceLifetime) -> Bool {
         var renderStat = stat()

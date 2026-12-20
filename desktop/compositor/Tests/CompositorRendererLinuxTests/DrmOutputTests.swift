@@ -48,7 +48,7 @@ import Testing
             requiresTest: true)
         var calls = 0
         let result = output.submit(
-            proposed, retaining: Frame(), cursor: Frame(), authorized: { true }
+            proposed, retaining: Frame(), cursor: Frame()
         ) {
             state, flags, testing in
             calls += 1
@@ -63,7 +63,7 @@ import Testing
         #expect(calls == 2)
         #expect(output.lastAttempt == "commit")
         let failedTest = output.submit(
-            proposed, retaining: Frame(), cursor: nil, authorized: { true }
+            proposed, retaining: Frame(), cursor: nil
         ) {
             _, _, testing in
             #expect(testing)
@@ -73,18 +73,6 @@ import Testing
         #expect(output.lastAttempt == "test")
         #expect(front != nil)
         #expect(!output.notePageFlipComplete())
-        var authorized = true
-        let stale = output.submit(
-            proposed, retaining: Frame(), cursor: Frame(), authorized: { authorized }
-        ) {
-            _, _, testing in
-            #expect(testing)
-            authorized = false
-            return 0
-        }
-        #expect(stale == -EBUSY)
-        #expect(output.lastAttempt == "authorization")
-        #expect(front != nil)
         #expect(!output.pageFlipPending)
     }
 
@@ -100,7 +88,7 @@ import Testing
                 requiresTest: false)
             var calls = 0
             let result = output.submit(
-                proposed, retaining: Frame(), cursor: Frame(), authorized: { true }
+                proposed, retaining: Frame(), cursor: Frame()
             ) {
                 state, flags, testing in
                 calls += 1

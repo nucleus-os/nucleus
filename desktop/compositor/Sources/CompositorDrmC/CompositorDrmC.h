@@ -17,7 +17,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <unistd.h>
-/* The render thread's wake, which Swift's Glibc module leaves out. */
+/* An owner thread's wake, which Swift's Glibc module leaves out. */
 #include <sys/eventfd.h>
 #include <sys/ioctl.h>
 
@@ -59,13 +59,13 @@ typedef void (*nucleus_drm_page_flip_cb)(void *user_data, uint64_t timestamp_ns,
  * `drmEventContext` dispatches through bare C function pointers that cannot
  * capture context, so this builds the context with a file-static trampoline and
  * routes every page-flip completion to the single `cb` (a Swift @convention(c)
- * function) with the event's `user_data`. Synchronous and single-threaded: the
- * current callback is stashed only for the duration of the drmHandleEvent call.
- * Returns drmHandleEvent's result (0 on success). Caller must ensure the fd is
- * readable first (see nucleus_drm_fd_poll_readable) — drmHandleEvent reads the
- * fd and would block on an empty blocking fd.
+ * function) with the event's `user_data`. The callback runs inside the call, on
+ * the calling thread, which alone stashes it meanwhile: each display device
+ * drains its own descriptor on a thread of its own. Returns drmHandleEvent's
+ * result (0 on success). The caller polls the fd first: drmHandleEvent reads it
+ * and would block on an empty blocking fd.
  */
-static nucleus_drm_page_flip_cb g_nucleus_drm_page_flip_cb;
+static __thread nucleus_drm_page_flip_cb g_nucleus_drm_page_flip_cb;
 
 static void nucleus_drm__page_flip2(int fd, unsigned int sequence,
                                     unsigned int tv_sec, unsigned int tv_usec,
@@ -87,20 +87,6 @@ static inline int nucleus_drm_handle_event(int fd, nucleus_drm_page_flip_cb cb) 
     int rc = drmHandleEvent(fd, &ctx);
     g_nucleus_drm_page_flip_cb = (nucleus_drm_page_flip_cb)0;
     return rc;
-}
-
-/*
- * Non-blocking readability probe for the DRM event fd. Returns 1 when a read
- * would not block (events pending), 0 otherwise. Lets the Swift event pump avoid
- * blocking inside drmHandleEvent when there is nothing to drain.
- */
-static inline int nucleus_drm_fd_poll_readable(int fd) {
-    struct pollfd p;
-    p.fd = fd;
-    p.events = POLLIN;
-    p.revents = 0;
-    int rc = poll(&p, 1, 0);
-    return (rc > 0 && (p.revents & POLLIN)) ? 1 : 0;
 }
 
 /*

@@ -1554,8 +1554,9 @@ thread did not stall in any of the four traces checked. If a later trace
 shows it there, look at the processor and its interrupts before the
 reactor.
 
-**Decision.** A thread that owns a deadline waits for its own events. Give
-the display owner its own ring and wait, with no dispatch source between.
+**Decision.** A thread that owns a deadline waits for its own events, with
+no dispatch source between. The [display's thread](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
+sleeps on the DRM device itself.
 
 ##### Staging destruction at output idle
 

@@ -347,7 +347,7 @@ var sanitized = []struct {
 	{sanitizer: "address", name: "compositor-wayland-lifetime", product: "CompositorWaylandRuntimeTests", suite: "WaylandProtocolConformanceTests"},
 	{sanitizer: "address", name: "compositor-wayland-release", product: "CompositorWaylandRuntimeTests", suite: "WaylandRuntimeReleaseTests"},
 	{sanitizer: "address", name: "compositor-seat-open-failure", product: "CompositorInputTests", suite: "SeatSessionOwnershipTests"},
-	{sanitizer: "address", name: "compositor-drm-lifecycle", product: "CompositorRenderRuntimeTests", suite: "RendererRetirementCoordinatorTests"},
+	{sanitizer: "address", name: "compositor-drm-lifecycle", product: "CompositorRendererLinuxTests", suite: "DrmOutputTests"},
 	{sanitizer: "address", name: "shell-transfer-lifetime", product: "WindowClientPasteboardIntegrationTests", suite: "NucleusPlatformTransportStressTests"},
 	{sanitizer: "address", name: "vulkan-borrows", product: "VulkanTests", suite: "VulkanBorrowTests"},
 	{sanitizer: "undefined", name: "vulkan-borrows", product: "VulkanTests", suite: "VulkanBorrowTests"},
@@ -358,7 +358,7 @@ var sanitized = []struct {
 	{sanitizer: "undefined", name: "compositor-wayland-release", product: "CompositorWaylandRuntimeTests", suite: "WaylandRuntimeReleaseTests"},
 	{sanitizer: "undefined", name: "shell-wire-boundaries", product: "WindowClientInputIntegrationTests", suite: "NucleusDesktopTextInputWireTests"},
 	{sanitizer: "thread", name: "vulkan-ownership", product: "VulkanTests", suite: "VulkanOwnershipTests"},
-	{sanitizer: "thread", name: "compositor-render-thread", product: "CompositorRendererLinuxTests", suite: "RenderThreadTests"},
+	{sanitizer: "thread", name: "compositor-owner-thread", product: "CompositorRendererLinuxTests", suite: "OwnerThreadTests"},
 	{sanitizer: "thread", name: "wayland-resource-ownership", product: "WaylandServerTests", suite: "WaylandResourceOwnershipTests"},
 	{sanitizer: "thread", name: "harnesses", executables: []string{
 		"CoreThreadSanitizerHarness", "LinuxThreadSanitizerHarness",
@@ -473,7 +473,7 @@ func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOS
 		testlane.Lane{
 			Name: "test.gpu-drm." + role.Linux, Build: linux(test),
 			Suites:    []string{"CompositorRendererLinuxTests", "LinuxHostIntegrationTests"},
-			Selection: task.TestSelection{Filters: []string{"gpuDRM_"}}, RenderNode: true, VirtualDisplay: 1,
+			Selection: task.TestSelection{Filters: []string{"gpuDRM_"}}, RenderNode: true, VirtualDisplay: 2,
 			Hardware: "a GPU's DRM render node and the test seat's virtual displays",
 			// kitty is the real client window motion runs against.
 			Tools: []string{"mesa-vulkan-drivers", "vulkan-validationlayers", "kitty"},

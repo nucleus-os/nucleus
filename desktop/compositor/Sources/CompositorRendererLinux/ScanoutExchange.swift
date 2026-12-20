@@ -4,11 +4,12 @@ internal import NucleusGraphics
 internal import NucleusRendering
 internal import Renderer
 
-// Everything that passes between the two halves of DRM presentation. The
-// `ScanoutRenderer` draws the frames an output shows, and the
-// `DRMDisplayDevice` puts them on its planes. Neither calls the other: the
-// `DRMScanoutPresenter` carries these values between them, each a fact that
-// no longer changes or a shared owner of something that does not.
+// Everything that passes between the threads of DRM presentation. The
+// `ScanoutRenderer` draws the frames an output shows on one, the
+// `DRMDisplayDevice` puts them on its planes on another, and the
+// `DRMScanoutPresenter` asks both for the desktop. Neither of the two knows
+// the other: what crosses is these values, each a fact that no longer changes
+// or a shared owner of something that does not.
 
 /// What an output's display can show, fixed while its binding lasts.
 struct DisplayPlaneFacts: Sendable {
@@ -19,6 +20,56 @@ struct DisplayPlaneFacts: Sendable {
     let colorPipelines: DrmPlaneColorPipelines?
     /// The bits per component its link carries.
     let linkBitsPerComponent: Int
+}
+
+/// A new binding of an output to make.
+struct BindingRequest: Sendable {
+    let outputID: UInt64
+    /// The name of the binding. No other ever has it.
+    let generation: UInt64
+    let assignment: DrmPipelineAssignment
+    let mode: DrmModeInfo
+    /// The connector reports variable refresh.
+    let vrrCapable: Bool
+    let attachment: OutputAttachment
+}
+
+/// A binding the display made. It shows nothing yet, and the display keeps it
+/// until it is attached or discarded.
+struct PreparedBinding: Sendable {
+    let outputID: UInt64
+    let generation: UInt64
+    let width: UInt32
+    let height: UInt32
+    let planes: DisplayPlaneFacts
+    /// Nil where the output has no cursor plane.
+    let cursorPlane: CursorPlaneSize?
+    let vrrCapable: Bool
+    /// Its frames can be captured as the controller scans them out.
+    let writesBack: Bool
+    /// The bits per component its connector can be told to carry; nil where
+    /// the driver alone decides.
+    let linkLimit: Int?
+    /// The pipeline it drives, for the log.
+    let description: String
+}
+
+/// A change to several outputs that the device takes in one modeset or not at
+/// all.
+struct DeviceModeset: Sendable {
+    /// A prepared binding and the buffer it shows first.
+    struct Shown: Sendable {
+        let outputID: UInt64
+        let generation: UInt64
+        let buffer: OutputBufferPool<ScanoutSlot>.Reservation
+        /// Signals once the buffer is drawn. A test needs none.
+        var drawn: SyncFile?
+    }
+
+    /// The outputs that show nothing afterwards.
+    var disabled: Set<UInt64> = []
+    /// The bindings that replace their outputs'.
+    var shown: [Shown] = []
 }
 
 /// The buffers a new binding of an output needs.
@@ -112,11 +163,31 @@ struct ScanoutDrawing: Sendable {
     var telemetry: RenderFrameTelemetry?
 }
 
+/// What the commit of a frame shows besides it, settled when the frame was
+/// asked for.
+struct FrameCommit: Sendable {
+    let cursor: CursorPlan
+    /// The image on the screen holds a cursor that this commit moves to the
+    /// plane.
+    let takesCursorFromImage: Bool
+    /// One client's window fills the output, whose cadence variable refresh
+    /// follows.
+    let clientFillsOutput: Bool
+}
+
 /// The display's answer to an offer.
 enum ScanoutAnswer: Sendable {
     case accepted(AcceptedScanout)
-    /// Nothing about the output changed, for the reason given.
-    case refused(String)
+    /// Nothing about the output changed.
+    case refused(ScanoutRefusal)
+}
+
+struct ScanoutRefusal: Sendable {
+    /// One of a closed set, none of which names a client.
+    let reason: String
+    /// The cursor's plane does not take its image, so the next frame has to
+    /// hold it.
+    var rejectsCursorPlane = false
 }
 
 /// A commit the kernel accepted.
@@ -126,6 +197,31 @@ struct AcceptedScanout: Sendable {
     let acceptedNs: UInt64
     /// Whether the commit shows the pointer on its own plane.
     let showsCursorOnPlane: Bool
+    /// Whether the output still drives variable refresh. It stops where only
+    /// a fixed rate is accepted.
+    let drivesVariableRefresh: Bool
+}
+
+/// The display's answer to a commit of a cursor plane alone.
+enum CursorAnswer: Sendable, Equatable {
+    case accepted
+    case refused(rejectsPlane: Bool)
+}
+
+/// What the display says without being asked.
+enum DisplayReport: Sendable {
+    /// A frame it accepted is on the screen.
+    case flipped(ScanoutFlip)
+    /// A commit of the cursor plane alone, named as it was asked for, is on
+    /// the screen. The time is nil when the kernel reported none a
+    /// presentation can carry.
+    case cursorFlipped(
+        commit: UInt64, outputID: UInt64, generation: UInt64, time: ScanoutFlip.Time?)
+    /// A frame carries the capture, or it came to nothing. No later frame is
+    /// for it.
+    case captureTaken(capture: UInt64, outputID: UInt64)
+    /// The device is gone and flips nothing more.
+    case lost
 }
 
 /// The flip of an accepted frame.

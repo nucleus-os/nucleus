@@ -1,8 +1,8 @@
 // Swift DRM page-flip / vblank event drain over real libdrm.
 //
-// The reactor registers the DRM device fd for readability; on readiness Swift
-// drains the fd through libdrm's `drmHandleEvent` via the CompositorDrmC façade and
-// applies each page-flip completion synchronously.
+// The thread the display device lives on waits for the DRM descriptor. Once it
+// is readable, Swift drains it through libdrm's `drmHandleEvent` via the
+// CompositorDrmC façade and applies each page-flip completion at once.
 //
 // libdrm's `drmEventContext` callbacks are bare C function pointers that can't
 // capture context, so the per-output context travels as the atomic commit's
@@ -12,6 +12,7 @@
 // handler with (timestamp, sequence, crtc_id).
 
 import CompositorDrmC
+import Glibc
 
 /// A page-flip / vblank completion drained from the DRM fd.
 struct DrmPageFlipEvent: Sendable, Equatable {
@@ -23,13 +24,13 @@ struct DrmPageFlipEvent: Sendable, Equatable {
 /// Per-output context carried as an atomic commit's `user_data` and recovered on
 /// flip completion. Ownership is a borrowed handoff: `commitUserData()` does not
 /// add an ARC retain. The owning output keeps the token alive while attached, and
-/// the `DRMDisplayDevice` keeps those of replaced bindings until DRM-device
-/// teardown. That device-close lifetime barrier is what makes late
+/// the `DRMDisplayDevice` keeps those of replaced bindings until it ends, after
+/// which nothing drains the descriptor. That lifetime barrier is what makes late
 /// kernel callbacks safe; retired tokens must never be trimmed before it.
-final class DrmPageFlipToken: Sendable {
-    let onFlip: @MainActor @Sendable (DrmPageFlipEvent) -> Void
+final class DrmPageFlipToken {
+    let onFlip: (DrmPageFlipEvent) -> Void
 
-    init(onFlip: @escaping @MainActor @Sendable (DrmPageFlipEvent) -> Void) {
+    init(onFlip: @escaping (DrmPageFlipEvent) -> Void) {
         self.onFlip = onFlip
     }
 
@@ -52,33 +53,22 @@ func drmPageFlipTrampoline(
     guard let userData = unsafe userData else { return }
     let token = unsafe Unmanaged<DrmPageFlipToken>
         .fromOpaque(userData).takeUnretainedValue()
-    let event = DrmPageFlipEvent(timestampNs: timestampNs, sequence: sequence, crtcId: crtcId)
-    MainActor.assumeIsolated { token.onFlip(event) }
+    token.onFlip(DrmPageFlipEvent(timestampNs: timestampNs, sequence: sequence, crtcId: crtcId))
 }
 
-/// Drains DRM events from the device fd through libdrm. Single-threaded: drive
-/// it from the reactor on DRM-fd readability.
-@MainActor enum DrmEventPump {
-    /// True when the DRM fd has events to drain (a non-blocking readability
-    /// probe). `drmHandleEvent` reads the fd, so callers must gate on this to
-    /// avoid blocking on an empty fd.
-    static func isReadable(fd: Int32) -> Bool {
-        nucleus_drm_fd_poll_readable(fd) == 1
-    }
-
-    /// Drain and dispatch all pending page-flip completions. Returns false if
-    /// libdrm reported an error. Each completion routes through the commit's
-    /// `DrmPageFlipToken`.
-    @discardableResult
-    static func dispatch(fd: Int32) -> Bool {
-        unsafe nucleus_drm_handle_event(fd, drmPageFlipTrampoline) == 0
-    }
-
-    /// Drain only when the fd is readable (the reactor-readiness path); a no-op
-    /// when nothing is pending. Returns true when a drain ran successfully.
-    @discardableResult
-    static func dispatchIfReady(fd: Int32) -> Bool {
-        guard isReadable(fd: fd) else { return false }
-        return dispatch(fd: fd)
+/// Drains DRM events from the device fd through libdrm. Only the owner of the
+/// device calls it: libdrm runs the callbacks inside the call.
+enum DrmEventPump {
+    /// Dispatch every pending page-flip completion, each through its commit's
+    /// `DrmPageFlipToken`. Never waits. Returns false once the device has no
+    /// more to say, as one that was unplugged does.
+    static func drain(fd: Int32) -> Bool {
+        var ready = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+        guard unsafe poll(&ready, 1, 0) > 0 else { return true }
+        guard ready.revents & Int16(POLLIN) != 0 else { return false }
+        // `drmHandleEvent` reads the descriptor and would wait on an empty one.
+        guard unsafe nucleus_drm_handle_event(fd, drmPageFlipTrampoline) != 0 else { return true }
+        let code = rendererErrno()
+        return code == EINTR || code == EAGAIN
     }
 }

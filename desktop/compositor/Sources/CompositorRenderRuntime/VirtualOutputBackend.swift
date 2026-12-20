@@ -216,6 +216,9 @@ package final class VirtualOutputBackend: OutputBackend {
     /// Whether `configure` and `attach` wait for `answerChange` before they do
     /// anything, as they wait for a renderer that is busy.
     package var holdsChanges = false
+    /// Whether `retire` waits for `answerChange` before it answers, as it
+    /// waits for a display that is busy.
+    package var holdsRetirements = false
     private var heldChanges: [CheckedContinuation<Void, Never>] = []
 
     /// Whether a change waits for its answer.
@@ -224,8 +227,8 @@ package final class VirtualOutputBackend: OutputBackend {
     /// Let the oldest held change go ahead.
     package func answerChange() { heldChanges.removeFirst().resume() }
 
-    private func awaitAnswer() async {
-        guard holdsChanges else { return }
+    private func awaitAnswer(_ isHeld: Bool) async {
+        guard isHeld else { return }
         await withCheckedContinuation { heldChanges.append($0) }
     }
 
@@ -396,7 +399,13 @@ package final class VirtualOutputBackend: OutputBackend {
             })
     }
 
-    package func retire(_ outputIDs: Set<UInt64>) -> RendererRetirementResult {
+    package func retire(_ outputIDs: Set<UInt64>) async -> RendererRetirementResult {
+        let result = retireNow(outputIDs)
+        await awaitAnswer(holdsRetirements)
+        return result
+    }
+
+    private func retireNow(_ outputIDs: Set<UInt64>) -> RendererRetirementResult {
         let result = nextRetirement
         nextRetirement = .complete
         guard case .complete = result else { return result }
@@ -422,7 +431,7 @@ package final class VirtualOutputBackend: OutputBackend {
     package func attach(
         _ output: ConnectedOutput, _ attachment: OutputAttachment
     ) async throws(OutputAttachFailure) {
-        await awaitAnswer()
+        await awaitAnswer(holdsChanges)
         let install = try prepare(output, attachment)
         install()
     }
@@ -460,7 +469,7 @@ package final class VirtualOutputBackend: OutputBackend {
     package func configure(
         _ changes: OutputDeviceChanges, testing: Bool
     ) async -> RendererRetirementResult {
-        await awaitAnswer()
+        await awaitAnswer(holdsChanges)
         guard changes.generation == proposalGeneration,
             changes.adjust.allSatisfy({ attached[$0.output.id] != nil })
         else { return .failed }
@@ -479,7 +488,7 @@ package final class VirtualOutputBackend: OutputBackend {
             return .failed
         }
         if !retiring.isEmpty {
-            let result = retire(retiring)
+            let result = retireNow(retiring)
             guard result == .complete else { return result }
         }
         for install in installations { install() }

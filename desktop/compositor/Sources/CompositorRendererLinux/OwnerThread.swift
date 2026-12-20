@@ -3,7 +3,8 @@ import Glibc
 internal import NucleusSynchronization
 import Tracy
 
-/// The thread a renderer lives on, as the executor of the actor that owns it.
+/// The thread a renderer or a display device lives on, as the executor of the
+/// actor that owns it.
 ///
 /// It runs what it is given in the order given, whoever gives it: an actor's
 /// jobs and plain closures share one queue. With nothing left to run it sleeps
@@ -12,7 +13,7 @@ import Tracy
 /// LIFETIME: the running thread retains this, so the last job it runs can be
 /// the one that releases the actor. `end` lets the thread go once everything
 /// given to it ran.
-@safe final class RenderThread: SerialExecutor {
+@safe final class OwnerThread: SerialExecutor {
     /// What ends a sleep besides new work.
     struct Wait: Sendable {
         /// Descriptors that turn readable.
@@ -57,7 +58,7 @@ import Tracy
         let created = unsafe pthread_create(
             &thread, nil,
             { thread in
-                unsafe Unmanaged<RenderThread>.fromOpaque(thread!).takeRetainedValue().main()
+                unsafe Unmanaged<OwnerThread>.fromOpaque(thread!).takeRetainedValue().main()
                 return nil
             }, retained.toOpaque())
         guard created == 0 else {

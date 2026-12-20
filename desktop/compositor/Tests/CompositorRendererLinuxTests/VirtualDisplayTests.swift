@@ -17,7 +17,7 @@ import Testing
 // composed, not what the renderer meant to draw.
 @MainActor
 @Suite(.serialized) struct VirtualDisplayTests {
-    /// What the renderer says unasked, heard in `serve`.
+    /// What the renderer and the display say, heard in `serve`.
     let answers = RenderAnswers(wake: {})
 
     func virtualDisplay() async throws -> (
@@ -31,8 +31,7 @@ import Testing
         return (presenter, store, try await attachOutput(of: presenter))
     }
 
-    /// Present what a renderer draws, on a thread of its own, on the display
-    /// device `displayNode`.
+    /// Present what a renderer draws on the display device `displayNode`.
     private func makePresenter(
         on displayNode: String
     ) async throws -> (DRMScanoutPresenter, RetainedTreeStore) {
@@ -47,26 +46,66 @@ import Testing
         return (presenter, RetainedTreeStore(resourceHost: resourceHost))
     }
 
-    /// Hear the display's events and the renderer's answers until `done`, as
-    /// the session's loop does.
-    func serve(_ presenter: DRMScanoutPresenter, until done: () -> Bool) {
+    /// Hear the renderer's and the display's answers until `done`, as the
+    /// session's loop does.
+    func serve(until done: () -> Bool) {
         let deadline = ContinuousClock.now.advanced(by: .seconds(5))
         while !done(), ContinuousClock.now < deadline {
-            presenter.display.handleEvents()
             answers.deliver()
             usleep(1_000)
         }
     }
 
+    /// Ask `presenter` for the scene in `store` as it is now on `id`, and wait
+    /// for the reply.
+    func show(
+        _ id: UInt64, of store: RetainedTreeStore, on presenter: DRMScanoutPresenter,
+        cursor: OutputCursor? = nil
+    ) throws -> OutputRenderResult {
+        var result: OutputRenderResult?
+        try presenter.renderOutput(id, of: store, cursor: cursor) { result = $0 }
+        serve { result != nil }
+        return try requireValue(result, "the request for a frame had no reply")
+    }
+
     /// Attach the device's first output at its preferred mode.
     private func attachOutput(of presenter: DRMScanoutPresenter) async throws -> ConnectedOutput {
-        let display = presenter.display
+        try await attachOutputs(of: presenter, limit: 1)[0]
+    }
+
+    /// Attach up to `limit` of the device's outputs at their preferred modes,
+    /// all showing one place.
+    private func attachOutputs(
+        of presenter: DRMScanoutPresenter, limit: Int = .max
+    ) async throws -> [ConnectedOutput] {
         let proposal = try requireValue(
-            display.proposeTopology(), "the virtual display proposed no topology")
-        let output = try requireValue(proposal.outputs.first, "the virtual display has no output")
-        try await presenter.attach(output, Self.attachment(of: output))
-        display.commitTopology(generation: proposal.generation, appliedOutputIDs: [output.id])
-        return output
+            presenter.proposeTopology(), "the virtual display proposed no topology")
+        try requireTrue(!proposal.outputs.isEmpty, "the virtual display has no output")
+        let outputs = Array(proposal.outputs.prefix(limit))
+        for output in outputs {
+            try await presenter.attach(output, Self.attachment(of: output))
+        }
+        presenter.commitTopology(
+            generation: proposal.generation, appliedOutputIDs: Set(outputs.map(\.id)))
+        return outputs
+    }
+
+    /// Commit `offer` to its display as a frame without a cursor, and have the
+    /// renderer hear the answer.
+    private func commit(
+        _ offer: ScanoutOffer, on presenter: DRMScanoutPresenter,
+        _ prepare: @Sendable (DRMDisplayDevice) throws -> Void = { _ in }
+    ) async throws -> ScanoutAnswer {
+        let answer = try await presenter.onDisplay { device in
+            try prepare(device)
+            return device.show(
+                offer,
+                as: FrameCommit(
+                    cursor: .hidden, takesCursorFromImage: false, clientFillsOutput: false))
+        }
+        let isAccepted = if case .accepted = answer { true } else { false }
+        presenter.renderer.post { $0.settle(offer, accepted: isAccepted) }
+        return answer
     }
 
     /// `output` alone at its preferred mode, a point for each pixel.
@@ -117,13 +156,13 @@ import Testing
             }
             var captured: WritebackFrame??
             try requireTrue(
-                presenter.display.captureNextScannedOutFrame(outputID: output.id) {
+                presenter.captureNextScannedOutFrame(outputID: output.id) {
                     captured = .some($0)
                 }, "no writeback")
-            let result = try await presenter.renderOutput(output.id, of: store)
+            let result = try show(output.id, of: store, on: presenter)
             let sample = try requireValue(result.telemetry, "no composition")
             #expect(sample.shadowRepaintCount == (step == 0 || step == 3 ? 1 : 0))
-            serve(presenter) { captured != nil }
+            serve { captured != nil }
             let image = try requireValue(captured ?? nil, "no shadow frame")
             if step == 4 {
                 #expect(image.rgb(x: 48, y: 48) == 0x00FF00)
@@ -141,7 +180,6 @@ import Testing
 
     @Test func gpuDRM_framesRenderedOnTheGPUScanOutOnAVirtualDisplay() async throws {
         let (presenter, store, output) = try await virtualDisplay()
-        let display = presenter.display
         let id = output.id
         let width = Float(output.preferredMode.pixelWidth)
         let height = Float(output.preferredMode.pixelHeight)
@@ -169,14 +207,14 @@ import Testing
         // flip, as a capture of a running output does.
         var presented = 0
         presenter.onOutputFlipped = { _ in presented += 1 }
-        let first = try await presenter.renderOutput(id, of: store)
+        let first = try show(id, of: store, on: presenter)
         try #require(first.outcome == .submitted, "the first frame did not submit")
-        serve(presenter) { presented > 0 }
+        serve { presented > 0 }
         try requireTrue(presented == 1, "the first frame never flipped")
 
         // Reject two recordings before the next real commit. Both must
         // get the spare slot, including its PRIME destination.
-        let binding = try requireValue(display.bindings[id], "missing binding")
+        let generation = try requireValue(presenter.outputs[id], "missing binding").generation
         let cancel: @Sendable (ScanoutRenderer) throws -> UInt32 = { frames in
             _ = try requireValue(frames.acquireTarget(id), "no spare target")
             defer { frames.discardAcquiredTarget(id) }
@@ -213,29 +251,21 @@ import Testing
             #expect(revoked)
         }
 
-        // Withdraw authority after the GPU and PRIME copy were submitted.
+        // Withdraw the binding's authority after the GPU and PRIME copy were
+        // submitted.
         do {
             let current = try requireValue(store.publishScene(), "no room for the scene")
-            let request = try requireValue(
-                display.beginFrame(outputID: id, requestID: 2, cursor: nil, candidate: nil),
-                "the output takes no frame")
-            let wanted = ScanoutFrameRequest(
-                outputID: id, generation: request.generation, requestID: request.requestID,
-                cursor: request.cursor, wantsPresent: true, candidate: nil)
+            let wanted = Self.request(for: id, generation)
             do {
-                defer { display.finishFrame(request) }
-                let drawing = try await presenter.onRenderer {
-                    $0.draw(wanted, of: current, colorAdjustment: .init())
+                let offer = try await draw(wanted, of: current, on: presenter)
+                let answer = try await commit(offer, on: presenter) {
+                    $0.bindings[id]?.isStale = true
                 }
-                #expect(drawing.outcome == .offered)
-                let offer = try requireValue(drawing.offer, "the renderer offered no frame")
-                let active = display.state
-                display.state = .pausing
-                guard case .refused = display.show(offer) else {
-                    throw VulkanLaneTestFailure.requirement("a paused display took a frame")
+                guard case .refused(let refusal) = answer else {
+                    throw VulkanLaneTestFailure.requirement("a stale binding took a frame")
                 }
-                display.state = active
-                presenter.renderer.post { $0.settle(offer, accepted: false) }
+                #expect(refusal.reason == "authorization")
+                try await presenter.onDisplay { $0.bindings[id]?.isStale = false }
             }
             #expect(
                 try await presenter.onRenderer { frames in
@@ -267,11 +297,11 @@ import Testing
 
         var captured: WritebackFrame??
         try requireTrue(
-            display.captureNextScannedOutFrame(outputID: id) { captured = .some($0) },
+            presenter.captureNextScannedOutFrame(outputID: id) { captured = .some($0) },
             "the virtual display has no writeback connector")
-        let captures = try await presenter.renderOutput(id, of: store)
+        let captures = try show(id, of: store, on: presenter)
         try #require(captures.outcome == .submitted, "the frame did not submit")
-        serve(presenter) { captured != nil }
+        serve { captured != nil }
         let flipped = try requireValue(captured, "the frame never flipped")
         let frame = try requireValue(flipped, "the display controller wrote nothing back")
         #expect(
@@ -284,125 +314,267 @@ import Testing
         #expect(frame.rgb(x: 132, y: 184) == 0x00FF00, "the square ends where it was drawn")
 
         try await checkComposedCursor(presenter, of: store, output: id)
-        let next = try requireValue(display.proposeTopology(), "no inventory")
-        let replacement = try requireValue(next.outputs.first, "display disappeared")
-        var change = OutputDeviceChanges(generation: next.generation)
-        change.replace = [.init(replacement, Self.attachment(of: replacement))]
+        let (next, change) = try replacement(of: id, on: presenter)
         let before = presented
         let buffers: @Sendable (ScanoutRenderer) -> UInt64? = { $0.swapchains[id]?.generation }
+        let binding: @Sendable (DRMDisplayDevice) -> UInt64? = { $0.bindings[id]?.generation }
         #expect(await presenter.configure(change, testing: true) == .complete)
-        #expect(display.bindings[id] === binding)
-        #expect(try await presenter.onRenderer(buffers) == binding.generation)
+        #expect(presenter.outputs[id]?.generation == generation)
+        #expect(try await presenter.onDisplay(binding) == generation)
+        #expect(try await presenter.onRenderer(buffers) == generation)
         let applied = await presenter.configure(change, testing: false)
         try requireTrue(applied == .complete, "the staged modeset did not apply")
-        display.commitTopology(generation: next.generation, appliedOutputIDs: [id])
-        let replaced = try requireValue(display.bindings[id], "the output lost its binding")
-        #expect(replaced !== binding)
-        #expect(replaced.generation != binding.generation)
+        presenter.commitTopology(generation: next, appliedOutputIDs: [id])
+        let replaced = try requireValue(presenter.outputs[id], "the output lost its binding")
+        #expect(replaced.generation != generation)
+        #expect(try await presenter.onDisplay(binding) == replaced.generation)
         #expect(try await presenter.onRenderer(buffers) == replaced.generation)
-        #expect(replaced.drm.lifecycleState == .active)
+        #expect(
+            try await presenter.onDisplay { $0.bindings[id]?.drm.lifecycleState == .active })
         #expect(presented == before)
         #expect(await presenter.configure(change, testing: false) == .failed)
-        #expect(try await presenter.renderOutput(id, of: store).outcome == .submitted)
+        #expect(try show(id, of: store, on: presenter).outcome == .submitted)
         await shutDown(presenter)
     }
 
-    /// Retire the output and end the renderer, so the device closes with the
+    /// Discover the outputs anew and replace `id`'s binding with one like it.
+    /// Returns the proposal's generation and the change.
+    private func replacement(
+        of id: UInt64, on presenter: DRMScanoutPresenter
+    ) throws -> (generation: UInt64, change: OutputDeviceChanges) {
+        let proposal = try requireValue(presenter.proposeTopology(), "no inventory")
+        let output = try requireValue(
+            proposal.outputs.first { $0.id == id }, "the display disappeared")
+        var change = OutputDeviceChanges(generation: proposal.generation)
+        change.replace = [.init(output, Self.attachment(of: output))]
+        return (proposal.generation, change)
+    }
+
+    /// A frame for the binding `generation` of `id` that is drawn though the
+    /// scene shows nothing new.
+    private static func request(for id: UInt64, _ generation: UInt64) -> ScanoutFrameRequest {
+        ScanoutFrameRequest(
+            outputID: id, generation: generation, requestID: 2,
+            cursor: CursorComposition(previous: nil, image: nil), wantsPresent: true,
+            candidate: nil)
+    }
+
+    /// Draw `request`'s frame of `publication` without showing it.
+    private func draw(
+        _ request: ScanoutFrameRequest, of publication: ScenePublication,
+        on presenter: DRMScanoutPresenter
+    ) async throws -> ScanoutOffer {
+        let drawing = try await presenter.onRenderer {
+            $0.draw(request, of: publication, colorAdjustment: .init())
+        }
+        #expect(drawing.outcome == .offered)
+        return try requireValue(drawing.offer, "the renderer offered no frame")
+    }
+
+    /// Retire the output and end both threads, so the device closes with the
     /// presenter and the next test can drive it.
     func shutDown(_ presenter: DRMScanoutPresenter) async {
-        var retired = presenter.prepareShutdown()
-        serve(presenter) {
-            if retired == .draining { retired = presenter.prepareShutdown() }
-            return retired != .draining
-        }
-        #expect(retired == .complete, "the virtual display's output did not retire")
+        #expect(suspend(presenter) == .complete, "the virtual display's output did not retire")
         await presenter.end()
     }
 
-    /// Drawing can outlast the binding it was for. The display neither shows
-    /// such a frame nor lets it disturb the one drawn for the binding that
-    /// replaced it, and a binding takes one frame at a time.
-    @Test func gpuDRM_aFrameForAReplacedBindingIsNotShown() async throws {
-        let (presenter, store, output) = try await virtualDisplay()
-        let display = presenter.display
-        var flips: [ScanoutFlip] = []
-        var ready = 0
-        presenter.onOutputFlipped = { flips.append($0) }
-        presenter.onOutputReady = { _, _ in ready += 1 }
-        func begin(_ requestID: UInt64) -> ScanoutFrameRequest? {
-            display.beginFrame(
-                outputID: output.id, requestID: requestID, cursor: nil, candidate: nil)
-        }
-        // The scene stays as it is, so each frame is drawn because it is asked
-        // for.
-        func draw(_ request: ScanoutFrameRequest) async throws -> ScanoutOffer {
-            let publication = try requireValue(store.publishScene(), "no room for the scene")
-            let wanted = ScanoutFrameRequest(
-                outputID: request.outputID, generation: request.generation,
-                requestID: request.requestID, cursor: request.cursor, wantsPresent: true,
-                candidate: nil)
-            let drawing = try await presenter.onRenderer {
-                $0.draw(wanted, of: publication, colorAdjustment: .init())
-            }
-            #expect(drawing.outcome == .offered)
-            return try requireValue(drawing.offer, "the renderer offered no frame")
-        }
-        #expect(try await presenter.renderOutput(output.id, of: store).outcome == .submitted)
-        serve(presenter) { flips.count == 1 }
-        #expect(flips.count == 1)
+    /// Pause `presenter`'s display and wait until it says that it did.
+    private func suspend(_ presenter: DRMScanoutPresenter) -> RendererRetirementResult? {
+        var result: RendererRetirementResult?
+        presenter.suspend { result = $0 }
+        serve { result != nil }
+        return result
+    }
 
-        // A frame that comes to nothing lets the one refused meanwhile ask
-        // again; without one, nobody waits to hear of it.
+    /// An output takes one frame at a time. One that comes to nothing lets
+    /// the one refused meanwhile ask again; where nobody asked, nobody hears.
+    @Test func gpuDRM_anOutputTakesOneFrameAtATime() async throws {
+        let (presenter, store, output) = try await virtualDisplay()
+        var flips = 0
+        var ready = 0
+        presenter.onOutputFlipped = { _ in flips += 1 }
+        presenter.onOutputReady = { _, _ in ready += 1 }
+        #expect(try show(output.id, of: store, on: presenter).outcome == .submitted)
+        serve { flips == 1 }
+        #expect(flips == 1)
+
+        // The scene stays as it is, so a frame of it shows nothing new.
         ready = 0
-        let idle = try requireValue(begin(2), "the output takes no frame")
-        display.finishFrame(idle)
+        #expect(try show(output.id, of: store, on: presenter).outcome == .unchanged)
         #expect(ready == 0)
-        let first = try requireValue(begin(3), "the output takes no second frame")
-        #expect(begin(4) == nil)
+        var first: OutputRenderResult?
+        var second: OutputRenderResult?
+        try presenter.renderOutput(output.id, of: store) { first = $0 }
+        try presenter.renderOutput(output.id, of: store) { second = $0 }
+        #expect(first == nil)
+        #expect(second?.outcome == .blocked, "the output took two frames")
         #expect(ready == 0)
-        display.finishFrame(first)
+        serve { ready > 0 }
+        #expect(first?.outcome == .unchanged)
         #expect(ready == 1)
 
-        // Replace the binding while its frame is drawn.
-        let outlived = try requireValue(begin(5), "the output takes no frame")
-        let late = try await draw(outlived)
-        let next = try requireValue(display.proposeTopology(), "no inventory")
-        let replacement = try requireValue(next.outputs.first, "display disappeared")
-        var change = OutputDeviceChanges(generation: next.generation)
-        change.replace = [.init(replacement, Self.attachment(of: replacement))]
+        // A frame's flip says that its output is ready, and its reply does not.
+        var captured: WritebackFrame??
+        try requireTrue(
+            presenter.captureNextScannedOutFrame(outputID: output.id) { captured = .some($0) },
+            "the virtual display has no writeback connector")
+        ready = 0
+        var readyAtReply: Int?
+        try presenter.renderOutput(output.id, of: store) { result in
+            #expect(result.outcome == .submitted)
+            readyAtReply = ready
+        }
+        // The controller finishes writing the frame back after the flip.
+        serve { captured != nil }
+        #expect(readyAtReply == 0)
+        #expect(flips == 2)
+        #expect(ready == 1)
+        await shutDown(presenter)
+    }
+
+    /// An output that waits for its flip takes no frame, and holds up none of
+    /// another output's.
+    @Test func gpuDRM_anOutputAwaitingItsFlipHoldsUpNoOther() async throws {
+        let displayNode = try requireValue(
+            ProcessInfo.processInfo.environment["NUCLEUS_TEST_DRM_DISPLAY_NODE"],
+            "the lane provisions no virtual display")
+        let (presenter, store) = try await makePresenter(on: displayNode)
+        let ids = try await attachOutputs(of: presenter).map(\.id)
+        try #require(ids.count == 2, "the lane's display has no second output")
+        var flips: [UInt64: ScanoutFlip] = [:]
+        presenter.onOutputFlipped = { flips[$0.outputID] = $0 }
+        var overlapped = false
+        // Frames asked for right before a refresh flip one after the other, so
+        // ask until two were outstanding together.
+        for round in 0..<64 where !overlapped {
+            flips = [:]
+            var accepted: [UInt64: AcceptedOutputFrame] = [:]
+            // A cursor that moved makes each frame show something new.
+            let cursor = OutputCursor(
+                pixels: [0, 0, 255, 255], width: 1, height: 1, x: Int32(round), y: 0,
+                generation: 1)
+            for id in ids {
+                try presenter.renderOutput(id, of: store, cursor: cursor) {
+                    accepted[id] = $0.accepted
+                }
+            }
+            serve { flips.count == 2 }
+            try requireTrue(accepted.count == 2 && flips.count == 2, "an output showed no frame")
+            for id in ids {
+                #expect(flips[id]?.submissionID == accepted[id]?.submissionID)
+            }
+            let lastAccepted = accepted.values.map(\.acceptedNs).max()
+            let firstFlipped = flips.values.compactMap { $0.time?.timestampNs }.min()
+            overlapped = try #require(lastAccepted) < #require(firstFlipped)
+        }
+        #expect(overlapped, "one output took no frame while the other awaited its flip")
+        await shutDown(presenter)
+    }
+
+    /// Drawing can outlast the binding it was for. The display neither shows
+    /// such a frame nor lets it disturb the binding that replaced it.
+    @Test func gpuDRM_aFrameForAReplacedBindingIsNotShown() async throws {
+        let (presenter, store, output) = try await virtualDisplay()
+        let id = output.id
+        var flips: [ScanoutFlip] = []
+        presenter.onOutputFlipped = { flips.append($0) }
+        #expect(try show(id, of: store, on: presenter).outcome == .submitted)
+        serve { flips.count == 1 }
+
+        let outlived = try requireValue(presenter.outputs[id], "missing binding").generation
+        let scene = try requireValue(store.publishScene(), "no room for the scene")
+        let late = try await draw(Self.request(for: id, outlived), of: scene, on: presenter)
+        let (next, change) = try replacement(of: id, on: presenter)
         #expect(await presenter.configure(change, testing: false) == .complete)
-        display.commitTopology(generation: next.generation, appliedOutputIDs: [output.id])
+        presenter.commitTopology(generation: next, appliedOutputIDs: [id])
+        let current = try requireValue(presenter.outputs[id], "missing binding").generation
+        #expect(current != outlived)
 
         var captured: WritebackFrame??
         try requireTrue(
-            display.captureNextScannedOutFrame(outputID: output.id) { captured = .some($0) },
+            presenter.captureNextScannedOutFrame(outputID: id) { captured = .some($0) },
             "the virtual display has no writeback connector")
-        let current = try requireValue(begin(6), "the new binding takes no frame")
-        #expect(current.generation != outlived.generation)
-        guard case .refused(let reason) = display.show(late) else {
+        guard case .refused(let refusal) = try await commit(late, on: presenter) else {
             throw VulkanLaneTestFailure.requirement("a frame for a replaced binding was shown")
         }
-        #expect(reason == "binding")
-        presenter.renderer.post { $0.settle(late, accepted: false) }
-        display.finishFrame(outlived)
+        #expect(refusal.reason == "binding")
+        answers.deliver()
         #expect(captured == nil)
-        #expect(begin(7) == nil, "the new binding lost its frame")
 
-        let offer = try await draw(current)
-        guard case .accepted(let accepted) = display.show(offer) else {
-            throw VulkanLaneTestFailure.requirement("the new binding's frame was refused")
-        }
-        presenter.renderer.post { $0.settle(offer, accepted: true) }
-        ready = 0
-        display.finishFrame(current)
-        #expect(ready == 0, "a committed frame's flip says that its output is ready")
-        // The controller finishes writing the frame back after the flip.
-        serve(presenter) { flips.count == 2 && captured != nil }
+        let shown = try show(id, of: store, on: presenter)
+        let accepted = try requireValue(shown.accepted, "the new binding's frame was refused")
+        serve { captured != nil }
         #expect(flips.count == 2)
         #expect(flips.last?.submissionID == accepted.submissionID)
-        #expect(flips.last?.outputGeneration == current.generation)
-        #expect(ready > 0)
+        #expect(flips.last?.outputGeneration == current)
         #expect((captured ?? nil) != nil)
+        await shutDown(presenter)
+    }
+
+    /// The display takes a frame that was asked for before a change of its
+    /// output, and the change waits for its flip.
+    @Test func gpuDRM_aChangeWaitsForTheFrameAskedForBefore() async throws {
+        let (presenter, store, output) = try await virtualDisplay()
+        let id = output.id
+        var flips: [ScanoutFlip] = []
+        presenter.onOutputFlipped = { flips.append($0) }
+        let generation = try requireValue(presenter.outputs[id], "missing binding").generation
+        let (next, change) = try replacement(of: id, on: presenter)
+        var last: OutputRenderResult?
+        try presenter.renderOutput(id, of: store) { last = $0 }
+        var applied = await presenter.configure(change, testing: false)
+        if applied == .draining {
+            #expect(presenter.outputs[id]?.generation == generation)
+            serve { flips.count == 1 }
+            applied = await presenter.configure(change, testing: false)
+        }
+        #expect(applied == .complete)
+        presenter.commitTopology(generation: next, appliedOutputIDs: [id])
+        serve { flips.count == 1 }
+        #expect(last?.outcome == .submitted)
+        #expect(flips.map(\.outputGeneration) == [generation])
+        #expect(presenter.outputs[id]?.pipeline == .idle)
+        #expect(try show(id, of: store, on: presenter).outcome == .submitted)
+        await shutDown(presenter)
+    }
+
+    /// A pause takes no frame more, waits for the last one, and leaves the
+    /// outputs dark. Afterwards they attach as new ones.
+    @Test func gpuDRM_aPauseEndsWithTheLastFrameAndTheOutputsAttachAgain() async throws {
+        let (presenter, store, output) = try await virtualDisplay()
+        let id = output.id
+        var flips = 0
+        presenter.onOutputFlipped = { _ in flips += 1 }
+        var last: OutputRenderResult?
+        try presenter.renderOutput(id, of: store) { last = $0 }
+        var paused: RendererRetirementResult?
+        presenter.suspend { paused = $0 }
+        #expect(paused == nil)
+        var refused: OutputRenderResult?
+        try presenter.renderOutput(id, of: store) { refused = $0 }
+        #expect(refused?.outcome == .blocked)
+        // The display took the last frame if it was drawn before the pause.
+        // The pause does not wait for a slower one.
+        serve { paused != nil && last != nil }
+        #expect(paused == .complete)
+        let outcome = try requireValue(last, "the last frame had no reply").outcome
+        #expect(outcome == .submitted || outcome == .rejected)
+        #expect(flips == (outcome == .submitted ? 1 : 0))
+        #expect(presenter.outputs.isEmpty)
+        #expect(try await presenter.onDisplay { $0.bindings.isEmpty })
+        #expect(try await presenter.onRenderer { $0.swapchains.isEmpty })
+        #expect(presenter.proposeTopology() == nil)
+        // A session that ends while it is paused has nothing left to wait for.
+        #expect(suspend(presenter) == .complete)
+
+        #expect(presenter.resumeSession())
+        let again = try await attachOutput(of: presenter)
+        #expect(again.id == id)
+        #expect(!again.driven)
+        let before = flips
+        #expect(try show(id, of: store, on: presenter).outcome == .submitted)
+        serve { flips > before }
+        #expect(flips == before + 1)
         await shutDown(presenter)
     }
 
@@ -411,7 +583,9 @@ import Testing
     private func checkComposedCursor(
         _ presenter: DRMScanoutPresenter, of store: RetainedTreeStore, output: UInt64
     ) async throws {
-        let width = Int32(presenter.display.cursorPlaneSize.width) + 1
+        let plane = try requireValue(
+            presenter.outputs[output]?.cursor.planeSize, "the virtual display has no cursor plane")
+        let width = Int32(plane.width) + 1
         let pixel: [UInt8] = [0, 0, 128, 128]
         let pixels = Array(repeating: pixel, count: Int(width) * 8).flatMap { $0 }
         let image = OutputCursor(pixels: pixels, width: width, height: 8, x: 4, y: 4, generation: 1)
@@ -434,18 +608,18 @@ import Testing
             }
             try requireTrue(accepted, "the frame copy was refused")
         }
-        func scanout(_ cursor: OutputCursor?) async throws -> WritebackFrame {
+        func scanout(_ cursor: OutputCursor?) throws -> WritebackFrame {
             var result: WritebackFrame??
             try requireTrue(
-                presenter.display.captureNextScannedOutFrame(outputID: output) {
+                presenter.captureNextScannedOutFrame(outputID: output) {
                     result = .some($0)
                 }, "writeback unavailable")
-            let shown = try await presenter.renderOutput(output, of: store, cursor: cursor)
+            let shown = try show(output, of: store, on: presenter, cursor: cursor)
             try #require(shown.outcome == .submitted, "cursor did not submit")
-            serve(presenter) { result != nil && copies.count == 2 }
+            serve { result != nil && copies.count == 2 }
             return try requireValue(result ?? nil, "no cursor writeback")
         }
-        let visible = try await scanout(image)
+        let visible = try scanout(image)
         let offset = 4 * (16 * 6 + 6)
         let clean = try requireValue(copies[false], "no clean copy")
         let included = try requireValue(copies[true], "no cursor copy")
@@ -457,8 +631,8 @@ import Testing
         #expect(abs(Int((scan >> 16) & 255) - red) <= 3)
         #expect(abs(Int((scan >> 8) & 255) - green) <= 3)
         // The frame holds the cursor, so only another frame can take it away.
-        #expect(!presenter.display.showsCursorOnPlane(nil, outputID: output))
-        let hidden = try await scanout(nil)
+        #expect(!presenter.showsCursorOnPlane(nil, outputID: output))
+        let hidden = try scanout(nil)
         #expect(hidden.rgb(x: 6, y: 6) == 0x00FF00)
     }
 
@@ -476,17 +650,18 @@ import Testing
             cards.first { $0.hasPrefix("card") },
             "vkms has no default device; tools/session-testing/install loads it with one")
         let (presenter, store) = try await makePresenter(on: "/dev/dri/\(card)")
-        let display = presenter.display
         let output = try await attachOutput(of: presenter)
         let id = output.id
         let width = Float(output.preferredMode.pixelWidth)
         let height = Float(output.preferredMode.pixelHeight)
-        let binding = try requireValue(display.bindings[id], "the output did not bind")
         let slotCount = try await presenter.onRenderer {
             try requireValue($0.swapchains[id], "the output has no buffers").slots.count
         }
-        let pipelines = try requireValue(
-            binding.drm.colorPipelines, "vkms's default device lists no color pipelines")
+        let pipelines = try await presenter.onDisplay {
+            try requireValue(
+                $0.bindings[id]?.drm.colorPipelines,
+                "vkms's default device lists no color pipelines")
+        }
 
         // White, an orange, and a dark blue: each channel high, middle, and low.
         let colors: [(Float, Float, Float)] = [(1, 1, 1), (0.88, 0.56, 0.19), (0.1, 0.2, 0.45)]
@@ -511,14 +686,13 @@ import Testing
         for _ in 0..<slotCount {
             var captured: WritebackFrame??
             try requireTrue(
-                display.captureNextScannedOutFrame(outputID: id) { captured = .some($0) },
+                presenter.captureNextScannedOutFrame(outputID: id) { captured = .some($0) },
                 "the virtual display has no writeback connector")
-            let shown = try await presenter.renderOutput(id, of: store)
+            let shown = try show(id, of: store, on: presenter)
             try #require(shown.outcome == .submitted, "the frame did not submit")
-            serve(presenter) { captured != nil }
+            serve { captured != nil }
             plain = try requireValue(captured ?? nil, "a frame was not written back")
         }
-        serve(presenter) { binding.drm.lifecycleState == .active }
 
         // The same frame through the plane's pipeline, warmed by night light.
         let nightLight = OutputColorPipeline(
@@ -528,23 +702,28 @@ import Testing
         let solution = try requireValue(
             DrmColorSolver.solve(conversion, on: pipelines), "no pipeline takes night light")
         var written: WritebackFrame??
-        let capture = try requireValue(
-            WritebackCapture.make(
-                gbm: display.gbm, device: display.device, width: binding.drm.width,
-                height: binding.drm.height
-            ) { written = .some($0) }, "no writeback buffer")
+        let answer = OwedAnswer<WritebackFrame?>(answers, unanswered: nil) { written = .some($0) }
         let slot = try await presenter.onRenderer {
             try requireValue(
                 $0.swapchains[id]?.slots.reserve(), "no retired frame for conversion")
         }
-        let result = binding.drm.commitScanout(
-            retaining: slot, fbId: slot.buffer.fbId, requestedVrr: false, modeset: false,
-            writeback: DrmAtomicOutputState.WritebackRequest(
-                framebufferID: capture.framebuffer.id,
-                outFencePointer: UInt64(UInt(bitPattern: unsafe capture.outFence))),
-            planeColor: solution, authorized: { display.bindings[id] === binding })
+        let result = try await presenter.onDisplay { device in
+            let binding = try requireValue(device.bindings[id], "the output did not bind")
+            let capture = try requireValue(
+                WritebackCapture.make(
+                    id: 0, gbm: device.gbm, width: binding.drm.width, height: binding.drm.height,
+                    answer: answer), "no writeback buffer")
+            let result = binding.drm.commitScanout(
+                retaining: slot, fbId: slot.buffer.fbId, requestedVrr: false, modeset: false,
+                writeback: DrmAtomicOutputState.WritebackRequest(
+                    framebufferID: capture.framebuffer.id,
+                    outFencePointer: UInt64(UInt(bitPattern: unsafe capture.outFence))),
+                planeColor: solution)
+            if result == 0 { binding.committedCapture = capture }
+            return result
+        }
         try requireTrue(result == 0, "the kernel refused the pipeline: \(result)")
-        serve(presenter) { capture.finishIfWritten() }
+        serve { written != nil }
         let converted = try requireValue(written ?? nil, "the converted frame was not written back")
         let unconverted = try requireValue(plain, "no plain frame")
 
@@ -560,8 +739,6 @@ import Testing
                 zip(sent, want).allSatisfy { abs($0 - $1) <= 1 },
                 "the plane sent \(sent) for \(source), the final pass \(want)")
         }
-
-        serve(presenter) { binding.drm.lifecycleState == .active }
         await shutDown(presenter)
     }
 

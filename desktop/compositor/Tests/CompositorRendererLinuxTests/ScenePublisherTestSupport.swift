@@ -33,16 +33,26 @@ extension DRMScanoutPresenter {
         return try requireValue(answer, "the renderer ended")
     }
 
-    /// Publish the scene in `store` as it is now and show it on `id` under
-    /// `cursor`, as the desktop's frame request does.
+    /// Run `work` with the display device, on its thread and after everything
+    /// asked of it before.
+    func onDisplay<Answer: Sendable>(
+        _ work: @Sendable (DRMDisplayDevice) throws -> Answer
+    ) async throws -> Answer {
+        let answer = try await display.run(work)
+        return try requireValue(answer, "the display ended")
+    }
+
+    /// Publish the scene in `store` as it is now and ask for it on `id` under
+    /// `cursor`, as the desktop does. `reply` hears what became of it.
     func renderOutput(
-        _ id: UInt64, of store: RetainedTreeStore, cursor: OutputCursor? = nil
-    ) async throws -> OutputRenderResult {
-        let binding = try requireValue(display.bindings[id], "the output has no binding")
+        _ id: UInt64, of store: RetainedTreeStore, cursor: OutputCursor? = nil,
+        reply: @escaping @MainActor (OutputRenderResult) -> Void
+    ) throws {
+        let output = try requireValue(outputs[id], "the output has no binding")
         let publication = try requireValue(
             store.publishScene(), "the store had no room for the scene")
-        return await renderOutput(
-            id, generation: binding.generation, requestID: 1, publication: publication,
-            colorAdjustment: .init(), cursor: cursor, scanout: nil)
+        renderOutput(
+            id, generation: output.generation, requestID: 1, publication: publication,
+            colorAdjustment: .init(), cursor: cursor, scanout: nil, reply: reply)
     }
 }

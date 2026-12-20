@@ -21,7 +21,7 @@ internal import VulkanC
 /// LIFETIME: a buffer retains its framebuffer, GBM device and Vulkan device,
 /// and the display keeps the ones it scans out by their reservations, so this
 /// half and the display's release in any order.
-@safe final class ScanoutRenderer: DirectScanoutPresenter {
+@safe final class ScanoutRenderer: DirectScanoutPresenter, ThreadResident {
     /// The render device whose frames the displays scan out.
     let renderer: CompositorRenderer
     var core: RenderCore<VulkanRenderGPU> { renderer.core }
@@ -227,10 +227,18 @@ internal import VulkanC
 
     /// The fences of the writes that return a buffer some output waits for. A
     /// refused frame has no flip to wake that output.
-    var awaitedFences: [Int32] {
+    private var awaitedFences: [Int32] {
         framesAwaitingGpuCompletion.compactMap { frame in
             frame.swapchain?.waitingForSlot == true ? frame.sync.fence?.fileDescriptor : nil
         }
+    }
+
+    /// Collect what the GPU finished. A buffer some output waits for ends the
+    /// sleep, and so does the next thing to look at.
+    func turn() -> OwnerThread.Wait {
+        retireCompletedFrames()
+        renderer.pollGpuWork()
+        return .init(descriptors: awaitedFences, timeoutNs: renderer.gpuWorkPollDelay)
     }
 
     private func plotFramesAwaitingGpu() {

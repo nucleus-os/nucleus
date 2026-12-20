@@ -136,8 +136,8 @@ generations in use and they may finish in either order.
   later copies. Replacement or detach closes admission. Each submitted
   copy extends that allocation's last GPU serial, including a copy whose
   consumer cancels delivery.
-- The reactor polls eligible GPU retirements even when no more frames
-  arrive. The protocol owner signals the explicit point and completes
+- The renderer's thread polls eligible GPU retirements even when no more
+  frames arrive. The protocol owner signals the explicit point and completes
   attachment callbacks. It groups `wl_buffer.release` across all uses
   of the same live buffer. Destroying a surface cannot end a plane or
   GPU read early.
@@ -153,9 +153,9 @@ writer gets a fresh semaphore. KMS independently retains each accepted
 reservation through the replacing flip or confirmed disablement.
 
 When A is displayed and the commit of B fails, A remains protected.
-If the next attempt needs B while it is busy, the reactor waits on
-the last writer's sync file. An unavailable fence triggers bounded
-recovery. Only the matching binding can use the wakeup.
+If the next attempt needs B while it is busy, the renderer's thread
+sleeps on the last writer's sync file. An unavailable fence triggers
+bounded recovery. Only the matching binding can use the wakeup.
 
 ## Hardware cursor plane
 

@@ -16,14 +16,12 @@ import Testing
 
     let nilOpenResult = unsafe session.open(path: nil)
     #expect(nilOpenResult == -1)
-    #expect(session.generation == 0)
     #expect(openedPaths.isEmpty)
     let fd = "/dev/dri/card-test".withCString {
         unsafe session.open(path: $0)
     }
     #expect(fd == 73)
     #expect(session.fd == 73)
-    #expect(session.generation == 1)
     #expect(openedPaths == ["/dev/dri/card-test"])
 
     session.close()
@@ -35,7 +33,6 @@ import Testing
         unsafe session.open(path: $0)
     }
     #expect(reopenedFD == 73)
-    #expect(session.generation == 2)
     session.close()
     #expect(closedFDs == [73, 73])
 }

@@ -8,7 +8,7 @@
 let drmModeAtomicAllowModeset: UInt32 = 1 << 10
 // `DRM_MODE_ATOMIC_NONBLOCK`: return after validation/queueing rather than sleeping
 // until hardware applies the update at vblank. Live page flips must set this so
-// the compositor's main thread remains available for input and client dispatch.
+// one output's commit never holds up the other outputs the thread drives.
 let drmModeAtomicNonblock: UInt32 = 1 << 9
 
 // MARK: - VRR policy
@@ -67,6 +67,11 @@ struct VrrState: Sendable, Equatable {
             ? .fullscreenClient
             : .disabled
     }
+
+    /// Whether a client that fills the output sets its refresh. It is the
+    /// policy in force, not the last commit's `enabled`, which changes with
+    /// what the output shows.
+    var isOffered: Bool { capable && policy != .disabled }
 
     /// Whether this frame should request VRR, given whether one client's
     /// window fills the output.

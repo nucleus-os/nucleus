@@ -53,10 +53,16 @@ extension VirtualDisplayTests {
         }
         var flipped: (flip: ScanoutFlip, cost: CompositionCost?)?
         let report: @MainActor (ScanoutFlip, CompositionCost?) -> Void = { flipped = ($0, $1) }
-        presenter.display.onFlip = { [answers, renderer = presenter.renderer] flip in
-            renderer.post { frames in
-                let cost = frames.noteFlipped(flip)
-                answers.add { report(flip, cost) }
+        // The renderer tells a frame's cost once, to the first who asks.
+        presenter.display.post { [answers, renderer = presenter.renderer] device in
+            device.report = { [goOn = device.report] said in
+                if case .flipped(let flip) = said {
+                    renderer.post { frames in
+                        let cost = frames.noteFlipped(flip)
+                        answers.add { report(flip, cost) }
+                    }
+                }
+                goOn(said)
             }
         }
         // The initial insertion is structural. Local damage requires both
@@ -119,10 +125,10 @@ extension VirtualDisplayTests {
             var captured: WritebackFrame??
             flipped = nil
             try requireTrue(
-                presenter.display.captureNextScannedOutFrame(outputID: output.id) {
+                presenter.captureNextScannedOutFrame(outputID: output.id) {
                     captured = .some($0)
                 }, "no writeback")
-            let result = try await presenter.renderOutput(output.id, of: store)
+            let result = try show(output.id, of: store, on: presenter)
             #expect(result.outcome == .submitted)
             let frame = try requireValue(result.telemetry, "no composition for \(control)")
             let accepted = try requireValue(result.accepted, "no acceptance for \(control)")
@@ -130,7 +136,7 @@ extension VirtualDisplayTests {
             if control == .acquire {
                 #expect(accepted.contributions.map(\.content) == [1])
             }
-            serve(presenter) { captured != nil && flipped != nil }
+            serve { captured != nil && flipped != nil }
             let (flip, sampled) = try requireValue(flipped, "no flip for \(control)")
             let cost = try requireValue(sampled, "no cost for \(control)")
             #expect(flip.frameSerial == accepted.frameSerial)

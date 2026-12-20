@@ -7,7 +7,6 @@ import Testing
 // The token → user_data → trampoline → handler round-trip and the
 // timestamp/field delivery are hardware-independent. The fixture's best-effort
 // real-DRM readability probe + drain (which asserted nothing) is dropped.
-@MainActor
 @Suite struct DrmEventsTests {
     @Test func pageFlipTrampoline() {
         // Token → user_data → trampoline → handler round-trip. Drives the exact

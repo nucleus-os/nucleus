@@ -289,6 +289,32 @@ private let side = VirtualOutputBackend.Output(id: 2, pixelWidth: 1920, pixelHei
         #expect(topology.backend.attachment(of: 2)?.mode == .listed(faster.preferredMode))
         #expect(topology.backend.modesets == [1: 1, 2: 2])
     }
+
+    /// The display answers a retirement after the pause that stopped it. The
+    /// output leaves the desktop with the next reconcile.
+    @Test func aPauseStopsARetirementAndTheNextReconcileFinishesIt() async {
+        let topology = Topology()
+        topology.backend.connect(wide)
+        topology.backend.connect(side)
+        #expect(await topology.owner.reconcile())
+        topology.backend.disconnect(2)
+        topology.backend.holdsRetirements = true
+        let unplug = Task.immediate { await topology.owner.reconcile() }
+        #expect(topology.backend.isHoldingChange)
+        #expect(topology.owner.changing == [2])
+
+        topology.owner.cancelChanges()
+        topology.backend.holdsRetirements = false
+        topology.backend.answerChange()
+        #expect(await !unplug.value)
+        #expect(topology.displayIDs == [1, 2])
+        #expect(topology.policy.outputsWillRemove.isEmpty)
+        #expect(topology.owner.changing.isEmpty)
+
+        #expect(await topology.owner.reconcile())
+        #expect(topology.displayIDs == [1])
+        #expect(topology.policy.outputsWillRemove == [2])
+    }
 }
 
 /// Records the output removals the gesture policy hears of.

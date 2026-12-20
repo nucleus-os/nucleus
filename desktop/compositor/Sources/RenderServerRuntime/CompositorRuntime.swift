@@ -2,6 +2,7 @@ import Glibc
 internal import AppHostBundle
 import CompositorPolicy
 internal import CompositorRenderRuntime
+internal import CompositorRendererLinux
 import CompositorRenderSession
 internal import CompositorServer  // private framework implementation
 import CompositorServerTypes
@@ -37,7 +38,6 @@ final class CompositorRuntime {
     private static let instMask: UInt64 = (UInt64(1) << 56) - 1
 
     private enum LoopKind: UInt8 {
-        case drm = 1
         case seat = 3
         case input = 4
         case udev = 9
@@ -51,7 +51,6 @@ final class CompositorRuntime {
         case controlService = 26
         case shellPolicyAttachment = 27
         case shellPolicy = 28
-        case outputCompletion = 30
         case bufferReadiness = 31
         case xwaylandClipboard = 32
     }
@@ -81,11 +80,9 @@ final class CompositorRuntime {
     var recordings: [UInt64: OutputRecording] = [:]
     private var exitRequested = false
     private var paused = false
-    private var retirement = RendererRetirementCoordinator(
-        retryDelayNanoseconds: 5_000_000,
-        shutdownGraceNanoseconds: 1_000_000_000)
-    var shutdownDisposition =
-        RendererRetirementCoordinator.ShutdownDisposition.outputsDisabled
+    /// The wait for the display, once the session ends.
+    private var shutdown: SessionShutdown?
+    var shutdownDisposition = SessionShutdown.Disposition.outputsDisabled
     // Frame pacing is deadline-driven off each output's DisplayLink (vblank-phased predicted
     // present, corrected by real page-flip timestamps); `frameIntervalNs` is only the fallback
     // wait before any output exists. There is no free-running frame clock.
@@ -155,6 +152,10 @@ final class CompositorRuntime {
         desktop.onPresentation = { [weak self] in
             self?.reportCompositorReadyAfterPresentation()
         }
+        desktop.backend.onDisplayLost = { [weak self] in
+            logRuntime("the display device is gone")
+            self?.requestExit()
+        }
     }
 
     deinit {
@@ -187,9 +188,9 @@ final class CompositorRuntime {
     }
 
     func sessionResume() -> Bool {
-        let resumed = desktop.backend.resumeSession()
-        retirement.noteResume(succeeded: resumed)
-        guard resumed else {
+        // A session that ends shows nothing again.
+        guard !exitRequested else { return false }
+        guard desktop.backend.resumeSession() else {
             paused = true
             logRuntime("session: DRM recovery failed; remaining suspended")
             return false
@@ -204,40 +205,34 @@ final class CompositorRuntime {
         return true
     }
 
-    func sessionPause() -> Bool {
-        paused = true
+    func sessionPause() {
         desktop.wayland.invalidateLockCoverage()
+        suspendOutputs { runtime, result in
+            if result != .complete {
+                logRuntime("session: failed to retire DRM state cleanly")
+            }
+            runtime.desktop.wayland.completeSessionPause()
+        }
+    }
+
+    private func beginShutdown() {
+        shutdown = SessionShutdown(
+            startedAtNanoseconds: Self.monotonicNowNs(), graceNanoseconds: 1_000_000_000)
+        suspendOutputs { runtime, result in runtime.shutdown?.displayAnswered(result) }
+    }
+
+    /// Ask for no more frames, and have the display disable the outputs after
+    /// their last ones. `done` hears in a later turn whether it did.
+    private func suspendOutputs(
+        _ done: @escaping @MainActor (CompositorRuntime, RendererRetirementResult) -> Void
+    ) {
+        paused = true
         desktop.outputs.cancelChanges()
         for display in desktop.server.layout.displays {
             display.suspendRedraws()
         }
-        switch retirement.applyPauseResult(
-            desktop.backend.pauseSession(),
-            nowNanoseconds: Self.monotonicNowNs())
-        {
-        case .acknowledge(let cleanlyRetired):
-            if !cleanlyRetired {
-                logRuntime("session: failed to retire DRM state cleanly")
-            }
-            return true
-        case .waiting:
-            return false
-        }
-    }
-
-    private func continuePendingSessionPause() {
-        let now = Self.monotonicNowNs()
-        guard retirement.pauseRetryIsDue(at: now) else { return }
-        switch retirement.applyPauseResult(
-            desktop.backend.pauseSession(), nowNanoseconds: now)
-        {
-        case .waiting:
-            return
-        case .acknowledge(let cleanlyRetired):
-            if !cleanlyRetired {
-                logRuntime("session: deferred DRM retirement failed")
-            }
-            desktop.wayland.completeSessionPause()
+        desktop.backend.suspend { [weak self] result in
+            if let self { done(self, result) }
         }
     }
 
@@ -270,12 +265,6 @@ final class CompositorRuntime {
     private func currentInterests() -> [LinuxReactorInterest] {
         var interests: [LinuxReactorInterest] = []
         interests.reserveCapacity(14)
-        appendInterest(
-            .drm,
-            fileDescriptor: drmSession.fd,
-            instance: drmSession.generation,
-            mode: .multishot,
-            to: &interests)
         let abstractFD = desktop.wayland.xwaylandAbstractFileDescriptor
         appendInterest(
             .xwaylandListen,
@@ -319,10 +308,6 @@ final class CompositorRuntime {
             fileDescriptor: desktop.wayland.libinputFileDescriptor,
             mode: .multishot,
             to: &interests)
-        for fence in desktop.backend.pendingCompletionFences {
-            appendInterest(
-                .outputCompletion, fileDescriptor: fence, instance: instOf(fence), to: &interests)
-        }
         // A queued content update's buffers turn ready; the turn's content
         // servicing applies it.
         for descriptor in desktop.wayland.bufferReadinessDescriptors {
@@ -345,7 +330,8 @@ final class CompositorRuntime {
             .controlService,
             fileDescriptor: controlChannel.fileDescriptor,
             to: &interests)
-        // During DRM retirement a closed supervisor socket stays readable.
+        // While the display retires the outputs, a closed supervisor socket
+        // stays readable.
         // No shell can be installed once shutdown has started.
         if !exitRequested {
             appendInterest(
@@ -382,38 +368,18 @@ final class CompositorRuntime {
     func run() async {
         Trace.setThreadName("Nucleus compositor main")
 
-        runtimeLoop: while true {
-            if retirement.pauseRetryIsDue(
-                at: Self.monotonicNowNs())
+        while true {
+            if exitRequested, shutdown == nil { beginShutdown() }
+            if let disposition = shutdown?.disposition(
+                atNanoseconds: Self.monotonicNowNs())
             {
-                continuePendingSessionPause()
-            }
-            if exitRequested {
-                paused = true
-                desktop.outputs.cancelChanges()
-                let now = Self.monotonicNowNs()
-                if !retirement.hasStartedShutdown {
-                    for display in desktop.server.layout.displays {
-                        display.suspendRedraws()
-                    }
+                shutdownDisposition = disposition
+                if disposition == .drmDeviceCloseRequired {
+                    logRuntime(
+                        "shutdown: atomic retirement did not complete; DRM device close will terminate kernel scanout ownership"
+                    )
                 }
-                switch retirement.applyShutdownResult(
-                    desktop.backend.prepareShutdown(),
-                    nowNanoseconds: now)
-                {
-                case .readyToExit(let disposition):
-                    shutdownDisposition = disposition
-                    if disposition == .drmDeviceCloseRequired {
-                        logRuntime(
-                            "shutdown: atomic retirement did not complete; DRM device close will terminate kernel scanout ownership"
-                        )
-                    }
-                    break runtimeLoop
-                case .waiting:
-                    // The normal DRM interest remains armed below. A completion
-                    // or the next bounded loop turn retries the retained disable.
-                    break
-                }
+                break
             }
             loopTurns &+= 1
             Trace.plot("swift.runtime.loop.turn", loopTurns)
@@ -431,18 +397,14 @@ final class CompositorRuntime {
                 desktop.wayland.releaseRetiredStorage()
             }
 
-            // Block up to the earliest output's repaint deadline. A real event (a page-flip
-            // completion, a client request, input) arrives on its fd and preempts this bound, so
-            // it is a ceiling, not a fixed cadence.
+            // Block up to the earliest output's repaint deadline. A real event preempts this
+            // bound, so it is a ceiling, not a fixed cadence: a client request or input arrives
+            // on its fd, and an answer of the renderer or the display, such as a page flip,
+            // wakes the reactor.
             let timeout: UInt64?
-            if exitRequested,
-                let deadline = retirement.shutdownRetryDeadlineNanoseconds
-            {
+            if let deadline = shutdown?.deadlineNanoseconds {
                 let now = Self.monotonicNowNs()
                 timeout = now >= deadline ? 0 : deadline - now
-            } else if let retry = retirement.pauseRetryDeadlineNanoseconds {
-                let now = Self.monotonicNowNs()
-                timeout = now >= retry ? 0 : retry - now
             } else if paused {
                 timeout = nil
             } else {
@@ -457,6 +419,7 @@ final class CompositorRuntime {
             } catch {
                 logRuntime("host reactor failed: \(error)")
                 exitRequested = true
+                shutdownDisposition = .drmDeviceCloseRequired
                 waitZone.end()
                 break
             }
@@ -598,13 +561,6 @@ final class CompositorRuntime {
         return start + .nanoseconds(Int64(slice))
     }
 
-    /// Drain the displays' events. A change to the outputs can wait for a
-    /// flip among them.
-    private func takeDisplayEvents() {
-        desktop.backend.handleDrmEvents()
-        desktop.outputs.retryDraining()
-    }
-
     private func dispatch(_ event: LinuxReactorEvent, clientsReady: inout Bool) {
         let token = event.token
         guard
@@ -634,16 +590,6 @@ final class CompositorRuntime {
         let result = LinuxPollResult(returnedEvents: event.returnedEvents)
 
         switch kind {
-        case .drm:
-            guard (token & Self.instMask) == drmSession.generation else {
-                return
-            }
-            if result.isReadable {
-                takeDisplayEvents()
-                continuePendingSessionPause()
-            } else if result.isTerminal {
-                descriptorFailure(kind: kind, result: event.result)
-            }
         case .seat:
             if result.isReadable {
                 desktop.wayland.dispatchSeat()
@@ -664,8 +610,6 @@ final class CompositorRuntime {
                     kind: kind,
                     result: event.result)
             }
-        case .outputCompletion:
-            takeDisplayEvents()
         case .bufferReadiness, .xwaylandClipboard:
             break
         case .controlService:

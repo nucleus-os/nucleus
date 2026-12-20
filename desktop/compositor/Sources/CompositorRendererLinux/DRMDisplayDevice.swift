@@ -1,24 +1,14 @@
 internal import CompositorDisplayPlanning
+import CompositorDrmC
 import Drm
 import Glibc
-import CompositorDrmC
-package import NucleusRendering
+internal import NucleusRendering
 internal import Renderer
 import Tracy
 
-/// One output topology generation: its KMS pipeline, its cursor, and the
-/// commit awaiting its flip.
+/// One output's KMS pipeline, from the modeset that starts it to the one that
+/// disables it, and the commit awaiting its flip.
 final class DisplayBinding {
-    /// What the frame being drawn shows besides the scene, settled before the
-    /// drawing starts and unchanged until its commit.
-    struct FrameState {
-        let cursor: OutputCursor?
-        let cursorPlan: CursorPlan
-        /// One client's window fills the output, whose cadence variable
-        /// refresh follows.
-        let clientFillsOutput: Bool
-    }
-
     /// A frame the kernel accepted, until it flips.
     struct AcceptedFrame {
         let submissionID: UInt64
@@ -30,23 +20,25 @@ final class DisplayBinding {
     }
 
     let outputID: UInt64
-    /// Names the binding in flips and replies, so one that outlives it is
-    /// told from its replacement's.
+    /// Names the binding in frames, flips and replies, so one that outlives
+    /// it is told from its replacement's.
     let generation: UInt64
     let drm: DrmOutput
     let cursorPlane: DrmCursorPlane?
-    var cursor = CursorPresentation()
-    /// Nil while no frame is being drawn.
-    var frame: FrameState?
-    /// Another frame was asked for while one was being drawn, and waits to
-    /// hear that it can be asked for again.
-    var refusedFrame = false
+    /// Another DRM master may have changed what the kernel holds of it. It
+    /// shows nothing more, and its output needs a new one.
+    var isStale = false
     /// The frame whose flip is next.
     var pending: AcceptedFrame?
     /// The commit of the cursor plane alone whose flip is next, as its asker
     /// named it.
     var pendingCursor: UInt64?
     var presentationEvents = DrmPresentationEventState()
+    /// The capture that waits for a commit, the one whose commit awaits its
+    /// flip, and the flipped one that the controller still writes.
+    var waitingCapture: WritebackCapture?
+    var committedCapture: WritebackCapture?
+    var writtenCapture: WritebackCapture?
 
     init(outputID: UInt64, generation: UInt64, drm: DrmOutput, cursorPlane: DrmCursorPlane?) {
         self.outputID = outputID
@@ -54,105 +46,79 @@ final class DisplayBinding {
         self.drm = drm
         self.cursorPlane = cursorPlane
     }
+
+    /// Answer the flipped capture if the controller wrote it by now.
+    func finishWrittenCapture() {
+        if writtenCapture?.finishIfWritten() == true { writtenCapture = nil }
+    }
 }
 
 /// The display half of DRM presentation: one display device's outputs, their
 /// planes and atomic commits, page flips, the hardware cursor, and captures of
 /// what a controller scans out. It shows frames the renderer offers and
-/// answers each; it draws nothing and knows no GPU.
+/// answers each. It draws nothing, knows no GPU and waits for no one: only a
+/// modeset, which changes or ends an output, blocks its thread.
+///
+/// Only its `DisplayOwner` calls it, on its thread.
 ///
 /// LIFETIME: a framebuffer retains its buffer and the DRM device, and a
 /// buffer the GBM device, so releasing this releases its graph in any order.
 /// The only explicit step is the atomic commit that disables the outputs.
-@MainActor
-@safe package final class DRMDisplayDevice {
+@safe final class DRMDisplayDevice {
     /// The primary node the session displays on, opened through the seat.
-    let device: DrmDeviceLifetime
-    var fd: Int32 { device.fileDescriptor }
+    private let device: DrmDeviceLifetime
+    private var fd: Int32 { device.fileDescriptor }
     /// GBM on the display device.
     let gbm: GbmDeviceLifetime
-    let caps: DrmCaps
+    /// The driver's largest cursor, or 64×64 when it names none.
+    private let cursorPlaneSize: CursorPlaneSize
     private let clock: DrmPresentationClock
-    let driverPolicy: DisplayDriverPolicy
-    /// Counts references to the device's buffer handles, so two buffers that
-    /// share a dma-buf don't close each other's.
-    let gemHandles: GemHandleTable
+    private let convertsOnPlanes: Bool
 
-    var state: DrmBackendState = .resuming
     private(set) var bindings: [UInt64: DisplayBinding] = [:]
-    package var bindingGenerations: [UInt64: UInt64] { bindings.mapValues(\.generation) }
-    /// Bindings a session resume found still held: their kernel state is
-    /// unknown after another DRM master ran, so they attach again.
-    private(set) var staleBindings: Set<UInt64> = []
-    private var nextBindingGeneration: UInt64 = 0
+    /// Bindings that show nothing yet, by generation.
+    private var prepared: [UInt64: DisplayBinding] = [:]
     private var nextSubmissionID: UInt64 = 1
     /// A commit borrows its flip token, so a late callback for a replaced
     /// binding must still find it. These go with the device.
     private var retiredFlipTokens: [DrmPageFlipToken] = []
 
-    /// The assignments applied last. Discovery keeps them where they remain
-    /// valid.
-    var appliedTopology: OutputTopologySnapshot?
-    var nextTopologyGeneration: UInt64 = 1
-    /// What discovery found and proposed last, until some of it is applied.
-    var pendingTopology: (inventory: DrmTopologyInventory, result: DrmTopologyPlanningResult)?
+    /// The session is paused or ends: nothing is shown until `resume`.
+    private(set) var isSuspended = false
+    /// Who waits for every output to be disabled.
+    private var suspensions: [OwedAnswer<RendererRetirementResult>] = []
+    private var isLost = false
 
-    /// Captures waiting for their output's next commit, captures whose
-    /// commit awaits its flip, and flipped captures the controller is still
-    /// writing.
-    private var writebackRequests: [UInt64: WritebackCapture] = [:]
-    private var writebacksAwaitingFlip: [UInt64: WritebackCapture] = [:]
-    private var writebacksBeingWritten: [UInt64: WritebackCapture] = [:]
-
-    /// A frame flipped.
-    var onFlip: ((ScanoutFlip) -> Void)?
-    /// A commit of the cursor plane alone flipped. The time is nil when the
-    /// kernel reported none a presentation can carry.
-    var onCursorFlip: ((_ commit: UInt64, _ outputID: UInt64, _ time: ScanoutFlip.Time?) -> Void)?
-    /// The binding `generation` of `outputID` takes commits again.
-    var onReady: ((_ outputID: UInt64, _ generation: UInt64) -> Void)?
+    /// Hears what happens unasked, on this thread.
+    var report: @Sendable (DisplayReport) -> Void = { _ in }
 
     init(
         device: DrmDeviceLifetime, gbm: GbmDeviceLifetime, caps: DrmCaps,
-        gemHandles: GemHandleTable, driverPolicy: DisplayDriverPolicy
+        driverPolicy: DisplayDriverPolicy
     ) {
         self.device = device
         self.gbm = gbm
-        self.caps = caps
-        self.gemHandles = gemHandles
-        self.driverPolicy = driverPolicy
+        cursorPlaneSize = CursorPlaneSize(
+            width: caps.cursorWidth > 0 ? UInt32(caps.cursorWidth) : 64,
+            height: caps.cursorHeight > 0 ? UInt32(caps.cursorHeight) : 64)
         clock = DrmPresentationClock(kernelUsesMonotonic: caps.timestampMonotonic)
-        if !driverPolicy.allowsPlaneConversion {
+        convertsOnPlanes = driverPolicy.allowsPlaneConversion
+        if !convertsOnPlanes {
             logScanout("primary plane conversion unqualified, using the final pass")
         }
     }
 
-    /// The driver's largest cursor, or 64×64 when it names none.
-    var cursorPlaneSize: (width: UInt32, height: UInt32) {
-        (
-            caps.cursorWidth > 0 ? UInt32(caps.cursorWidth) : 64,
-            caps.cursorHeight > 0 ? UInt32(caps.cursorHeight) : 64
-        )
-    }
-
-    /// The device's `dev_t`, which names it to clients.
-    var deviceID: UInt64? {
-        var status = stat()
-        guard unsafe fstat(fd, &status) == 0 else { return nil }
-        return UInt64(status.st_rdev)
-    }
-
     // MARK: - Bindings
 
-    /// Discover the pipeline `assignment` names and the properties a commit
-    /// sets on it, driven at `mode`. Nothing the output shows changes.
-    func makeBinding(
-        outputID: UInt64, assignment: DrmPipelineAssignment, mode: DrmModeInfo,
-        vrrCapable: Bool, attachment: OutputAttachment
-    ) throws(OutputAttachFailure) -> DisplayBinding {
+    /// Discover the pipeline `request` names and the properties a commit sets
+    /// on it. Nothing the output shows changes.
+    func prepare(_ request: BindingRequest) throws(OutputAttachFailure) -> PreparedBinding {
+        let outputID = request.outputID
+        let generation = request.generation
+        let assignment = request.assignment
+        let mode = request.mode
+        let attachment = request.attachment
         guard let modeBlobID = mode.createModeBlob(fd: fd) else { throw .modeRejected }
-        let generation = nextBindingGeneration
-        nextBindingGeneration += 1
         let cursorPlaneID = assignment.cursorPlaneID?.rawValue ?? 0
         guard
             let drm = DrmOutput.discover(
@@ -164,7 +130,7 @@ final class DisplayBinding {
                 modeBlobId: modeBlobID,
                 width: UInt32(mode.hdisplay),
                 height: UInt32(mode.vdisplay),
-                vrrCapable: vrrCapable,
+                vrrCapable: request.vrrCapable,
                 adaptiveSync: attachment.adaptiveSync,
                 hdr: attachment.color.hdr,
                 onPageFlip: { [weak self] event in
@@ -190,120 +156,238 @@ final class DisplayBinding {
             props: drm.cursorProps,
             width: cursorPlaneSize.width,
             height: cursorPlaneSize.height)
-        return DisplayBinding(
+        prepared[generation] = DisplayBinding(
             outputID: outputID, generation: generation, drm: drm, cursorPlane: cursorPlane)
+        let color = attachment.color
+        return PreparedBinding(
+            outputID: outputID, generation: generation, width: drm.width, height: drm.height,
+            planes: DisplayPlaneFacts(
+                formats: collectPlaneFormats(fd: fd, planeId: drm.planeId),
+                colorPipelines: convertsOnPlanes ? drm.colorPipelines : nil,
+                linkBitsPerComponent: drm.props.linkBitsPerComponent),
+            cursorPlane: cursorPlane == nil ? nil : cursorPlaneSize,
+            vrrCapable: drm.vrr.capable, writesBack: drm.writeback != nil,
+            linkLimit: drm.props.connMaxBpc != 0 ? drm.props.linkBitsPerComponent : nil,
+            description: "connector \(drm.connectorId): attached \(drm.width)x\(drm.height) "
+                + "crtc=\(drm.crtcId) primary_plane=\(drm.planeId) "
+                + "explicit_render_fence=\(drm.supportsInFence) "
+                + "link_bpc=\(drm.props.linkBitsPerComponent) "
+                + (color.hdr != nil
+                    ? "hdr10 sdr_white=\(Int(color.luminance.referenceWhite)) " : "")
+                + "color_pipelines=\(drm.colorPipelines?.pipelines.map(\.name) ?? [])")
     }
 
-    /// What the renderer needs to know of `binding`'s planes.
-    func planeFacts(of binding: DisplayBinding) -> DisplayPlaneFacts {
-        DisplayPlaneFacts(
-            formats: collectPlaneFormats(fd: fd, planeId: binding.drm.planeId),
-            colorPipelines: driverPolicy.allowsPlaneConversion ? binding.drm.colorPipelines : nil,
-            linkBitsPerComponent: binding.drm.props.linkBitsPerComponent)
+    /// Let go of the prepared bindings no output took, but those named `kept`.
+    func discardPrepared(keeping kept: Set<UInt64> = []) {
+        prepared = prepared.filter { kept.contains($0.key) }
     }
 
-    /// Show `binding`'s output through it from now on.
-    func install(_ binding: DisplayBinding) {
+    /// Show an output through its prepared binding `generation`, whose first
+    /// frame is the modeset.
+    func attach(_ generation: UInt64) throws(OutputAttachFailure) {
+        guard !isSuspended else { throw .backendInactive }
+        guard let binding = prepared[generation] else { throw .staleProposal }
+        guard bindings[binding.outputID] == nil else { throw .priorFlipPending }
+        prepared[generation] = nil
         bindings[binding.outputID] = binding
-        staleBindings.remove(binding.outputID)
+    }
+
+    /// Whether the device takes `change`. An active CRTC outside it keeps its
+    /// kernel state, so the driver's shared-resource check includes its
+    /// bandwidth as well.
+    func takes(_ change: DeviceModeset) -> Bool {
+        modeset(change)?.validates(fd: fd, flags: drmModeAtomicAllowModeset) ?? false
+    }
+
+    /// Apply `change` in one blocking modeset. `.draining` changed nothing: an
+    /// output it retires has yet to flip.
+    func apply(_ change: DeviceModeset) -> RendererRetirementResult {
+        let retiring = change.disabled.union(change.shown.map(\.outputID)).sorted()
+            .compactMap { bindings[$0] }
+        guard !isSuspended else { return .failed }
+        guard !retiring.contains(where: \.drm.pageFlipPending) else { return .draining }
+        // No userspace event token crosses this ioctl. The buffers are held
+        // through it, and by the renderer through the GPU's completion, even
+        // where the kernel rejects the change.
+        guard let request = modeset(change),
+            unsafe request.commit(fd: fd, flags: drmModeAtomicAllowModeset) == 0
+        else { return .failed }
+        for binding in retiring {
+            precondition(binding.drm.beginRetirement())
+            binding.drm.noteScanoutDisabled()
+            remove(binding)
+        }
+        for shown in change.shown {
+            guard let binding = prepared.removeValue(forKey: shown.generation) else {
+                preconditionFailure("the modeset showed a binding nobody prepared")
+            }
+            binding.drm.noteBlockingModeset(retaining: shown.buffer)
+            bindings[shown.outputID] = binding
+        }
+        return .complete
+    }
+
+    /// The commit that disables what `change` disables and shows the first
+    /// buffer of each new binding, once it is drawn.
+    private func modeset(_ change: DeviceModeset) -> AtomicRequestBuilder? {
+        guard var builder = AtomicRequestBuilder() else { return nil }
+        for outputID in change.disabled.sorted() {
+            guard let binding = bindings[outputID] else { continue }
+            guard binding.drm.addAtomicState(.disabled, into: &builder) else { return nil }
+        }
+        for shown in change.shown {
+            let state = DrmAtomicOutputState.Active(
+                framebufferID: shown.buffer.buffer.fbId,
+                inFenceFD: shown.drawn?.fileDescriptor ?? -1,
+                vrrEnabled: false, cursor: nil)
+            guard let binding = prepared[shown.generation],
+                binding.drm.addAtomicState(.active(state), into: &builder)
+            else { return nil }
+        }
+        return builder
+    }
+
+    /// Take `preference` for the variable refresh of the binding `generation`
+    /// of `outputID`. Its next commit follows it.
+    func setAdaptiveSync(_ preference: Bool?, outputID: UInt64, generation: UInt64) {
+        binding(outputID, generation)?.drm.vrr.setAdaptiveSync(preference)
+    }
+
+    private func binding(_ outputID: UInt64, _ generation: UInt64) -> DisplayBinding? {
+        guard let binding = bindings[outputID], binding.generation == generation else {
+            return nil
+        }
+        return binding
+    }
+
+    // MARK: - Retirement
+
+    /// Disable the outputs `outputIDs` and those whose binding is stale, all
+    /// or none, with one commit. It never waits: `.draining` means that a flip
+    /// is outstanding or the kernel busy, and the outputs take no more frames
+    /// until a later call disables them.
+    func retire(_ outputIDs: Set<UInt64>) -> RendererRetirementResult {
+        let retiring = bindings.values
+            .filter { $0.isStale || outputIDs.contains($0.outputID) }
+            .sorted { $0.outputID < $1.outputID }
+        guard !retiring.isEmpty else { return .complete }
+        let result = disable(retiring)
+        if result == .complete { for binding in retiring { remove(binding) } }
+        return result
+    }
+
+    /// Show nothing from now on, and disable every output once its last frame
+    /// flipped. `answer` hears whether that worked. If it did not, the
+    /// bindings stay, and what they show with them.
+    func suspend(_ answer: OwedAnswer<RendererRetirementResult>) {
+        isSuspended = true
+        suspensions.append(answer)
+    }
+
+    /// Show frames again. The bindings that outlived a suspension are stale.
+    func resume() {
+        isSuspended = false
+        for binding in bindings.values { binding.isStale = true }
+    }
+
+    private func continueSuspension() {
+        guard !suspensions.isEmpty else { return }
+        let result = isLost ? .failed : retire(Set(bindings.keys))
+        guard result != .draining else { return }
+        for answer in suspensions { answer.give(result) }
+        suspensions = []
     }
 
     /// Let go of a binding whose output is disabled.
-    func remove(_ binding: DisplayBinding) {
-        let outputID = binding.outputID
+    private func remove(_ binding: DisplayBinding) {
         retiredFlipTokens.append(binding.drm.flipToken)
-        bindings[outputID] = nil
-        staleBindings.remove(outputID)
-        writebackRequests.removeValue(forKey: outputID)?.abandon()
-        writebacksAwaitingFlip.removeValue(forKey: outputID)?.abandon()
-        writebacksBeingWritten.removeValue(forKey: outputID)?.abandon()
+        bindings[binding.outputID] = nil
     }
 
-    /// Every binding's kernel state became unknown.
-    func distrustBindings() { staleBindings = Set(bindings.keys) }
-
-    /// Whether an output is currently set to drive variable refresh.
-    ///
-    /// Reports the policy in force rather than the last committed frame's
-    /// decision: VRR is engaged per frame on direct-scanout eligibility, so the
-    /// per-frame value would flicker in a display tool for reasons that have
-    /// nothing to do with configuration.
-    package func adaptiveSyncEnabled(outputID: UInt64) -> Bool {
-        guard let binding = bindings[outputID] else { return false }
-        return binding.drm.vrr.capable && binding.drm.vrr.policy != .disabled
+    private func disable(_ retiring: [DisplayBinding]) -> RendererRetirementResult {
+        var commitErrno: Int32 = 0
+        var diagnosticLines: [String] = []
+        let result = retireDrmOutputs(retiring.map(\.drm)) { disabling in
+            guard var builder = AtomicRequestBuilder() else {
+                commitErrno = ENOMEM
+                return .rejected(errno: commitErrno)
+            }
+            for output in disabling {
+                guard output.addAtomicState(.disabled, into: &builder) else {
+                    commitErrno = EINVAL
+                    return .rejected(errno: commitErrno)
+                }
+            }
+            guard
+                builder.validates(
+                    fd: fd,
+                    flags: drmModeAtomicAllowModeset)
+            else {
+                let code = rendererErrno()
+                commitErrno = code == 0 ? EINVAL : code
+                diagnosticLines = builder.diagnosticLines()
+                return .rejected(errno: commitErrno)
+            }
+            let rc = unsafe builder.commit(
+                fd: fd,
+                flags: drmModeAtomicAllowModeset)
+            diagnosticLines = builder.diagnosticLines()
+            guard rc == 0 else {
+                let code = rendererErrno()
+                commitErrno = code == 0 ? EINVAL : code
+                return .rejected(errno: commitErrno)
+            }
+            return .accepted
+        }
+        switch result {
+        case .draining:
+            rendererDrmLog.debug(
+                "outputs \(retiring.map(\.outputID)): retirement draining"
+                    + (commitErrno == EBUSY
+                        ? " after kernel EBUSY"
+                        : " pending page flip"))
+        case .failed:
+            rendererDrmLog.error(
+                "outputs \(retiring.map(\.outputID)): atomic retirement failed errno=\(commitErrno)"
+            )
+            for line in diagnosticLines { rendererDrmLog.error(line) }
+        case .complete:
+            break
+        }
+        return result
     }
 
     // MARK: - Frames
 
-    /// Settle what `outputID` shows besides the scene of its next frame: the
-    /// cursor and where it goes, and whether that or a capture needs a frame
-    /// by itself. Nil while the output takes no commit or another of its
-    /// frames is being drawn; `onReady` follows. `finishFrame` ends it.
-    func beginFrame(
-        outputID: UInt64, requestID: UInt64, cursor: OutputCursor?, candidate: ScanoutCandidate?
-    ) -> ScanoutFrameRequest? {
-        guard state.admitsPresentation, let binding = bindings[outputID],
-            binding.drm.lifecycleState.admitsScanoutCommit
-        else { return nil }
-        guard binding.frame == nil else {
-            binding.refusedFrame = true
-            return nil
-        }
-        // A locked output takes no promotion and still shows its cursor.
-        let plan = binding.cursor.plan(cursor) { binding.cursorPlane?.prepare($0) }
-        binding.frame = .init(
-            cursor: cursor, cursorPlan: plan,
-            clientFillsOutput: candidate?.clientFillsOutput ?? false)
-        return ScanoutFrameRequest(
-            outputID: outputID, generation: binding.generation, requestID: requestID,
-            cursor: CursorComposition(previous: binding.cursor.composed, image: plan.image),
-            wantsPresent: binding.cursor.needsPresent(of: cursor)
-                || writebackRequests[outputID] != nil,
-            candidate: candidate)
-    }
-
-    /// Nothing more comes of `request`. A binding that replaced the one it was
-    /// for has its own frame, which this leaves alone.
-    func finishFrame(_ request: ScanoutFrameRequest) {
-        guard let binding = bindings[request.outputID], binding.generation == request.generation
-        else { return }
-        binding.frame = nil
-        guard binding.refusedFrame else { return }
-        binding.refusedFrame = false
-        // After a commit, its flip says so.
-        if state.admitsPresentation, binding.drm.lifecycleState.admitsScanoutCommit {
-            onReady?(binding.outputID, binding.generation)
-        }
-    }
-
-    /// Commit `offer` to its output's planes, with the cursor `beginFrame`
-    /// settled. An accepted frame flips later. A refused one leaves the output
-    /// as it was, as does one drawn for a binding that is gone.
-    func show(_ offer: ScanoutOffer) -> ScanoutAnswer {
+    /// Commit `offer` to its output's planes as `commit` says. An accepted
+    /// frame flips later. A refused one leaves the output as it was, as does
+    /// one drawn for a binding that is gone.
+    func show(_ offer: ScanoutOffer, as commit: FrameCommit) -> ScanoutAnswer {
         let zone = Trace.beginZone("display.commit")
         defer { zone.end() }
-        let answer = commit(offer)
+        let answer = submit(offer, as: commit)
         if Trace.enabled {
             Trace.plot("frame.request_id", offer.requestID)
             Trace.plot("frame.output", offer.outputID)
             switch answer {
             case .accepted(let accepted): Trace.plot("frame.submission", accepted.submissionID)
-            // A closed set of reasons, none of which names a client.
-            case .refused(let reason): Trace.plot("frame.refusal.\(reason)", UInt64(1))
+            case .refused(let refusal): Trace.plot("frame.refusal.\(refusal.reason)", UInt64(1))
             }
         }
         return answer
     }
 
-    private func commit(_ offer: ScanoutOffer) -> ScanoutAnswer {
-        let outputID = offer.outputID
-        guard let binding = bindings[outputID], binding.generation == offer.generation else {
-            return .refused("binding")
+    private func submit(_ offer: ScanoutOffer, as commit: FrameCommit) -> ScanoutAnswer {
+        func refused(_ reason: String, rejectsCursorPlane: Bool = false) -> ScanoutAnswer {
+            .refused(.init(reason: reason, rejectsCursorPlane: rejectsCursorPlane))
         }
-        guard state.admitsPresentation, let frame = binding.frame else {
+        guard let binding = binding(offer.outputID, offer.generation) else {
+            return refused("binding")
+        }
+        guard !isSuspended, !binding.isStale else {
             // Composition carries the capture a client's buffer does not.
-            if !offer.isClientBuffer { noteWritebackCommitted(outputID, accepted: false) }
-            return .refused("authorization")
+            if !offer.isClientBuffer { noteCaptureCommitted(binding, accepted: false) }
+            return refused("authorization")
         }
         let buffer: AnyObject
         let framebufferID: UInt32
@@ -317,9 +401,11 @@ final class DisplayBinding {
             buffer = client
             framebufferID = client.framebufferId()
             fence = client.acquireFence
-            guard framebufferID != 0 else { return .refused("framebuffer-unavailable") }
+            guard framebufferID != 0 else { return refused("framebuffer-unavailable") }
         }
-        let cursor = frame.cursorPlan.plane
+        guard let cursor = cursorCommit(commit.cursor, on: binding) else {
+            return refused("cursor-plane", rejectsCursorPlane: true)
+        }
         let needsModeset = !binding.drm.active
         let result = binding.drm.commitScanout(
             retaining: buffer,
@@ -327,43 +413,40 @@ final class DisplayBinding {
             // A converted fullscreen client composes through the final pass,
             // and the display still follows its cadence.
             requestedVrr: binding.drm.requestedVrr(
-                clientFillsOutput: offer.isClientBuffer || frame.clientFillsOutput),
+                clientFillsOutput: offer.isClientBuffer || commit.clientFillsOutput),
             modeset: needsModeset,
-            requiresTest: offer.isClientBuffer
-                || (binding.cursor.composed != nil && cursor.reservation != nil),
+            requiresTest: offer.isClientBuffer || commit.takesCursorFromImage,
             inFenceFd: fence?.fileDescriptor ?? -1,
             cursor: cursor,
-            writeback: writebackRequest(outputID),
-            planeColor: offer.planeColor
-        ) {
-            state.admitsPresentation && bindings[outputID] === binding
-                && !staleBindings.contains(outputID)
-        }
+            writeback: binding.waitingCapture.map {
+                DrmAtomicOutputState.WritebackRequest(
+                    framebufferID: $0.framebuffer.id,
+                    outFencePointer: UInt64(UInt(bitPattern: unsafe $0.outFence)))
+            },
+            planeColor: offer.planeColor)
         if offer.isClientBuffer {
             guard result == 0 else {
-                return .refused("promotion-\(binding.drm.lastAttempt)-rejected")
+                return refused("promotion-\(binding.drm.lastAttempt)-rejected")
             }
-        } else if cursor.reservation != nil
-            && (result == -EINVAL || result == -ENOSPC || result == -ERANGE)
-        {
+        } else if cursor.reservation != nil && Self.rejectsConfiguration(result) {
             // Never retry the same framebuffer with the cursor missing.
             // Compose it into a fresh image on the bounded frame retry.
-            binding.cursor.rejectPlane(for: frame.cursor)
             logScanout(
-                "output \(outputID): atomic combination refused rc=\(result), composing the cursor")
-            return .refused("cursor-plane")
+                "output \(offer.outputID): atomic combination refused rc=\(result), "
+                    + "composing the cursor")
+            return refused("cursor-plane", rejectsCursorPlane: true)
         }
-        noteWritebackCommitted(outputID, accepted: result == 0)
+        noteCaptureCommitted(binding, accepted: result == 0)
         guard result == 0 else {
             logScanout(
-                "output \(outputID): atomic scanout commit failed rc=\(result) errno=\(rendererErrno()) modeset=\(needsModeset)"
-            )
-            return .refused("commit")
+                "output \(offer.outputID): atomic scanout commit failed rc=\(result) "
+                    + "errno=\(rendererErrno()) modeset=\(needsModeset)")
+            return refused("commit")
         }
-        binding.cursor.accept(frame.cursor, as: frame.cursorPlan)
         let accepted = AcceptedScanout(
             submissionID: nextSubmissionID, acceptedNs: rendererMonotonicNowNs(),
-            showsCursorOnPlane: cursor.reservation != nil)
+            showsCursorOnPlane: cursor.reservation != nil,
+            drivesVariableRefresh: binding.drm.vrr.isOffered)
         nextSubmissionID += 1
         binding.pending = .init(
             submissionID: accepted.submissionID, acceptedNs: accepted.acceptedNs,
@@ -372,55 +455,52 @@ final class DisplayBinding {
         return .accepted(accepted)
     }
 
-    // MARK: - Cursor
-
-    /// Whether `outputID` can show `image` by its hardware plane alone.
-    package func showsCursorOnPlane(_ image: OutputCursor?, outputID: UInt64) -> Bool {
-        guard let binding = bindings[outputID] else { return false }
-        return binding.cursorPlane != nil && binding.cursor.canCommitPlaneAlone(image)
+    /// Whether the kernel refused what a commit asks for, rather than when.
+    private static func rejectsConfiguration(_ result: Int32) -> Bool {
+        result == -EINVAL || result == -ENOSPC || result == -ERANGE
     }
 
-    /// Commit `outputID`'s cursor plane alone, showing `image`; its flip names
-    /// `commit`. Returns false when the output is mid-flip or not yet scanning
-    /// out, a frame being drawn carries the cursor settled for it, or the
-    /// kernel rejects the commit.
-    package func commitCursor(
-        _ commit: UInt64, showing image: OutputCursor?, outputID: UInt64
-    ) -> Bool {
-        guard state.admitsPresentation,
-            let binding = bindings[outputID], binding.frame == nil,
-            binding.drm.lifecycleState == .active,
-            !staleBindings.contains(outputID), binding.cursor.canCommitPlaneAlone(image),
-            let plane = binding.cursorPlane
-        else { return false }
-        let plan = binding.cursor.plan(image) { plane.prepare($0) }
-        guard plan.image == nil else { return false }
-        let result = binding.drm.commitCursor(plan.plane)
-        guard result == 0 else {
-            if result == -EINVAL || result == -ENOSPC || result == -ERANGE {
-                binding.cursor.rejectPlane(for: image)
-            }
-            return false
+    // MARK: - Cursor
+
+    /// What a commit sets on `binding`'s cursor plane for `plan`; nil when the
+    /// plane cannot take the image.
+    private func cursorCommit(
+        _ plan: CursorPlan, on binding: DisplayBinding
+    ) -> DrmCursorCommit? {
+        switch plan {
+        case .hidden, .composed: .hidden
+        case .plane(let image): binding.cursorPlane?.prepare(image)
         }
-        binding.cursor.accept(image, as: plan)
+    }
+
+    /// Commit the cursor plane of `outputID`'s binding `generation` alone,
+    /// showing `image`; its flip names `commit`. An output that is mid-flip or
+    /// not yet scanning out refuses it.
+    func commitCursor(
+        _ commit: UInt64, showing image: OutputCursor?, outputID: UInt64, generation: UInt64
+    ) -> CursorAnswer {
+        guard !isSuspended, let binding = binding(outputID, generation), !binding.isStale,
+            binding.drm.lifecycleState == .active
+        else { return .refused(rejectsPlane: false) }
+        guard let cursor = cursorCommit(image.map(CursorPlan.plane) ?? .hidden, on: binding)
+        else {
+            return .refused(rejectsPlane: true)
+        }
+        let result = binding.drm.commitCursor(cursor)
+        guard result == 0 else {
+            return .refused(rejectsPlane: Self.rejectsConfiguration(result))
+        }
         binding.pendingCursor = commit
-        return true
+        return .accepted
     }
 
     // MARK: - Flips
-
-    /// Drain the device's page-flip events, and complete the captures the
-    /// controllers finished writing.
-    package func handleEvents() {
-        _ = DrmEventPump.dispatchIfReady(fd: fd)
-        writebacksBeingWritten = writebacksBeingWritten.filter { !$0.value.finishIfWritten() }
-    }
 
     /// Complete only the commit carried by this exact binding and kernel
     /// page-flip token. Stale generations cannot rotate or notify a
     /// replacement binding.
     private func noteFlip(_ outputID: UInt64, _ generation: UInt64, _ event: DrmPageFlipEvent) {
-        guard let binding = bindings[outputID], binding.generation == generation else { return }
+        guard let binding = binding(outputID, generation) else { return }
         guard binding.drm.notePageFlipComplete() else {
             rendererDrmLog.warning(
                 "output \(outputID) generation \(generation): ignored duplicate or late page flip")
@@ -429,83 +509,86 @@ final class DisplayBinding {
         let time = binding.presentationEvents.accept(event, clock: clock).map {
             ScanoutFlip.Time(timestampNs: $0.timestampNs, sequence: $0.sequence)
         }
-        defer { onReady?(outputID, generation) }
         if let commit = binding.pendingCursor {
             binding.pendingCursor = nil
-            onCursorFlip?(commit, outputID, time)
+            report(
+                .cursorFlipped(
+                    commit: commit, outputID: outputID, generation: generation, time: time))
             return
         }
-        if let capture = writebacksAwaitingFlip.removeValue(forKey: outputID),
-            !capture.finishIfWritten()
-        {
-            writebacksBeingWritten.updateValue(capture, forKey: outputID)?.abandon()
+        if let capture = binding.committedCapture.take() {
+            binding.writtenCapture = capture
+            binding.finishWrittenCapture()
         }
-        guard let pending = binding.pending else { return }
-        binding.pending = nil
+        guard let pending = binding.pending.take() else { return }
         if time == nil {
             rendererDrmLog.warning(
                 "output \(outputID) generation \(generation): rejected page flip "
                     + "timestamp=\(event.timestampNs) sequence=\(event.sequence)")
         }
-        onFlip?(
-            ScanoutFlip(
-                outputID: outputID, outputGeneration: generation,
-                submissionID: pending.submissionID, frameSerial: pending.composedSerial,
-                time: time,
-                // One flip is in flight per output, so the committed VRR state
-                // is the completed flip's.
-                variableRefresh: binding.drm.vrr.enabled,
-                acceptedNs: pending.acceptedNs,
-                renderCompleteNs: pending.drawn?.signalTimestampNs()))
+        report(
+            .flipped(
+                ScanoutFlip(
+                    outputID: outputID, outputGeneration: generation,
+                    submissionID: pending.submissionID, frameSerial: pending.composedSerial,
+                    time: time,
+                    // One flip is in flight per output, so the committed VRR
+                    // state is the completed flip's.
+                    variableRefresh: binding.drm.vrr.enabled,
+                    acceptedNs: pending.acceptedNs,
+                    renderCompleteNs: pending.drawn?.signalTimestampNs())))
     }
 
-    // MARK: - Writeback
+    // MARK: - Captures
 
-    /// Capture the next frame `outputID` scans out, as its CRTC's writeback
-    /// connector writes it: the pixels the display controller composes,
-    /// cursor plane included. That frame presents even when it shows nothing
-    /// new. `completion` runs once with the frame, or with nil when the commit
-    /// fails or the output goes away. The frame arrives from
-    /// `handleEvents` once the controller finished writing it, which on
-    /// a controller that composes on the CPU is well after the flip. A newer
-    /// capture of the same output replaces a pending one. Returns false,
-    /// without calling `completion`, when the output has no writeback
-    /// connector.
-    package func captureNextScannedOutFrame(
-        outputID: UInt64, completion: @escaping @MainActor (WritebackFrame?) -> Void
-    ) -> Bool {
-        guard let binding = bindings[outputID], binding.drm.writeback != nil,
-            let capture = WritebackCapture.make(
-                gbm: gbm, device: device, width: binding.drm.width,
-                height: binding.drm.height, completion: completion)
-        else { return false }
-        writebackRequests.updateValue(capture, forKey: outputID)?.abandon()
-        return true
-    }
-
-    /// The fences that signal once a controller wrote a flipped capture, for
-    /// the reactor: no page flip follows to wake it.
-    package var awaitedFences: [Int32] {
-        writebacksBeingWritten.values.map { unsafe $0.outFence.pointee }.filter { $0 >= 0 }
-    }
-
-    /// The pending capture of `outputID`, as the next commit carries it.
-    private func writebackRequest(_ outputID: UInt64) -> DrmAtomicOutputState.WritebackRequest? {
-        writebackRequests[outputID].map {
-            DrmAtomicOutputState.WritebackRequest(
-                framebufferID: $0.framebuffer.id,
-                outFencePointer: UInt64(UInt(bitPattern: unsafe $0.outFence)))
+    /// Capture the next frame that the binding `generation` of `outputID`
+    /// scans out, as its CRTC's writeback connector writes it. `answer` hears
+    /// of the frame once the controller finished writing it, which on a
+    /// controller that composes on the CPU is well after the flip. It replaces
+    /// a capture no commit carried yet.
+    func capture(
+        _ capture: UInt64, outputID: UInt64, generation: UInt64,
+        _ answer: OwedAnswer<WritebackFrame?>
+    ) {
+        guard let binding = binding(outputID, generation), binding.drm.writeback != nil,
+            let made = WritebackCapture.make(
+                id: capture, gbm: gbm, width: binding.drm.width, height: binding.drm.height,
+                answer: answer)
+        else {
+            report(.captureTaken(capture: capture, outputID: outputID))
+            return
         }
+        binding.waitingCapture = made
     }
 
-    /// The commit that carried `outputID`'s pending capture was accepted or
-    /// refused.
-    private func noteWritebackCommitted(_ outputID: UInt64, accepted: Bool) {
-        guard let capture = writebackRequests.removeValue(forKey: outputID) else { return }
-        if accepted {
-            writebacksAwaitingFlip[outputID] = capture
-        } else {
-            capture.abandon()
+    /// A commit that carried `binding`'s capture was accepted or refused.
+    private func noteCaptureCommitted(_ binding: DisplayBinding, accepted: Bool) {
+        guard let capture = binding.waitingCapture.take() else { return }
+        report(.captureTaken(capture: capture.id, outputID: binding.outputID))
+        if accepted { binding.committedCapture = capture }
+    }
+}
+
+extension DRMDisplayDevice: ThreadResident {
+    /// Take the device's page flips, answer the captures its controllers
+    /// finished writing, and go on disabling the outputs of a suspension.
+    func turn() -> OwnerThread.Wait {
+        if !isLost, !DrmEventPump.drain(fd: fd) {
+            isLost = true
+            report(.lost)
         }
+        for binding in bindings.values { binding.finishWrittenCapture() }
+        continueSuspension()
+        var wait = OwnerThread.Wait()
+        // No page flip follows a capture to end the sleep.
+        wait.descriptors = bindings.values.compactMap {
+            $0.writtenCapture.map { unsafe $0.outFence.pointee }
+        }
+        if !isLost { wait.descriptors.append(fd) }
+        // The kernel says nothing once it is no longer busy.
+        if !suspensions.isEmpty, !bindings.values.contains(where: \.drm.pageFlipPending) {
+            wait.timeoutNs = 5_000_000
+        }
+        return wait
     }
 }

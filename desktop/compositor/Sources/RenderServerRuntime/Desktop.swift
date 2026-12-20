@@ -443,6 +443,7 @@ extension Desktop: OutputPresentationSink {
         // The backend's presentation timestamp and sequence, never a
         // re-sampled wall clock, drive the clock's grid, the session-lock
         // ack, and the client-facing tick.
+        outputs.retryDraining()
         let outputID = presentation.outputID
         guard
             let request = takeAccepted(
@@ -484,6 +485,7 @@ extension Desktop: OutputPresentationSink {
     package func outputPresentationDiscarded(
         outputID: UInt64, outputGeneration: UInt64, submissionID: UInt64
     ) {
+        outputs.retryDraining()
         guard
             let request = takeAccepted(
                 outputID: outputID, outputGeneration: outputGeneration,
@@ -519,6 +521,7 @@ extension Desktop: OutputPresentationSink {
     package func outputCursorPresented(
         _ commit: CursorCommitID, outputID: UInt64, presentationNs: UInt64, sequence: UInt64
     ) {
+        outputs.retryDraining()
         guard let display = server.layout.display(id: outputID) else { return }
         observation.noteCursorPresented(
             outputID: outputID, sequence: sequence, presentationNs: presentationNs)
@@ -529,6 +532,7 @@ extension Desktop: OutputPresentationSink {
     }
 
     package func outputCursorDiscarded(_ commit: CursorCommitID, outputID: UInt64) {
+        outputs.retryDraining()
         server.layout.display(id: outputID)?.clock.cursorDiscarded(
             commit, nowNs: backend.time.nowNs)
     }

@@ -215,8 +215,8 @@ package final class OutputTopology {
         await withCheckedContinuation { drained = $0 }
     }
 
-    /// The backend took events from its displays. A change that waits for
-    /// one of their last frames looks again.
+    /// A display flipped. A change that waits for one of their last frames
+    /// looks again.
     package func retryDraining() {
         drainEvents &+= 1
         drained.take()?.resume()
@@ -476,7 +476,10 @@ package final class OutputTopology {
         let retiring = Set(
             (removed + hidden + modeset).filter { records[$0]?.isShown == true })
         changing = retiring.union(modeset)
-        switch backend.retire(retiring) {
+        let retired = await backend.retire(retiring)
+        // A pause or a shutdown retires every output.
+        guard cancellations == started else { return false }
+        switch retired {
         case .draining:
             logRuntime("output topology: waiting for kernel presentation state to retire")
             return nil
@@ -515,7 +518,8 @@ package final class OutputTopology {
                 } else {
                     // The backend lost the output under us: attach it anew.
                     changing.insert(output.id)
-                    _ = backend.retire([output.id])
+                    _ = await backend.retire([output.id])
+                    guard cancellations == started else { return false }
                     records[output.id]?.attachment = nil
                     guard await attach(output, want, asOf: started) else { return false }
                 }

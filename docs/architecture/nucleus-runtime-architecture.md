@@ -598,46 +598,67 @@ owns the buffers frames are drawn into, the fences that complete them and
 the client buffers a plane may show instead. The
 [display device](../../desktop/compositor/Sources/CompositorRendererLinux/DRMDisplayDevice.swift)
 owns each output's planes, cursor, atomic commits and flips, and knows no
-GPU. It settles the cursor before a frame is drawn and keeps every buffer
-it scans out reserved. The [presenter](../../desktop/compositor/Sources/CompositorRendererLinux/DRMScanoutPresenter.swift)
-carries [requests, offers, answers and flips](../../desktop/compositor/Sources/CompositorRendererLinux/ScanoutExchange.swift)
-between them. When the display refuses a client buffer, the presenter asks
-for the same frame composed.
+GPU. It keeps every buffer it scans out reserved. They exchange
+[requests, offers, answers and flips](../../desktop/compositor/Sources/CompositorRendererLinux/ScanoutExchange.swift).
 
-The [render owner](../../desktop/compositor/Sources/CompositorRendererLinux/RenderOwner.swift)
-keeps the scanout renderer on [a thread of its own](../../desktop/compositor/Sources/CompositorRendererLinux/RenderThread.swift),
-from bring-up to the release of its device. Drawing, client imports,
-uploads, copies and their GPU completions all run there, so a slow frame
-delays no input, client or flip. The desktop and the display give it work
-in one order and never wait for it on the spot: they either post a request
-or suspend until its answer and run other work meanwhile. Nothing the
-thread runs holds a desktop object, so only answers come back. Between
-requests the thread collects what the GPU finished, then sleeps until new
-work, a completion fence or the next poll. A virtual output composes
-offscreen without a display to keep up with, so its renderer stays on the
-main actor behind the same [queue of requests](../../desktop/compositor/Sources/CompositorRendererLinux/RenderOwner.swift).
+Each lives on [a thread of its own](../../desktop/compositor/Sources/CompositorRendererLinux/OwnerThread.swift)
+from bring-up to its release. Its [owner](../../desktop/compositor/Sources/CompositorRendererLinux/ThreadOwner.swift)
+takes work in one order, and nobody waits for it on the spot: others either
+post a request or suspend until its answer and run other work meanwhile.
+Nothing either thread runs holds a desktop object, so only answers come
+back. A request carries the answer it owes. If the request is dropped with
+its thread, the desktop hears the one it was made with.
+
+- The renderer's thread draws, imports, uploads, copies and collects what
+  the GPU finished, so a slow frame delays no input, client or flip. It
+  sleeps until new work, a completion fence or the next poll.
+- The display's thread commits, takes page flips and applies modesets. It
+  sleeps until new work, an event of the DRM device or the fence of a
+  capture its controller writes. Only a modeset blocks it.
+
+The [presenter](../../desktop/compositor/Sources/CompositorRendererLinux/DRMScanoutPresenter.swift)
+is the desktop's side of both. It asks an output's display for one commit
+at a time and hears what became of each, so it answers the desktop's
+questions from what it heard: whether an output takes a frame, whether a
+plane shows a cursor and which client layouts scan out. A
+[frame](../../desktop/compositor/Sources/CompositorRendererLinux/FramePass.swift)
+goes from the renderer to the display and its answer back to the renderer
+without the desktop, so a frame once asked for reaches the screen even
+while the desktop stands still. When the display refuses a client buffer,
+the renderer draws the same frame composed.
+
+A virtual output composes offscreen without a display to keep up with, so
+its renderer stays on the main actor behind the same
+[queue of requests](../../desktop/compositor/Sources/CompositorRendererLinux/RenderAnswers.swift).
 
 An output that could not take a frame says when it can. That can happen
 while the reply that it could not is on its way. The [output backend](../../desktop/compositor/Sources/CompositorRenderRuntime/OutputReadiness.swift)
-keeps it until then and reports it once, after the reply. Shutdown ends the
-renderer after everything asked of it, waits until the display has answered
-each frame drawn before that, then releases the display.
+keeps it until then and reports it once, after the reply.
 
-The display prepares one frame per output at a time and commits no cursor
-for that output meanwhile, because the frame was drawn for the cursor it
-carries. It holds the buffers of an accepted frame and reports the flip with
-the frame's submission, its acceptance and the moment its fences signaled.
-The renderer may hear of either late, so each message names the binding it
-was made for. The display refuses a frame drawn for a replaced binding. A
-flip on one frees what its frame used and completes nothing on the new one.
+The desktop asks for no cursor commit while a frame of that output is on
+its way, because the frame was drawn for the cursor it carries. The display
+holds the buffers of an accepted frame and reports the flip with the
+frame's submission, its acceptance and the moment its fences signaled. The
+renderer and the desktop may hear of either late, so each message names the
+binding it was made for. The display refuses a frame drawn for a replaced
+binding. A flip on one frees what its frame used and completes nothing on
+the new one.
 
 An output's [attachment or replacement](../../desktop/compositor/Sources/CompositorRendererLinux/RendererTopology.swift)
-crosses them as requests too. The display names the planes, size and color
-of its new binding. The renderer answers with the buffers, and before a
-modeset with the first one drawn black. The session can pause or an output
-take a flip before an answer comes, so the display checks again that the
-change may go ahead after each one. Until the modeset applies, the outputs
-keep their bindings and buffers.
+crosses them as requests too. The desktop reads the connectors and names
+each new binding. The display finds its planes, size and color. The
+renderer makes the buffers, and before a modeset draws the first one black.
+The session can pause or an output take a flip before an answer comes, so
+the desktop checks again after each one that the change may go ahead. Until
+the modeset applies, the outputs keep their bindings and buffers.
+
+A pause stops new frames at once. The display disables its outputs together
+once their last frames flipped, and the seat is given up when it says so. A
+[shutdown](../../desktop/compositor/Sources/CompositorRenderRuntime/SessionShutdown.swift)
+asks for the same and waits a bounded time. If a flip never comes, closing
+the device disables the outputs instead. Then the renderer ends after
+everything asked of it, the display after the last frames drawn, and the
+main actor releases the device.
 
 The display device's [handles](../../desktop/compositor/Sources/CompositorRendererLinux/drm/DrmClientScanout.swift)
 for buffers from another device are counted in one table. The renderer

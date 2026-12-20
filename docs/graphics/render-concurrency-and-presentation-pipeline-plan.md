@@ -3,9 +3,9 @@
 Status: active. Phase 2 is complete. The [frame inspector](render-benchmarking.md#frame-inspector)
 connects native responses and 4K presentation to the renderer. Phase 3 is
 active. Its [request and outcome contract](#frame-requests-and-replies) is
-in place and the compositor's [renderer runs on its own thread](#the-render-owner).
-The display still shares the main actor. Measure the Phase 1 baselines from
-the [last build before that move](render-benchmarking.md#render-ownership-baseline).
+in place, and the compositor's [renderer](#the-render-owner) and
+[display](#the-display-owner) each run on a thread of their own. Measure the
+Phase 1 baselines from the [last build before both moves](render-benchmarking.md#render-ownership-baseline).
 [Desktop concurrency](../desktop/desktop-concurrency-plan.md)
 Phase 3 is complete. Recheck the [service budgets](../desktop/desktop-handoff-qualification.md#service-budgets)
 as each owner moves.
@@ -48,10 +48,12 @@ separately from native display latency.
 ## Current constraint
 
 On the Linux compositor's displays, planning, recording and submission run
-on the [render owner's thread](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation).
-`RetainedTreeStore`, `DRMOutputBackend` and the display device stay on the main
-actor, so atomic commits, flips and modesets still share the loop that
-dispatches Wayland, input and policy. `RenderCore.planFrame` plans from an
+on the [render owner's thread](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation),
+and atomic commits, flips and modesets on the display owner's.
+`RetainedTreeStore`, `DRMOutputBackend` and connector enumeration stay on
+the main actor, whose loop dispatches Wayland, input and policy. It
+schedules every frame, so a busy desktop asks for the next one late.
+`RenderCore.planFrame` plans from an
 adopted publication before target acquisition. `FrameDriver.renderFrame`
 resolves producers before calculating damage, then composes, snaps and
 submits one output's frame at a time, so a CPU-heavy frame delays the next
@@ -307,12 +309,11 @@ Retire shared buffers after the last output, capture or submission use.
 
 ## Phase 3 — Separate rendering, GPU submission and display ownership
 
-Work in this order. The request and outcome contract is in place, the
-renderer runs on [its own thread](#the-render-owner), frees the staging
-memory it allocates there, and nothing waits for it while it is stopped.
-Move the display owner next, then run the driver stall. The display owner
-waits on [its own ring](native-render-qualification.md#reactor-resume-after-idle).
-Finish the three ownership baselines in Phase 1 before comparing executors.
+The request and outcome contract is in place. The [renderer](#the-render-owner)
+and the [display](#the-display-owner) each run on their own thread, and each
+of them and the desktop goes on while another is stopped. Run the driver
+stall next. Finish the three ownership baselines in Phase 1 before comparing
+executors.
 
 ### Frame requests and replies
 
@@ -348,10 +349,10 @@ candidate. Client images reach the renderer in one order with the requests,
 so a frame shows every image sent before it and none sent after. The render
 owner's thread keeps that single order.
 
-The desktop calls the [display's planes](../../desktop/compositor/Sources/CompositorServer/DisplayPlanes.swift)
-directly for three things: to move a cursor without a frame, to ask whether
-a plane can show one, and to ask which buffer layouts scan out. Each returns
-its answer at once. Answer them later when the display owner moves.
+The desktop asks for the [display's planes](../../desktop/compositor/Sources/CompositorServer/DisplayPlanes.swift)
+under the same contract. A cursor moved without a frame is answered later.
+Whether a plane can show a cursor and which buffer layouts scan out follow
+from what the desktop already heard of the output.
 
 The desktop answers clients from the render device's fixed facts and owns
 [client synchronization](../architecture/nucleus-runtime-architecture.md#compositor-ownership)
@@ -395,8 +396,8 @@ draws the first one black, and the desktop runs until each answer.
 [Topology tests](../../desktop/compositor/Tests/RenderServerRuntimeTests/OutputTopologyTests.swift)
 hold an answer while another output shows frames, displays are plugged in,
 a display tool edits, the configuration reloads and the session pauses.
-The display device still answers its own enumeration, tests and modesets
-at once. They become messages when its owner moves.
+Tests, modesets and retirements are requests to the display. The desktop
+reads the connectors itself.
 
 Both halves count the display device's [buffer handles](../../desktop/compositor/Sources/CompositorRendererLinux/drm/DrmClientScanout.swift)
 in one locked table. A [test](../../desktop/compositor/Tests/CompositorRendererLinuxTests/DrmClientScanoutTests.swift)
@@ -419,13 +420,13 @@ copies and collects what the GPU finished there. Requests and publications
 share one order, and answers wake the desktop. The desktop runs until each
 answer, also during bring-up, an output change and shutdown. A trace of a
 virtual session on December 20, 2026 shows every drawing, import, upload
-and snapshot on that thread, and every commit, flip and client dispatch on
-the desktop's.
+and snapshot on that thread and none on the desktop's.
 
-The [thread's tests](../../desktop/compositor/Tests/CompositorRendererLinuxTests/RenderThreadTests.swift)
+The [thread's tests](../../desktop/compositor/Tests/CompositorRendererLinuxTests/OwnerThreadTests.swift)
 check the order of posted and awaited work, that nothing a request held
 outlives it, how an idle thread wakes, that an ended thread finishes and
-goes, and that answers wait for a turn. The [readiness tests](../../desktop/compositor/Tests/CompositorRenderRuntimeTests/OutputReadinessTests.swift)
+goes, that answers wait for a turn, and that every request is answered
+once, also by a thread that ended. The [readiness tests](../../desktop/compositor/Tests/CompositorRenderRuntimeTests/OutputReadinessTests.swift)
 let an output turn ready before the reply that says it could not take a
 frame. On December 20, 2026 the DRM lane and the virtual sessions passed on
 the RTX 4090 with the renderer on its thread. The thread's tests and the
@@ -437,28 +438,48 @@ of client images. In a virtual session's trace on December 20, 2026 every
 release ran there, at shutdown too, where the main actor had spent up to
 41 ms on the last ones.
 
-The [stall test](../../integration-tests/session/Tests/SessionIntegrationTests/RendererStallTests.swift)
-stops that thread alone in the shipped compositor, between two frames, while
-a client draws on two outputs. The key struck, the client's request and the
-flip of the frame already accepted all arrive before the thread goes on, and
-no further frame does. Drawing then resumes on both outputs. Stopping the
-desktop's thread instead delivers none of them and fails the test. On
-December 20, 2026 it passed on the RTX 4090.
+The [stall tests](../../integration-tests/session/Tests/SessionIntegrationTests/OwnerStallTests.swift)
+stop one thread of the shipped compositor, asleep between two events, while
+a client draws on two outputs. With the renderer stopped, the key struck,
+the client's request and the flip of the frame already accepted all arrive
+before the thread goes on, and no further frame does. Drawing then resumes
+on both outputs. Stopping the desktop's thread instead delivers none of them
+and fails the test. On December 20, 2026 it passed on the RTX 4090.
 
-The display device stays on the main actor. Its owner's move ends three
-things that rest on that: the desktop asks its planes and gets the answer
-at once, the reactor waits for its flips and completion fences, and its
-last release runs on the main actor.
+### The display owner
+
+The compositor's DRM display device lives on [a thread of its own](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
+from bring-up to shutdown. It commits frames and cursors, takes the page
+flips, applies modesets and disables its outputs there. It sleeps on the
+device itself, so [no other thread passes its events on](native-render-qualification.md#reactor-resume-after-idle).
+The main actor's reactor registers neither the device nor a fence. A frame
+goes from the renderer to the display and its answer back without the
+desktop. The desktop asks for one commit per output at a time and knows
+each output from the answers it heard.
+
+A pause and a shutdown ask the display to disable its outputs after their
+last flips. The desktop runs until it did, and a shutdown waits a bounded
+time. The main actor releases the device after both threads ended.
+
+The evidence of December 20, 2026 is from virtual displays on the RTX 4090:
+
+- With the desktop's thread stopped, the frames it had asked for on two
+  outputs are drawn and flip. The [test](../../integration-tests/session/Tests/SessionIntegrationTests/OwnerStallTests.swift)
+  reads the kernel's time of each flip. It fails when the display's thread
+  stops along with the desktop's, as it did while they shared one.
+- With the display's thread stopped, keys and client requests are served.
+- [One output waits for its flip](../../desktop/compositor/Tests/CompositorRendererLinuxTests/VirtualDisplayTests.swift)
+  while the display accepts another output's frame.
+- A change waits for the frame asked for before it, and a pause for the last
+  flip. The outputs attach again afterwards.
 
 ### Move each owner
 
-Keep the [stall test](#the-render-owner) passing as each owner moves. Once
-the display has its own, stop the desktop's thread too and require the
-accepted flip. Then hold one display's credit and require another eligible
-output to advance. Keep these tests independent of GPU speed. Measure
-service tails on physical outputs against the frozen workload separately.
+Keep the [stall tests](#the-display-owner) passing and independent of GPU
+speed. Measure service tails on physical outputs against the frozen
+workload separately.
 
-A renderer stopped between frames holds no driver lock, so that test alone
+A renderer stopped between frames holds no driver lock, so those tests alone
 cannot prove independence. Destroying staging on a worker of its own
 [overlapped an upload](native-render-qualification.md#staging-destruction-at-output-idle)
 with lock waits on the main thread. Repeat the stall with the render
@@ -505,21 +526,19 @@ Keep copiers, image layout, reuse rules and idle-only retirement fixed
 until the executor comparison is frozen. Then change the retirement policy
 and measure it alone.
 
-On Linux give each DRM display device a presentation owner with a dedicated
-reactor. Compare wakeup cost, cursor and input tails, CPU and idle power
-against the baseline. Require independent flip service during recording
-and keep one production topology. A shared queue behind a blocked recorder
-cannot satisfy that gate.
+Each DRM display device has one owner with its own wait. Compare wakeup
+cost, cursor and input tails, CPU and idle power against the baseline.
+Require independent flip service during recording and keep one production
+topology. A shared queue behind a blocked recorder cannot satisfy that gate.
 
-The display owner controls the DRM event stream, clocks, plane resources,
+The display owner controls the DRM event stream, plane resources,
 framebuffer and GEM lifetimes, pending atomic requests, page flips and
-scanout retirement. It services cursor changes and revocation even when frame
-recording stalls. The compositor retains seat authorization, layout policy,
-Wayland resources and transaction decisions. Transfer display readiness
-registration once. Remove the main actor's DRM event registration.
-Keep hotplug discovery and topology policy on the compositor. Send the
-display owner a generation-tagged proposal. Publish the applied layout
-only after successful reconciliation. A rejected modeset leaves the
+scanout retirement. The output clocks stay with the desktop until Phase 6
+moves scheduling. The compositor retains seat authorization, layout policy,
+Wayland resources and transaction decisions. Keep hotplug discovery and
+topology policy there too. It names each new binding, and the display
+refuses what names another. Publish the applied layout only after
+successful reconciliation. A rejected modeset leaves the
 previous coherent configuration or a reported device-loss transition.
 Preserve the [configuration transaction](../desktop/compositor/shell-agnostic-compositor-architecture.md#outputs)
 through a pending flip. Only its owner can publish the result and

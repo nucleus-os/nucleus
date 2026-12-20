@@ -437,10 +437,9 @@ package protocol CompositorPolicy: AnyObject {
 @MainActor
 package protocol CompositorSessionControl: AnyObject {
     func sessionResume() -> Bool
-    /// Begin VT deactivation. Returns true when DRM state is already retired and
-    /// libseat may be acknowledged before the callback returns. False defers the
-    /// acknowledgement until the composition root completes the transition.
-    func sessionPause() -> Bool
+    /// Begin VT deactivation. The composition root acknowledges it to libseat
+    /// in a later turn, once the display retired its DRM state.
+    func sessionPause()
     func requestExit()
 }
 

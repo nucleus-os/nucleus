@@ -7,31 +7,30 @@ import RenderHost
 package import RenderModel
 internal import Renderer
 
-/// The session's outputs on DRM connectors. The desktop and the display device
-/// live on the main actor, beside the session's loop, and the renderer on a
-/// thread of its own. While the renderer draws, the loop goes on serving
-/// clients, input and the other outputs' flips.
+/// The session's outputs on DRM connectors. The desktop lives on the main
+/// actor, beside the session's loop, and the renderer and the display device
+/// each on a thread of its own. A frame that was asked for is drawn, committed
+/// and flipped without the loop, which meanwhile serves clients and input.
 @MainActor
 package final class DRMOutputBackend: OutputBackend {
     private let server: NucleusCompositorServer
     package let time = DesktopTimeSource()
     private var presenter: DRMScanoutPresenter?
     /// The server's render service, once brought up. The session's loop has it
-    /// deliver the renderer's answers.
+    /// deliver the renderer's and the display's answers.
     package private(set) var renderService: DesktopRenderService?
     package weak var presentationSink: (any OutputPresentationSink)?
+    /// The display device is gone: no output flips again.
+    package var onDisplayLost: (@MainActor () -> Void)?
     private var renderNode: String?
     private var displayNode: String?
     private var readiness = OutputReadiness()
-    /// The requests whose reply is still to come, and who waits for the last.
-    private var unanswered = 0
-    private var allAnswered: CheckedContinuation<Void, Never>?
     private let wake: @Sendable () -> Void
 
     /// - Parameters:
     ///   - server: The server whose render service a brought-up backend is.
-    ///   - wake: Gets the session's loop to turn once the renderer answered.
-    ///     Any thread calls it.
+    ///   - wake: Gets the session's loop to turn once an answer waits. Any
+    ///     thread calls it.
     package init(server: NucleusCompositorServer, wake: @escaping @Sendable () -> Void) {
         self.server = server
         self.wake = wake
@@ -77,8 +76,6 @@ package final class DRMOutputBackend: OutputBackend {
     package func end() async {
         guard let presenter else { return }
         await presenter.end()
-        // A frame drawn before that still goes to its display, which answers it.
-        if unanswered > 0 { await withCheckedContinuation { allAnswered = $0 } }
         renderService?.deliverAnswers()
         renderService = nil
         server.renderService = nil
@@ -91,7 +88,7 @@ package final class DRMOutputBackend: OutputBackend {
     /// Discover and globally allocate every connected DRM output without changing
     /// live KMS bindings. The output topology owner applies the returned proposal.
     package func proposeTopology() -> OutputTopologyProposal? {
-        presenter?.display.proposeTopology()
+        presenter?.proposeTopology()
     }
 
     /// Apply one member of the current topology proposal.
@@ -119,11 +116,11 @@ package final class DRMOutputBackend: OutputBackend {
 
     /// Whether an output is currently set to drive variable refresh.
     package func adaptiveSyncEnabled(outputID: UInt64) -> Bool {
-        presenter?.display.adaptiveSyncEnabled(outputID: outputID) ?? false
+        presenter?.adaptiveSyncEnabled(outputID: outputID) ?? false
     }
 
-    package func retire(_ outputIDs: Set<UInt64>) -> RendererRetirementResult {
-        let result = presenter?.retireOutputs(outputIDs) ?? .complete
+    package func retire(_ outputIDs: Set<UInt64>) async -> RendererRetirementResult {
+        let result = await presenter?.retireOutputs(outputIDs) ?? .complete
         if result == .complete {
             for id in outputIDs { readiness.forget(id) }
         }
@@ -131,9 +128,9 @@ package final class DRMOutputBackend: OutputBackend {
     }
 
     package func commit(generation: UInt64, appliedOutputIDs: Set<UInt64>) -> [UInt64: UInt64] {
-        guard let display = presenter?.display else { return [:] }
-        display.commitTopology(generation: generation, appliedOutputIDs: appliedOutputIDs)
-        return display.bindingGenerations
+        guard let presenter else { return [:] }
+        presenter.commitTopology(generation: generation, appliedOutputIDs: appliedOutputIDs)
+        return presenter.bindingGenerations
     }
 
     /// Capture what the display controller scans out of `outputID`'s next
@@ -142,26 +139,15 @@ package final class DRMOutputBackend: OutputBackend {
     package func captureScannedOut(
         outputID: UInt64, completion: @escaping @MainActor (WritebackFrame?) -> Void
     ) -> Bool {
-        presenter?.display.captureNextScannedOutFrame(
-            outputID: outputID, completion: completion) ?? false
+        presenter?.captureNextScannedOutFrame(outputID: outputID, completion: completion) ?? false
     }
 
-    /// Writeback fences for the reactor. The renderer waits for its own.
-    package var pendingCompletionFences: [Int32] {
-        presenter?.display.awaitedFences ?? []
-    }
-
-    /// Drain pending DRM events (page-flip completions) on the master fd. Called
-    /// from the reactor's DRM-readiness handler.
-    package func handleDrmEvents() {
-        presenter?.display.handleEvents()
-    }
-
-    /// Suspend the render session on VT-switch-away (drop DRM master + cancel
-    /// pending flips).
-    @discardableResult
-    package func pauseSession() -> RendererRetirementResult {
-        presenter?.pauseSession() ?? .complete
+    /// Take no more frames, and disable every output once its last frame
+    /// flipped, as the session pauses or ends. `done` hears in a later turn of
+    /// the session's loop whether that worked.
+    package func suspend(_ done: @escaping @MainActor (RendererRetirementResult) -> Void) {
+        guard let presenter else { preconditionFailure("the render runtime is not up") }
+        presenter.suspend(done)
     }
 
     /// Resume the render session on VT-switch-back (reacquire DRM master).
@@ -170,39 +156,40 @@ package final class DRMOutputBackend: OutputBackend {
         presenter?.resumeSession() ?? false
     }
 
-    package func prepareShutdown() -> RendererRetirementResult {
-        presenter?.prepareShutdown() ?? .complete
-    }
-
     /// Render `request`'s scene and flip it on its output. The reply comes
-    /// once the display answered the frame.
+    /// once the display answered the frame, or at once where the output takes
+    /// none.
     package func render(_ request: OutputFrameRequest) {
         let outputID = request.outputID
-        unanswered += 1
         readiness.ask(request.id, of: outputID, generation: request.outputGeneration)
-        Task.immediate {
-            let reply = await reply(to: request)
-            presentationSink?.outputReplied(reply)
-            var blocked = false
-            if case .blocked = reply.result { blocked = true }
-            if let ready = readiness.reply(to: request.id, of: outputID, blocked: blocked) {
-                presentationSink?.outputReady(outputID: outputID, request: ready)
-            }
-            unanswered -= 1
-            if unanswered == 0 { allAnswered.take()?.resume() }
-            wake()
+        guard let presenter else {
+            reply(
+                OutputFrameReply(request: request.id, result: .failed(.unavailable)), to: request)
+            return
+        }
+        presenter.renderOutput(
+            outputID, generation: request.outputGeneration, requestID: request.id.serial,
+            publication: request.publication, colorAdjustment: request.colorAdjustment,
+            cursor: request.cursor, scanout: request.scanout
+        ) { [weak self] rendered in
+            guard let self else { return }
+            reply(replyTelling(rendered, of: request), to: request)
         }
     }
 
-    private func reply(to request: OutputFrameRequest) async -> OutputFrameReply {
-        guard let presenter else {
-            return OutputFrameReply(request: request.id, result: .failed(.unavailable))
-        }
+    private func reply(_ reply: OutputFrameReply, to request: OutputFrameRequest) {
+        presentationSink?.outputReplied(reply)
+        var blocked = false
+        if case .blocked = reply.result { blocked = true }
         let outputID = request.outputID
-        let rendered = await presenter.renderOutput(
-            outputID, generation: request.outputGeneration, requestID: request.id.serial,
-            publication: request.publication, colorAdjustment: request.colorAdjustment,
-            cursor: request.cursor, scanout: request.scanout)
+        if let ready = readiness.reply(to: request.id, of: outputID, blocked: blocked) {
+            presentationSink?.outputReady(outputID: outputID, request: ready)
+        }
+    }
+
+    private func replyTelling(
+        _ rendered: OutputRenderResult, of request: OutputFrameRequest
+    ) -> OutputFrameReply {
         let result: OutputFrameReply.Result
         switch rendered.outcome {
         case .submitted:
@@ -212,7 +199,7 @@ package final class DRMOutputBackend: OutputBackend {
             result = .submitted(submission(accepted, for: request, rendered: rendered))
         case .unchanged: result = .unchanged
         case .blocked: result = .blocked
-        case .offered: preconditionFailure("the presenter returns once the display answered")
+        case .offered: preconditionFailure("the presenter replies once the display answered")
         case .rejected: result = .rejected
         case .failed(let stage): result = .failed(stage)
         }
@@ -243,6 +230,7 @@ package final class DRMOutputBackend: OutputBackend {
     /// Route the presenter's page flips and discarded flips to the
     /// presentation sink.
     private func installPresentationReports(_ runtime: DRMScanoutPresenter) {
+        runtime.onDisplayLost = { [weak self] in self?.onDisplayLost?() }
         runtime.onOutputReady = { [weak self] outputID, generation in
             guard let self, let request = readiness.ready(outputID, generation: generation)
             else { return }
@@ -275,19 +263,24 @@ package final class DRMOutputBackend: OutputBackend {
     }
 
     package func showsCursorOnPlane(_ image: OutputCursor?, outputID: UInt64) -> Bool {
-        presenter?.display.showsCursorOnPlane(image, outputID: outputID) ?? false
+        presenter?.showsCursorOnPlane(image, outputID: outputID) ?? false
     }
 
     package func commitCursor(
         _ commit: CursorCommitID, showing image: OutputCursor?, outputID: UInt64
     ) {
-        guard let presenter,
-            presenter.display.commitCursor(commit.serial, showing: image, outputID: outputID)
-        else {
+        guard let presenter else {
             presentationSink?.outputCursorDiscarded(commit, outputID: outputID)
             return
         }
-        presentationSink?.outputCursorSubmitted(commit, outputID: outputID)
+        presenter.commitCursor(commit.serial, showing: image, outputID: outputID) {
+            [weak self] isAccepted in
+            if isAccepted {
+                self?.presentationSink?.outputCursorSubmitted(commit, outputID: outputID)
+            } else {
+                self?.presentationSink?.outputCursorDiscarded(commit, outputID: outputID)
+            }
+        }
     }
 
     package func scanoutTranche(outputID: UInt64) -> RenderDmabufScanoutTranche? {

@@ -134,10 +134,10 @@ verification below.
    in render Phase 3 contracts.
    [Swift Vulkan Phase 4](graphics/swift-vulkan-bindings-plan.md#phase-4--separate-handle-ownership-from-in-flight-use)
    established ownership and retirement on the existing executor.
-   In render Phase 3 move the render owner with its staging memory, then
-   the display owner. Repeat the
+   In render Phase 3 the render owner with its staging memory and the
+   display owner run on their own threads. Repeat the
    [retirement checks](graphics/swift-vulkan-qualification.md#ownership-and-retirement)
-   on the new owner. Finish that phase with display
+   on them. Finish that phase with display
    composition Phases 2 and 3. Preserve display diagnostics, stabilize
    allocation feedback, reuse client imports and restore idle windows
    across renderer replacement.

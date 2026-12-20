@@ -7,12 +7,13 @@ import ThreadHoldC
 import WaylandTestSupport
 
 extension SessionTests {
-    /// The desktop and the display never wait for the renderer. The shipped
-    /// compositor runs with its renderer's thread stopped while a client, the
-    /// keyboard and two displays go on, so nothing here depends on the GPU.
+    /// The desktop, the renderer and the display each go on without the
+    /// others. The shipped compositor runs with one of their threads stopped
+    /// while a client draws on two displays. Every check is about what happens
+    /// at all and in which order, so none depends on how fast the GPU is.
     @MainActor
     @Suite(.kmsTier)
-    struct RendererStallTests {
+    struct OwnerStallTests {
         /// Two outputs at different refresh rates, whose phases drift across
         /// each other.
         private static let configuration = """
@@ -33,14 +34,14 @@ extension SessionTests {
                 // millisecond later in the refresh than the one before.
                 for attempt in 0..<64 where !serviced {
                     try client.draw(for: UInt64(attempt % 16) * 1_000_000)
-                    let hold = try await ThreadHold.idle("nucleus-render", in: session)
+                    let hold = try await ThreadHold.idle(.renderer, in: session)
                     defer { hold.release() }
                     let during = try client.exchange(with: session, since: hold.startNs)
                     try #require(during.key, "the key waited for the renderer")
                     try #require(during.reply, "the request waited for the renderer")
                     for panel in DrawingClient.panelIndices {
                         #expect(
-                            during.flips.count { $0 == panel } <= 1,
+                            during.flips.count { $0.panel == panel } <= 1,
                             "a stopped renderer drew a frame")
                     }
                     serviced = !during.flips.isEmpty
@@ -52,12 +53,64 @@ extension SessionTests {
                 #expect(serviced, "no flip arrived while the renderer was stopped")
             }
         }
+
+        @Test func aStoppedDisplayHoldsUpNeitherInputNorRequests() async throws {
+            try await TestSession.run(connectors: 2, configuration: Self.configuration) { session in
+                let client = try DrawingClient(session)
+                let hold = try await ThreadHold.idle(.display, in: session)
+                defer { hold.release() }
+                let during = try client.exchange(with: session, since: hold.startNs)
+                #expect(during.key, "the key waited for the display")
+                #expect(during.reply, "the request waited for the display")
+                #expect(during.flips.isEmpty, "a stopped display reported a flip")
+                hold.release()
+                try client.drawOnEachPanel()
+            }
+        }
+
+        /// What the desktop asked for needs it no more: the renderer draws it
+        /// and the display shows it while the desktop stands still.
+        @Test func aFrameReachesTheScreenWhileTheDesktopIsStopped() async throws {
+            try await TestSession.run(connectors: 2, configuration: Self.configuration) { session in
+                let client = try DrawingClient(session)
+                var shown = false
+                // Nothing tells a stopped desktop's client that a frame
+                // flipped. The kernel's time of the flip does afterwards, so
+                // each try lets the desktop stand longer than the one before.
+                for attempt in 0..<6 where !shown {
+                    let renderer = try await ThreadHold.idle(.renderer, in: session)
+                    defer { renderer.release() }
+                    // Each panel's next frame now waits for the renderer.
+                    try client.draw(for: 200_000_000)
+                    let desktop = try await ThreadHold.idle(.desktop, in: session)
+                    defer { desktop.release() }
+                    renderer.release()
+                    usleep(100_000 << attempt)
+                    let endNs = monotonicNS()
+                    desktop.release()
+                    let flips = try client.flipOnEachPanel(since: desktop.startNs)
+                    shown = DrawingClient.panelIndices.allSatisfy { panel in
+                        flips.first { $0.panel == panel }.map { $0.timeNs < endNs } ?? false
+                    }
+                    try client.drawOnEachPanel()
+                }
+                #expect(shown, "the frames waited for the desktop")
+            }
+        }
     }
 }
 
 /// Keeps one thread of a session stopped. The thread that stops another has to
 /// be the one that lets it go, so each hold has one of its own.
 private struct ThreadHold {
+    /// Whose thread to stop.
+    enum Owner: String {
+        case renderer = "nucleus-render"
+        case display = "nucleus-display"
+        /// The main thread of the process the other two are in.
+        case desktop
+    }
+
     /// When the thread was known to have stopped, on `CLOCK_MONOTONIC`.
     let startNs: UInt64
     private let end = DispatchSemaphore(value: 0)
@@ -65,9 +118,11 @@ private struct ThreadHold {
     /// Let the thread go on. Only the first call does anything.
     func release() { end.signal() }
 
-    /// Stop the session's thread `name` where it sleeps with nothing to do.
+    /// The session's thread named `name`.
     @MainActor
-    static func idle(_ name: String, in session: TestSession) async throws -> ThreadHold {
+    private static func thread(
+        named name: String, of session: TestSession
+    ) -> (process: pid_t, thread: pid_t)? {
         let found = session.sessionProcesses.flatMap { process in
             let tasks = "/proc/\(process)/task"
             return ((try? FileManager.default.contentsOfDirectory(atPath: tasks)) ?? [])
@@ -79,8 +134,17 @@ private struct ThreadHold {
         }
         // Those it starts, as a GPU driver does on it, take its name and come
         // after it.
-        let (process, thread) = try #require(
-            found.min { $0.thread < $1.thread }, "the session has no thread named \(name)")
+        return found.min { $0.thread < $1.thread }
+    }
+
+    /// Stop `owner`'s thread where it sleeps with nothing to do.
+    @MainActor
+    static func idle(_ owner: Owner, in session: TestSession) async throws -> ThreadHold {
+        let name = (owner == .desktop ? .renderer : owner).rawValue
+        let found = try #require(
+            Self.thread(named: name, of: session), "the session has no thread named \(name)")
+        let process = found.process
+        let thread = owner == .desktop ? process : found.thread
         return try await withCheckedThrowingContinuation { stopped in
             Thread.detachNewThread {
                 let deadline = monotonicNS() + 10_000_000_000
@@ -93,7 +157,8 @@ private struct ThreadHold {
                     stopped.resume(
                         throwing: TestSessionFailure(
                             result == 0
-                                ? "\(name) never slept" : "stopping \(name): errno \(-result)"))
+                                ? "the \(owner) never slept"
+                                : "stopping the \(owner): errno \(-result)"))
                     return
                 }
                 let hold = ThreadHold(startNs: monotonicNS())
@@ -112,12 +177,18 @@ private struct ThreadHold {
 private final class DrawingClient {
     static let panelIndices = 0..<2
 
+    struct Flip {
+        let panel: Int
+        /// The kernel's time of it, on `CLOCK_MONOTONIC`.
+        let timeNs: UInt64
+    }
+
     /// What came in answer to an exchange.
     struct Answers {
         var key = false
         var reply = false
-        /// The panel of each flip since the exchange's start.
-        var flips: [Int] = []
+        /// The flips since the exchange's start.
+        var flips: [Flip] = []
     }
 
     /// One output's panel. Its buffers hold different pixels and alternate.
@@ -275,16 +346,28 @@ private final class DrawingClient {
     /// Go on drawing until each panel showed a frame it has yet to commit: the
     /// second to flip from now.
     func drawOnEachPanel() throws {
+        try flip(2, since: monotonicNS())
+        try #require(syncReturned)
+    }
+
+    /// Go on drawing until each panel flipped after `startNs`. Reports the
+    /// flips since then.
+    func flipOnEachPanel(since startNs: UInt64) throws -> [Flip] {
+        try flip(1, since: startNs)
+        return answers.flips
+    }
+
+    /// Go on drawing until each panel flipped `count` times after `startNs`.
+    private func flip(_ count: Int, since startNs: UInt64) throws {
         answers = Answers()
-        startNs = monotonicNS()
+        self.startNs = startNs
         let shown = {
             self.panels.indices.allSatisfy { panel in
-                self.answers.flips.count { $0 == panel } >= 2
+                self.answers.flips.count { $0.panel == panel } >= count
             }
         }
         try draw(for: 10_000_000_000, until: { shown() && syncReturned })
         try #require(shown(), "the panels do not draw")
-        try #require(syncReturned)
     }
 
     private func requestReply() throws {
@@ -352,7 +435,9 @@ private final class DrawingClient {
             panels[index].awaitsFlip = false
             let seconds = UInt64(message.u32(0)) << 32 | UInt64(message.u32(4))
             let presentedNs = seconds * 1_000_000_000 + UInt64(message.u32(8))
-            if presentedNs >= startNs { answers.flips.append(index) }
+            if presentedNs >= startNs {
+                answers.flips.append(Flip(panel: index, timeNs: presentedNs))
+            }
         case (panel.feedback, 2):
             panels[index].awaitsFlip = false
         default: break

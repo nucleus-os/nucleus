@@ -175,10 +175,10 @@ extension CompositorRuntime {
     /// End the session's protocol relationships, in order: stop accepting
     /// clients and revoke the shell's session, disconnect every client, end
     /// Xwayland, tell every pending presentation callback it was cancelled,
-    /// and end the renderer. The loop disabled the outputs before returning,
-    /// or a failed bring-up never presented. The renderer's thread lets go of
-    /// the display first, so the seat closes the DRM device on the main actor
-    /// with its last user. Releasing the runtime then frees everything else.
+    /// and end the renderer and the display. The loop disabled the outputs
+    /// before returning, or a failed bring-up never presented. Both threads let
+    /// go of the DRM device first, so the seat closes it on the main actor with
+    /// its last user. Releasing the runtime then frees everything else.
     func teardown() async {
         logRuntime("shutdown: stop accepting clients")
         stopReactor()
@@ -195,7 +195,7 @@ extension CompositorRuntime {
             // and closing the primary node ends the rest.
             logRuntime("shutdown: outputs still enabled; releasing the device ends them")
         }
-        logRuntime("shutdown: renderer")
+        logRuntime("shutdown: renderer and display")
         await desktop.backend.end()
         logRuntime("shutdown: complete")
     }

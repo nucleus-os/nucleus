@@ -181,10 +181,10 @@ package protocol OutputPresentationSink: AnyObject {
 /// headless runs. The output topology owner works only through this contract,
 /// and every output's clock reads the backend's time.
 ///
-/// `configure` and `attach` need buffers from the renderer, which answers
-/// when it made them. The desktop runs meanwhile, so the owner asks for one
-/// change at a time and asks for no frame on the outputs it changes. A pause
-/// or a shutdown does not wait for a change: the change then fails.
+/// `configure`, `attach` and `retire` need the renderer or the display, which
+/// answer when they are done. The desktop runs meanwhile, so the owner asks
+/// for one change at a time and asks for no frame on the outputs it changes. A
+/// pause or a shutdown does not wait for a change: the change then fails.
 @MainActor
 package protocol OutputBackend: DisplayPlanes {
     /// The backend's time on `CLOCK_MONOTONIC`: the session's, or a test's
@@ -196,8 +196,10 @@ package protocol OutputBackend: DisplayPlanes {
     /// `.draining` changed nothing: an output to replace still shows its last
     /// frame, and the request can be made again once that flipped.
     func configure(_ changes: OutputDeviceChanges, testing: Bool) async -> RendererRetirementResult
-    /// Retire `outputIDs` from presentation, all or none.
-    func retire(_ outputIDs: Set<UInt64>) -> RendererRetirementResult
+    /// Retire `outputIDs` from presentation, all or none. `.draining` retired
+    /// none yet: one of them still shows its last frame, and the outputs can
+    /// be retired once that flipped.
+    func retire(_ outputIDs: Set<UInt64>) async -> RendererRetirementResult
     /// Attach one output of the current proposal: a modeset.
     func attach(
         _ output: ConnectedOutput, _ attachment: OutputAttachment

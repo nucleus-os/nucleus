@@ -5,7 +5,12 @@ internal import CompositorServer
 
 extension InputDispatch: InputRouting {
     func resumeSession() -> Bool { server.sessionControl?.sessionResume() ?? true }
-    func pauseSession() -> Bool { server.sessionControl?.sessionPause() ?? true }
+    func pauseSession() -> Bool {
+        // Nobody to wait for, so the pause is complete.
+        guard let control = server.sessionControl else { return true }
+        control.sessionPause()
+        return false
+    }
     func invalidateSerials() { graph.seat.invalidateSerialsForSessionTransition() }
     func sessionActivated() { graph.seatDriver.sessionActivated() }
     func sessionDeactivated() { graph.seatDriver.sessionDeactivated() }

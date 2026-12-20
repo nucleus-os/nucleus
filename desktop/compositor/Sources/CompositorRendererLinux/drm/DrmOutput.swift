@@ -183,7 +183,7 @@ final class DrmOutput {
         vrrCapable: Bool = false,
         adaptiveSync: Bool? = nil,
         hdrMetadataBlobId: UInt32 = 0,
-        onPageFlip: @escaping @MainActor @Sendable (DrmPageFlipEvent) -> Void = { _ in }
+        onPageFlip: @escaping (DrmPageFlipEvent) -> Void = { _ in }
     ) {
         self.device = device
         self.hdrMetadataBlobId = hdrMetadataBlobId
@@ -229,7 +229,7 @@ final class DrmOutput {
         vrrCapable: Bool = false,
         adaptiveSync: Bool? = nil,
         hdr: HDRSignal? = nil,
-        onPageFlip: @escaping @MainActor @Sendable (DrmPageFlipEvent) -> Void = { _ in }
+        onPageFlip: @escaping (DrmPageFlipEvent) -> Void = { _ in }
     ) -> DrmOutput? {
         let props = AtomicPropsDiscovery.discover(
             fd: device.fileDescriptor, connectorId: connectorId, crtcId: crtcId, planeId: planeId)
@@ -509,24 +509,21 @@ final class DrmOutput {
     }
 
     /// Stage of the last atomic attempt. A VRR retry can replace it.
-    private(set) var lastAttempt = "authorization"
+    private(set) var lastAttempt = "pipeline"
 
     func commitScanout(
         retaining buffer: AnyObject, fbId: UInt32, requestedVrr: Bool, modeset: Bool,
         requiresTest: Bool = false, inFenceFd: Int32 = -1,
         cursor: DrmCursorCommit? = nil,
         writeback: DrmAtomicOutputState.WritebackRequest? = nil,
-        planeColor: DrmPlaneColorSolution? = nil,
-        authorized: () -> Bool
+        planeColor: DrmPlaneColorSolution? = nil
     ) -> Int32 {
         let proposal = Proposal(
             state: .init(
                 framebufferID: fbId, inFenceFD: inFenceFd,
                 vrrEnabled: requestedVrr, cursor: cursor?.state, writeback: writeback,
                 planeColor: planeColor), modeset: modeset, requiresTest: requiresTest)
-        return submit(
-            proposal, retaining: buffer, cursor: cursor?.reservation, authorized: authorized
-        ) {
+        return submit(proposal, retaining: buffer, cursor: cursor?.reservation) {
             state, flags, testing in
             guard var builder = AtomicRequestBuilder(),
                 addAtomicState(.active(state), into: &builder)
@@ -546,13 +543,12 @@ final class DrmOutput {
     /// rejected VRR combination at fixed refresh, changing nothing else.
     func submit(
         _ proposed: Proposal, retaining buffer: AnyObject, cursor: AnyObject?,
-        authorized: () -> Bool,
         issue: (DrmAtomicOutputState.Active, UInt32, Bool) -> Int32
     ) -> Int32 {
         var proposal = proposed
+        lastAttempt = "pipeline"
+        guard lifecycleState.admitsScanoutCommit else { return -EBUSY }
         for attempt in 0...1 {
-            lastAttempt = "authorization"
-            guard lifecycleState.admitsScanoutCommit, authorized() else { return -EBUSY }
             let variable = proposal.state.vrrEnabled
             let flags = commitFlags(
                 requestedVrr: variable, pageFlipEvent: false, modeset: proposal.modeset)
@@ -562,8 +558,6 @@ final class DrmOutput {
                 result = issue(proposal.request(testing: true), flags, true)
             }
             if result == 0 {
-                lastAttempt = "authorization"
-                guard lifecycleState.admitsScanoutCommit, authorized() else { return -EBUSY }
                 lastAttempt = "commit"
                 result = issue(
                     proposal.request(testing: false),
@@ -706,8 +700,8 @@ final class DrmOutput {
 
 /// Run one retryable, device-wide retirement transaction. The commit closure is
 /// invoked only after every output has crossed its presentation barrier. `EBUSY`
-/// keeps the outputs in `drainingReady` with all owners retained so a later loop
-/// turn can retry the exact disable.
+/// keeps the outputs in `drainingReady` with all owners retained so the exact
+/// disable can be tried again.
 func retireDrmOutputs(
     _ outputs: [DrmOutput],
     commit: (_ outputsRequiringDisable: [DrmOutput]) -> DrmRetirementCommitResult

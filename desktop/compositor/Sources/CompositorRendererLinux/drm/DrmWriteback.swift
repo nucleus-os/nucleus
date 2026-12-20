@@ -88,35 +88,39 @@ package struct WritebackFrame: Sendable, Equatable {
 }
 
 /// A capture of one output's next frame: the buffer the controller writes,
-/// the out-fence the commit returns, and who waits for the frame.
-@MainActor
+/// the out-fence the commit returns, and who waits for the frame. One that is
+/// let go before the controller wrote it answers that there is none: its
+/// commit failed or its output went away.
 @safe final class WritebackCapture {
+    /// The desktop's number for the capture.
+    let id: UInt64
     let framebuffer: DrmFramebuffer
     private let buffer: GbmBuffer
     let width: UInt32
     let height: UInt32
     /// Where the commit writes the out-fence descriptor.
     let outFence: UnsafeMutablePointer<Int32>
-    private var completion: (@MainActor (WritebackFrame?) -> Void)?
+    private let answer: OwedAnswer<WritebackFrame?>
 
     private init(
-        framebuffer: DrmFramebuffer, buffer: GbmBuffer, width: UInt32, height: UInt32,
-        completion: @escaping @MainActor (WritebackFrame?) -> Void
+        id: UInt64, framebuffer: DrmFramebuffer, buffer: GbmBuffer, width: UInt32, height: UInt32,
+        answer: OwedAnswer<WritebackFrame?>
     ) {
+        self.id = id
         self.framebuffer = framebuffer
         self.buffer = buffer
         self.width = width
         self.height = height
         unsafe self.outFence = .allocate(capacity: 1)
         unsafe outFence.initialize(to: -1)
-        self.completion = completion
+        self.answer = answer
     }
 
     /// A linear XRGB8888 buffer on the display device sized to the output,
     /// with a framebuffer over it, or nil when either cannot be made.
     static func make(
-        gbm: GbmDeviceLifetime, device: DrmDeviceLifetime, width: UInt32, height: UInt32,
-        completion: @escaping @MainActor (WritebackFrame?) -> Void
+        id: UInt64, gbm: GbmDeviceLifetime, width: UInt32, height: UInt32,
+        answer: OwedAnswer<WritebackFrame?>
     ) -> WritebackCapture? {
         guard
             let buffer = unsafe gbm.makeBuffer({
@@ -125,19 +129,18 @@ package struct WritebackFrame: Sendable, Equatable {
                     GBM_BO_USE_LINEAR.rawValue | GBM_BO_USE_RENDERING.rawValue)
             }),
             let framebuffer = unsafe DrmFramebuffer(
-                device: device, handleOwner: buffer, width: width, height: height,
+                device: gbm.drm, handleOwner: buffer, width: width, height: height,
                 pixelFormat: WritebackConnector.format,
                 handles: [gbm_bo_get_handle(buffer.handle).u32],
                 pitches: [gbm_bo_get_stride(buffer.handle)], offsets: [0],
                 modifiers: [drmFormatModLinear])
         else { return nil }
         return WritebackCapture(
-            framebuffer: framebuffer, buffer: buffer, width: width, height: height,
-            completion: completion)
+            id: id, framebuffer: framebuffer, buffer: buffer, width: width, height: height,
+            answer: answer)
     }
 
-    isolated deinit {
-        complete(nil)
+    deinit {
         if unsafe outFence.pointee >= 0 { close(unsafe outFence.pointee) }
         unsafe outFence.deinitialize(count: 1)
         unsafe outFence.deallocate()
@@ -150,22 +153,13 @@ package struct WritebackFrame: Sendable, Equatable {
     func finishIfWritten() -> Bool {
         let fence = unsafe outFence.pointee
         guard fence >= 0 else {
-            complete(nil)
+            answer.give(nil)
             return true
         }
         var poll = pollfd(fd: fence, events: Int16(POLLIN), revents: 0)
         guard unsafe Glibc.poll(&poll, 1, 0) == 1 else { return false }
-        complete(read())
+        answer.give(read())
         return true
-    }
-
-    /// End the capture without a frame: its commit failed or its output went away.
-    func abandon() { complete(nil) }
-
-    private func complete(_ frame: WritebackFrame?) {
-        guard let completion else { return }
-        self.completion = nil
-        completion(frame)
     }
 
     private func read() -> WritebackFrame? {

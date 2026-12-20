@@ -9,16 +9,25 @@
 #include <sys/wait.h>
 
 // The kernel names the call a stopped thread sleeps in by its number, or -1
-// for one stopped in its own code.
-static int sleeps_in_ppoll(pid_t process, pid_t thread) {
+// for one stopped in its own code, and lists the call's arguments.
+static int sleeps_in_poll(pid_t process, pid_t thread) {
     char path[64];
     snprintf(path, sizeof path, "/proc/%d/task/%d/syscall", process, thread);
     FILE *file = fopen(path, "re");
     if (!file) return -errno;
     long number = -1;
-    int read = fscanf(file, "%ld", &number);
+    unsigned long limit = 0;
+    int read = fscanf(file, "%ld %*x %*x %lx", &number, &limit);
     fclose(file);
-    return read == 1 && number == SYS_ppoll;
+    if (read < 1) return 0;
+#ifdef SYS_poll
+    if (number == SYS_poll) return 1;
+#endif
+    // A poll that an earlier hold interrupted goes on under this number with
+    // the arguments it had. Other calls do too, but none whose third is the
+    // missing limit of such a poll.
+    if (number == SYS_restart_syscall) return read == 2 && (int)limit == -1;
+    return number == SYS_ppoll;
 }
 
 int nucleus_hold_idle_thread(pid_t process, pid_t thread) {
@@ -39,7 +48,7 @@ int nucleus_hold_idle_thread(pid_t process, pid_t thread) {
             result = -errno;
         }
     }
-    if (result == 0) result = sleeps_in_ppoll(process, thread);
+    if (result == 0) result = sleeps_in_poll(process, thread);
     if (result != 1) nucleus_release_thread(thread);
     return result;
 }

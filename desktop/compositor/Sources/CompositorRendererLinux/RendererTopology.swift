@@ -2,16 +2,15 @@ import CompositorDrmC
 import Glibc
 internal import Renderer
 
-extension DRMDisplayDevice {
+extension DRMScanoutPresenter {
+    /// The bindings that show the attached outputs, by output.
+    package var bindingGenerations: [UInt64: UInt64] { outputs.mapValues(\.generation) }
+
     /// Discover and globally allocate the connected outputs without mutating live
     /// KMS bindings. The composition root applies this immutable proposal.
     package func proposeTopology() -> OutputTopologyProposal? {
-        switch state {
-        case .active, .resuming:
-            break
-        case .pausing, .inactive, .failed:
-            return nil
-        }
+        guard state.admitsChanges else { return nil }
+        let fd = device.fileDescriptor
         guard
             DrmCapabilities.enableAtomicModesetting(
                 fd: fd)
@@ -68,8 +67,7 @@ extension DRMDisplayDevice {
                         assignment.primaryPlaneID.rawValue,
                     cursorPlaneID:
                         assignment.cursorPlaneID?.rawValue ?? 0,
-                    driven: bindings[outputID] != nil
-                        && !staleBindings.contains(outputID)))
+                    driven: outputs[outputID]?.isStale == false))
         }
         return OutputTopologyProposal(
             generation: generation, outputs: proposed)
@@ -92,28 +90,23 @@ extension DRMDisplayDevice {
     /// The proposal `generation`, while it is the pending one and its outputs
     /// can attach.
     @discardableResult
-    fileprivate func requireProposal(
+    private func requireProposal(
         _ generation: UInt64
     ) throws(OutputAttachFailure) -> (
         inventory: DrmTopologyInventory, result: DrmTopologyPlanningResult
     ) {
-        switch state {
-        case .active, .resuming:
-            break
-        case .pausing, .inactive, .failed:
-            throw .backendInactive
-        }
+        guard state.admitsChanges else { throw .backendInactive }
         guard let pendingTopology,
             pendingTopology.result.snapshot.generation == generation
         else { throw .staleProposal }
         return pendingTopology
     }
 
-    /// A new binding of `proposed`, an output of the pending proposal, driven
-    /// as `attachment` says.
-    fileprivate func makeBinding(
+    /// What to ask the display for a new binding of `proposed`, an output of
+    /// the pending proposal, driven as `attachment` says.
+    private func bindingRequest(
         _ proposed: ConnectedOutput, _ attachment: OutputAttachment
-    ) throws(OutputAttachFailure) -> DisplayBinding {
+    ) throws(OutputAttachFailure) -> BindingRequest {
         let pendingTopology = try requireProposal(proposed.topologyGeneration)
         guard
             let assignment =
@@ -151,13 +144,15 @@ extension DRMDisplayDevice {
         case .custom(let timing):
             mode = timing.modeInfo
         }
-        return try makeBinding(
-            outputID: proposed.id, assignment: assignment, mode: mode,
+        let generation = nextBindingGeneration
+        nextBindingGeneration += 1
+        return BindingRequest(
+            outputID: proposed.id, generation: generation, assignment: assignment, mode: mode,
             vrrCapable: connector.vrrCapable, attachment: attachment)
     }
 
     package func commitTopology(generation: UInt64, appliedOutputIDs: Set<UInt64>) {
-        guard let pendingTopology,
+        guard state.admitsChanges, let pendingTopology,
             pendingTopology.result.snapshot.generation == generation
         else { return }
         let applied = OutputTopologySnapshot(
@@ -168,119 +163,57 @@ extension DRMDisplayDevice {
                         UInt64($0.connectorID.rawValue))
                 })
         appliedTopology = applied
-        state = .active(applied)
+        state = .active
         self.pendingTopology = nil
         rendererDrmLog.info(
             "applied outputs=\(appliedOutputIDs.count)")
     }
 
-    /// Disable `retiring` with one device-wide atomic commit. This
-    /// method never waits: accepted page flips and kernel-busy disables remain
-    /// owned by the normal DRM reactor path, and callers retry without allowing
-    /// another present into the retiring topology generation.
-    fileprivate func disable(_ retiring: [DisplayBinding]) -> RendererRetirementResult {
-        var commitErrno: Int32 = 0
-        var diagnosticLines: [String] = []
-        let result = retireDrmOutputs(retiring.map(\.drm)) { disabling in
-            guard var builder = AtomicRequestBuilder() else {
-                commitErrno = ENOMEM
-                return .rejected(errno: commitErrno)
-            }
-            for output in disabling {
-                guard output.addAtomicState(.disabled, into: &builder) else {
-                    commitErrno = EINVAL
-                    return .rejected(errno: commitErrno)
-                }
-            }
-            guard
-                builder.validates(
-                    fd: fd,
-                    flags: drmModeAtomicAllowModeset)
-            else {
-                let code = rendererErrno()
-                commitErrno = code == 0 ? EINVAL : code
-                diagnosticLines = builder.diagnosticLines()
-                return .rejected(errno: commitErrno)
-            }
-            let rc = unsafe builder.commit(
-                fd: fd,
-                flags: drmModeAtomicAllowModeset)
-            diagnosticLines = builder.diagnosticLines()
-            guard rc == 0 else {
-                let code = rendererErrno()
-                commitErrno = code == 0 ? EINVAL : code
-                return .rejected(errno: commitErrno)
-            }
-            return .accepted
-        }
-        switch result {
-        case .draining:
-            rendererDrmLog.debug(
-                "outputs \(retiring.map(\.outputID)): retirement draining"
-                    + (commitErrno == EBUSY
-                        ? " after kernel EBUSY"
-                        : " pending page flip"))
-        case .failed:
-            rendererDrmLog.error(
-                "outputs \(retiring.map(\.outputID)): atomic retirement failed errno=\(commitErrno)"
-            )
-            for line in diagnosticLines { rendererDrmLog.error(line) }
-        case .complete:
-            break
-        }
-        return result
-    }
-}
-
-@MainActor
-extension DRMScanoutPresenter {
-    // The renderer makes a binding's buffers and answers later, and meanwhile
-    // the session may pause or an output take one more frame. So each step
-    // that follows an answer checks again that the change may go ahead. The
+    // The display makes a binding and the renderer its buffers, each on its
+    // own thread, and meanwhile the session may pause or an output take one
+    // more frame. So each step that follows an answer checks again that the
+    // change may go ahead, and the display refuses what a pause overtook. The
     // topology owner asks for one change at a time.
 
     /// A replacement ready to apply: the pipeline and the buffers it scans
     /// out. Until `install`, the applied binding, its scanout owners and the
     /// renderer's geometry are untouched.
     private struct PreparedOutput {
-        let binding: DisplayBinding
-        let planes: DisplayPlaneFacts
+        let binding: PreparedBinding
         let buffers: PreparedScanoutBuffers
         let attachment: OutputAttachment
+
+        func shown(drawn: SyncFile? = nil) -> DeviceModeset.Shown {
+            .init(
+                outputID: binding.outputID, generation: binding.generation,
+                buffer: buffers.first, drawn: drawn)
+        }
     }
 
     private func prepare(
         _ proposed: ConnectedOutput, _ attachment: OutputAttachment, modifier: UInt64? = nil
     ) async throws(OutputAttachFailure) -> PreparedOutput {
-        let binding = try display.makeBinding(proposed, attachment)
-        let planes = display.planeFacts(of: binding)
-        let request = ScanoutBufferRequest(
-            outputID: binding.outputID, generation: binding.generation, planes: planes,
-            width: binding.drm.width, height: binding.drm.height,
+        let request = try bindingRequest(proposed, attachment)
+        let binding = try await display.run { display throws(OutputAttachFailure) in
+            try display.prepare(request)
+        }
+        guard let binding else { throw .backendInactive }
+        let wanted = ScanoutBufferRequest(
+            outputID: binding.outputID, generation: binding.generation, planes: binding.planes,
+            width: binding.width, height: binding.height,
             color: attachment.color, modifier: modifier)
         let buffers = try await renderer.run { frames throws(OutputAttachFailure) in
-            try frames.prepareBuffers(request)
+            try frames.prepareBuffers(wanted)
         }
         guard let buffers else { throw .backendInactive }
-        return PreparedOutput(
-            binding: binding, planes: planes, buffers: buffers, attachment: attachment)
+        return PreparedOutput(binding: binding, buffers: buffers, attachment: attachment)
     }
 
-    private func install(_ prepared: PreparedOutput) {
-        let binding = prepared.binding
-        let drm = binding.drm
-        let color = prepared.attachment.color
-        install(
-            binding, planes: prepared.planes, buffers: prepared.buffers, prepared.attachment)
-        rendererDrmLog.info(
-            "connector \(drm.connectorId): attached \(drm.width)x\(drm.height) "
-                + "crtc=\(drm.crtcId) "
-                + "primary_plane=\(drm.planeId) explicit_render_fence=\(drm.supportsInFence) "
-                + "link_bpc=\(drm.props.linkBitsPerComponent) "
-                + (color.hdr != nil
-                    ? "hdr10 sdr_white=\(Int(color.luminance.referenceWhite)) " : "")
-                + "color_pipelines=\(drm.colorPipelines?.pipelines.map(\.name) ?? []) "
-                + prepared.buffers.description)
+    /// Let go of everything prepared that no output took, but the bindings
+    /// `kept` and their buffers.
+    private func discardPrepared(keeping kept: Set<UInt64> = []) {
+        display.post { $0.discardPrepared(keeping: kept) }
+        renderer.post { $0.discardPrepared(keeping: kept) }
     }
 
     /// Attach one output of the current proposal, whose first frame is its
@@ -288,55 +221,49 @@ extension DRMScanoutPresenter {
     package func attach(
         _ proposed: ConnectedOutput, _ attachment: OutputAttachment
     ) async throws(OutputAttachFailure) {
-        defer { renderer.post { $0.discardPrepared() } }
+        defer { discardPrepared() }
         let prepared = try await prepare(proposed, attachment)
-        try display.requireProposal(proposed.topologyGeneration)
-        guard display.bindings[proposed.id] == nil else { throw .priorFlipPending }
-        install(prepared)
+        let generation = prepared.binding.generation
+        let attached: Void? = try await display.run { display throws(OutputAttachFailure) in
+            try display.attach(generation)
+        }
+        guard attached != nil else { throw .backendInactive }
+        // A pause that began meanwhile retires the binding, so the output has
+        // none.
+        try requireProposal(proposed.topologyGeneration)
+        install(prepared.binding, prepared.buffers, attachment)
     }
 
     /// Validate the complete set of physical changes on this device, and
-    /// apply it with one modeset unless `testing`. An active CRTC outside the
-    /// request keeps its kernel state, so the driver's shared-resource check
-    /// includes its bandwidth as well.
+    /// apply it with one modeset unless `testing`.
     package func configure(
         _ changes: OutputDeviceChanges, testing: Bool
     ) async -> RendererRetirementResult {
         if let refusal = refusal(of: changes, testing: testing) { return refusal }
-        defer { renderer.post { $0.discardPrepared() } }
-        let retiring = changes.retiring.sorted().compactMap { display.bindings[$0] }
-        if !retiring.isEmpty || !changes.replace.isEmpty {
-            let disabling = retiring.filter { changes.disable.contains($0.outputID) }
+        defer { discardPrepared() }
+        if !changes.retiring.isEmpty {
             let selected: [PreparedOutput]
-            switch await select(changes, disabling: disabling, testing: testing) {
+            switch await select(changes, testing: testing) {
             case .failure(let refusal): return refusal.result
             case .success(let outputs): selected = outputs
             }
             if testing { return .complete }
-            // Only the real modeset initializes the selected buffers. Each
-            // reservation is held through the blocking ioctl and separately
-            // through GPU and PRIME completion, even on kernel rejection.
-            var fences: [SyncFile] = []
+            // Only the real modeset initializes the selected buffers.
+            var modeset = DeviceModeset(disabled: changes.disable)
             for output in selected {
                 let buffers = output.buffers
-                guard let fence = await renderer.run({ $0.drawBlack(into: buffers) }) ?? nil
+                guard let drawn = await renderer.run({ $0.drawBlack(into: buffers) }) ?? nil
                 else { return .failed }
-                fences.append(fence)
+                modeset.shown.append(output.shown(drawn: drawn))
             }
             if let refusal = refusal(of: changes, testing: false) { return refusal }
-            // Blocking commit. No userspace event token crosses this ioctl.
-            guard
-                let builder = modeset(showing: selected, after: fences, disabling: disabling),
-                unsafe builder.commit(fd: display.fd, flags: drmModeAtomicAllowModeset) == 0
-            else { return .failed }
-            for binding in retiring {
-                precondition(binding.drm.beginRetirement())
-                binding.drm.noteScanoutDisabled()
-                remove(binding)
-            }
+            let applied = await display.run { [modeset] in $0.apply(modeset) } ?? .failed
+            guard applied == .complete else { return applied }
+            for outputID in changes.retiring { forget(outputID) }
+            // A pause that began meanwhile retires the new bindings.
+            guard isCurrent(changes) else { return .failed }
             for output in selected {
-                output.binding.drm.noteBlockingModeset(retaining: output.buffers.first)
-                install(output)
+                install(output.binding, output.buffers, output.attachment)
             }
         }
         if !testing {
@@ -348,21 +275,20 @@ extension DRMScanoutPresenter {
         return .complete
     }
 
+    /// Whether `changes` were made for the outputs as they are.
+    private func isCurrent(_ changes: OutputDeviceChanges) -> Bool {
+        state.admitsPresentation
+            && pendingTopology?.result.snapshot.generation == changes.generation
+            && changes.adjust.allSatisfy { outputs[$0.output.id]?.isStale == false }
+    }
+
     /// What `changes` come to without touching the device, where they cannot
     /// go ahead now.
     private func refusal(
         of changes: OutputDeviceChanges, testing: Bool
     ) -> RendererRetirementResult? {
-        guard display.state.admitsPresentation,
-            display.pendingTopology?.result.snapshot.generation == changes.generation,
-            changes.adjust.allSatisfy({
-                display.bindings[$0.output.id] != nil
-                    && !display.staleBindings.contains($0.output.id)
-            })
-        else { return .failed }
-        let showing = changes.retiring.contains {
-            display.bindings[$0]?.drm.pageFlipPending == true
-        }
+        guard isCurrent(changes) else { return .failed }
+        let showing = changes.retiring.contains { outputs[$0]?.pipeline == .flying }
         return showing && !testing ? .draining : nil
     }
 
@@ -371,9 +297,9 @@ extension DRMScanoutPresenter {
     }
 
     /// Replacements for the outputs `changes` replaces, in layouts the device
-    /// takes all together. Their buffers stay prepared.
+    /// takes all together. They stay prepared.
     private func select(
-        _ changes: OutputDeviceChanges, disabling: [DisplayBinding], testing: Bool
+        _ changes: OutputDeviceChanges, testing: Bool
     ) async -> Result<[PreparedOutput], ChangeRefusal> {
         var preferred: [PreparedOutput] = []
         for update in changes.replace {
@@ -398,12 +324,12 @@ extension DRMScanoutPresenter {
             if let refusal = refusal(of: changes, testing: testing) {
                 return .failure(ChangeRefusal(result: refusal))
             }
-            if let outputs, let probe = modeset(showing: outputs, disabling: disabling),
-                probe.validates(fd: display.fd, flags: drmModeAtomicAllowModeset)
-            {
-                return .success(outputs)
+            if let outputs {
+                let modeset = DeviceModeset(
+                    disabled: changes.disable, shown: outputs.map { $0.shown() })
+                if await display.run({ $0.takes(modeset) }) == true { return .success(outputs) }
             }
-            renderer.post { $0.discardPrepared(keeping: kept) }
+            discardPrepared(keeping: kept)
         }
         return .failure(ChangeRefusal(result: .failed))
     }
@@ -428,35 +354,15 @@ extension DRMScanoutPresenter {
         return outputs
     }
 
-    /// The commit that disables `disabling` and shows the first buffer of
-    /// each of `outputs`, once its fence signals where it has one.
-    private func modeset(
-        showing outputs: [PreparedOutput], after fences: [SyncFile] = [],
-        disabling: [DisplayBinding]
-    ) -> AtomicRequestBuilder? {
-        guard var builder = AtomicRequestBuilder() else { return nil }
-        for binding in disabling {
-            guard binding.drm.addAtomicState(.disabled, into: &builder) else { return nil }
-        }
-        for (index, output) in outputs.enumerated() {
-            let shown = DrmAtomicOutputState.Active(
-                framebufferID: output.buffers.first.buffer.fbId,
-                inFenceFD: fences.isEmpty ? -1 : fences[index].fileDescriptor,
-                vrrEnabled: false, cursor: nil)
-            guard output.binding.drm.addAtomicState(.active(shown), into: &builder) else {
-                return nil
+    /// Retire a topology change set, all or none, without waiting for a flip.
+    /// A draining set is retried once the display's flips drained.
+    package func retireOutputs(_ outputIDs: Set<UInt64>) async -> RendererRetirementResult {
+        let result = await display.run { $0.retire(outputIDs) } ?? .complete
+        if result == .complete {
+            for (outputID, output) in outputs where output.isStale || outputIDs.contains(outputID) {
+                forget(outputID)
             }
         }
-        return builder
-    }
-
-    /// Retire a topology change set, all or none, without waiting. A draining
-    /// set is retried once the display's flips drained.
-    package func retireOutputs(_ outputIDs: Set<UInt64>) -> RendererRetirementResult {
-        let retiring = outputIDs.sorted().compactMap { display.bindings[$0] }
-        guard !retiring.isEmpty else { return .complete }
-        let result = display.disable(retiring)
-        if result == .complete { for binding in retiring { remove(binding) } }
         return result
     }
 }
