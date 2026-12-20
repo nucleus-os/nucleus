@@ -2,14 +2,13 @@ package plan
 
 import (
 	"context"
-	"errors"
 	"runtime"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/nucleus-os/nucleus/collider/internal/winroot"
 )
 
 // A toolset serviced under the version it has is another toolset: the host
@@ -28,7 +27,7 @@ func TestAWindowsHostIsJudgedByWhatItsTreesHold(t *testing.T) {
 		if fact, ok := held[name]; ok {
 			return fact, nil
 		}
-		return "", errors.New("not installed")
+		return "", winroot.ErrMissing
 	}}
 	observed := func() (map[string]string, []string, error) {
 		declared := map[string]string{"system": baseline.Windows.System, "swift": baseline.Windows.Swift.Fact(), "msvc": baseline.Windows.Toolset.Fact()}
@@ -48,8 +47,10 @@ func TestAWindowsHostIsJudgedByWhatItsTreesHold(t *testing.T) {
 		t.Fatalf("%v, %v, %v", facts, differences, err)
 	}
 	delete(held, "msvc")
-	if _, _, err := observed(); err == nil || !strings.Contains(err.Error(), "not installed") {
-		t.Errorf("a host without the toolset: %v", err)
+	system = baseline.Windows.System
+	// What CI built serves a host that lacks the toolset and cannot build.
+	if facts, differences, err := observed(); err != nil || facts["msvc"] != "14 sha256:b" || len(differences) != 0 {
+		t.Errorf("a host without the toolset: %v, %v, %v", facts, differences, err)
 	}
 	if facts := windowsSurvey(baseline); !slices.ContainsFunc(facts, func(fact Fact) bool {
 		return fact.Name == "msvc" && fact.Observed == "" && !fact.Matches

@@ -68,10 +68,69 @@ type securityCapabilities struct {
 // Collider's environment, directory and standard streams, and stays in
 // Collider's job.
 func RunContained(arguments []string) (int, error) {
+	if len(arguments) == 2 && arguments[0] == nameFlag {
+		return nameFile(arguments[1]), nil
+	}
 	binds, command, err := contained(arguments)
 	if err != nil {
 		return 0, err
 	}
+	status, err := runContained(binds, command)
+	if err != nil || status == 0 {
+		return status, err
+	}
+	// A compiler that cannot name the file it opened can stop without a
+	// word, so a failure says when the drive is the reason.
+	asked := map[string]bool{}
+	for _, bind := range binds {
+		drive := strings.ToUpper(filepath.VolumeName(bind.Source))
+		if asked[drive] {
+			continue
+		}
+		asked[drive] = true
+		if refused, err := refusesNames(drive); err == nil && refused {
+			fmt.Fprintf(os.Stderr, "Windows names no file on %s to a container, as on a drive it counts as removable: keep the checkout on another drive\n", drive)
+		}
+	}
+	return status, nil
+}
+
+// nameFlag has a contained Collider ask the system for the name of an open
+// file, and unnamed is its status when the system refuses.
+const (
+	nameFlag = "--name"
+	unnamed  = 3
+)
+
+// refusesNames reports whether the system keeps the names of the files on
+// drive from a container, whatever the container may open.
+func refusesNames(drive string) (bool, error) {
+	self := ownExecutable()
+	root := drive + `\`
+	if err := permit(root, locating, readRights, windows.NO_INHERITANCE); err != nil {
+		return false, err
+	}
+	status, err := runContained([]Bind{{Source: self, Target: self}}, []string{self, ContainerArgument, nameFlag, root})
+	return status == unnamed, err
+}
+
+func nameFile(path string) int {
+	file, err := windows.CreateFile(windows.StringToUTF16Ptr(path), windows.FILE_READ_ATTRIBUTES,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if err != nil {
+		return 1
+	}
+	defer windows.CloseHandle(file)
+	var name [windows.MAX_PATH]uint16
+	if _, err := windows.GetFinalPathNameByHandle(file, &name[0], uint32(len(name)), 0); errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+		return unnamed
+	} else if err != nil {
+		return 1
+	}
+	return 0
+}
+
+func runContained(binds []Bind, command []string) (int, error) {
 	names, err := admit(binds)
 	if err != nil {
 		return 0, err
@@ -119,8 +178,12 @@ func start(command []string, security *securityCapabilities) (int, error) {
 		return 0, err
 	}
 	var process windows.ProcessInformation
+	// Go turns the system's error reports off for its own process, which a
+	// program it starts would inherit. A compiler that crashes prints
+	// nothing, and the system's event log then names the module and the
+	// instruction it stopped at.
 	if err := windows.CreateProcess(nil, line, nil, nil, true,
-		windows.EXTENDED_STARTUPINFO_PRESENT,
+		windows.EXTENDED_STARTUPINFO_PRESENT|windows.CREATE_DEFAULT_ERROR_MODE,
 		nil, nil, &startup.StartupInfo, &process); err != nil {
 		return 0, fmt.Errorf("start %s in a container: %w", command[0], err)
 	}

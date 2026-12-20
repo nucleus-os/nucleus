@@ -97,15 +97,18 @@ func Locate(baseline role.Baseline) (Installation, error) {
 	return installation, nil
 }
 
+// ErrMissing is a tree the host does not hold.
+var ErrMissing = errors.New("the host lacks a toolchain of the Windows role")
+
 // Held reports what the host lacks of a tree.
 func (installation Installation) Held(tool string) error {
 	root, parts := installation.parts(tool)
 	if root == "" {
-		return fmt.Errorf("no Visual Studio here holds the C++ toolset %s", installation.versions[tool])
+		return fmt.Errorf("%w: no Visual Studio here holds the C++ toolset %s", ErrMissing, installation.versions[tool])
 	}
 	for _, part := range parts {
 		if info, err := os.Stat(filepath.Join(root, part)); err != nil || !info.IsDir() {
-			return fmt.Errorf("%s %s is not installed: %s holds no %s", tool, installation.versions[tool], root, part)
+			return fmt.Errorf("%w: %s %s is not installed: %s holds no %s", ErrMissing, tool, installation.versions[tool], root, part)
 		}
 	}
 	return nil
@@ -339,6 +342,11 @@ func Search(environment []string, directory string) []string {
 // write. The environment is fixed, and nothing of the caller's reaches the
 // action but where the system is.
 func (installation Installation) Action(directory string) (*process.Root, []string, error) {
+	for _, tool := range Tools {
+		if err := installation.Held(tool); err != nil {
+			return nil, nil, fmt.Errorf("%w: run collider setup --install", err)
+		}
+	}
 	home, local := filepath.Join(directory, "home"), filepath.Join(directory, "local")
 	for _, path := range []string{home, local} {
 		if err := os.MkdirAll(path, 0755); err != nil {

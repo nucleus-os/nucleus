@@ -2,6 +2,7 @@ package plan
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"os/exec"
@@ -13,6 +14,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/macroot"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/nucleus-os/nucleus/collider/internal/winroot"
 )
 
 // observe returns the facts of this host for the tools t reads, in the form
@@ -52,6 +54,12 @@ func observe(ctx context.Context, baseline role.Baseline, t task.Task, declared 
 		switch {
 		case t.Role == role.Windows:
 			held, err := windowsHost.tree(baseline, name)
+			if errors.Is(err, winroot.ErrMissing) {
+				// A host without a tree builds nothing under any key, and
+				// what CI built under the declared one serves it. Executing
+				// says what to install.
+				continue
+			}
 			if err != nil {
 				return nil, nil, err
 			}

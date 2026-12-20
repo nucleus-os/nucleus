@@ -188,3 +188,31 @@ func TestAContainerReachesNoNetwork(t *testing.T) {
 		t.Errorf("connecting to the host's port: %q, %v", output, err)
 	}
 }
+
+// Windows keeps the names of the files on some drives from every container.
+// A command that fails there says so, and one that fails elsewhere does not.
+func TestAFailureSaysWhenItsDriveNamesNoFiles(t *testing.T) {
+	directories := []string{t.TempDir()}
+	// A checkout can be on another drive than the account's files.
+	if workspace, err := os.Getwd(); err != nil {
+		t.Fatal(err)
+	} else if directory, err := os.MkdirTemp(workspace, "container"); err != nil {
+		t.Fatal(err)
+	} else {
+		t.Cleanup(func() { os.RemoveAll(directory) })
+		directories = append(directories, directory)
+	}
+	for _, directory := range directories {
+		source := held(t, directory, "source")
+		root := (&Root{}).Read(directory)
+		located, err := inContainer(t, root, "locate", source)
+		refused := err != nil && strings.Contains(located, "final path") && strings.Contains(located, "denied")
+		if err != nil && !refused {
+			t.Errorf("a file on %s: %q, %v", filepath.VolumeName(directory), located, err)
+		}
+		output, err := inContainer(t, root, "fail")
+		if err == nil || strings.Contains(output, "names no file on "+strings.ToUpper(filepath.VolumeName(directory))) != refused {
+			t.Errorf("a failure on %s, whose names are refused: %t, says %q, %v", filepath.VolumeName(directory), refused, output, err)
+		}
+	}
+}

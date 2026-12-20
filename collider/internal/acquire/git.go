@@ -11,7 +11,9 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/cache"
@@ -56,12 +58,21 @@ func ExportCommit(ctx context.Context, remote, commit, destination string) error
 	return export(ctx, lease.Path, commit, destination)
 }
 
+// tar is the program that unpacks an archive. Git's shell on Windows finds
+// its own before the system's, and that one takes a drive for a host's name.
+func tar() string {
+	if runtime.GOOS == "windows" {
+		return filepath.Join(os.Getenv("SystemRoot"), "System32", "tar.exe")
+	}
+	return "tar"
+}
+
 func export(ctx context.Context, repository, commit, destination string) error {
 	if err := os.MkdirAll(destination, 0755); err != nil {
 		return err
 	}
 	archive := exec.CommandContext(ctx, "git", "--git-dir", repository, "archive", "--format=tar", commit)
-	extract := exec.CommandContext(ctx, "tar", "-x", "-f", "-", "-C", destination)
+	extract := exec.CommandContext(ctx, tar(), "-x", "-f", "-", "-C", destination)
 	pipe, err := archive.StdoutPipe()
 	if err != nil {
 		return err
