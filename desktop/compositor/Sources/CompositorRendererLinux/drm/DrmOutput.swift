@@ -165,7 +165,7 @@ final class DrmOutput {
     private var pendingCursor: AnyObject?
     /// Whether the commit awaiting its flip carries the cursor plane alone,
     /// leaving the front framebuffer scanned out.
-    private(set) var pendingCursorOnly = false
+    private var pendingCursorOnly = false
 
     init(
         device: DrmDeviceLifetime,

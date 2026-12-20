@@ -446,6 +446,43 @@ private func onGrid(_ ns: UInt64, period: UInt64, phase: UInt64) -> Bool {
         #expect(commits[0].presentationNs == flipNs)
     }
 
+    /// The output answers a cursor commit when it gets to it. Until then the
+    /// desktop neither asks again nor composes, and a refusal leaves the
+    /// cursor, as it is by then, to a frame.
+    @Test(arguments: [true, false])
+    func aCursorCommitIsAnsweredLater(refused: Bool) throws {
+        let clocks = try Clocks([
+            VirtualOutputBackend.Output(id: 1, pixelWidth: 1920, pixelHeight: 1080)
+        ])
+        let display = try clocks.display(1)
+        let shown = display.cursor
+        let before = try #require(clocks.fixture.desktop.observation.path(for: 1))
+        if refused { clocks.backend.refusingCursorCommits = [1] }
+        clocks.backend.holdReports(on: 1)
+        clocks.movePointer(toX: 400, y: 300)
+        clocks.movePointer(toX: 410, y: 300)
+        #expect(clocks.backend.heldReportCount(on: 1) == 1)
+        #expect(display.cursor == shown)
+        #expect(display.clock.nextTickNs == nil)
+        clocks.backend.releaseReports(on: 1, first: 1)
+        let after = try #require(clocks.fixture.desktop.observation.path(for: 1))
+        if refused {
+            #expect(display.cursor == shown)
+            #expect(after.cursorAccepted == before.cursorAccepted)
+            #expect(display.clock.demand.contains(.cursor))
+            clocks.backend.releaseReports(on: 1)
+            clocks.fixture.presentFrame()
+            #expect(clocks.backend.cursorCommits.isEmpty)
+        } else {
+            #expect(display.cursor?.x == 400)
+            #expect(after.cursorAccepted == before.cursorAccepted + 1)
+            clocks.backend.releaseReports(on: 1)
+            clocks.backend.advance(toNanoseconds: try #require(clocks.backend.nextFlipNs()))
+            #expect(clocks.backend.cursorCommits.count == 2)
+        }
+        #expect(display.cursor?.x == 410)
+    }
+
     @Test func anOutputWithoutACursorPlaneComposesTheCursorAtItsDeadline() throws {
         let clocks = try Clocks([
             VirtualOutputBackend.Output(

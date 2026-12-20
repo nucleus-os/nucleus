@@ -511,17 +511,26 @@ extension Desktop: OutputPresentationSink {
             submissionID: submissionID)
     }
 
-    package func outputCursorSubmitted(outputID: UInt64) {
+    package func outputCursorSubmitted(_ commit: CursorCommitID, outputID: UInt64) {
         observation.noteCursorSubmitted(outputID: outputID)
+        server.layout.display(id: outputID)?.cursorSubmitted(commit)
     }
 
-    package func outputCursorPresented(outputID: UInt64, presentationNs: UInt64, sequence: UInt64) {
+    package func outputCursorPresented(
+        _ commit: CursorCommitID, outputID: UInt64, presentationNs: UInt64, sequence: UInt64
+    ) {
         guard let display = server.layout.display(id: outputID) else { return }
         observation.noteCursorPresented(
             outputID: outputID, sequence: sequence, presentationNs: presentationNs)
-        display.clock.cursorPresented(atNs: presentationNs, nowNs: backend.time.nowNs)
+        display.clock.cursorPresented(
+            commit, atNs: presentationNs, nowNs: backend.time.nowNs)
         wayland.noteCursorPresented(outputID: outputID)
         updateCursor(on: display)
+    }
+
+    package func outputCursorDiscarded(_ commit: CursorCommitID, outputID: UInt64) {
+        server.layout.display(id: outputID)?.clock.cursorDiscarded(
+            commit, nowNs: backend.time.nowNs)
     }
 
     /// A flip or a reply can leave `display`'s pipeline free: the cursor that

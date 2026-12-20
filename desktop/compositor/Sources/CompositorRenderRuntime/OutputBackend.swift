@@ -149,7 +149,8 @@ package struct OutputPresentation: Sendable, Equatable {
 
 /// Where a backend reports: one reply to each frame request, then for each
 /// submitted frame its presentation, or its discard when no usable
-/// presentation time exists for it.
+/// presentation time exists for it. A commit of a cursor plane alone is
+/// submitted and then presented, or it is discarded.
 ///
 /// The reports on one output arrive in the order the backend made them.
 /// Nothing orders two outputs' reports, or a report against what the desktop
@@ -163,10 +164,15 @@ package protocol OutputPresentationSink: AnyObject {
     func outputPresented(_ presentation: OutputPresentation)
     func outputPresentationDiscarded(
         outputID: UInt64, outputGeneration: UInt64, submissionID: UInt64)
-    /// A commit of the cursor plane alone flipped at `presentationNs`, as
-    /// the output's presentation `sequence`.
-    func outputCursorSubmitted(outputID: UInt64)
-    func outputCursorPresented(outputID: UInt64, presentationNs: UInt64, sequence: UInt64)
+    /// The output took a commit of its cursor plane alone, which flips later.
+    func outputCursorSubmitted(_ commit: CursorCommitID, outputID: UInt64)
+    /// That commit flipped at `presentationNs`, as the output's presentation
+    /// `sequence`.
+    func outputCursorPresented(
+        _ commit: CursorCommitID, outputID: UInt64, presentationNs: UInt64, sequence: UInt64)
+    /// The output did not take a commit of its cursor plane alone, or cannot
+    /// tell when it flipped. The next frame carries the cursor.
+    func outputCursorDiscarded(_ commit: CursorCommitID, outputID: UInt64)
 }
 
 /// The source of a session's outputs: their hardware facts, how they attach

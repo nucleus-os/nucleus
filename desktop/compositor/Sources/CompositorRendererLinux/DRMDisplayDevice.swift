@@ -43,6 +43,9 @@ final class DisplayBinding {
     var refusedFrame = false
     /// The frame whose flip is next.
     var pending: AcceptedFrame?
+    /// The commit of the cursor plane alone whose flip is next, as its asker
+    /// named it.
+    var pendingCursor: UInt64?
     var presentationEvents = DrmPresentationEventState()
 
     init(outputID: UInt64, generation: UInt64, drm: DrmOutput, cursorPlane: DrmCursorPlane?) {
@@ -103,8 +106,9 @@ final class DisplayBinding {
 
     /// A frame flipped.
     var onFlip: ((ScanoutFlip) -> Void)?
-    /// A commit of the cursor plane alone flipped.
-    var onCursorFlip: ((_ outputID: UInt64, _ time: ScanoutFlip.Time) -> Void)?
+    /// A commit of the cursor plane alone flipped. The time is nil when the
+    /// kernel reported none a presentation can carry.
+    var onCursorFlip: ((_ commit: UInt64, _ outputID: UInt64, _ time: ScanoutFlip.Time?) -> Void)?
     /// The binding `generation` of `outputID` takes commits again.
     var onReady: ((_ outputID: UInt64, _ generation: UInt64) -> Void)?
 
@@ -376,11 +380,13 @@ final class DisplayBinding {
         return binding.cursorPlane != nil && binding.cursor.canCommitPlaneAlone(image)
     }
 
-    /// Commit `outputID`'s cursor plane alone, showing `image`. Returns false
-    /// when the output is mid-flip or not yet scanning out, a frame being
-    /// drawn carries the cursor settled for it, or the kernel rejects the
-    /// commit.
-    package func commitCursor(_ image: OutputCursor?, outputID: UInt64) -> Bool {
+    /// Commit `outputID`'s cursor plane alone, showing `image`; its flip names
+    /// `commit`. Returns false when the output is mid-flip or not yet scanning
+    /// out, a frame being drawn carries the cursor settled for it, or the
+    /// kernel rejects the commit.
+    package func commitCursor(
+        _ commit: UInt64, showing image: OutputCursor?, outputID: UInt64
+    ) -> Bool {
         guard state.admitsPresentation,
             let binding = bindings[outputID], binding.frame == nil,
             binding.drm.lifecycleState == .active,
@@ -397,6 +403,7 @@ final class DisplayBinding {
             return false
         }
         binding.cursor.accept(image, as: plan)
+        binding.pendingCursor = commit
         return true
     }
 
@@ -414,7 +421,6 @@ final class DisplayBinding {
     /// replacement binding.
     private func noteFlip(_ outputID: UInt64, _ generation: UInt64, _ event: DrmPageFlipEvent) {
         guard let binding = bindings[outputID], binding.generation == generation else { return }
-        let cursorOnly = binding.drm.pendingCursorOnly
         guard binding.drm.notePageFlipComplete() else {
             rendererDrmLog.warning(
                 "output \(outputID) generation \(generation): ignored duplicate or late page flip")
@@ -424,8 +430,9 @@ final class DisplayBinding {
             ScanoutFlip.Time(timestampNs: $0.timestampNs, sequence: $0.sequence)
         }
         defer { onReady?(outputID, generation) }
-        if cursorOnly {
-            if let time { onCursorFlip?(outputID, time) }
+        if let commit = binding.pendingCursor {
+            binding.pendingCursor = nil
+            onCursorFlip?(commit, outputID, time)
             return
         }
         if let capture = writebacksAwaitingFlip.removeValue(forKey: outputID),

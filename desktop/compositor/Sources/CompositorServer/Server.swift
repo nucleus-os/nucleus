@@ -521,6 +521,14 @@ package final class NucleusCompositorServer {
         return lastRenderRequestID
     }
 
+    private var lastCursorCommit: UInt64 = 0
+
+    /// A name for the next commit of a cursor plane alone.
+    func makeCursorCommitID() -> CursorCommitID {
+        lastCursorCommit += 1
+        return CursorCommitID(serial: lastCursorCommit)
+    }
+
     /// Shift every output's white to `kelvin` from its next frame, which this
     /// asks for; nil turns night light off.
     package func setNightLight(kelvin: Double?) {

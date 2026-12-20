@@ -262,9 +262,15 @@ package final class DRMOutputBackend: OutputBackend {
                     sequence: time.sequence, variableRefresh: flip.variableRefresh,
                     hardwareFlip: true, readyNs: flip.readyNs))
         }
-        runtime.onCursorFlipped = { [weak self] outputID, time in
+        runtime.onCursorFlipped = { [weak self] commit, outputID, time in
+            let commit = CursorCommitID(serial: commit)
+            guard let time else {
+                self?.presentationSink?.outputCursorDiscarded(commit, outputID: outputID)
+                return
+            }
             self?.presentationSink?.outputCursorPresented(
-                outputID: outputID, presentationNs: time.timestampNs, sequence: time.sequence)
+                commit, outputID: outputID, presentationNs: time.timestampNs,
+                sequence: time.sequence)
         }
     }
 
@@ -272,12 +278,16 @@ package final class DRMOutputBackend: OutputBackend {
         presenter?.display.showsCursorOnPlane(image, outputID: outputID) ?? false
     }
 
-    package func commitCursor(_ image: OutputCursor?, outputID: UInt64) -> Bool {
-        guard let presenter, presenter.display.commitCursor(image, outputID: outputID) else {
-            return false
+    package func commitCursor(
+        _ commit: CursorCommitID, showing image: OutputCursor?, outputID: UInt64
+    ) {
+        guard let presenter,
+            presenter.display.commitCursor(commit.serial, showing: image, outputID: outputID)
+        else {
+            presentationSink?.outputCursorDiscarded(commit, outputID: outputID)
+            return
         }
-        presentationSink?.outputCursorSubmitted(outputID: outputID)
-        return true
+        presentationSink?.outputCursorSubmitted(commit, outputID: outputID)
     }
 
     package func scanoutTranche(outputID: UInt64) -> RenderDmabufScanoutTranche? {

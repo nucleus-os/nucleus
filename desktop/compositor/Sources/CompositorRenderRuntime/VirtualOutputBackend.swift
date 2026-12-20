@@ -101,8 +101,12 @@ package final class VirtualOutputBackend: OutputBackend {
 
     /// A commit awaiting its flip.
     private struct Flight {
-        /// The frame's submission; nil for the cursor plane alone.
-        var submissionID: UInt64?
+        enum Commit {
+            case frame(submissionID: UInt64)
+            /// The cursor plane alone.
+            case cursor(CursorCommitID)
+        }
+        var commit: Commit
         var targetNs: UInt64
         var readyNs: UInt64
         var presentationNs: UInt64
@@ -248,6 +252,9 @@ package final class VirtualOutputBackend: OutputBackend {
     /// Outputs whose device cannot signal HDR10: an attach asking for it
     /// fails as a DRM device without the connector properties does.
     package var refusingHDR: Set<UInt64> = []
+    /// Outputs that take no commit of their cursor plane alone, as a kernel
+    /// refuses an image.
+    package var refusingCursorCommits: Set<UInt64> = []
     /// What the next retirement reports; it then returns to `.complete`.
     package var nextRetirement: RendererRetirementResult = .complete
     /// A real application may be refused even after its test succeeded.
@@ -397,12 +404,16 @@ package final class VirtualOutputBackend: OutputBackend {
             guard let output = attached.removeValue(forKey: id) else { continue }
             applied.remove(id)
             presenter?.detach(id)
-            if let submissionID = output.inFlight?.submissionID {
+            switch output.inFlight?.commit {
+            case .frame(let submissionID):
                 report(on: id) {
                     $0.outputPresentationDiscarded(
                         outputID: id, outputGeneration: output.generation,
                         submissionID: submissionID)
                 }
+            case .cursor(let commit):
+                report(on: id) { $0.outputCursorDiscarded(commit, outputID: id) }
+            case nil: break
             }
         }
         return .complete
@@ -619,20 +630,25 @@ package final class VirtualOutputBackend: OutputBackend {
         hasCursorPlane(outputID)
     }
 
-    package func commitCursor(_ image: OutputCursor?, outputID: UInt64) -> Bool {
-        guard hasCursorPlane(outputID), applied.contains(outputID),
+    package func commitCursor(
+        _ commit: CursorCommitID, showing image: OutputCursor?, outputID: UInt64
+    ) {
+        guard !refusingCursorCommits.contains(outputID), hasCursorPlane(outputID),
+            applied.contains(outputID),
             var output = attached[outputID], output.inFlight == nil
-        else { return false }
+        else {
+            report(on: outputID) { $0.outputCursorDiscarded(commit, outputID: outputID) }
+            return
+        }
         let presentationNs = nextVblank(of: output, after: nowNs)
         output.inFlight = Flight(
-            submissionID: nil, targetNs: presentationNs, readyNs: nowNs,
+            commit: .cursor(commit), targetNs: presentationNs, readyNs: nowNs,
             presentationNs: presentationNs, variableRefresh: false)
         output.presentedCursor = image
         attached[outputID] = output
-        report(on: outputID) { $0.outputCursorSubmitted(outputID: outputID) }
         cursorCommits.append(
             CursorCommit(outputID: outputID, commitNs: nowNs, presentationNs: nil, cursor: image))
-        return true
+        report(on: outputID) { $0.outputCursorSubmitted(commit, outputID: outputID) }
     }
 
     /// A virtual output has no plane to scan a client buffer out on.
@@ -667,7 +683,7 @@ package final class VirtualOutputBackend: OutputBackend {
             presentationNs = nextVblank(of: output, after: readyNs)
         }
         return Flight(
-            submissionID: submissionID, targetNs: targetNs, readyNs: readyNs,
+            commit: .frame(submissionID: submissionID), targetNs: targetNs, readyNs: readyNs,
             presentationNs: presentationNs, variableRefresh: variableRefresh)
     }
 
@@ -696,14 +712,15 @@ package final class VirtualOutputBackend: OutputBackend {
             output.lastFlipNs = flip.presentationNs
             output.sequence &+= 1
             attached[id] = output
-            if let submissionID = flip.submissionID {
+            switch flip.commit {
+            case .frame(let submissionID):
                 let presentation = OutputPresentation(
                     outputID: id, outputGeneration: output.generation,
                     submissionID: submissionID, presentationNs: flip.presentationNs,
                     sequence: output.sequence, variableRefresh: flip.variableRefresh,
                     hardwareFlip: false, readyNs: flip.readyNs)
                 report(on: id) { $0.outputPresented(presentation) }
-            } else {
+            case .cursor(let commit):
                 if let index = cursorCommits.lastIndex(where: {
                     $0.outputID == id && $0.presentationNs == nil
                 }) {
@@ -712,7 +729,8 @@ package final class VirtualOutputBackend: OutputBackend {
                 let sequence = output.sequence
                 report(on: id) {
                     $0.outputCursorPresented(
-                        outputID: id, presentationNs: flip.presentationNs, sequence: sequence)
+                        commit, outputID: id, presentationNs: flip.presentationNs,
+                        sequence: sequence)
                 }
             }
             reportReady(id)

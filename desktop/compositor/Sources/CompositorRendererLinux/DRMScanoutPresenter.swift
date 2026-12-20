@@ -103,8 +103,10 @@ struct ClientScanoutLayouts {
     /// A frame `renderOutput` returned as accepted flipped. Without a time the
     /// frame counts as discarded.
     package var onOutputFlipped: (@MainActor (ScanoutFlip) -> Void)?
-    /// A commit of the cursor plane alone flipped.
-    package var onCursorFlipped: (@MainActor (_ outputID: UInt64, ScanoutFlip.Time) -> Void)?
+    /// A commit of the cursor plane alone flipped, named as it was asked for.
+    /// Without a time nothing tells when it showed.
+    package var onCursorFlipped:
+        (@MainActor (_ commit: UInt64, _ outputID: UInt64, ScanoutFlip.Time?) -> Void)?
 
     init(
         display: DRMDisplayDevice, renderer: RenderOwner, identity: RenderDeviceIdentity,
@@ -118,7 +120,7 @@ struct ClientScanoutLayouts {
             renderer.post { $0.noteFlipped(flip) }
             self?.onOutputFlipped?(flip)
         }
-        display.onCursorFlip = { [weak self] in self?.onCursorFlipped?($0, $1) }
+        display.onCursorFlip = { [weak self] in self?.onCursorFlipped?($0, $1, $2) }
         display.onReady = { [weak self] in self?.onOutputReady?($0, $1) }
         renderer.post { [weak self] frames in
             frames.onBufferReady = { outputID, generation in

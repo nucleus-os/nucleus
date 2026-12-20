@@ -492,13 +492,41 @@ extension PresentationClock {
     @Test func theCursorCommitsAtOnceOnAnIdleOutput() {
         var clock = Self.clock()
         #expect(clock.admitsCursorCommit(nowNs: Self.flip + 2_000_000))
-        clock.cursorCommitted()
+        let commit = CursorCommitID(serial: 1)
+        clock.cursorAsked(commit)
         // The next commit waits for the cursor's flip.
         #expect(!clock.admitsCursorCommit(nowNs: Self.flip + 3_000_000))
-        clock.cursorPresented(atNs: Self.flip + Self.refresh, nowNs: Self.flip + Self.refresh)
+        clock.cursorPresented(
+            commit, atNs: Self.flip + Self.refresh, nowNs: Self.flip + Self.refresh)
         #expect(clock.admitsCursorCommit(nowNs: Self.flip + Self.refresh))
         clock.suspend()
         #expect(!clock.admitsCursorCommit(nowNs: Self.flip + Self.refresh))
+    }
+
+    @Test func aRefusedCursorCommitLeavesTheCursorToAFrame() {
+        var clock = Self.clock()
+        let commit = CursorCommitID(serial: 1)
+        clock.cursorAsked(commit)
+        #expect(clock.nextTickNs == nil)
+        clock.cursorDiscarded(commit, nowNs: Self.flip + 3_000_000)
+        #expect(clock.flight == nil)
+        #expect(clock.demand == .cursor)
+        #expect(clock.nextTickNs == Self.flip + Self.refresh - Self.margin)
+    }
+
+    /// A commit the clock gave up, as across a VT switch, can still be
+    /// answered once another is in flight.
+    @Test func anAnswerToAnAbandonedCursorCommitSettlesNothing() {
+        var clock = Self.clock()
+        let abandoned = CursorCommitID(serial: 1)
+        let current = CursorCommitID(serial: 2)
+        clock.cursorAsked(current)
+        clock.cursorDiscarded(abandoned, nowNs: Self.flip + 3_000_000)
+        clock.cursorPresented(
+            abandoned, atNs: Self.flip + Self.refresh, nowNs: Self.flip + Self.refresh)
+        #expect(clock.flight == .cursor(current))
+        #expect(clock.lastFlipNs == Self.flip)
+        #expect(clock.demand.isEmpty)
     }
 
     @Test func aFrameDueBeforeTheNextVblankCarriesTheCursor() {
@@ -509,10 +537,12 @@ extension PresentationClock {
 
     @Test func aCursorFlipDelaysAFrameArmedDuringIt() {
         var clock = Self.clock()
-        clock.cursorCommitted()
+        let commit = CursorCommitID(serial: 1)
+        clock.cursorAsked(commit)
         clock.request(.surfaceDamage, nowNs: Self.flip + 3_000_000)
         #expect(clock.nextTickNs == nil)
-        clock.cursorPresented(atNs: Self.flip + Self.refresh, nowNs: Self.flip + Self.refresh)
+        clock.cursorPresented(
+            commit, atNs: Self.flip + Self.refresh, nowNs: Self.flip + Self.refresh)
         #expect(clock.nextTickNs == Self.flip + 2 * Self.refresh - Self.margin)
     }
 
