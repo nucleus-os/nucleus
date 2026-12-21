@@ -230,7 +230,10 @@ func (lane Lane) Task() task.Task {
 	return task.Task{
 		Name: lane.Name, Role: build.Role, Group: build.Configuration.Group, Hardware: lane.Hardware, Configuration: build.Configuration.Name,
 		Measures: lane.Measure,
-		Holds:    holds, Interrupts: interrupts, Needs: needs, Recipe: identity.Module + "/internal/testlane", Outputs: outputs,
+		// The machine's own display is where pacing and timing judge a
+		// change, so nothing any checkout starts runs beside it.
+		Alone: lane.OwnSeat,
+		Holds: holds, Interrupts: interrupts, Needs: needs, Recipe: identity.Module + "/internal/testlane", Outputs: outputs,
 		Tools: tools,
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			consumed := map[string]string{}

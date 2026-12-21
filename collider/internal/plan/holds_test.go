@@ -23,31 +23,34 @@ import (
 
 // Compiling another program and measuring a ready one may become runnable
 // together even when all their libraries are hits. A measurement's actions
-// run alone, beside neither a build nor another measurement.
+// run alone, beside neither a build nor another measurement, and so do a
+// lane's on the machine's own display.
 func TestAMeasurementsActionsRunAlone(t *testing.T) {
 	root, baseline := planWorkspace(t)
 	p := testPlanner(t, root, baseline, role.Linux, Options{})
 	var active, measuring, completed atomic.Int32
 	var catalog []task.Task
-	for _, name := range []string{"compile", "link", "measurement-a", "measurement-b"} {
+	for _, name := range []string{"compile", "link", "measurement-a", "measurement-b", "display"} {
 		measures := strings.HasPrefix(name, "measurement")
+		alone := measures || name == "display"
 		catalog = append(catalog, task.Task{
-			Name: name, Measures: measures, Role: role.Linux, Recipe: identity.Module + "/internal/recipe",
+			Name: name, Measures: measures, Alone: name == "display", Role: role.Linux,
+			Recipe:  identity.Module + "/internal/recipe",
 			Outputs: []string{"out"},
 			Inputs:  func(context.Context, *task.Env) (identity.Inputs, error) { return identity.Inputs{}, nil },
 			Run: func(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {
 				err := env.Execute(ctx, []task.Action{{Name: name, Func: func(context.Context, io.Writer) error {
 					active.Add(1)
-					if measures {
+					if alone {
 						measuring.Add(1)
 					}
 					for range 2 {
 						if measuring.Load() != 0 && active.Load() != 1 {
-							t.Error("a measurement shared the machine with another action")
+							t.Errorf("%s shared the machine with another action", name)
 						}
 						time.Sleep(5 * time.Millisecond)
 					}
-					if measures {
+					if alone {
 						measuring.Add(-1)
 					}
 					active.Add(-1)
@@ -70,7 +73,7 @@ func TestAMeasurementsActionsRunAlone(t *testing.T) {
 	if err := p.conclude(ctx, catalog, selected, p.resolveAll(ctx, catalog, selected)); err != nil {
 		t.Fatal(err)
 	}
-	if completed.Load() != 4 {
+	if completed.Load() != 5 {
 		t.Fatalf("completed %d actions", completed.Load())
 	}
 }

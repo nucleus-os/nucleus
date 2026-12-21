@@ -1051,8 +1051,10 @@ heavy action active at a time, beside ordinary ones. A measurement's
 action runs alone: once it waits, no other action of the command starts,
 those already running finish, and it holds every slot until it ends, so
 no compiler, linker or second measurement shares the machine with a
-trial. Its hold on the machine, below, extends that to every command of
-the account.
+trial. A lane on the machine's own seat runs alone the same way, because
+the display it takes over is where pacing and timing judge a change.
+Its hold on the machine, below, extends that to every command of the
+account, including another checkout's lanes on the virtual test seat.
 Cancelling a queued
 request or racing a grant releases any reservation. These decisions leave
 keys and prerequisites unchanged.

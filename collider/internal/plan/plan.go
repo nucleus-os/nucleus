@@ -1536,14 +1536,15 @@ type recipeRead struct {
 
 // execute runs actions as the work of the task owner.
 func (p *planner) execute(ctx context.Context, owner string, actions []task.Action) error {
-	// A measurement runs alone: no compile, link or other measurement of
-	// any command executes beside it.
-	measures := p.tasks[owner].Measures
+	// A measurement, and a lane on the machine's own display, runs alone:
+	// no compile, link, test or measurement of any command executes beside
+	// it.
+	alone := p.tasks[owner].Measures || p.tasks[owner].Alone
 	converted := make([]execution.Action, 0, len(actions))
 	for _, action := range actions {
 		converted = append(converted, execution.Action{
 			Task:     graph.Task{Name: action.Name, Dependencies: action.After, Exclusive: action.Exclusive},
-			Alone:    measures,
+			Alone:    alone,
 			Priority: p.priority[owner],
 			Class:    action.Class,
 			Command:  action.Command,

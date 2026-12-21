@@ -69,6 +69,12 @@ type Task struct {
 	// machine with what it times, and it names the Hardware it needs: no
 	// hosted runner's timing judges a change.
 	Measures bool
+	// Alone says the task's actions run beside no other work any command
+	// starts, as a measurement's do, though its outputs follow its key: a
+	// lane on the machine's own display, whose pacing and timing are the
+	// ones that judge a change. It is scheduling, not identity, so it
+	// enters no key.
+	Alone bool
 	// Holds names a machine resource the task's run uses alone, such as the
 	// test seat's virtual displays and input devices: runs that hold the
 	// same resource take turns, across every checkout of the account. It is
