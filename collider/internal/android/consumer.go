@@ -10,7 +10,9 @@ import (
 	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/androidjni"
+	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/nucleus-os/nucleus/collider/internal/javapackage"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/sdkarchive"
@@ -23,9 +25,9 @@ func SDKConsumer(producer string) task.Task {
 	const name = "test.android-sdk.linux-x86_64"
 	const fixture = "collider/internal/android/testdata/consumer"
 	return androidjni.Environment.Reads(task.Task{
-		Name: name, Role: role.Linux, Recipe: recipe, Needs: []string{producer}, Outputs: []string{"record"},
+		Name: name, Role: role.Linux, Recipe: recipe, Needs: []string{producer}, Outputs: []string{"tree"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
-			files, err := identity.GitSources(ctx, env.Workspace, []string{fixture})
+			files, err := identity.GitSources(ctx, env.Workspace, []string{fixture, "LICENSE", javapackage.Source + "/LICENSE.txt", javapackage.Core + "/LICENSE.txt"})
 			if err != nil {
 				return identity.Inputs{}, err
 			}
@@ -59,6 +61,7 @@ func SDKConsumer(producer string) task.Task {
 			}
 			var actions []task.Action
 			var libraries, archives []string
+			var release string
 			var links []task.Action
 			for _, configuration := range []string{"Debug", "Release"} {
 				mode := strings.ToLower(configuration)
@@ -79,7 +82,11 @@ func nucleusApplicationMain() { Probe.main() }
 `), 0644); err != nil {
 					return nil, err
 				}
-				libraries = append(libraries, filepath.Join(project, hostSO))
+				library := filepath.Join(project, hostSO)
+				libraries = append(libraries, library)
+				if mode == "release" {
+					release = library
+				}
 				const work = "/mnt/consumer"
 				args := []string{"build", "--scratch-path", work + "/build", "--disable-automatic-resolution", "--swift-sdks-path", androidjni.SDKs, "--swift-sdk", triple, "--product", "Probe", "-c", mode,
 					"-Xswiftc", "-I/mnt/sdk/Modules", "-Xswiftc", "-Xfrontend", "-Xswiftc", "-entry-point-function-name", "-Xswiftc", "-Xfrontend", "-Xswiftc", "Probe_main"}
@@ -124,8 +131,12 @@ func nucleusApplicationMain() { Probe.main() }
 					return nil, fmt.Errorf("%s: %w", lib, err)
 				}
 			}
-			record := filepath.Join(dir, "passed")
-			return map[string]string{"record": record}, os.WriteFile(record, []byte("passed\n"), 0644)
+			stage := filepath.Join(dir, "runtime")
+			if err := stageRuntime(stage, env.Workspace, release, tree, chain.SwiftUSR(), chain.NDKTree); err != nil {
+				return nil, err
+			}
+			output := filepath.Join(dir, "tree.tar")
+			return map[string]string{"tree": output}, archive.Write(stage, output)
 		},
 	})
 }

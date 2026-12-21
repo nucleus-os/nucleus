@@ -854,6 +854,22 @@ the Android SDK, Gradle and the JDK are [environment trees](#linux-environment),
 so no Android task reads a host's installation. The [native framework architecture](../frameworks/native-framework-architecture.md)
 defines the public modules and the layer order.
 
+The [Gradle tasks](../../collider/internal/android/project.go) separate
+the release AAR, Swift application and APK. `android.aar` compiles the
+application bindings and shared Kotlin sources. Gradle checks the release
+classes and rejects native payloads and qualification code. The SDK
+consumer test stages its linked release library and resolved runtime tree.
+`android.sdk-project` mounts only that runtime, pinned tools, a private
+Gradle project and the binary AAR. A manifest or resource edit reaches
+packaging without relinking Swift. Debug signing keys and APKs remain
+private to each verification run.
+
+`collider test android-sdk-emulator.linux-x86_64` runs the
+[standalone app](../../collider/internal/androidsmoke/sdk.go) in a fresh
+guest. Two views report their submitted host and surface identifiers.
+Screen reads check independent input, rotation, surface recreation and
+replacement of one live host. Both emulator lanes take the same lock.
+
 On Linux, `collider test android-emulator.linux-x86_64` uses the same
 Gradle verification with a disposable signing key. The [guest lane](../../collider/internal/androidsmoke/emulator.go)
 pins platform tools, emulator and Android 17.2 Google APIs image by digest.

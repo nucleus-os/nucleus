@@ -18,15 +18,21 @@ Set `window.setDecorFitsSystemWindows(false)` before installing the
 surface fixed when the keyboard opens. Place controls using the scene's
 insets. Keep diagnostic messages in logcat.
 
-This Gradle project uses the qualification bindings. The separate
-`android.sdk` native library uses the application bindings and enters
-the consumer's generated function on the UI looper at runtime start.
-The qualification AAR calls methods absent from those bindings and
-cannot package the independent consumer.
+The release AAR uses the application bindings and the shared sources in
+`nucleus/src/main`. The debug AAR adds the qualification host, diagnostics,
+barriers and test asset from `nucleus/src/debug`. Each assembly must use
+the generated Java and native libraries for its own JNI surface.
+
+Run `collider build android.aar` to verify the release AAR or
+`collider build android.sdk-project` to package the
+[standalone consumer](../../../collider/internal/android/testdata/apk/)
+with that binary AAR. Its Swift entry runs on the UI looper once per host.
+Run `collider test android-sdk-emulator.linux-x86_64` to check both
+views, input, rotation, surface recreation and independent teardown.
 
 The qualification APK links Cape Solis and Color Switch against one host.
-Call `view.host().selectApplication(name, validation)` before attaching the
-view. The smoke activity defaults to `CapeSolis` and accepts `ColorSwitch`
+Call `view.host().selectApplication(name, validation)` on a
+`QualificationView` before attaching the view. The smoke activity defaults to `CapeSolis` and accepts `ColorSwitch`
 in the `application` intent extra. A host accepts one selection for its lifetime.
 `postedSurface()` identifies the current submitted generation until revocation.
 The device tests check displayed content separately.

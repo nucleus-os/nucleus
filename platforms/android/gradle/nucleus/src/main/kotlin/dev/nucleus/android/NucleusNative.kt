@@ -15,9 +15,6 @@ import android.view.Surface
  * pointer from Java data.
  */
 internal object NucleusNative {
-    /** Link/smoke marker (6404) — proves the native library is loaded and matched. */
-    @JvmStatic external fun smokeValue(): Int
-
     @JvmStatic external fun configureHost(
         hostId: Long,
         assetManager: AssetManager,

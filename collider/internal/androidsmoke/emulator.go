@@ -29,7 +29,9 @@ var tools = []struct{ path, sum, dir string }{
 // Emulator uses Project's offline Gradle invocation. Debug signing is
 // ephemeral, so only the test result becomes a reusable product.
 func Emulator() task.Task {
-	return lane("android-emulator", boot)
+	return lane("android-emulator", func(ctx context.Context, dir, apk string) error {
+		return boot(ctx, dir, apk, smoke)
+	})
 }
 
 // Device is a manually selected, confirmed run on a dedicated phone.
@@ -111,7 +113,7 @@ func (g guest) run(ctx context.Context, args ...string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
-func boot(ctx context.Context, dir, apk string) error {
+func boot(ctx context.Context, dir, apk string, verify func(context.Context, guest, string) error) error {
 	if f, err := os.OpenFile("/dev/kvm", os.O_RDWR, 0); err != nil {
 		return err
 	} else {
@@ -220,7 +222,7 @@ func boot(ctx context.Context, dir, apk string) error {
 			return fmt.Errorf("emulator exited: %v: %s", err, tail(log.Name()))
 		case <-time.After(time.Second):
 			if v, _ := g.run(ctx, "shell", "getprop", "sys.boot_completed"); v == "1" {
-				return smoke(ctx, g, apk)
+				return verify(ctx, g, apk)
 			}
 		}
 	}

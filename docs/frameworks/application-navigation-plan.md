@@ -1,7 +1,7 @@
 # Application navigation plan
 
-Status: active. Phase 1 defines the host boundary for Android SDK Phase 2.
-The portable screen API and host adapters remain planned.
+Status: active. Phase 1 passed on the isolated Android emulator consumer.
+Phase 2 follows the remaining Android SDK isolation checks.
 
 ## Invariant
 
@@ -21,9 +21,9 @@ compositor's workspace navigation.
 
 ## Phase 1 — Preserve the host boundary
 
-As part of [Android SDK Phase 2](../distribution/android-sdk-and-samples-plan.md#phase-2--prove-an-isolated-android-sdk-build),
-review the launch and input boundary before fixing the external package
-contract. [WindowGroup](../../frameworks/application/Sources/NucleusApp/WindowGroup.swift)
+[Android SDK Phase 2](../distribution/android-sdk-and-samples-plan.md#phase-2--prove-an-isolated-android-sdk-build)
+uses a single app-owned entry with no platform handles.
+[WindowGroup](../../frameworks/application/Sources/NucleusApp/WindowGroup.swift)
 materializes a root inside the window's rendering context. The host starts
 the application once. A window normally owns one presentation surface.
 Recreating that surface can replace the render generation while the window,
@@ -36,11 +36,14 @@ no public ABI for a future navigator. System permission prompts, document
 pickers and authentication can use native presentation. A separately
 requested window has its own scene lifetime.
 
-**Gate.** In the isolated consumer, change the visible subtree, rotate and
-replace the surface. Verify the same application and root survive. Check
-independent roots and teardown with two hosts. Inspect the generated entry
-and host bindings for window-scoped launch and event ownership. This check
-uses ordinary views and requires no navigation API.
+**Gate passed.** The [isolated fixture](../../collider/internal/android/testdata/apk/)
+ran two live windows through one generated entry on Android 17. The
+[emulator check](../../collider/internal/androidsmoke/sdk.go) observed
+independent input and displayed colors. The selected subtree survived
+rotation and a new surface generation under the same host. Closing the
+other host retired its renderer and created a fresh root on replacement.
+The generated C entry takes no arguments. Input stays on the owning
+view and its native host. No navigation API crosses that boundary.
 
 ## Phase 2 — Own a portable stack
 

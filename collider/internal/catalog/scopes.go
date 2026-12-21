@@ -45,16 +45,19 @@ var (
 // role's own machine and is for that target.
 var scopes = map[string]task.Scope{
 	// The Linux role cross-compiles Android and generates its bindings.
-	"skia.prebuilt.android-arm64":          forAndroid,
-	"android.generator":                    forAndroid,
-	"android.bindings":                     forAndroid,
-	"android.sdk":                          forAndroid,
-	"android.host":                         forAndroid,
-	"android.project":                      forAndroid,
-	"test.android-sdk.linux-x86_64":        forAndroid,
-	"test.android-emulator.linux-x86_64":   forAndroid,
-	"test.android-device.linux-x86_64":     forAndroid,
-	"test.android-validation.linux-x86_64": forAndroid,
+	"skia.prebuilt.android-arm64":            forAndroid,
+	"android.generator":                      forAndroid,
+	"android.bindings":                       forAndroid,
+	"android.aar":                            forAndroid,
+	"android.sdk-project":                    forAndroid,
+	"android.sdk":                            forAndroid,
+	"android.host":                           forAndroid,
+	"android.project":                        forAndroid,
+	"test.android-sdk.linux-x86_64":          forAndroid,
+	"test.android-sdk-emulator.linux-x86_64": forAndroid,
+	"test.android-emulator.linux-x86_64":     forAndroid,
+	"test.android-device.linux-x86_64":       forAndroid,
+	"test.android-validation.linux-x86_64":   forAndroid,
 	// A generator's check compares the tree the checkout commits, which
 	// every target's builds read, on whichever role runs the generator.
 	"vulkan.generate":                   everyTarget,

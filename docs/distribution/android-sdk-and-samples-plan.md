@@ -1,10 +1,9 @@
 # Android SDK and samples plan
 
-Status: active. Phase 1 passed with two linked consumers. Phase 2 verified
-shared runtime loading, isolated registration and the native consumer link.
-Packaging the application bindings in a matching AAR is next. The
-published Swift SDK serves macOS and Linux today. Standalone Android
-builds and the commands below are planned.
+Status: active. Phase 1 passed with two linked consumers. Phase 2 built
+and ran an isolated APK with the release AAR on the Android 17 emulator.
+Artifact compatibility, application services and physical qualification
+remain open. The published Swift SDK serves macOS and Linux today.
 
 ## Invariant
 
@@ -78,12 +77,9 @@ Produce three coordinated artifacts from one revision.
 
 ### Native link boundary
 
-Before fixing the consumer entry contract, apply
-[application navigation Phase 1](../frameworks/application-navigation-plan.md#phase-1--preserve-the-host-boundary).
-Launch once per host. Keep destination changes inside the existing window
-and deliver platform events to that window. In the isolated fixture switch
-visible content, rotate and replace the surface without rerunning app launch
-or replacing the root. The portable stack can follow this build.
+[Application navigation Phase 1](../frameworks/application-navigation-plan.md#phase-1--preserve-the-host-boundary)
+verified one launch per host. Keep destination changes inside the existing
+window and deliver platform events to that window.
 
 Link one app-owned `libnucleus-android.so` from the consumer objects and
 one optimized, position-independent `libNucleus.a`. The native SDK owns
@@ -149,11 +145,27 @@ app entry, JNI exports, shared runtime, search paths and 16 KiB alignment.
 Linux and macOS AppTests covered independent hosts, reentry, missing and
 duplicate launches, failure propagation and teardown. The Android 17
 emulator passed both qualification apps through cold launch, input,
-pause, resume and replacement using the returning entry. The isolated
-consumer still needs its own APK and the window and rotation checks
-in [application navigation Phase 1](../frameworks/application-navigation-plan.md#phase-1--preserve-the-host-boundary).
+pause, resume and replacement using the returning entry.
 
 ### Isolate the consumer build
+
+**APK and host checks passed.** `android.aar` packages the application
+bindings, shared Kotlin sources, SwiftKitCore and theme without the
+qualification controls, smoke asset or native libraries.
+`collider build android.sdk-project` builds the
+[standalone Gradle fixture](../../collider/internal/android/testdata/apk/)
+offline from a binary AAR and the linked consumer's runtime tree. Its
+Gradle root has no source checkout. The app receives the release Swift
+library, its runtime dependencies and notices. Gradle signs the debug
+APK with a disposable key. Collider checks the packaged arm64 libraries
+and keeps only the verification record for this step.
+
+`collider test android-sdk-emulator.linux-x86_64` displayed both roots
+on the headless Android 17 guest. A tap changed only the left subtree.
+Rotation and surface recreation preserved it. After a tap on the right,
+closing and replacing that host retired its render owner and reset only
+its own state. The fixture still uses explicit toolchain and link inputs
+from Collider. A published package and standalone CLI remain open.
 
 Stage the archive, interfaces, import support, runtime files and link
 description alongside a matching AAR and build integration. The application

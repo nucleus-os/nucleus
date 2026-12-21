@@ -11,15 +11,21 @@ import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 
-class NucleusView @JvmOverloads constructor(
+/** A surface and its application host. Close the view when its window is retired. */
+open class NucleusView internal constructor(
     context: Context,
-    attrs: AttributeSet? = null,
-    defStyleAttr: Int = 0,
+    attrs: AttributeSet?,
+    defStyleAttr: Int,
+    private val host: NucleusHost,
 ) : SurfaceView(context, attrs, defStyleAttr),
     SurfaceHolder.Callback2,
     AutoCloseable {
-    private val host = NucleusHost(context)
-    private val frameLoop = AndroidRenderLoop(host.hostId, ::doFrame)
+    /** Create a view with its own application and render looper. */
+    @JvmOverloads
+    constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0) :
+        this(context, attrs, defStyleAttr, NucleusHost(context))
+
+    internal val frameLoop = AndroidRenderLoop(host.hostId, ::doFrame)
 
     private val editor = AndroidEditor(this, frameLoop::requestFrame)
     private var closed = false
@@ -38,7 +44,8 @@ class NucleusView @JvmOverloads constructor(
         isFocusableInTouchMode = true
     }
 
-    fun host(): NucleusHost = host
+    /** The host retained across surface replacement for this view. */
+    open fun host(): NucleusHost = host
 
     fun isClosed(): Boolean = closed
 
@@ -47,11 +54,6 @@ class NucleusView @JvmOverloads constructor(
     fun isSurfaceAttached(): Boolean = surfaceAttached
 
     fun isRuntimeStarted(): Boolean = runtimeStarted
-
-    fun diagnostics(): NucleusHost.Diagnostics {
-        checkOpen()
-        return host.diagnostics()
-    }
 
     fun start() {
         checkOpen()
@@ -227,17 +229,13 @@ class NucleusView @JvmOverloads constructor(
         return true
     }
 
-    /** Suspend one qualification stage or resume the newest retained frame target. */
-    fun referenceStall(stage: NucleusHost.Stall) {
-        host.referenceStall(stage)
-        if (stage == NucleusHost.Stall.NONE) frameLoop.suspendDelivery(false)
-    }
+    internal open fun afterFrame() {}
 
     private fun doFrame(target: AndroidFrameTarget) {
         if (closed || !runtimeStarted) return
         host.frame(target.vsyncNanos)
         host.runtimeFrame(target.presentationNanos, target.deadlineNanos, target.refreshIntervalNanos)
-        if (host.withholdingUI()) frameLoop.suspendDelivery(true)
+        afterFrame()
         editor.refresh()
     }
 

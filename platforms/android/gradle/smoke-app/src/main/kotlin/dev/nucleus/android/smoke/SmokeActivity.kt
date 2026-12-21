@@ -12,11 +12,11 @@ import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import dev.nucleus.android.Nucleus
-import dev.nucleus.android.NucleusHost
-import dev.nucleus.android.NucleusView
+import dev.nucleus.android.QualificationHost
+import dev.nucleus.android.QualificationView
 
 class SmokeActivity : Activity() {
-    private var view: NucleusView? = null
+    private var view: QualificationView? = null
     private var replacements = 0
     private var sample = 0L
     private val consumer by lazy { intent.getStringExtra("application") ?: "CapeSolis" }
@@ -65,10 +65,10 @@ class SmokeActivity : Activity() {
         when (stage) {
             "ui", "recording", "retirement", "release" -> {
                 val hold = when (stage) {
-                    "ui" -> NucleusHost.Stall.UI
-                    "recording" -> NucleusHost.Stall.RECORDING
-                    "retirement" -> NucleusHost.Stall.RETIREMENT
-                    else -> NucleusHost.Stall.NONE
+                    "ui" -> QualificationHost.Stall.UI
+                    "recording" -> QualificationHost.Stall.RECORDING
+                    "retirement" -> QualificationHost.Stall.RETIREMENT
+                    else -> QualificationHost.Stall.NONE
                 }
                 target.referenceStall(hold)
                 reportDiagnostics("stall-$stage")
@@ -96,9 +96,9 @@ class SmokeActivity : Activity() {
             }
             "queued", "submitted", "presented", "close" -> {
                 val hold = when (stage) {
-                    "queued" -> NucleusHost.ReferenceHold.QUEUED
-                    "submitted" -> NucleusHost.ReferenceHold.SUBMITTED
-                    else -> NucleusHost.ReferenceHold.PRESENTED
+                    "queued" -> QualificationHost.ReferenceHold.QUEUED
+                    "submitted" -> QualificationHost.ReferenceHold.SUBMITTED
+                    else -> QualificationHost.ReferenceHold.PRESENTED
                 }
                 target.host().armSurfaceLoss(hold) {
                     check(target === view)
@@ -151,7 +151,7 @@ class SmokeActivity : Activity() {
     }
 
     private fun installView(idle: Boolean = false) {
-        val smokeView = NucleusView(this)
+        val smokeView = QualificationView(this)
         if (!idle) {
             val layer = java.io.File(applicationInfo.nativeLibraryDir, "libVkLayer_khronos_validation.so")
             smokeView.host().selectApplication(consumer, layer.isFile)
@@ -235,7 +235,7 @@ class SmokeActivity : Activity() {
     }
 
     private fun runHeadlessSmoke() {
-        NucleusHost(this).use { host ->
+        QualificationHost(this).use { host ->
             fun reject(name: String) {
                 val failure = runCatching { host.selectApplication(name, false) }.exceptionOrNull()
                 check(failure is IllegalStateException && failure.message?.contains(name) == true)
@@ -245,10 +245,8 @@ class SmokeActivity : Activity() {
             reject("CapeSolis")
             check(host.postedSurface() == null)
         }
-        val combined = Nucleus.smokeValue()
-        check(combined == 6404) { "Nucleus smoke value did not match" }
 
-        NucleusHost(this).use { host ->
+        QualificationHost(this).use { host ->
             val assetSmoke = host.assetSmokeValue("nucleus-smoke.txt")
             check(assetSmoke > 0) { "Nucleus asset smoke value did not match" }
             host.windowAttached()

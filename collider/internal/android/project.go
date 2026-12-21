@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/javapackage"
@@ -48,15 +49,51 @@ const repositories = `settingsEvaluated { settings ->
 // the same versions and the build checks them. It reads the checkout and
 // writes only the task's own directory.
 func Project(name, host string) task.Task {
+	return gradleProject(name, host, "")
+}
+
+// AAR builds the reusable release wrapper directly from the application bindings.
+func AAR() task.Task {
+	return gradleProject("android.aar", "android.bindings", "release")
+}
+
+// ConsumerAPK packages the isolated SwiftPM consumer against the binary AAR.
+func ConsumerAPK(name string) task.Task {
+	return gradleProject(name, "test.android-sdk.linux-x86_64", "consumer")
+}
+
+const apkFixture = "collider/internal/android/testdata/apk"
+
+func gradleProject(name, host, assembly string) task.Task {
+	needs := []string{host}
+	output := "aar"
+	paths := []string{project}
+	if assembly == "release" {
+		// Configure the root project but never stage debug code, tests or smoke assets.
+		paths = []string{project + "/build.gradle.kts", project + "/settings.gradle.kts",
+			project + "/gradle.properties", project + "/gradle/libs.versions.toml",
+			project + "/gradle/verification-metadata.xml", project + "/smoke-app/build.gradle.kts",
+			project + "/nucleus/build.gradle.kts", project + "/nucleus/src/main"}
+	}
+	if assembly == "consumer" {
+		needs = append(needs, "android.aar")
+		output = "record"
+		paths = []string{apkFixture, project + "/gradle/verification-metadata.xml", project + "/gradle/libs.versions.toml", project + "/gradle.properties"}
+	}
+	inputs := paths
+	if assembly != "consumer" {
+		inputs = append(inputs, javapackage.Source)
+	}
+
 	return linuxroot.AndroidPackage.Reads(task.Task{
 		Name:    name,
 		Role:    role.Linux,
-		Needs:   []string{host},
+		Needs:   needs,
 		Recipe:  recipe,
-		Outputs: []string{"aar"},
+		Outputs: []string{output},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			// Gradle compiles SwiftKitCore Java sources directly from the checkout.
-			sources, err := identity.GitSources(ctx, env.Workspace, []string{project, javapackage.Source})
+			sources, err := identity.GitSources(ctx, env.Workspace, inputs)
 			if err != nil {
 				return identity.Inputs{}, err
 			}
@@ -64,7 +101,15 @@ func Project(name, host string) task.Task {
 			if err != nil {
 				return identity.Inputs{}, err
 			}
-			return identity.Inputs{Sources: sources, Consumed: map[string]string{"host": digest}}, nil
+			consumed := map[string]string{"host": digest}
+			if assembly == "consumer" {
+				aar, err := env.Digest("android.aar", "aar")
+				if err != nil {
+					return identity.Inputs{}, err
+				}
+				consumed["aar"] = aar
+			}
+			return identity.Inputs{Sources: sources, Consumed: consumed}, nil
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
 			tree, err := env.Tree(ctx, host)
@@ -83,13 +128,17 @@ func Project(name, host string) task.Task {
 			// a copy of the project's keyed sources in the task's directory:
 			// the checkout stays read-only, whoever owns it, and nothing a
 			// host's own Gradle left in the project reaches the build.
-			sources, err := identity.GitSources(ctx, env.Workspace, []string{project})
+			sources, err := identity.GitSources(ctx, env.Workspace, paths)
 			if err != nil {
 				return nil, err
 			}
 			staged := filepath.Join(directory, "project")
 			for _, file := range sources {
-				relative, err := filepath.Rel(project, file.Path)
+				base := project
+				if assembly == "consumer" && strings.HasPrefix(file.Path, apkFixture+"/") {
+					base = apkFixture
+				}
+				relative, err := filepath.Rel(base, file.Path)
 				if err != nil {
 					return nil, err
 				}
@@ -106,12 +155,31 @@ func Project(name, host string) task.Task {
 			// where a checkout is.
 			const work = "/mnt/work"
 			source := filepath.Join(linuxroot.Checkout, project)
-			root = root.With(
-				process.Bind{Source: env.Workspace, Target: linuxroot.Checkout},
-				process.Bind{Source: staged, Target: source, Writable: true},
-				process.Bind{Source: directory, Target: work, Writable: true},
-			)
-			tree = filepath.Join(linuxroot.Checkout, extracted)
+			goal := "verifyDebug"
+			if assembly == "consumer" {
+				goal = ":probe:assembleDebug"
+				aar, err := env.Fetch(ctx, "android.aar", "aar")
+				if err != nil {
+					return nil, err
+				}
+				if err := swiftpmstage.CopyFile(aar, filepath.Join(staged, "nucleus.aar"), 0644); err != nil {
+					return nil, err
+				}
+				source = work + "/project"
+				root = root.With(process.Bind{Source: directory, Target: work, Writable: true}, process.Bind{Source: tree, Target: "/mnt/runtime"})
+				tree = "/mnt/runtime"
+			} else {
+				root = root.With(
+					process.Bind{Source: env.Workspace, Target: linuxroot.Checkout},
+					process.Bind{Source: staged, Target: source, Writable: true},
+					process.Bind{Source: directory, Target: work, Writable: true},
+				)
+				tree = filepath.Join(linuxroot.Checkout, extracted)
+				if assembly == "release" {
+					goal = ":nucleus:verifyReleaseAar"
+					tree = filepath.Join(tree, "application")
+				}
+			}
 			build := filepath.Join(work, "gradle")
 			home := filepath.Join(work, "home")
 			script := filepath.Join(work, "repositories.init.gradle")
@@ -134,7 +202,7 @@ func Project(name, host string) task.Task {
 					Args: []string{
 						// The project asks for Gradle's task cache, which
 						// would only fill a home that ends with the action.
-						"verifyDebug", "--no-daemon", "--offline", "--no-build-cache", "--init-script", script,
+						goal, "--no-daemon", "--offline", "--no-build-cache", "--init-script", script,
 						"--project-cache-dir", filepath.Join(build, "project-cache"),
 						"-Pkotlin.project.persistent.dir=" + filepath.Join(build, "kotlin"),
 						"-Pnucleus.buildRoot=" + filepath.Join(build, "projects"),
@@ -147,15 +215,34 @@ func Project(name, host string) task.Task {
 			}}); err != nil {
 				return nil, err
 			}
-			aar := filepath.Join(directory, "gradle", "projects", "nucleus", "outputs", "aar", "nucleus-debug.aar")
+			if assembly == "consumer" {
+				if err := checkPackage(ConsumerAPKPath(directory)); err != nil {
+					return nil, err
+				}
+				record := filepath.Join(directory, "passed")
+				return map[string]string{"record": record}, os.WriteFile(record, []byte("passed\n"), 0644)
+			}
+			variant := "debug"
+			if assembly == "release" {
+				variant = "release"
+			}
+			aar := filepath.Join(directory, "gradle", "projects", "nucleus", "outputs", "aar", "nucleus-"+variant+".aar")
 			if _, err := os.Stat(aar); err != nil {
-				return nil, fmt.Errorf("verifyDebug left no AAR: %w", err)
+				return nil, fmt.Errorf("%s left no AAR: %w", goal, err)
 			}
 			apk := filepath.Join(directory, "gradle/projects/smoke-app/outputs/apk/debug/smoke-app-debug.apk")
+			if assembly == "release" {
+				return map[string]string{"aar": aar}, nil
+			}
 			if err := checkPackage(apk); err != nil {
 				return nil, err
 			}
 			return map[string]string{"aar": aar}, nil
 		},
 	})
+}
+
+// ConsumerAPKPath identifies the signed test app in a private Gradle build.
+func ConsumerAPKPath(dir string) string {
+	return filepath.Join(dir, "gradle/projects/probe/outputs/apk/debug/probe-debug.apk")
 }

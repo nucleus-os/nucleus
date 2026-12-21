@@ -272,8 +272,9 @@ delivery starts here and has no NitroUI or engine dependency.
    Phase 1 qualified two in-tree applications with displayed pixel checks.
    [Nucleus CLI](distribution/nucleus-command-line-tool-plan.md) Phase 1
    still needs a first-frame report for arbitrary applications.
-2. Review the [navigation host boundary](frameworks/application-navigation-plan.md#phase-1--preserve-the-host-boundary)
-   and prove the isolated build in Android SDK Phase 2. Begin Android SDK
+2. The isolated APK passed the [navigation host boundary](frameworks/application-navigation-plan.md#phase-1--preserve-the-host-boundary)
+   on the emulator. Finish Android SDK Phase 2 with artifact checks,
+   application services and physical qualification. Begin Android SDK
    Phase 3 by [sharing Go packages](distribution/nucleus-command-line-tool-plan.md#shared-go-packages)
    with Collider. Verify the existing lanes before adding standalone
    build, install and launch in CLI Phases 2 and 3.

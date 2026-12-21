@@ -54,15 +54,9 @@ abstract class WriteNucleusAndroidMetadata : DefaultTask() {
             viewClass=dev.nucleus.android.NucleusView
             frameCallback=frame
             assetManager=AAssetManager_fromJava
-            smokeAsset=assets/nucleus-smoke.txt
-            eventQueue=eventQueueSmokeValue
-            assetProvider=assetSmokeValue
             runtimeHost=runtimeAttach
             rendererBackend=AndroidRenderer
-            runtimeVerification=runtimeVerificationValue
-            renderSmoke=renderSmokeValue
             renderStatus=renderStatusCode
-            diagnostics=diagnosticValue
             """.trimIndent() + "\n"
         )
     }
@@ -126,6 +120,32 @@ extensions.configure<com.android.build.api.variant.LibraryAndroidComponentsExten
             writeMetadata,
             WriteNucleusAndroidMetadata::outputDirectory,
         )
+    }
+}
+
+tasks.register("verifyReleaseAar") {
+    group = "verification"
+    description = "Verify the standalone host API without qualification or native payloads."
+    dependsOn("assembleRelease")
+    val aar = layout.buildDirectory.file("outputs/aar/nucleus-release.aar")
+    inputs.file(aar)
+    doLast {
+        ZipFile(aar.get().asFile).use { archive ->
+            val entries = archive.entries().asSequence().map { it.name }.toSet()
+            require("AndroidManifest.xml" in entries && "assets/nucleus-android.properties" in entries)
+            require(entries.none { it.startsWith("jni/") || it.endsWith(".so") || it.contains("smoke") })
+            val jar = temporaryDir.resolve("classes.jar")
+            archive.getInputStream(archive.getEntry("classes.jar")).use { input ->
+                jar.outputStream().use { input.copyTo(it) }
+            }
+            ZipFile(jar).use { classes ->
+                val names = classes.entries().asSequence().map { it.name }.toSet()
+                for (name in listOf("NucleusView", "NucleusHost", "AndroidHost", "AndroidRenderHost")) {
+                    require("dev/nucleus/android/$name.class" in names) { "Missing $name" }
+                }
+                require(names.none { it.contains("Qualification") || it.contains("Diagnostics") })
+            }
+        }
     }
 }
 

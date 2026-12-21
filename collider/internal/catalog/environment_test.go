@@ -116,10 +116,9 @@ func checkEnvironment(t *testing.T, baseline explain.Set) {
 	}
 	only(linuxroot.Browser, "test.wasm-")
 	only(linuxroot.Test, "test.", "sanitize.")
-	only(linuxroot.Java, "android.project", "test.android-")
-	only(linuxroot.AndroidSDK, "android.project", "test.android-")
-	only(linuxroot.Gradle, "android.project", "test.android-")
-	only(linuxroot.Maven, "android.project", "test.android-")
+	for _, tree := range []string{linuxroot.Java, linuxroot.AndroidSDK, linuxroot.Gradle, linuxroot.Maven} {
+		only(tree, "android.project", "android.aar", "android.sdk-project", "test.android-")
+	}
 	only(linuxroot.NDK, "test.android-", "android.", "skia.prebuilt.android-arm64")
 	// The browser cross-build's trees serve tasks a host selects by name,
 	// and no hosted job assembles them.

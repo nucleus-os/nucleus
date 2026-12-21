@@ -33,7 +33,11 @@ libraries, and late calls through a retired registry ID fail safely.
 
 ## Phase 2 — Qualify Gradle packaging
 
-Run `collider build android.project`. The AAR must contain classes and
+Run `collider build android.project android.sdk-project`. The release
+AAR must contain the application JNI bindings and the shared Kotlin host,
+with no qualification classes or test assets. The isolated Gradle consumer
+loads this AAR as a file. Only the debug qualification AAR carries the
+test controls. Each AAR must contain classes and
 metadata with no native libraries. The APK must contain exactly the staged
 arm64 libraries and notices, with the extra Vulkan layer only in the
 validation lane. Verify signatures and alignment. Check the ELF dependency
@@ -50,7 +54,16 @@ Exercise both JNI arenas through the lifecycle checks below.
 
 ## Phase 3 — Qualify on device
 
-Run `collider test android-emulator.linux-x86_64` on Linux with KVM.
+Run `collider test android-sdk-emulator.linux-x86_64` on Linux with KVM.
+The [two-view consumer](../../../collider/internal/androidsmoke/sdk.go)
+checks the release AAR with an independently linked app. Require each
+view to report a distinct live host in the original process. Tap the
+left view, rotate and revoke its surface. Require the selected color to
+survive a new generation on that host. Tap the other view, close it and
+require retirement and a fresh host with the initial color. The left
+view must keep its state throughout.
+
+Run `collider test android-emulator.linux-x86_64` for the qualification APK.
 The guest exercised the packaged arm64 app through startup, generated
 and handwritten JNI calls, surface presentation, touch, pause, resume
 and process recreation. Match the preferred timeline on both owners.
