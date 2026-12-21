@@ -92,6 +92,13 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 	local := append(windispatch.Tasks(), swifttesting.Task())
 	local = append(local, skia.Prebuilt(skia.Windows))
 	local = Merge(local, Windows(graph).Tasks(graph.Roots(framework.Windows)))
+	// The Windows host on the tests' GPU under Proton: the fixture clicks
+	// its own button through the system's input queue and exits 0 only once
+	// the press arrived and the application shut down.
+	local = append(local, testlane.ProtonLane{
+		Name: "test.windows-host.proton." + role.Linux, Build: Windows(graph),
+		Executable: "WindowsHostFixtureApp", Args: []string{"--press-check"}, Seconds: 120,
+	}.Task())
 	if test.Name == framework.Release.Name {
 		applemodule.Attach(tasks, framework.Build{Graph: graph, Role: role.MacOS, Configuration: test})
 		for _, owner := range []string{role.Linux, role.MacOS} {

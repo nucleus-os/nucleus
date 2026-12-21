@@ -1,64 +1,21 @@
 package fixture
 
 import (
-	"context"
-	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/cache"
+	"github.com/nucleus-os/nucleus/collider/internal/winproton"
 )
-
-// Valve Proton Experimental, Steam app 1493710, public build 27263902.
-// The runner affects execution only. Keep it outside the Windows SDK.
-const experimentalTree = "82584c7e51e281d28599998248e630a9f13dc75fdc0f4d670b84014c7683b64b"
-
-func useProton(ctx context.Context, store cache.Store, tree, source string) (cache.Lease, error) {
-	valid := func(dir string) bool {
-		digest, err := windowsTreeDigest(dir)
-		return err == nil && digest == tree
-	}
-	return store.Use(ctx, tree, valid, func(stage string) error {
-		if source == "" {
-			return fmt.Errorf("Proton Experimental absent or damaged; run TestWindowsProton with NUCLEUS_WINDOWS_PROTON_SOURCE")
-		}
-		if !filepath.IsAbs(source) {
-			return fmt.Errorf("expected absolute Proton Experimental source path")
-		}
-		if err := os.Mkdir(stage, 0700); err != nil {
-			return err
-		}
-		// Import a restored depot. Leave Steam locks, Python caches, user
-		// settings and the machine-specific fixup timestamp behind.
-		cmd := exec.CommandContext(ctx, "cp", "-a", "--parents", "--reflink=auto",
-			"LICENSE", "LICENSE.OFL", "PATENTS.AV1", "contrib", "filelock.py",
-			"files/bin", "files/lib", "files/share", "proton", "proton_3.7_tracked_files",
-			"steampipe_fixups.json", "steampipe_fixups.py", "toolmanifest.vdf",
-			"user_settings.sample.py", "version", stage)
-		cmd.Dir = source
-		if out, err := cmd.CombinedOutput(); err != nil {
-			return fmt.Errorf("import Proton: %w: %s", err, out)
-		}
-		digest, err := windowsTreeDigest(stage)
-		if err != nil {
-			return err
-		}
-		if digest != tree {
-			return fmt.Errorf("unexpected Proton Experimental tree SHA-256 %s", digest)
-		}
-		return nil
-	})
-}
 
 func leaseProton(t *testing.T, source string) string {
 	t.Helper()
-	// SDK provisioning installs windows-cross by atomic rename. Keep runner
-	// installs beside it so either acquisition can run first.
-	store := cache.At(filepath.Join(filepath.Dir(windowsRoot(t)), "windows-proton"))
-	lease, err := useProton(t.Context(), store, experimentalTree, source)
+	workspace, err := filepath.Abs("../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease, err := winproton.Use(t.Context(), winproton.Store(workspace), winproton.Tree, source)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,53 +24,8 @@ func leaseProton(t *testing.T, source string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("Proton %s tree %s", strings.TrimSpace(string(version)), experimentalTree)
+	t.Logf("Proton %s tree %s", strings.TrimSpace(string(version)), winproton.Tree)
 	return lease.Path
-}
-
-func TestWindowsProtonIntegrity(t *testing.T) {
-	for _, change := range []string{"payload", "executable", "symlink", "extra"} {
-		t.Run(change, func(t *testing.T) {
-			root := t.TempDir()
-			store := cache.At(root)
-			must := func(err error) {
-				t.Helper()
-				if err != nil {
-					t.Fatal(err)
-				}
-			}
-			dir := filepath.Join(root, "fixture")
-			must(os.Mkdir(dir, 0700))
-			must(os.WriteFile(dir+"/proton", []byte("runner"), 0700))
-			must(os.Symlink("proton", dir+"/link"))
-			digest, err := windowsTreeDigest(dir)
-			must(err)
-			must(os.Rename(dir, filepath.Join(root, digest)))
-			dir = filepath.Join(root, digest)
-			lease, err := useProton(t.Context(), store, digest, "")
-			must(err)
-			lease.Release()
-			switch change {
-			case "payload":
-				must(os.WriteFile(dir+"/proton", []byte("broken"), 0700))
-			case "executable":
-				must(os.Chmod(dir+"/proton", 0600))
-			case "symlink":
-				must(os.Remove(dir + "/link"))
-				must(os.Symlink("./proton", dir+"/link"))
-			case "extra":
-				must(os.WriteFile(dir+"/user_settings.py", nil, 0600))
-			}
-			lease, err = useProton(t.Context(), store, digest, "")
-			if err == nil {
-				lease.Release()
-				t.Fatal("accepted a changed runner")
-			}
-			if !strings.Contains(err.Error(), "absent or damaged") {
-				t.Fatal(err)
-			}
-		})
-	}
 }
 
 func TestWindowsProton(t *testing.T) {

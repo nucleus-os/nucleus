@@ -144,6 +144,17 @@ child processes. Keep user prefixes, credentials and developer DLL search
 paths out of the test. A missing capability leaves that check unavailable.
 Never relax product requirements to pass it.
 
+Collider's `winproton` package owns that runner: the pinned tree in
+`.nucleus/windows-proton`, imported once from a Steam depot and never
+removed by a run that only uses it, and the sandbox, with a private prefix,
+no network and one NVIDIA GPU. `test.windows-host.proton.linux-x86_64` runs
+the Linux-built `WindowsHostFixtureApp --press-check` there on an X server
+of its own. The fixture clicks its button through `SendInput`, closes its
+window when the press arrives, and the lane passes only on exit 0 within
+its bound. `collider proton EXECUTABLE [-- ARGUMENTS...]` builds any Windows
+executable the checkout declares and runs it in the same sandbox on the
+developer's own X display.
+
 Key compilation by the actual builder tools, target triple, SDK and
 imported inputs. Key execution separately by artifact and runner inputs.
 Changing Proton must rerun compatible tests without relinking. Changing a

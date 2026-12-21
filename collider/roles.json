@@ -28,6 +28,7 @@
       "libxml2-16": "2.15.2+dfsg",
       "mesa-vulkan-drivers": "26.2.4",
       "vulkan-validationlayers": "1.4.341.0",
+      "xvfb": "2:21.1.24",
       "xwayland": "2:24.1.10"
     }
   },

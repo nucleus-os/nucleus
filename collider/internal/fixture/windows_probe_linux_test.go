@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/nucleus-os/nucleus/collider/internal/windispatch"
+	"github.com/nucleus-os/nucleus/collider/internal/winproton"
 )
 
 func windowsProbeInputs(root, target string) ([]string, []string, []string) {
@@ -587,34 +588,14 @@ func windowsGPUProbe(exe string) bool {
 // Only the session that owns Xwayland can resolve its socket.
 func protonCommand(t *testing.T, ctx context.Context, proton, exe, runtime, capture string, args, dlls []string) *exec.Cmd {
 	t.Helper()
-	cmd := exec.CommandContext(ctx, "bwrap", "--unshare-all", "--die-with-parent", "--new-session",
-		"--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib",
-		"--symlink", "usr/lib64", "/lib64", "--ro-bind", "/etc/fonts", "/etc/fonts",
-		"--ro-bind", "/etc/passwd", "/etc/passwd", "--proc", "/proc", "--dev", "/dev",
-		"--ro-bind", "/sys/devices/system/cpu", "/sys/devices/system/cpu",
-		"--tmpfs", "/tmp", "--dir", "/tmp/home", "--dir", "/tmp/steam", "--dir", "/tmp/data",
-		"--overlay-src", proton, "--tmp-overlay", "/proton",
-		"--overlay-src", runtime, "--tmp-overlay", "/tmp/app",
-		"--ro-bind", exe, "/tmp/app/probe.exe", "--chdir", "/tmp",
-		"--dir", "/tmp/.X11-unix")
+	cmd := exec.CommandContext(ctx, "bwrap", winproton.Sandbox(proton, runtime)...)
+	cmd.Args = append(cmd.Args, "--ro-bind", exe, winproton.AppMount+"/probe.exe")
 	if windowsGPUProbe(exe) {
-		node := os.Getenv("NUCLEUS_TEST_DRM_RENDER_NODE")
-		device, err := filepath.EvalSymlinks("/sys/class/drm/" + filepath.Base(node) + "/device")
-		if err != nil || !regexp.MustCompile(`^/dev/dri/renderD[0-9]+$`).MatchString(node) {
-			t.Fatal("expected the designated DRM render node")
+		gpu, err := winproton.GPU(os.Getenv("NUCLEUS_TEST_DRM_RENDER_NODE"))
+		if err != nil {
+			t.Fatal(err)
 		}
-		info, err := os.ReadFile("/proc/driver/nvidia/gpus/" + filepath.Base(device) + "/information")
-		minor := regexp.MustCompile(`Device Minor:\s+(\d+)`).FindSubmatch(info)
-		if err != nil || minor == nil {
-			t.Fatal("cannot map render node to NVIDIA device")
-		}
-		for _, path := range []string{node, fmt.Sprintf("/dev/nvidia%s", minor[1]), "/dev/nvidiactl", "/dev/nvidia-uvm", "/dev/nvidia-modeset"} {
-			cmd.Args = append(cmd.Args, "--dev-bind", path, path)
-		}
-		for _, path := range []string{"/sys/class/drm", device, "/proc/driver/nvidia", "/etc/ld.so.cache"} {
-			cmd.Args = append(cmd.Args, "--ro-bind", path, path)
-		}
-		cmd.Args = append(cmd.Args, "--setenv", "VK_DRIVER_FILES", "/usr/share/vulkan/icd.d/nvidia_icd.json")
+		cmd.Args = append(cmd.Args, gpu...)
 	}
 	if filepath.Base(exe) == "d3d12.exe" {
 		for dll, provider := range map[string]string{"d3d12": "vkd3d-proton", "d3d12core": "vkd3d-proton", "dxgi": "dxvk"} {
@@ -625,9 +606,7 @@ func protonCommand(t *testing.T, ctx context.Context, proton, exe, runtime, capt
 	for _, dll := range dlls {
 		cmd.Args = append(cmd.Args, "--ro-bind", dll, "/tmp/app/"+filepath.Base(dll))
 	}
-	display := `__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json Xvfb -displayfd 3 -nolisten tcp 3>/tmp/display &
-			while ! test -s /tmp/display; do kill -0 "$!"; sleep 0.05; done
-			export DISPLAY=:$(cat /tmp/display)`
+	display := winproton.HeadlessDisplay
 	if capture != "" {
 		display = ""
 		cmd.Args = append(cmd.Args, "--ro-bind", "@socket@", "@socket@", "--bind", capture, "/tmp/capture", "--setenv", "NUCLEUS_WINDOWS_CAPTURE", "1")
@@ -673,9 +652,7 @@ func protonCommand(t *testing.T, ctx context.Context, proton, exe, runtime, capt
 				exec /proton/proton runinprefix /tmp/app/probe.exe "$@"
 			fi`, "probe")
 	cmd.Args = append(cmd.Args, args...)
-	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=/tmp/home", "LANG=C.UTF-8",
-		"WINEDEBUG=" + os.Getenv("NUCLEUS_WINEDEBUG"),
-		"STEAM_COMPAT_CLIENT_INSTALL_PATH=/tmp/steam", "STEAM_COMPAT_DATA_PATH=/tmp/data"}
+	cmd.Env = winproton.Environment(os.Getenv("NUCLEUS_WINEDEBUG"))
 	if filepath.Base(exe) == "d3d12.exe" {
 		cmd.Env = append(cmd.Env, "VKD3D_DEBUG=info", "WINEDLLOVERRIDES=d3d12,d3d12core,dxgi=n")
 		if os.Getenv("NUCLEUS_WINDOWS_WATCH") == "1" {
@@ -702,7 +679,7 @@ func WindowsPanel(t *testing.T, capture string) (*exec.Cmd, string, string) {
 	files := []string{root + "/native-dxc-" + windowsSkiaPin + "/resources/fonts/Roboto-Regular.ttf",
 		build + "/icudtl.dat", root + "/target-dxc/dxil.dll", root + "/target-dxc/dxcompiler.dll"}
 	proton := leaseProton(t, "")
-	return protonCommand(t, t.Context(), proton, exe, root+"/runtime", capture, []string{"d3d12"}, files), windowsFileDigest(t, exe), experimentalTree
+	return protonCommand(t, t.Context(), proton, exe, root+"/runtime", capture, []string{"d3d12"}, files), windowsFileDigest(t, exe), winproton.Tree
 }
 
 func runProton(t *testing.T, exe, runtime string, expected int, marker string, dlls ...string) {

@@ -21,6 +21,7 @@ Subcommands:
 - `logs`: Print a recorded task log
 - `lsp`: Run this host's SourceKit-LSP over standard input and output
 - `plan`: Show what build would fetch, reuse, and execute, and why
+- `proton`: Build a Windows executable on this Linux host and run it under Proton on this display
 - `report`: Account for a run's time: its work by kind, its critical path, and what it left unknown
 - `run`: Build the development runtime and run a Nucleus session on this seat
 - `runs`: List recent Collider runs, with each run's failed and blocked tasks
@@ -346,6 +347,18 @@ Flags:
 - `--seed` `<uint64>`: Set NUCLEUS_TEST_SEED for native test lanes and include it in their keys (zero keeps the suite default)
 - `--skip` `<stringArray>`: Skip the tests matching this filter (repeatable)
 - `--trace`: Record a system trace of each lane with Perfetto, the kernel's events beside the session's trace markers, under .nucleus/traces; a traced lane always runs
+- `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
+
+## `collider proton`
+
+Build the named Windows executable as build does, from the Windows trees the checkout holds, then run it under the checkout's Proton tree on the X display this command runs in, with the arguments that follow it. It renders on one GPU, which must be NVIDIA's, and runs in a sandbox with a fresh prefix and no network. The command exits as the program exits.
+
+Usage: `collider proton EXECUTABLE [-- ARGUMENTS...] [flags]`
+
+Flags:
+
+- `--render-node` `<string>`: DRM render node of the GPU to render on (default: the GPU driving the console)
+- `--repository` `<string>`: Product repository (default `ghcr.io/nucleus-os/products`)
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
 
 ## `collider report`

@@ -19,7 +19,7 @@ const fillsCache = "fills-cache"
 func rootCommand() *cobra.Command {
 	root := &cobra.Command{Use: "collider", Short: "Build, test, and operate the Nucleus repository", SilenceUsage: true}
 	root.AddCommand(
-		buildCommand(), testCommand(), affectedCommand(), planCommand(), graphCommand(), generateCommand(), runCommand(), setupCommand(),
+		buildCommand(), testCommand(), affectedCommand(), planCommand(), graphCommand(), generateCommand(), runCommand(), protonCommand(), setupCommand(),
 		runsCommand(), logsCommand(), locksCommand(), reportCommand(), explainCommand(), cacheCommand(), environmentCommand(), ciCommand(),
 		bspCommand(), lspCommand(), toolchainCommand(),
 	)

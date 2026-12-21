@@ -88,6 +88,9 @@ final class NucleusWindowsHost: PlatformAppHost {
                 for controller in rendering { controller.renderFrame(at: target) }
                 continue
             }
+            // A window closed by a message or by main-queue work leaves
+            // nothing that would wake the wait.
+            if lifetime.isDetached || controllers.isEmpty { break }
             var handles = unsafe [mainQueue, clock.timer]
             _ = unsafe MsgWaitForMultipleObjectsEx(
                 2, &handles, INFINITE, DWORD(QS_ALLINPUT), DWORD(MWMO_INPUTAVAILABLE))

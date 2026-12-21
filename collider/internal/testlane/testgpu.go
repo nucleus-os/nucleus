@@ -81,3 +81,17 @@ func readHex(path string) (uint64, error) {
 	}
 	return strconv.ParseUint(strings.TrimPrefix(strings.TrimSpace(string(data)), "0x"), 16, 64)
 }
+
+// RenderNode is the render node of the GPU a program renders on: the one
+// explicit names, or else the GPU that drives the console, or else the
+// machine's only GPU.
+func RenderNode(explicit string) (string, error) {
+	chosen, found, err := testGPU("/sys/class/drm", explicit)
+	if err != nil {
+		return "", err
+	}
+	if !found {
+		return "", fmt.Errorf("the machine has no GPU's DRM render node under /dev/dri")
+	}
+	return chosen.renderNode, readWritable(chosen.renderNode)
+}

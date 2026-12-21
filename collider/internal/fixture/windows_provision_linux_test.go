@@ -1,11 +1,8 @@
 package fixture
 
 import (
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"io"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -30,51 +27,6 @@ func windowsRoot(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return path
-}
-
-// Include every relative name, entry kind, executable bit and file or
-// symlink payload. Never follow the default prefix's drive mappings.
-func windowsTreeDigest(root string) (string, error) {
-	hash := sha256.New()
-	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil || path == root {
-			return err
-		}
-		name, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		info, err := entry.Info()
-		if err != nil {
-			return err
-		}
-		fmt.Fprintf(hash, "%q %o ", name, info.Mode()&(fs.ModeType|0100))
-		switch {
-		case entry.IsDir():
-			fmt.Fprintln(hash)
-		case entry.Type()&fs.ModeSymlink != 0:
-			target, err := os.Readlink(path)
-			if err != nil {
-				return err
-			}
-			fmt.Fprintf(hash, "%q\n", target)
-		case info.Mode().IsRegular():
-			file, err := os.Open(path)
-			if err != nil {
-				return err
-			}
-			defer file.Close()
-			content := sha256.New()
-			if _, err := io.Copy(content, file); err != nil {
-				return err
-			}
-			fmt.Fprintf(hash, "%x\n", content.Sum(nil))
-		default:
-			return fmt.Errorf("unexpected file %s", name)
-		}
-		return nil
-	})
-	return fmt.Sprintf("%x", hash.Sum(nil)), err
 }
 
 // Resolve through the same planner as collider build. Retain the extracted
