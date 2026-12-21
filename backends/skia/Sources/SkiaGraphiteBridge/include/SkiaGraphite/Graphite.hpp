@@ -103,6 +103,9 @@ enum class Status : int32_t {
     recordingFailed = 3,
     submitFailed = 4,
     invalidArgument = 5,
+    /// The render device is lost. Nothing more runs on it, and whatever was
+    /// made on it is made again on a new device.
+    deviceLost = 6,
 };
 
 /// Exact result returned by Skia when one Recording is inserted.
@@ -937,6 +940,13 @@ public:
     /// inserting its recording, through Skia's own simulated-status path, as a
     /// failing context would. A fault fixture arms it; nothing else does.
     void failNextInsertion(RecordingInsertStatus status) const noexcept;
+    /// Whether the render device is lost: the driver reported it to Skia, or
+    /// a fault fixture lost it. Every later submission fails with
+    /// `deviceLost`, and its completion reports failure.
+    bool isDeviceLost() const noexcept;
+    /// Lose the render device as the driver would, from the next submission
+    /// on. A fault fixture calls it; nothing else does.
+    void loseDevice() const noexcept;
     /// Start a nonblocking readback. The context owner calls
     /// `pollCompletedSubmissionSerial` until the returned readback completes.
     SurfaceReadback beginSurfaceReadbackRGBA(const Surface &surface) const noexcept;

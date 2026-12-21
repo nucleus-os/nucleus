@@ -444,9 +444,15 @@ final class CompositorRuntime {
             // answer gives back.
             if let renderService = desktop.backend.renderService {
                 renderService.deliverAnswers()
-                if renderService.hasStalled, !exitRequested {
-                    logRuntime(
-                        "capture: GPU completion made no progress; shutting down renderer safely")
+                if let failure = renderService.failure, !exitRequested {
+                    switch failure {
+                    case .stalled:
+                        logRuntime(
+                            "capture: GPU completion made no progress; "
+                                + "shutting down renderer safely")
+                    case .deviceLost:
+                        logRuntime("renderer: the GPU device was lost; shutting down")
+                    }
                     exitRequested = true
                 }
             }

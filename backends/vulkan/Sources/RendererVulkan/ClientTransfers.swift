@@ -294,7 +294,8 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
     }
     /// Submissions whose fences have not been seen signaled, oldest first.
     private var submitted: [Submission] = []
-    private var lost = false
+    /// Whether a transfer found the device lost.
+    private(set) var lost = false
 
     private func succeeded(_ result: VkResult) -> Bool {
         if result == VK_ERROR_DEVICE_LOST { lost = true }

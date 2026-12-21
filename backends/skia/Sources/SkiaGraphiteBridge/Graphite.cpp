@@ -506,6 +506,10 @@ struct GraphiteContext::Impl {
     } onDemandPipelines;
     // Declared before the context, which reads and writes it while it lives.
     std::unique_ptr<FilePipelineStorage> pipelineStorage;
+    // Set by the driver's report to Skia or by a fault fixture, and never
+    // cleared. Declared before the context, whose device-lost callback sets
+    // it.
+    std::atomic<bool> deviceLost{false};
     std::unique_ptr<skgpu::graphite::Context> context;
     std::shared_ptr<SubmissionCompletionState> submissionCompletion =
         std::make_shared<SubmissionCompletionState>();
@@ -543,21 +547,44 @@ void returnLentImages(GraphiteContext::Impl &impl) {
 
 namespace {
 
-/// Insert `info`'s recording, unless a fault fixture armed this insertion to
-/// fail: Skia's simulated status then fails it on its real path. Skia does
-/// not simulate an out-of-order recording, so that failure happens here and
-/// finishes the attached completion once, as Skia would.
+bool isLost(const GraphiteContext::Impl &impl) {
+    return impl.deviceLost.load(std::memory_order_relaxed) || impl.context->isDeviceLost();
+}
+
+SubmissionResult lostSubmission() {
+    return {
+        Status::deviceLost,
+        RecordingInsertStatus::notAttempted,
+        false,
+        "the render device is lost",
+    };
+}
+
+/// Insert `info`'s recording, unless the device is lost or a fault fixture
+/// armed this insertion to fail: Skia's simulated status then fails it on
+/// its real path. Skia does not simulate an out-of-order recording, so that
+/// failure happens here and finishes the attached completion once, as Skia
+/// would.
 SubmissionResult insert(
     GraphiteContext::Impl &impl, skgpu::graphite::InsertRecordingInfo &info) {
-    const auto armed = static_cast<RecordingInsertStatus>(impl.failingInsertion.exchange(
-        static_cast<int32_t>(RecordingInsertStatus::notAttempted), std::memory_order_relaxed));
-    if (armed == RecordingInsertStatus::outOfOrderRecording) {
+    // A recording that is never inserted finishes its completion here, once,
+    // as Skia finishes one it refuses.
+    auto finishFailed = [&] {
         if (info.fFinishedWithStatsProc != nullptr) {
             info.fFinishedWithStatsProc(
                 info.fFinishedContext, skgpu::CallbackResult::kFailed, skgpu::GpuStats{});
         } else if (info.fFinishedProc != nullptr) {
             info.fFinishedProc(info.fFinishedContext, skgpu::CallbackResult::kFailed);
         }
+    };
+    if (isLost(impl)) {
+        finishFailed();
+        return lostSubmission();
+    }
+    const auto armed = static_cast<RecordingInsertStatus>(impl.failingInsertion.exchange(
+        static_cast<int32_t>(RecordingInsertStatus::notAttempted), std::memory_order_relaxed));
+    if (armed == RecordingInsertStatus::outOfOrderRecording) {
+        finishFailed();
         return insertionResult(skgpu::graphite::InsertStatus(
             skgpu::graphite::InsertStatus::kOutOfOrderRecording,
             "Simulating out-of-order recording failure"));
@@ -566,6 +593,15 @@ SubmissionResult insert(
         info.fSimulatedStatus = graphiteInsertStatus(armed);
     }
     return insertionResult(impl.context->insertRecording(info));
+}
+
+/// Submit what `inserted` put on the queue. A failed submission on a lost
+/// device reports the loss.
+SubmissionResult submitInserted(
+    GraphiteContext::Impl &impl, SubmissionResult inserted, const char *diagnostic) {
+    if (impl.context->submit(skgpu::graphite::SyncToCpu::kNo)) return inserted;
+    if (isLost(impl)) return lostSubmission();
+    return invalidSubmission(Status::submitFailed, diagnostic);
 }
 
 /// Set while a warm-up recorder snaps on this thread: its compiles warm the
@@ -1667,18 +1703,23 @@ SubmissionResult GraphiteContext::submitAsync(
 #if !defined(__APPLE__)
     returnLentImages(*impl_);
 #endif
-    if (!impl_->context->submit(skgpu::graphite::SyncToCpu::kNo)) {
-        return invalidSubmission(
-            Status::submitFailed,
-            "Graphite rejected the queued asynchronous submission");
-    }
-    return result;
+    return submitInserted(
+        *impl_, std::move(result), "Graphite rejected the queued asynchronous submission");
     });
 }
 
 void GraphiteContext::failNextInsertion(RecordingInsertStatus status) const noexcept {
     if (!isValid()) return;
     impl_->failingInsertion.store(static_cast<int32_t>(status), std::memory_order_relaxed);
+}
+
+bool GraphiteContext::isDeviceLost() const noexcept {
+    return isValid() && isLost(*impl_);
+}
+
+void GraphiteContext::loseDevice() const noexcept {
+    if (!isValid()) return;
+    impl_->deviceLost.store(true, std::memory_order_relaxed);
 }
 
 #if defined(__APPLE__)
@@ -1717,12 +1758,8 @@ SubmissionResult GraphiteContext::submitWaitingOnEvents(
         info, impl_->submissionCompletion, submissionSerial, false);
     auto result = insert(*impl_, info);
     if (!result.isOk()) return result;
-    if (!impl_->context->submit(skgpu::graphite::SyncToCpu::kNo)) {
-        return invalidSubmission(
-            Status::submitFailed,
-            "Graphite rejected the queued event submission");
-    }
-    return result;
+    return submitInserted(
+        *impl_, std::move(result), "Graphite rejected the queued event submission");
     });
 }
 #endif
@@ -1772,12 +1809,8 @@ SubmissionResult GraphiteContext::submitWithSemaphores(
     auto result = insert(*impl_, info);
     if (!result.isOk()) return result;
     returnLentImages(*impl_);
-    if (!impl_->context->submit(skgpu::graphite::SyncToCpu::kNo)) {
-        return invalidSubmission(
-            Status::submitFailed,
-            "Graphite rejected the queued semaphore submission");
-    }
-    return result;
+    return submitInserted(
+        *impl_, std::move(result), "Graphite rejected the queued semaphore submission");
     });
 }
 
@@ -1845,12 +1878,8 @@ SubmissionResult GraphiteContext::submitTransitioningTarget(
     returnLentImages(*impl_);
     // Async: do NOT sync to CPU — the image's consumer orders against the
     // signal semaphore, so a CPU stall here would only hurt frame pacing.
-    if (!impl_->context->submit(skgpu::graphite::SyncToCpu::kNo)) {
-        return invalidSubmission(
-            Status::submitFailed,
-            "Graphite rejected the queued present submission");
-    }
-    return result;
+    return submitInserted(
+        *impl_, std::move(result), "Graphite rejected the queued present submission");
     });
 }
 
@@ -2155,6 +2184,15 @@ GraphiteContext makeGraphiteVulkanContext(
     backend.fMemoryAllocator = impl->allocator;
     backend.fGetProc = getProc;
     backend.fProtectedContext = skgpu::Protected::kNo;
+    // Skia reports a lost device once, from whichever call saw it.
+    backend.fDeviceLostContext = impl.get();
+    backend.fDeviceLostProc = [](skgpu::VulkanDeviceLostContext context, const std::string &,
+                                 const std::vector<VkDeviceFaultAddressInfoEXT> &,
+                                 const std::vector<VkDeviceFaultVendorInfoEXT> &,
+                                 const std::vector<std::byte> &) {
+        static_cast<GraphiteContext::Impl *>(context)->deviceLost.store(
+            true, std::memory_order_relaxed);
+    };
 
     skgpu::graphite::ContextOptions options;
     countOnDemandPipelines(options, *impl);

@@ -100,6 +100,8 @@ package final class MetalRenderGPU:
         return unsafe graphiteContext.isValid()
     }
 
+    package var isDeviceLost: Bool { unsafe graphiteContext.isDeviceLost() }
+
     /// The façade descriptor for a borrowed texture. The façade never retains
     /// the texture; the caller keeps it alive while a wrap is in use.
     private static func describe(

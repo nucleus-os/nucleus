@@ -907,8 +907,15 @@ import and uploaded texture, with its pixels and pending acquire, and
 drops only Graphite's images of them before the old context goes. The
 replacement wraps each again, so no window goes blank and no client
 commits again. Renderer textures are rasterized again from the retained
-tree, and every output repairs completely. A lost device is not yet
-detected: a failed queue submission leaves the context in place.
+tree, and every output repairs completely.
+
+A lost device is never replaced in place. Skia's device-lost report, a
+submission that fails on a lost context or a wait on the queue that
+finds it lost [stops the core](../../backends/skia/Sources/Renderer/render/RenderCoreBringup.swift)
+once: it discards the recording, waits for the queue, withdraws each
+undecided offer, fails every copy and drops its frame driver, so it
+admits nothing more, then tells its owner. No client buffer the lost
+device held is released until the renderer is torn down.
 
 Each [image queue](../../backends/skia/Sources/Renderer/render/ImageDecodeQueue.swift)
 reserves at most 256 generations and 512 MiB of logical input and raster

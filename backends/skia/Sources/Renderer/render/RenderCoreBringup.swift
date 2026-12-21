@@ -19,6 +19,11 @@ extension RenderCore {
         frameDriver?.discardRecording()
         pipelineWarmup = nil
         waitForGpuIdle()
+        // A context can fail because its device was lost.
+        guard !gpu.isDeviceLost else {
+            loseDevice()
+            return false
+        }
         // What an undecided frame would settle goes with the old context.
         for outputID in Array(offeredFrames.keys) { withdrawOffer(outputID: outputID) }
         directFrames.removeAll()
@@ -75,10 +80,36 @@ extension RenderCore {
             + "diagnostic=\(String(result.diagnostic))"
         NucleusLogger(subsystem: "render-bringup").info(line)
         #endif
-        if !result.contextUsable {
+        if result.status == .deviceLost || gpu.isDeviceLost {
+            loseDevice()
+        } else if !result.contextUsable {
             _ = recreateGraphiteRenderer()
         }
         return false
+    }
+
+    /// Stop every use of a lost device. The frame being recorded is
+    /// discarded, the queue is waited on, undecided offers are withdrawn and
+    /// every copy fails. The frame driver goes, so nothing is admitted
+    /// afterward. Client content stays with the device until the owner tears
+    /// the renderer down: no client buffer is released here.
+    func loseDevice() {
+        guard !isDeviceLost else { return }
+        isDeviceLost = true
+        NucleusLogger(subsystem: "render-bringup").error("render device lost")
+        frameDriver?.discardRecording()
+        pipelineWarmup = nil
+        // A wait on a lost device returns once the driver has finished or
+        // abandoned what was submitted, so a failed copy's destination is
+        // no longer written.
+        waitForGpuIdle()
+        for outputID in Array(offeredFrames.keys) { withdrawOffer(outputID: outputID) }
+        directFrames.removeAll()
+        failFrameCopies()
+        frameDriver?.shutdown()
+        frameDriver = nil
+        snapshots.releaseAll()
+        onDeviceLost?()
     }
 
     // MARK: - Output geometry

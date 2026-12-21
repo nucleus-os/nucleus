@@ -38,6 +38,10 @@ package protocol GraphiteDrawing: AnyObject {
     /// `recreateGraphiteContext()`.
     var graphiteContext: nucleus.skia.GraphiteContext { get }
 
+    /// Whether the device is lost: its driver reported it, or a wait on its
+    /// queue found it. Nothing more runs on it.
+    var isDeviceLost: Bool { get }
+
     /// Replace an abandoned Graphite context. The core has already dropped
     /// every object of the old context, and the device drops its own images
     /// of client content before the old context goes. The client content

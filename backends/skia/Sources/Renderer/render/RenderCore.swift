@@ -168,6 +168,13 @@ import Tracy
     /// this notification. Compositor attachments own their retirement.
     package var onSurfaceReleaseSync: ((UInt64) -> Void)?
 
+    /// Whether the render device is lost. The core then admits no work, and
+    /// stays so until its owner replaces the renderer.
+    package internal(set) var isDeviceLost = false
+    /// Called once, on the core's owner, when the core finds its device
+    /// lost and has stopped using it.
+    package var onDeviceLost: (() -> Void)?
+
     /// Session-lock composition, per output. `nil` is the normal unlocked path. When
     /// non-nil the compositor is locked and `recordFrame` composites only the listed
     /// lock-surface contexts for the output over the opaque ground; an absent or empty

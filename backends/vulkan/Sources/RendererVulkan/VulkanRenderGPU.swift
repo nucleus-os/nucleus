@@ -118,6 +118,8 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
     package let presentsAtAbsoluteTime: Bool
     private let vulkanContract: VkRequirements.Contract
     package private(set) var graphiteContext: nucleus.skia.GraphiteContext
+    /// Whether a wait on the queue found the device lost.
+    private var queueLost = false
     #if os(Linux)
     /// The DMA-BUF formats and modifiers the device imports as sampled client
     /// content.
@@ -927,6 +929,14 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
     package func waitForIdle() {
         let result = unsafe waitQueue(device.graphicsQueue.raw)
         precondition(result == VK_SUCCESS || result == VK_ERROR_DEVICE_LOST)
+        if result == VK_ERROR_DEVICE_LOST { queueLost = true }
+    }
+
+    package var isDeviceLost: Bool {
+        #if os(Linux)
+        if clientTransfers?.lost == true { return true }
+        #endif
+        return unsafe queueLost || graphiteContext.isDeviceLost()
     }
 
     /// Waits for the queue before its stored properties release: client

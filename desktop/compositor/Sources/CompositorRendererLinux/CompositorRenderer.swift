@@ -108,6 +108,13 @@ package struct RenderDeviceIdentity: Sendable {
     /// Hears once that the GPU stopped finishing copies and reads. The
     /// renderer failed those waiting and refuses new ones from then on.
     package var onCaptureStall: (() -> Void)?
+    /// Hears once that the GPU device is lost, from inside the work that
+    /// found it. The renderer stopped using the device, failed every copy
+    /// and admits no frame from then on.
+    package var onDeviceLost: (() -> Void)? {
+        get { core.onDeviceLost }
+        set { core.onDeviceLost = newValue }
+    }
     weak var presenter: (any RendererPresenter)?
 
     /// Adjust the colors `outputID` shows, from its next frame.

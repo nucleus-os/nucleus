@@ -20,19 +20,9 @@ extension RenderCore {
     /// registry images, the GPU's client imports) and report each client
     /// surface whose import released. Releasing the core runs it.
     func shutdownRenderResources() {
-        pendingPixelCaptureJobs.removeAll()
-        pendingPixelCaptureBytes = 0
-        let waiting = takeWaitingFrameCopies()
+        failFrameCopies()
         offeredFrames.removeAll()
-        let inFlight = Array(inFlightFrameCopies.values)
-        inFlightFrameCopies.removeAll()
         directFrames.removeAll()
-        for copy in waiting { copy.completion(.failed) }
-        for copy in inFlight {
-            copy.releaseSurface()
-            copy.completion?(.failed)
-        }
-        captureWorkStalled = false
         snapshots.releaseAll()
         Trace.plot("swift.nucleus.renderer.live_snapshots", UInt64(0))
         pipelineWarmup = nil
@@ -53,6 +43,23 @@ extension RenderCore {
         }
         outputTargets.removeAll()
         outputPresentationLedger.removeAll()
+    }
+
+    /// Fail every copy that waits for a frame, for the frame a display shows
+    /// or for its submission to finish: none of them will be served. Each
+    /// in-flight copy lets go of its destination first.
+    func failFrameCopies() {
+        pendingPixelCaptureJobs.removeAll()
+        pendingPixelCaptureBytes = 0
+        let waiting = takeWaitingFrameCopies()
+        let inFlight = Array(inFlightFrameCopies.values)
+        inFlightFrameCopies.removeAll()
+        for copy in waiting { copy.completion(.failed) }
+        for copy in inFlight {
+            copy.releaseSurface()
+            copy.completion?(.failed)
+        }
+        captureWorkStalled = false
     }
 
     /// Release resources whose last possible queue use is no newer than a completed

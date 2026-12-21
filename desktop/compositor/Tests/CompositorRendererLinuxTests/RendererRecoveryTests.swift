@@ -312,4 +312,59 @@ import Testing
         #expect(validation.errorCount == 0)
         withExtendedLifetime(held) {}
     }
+
+    /// A device lost at a submission stops the renderer once: the frame is
+    /// not offered, its copy fails, the core reports the loss once and admits
+    /// nothing afterward. The held buffer stays with the lost device until
+    /// the renderer is torn down, and its attachment then ends once.
+    @Test func gpuDRM_aLostDeviceStopsTheRendererOnce() throws {
+        let retirements = Lock(0)
+        let held: ScanoutBuffer
+        do {
+            let lane = try makeLane()
+            let copies = Copies()
+            var losses = 0
+            let report = lane.core.onDeviceLost
+            lane.core.onDeviceLost = {
+                losses += 1
+                report?()
+            }
+            held = try lane.makeBuffer(width: Self.side, height: Self.side)
+            try attachHeld(held, in: lane) { retirements.withLock { $0 += 1 } }
+            try upload(Self.red, to: Self.idleSHM, content: 1, in: lane)
+            try upload(Self.green(0), to: Self.animated, content: 1, in: lane)
+            try copy(1, in: lane, into: copies)
+            #expect(try frame(in: lane).offer != nil)
+            #expect(Self.windows(of: try outcome(of: 1, in: copies, lane: lane)) != nil)
+
+            try upload(Self.green(1), to: Self.animated, content: 2, in: lane)
+            try copy(2, in: lane, into: copies)
+            unsafe lane.core.gpu.graphiteContext.loseDevice()
+            let lost = try frame(in: lane)
+            #expect(lost.offer == nil, "a frame on the lost device was offered")
+            guard case .failed = try outcome(of: 2, in: copies, lane: lane) else {
+                Issue.record("the lost frame's copy did not fail")
+                return
+            }
+            #expect(lane.core.isDeviceLost)
+            #expect(losses == 1)
+
+            // Nothing is admitted afterward, and the loss is not reported again.
+            try upload(Self.green(2), to: Self.animated, content: 3, in: lane)
+            #expect(try frame(in: lane).outcome == .failed(.unavailable))
+            #expect(
+                !lane.core.requestFrameCopy(
+                    3,
+                    FrameCopyRequest(
+                        outputID: Self.outputID, width: Int32(3 * Self.side),
+                        height: Int32(Self.side), destination: .pixels),
+                    completion: { _ in Issue.record("a refused copy ended") }))
+            #expect(losses == 1)
+            #expect(retirements.withLock { $0 } == 0, "a buffer the lost device held was released")
+            let validation = try #require(lane.core.gpu.device.instance.validation)
+            #expect(validation.errorCount == 0)
+        }
+        #expect(retirements.withLock { $0 } == 1, "the held attachment ended once at teardown")
+        withExtendedLifetime(held) {}
+    }
 }

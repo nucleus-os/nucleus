@@ -285,8 +285,15 @@ context three times: every frame after each failure shows both idle
 windows as their clients sent them and the animated window's newest
 image, the held buffer is never imported again, the device's client
 imports are the same after each cycle, the held attachment ends once
-and validation reports nothing. Device loss, retained SHM sources, the
-lock and capture rules and the session-level gate remain.
+and validation reports nothing. A lost device is told apart from a
+failed context: Skia's device-lost report, a submission that fails on a
+lost context and a lost wait each stop the core once. The fixture loses
+the device through the context's fault at a frame carrying a copy: the
+frame is not offered, the copy fails, the loss is reported once,
+nothing is admitted afterward, and the held buffer stays with the lost
+device until teardown ends its attachment once. Rebuilding the device,
+retained SHM sources, the lock and capture rules and the session-level
+gate remain.
 
 1. Stop admission to the failed generation. Cancel unsubmitted work,
    invalidate dependent offers and quarantine accepted uses. Fail pending

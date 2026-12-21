@@ -6,6 +6,15 @@ package import RenderModel
 internal import Renderer
 import Tracy
 
+/// Why a renderer can do no more work. The compositor then stops, and the
+/// session starts it again.
+package enum RendererFailure: Sendable {
+    /// The GPU stopped finishing copies and reads.
+    case stalled
+    /// The GPU device is lost.
+    case deviceLost
+}
+
 /// The desktop's side of the renderer. It passes on what the desktop asks and
 /// keeps who asked. What the renderer answers waits for the desktop's next
 /// turn, so an answer never runs inside the call that asked or inside the
@@ -19,9 +28,9 @@ package final class DesktopRenderService {
     private let answers: RenderAnswers
     private var frameCopies: [UInt64: @MainActor (RenderFrameCopyOutcome) -> Void] = [:]
     private var surfaceReads: [UInt64: @MainActor (RenderPixelCapture?) -> Void] = [:]
-    /// Whether the GPU stopped finishing work, after which the renderer
-    /// cannot recover.
-    package private(set) var hasStalled = false
+    /// Why the renderer can do no more work, once it cannot. The first
+    /// reason heard stays.
+    package private(set) var failure: RendererFailure?
 
     /// - Parameters:
     ///   - requests: Takes what the desktop asks to the renderer.
@@ -30,8 +39,13 @@ package final class DesktopRenderService {
         self.requests = requests
         self.answers = answers
         requests.post { [answers, weak self] renderer in
-            renderer.onCaptureStall = { answers.add { self?.hasStalled = true } }
+            renderer.onCaptureStall = { answers.add { self?.fail(.stalled) } }
+            renderer.onDeviceLost = { answers.add { self?.fail(.deviceLost) } }
         }
+    }
+
+    private func fail(_ reason: RendererFailure) {
+        if failure == nil { failure = reason }
     }
 
     /// Give the desktop every answer that waits.

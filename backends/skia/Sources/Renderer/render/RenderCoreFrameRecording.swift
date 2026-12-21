@@ -379,6 +379,8 @@ extension RenderCore {
         scanout: ((FrameOffer) -> DirectScanout?)?, report: (OutputFrameReport) -> Void
     ) -> Bool where Backend.DrawingTarget == GPU.FrameTarget {
         let outputIDs = outputs ?? backend.presentableOutputIDs()
+        // A wait or a transfer can find the device lost between frames.
+        if gpu.isDeviceLost { loseDevice() }
         guard frameDriver != nil else {
             for id in outputIDs {
                 report(OutputFrameReport(outputID: id, outcome: .failed(.unavailable)))
