@@ -29,9 +29,11 @@ nucleus new MyApp && cd MyApp && nucleus run
 
 ## Decisions
 
-- **Swift, in the monorepo.** The tool is an Apache-2.0 executable under
-  `sdk/`, built and tested by Collider on each native role. It is one file:
-  Linux links the Swift runtime statically.
+- **Go, in the existing [module](../../collider/go.mod).** Build
+  `collider/cmd/nucleus` alongside `collider/cmd/collider`. Ship
+  `nucleus` as a single Apache-2.0 executable per host. It starts without
+  Go, Swift, Collider or a source checkout. It can diagnose and provision
+  the tools needed to build a Swift application.
 - **The template travels with the SDK.** The SDK package holds the starter
   application, and the tool copies it from the version it selects. The
   release check builds and runs that template, so a published version never
@@ -52,6 +54,34 @@ nucleus new MyApp && cd MyApp && nucleus run
   sources and the SDK's toolchain manifest. Contact only the selected
   device for deployment and observation. Keep logs and captures local.
 
+## Shared Go packages
+
+Both commands import reusable packages under `collider/internal/`. Each
+owns its command tree, defaults and user-facing behavior. Extract a
+package when both programs need the same operation. Move the existing
+caller with it so fixes reach both programs.
+
+| Shared operations | Policy that stays with each caller |
+|---|---|
+| Tool discovery, version checks, verified downloads, cache leases and locks | Collider selects pinned build environments. Nucleus selects published SDK requirements and asks before installing tools. |
+| Process execution, cancellation, diagnostic formatting and JSON output | Collider owns sandbox and task execution. Nucleus owns application commands, exit codes and the public output contract. |
+| Android SDK and NDK setup, ADB discovery, emulator lifecycle, install, launch and log collection | Collider owns test lanes, fixture identities and fault injection. Nucleus owns project selection, signing, app data and developer sessions. |
+| Screenshot and Perfetto capture, trace parsing and device observations | Collider owns qualification thresholds and reference images. Nucleus reports the selected application's evidence and available capabilities. |
+
+Start with [acquisition](../../collider/internal/acquire/download.go),
+[cache storage](../../collider/internal/cache/cache.go) and
+[process execution](../../collider/internal/process/command.go). Let
+callers supply paths, tool versions, device identities and cancellation.
+Keep shared operations independent of a Git checkout, Collider's task
+environment and its account cache layout. Return typed results so each
+command can render its own diagnostics without parsing the other's text.
+
+Keep the module graph, framework compiler, internal product store, CI
+and release machinery out of the public executable's dependency graph.
+Keep application templates and public SDK version resolution on the
+`nucleus` side. Test the transitive Go imports of the public command on
+each shipping host and run the installed binary outside the repository.
+
 ## Commands
 
 | Command | Result |
@@ -70,10 +100,11 @@ command only where SwiftPM has none.
 
 Use the same SwiftPM project for desktop and Android. Begin the launch
 contract in [Android Phase 1](android-sdk-and-samples-plan.md#phase-1--launch-an-application-supplied-by-the-consumer).
-Prove the direct Gradle build in Android Phase 2 before adding the
-Android build and device commands. Deliver the runnable CLI in Android
-Phase 3. Keep the integration independent of Collider, even on a machine
-that also has the monorepo.
+Prove the direct Gradle build in Android Phase 2. Before adding public
+Android commands, extract the [shared Go packages](#shared-go-packages)
+from the existing Android lanes and verify those lanes still pass.
+Deliver the runnable CLI in Android Phase 3. Keep the integration
+independent of Collider, even on a machine that also has the monorepo.
 
 | Planned command | Observable result |
 |---|---|
@@ -126,10 +157,10 @@ a previous process's frame and a frame from a revoked surface as evidence.
 Build `new`, `run` and `doctor`, and put the template in the SDK package. The
 release check creates a project with the tool from the candidate, builds it
 with the tool and with plain SwiftPM, and runs its test.
-Add Android discovery, build, install and launch over the isolated
-consumer build. Test one authorized device, multiple devices, an
-unauthorized device and an incompatible ABI. Keep the SDK version
-selected by the project through all four commands.
+Use the SDK integration for the Android build and the shared device
+packages for discovery, installation and launch. Test one authorized
+device, multiple devices, an unauthorized device and an incompatible
+ABI. Keep the SDK version selected by the project throughout.
 
 **Gate.** In a clean Ubuntu 26.04 container and on a Mac with Xcode alone,
 `new` and `run --check` succeed with the commands `doctor` prints and nothing
@@ -147,8 +178,11 @@ Record the time and the bytes from a clean machine to the first frame, split
 into the tool, Swift, the SDK and the build. Report them for a fast and a
 limited connection. Then reduce the largest part that is ours.
 
-**Gate.** The install command, `new` and `run --check` succeed in order in a
-clean container and on a fresh macOS account. On Linux exercise the
+**Gate.** Install the binary on a clean Linux machine with only system
+tools. Require `doctor --json` to identify missing Swift without Go,
+Collider, private credentials or a Nucleus checkout. After provisioning,
+`new` and `run --check` succeed in a clean container and on a fresh
+macOS account. On Linux exercise the
 [standalone Android launch](android-sdk-and-samples-plan.md#phase-3--launch-from-a-standalone-checkout)
 without a source checkout. Removing the tool leaves the developer's
 projects, credentials and independently installed tools intact.

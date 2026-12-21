@@ -224,7 +224,9 @@ resizes it or Vulkan reports it out of date.
 
 Collider owns the in-tree fixture. The [public CLI](../../distribution/nucleus-command-line-tool-plan.md#android-application-workflow)
 applies the same session and observation rules to external applications.
-Keep common device operations independent of the checkout. The
+Both commands use the [same Go packages](../../distribution/nucleus-command-line-tool-plan.md#shared-go-packages)
+for device operations. Keep checkout discovery and smoke assertions
+in Collider. The
 [Cape Solis move](../../distribution/android-sdk-and-samples-plan.md#phase-4--move-cape-solis-to-samples)
 must transfer the checks above to a small fixture before removing the
 current reference scene.

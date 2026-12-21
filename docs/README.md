@@ -271,8 +271,10 @@ delivery starts here and has no NitroUI or engine dependency.
    Phase 1 with [Nucleus CLI](distribution/nucleus-command-line-tool-plan.md)
    Phase 1. Launch an application supplied by the consumer and identify
    its first presented frame.
-2. Prove the isolated build in Android SDK Phase 2. Use CLI Phases 2
-   and 3 for standalone build, install and launch in Android SDK Phase 3.
+2. Prove the isolated build in Android SDK Phase 2. Begin Android SDK
+   Phase 3 by [sharing Go packages](distribution/nucleus-command-line-tool-plan.md#shared-go-packages)
+   with Collider. Verify the existing lanes before adding standalone
+   build, install and launch in CLI Phases 2 and 3.
 3. Move Cape Solis to the samples repository in Phase 4. Keep the
    internal qualification fixture independent. Qualify the shared app
    and extend public sample checks in Phases 5 and 6. Add Windows and

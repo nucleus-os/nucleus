@@ -95,6 +95,13 @@ archive and check the diagnostic for each failure.
 
 ## Phase 3 — Launch from a standalone checkout
 
+First extract the [shared Go operations](nucleus-command-line-tool-plan.md#shared-go-packages)
+from [Collider's Android lanes](../../collider/internal/androidsmoke/).
+Move the existing emulator, device and validation callers onto those
+packages. Verify guest isolation, device selection, cancellation and
+cleanup before adding public commands. Keep fixture-specific assertions
+and the task graph in Collider.
+
 Implement the [Android commands](nucleus-command-line-tool-plan.md#android-application-workflow)
 over the verified build integration. Keep a documented direct build
 path for consumers and CI. The CLI discovers tools, selects the target
@@ -102,7 +109,8 @@ and drives the same build. Put required flags and platform defaults in
 the SDK. Allow an application to supply its identity, resources, manifest
 and signing configuration without maintaining a copy of the host.
 
-**Gate.** Exercise the CLI and SDK candidates together before publication.
+**Gate.** Run the existing Android lanes after extraction. Exercise
+the standalone Go CLI and SDK candidates together before publication.
 From a fresh Linux account, repeat with the published tools and SDK.
 Run a public-API consumer on an authorized phone and a managed emulator.
 Confirm the first presented frame belongs to the new build. Edit and
