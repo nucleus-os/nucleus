@@ -3,8 +3,11 @@ import GPUD3D12
 import Testing
 
 /// GPUD3D12 on WARP, the software rasterizer every Windows installation
-/// carries, so the checks run where no GPU is.
-@Suite struct WARPTests {
+/// carries, so the checks run where no GPU is. Every device a process opens
+/// on one adapter is the same Direct3D 12 device, so the removal check would
+/// remove the others' devices: the checks run one at a time, and each
+/// releases its device before the next opens one.
+@Suite(.serialized) struct WARPTests {
     /// A back-culling pipeline draws the counter-clockwise triangle with
     /// counter-clockwise faces in front and culls it with clockwise ones,
     /// and each pixel matches the geometry.

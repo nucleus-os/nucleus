@@ -179,15 +179,18 @@ public struct D3D12Device: RenderDevice, ~Copyable {
 
     /// Why Direct3D 12 removed the device, once it did: a driver update, a
     /// GPU reset or a hang removes it. A removed device runs no more work,
-    /// and frames on it complete at once and draw nothing. Open a new
-    /// device to draw again.
+    /// and frames on it complete at once and draw nothing. Direct3D 12 gives
+    /// every device a process opens on one adapter the same underlying
+    /// device, so a removal reaches them all. Once all of them are released,
+    /// open a new device to draw again.
     public var removal: GPUError? {
         guard queue.noteRemoval(), let reason = queue.removal else { return nil }
         return .deviceUnavailable("Direct3D 12 removed the device: \(WindowsError(reason))")
     }
 
     /// Removes the device as a driver reset would, so a caller can exercise
-    /// its recovery.
+    /// its recovery. It removes every device the process holds on the same
+    /// adapter.
     package func remove() throws(GPUError) {
         do {
             let device: D3D12.Device5 = try context.device.query()
