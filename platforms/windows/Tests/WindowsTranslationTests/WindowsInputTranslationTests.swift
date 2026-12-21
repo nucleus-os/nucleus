@@ -134,12 +134,16 @@ struct WindowsInputTests {
         #expect(forward.record.kind == .pointerUp(.forward))
     }
 
-    @Test("A wheel detent away from the user scrolls back, at the last pointer location")
+    @Test("A wheel detent away from the user scrolls back, where the pointer is")
     mutating func wheel() throws {
         _ = record(WM_MOUSEMOVE, lParam: Self.point(40, 30))
-        let away = try #require(record(WM_MOUSEWHEEL, wParam: WPARAM(WHEEL_DELTA) << 16))
+        // The pointer moved without a move message, as SetCursorPos does.
+        let away = try #require(
+            record(
+                WM_MOUSEWHEEL, wParam: WPARAM(WHEEL_DELTA) << 16, lParam: Self.point(120, 60),
+                scale: 2))
         #expect(away.record.kind == .wheel(vertical: 1, horizontal: 0))
-        #expect(away.record.location == Point(x: 40, y: 30))
+        #expect(away.record.location == Point(x: 60, y: 30))
         let scroll = try #require(WindowsInputTranslation.events(away.record).first)
         #expect(scroll.type == .scrollWheel)
         #expect(scroll.scrollDeltaY == -1)

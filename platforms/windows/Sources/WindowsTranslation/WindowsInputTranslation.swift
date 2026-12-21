@@ -102,7 +102,9 @@ package struct WindowsInputState {
                 .pointerUp(Self.button(message, wParam)), at: location,
                 buttons.isEmpty ? .release : nil)
         case WM_MOUSEWHEEL, WM_MOUSEHWHEEL:
-            // Wheel messages carry the pointer in screen coordinates.
+            // Wheel messages carry the pointer in screen coordinates, which
+            // the host converts to the client area's before this reads them.
+            location = pointer()
             let delta =
                 Double(Int16(truncatingIfNeeded: (wParam >> 16) & 0xFFFF)) / Double(WHEEL_DELTA)
             let vertical = Int32(message) == WM_MOUSEWHEEL

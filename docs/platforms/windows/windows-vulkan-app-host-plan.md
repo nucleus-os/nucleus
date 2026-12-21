@@ -1,11 +1,9 @@
 # Windows Vulkan app host plan
 
 Status: active. Phase 1 is in progress. Phase 3 render ownership passes the
-Linux cross-build and headless Proton checks. Phase 4 is in progress: the
-cursor, the system appearance, the clipboard, IMM32 composition, the
-UI Automation tree and drops from other applications pass their Proton
-checks, and touch and pen their translation tests; DirectManipulation
-touchpad gestures and the native menu bar are deferred. No part of the host, its build role or the
+Linux cross-build and headless Proton checks. Phase 4 is
+complete, with DirectManipulation touchpad gestures and the native menu
+bar deferred. No part of the host, its build role or the
 static SDK needs the downstream engine core. Linux already cross-compiles
 and runs the [development experiments](../../graphics/native-render-qualification.md#windows-graphics-experiments)
 under Proton. The [native role](#builder) builds every Windows product.
@@ -187,6 +185,10 @@ passes, and the lane passes only on exit 0 within its bound:
 - `--drop-check` puts text on the clipboard and drags the clipboard's data
   object onto the fixture's drop zone with `DoDragDrop` from another
   thread, and requires the zone to receive it with LF line endings;
+- `--scroll-check` turns the wheel two detents over the fixture's scroll
+  view through the system's input queue, with the pointer moved there
+  without a move message, and requires the content to move two line
+  distances;
 - `--appearance-check` starts in a prefix whose user chose dark
   applications and an orange accent, requires the scene to show both, then
   sets the user's choice to light, sends `WM_SETTINGCHANGE` as Windows does,
@@ -437,6 +439,8 @@ Repeat with the Linux-built sample and a visible application edit.
 
 ## Phase 4 — Complete the Win32 platform host
 
+Status: complete.
+
 Extend the same `NucleusWindowsHost` with desktop services.
 
 - **Run loop.** `run()` owns the message loop. Service Swift main queue
@@ -508,13 +512,15 @@ Extend the same `NucleusWindowsHost` with desktop services.
 On Windows the `Nucleus` umbrella resolves this host as the default for
 `App.main()`.
 
-Gate: the input, text-store, accessibility, and clipboard translators pass
-their behavior tests on the GitHub-hosted runner, and a sample application's
-input, composed text and scrolling work under Proton.
-
-Exercise mouse capture, keyboard positions, composed text, focus loss,
-clipboard round trips and deterministic UI snapshots through Proton.
-Use the same Swift fixture on the hosted runner.
+Gate evidence: the input, touch and pen, composition, accessibility and
+drag translators pass their tests on the GitHub-hosted runner. The Proton
+lane passes its press, presentation, clipboard, composition,
+accessibility, drop, scroll, appearance and retained-scene runs on the
+RTX 4090, at 96 and 144 DPI where scale matters. The scroll run found the
+host scrolling where the pointer had last moved rather than where it was.
+Native menus wait for a scene command vocabulary that every platform
+shares, and DirectManipulation touchpad gestures for the check the input
+bullet names.
 
 ## Phase 5 — Ship the Windows SDK slice
 

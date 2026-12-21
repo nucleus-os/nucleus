@@ -24,6 +24,9 @@
 //   data object onto the fixture's drop zone with OLE, from another thread
 //   as another application would, and passes when the zone receives the
 //   text with LF line endings.
+// - `--scroll-check` turns the wheel two detents toward the user over the
+//   scroll view through the system's input queue, and passes when its
+//   content moves down two line distances.
 // - `--clipboard-check` copies text through the scene's pasteboard and
 //   reads it as Windows applications do, then reads what Windows wrote.
 
@@ -119,6 +122,7 @@ final class SelfCheck {
         case composition = "--composition-check"
         case accessibility = "--accessibility-check"
         case drop = "--drop-check"
+        case scroll = "--scroll-check"
     }
 
     private enum Step {
@@ -139,6 +143,8 @@ final class SelfCheck {
         case automating
         /// Another thread drags the clipboard onto the window.
         case dragging
+        /// Frames follow wheel input.
+        case scrolled(until: Int)
         /// Frames follow a composition, then its commit.
         case composed(until: Int)
         case committed(until: Int)
@@ -200,7 +206,7 @@ final class SelfCheck {
 
     func frameArrived(
         marker: View, time: FrameTime, size: Size, scale: Double, button: Rect, field: TextField,
-        dropZone: Rect
+        dropZone: Rect, scrollView: ScrollView
     ) {
         frames += 1
         switch (kind, step) {
@@ -309,6 +315,21 @@ final class SelfCheck {
                         + "\(Self.composed), marked: \(field.hasMarkedText)")
             }
             finish()
+        case (.scroll, .settling) where frames == Self.settlingFrames:
+            guard scrollView.contentOffset.y == 0 else {
+                Self.fail("the scroll view starts at \(scrollView.contentOffset.y)")
+            }
+            wheel(over: scrollView.frame, scale: scale, detents: -2)
+            step = .scrolled(until: frames + Self.followingFrames)
+        case (.scroll, .scrolled(let until)) where frames >= until:
+            let expected = 2 * scrollView.lineScrollDistance
+            guard abs(scrollView.contentOffset.y - expected) < 0.5, scrollView.contentOffset.x == 0
+            else {
+                Self.fail(
+                    "the scroll view moved to \(scrollView.contentOffset) after two detents, not y \(expected)"
+                )
+            }
+            finish()
         case (.drop, .settling) where frames == Self.settlingFrames:
             Self.setClipboardText("dropped from windows\r\nline two")
             let window = unsafe Self.window
@@ -409,6 +430,24 @@ final class SelfCheck {
             Self.window, nil, 0, 0, frame.right - frame.left + pixels,
             frame.bottom - frame.top + pixels,
             UINT(SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE))
+    }
+
+    /// Turn the wheel `detents` over the centre of `frame`, in the window's
+    /// points, through the system's input queue; positive is away from the
+    /// user.
+    private func wheel(over frame: Rect, scale: Double, detents: Int32) {
+        var point = POINT(
+            x: LONG((frame.x + frame.width / 2) * scale),
+            y: LONG((frame.y + frame.height / 2) * scale))
+        _ = unsafe ClientToScreen(Self.window, &point)
+        _ = unsafe SetForegroundWindow(Self.window)
+        _ = SetCursorPos(point.x, point.y)
+        var input = INPUT()
+        input.type = DWORD(INPUT_MOUSE)
+        input.mi.dwFlags = DWORD(MOUSEEVENTF_WHEEL)
+        input.mi.mouseData = DWORD(bitPattern: detents * WHEEL_DELTA)
+        let sent = unsafe SendInput(1, &input, Int32(MemoryLayout<INPUT>.size))
+        guard sent == 1 else { Self.fail("SendInput failed: \(GetLastError())") }
     }
 
     /// Click the centre of `frame`, in the window's points, through the

@@ -48,6 +48,8 @@ final class FixtureRootView: View {
     private let field = TextField()
     /// Takes plain text dropped from other applications.
     private let dropZone = View()
+    /// Scrolls content taller than itself.
+    private let scrollView = ScrollView()
     private let check = SelfCheck.requested()
     private var frames = 0
     private var presses = 0
@@ -82,6 +84,11 @@ final class FixtureRootView: View {
                     return true
                 }))
         addSubview(dropZone)
+        let content = View()
+        content.backgroundColor = Color(0.16, 0.18, 0.24, 1)
+        content.frame = Rect(x: 0, y: 0, width: 240, height: 1000)
+        scrollView.documentView = content
+        addSubview(scrollView)
         requestFrames { [weak self] time in
             self?.frameDidArrive(at: time)
         }
@@ -97,6 +104,7 @@ final class FixtureRootView: View {
         button.frame = Rect(x: 16, y: 176, width: 120, height: 36)
         field.frame = Rect(x: 16, y: 228, width: 240, height: 28)
         dropZone.frame = Rect(x: 16, y: 272, width: 240, height: 64)
+        scrollView.frame = Rect(x: 280, y: 96, width: 240, height: 240)
     }
 
     private func frameDidArrive(at time: FrameTime) {
@@ -111,7 +119,7 @@ final class FixtureRootView: View {
         )
         check?.frameArrived(
             marker: marker, time: time, size: size, scale: scale, button: button.frame,
-            field: field, dropZone: dropZone.frame)
+            field: field, dropZone: dropZone.frame, scrollView: scrollView)
     }
 }
 

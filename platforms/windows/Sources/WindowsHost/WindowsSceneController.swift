@@ -309,12 +309,25 @@ import WinSDK
             ? unsafe WindowsInputState.typedCharacters(handle) : nil
         guard
             let (record, effect) = input.record(
-                message: message, wParam: wParam, lParam: lParam, scale: scale,
+                message: message, wParam: wParam, lParam: clientCoordinates(message, lParam),
+                scale: scale,
                 timestamp: timestamp, characters: characters)
         else { return nil }
         if let effect { unsafe WindowsInputState.perform(effect, on: handle) }
         deliver(record)
         return 0
+    }
+
+    /// A wheel message's pointer, which Windows gives in screen
+    /// coordinates, in the client area's; every other message's lParam.
+    private func clientCoordinates(_ message: UINT, _ lParam: LPARAM) -> LPARAM {
+        guard [WM_MOUSEWHEEL, WM_MOUSEHWHEEL].contains(Int32(message)) else { return lParam }
+        var point = POINT(
+            x: LONG(Int16(truncatingIfNeeded: lParam & 0xFFFF)),
+            y: LONG(Int16(truncatingIfNeeded: (lParam >> 16) & 0xFFFF)))
+        _ = unsafe ScreenToClient(handle, &point)
+        return LPARAM(UInt16(truncatingIfNeeded: point.x)) | LPARAM(
+            UInt16(truncatingIfNeeded: point.y)) << 16
     }
 
     private func deliver(_ record: WindowsInputRecord) {

@@ -117,6 +117,7 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 			{Name: "accessibility", Args: []string{"--accessibility-check"}},
 			{Name: "accessibility-144dpi", Args: []string{"--accessibility-check"}, Settings: []winproton.Setting{winproton.DPI(144)}},
 			{Name: "drop", Args: []string{"--drop-check"}},
+			{Name: "scroll", Args: []string{"--scroll-check"}},
 			{Name: "appearance", Args: []string{"--appearance-check"}, Settings: []winproton.Setting{
 				{Key: `Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`, Name: "AppsUseLightTheme", Value: 0},
 				// Settings' orange, #FF8C00, as Windows stores it.
