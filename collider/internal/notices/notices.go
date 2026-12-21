@@ -65,6 +65,9 @@ type inventory struct {
 		Archives          []string
 	}
 	Other, Protocols, Vulkan, Tools, Packages map[string]string
+	// Build names the licenses of tools that build a product and never
+	// ship in one, so no notice repeats them.
+	Build map[string]string
 }
 
 func load(workspace string) (inventory, error) {

@@ -32,7 +32,7 @@ func (inv inventory) check(root string) error {
 		switch {
 		case fields[0] == "160000":
 			link := inv.Submodules[path]
-			if link.Revision != fields[1] || inv.Other[link.Notice] == "" && inv.Skia[link.Notice].License == "" {
+			if link.Revision != fields[1] || inv.Other[link.Notice] == "" && inv.Skia[link.Notice].License == "" && inv.Build[link.Notice] == "" {
 				return fmt.Errorf("unreviewed submodule %s at %s", path, fields[1])
 			}
 		case strings.HasPrefix(path, protocols+"/") && strings.HasSuffix(path, ".xml"):

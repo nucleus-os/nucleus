@@ -389,7 +389,10 @@ match the Linux geometry golden images.
 action that shows the role's trees. GN takes the Swift toolchain's `usr` as
 `clang_win`, so the toolchain's `clang-cl` and `lld-link` compile and archive
 it, and the C++ toolset and Windows SDK by their declared versions. Windows
-GN and Ninja are pinned beside the Linux and macOS ones. The build's one
+GN is pinned beside the Linux and macOS ones. The root is an AppContainer,
+which may create a named pipe only below `\\.\pipe\LOCAL\`, and Ninja's
+releases name theirs elsewhere, so the same `clang-cl` first compiles
+Nucleus's Ninja fork from the `third-party/ninja` gitlink. The build's one
 script, the copy of ICU's data, runs on a pinned embeddable Python, since a
 Windows action's root holds none. A Linux host keys the task on the
 declared trees and fetches the product CI published; it builds no Windows
