@@ -2,6 +2,11 @@ name: Qualify a relocated Windows Swift toolchain
 
 on:
   workflow_dispatch:
+    inputs:
+      compare:
+        description: Compare installation and extraction at the standard root instead of reproducing relocated products
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -9,6 +14,10 @@ permissions:
 
 jobs:
   relocate:
+    strategy:
+      fail-fast: false
+      matrix:
+        method: ${{ fromJSON(inputs.compare && '["install","extract"]' || '["relocate"]') }}
     runs-on: windows-2025-vs2026
     timeout-minutes: 45
     steps:
@@ -22,7 +31,7 @@ jobs:
           git worktree add --quiet --detach C:/nucleus-relocation HEAD
           git -C C:/nucleus-relocation submodule update --init -- third-party/tracy \
             third-party/swift-java third-party/swift-java-jni-core
-      - name: Extract the pinned distribution without installing Swift
+      - name: Download Swift on a clean runner
         shell: pwsh
         run: |
           if ((Test-Path "$env:LOCALAPPDATA\Programs\Swift") -or (Get-Command swiftc -ErrorAction SilentlyContinue)) {
@@ -32,9 +41,26 @@ jobs:
           $bundle = Join-Path $env:RUNNER_TEMP 'swift.exe'
           curl.exe --fail --location --silent --show-error --retry 2 --output $bundle $pin.url
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $local = 'C:\Relocated Swift'
+      - name: Verify and install the pinned distribution
+        if: matrix.method == 'install'
+        shell: pwsh
+        run: |
+          $bundle = Join-Path $env:RUNNER_TEMP 'swift.exe'
+          $pin = (Get-Content -Raw collider/toolchain/toolchain-inputs.json | ConvertFrom-Json).windowsToolchain
+          if ((Get-FileHash -Algorithm SHA256 $bundle).Hash -ne $pin.sha256) {
+            throw "Swift download does not match the release pin"
+          }
+          $result = Start-Process -FilePath $bundle -ArgumentList '/quiet','/norestart' -Wait -PassThru
+          exit $result.ExitCode
+      - name: Verify and extract the pinned distribution
+        if: matrix.method != 'install'
+        shell: pwsh
+        run: |
+          $bundle = Join-Path $env:RUNNER_TEMP 'swift.exe'
+          $local = if ('${{ matrix.method }}' -eq 'relocate') { 'C:\Relocated Swift' } else { $env:LOCALAPPDATA }
           python -I tools/extract-windows-swift.py $bundle "$local\Programs\Swift"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ($local -eq $env:LOCALAPPDATA) { exit 0 }
           # Keep the restored Go objects, but give Collider a fresh account
           # cache with no tree digest records and a different Swift root.
           "GOCACHE=$env:LOCALAPPDATA\go-build" >> $env:GITHUB_ENV
@@ -67,6 +93,7 @@ jobs:
           Get-ChildItem "$env:LOCALAPPDATA\Programs\Swift" -Recurse -Filter 'clang++.exe' |
             ForEach-Object { icacls.exe $_.FullName }
       - name: Reproduce native frameworks, public interfaces and Windows tests
+        if: matrix.method == 'relocate'
         shell: bash
         working-directory: C:/nucleus-relocation
         env:
