@@ -1153,6 +1153,18 @@ generation. Revocation invalidates future acquisition and presentation.
 A submission already in flight keeps its completion fence through discard.
 The render looper retires its device without joining from the UI.
 
+On Windows the [render thread](../../platforms/windows/Sources/WindowsPresentation/WindowsRenderOwner.swift)
+owns the Vulkan device, swapchains and a high-resolution waitable timer.
+The window thread reports each monitor’s refresh interval and revokes
+obsolete geometry. The [bridge](../../platforms/windows/Sources/WindowsPresentation/WindowsRenderBridge.swift)
+keeps the latest target per window and one immutable application scene.
+The window thread pumps input and Swift work before running due UI frames
+and publishing their roots together. The renderer samples retained animations
+while a UI frame is outstanding. If it already submitted for that target,
+the next refresh takes the new scene. Close revokes the window immediately.
+The window thread keeps pumping until the renderer releases the surface
+and acknowledges retirement, then destroys the HWND.
+
 AppKit changes the backing layer on the main actor. Screen, scale,
 size, range and visibility changes revoke the previous attachment before
 the next configuration enters the render inbox. The delegate checks link

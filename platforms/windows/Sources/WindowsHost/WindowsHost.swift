@@ -1,17 +1,9 @@
-// The Win32 application host. The host owns the process's message loop: it
-// dispatches each window's messages, runs the main queue's work when
-// Dispatch signals it, and renders the frames the windows ask for, one per
-// refresh of their display. With nothing to render, the loop sleeps until a
-// message or main-queue work arrives. The
-// application ends with its last window.
-
+// The Win32 loop owns input, window lifetime and scene publication.
+// It continues dispatching messages until Vulkan releases the last HWND.
 #if os(Windows)
 import Layers
 package import NucleusApp
 import NucleusDiagnostics
-import NucleusPresentation
-import NucleusRendering
-import NucleusSynchronization
 import NucleusUI
 import WindowsHostC
 import WindowsPresentation
@@ -20,14 +12,14 @@ import WinSDK
 @MainActor
 final class NucleusWindowsHost: PlatformAppHost {
     let services: WindowsApplicationServices
-    private let clock: WindowsFrameClock
+    private var retiring: [UInt64: WindowsSceneController] = [:]
+    private var started = false
     private var controllers: [SceneID: WindowsSceneController] = [:]
     private var nextOutputID: UInt64 = 1
     let lifetime = ApplicationLifetime()
 
-    init(services: WindowsApplicationServices, clock: WindowsFrameClock) {
+    init(services: WindowsApplicationServices) {
         self.services = services
-        self.clock = clock
     }
 
     // MARK: PlatformAppHost
@@ -69,42 +61,50 @@ final class NucleusWindowsHost: PlatformAppHost {
     /// Run the application's message loop. Returns when its last window
     /// closes.
     func run() {
+        guard services.start() else {
+            NucleusLogger(subsystem: "windows-host").error("cannot start render thread")
+            detach()
+            return
+        }
+        started = true
         let mainQueue = unsafe _dispatch_get_main_queue_handle_4CF()
         var message = unsafe MSG()
-        loop: while !lifetime.isDetached && !controllers.isEmpty {
-            while unsafe PeekMessageW(&message, nil, 0, 0, UINT(PM_REMOVE)) {
-                if unsafe message.message == UINT(WM_QUIT) { break loop }
+        while true {
+            // A continuous stream of input must still leave a turn for ticks.
+            for _ in 0..<128 {
+                guard unsafe PeekMessageW(&message, nil, 0, 0, UINT(PM_REMOVE)) else { break }
+                if unsafe message.message == UINT(WM_QUIT) { detach(); break }
                 unsafe TranslateMessage(&message)
                 unsafe DispatchMessageW(&message)
             }
             _dispatch_main_queue_callback_4CF(nil)
-            // Frames follow the fastest display a rendering window shows on.
-            // A window that could not present keeps its frame pending and
-            // tries again at the next refresh.
-            let rendering = controllers.values.filter(\.wantsFrame)
-            if let interval = rendering.map(\.refreshInterval).min(),
-                let target = clock.due(now: WindowsTime.nanoseconds(), interval: interval)
-            {
-                for controller in rendering { controller.renderFrame(at: target) }
-                continue
+            let replies = services.receive()
+            for id in replies.retired { retiring.removeValue(forKey: id)?.destroy() }
+            if replies.stopped {
+                detach()
+                for controller in retiring.values { controller.destroy() }
+                retiring.removeAll()
+                services.invalidate()
+                return
             }
-            // A window closed by a message or by main-queue work leaves
-            // nothing that would wake the wait.
-            if lifetime.isDetached || controllers.isEmpty { break }
-            var handles = unsafe [mainQueue, clock.timer]
+            for controller in Array(controllers.values) {
+                if let tick = replies.ticks[controller.outputID] { controller.renderFrame(tick) }
+            }
+            services.publish()
+            if controllers.isEmpty { detach() }
+            var handles = unsafe [mainQueue, services.delivery]
             _ = unsafe MsgWaitForMultipleObjectsEx(
                 2, &handles, INFINITE, DWORD(QS_ALLINPUT), DWORD(MWMO_INPUTAVAILABLE))
         }
-        detach()
-    }
-
-    /// Asynchronous render work (a decoded image) arrived: every window may
-    /// need to present it.
-    func renderWorkArrived() {
-        for controller in controllers.values { controller.requestFrame() }
     }
 
     func sceneDidClose(_ controller: WindowsSceneController) {
+        services.remove(controller.outputID)
+        if started {
+            retiring[controller.outputID] = controller
+        } else {
+            controller.destroy()
+        }
         if controllers[controller.request.id] === controller {
             controllers[controller.request.id] = nil
         }
@@ -114,7 +114,7 @@ final class NucleusWindowsHost: PlatformAppHost {
     /// ownership.
     func tearDownScenes() {
         for controller in Array(controllers.values) { controller.close() }
-        services.invalidate()
+        if started { services.stop() } else { services.invalidate() }
     }
 }
 
@@ -122,52 +122,19 @@ final class NucleusWindowsHost: PlatformAppHost {
 @MainActor
 package enum WindowsApplicationAssembly {
     package static func makeHost() -> (any PlatformAppHost)? {
+        makeHost(observing: nil)
+    }
+
+    /// Observe the submitted revision, presentation target and whether it
+    /// samples retained motion. The callback runs on the device thread.
+    package static func makeHost(
+        observing: (@Sendable (UInt64, UInt64, Bool) -> Void)?
+    ) -> (any PlatformAppHost)? {
         // Windows reports sizes in each monitor's own pixels, and the host
         // scales its content by the monitor's DPI.
         _ = unsafe SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT(bitPattern: -4))
-        let wakeSink = WindowsRenderWakeSink()
-        guard let services = WindowsApplicationServices(wakeSink: wakeSink),
-            let clock = WindowsFrameClock()
-        else { return nil }
-        let host = NucleusWindowsHost(services: services, clock: clock)
-        wakeSink.attach(host)
-        return host
-    }
-}
-
-/// Wakes the windows when render work finishes off the main thread.
-final class WindowsRenderWakeSink: AsyncRenderWakeSink {
-    private struct Target: Sendable {
-        weak var host: NucleusWindowsHost?
-    }
-
-    private let target = Lock(Target())
-
-    func attach(_ host: NucleusWindowsHost) {
-        target.withLock { $0.host = host }
-    }
-
-    nonisolated func signalRenderWork() {
-        guard let host = target.withLock({ $0.host }) else { return }
-        Task { @MainActor in host.renderWorkArrived() }
-    }
-}
-
-/// The clock frames and input share: the performance counter, which
-/// Windows' own frame statistics and input timestamps also read.
-enum WindowsTime {
-    private static let frequency: UInt64 = {
-        var frequency = LARGE_INTEGER()
-        _ = unsafe QueryPerformanceFrequency(&frequency)
-        return UInt64(max(1, unsafe frequency.QuadPart))
-    }()
-
-    static func nanoseconds() -> UInt64 {
-        var counter = LARGE_INTEGER()
-        _ = unsafe QueryPerformanceCounter(&counter)
-        let ticks = UInt64(max(0, unsafe counter.QuadPart))
-        let (seconds, remainder) = ticks.quotientAndRemainder(dividingBy: frequency)
-        return seconds &* 1_000_000_000 &+ remainder &* 1_000_000_000 / frequency
+        guard let services = WindowsApplicationServices(observe: observing) else { return nil }
+        return NucleusWindowsHost(services: services)
     }
 }
 #endif

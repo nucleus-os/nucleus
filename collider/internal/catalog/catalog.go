@@ -109,6 +109,7 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 			{Name: "press", Args: []string{"--press-check"}},
 			{Name: "presentation", Args: []string{"--presentation-check"}},
 			{Name: "presentation-144dpi", Args: []string{"--presentation-check"}, DPI: 144},
+			{Name: "retained", Args: []string{"--retained-check"}},
 		},
 	}.Task())
 	if test.Name == framework.Release.Name {

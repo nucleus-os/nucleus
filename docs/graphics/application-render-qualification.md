@@ -93,6 +93,16 @@ resources with the initial baseline.
 
 ## Platform adapters
 
+Run `collider test windows-host.proton.linux-x86_64` headlessly. In
+`--retained-check` hold a UI frame open during an opacity animation.
+Require three submissions from one revision at increasing targets on
+a different thread. Resume at the newest target. Block the render
+observer and require the window thread to resize and handle repeated
+close requests while the HWND remains live. Release the observer and
+require orderly exit. This checks submission and lifetime under Proton.
+Native Windows owns compositor pacing, live DPI transitions and modal
+resize qualification.
+
 On macOS follow the window across screens, resize it live, hide and
 restore it, and detach during drawable delivery. Check the run-loop
 owner, target identity, drawable completion and link invalidation.

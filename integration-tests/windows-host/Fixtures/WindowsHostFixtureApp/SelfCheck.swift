@@ -9,14 +9,78 @@
 //   restores it, and passes when every frame's size matches the client area
 //   at the window's scale and nothing rendered while it was minimized.
 
+// - `--retained-check` holds a UI reply, then closes during GPU retirement.
+
 import Foundation
 import Nucleus
+import NucleusSynchronization
 import WinSDK
+
+/// Count distinct targets of one immutable revision only during a withheld
+/// UI response. The render owner calls this after Vulkan accepts the frame.
+enum SubmissionCheck {
+    private struct State: Sendable {
+        var onSubmission: (@MainActor @Sendable () -> Void)?
+        var uiThread: DWORD = 0
+        var revision: UInt64?
+        var last: UInt64 = 0
+        var count = 0
+    }
+    private static let state = Lock(State())
+
+    static func record(_ revision: UInt64, _ target: UInt64, _ sampled: Bool) {
+        let action = state.withLock { state in
+            defer { state.onSubmission = nil }
+            return state.onSubmission
+        }
+        if let action {
+            // Test-only stall after submission, before retirement. The UI
+            // must still process the closure and revoke the output.
+            let released = DispatchSemaphore(value: 0)
+            DispatchQueue.main.async {
+                action()
+                released.signal()
+            }
+            precondition(released.wait(timeout: .now() + 15) == .success)
+        }
+        state.withLock {
+            guard $0.uiThread != 0, sampled else { return }
+            precondition(GetCurrentThreadId() != $0.uiThread)
+            precondition($0.revision == nil || $0.revision == revision)
+            precondition(target > $0.last)
+            $0.revision = revision
+            $0.last = target
+            $0.count += 1
+        }
+    }
+
+    static func onSubmission(_ action: @escaping @MainActor @Sendable () -> Void) {
+        state.withLock { $0.onSubmission = action }
+    }
+
+    @MainActor static func holdFrame() -> UInt64 {
+        state.withLock { $0.uiThread = GetCurrentThreadId() }
+        // Simulate a modal window operation. Service synchronous Win32
+        // messages required by WSI, without returning a new publication.
+        var message = unsafe MSG()
+        let start = GetTickCount64()
+        while state.withLock({ $0.count }) < 3 {
+            _ = unsafe PeekMessageW(&message, nil, 0, 0, UINT(PM_NOREMOVE))
+            _ = SwitchToThread()
+            precondition(GetTickCount64() - start < 15000, "presentation stalled with UI")
+        }
+        return state.withLock {
+            $0.uiThread = 0
+            return $0.last
+        }
+    }
+}
 
 @MainActor
 final class SelfCheck {
     private enum Kind: String {
         case press = "--press-check"
+        case retained = "--retained-check"
         case presentation = "--presentation-check"
     }
 
@@ -30,6 +94,8 @@ final class SelfCheck {
         case minimized
         /// Frames follow the restore before the size is checked.
         case restored(until: Int)
+        case holding
+        case resumed(UInt64)
         case finished
     }
 
@@ -47,6 +113,11 @@ final class SelfCheck {
     /// The whole check's bound.
     private static let seconds = 60.0
 
+    private static var outstanding = false
+    static func verifyExit() {
+        if outstanding { fail("host exited before completing its check") }
+    }
+
     private let kind: Kind
     private var step = Step.settling
     private var frames = 0
@@ -60,6 +131,7 @@ final class SelfCheck {
 
     private init(kind: Kind) {
         self.kind = kind
+        Self.outstanding = true
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.seconds) {
             Self.fail("\(kind.rawValue) did not finish within \(Int(Self.seconds)) seconds")
         }
@@ -69,9 +141,28 @@ final class SelfCheck {
         if kind == .press { finish() }
     }
 
-    func frameArrived(size: Size, scale: Double, button: Rect) {
+    func frameArrived(marker: View, time: FrameTime, size: Size, scale: Double, button: Rect) {
         frames += 1
         switch (kind, step) {
+        case (.retained, .settling) where frames == Self.settlingFrames:
+            marker.animate(.opacity, from: 0.6, to: 1, timing: AnimationTiming(duration: 30))
+            step = .holding
+        case (.retained, .holding):
+            step = .resumed(SubmissionCheck.holdFrame())
+        case (.retained, .resumed(let last)):
+            guard time.targetPresentationNanoseconds >= last else {
+                Self.fail("a stale target survived the UI stall")
+            }
+            step = .finished
+            SubmissionCheck.onSubmission {
+                let handle = unsafe Self.window
+                self.grow(by: Self.resizeStep)
+                _ = unsafe SendMessageW(handle, UINT(WM_CLOSE), 0, 0)
+                _ = unsafe SendMessageW(handle, UINT(WM_CLOSE), 0, 0)
+                guard unsafe IsWindow(handle) else { Self.fail("destroyed HWND before retirement") }
+                Self.outstanding = false
+                report("--retained-check: passed")
+            }
         case (.press, .settling) where frames == Self.settlingFrames:
             click(button, scale: scale)
             step = .finished
@@ -114,6 +205,7 @@ final class SelfCheck {
     }
 
     private func finish() {
+        Self.outstanding = false
         step = .finished
         report("\(kind.rawValue): passed")
         // Close the window as its close button does; the application ends

@@ -1,8 +1,4 @@
-// The process's render stack on Windows: one Vulkan device and Graphite
-// context that every window presents from, the text system, and the retained
-// tree each window's scene commits into. Each window presents through its own
-// swapchain over its HWND, which `makeOutput` creates.
-
+// UI-side scene publication. All native GPU objects live on the render thread.
 #if os(Windows)
 package import NucleusApp
 import AppHostBundle
@@ -11,58 +7,84 @@ package import Layers
 import RenderHost
 import RenderModel
 import Renderer
-import RendererVulkan
 import TextBackend
 package import NucleusUI
-package import NucleusRendering
-import Vulkan
-import VulkanC
 package import WinSDK
 
 @MainActor
 package final class WindowsApplicationServices {
-    private let resourceHost: SwiftResourceHost
-    private let bootstrap: VulkanBootstrap
-    private let scene: ScenePublisher<VulkanRenderGPU>
+    private let resourceHost = SwiftResourceHost()
+    private let store: RetainedTreeStore
     private let hostBundle: NucleusAppHostBundle
-    private let textSystem: TextSystem
+    private let textSystem = TextSystem()
+    let bridge: WindowsRenderBridge
+    private var contexts: [UInt64: [RenderModel.ContextID]] = [:]
+    private var roots: [UInt64: [UInt64]] = [:]
+    private var frames: [UInt64: WindowsTick] = [:]
 
-    /// Bring up the Vulkan device that presents to this process's windows.
-    /// Nil, with the reason logged, when the system has no Vulkan 1.4 device
-    /// that presents to a Win32 window.
-    package init?(wakeSink: any AsyncRenderWakeSink) {
-        let log = NucleusLogger(subsystem: "windows-host")
-        let textSystem = TextSystem()
-        guard SkiaTextLayoutBackend.install(in: textSystem) else {
-            log.error("conflicting Graphite text borrow provider")
-            return nil
+    package init?(observe: (@Sendable (UInt64, UInt64, Bool) -> Void)?) {
+        guard let bridge = WindowsRenderBridge(observe: observe),
+            SkiaTextLayoutBackend.install(in: textSystem)
+        else { return nil }
+        self.bridge = bridge
+        store = RetainedTreeStore(resourceHost: resourceHost)
+        store.publicationWake = { bridge.signalRenderWork() }
+        hostBundle = NucleusAppHostBundle(resourceHost: resourceHost)
+    }
+
+    package func accepts(_ id: UInt64, tick: WindowsTick) -> Bool {
+        bridge.current(id, tick.generation)
+    }
+
+    package var delivery: HANDLE { unsafe bridge.delivery }
+
+    package func start() -> Bool { bridge.start(resources: resourceHost) }
+    package func stop() { bridge.stop() }
+
+    package func receive() -> WindowsReplies {
+        let replies = bridge.receive()
+        if replies.settled == store.revision { store.markPresented() }
+        return replies
+    }
+
+    package func request(_ id: UInt64) { bridge.request(id) }
+
+    package func configure(
+        _ id: UInt64, window: HWND, instance: HINSTANCE,
+        width: Int32, height: Int32, scale: Double, interval: UInt64
+    ) {
+        let geometry = WindowsGeometry(
+            window: UInt(bitPattern: window), instance: UInt(bitPattern: instance),
+            width: width, height: height, scale: scale, interval: interval)
+        bridge.configure(id, geometry)
+    }
+
+    package func remove(_ id: UInt64) {
+        contexts[id] = nil
+        roots[id] = nil
+        frames[id] = nil
+        bridge.remove(id)
+    }
+
+    package func stage(_ id: UInt64, tick: WindowsTick, contextID: UInt32, root: UInt64?) {
+        guard bridge.current(id, tick.generation) else { return }
+        contexts[id] = contextID == 0 ? [] : [.init(raw: contextID)]
+        roots[id] = root.map { [$0] } ?? []
+        frames[id] = tick
+    }
+
+    package func publish() {
+        guard let time = frames.values.map({ $0.target.presentationNanoseconds }).max() else {
+            return
         }
-        guard
-            let bootstrap = VulkanBootstrap.create(
-                applicationName: "Nucleus", pipelineCache: .user(), presentation: .swapchain)
-        else {
-            log.error("no Vulkan 1.4 instance with Win32 presentation")
-            return nil
+        let due = frames
+        frames.removeAll()
+        let animated = store.evaluateAnimations(atPresentationNs: time)
+        guard let publication = store.publishScene(rootContexts: contexts, rootLayers: roots) else {
+            bridge.releaseBaseline()
+            return
         }
-        guard let qualification = bootstrap.win32Presentation() else {
-            log.error("the Vulkan instance cannot query Win32 presentation")
-            return nil
-        }
-        let resourceHost = SwiftResourceHost()
-        guard
-            let core = RenderCore<VulkanRenderGPU>.create(
-                bootstrap: bootstrap, qualification: qualification,
-                resourceHost: resourceHost, asyncRenderWakeSink: wakeSink)
-        else {
-            log.error("no Vulkan device presents to Win32 windows and records with Graphite")
-            return nil
-        }
-        self.resourceHost = resourceHost
-        self.bootstrap = bootstrap
-        self.scene = ScenePublisher(
-            store: RetainedTreeStore(resourceHost: resourceHost), core: core, wake: wakeSink)
-        self.hostBundle = NucleusAppHostBundle(resourceHost: resourceHost)
-        self.textSystem = textSystem
+        bridge.publish(publication, frames: due, animated: animated)
     }
 
     package func makeContext(requestFrame: @escaping @MainActor () -> Void)
@@ -70,7 +92,7 @@ package final class WindowsApplicationServices {
         -> Context
     {
         let sink = RenderCommitSink(
-            store: scene.store, resourceHost: resourceHost,
+            store: store, resourceHost: resourceHost,
             runtimeHost: hostBundle.layersHost, requestFrame: requestFrame)
         do {
             return try Context(commitSink: sink)
@@ -92,44 +114,8 @@ package final class WindowsApplicationServices {
             })
     }
 
-    /// The output that presents `window`'s scene, through a swapchain over
-    /// a surface of `window`. Nil when the device cannot present to it.
-    package func makeOutput(id: UInt64, window: HWND, instance: HINSTANCE)
-        -> WindowsSwapchainOutput?
-    {
-        guard
-            let surface = unsafe bootstrap.createSurface(
-                over: WindowsWindowReference(window),
-                { vulkan, dispatch in
-                    guard let create = unsafe dispatch.vkCreateWin32SurfaceKHR else {
-                        return nil
-                    }
-                    var info = unsafe VkWin32SurfaceCreateInfoKHR()
-                    unsafe info.sType = VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR
-                    unsafe info.hinstance = instance
-                    unsafe info.hwnd = window
-                    var surface: VkSurfaceKHR?
-                    guard unsafe create(vulkan, &info, nil, &surface) == VK_SUCCESS else {
-                        return nil
-                    }
-                    return unsafe surface
-                })
-        else { return nil }
-        return WindowsSwapchainOutput(scene: scene, outputID: id, surface: surface)
-    }
-
     package func invalidate() {
         hostBundle.invalidate()
-    }
-}
-
-/// The window a Vulkan surface presents to. The host destroys the window
-/// only after its output, and with it the surface, is released.
-@safe private final class WindowsWindowReference {
-    let window: HWND
-
-    init(_ window: HWND) {
-        unsafe self.window = window
     }
 }
 #endif

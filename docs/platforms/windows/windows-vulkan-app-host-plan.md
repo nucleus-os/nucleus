@@ -1,6 +1,7 @@
 # Windows Vulkan app host plan
 
-Status: active. Phase 1 is in progress. No part of the host, its build role or the
+Status: active. Phase 1 is in progress. Phase 3 render ownership passes the
+Linux cross-build and headless Proton checks. No part of the host, its build role or the
 static SDK needs the downstream engine core. Linux already cross-compiles
 and runs the [development experiments](../../graphics/native-render-qualification.md#windows-graphics-experiments)
 under Proton. The [native role](#builder) builds every Windows product.
@@ -351,6 +352,15 @@ Record explicitly when a build still needs a Windows-produced input.
 
 ## Phase 3 — Add Win32 swapchain presentation to the Vulkan backend
 
+Move presentation in dependency order. First separate the UI's publication
+from the device and give each HWND a revocable generation. This makes it
+safe to hold a scene while the UI changes the window. Next give one render
+thread the device, swapchains and refresh timers. Send the latest target
+back to each window and sample retained animations while UI delivery is
+pending. Retire the swapchain before releasing the HWND on its owning thread.
+Finally withhold UI frames under Proton and require further submissions
+from one publication, then resize, minimize, restore and close.
+
 Connect a minimal `PlatformAppHost` to a Win32 presenter in the Windows
 platform tree. The presenter supplies the Win32 requirements, creates the
 surface from an `HWND` and qualifies the queue against that surface. Reuse
@@ -370,7 +380,8 @@ the Linux and Android products reusable. Under Proton the Swift sample
 resizes live, changes DPI, minimizes, restores and tears down.
 
 On the Linux-built fixture the [Proton lane](#linux-development-checks)
-already shows a resize a frame, minimize, restore and teardown at a scale
+checks [independent UI and render stalls](../../graphics/application-render-qualification.md#platform-adapters),
+resize on each frame, minimize, restore and teardown at a scale
 of 1 and 1.5, and a minimized window renders nothing. Three checks remain
 unavailable under Proton: a DPI change while running, since Wine gives
 every monitor the prefix's one DPI; rendering inside the modal size-move
@@ -391,7 +402,8 @@ Repeat with the Linux-built sample and a visible application edit.
 Extend the same `NucleusWindowsHost` with desktop services.
 
 - **Run loop.** `run()` owns the message loop. Service Swift main queue
-  wakeups, Win32 messages and render completions on the window thread.
+  wakeups, Win32 messages and frame targets on the window thread.
+  Keep GPU completion and retirement on the render thread.
   The [panel experiment](../../graphics/native-render-qualification.md#windows-swift-transfer-panel)
   checked scripted input, main-actor suspension and cancellation on quit
   with private Dispatch entry points. Establish a supported integration

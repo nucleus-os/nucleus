@@ -11,10 +11,24 @@
 
 import Foundation
 import Nucleus
+import NucleusApp
+import WindowsHost
 
 let windowTitle = "Nucleus on Windows"
 
 @main
+enum FixtureEntry {
+    @MainActor static func main() {
+        if CommandLine.arguments.contains("--retained-check") {
+            guard let host = WindowsApplicationAssembly.makeHost(observing: SubmissionCheck.record)
+            else { exit(1) }
+            NucleusAppRuntime.installHost(host)
+        }
+        WindowsHostFixtureApp.main()
+        SelfCheck.verifyExit()
+    }
+}
+
 struct WindowsHostFixtureApp: App {
     var body: some Scene {
         WindowGroup(windowTitle) {
@@ -72,7 +86,8 @@ final class FixtureRootView: View {
         report(
             "frame \(frames) size \(Int(size.width))x\(Int(size.height)) scale \(scale) thread \(thread)"
         )
-        check?.frameArrived(size: size, scale: scale, button: button.frame)
+        check?.frameArrived(
+            marker: marker, time: time, size: size, scale: scale, button: button.frame)
     }
 }
 
