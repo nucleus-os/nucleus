@@ -872,9 +872,10 @@ packaging without relinking Swift. Debug signing keys and APKs remain
 private to each verification run.
 
 `android.bundle` packages the verified candidate, SDK launcher, Gradle
-inputs and notices with a local installation index. Only the standalone
-test keys the [CLI entry point](../../collider/cmd/nucleus/). It mounts
-the executable, installed bundle, tool roots and consumer in isolation.
+inputs and notices with a local installation index. The standalone
+build and both CLI device tests key the [CLI entry point](../../collider/cmd/nucleus/).
+Each build mounts the executable, installed bundle, tool roots and
+consumer in isolation. Only the host task can reach an ADB transport.
 The CLI shares native linking and runtime verification with the SDK probe.
 
 `collider test android-sdk-emulator.linux-x86_64` runs the

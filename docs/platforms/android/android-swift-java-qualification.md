@@ -54,6 +54,28 @@ To inspect the installation, export the tar with
 Extract it into an empty directory for `NUCLEUS_ANDROID_SDKS`.
 The synthetic version and all-zero revision match only the fixture.
 
+Run `collider test android-cli-emulator.linux-x86_64` for standalone
+launch. Build Beacon offline, edit its asset twice and inspect all three
+signed APKs. Keep one private signing key for the run. Discover the
+disposable guest through `nucleus devices --json`. Use the CLI launch
+package to install each build, verify the installed digest and require
+a new process and a presented SurfaceView buffer. Check the focused PNG
+capture path, independently verify the blue scene and require the
+private file from the first launch to survive both updates.
+
+The Android 17 emulator passed all three revisions. The layer latency
+query returned only a display period. Use the SurfaceFlinger frame
+timeline instead. Match a presented buffer record to the process ID
+and the current SDK activity's SurfaceView buffer layer ID. Reject
+dropped records, stale layers and changes in process or focus.
+
+For the physical check select an authorized, unlocked Android 17 arm64
+phone with `NUCLEUS_TEST_ANDROID_SERIAL`. Confirm screen takeover for
+`collider test android-cli-device.linux-x86_64`. Refuse any existing
+`dev.nucleus.beacon` installation. Check the same presentation records
+and retained file without screen capture. Remove the owned test package
+at teardown.
+
 On launch, compare the [smoke activity](../../../platforms/android/gradle/smoke-app/src/main/kotlin/dev/nucleus/android/smoke/SmokeActivity.kt)'s
 process mappings with the runtime manifest. Count each file once across
 all mapped segments. Require one Swift core and one concurrency provider,

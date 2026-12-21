@@ -1,9 +1,9 @@
 # Nucleus command-line tool plan
 
-Status: active. Phase 1 still needs first-frame reporting for arbitrary
-apps. [Android SDK delivery](android-sdk-and-samples-plan.md) extracted
-shared device operations and added an offline Android build command for
-local candidates. The published Swift SDK supports macOS and Linux.
+Status: active. Phase 1 still needs desktop first-frame reporting and
+physical Android qualification. [Android SDK delivery](android-sdk-and-samples-plan.md) extracted
+shared device operations. Local candidates support Android build,
+device discovery and launch. The published Swift SDK supports macOS and Linux.
 
 ## Invariant
 
@@ -108,7 +108,7 @@ command only where SwiftPM has none.
 ## Android application workflow
 
 On Linux x86_64 run `nucleus build --platform android --json` at the
-Swift package root. This is the only implemented command below.
+Swift package root. The development CLI implements `build`, `devices` and `run` for Android.
 The [build](../../collider/internal/nucleusbuild/) requires an official
 nucleus-sdk version and revision in Package.resolved satisfying
 Package.swift. It leaves the lockfile unchanged.
@@ -137,8 +137,24 @@ Provision these inputs before building offline.
 
 The CLI stages a fresh Swift build and verifies the debug signature before
 replacing `.build/android/<target>-debug.apk`. JSON reports `apk`,
-`applicationId`, `sdk`, `revision` and `sha256`. Installation and
-launch still require separate tooling.
+`applicationId`, `sdk`, `revision` and `sha256`. Use the same project for launch.
+
+```sh
+nucleus devices --json
+nucleus run --platform android --device "$SERIAL" --check --capture beacon.png --json
+```
+
+The CLI looks for adb in `ANDROID_HOME/platform-tools` and then on PATH.
+Discovery reports serial, state, API, ABIs and eligibility. Launch requires
+an authorized Android 17 transport advertising arm64-v8a. Explicit
+selection never falls back to a different transport. The CLI selects
+before building and uses that serial for every subsequent operation.
+
+Every run checks presentation and exits with the app running. JSON adds
+`serial`, `pid`, `presented` and the optional `capture` path. Capture
+writes the focused display after confirmation. An animation can advance
+between presentation and capture. Doctor, logs, managed emulator commands,
+standalone screenshots and profiling remain planned.
 
 | Command | Observable result |
 |---|---|
@@ -183,8 +199,12 @@ its record is required before a release.
 
 The [Android qualification lane](../platforms/android/android-swift-java-qualification.md#phase-3--qualify-on-device)
 pairs a live submission with a screen observation for two known scenes.
-An arbitrary SDK application still needs a content-independent presentation
-signal and a capture path for the CLI.
+The [Android launch check](../../collider/internal/nucleusrun/launch.go)
+compares the installed base APK digest with the build result before
+starting a fresh process. It checks SurfaceFlinger for a completed
+presentation on a new SurfaceView buffer layer belonging to the SDK
+activity. Recheck process, layer and focus before success and after
+capture. Missing layer evidence fails the check.
 
 **Gate.** A windowed client passes the check on macOS and Linux. With
 that fault restored, the check fails and names it. On Android bind the

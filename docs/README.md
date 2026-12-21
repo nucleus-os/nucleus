@@ -279,8 +279,8 @@ delivery starts here and has no NitroUI or engine dependency.
    on the emulator and Pixel 7 Pro. Android SDK Phase 2 passed artifact
    checks, bundled resources, text editing and cold restoration. Android SDK
    Phase 3 extracted [shared Go operations](distribution/nucleus-command-line-tool-plan.md#shared-go-packages)
-   from Collider and builds against a locked local SDK candidate.
-   Add standalone installation, launch and first-frame verification.
+   from Collider. The CLI builds against a locked local SDK candidate
+   and checks Android launch. Qualify published tools and SDK delivery.
 3. Move Cape Solis to the samples repository in Phase 4. Keep the
    internal qualification fixture independent. Qualify the shared app
    and extend public sample checks in Phases 5 and 6. Add Windows and

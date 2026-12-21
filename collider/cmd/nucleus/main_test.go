@@ -5,7 +5,34 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+
+	"github.com/nucleus-os/nucleus/collider/internal/androiddevice"
 )
+
+func TestSelection(t *testing.T) {
+	if !compatible("x86_64,arm64-v8a", "37") || compatible("x86_64", "37") || compatible("arm64-v8a", "36") {
+		t.Fatal("incorrect device eligibility")
+	}
+	phone := deviceInfo{Transport: androiddevice.Transport{Serial: "phone", State: "device"}, Eligible: true}
+	locked := deviceInfo{Transport: androiddevice.Transport{Serial: "locked", State: "unauthorized"}}
+	guest := deviceInfo{Transport: androiddevice.Transport{Serial: "guest", State: "device"}, Eligible: true}
+	for _, tc := range []struct {
+		list         []deviceInfo
+		want, serial string
+	}{
+		{nil, "", ""},
+		{[]deviceInfo{phone, locked}, "", "phone"},
+		{[]deviceInfo{phone, locked}, "locked", ""},
+		{[]deviceInfo{phone, guest}, "", ""},
+		{[]deviceInfo{phone, guest}, "guest", "guest"},
+		{[]deviceInfo{phone}, "absent", ""},
+	} {
+		got, err := selectDevice(tc.list, tc.want)
+		if got != tc.serial || (err == nil) != (tc.serial != "") {
+			t.Fatalf("selection %v: %s %v", tc, got, err)
+		}
+	}
+}
 
 func TestApplicationOnlyDependencies(t *testing.T) {
 	const prefix = "github.com/nucleus-os/nucleus/collider/"
@@ -21,7 +48,8 @@ func TestApplicationOnlyDependencies(t *testing.T) {
 			for _, path := range strings.Fields(string(out)) {
 				if relative, ok := strings.CutPrefix(path, prefix); ok {
 					switch relative {
-					case "cmd/nucleus", "internal/nucleusbuild", "internal/androidapp", "internal/androidlink", "internal/swiftpmstage":
+					case "internal/androiddevice", "internal/cache", "internal/filelock", "internal/nucleusrun",
+						"cmd/nucleus", "internal/nucleusbuild", "internal/androidapp", "internal/androidlink", "internal/swiftpmstage":
 					default:
 						t.Errorf("review new CLI dependency %s", relative)
 					}

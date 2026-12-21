@@ -8,10 +8,15 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
+	"time"
 
+	"github.com/nucleus-os/nucleus/collider/internal/androiddevice"
 	"github.com/nucleus-os/nucleus/collider/internal/nucleusbuild"
+	"github.com/nucleus-os/nucleus/collider/internal/nucleusrun"
 )
 
 func main() {
@@ -28,32 +33,179 @@ func main() {
 	}
 }
 
+const usage = `Usage:
+  nucleus devices [--json]
+  nucleus build --platform android [--json]
+  nucleus run --platform android [--device SERIAL] [--check] [--capture FILE] [--json]`
+
+func adb() string {
+	if home := os.Getenv("ANDROID_HOME"); filepath.IsAbs(home) {
+		path := filepath.Join(home, "platform-tools", "adb")
+		if _, err := os.Stat(path); err == nil {
+			return path
+		}
+	}
+	return "adb"
+}
+
+type deviceInfo struct {
+	androiddevice.Transport
+	ABI      string `json:"abis,omitempty"`
+	API      string `json:"api,omitempty"`
+	Problem  string `json:"problem,omitempty"`
+	Eligible bool   `json:"eligible"`
+}
+
+func compatible(abis, api string) bool {
+	return slices.Contains(strings.Split(abis, ","), "arm64-v8a") && api == "37"
+}
+
+func describe(ctx context.Context, d androiddevice.Device) deviceInfo {
+	info := deviceInfo{Transport: androiddevice.Transport{Serial: d.Serial, State: "device"}}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	var err error
+	info.ABI, err = d.Run(ctx, "shell", "getprop", "ro.product.cpu.abilist")
+	if err == nil {
+		info.API, err = d.Run(ctx, "shell", "getprop", "ro.build.version.sdk")
+	}
+	if err != nil {
+		info.Problem = err.Error()
+	}
+	info.Eligible = err == nil && compatible(info.ABI, info.API)
+	return info
+}
+
+func inspect(ctx context.Context, serial string) ([]deviceInfo, error) {
+	list, err := androiddevice.List(ctx, adb(), os.Environ())
+	if err != nil {
+		return nil, err
+	}
+	out := []deviceInfo{}
+	for _, t := range list {
+		info := deviceInfo{Transport: t}
+		if t.State == "device" && (serial == "" || serial == t.Serial) {
+			info = describe(ctx, androiddevice.Device{ADB: adb(), Serial: t.Serial, Env: os.Environ()})
+		}
+		out = append(out, info)
+	}
+	return out, nil
+}
+
+func selectDevice(list []deviceInfo, serial string) (string, error) {
+	var eligible []string
+	var problems []string
+	for _, d := range list {
+		if serial != "" && d.Serial != serial {
+			continue
+		}
+		if d.Eligible {
+			eligible = append(eligible, d.Serial)
+			continue
+		}
+		reason := d.State
+		if d.Problem != "" {
+			reason = d.Problem
+		} else if d.State == "device" {
+			reason = fmt.Sprintf("need Android 17 and arm64-v8a (API %s, ABIs %s)", d.API, d.ABI)
+		}
+		problems = append(problems, d.Serial+" "+reason)
+	}
+	if len(eligible) == 1 {
+		return eligible[0], nil
+	}
+	if len(eligible) > 1 {
+		return "", fmt.Errorf("multiple eligible devices %v, specify --device SERIAL", eligible)
+	}
+	if len(problems) > 0 {
+		return "", fmt.Errorf("no eligible Android device: %s", strings.Join(problems, ", "))
+	}
+	if serial != "" {
+		return "", fmt.Errorf("device %q not found, check nucleus devices", serial)
+	}
+	return "", fmt.Errorf("connect and authorize an Android 17 arm64 device")
+}
+
+func devices(ctx context.Context, machine bool) error {
+	out, err := inspect(ctx, "")
+	if err != nil {
+		return err
+	}
+	if machine {
+		return json.NewEncoder(os.Stdout).Encode(out)
+	}
+	fmt.Println("SERIAL\tSTATE\tAPI\tELIGIBLE\tABIS")
+	for _, d := range out {
+		fmt.Printf("%s\t%s\t%s\t%t\t%s %s\n", d.Serial, d.State, d.API, d.Eligible, d.ABI, d.Problem)
+	}
+	return nil
+}
+
 func execute(args []string) error {
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
-		fmt.Println("Usage: nucleus build --platform android [--json]")
+		fmt.Println(usage)
 		return nil
 	}
-	if len(args) == 0 || args[0] != "build" {
-		return fmt.Errorf("usage: nucleus build --platform android [--json]")
+	if len(args) == 0 || !slices.Contains([]string{"build", "run", "devices"}, args[0]) {
+		return fmt.Errorf("%s", usage)
 	}
-	flags := flag.NewFlagSet("build", flag.ContinueOnError)
-	platform := flags.String("platform", "", "target platform (android)")
-	machine := flags.Bool("json", false, "print the APK result as JSON")
+	command := args[0]
+	flags := flag.NewFlagSet(command, flag.ContinueOnError)
+	var platform, serial, capture string
+	var check bool
+	if command != "devices" {
+		flags.StringVar(&platform, "platform", "", "target platform (android)")
+	}
+	if command == "run" {
+		flags.StringVar(&serial, "device", "", "exact ADB serial")
+		flags.StringVar(&capture, "capture", "", "write a focused PNG after presentation")
+		flags.BoolVar(&check, "check", true, "verify first presentation (always enabled)")
+	}
+	machine := flags.Bool("json", false, "print the result as JSON")
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}
-	if *platform != "android" || flags.NArg() != 0 {
-		return fmt.Errorf("usage: nucleus build --platform android [--json]")
+	if command == "run" && !check {
+		return fmt.Errorf("run requires presentation verification")
+	}
+	if flags.NArg() != 0 || command != "devices" && platform != "android" {
+		return fmt.Errorf("%s", usage)
+	}
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	if command == "devices" {
+		return devices(ctx, *machine)
 	}
 	project, err := os.Getwd()
 	if err != nil {
 		return err
 	}
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer cancel()
+	var d androiddevice.Device
+	if command == "run" {
+		list, err := inspect(ctx, serial)
+		if err != nil {
+			return err
+		}
+		selected, err := selectDevice(list, serial)
+		if err != nil {
+			return err
+		}
+		d = androiddevice.Device{ADB: adb(), Serial: selected, Env: os.Environ()}
+	}
 	result, err := nucleusbuild.Build(ctx, project)
 	if err != nil {
 		return err
+	}
+	if command == "run" {
+		launch, err := nucleusrun.Start(ctx, d, result, capture)
+		if err != nil {
+			return err
+		}
+		if *machine {
+			return json.NewEncoder(os.Stdout).Encode(launch)
+		}
+		fmt.Printf("%s presented on %s (PID %s)  SHA-256 %s\n", result.ApplicationID, d.Serial, launch.PID, result.SHA256)
+		return nil
 	}
 	if *machine {
 		return json.NewEncoder(os.Stdout).Encode(result)

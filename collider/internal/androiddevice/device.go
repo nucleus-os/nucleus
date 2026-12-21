@@ -17,33 +17,58 @@ type Device struct {
 	Env         []string
 }
 
-// Select resolves an exact serial, or the sole connected transport. Offline
-// and unauthorized transports never cause selection of a different device.
-func Select(ctx context.Context, adb string, env []string, serial string) (Device, error) {
+// Transport describes an ADB endpoint, including unavailable devices.
+type Transport struct {
+	Serial string `json:"serial"`
+	State  string `json:"state"`
+}
+
+func transports(list string) []Transport {
+	found := []Transport{}
+	for line := range strings.SplitSeq(list, "\n") {
+		id, details, ok := strings.Cut(line, "\t")
+		if ok && id != "" {
+			found = append(found, Transport{id, strings.TrimSpace(details)})
+		}
+	}
+	return found
+}
+
+// List returns all transports without selecting one or starting an app.
+func List(ctx context.Context, adb string, env []string) ([]Transport, error) {
 	c := exec.CommandContext(ctx, adb, "devices")
 	c.Env = env
 	data, err := c.Output()
 	if err != nil {
-		return Device{}, fmt.Errorf("list Android devices: %w", err)
+		return nil, fmt.Errorf("list Android devices: %w", err)
 	}
-	selected, err := selectSerial(string(data), serial)
+	return transports(string(data)), nil
+}
+
+// Select resolves an exact serial, or the sole connected transport. Offline
+// and unauthorized transports never cause selection of a different device.
+func Select(ctx context.Context, adb string, env []string, serial string) (Device, error) {
+	list, err := List(ctx, adb, env)
+	if err != nil {
+		return Device{}, err
+	}
+	selected, err := selectSerial(list, serial)
 	if err != nil {
 		return Device{}, err
 	}
 	return Device{ADB: adb, Serial: selected, Env: env}, nil
 }
 
-func selectSerial(list, want string) (string, error) {
+func selectSerial(list []Transport, want string) (string, error) {
 	var serial, state string
-	for line := range strings.SplitSeq(list, "\n") {
-		id, details, ok := strings.Cut(line, "\t")
-		if !ok || id == "" || want != "" && want != id {
+	for _, item := range list {
+		if want != "" && want != item.Serial {
 			continue
 		}
 		if serial != "" {
-			return "", fmt.Errorf("multiple Android devices, specify an ADB serial")
+			return "", fmt.Errorf("multiple Android devices %v, specify --device SERIAL", list)
 		}
-		serial, state = id, strings.TrimSpace(details)
+		serial, state = item.Serial, item.State
 	}
 	if serial == "" {
 		if want != "" {

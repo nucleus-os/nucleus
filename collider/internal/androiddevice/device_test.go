@@ -17,7 +17,7 @@ func TestSelectSerial(t *testing.T) {
 		{one + "other\toffline\n", "other", "", "offline"},
 		{one + "other\tunauthorized\n", "other", "", "unauthorized"},
 	} {
-		got, err := selectSerial(c.list, c.want)
+		got, err := selectSerial(transports(c.list), c.want)
 		if got != c.serial || (err == nil) != (c.problem == "") || err != nil && !strings.Contains(err.Error(), c.problem) {
 			t.Errorf("%q with %q: got %q, %v", c.list, c.want, got, err)
 		}

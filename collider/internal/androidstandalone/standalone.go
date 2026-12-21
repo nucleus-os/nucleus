@@ -24,14 +24,39 @@ import (
 
 const fixture = "collider/internal/android/testdata/standalone"
 
+// APK returns a private, signed fixture build within the current verification.
+func APK(dir string, revision int) string {
+	return filepath.Join(dir, fmt.Sprintf("Beacon-%d.apk", revision))
+}
+
+func checkAsset(path, want string) error {
+	apk, err := zip.OpenReader(path)
+	if err != nil {
+		return err
+	}
+	defer apk.Close()
+	asset, err := apk.Open("assets/beacon.txt")
+	if err != nil {
+		return err
+	}
+	defer asset.Close()
+	data, err := io.ReadAll(asset)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(string(data)) != want {
+		return fmt.Errorf("application asset %q, expected %q", data, want)
+	}
+	return nil
+}
+
 // Test runs the installed CLI in a networkless root with only the fixture,
 // preselected Android SDK and tools. No Collider or workspace is mounted.
-func Test() task.Task {
+func Test(name string, edits int) task.Task {
 	sandbox := linuxroot.Environment{
 		Layers: []string{linuxroot.Runtime, linuxroot.Compiler, linuxroot.Tools, linuxroot.Java},
 		Mounts: append([]linuxroot.Mount{{Tree: linuxroot.Swift, Target: linuxroot.SwiftRoot}}, linuxroot.AndroidPackage.Mounts...),
 	}
-	const name = "test.android-standalone.linux-x86_64"
 	return sandbox.Reads(task.Task{Name: name, Role: role.Linux, Recipe: identity.Module + "/internal/androidstandalone", Needs: []string{"android.bundle"}, Outputs: []string{"record"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			files, err := identity.GitSources(ctx, env.Workspace, []string{fixture, role.ToolchainInputs})
@@ -102,25 +127,28 @@ func Test() task.Task {
 					"NUCLEUS_ANDROID_SDKS=" + sdks,
 					"NUCLEUS_GRADLE_INIT=/mnt/repositories.init.gradle",
 					"GRADLE_USER_HOME=" + process.Home + "/gradle",
-					"ANDROID_USER_HOME=" + process.Home + "/android",
+					"ANDROID_USER_HOME=" + source + "/.build/android-user",
 				},
 			}
-			if err := env.Execute(ctx, []task.Action{{Name: name + ".build", Command: cmd}}); err != nil {
-				return nil, err
-			}
-			apk, err := zip.OpenReader(filepath.Join(work, ".build/android/Beacon-debug.apk"))
-			if err != nil {
-				return nil, err
-			}
-			defer apk.Close()
-			asset, err := apk.Open("assets/beacon.txt")
-			if err != nil {
-				return nil, err
-			}
-			defer asset.Close()
-			data, err := io.ReadAll(asset)
-			if err != nil || strings.TrimSpace(string(data)) != "Beacon" {
-				return nil, fmt.Errorf("missing application asset: %v", err)
+			for revision := 0; revision <= edits; revision++ {
+				want, action := "Beacon", name+".build"
+				if revision > 0 {
+					want = fmt.Sprintf("Beacon %d", revision)
+					action = fmt.Sprintf("%s.edit%d", name, revision)
+					if err := os.WriteFile(filepath.Join(work, "Android/assets/beacon.txt"), []byte(want), 0644); err != nil {
+						return nil, err
+					}
+				}
+				if err := env.Execute(ctx, []task.Action{{Name: action, Command: cmd}}); err != nil {
+					return nil, err
+				}
+				path := APK(dir, revision)
+				if err := os.Rename(filepath.Join(work, ".build/android/Beacon-debug.apk"), path); err != nil {
+					return nil, err
+				}
+				if err := checkAsset(path, want); err != nil {
+					return nil, err
+				}
 			}
 			record := filepath.Join(dir, "passed")
 			return map[string]string{"record": record}, os.WriteFile(record, []byte("passed\n"), 0644)

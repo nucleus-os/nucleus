@@ -119,7 +119,11 @@ depending only on Nucleus. With a matching SwiftPM lockfile, supply
 `{"applicationId":"dev.nucleus.beacon","target":"Beacon","entry":"BeaconApp"}`)
 and run `nucleus build --platform android --json` from the package root.
 Use `Android/assets` and `Android/res` for Android resources. This
-produces a debug APK. The published Swift package alone lacks this support.
+produces a debug APK. For an authorized Android 17 arm64 device, use
+`nucleus devices --json` then `nucleus run --platform android --device SERIAL --check`.
+Add `--capture FILE` only for an explicit display capture. Keep the same
+debug signing key for updates. The CLI refuses to replace an installation
+it does not own. The published Swift package alone lacks this support.
 
 ```swift
 import Nucleus

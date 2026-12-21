@@ -1227,7 +1227,10 @@ The seven Linux traces include Android and exclude setup and the planner.
 ### Android chain
 
 Run `collider test android-standalone.linux-x86_64` for the CLI.
-A CLI entry point or Beacon edit reruns only the standalone test.
+A CLI entry point or Beacon edit invalidates the standalone build,
+`android-cli-emulator.linux-x86_64` and `android-cli-device.linux-x86_64`.
+Reuse the installation bundle,
+native SDK, AAR and SDK probe APK.
 An SDK Gradle template edit rebuilds the bundle and SDK probe APK
 without relinking the probe or rebuilding the AAR.
 

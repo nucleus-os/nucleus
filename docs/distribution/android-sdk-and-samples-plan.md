@@ -1,7 +1,7 @@
 # Android SDK and samples plan
 
-Status: active. Phase 3 builds signed debug APKs from local SDK candidates.
-Standalone install, launch and publication remain open. The
+Status: active. Phase 3 builds and launches debug APKs from local SDK candidates.
+Physical launch qualification and publication remain open. The
 published Swift SDK serves macOS and Linux today.
 
 ## Invariant
@@ -223,8 +223,15 @@ builds offline on Linux x86_64 with the SDK launcher and a bundled asset.
 The isolated test verifies the signed APK without mounting the checkout
 or Collider. The candidate uses a synthetic pin for qualification only.
 
-Next, connect the shared device operations to the CLI. Preserve the
-direct Gradle path for CI. Add app-specific manifest and signing options
+**Standalone launch.** The CLI discovers authorized Android 17 arm64
+targets, checks ownership before replacement and verifies the installed
+APK digest. It requires a focused presentation from the new process.
+The [CLI emulator test](../../collider/internal/androidsmoke/cli.go)
+passed on Android 17. Beacon and two asset edits used one private debug
+key. Each revision showed the blue scene in a new process, and both
+updates retained the original private file. Repeat on the authorized
+phone with the [device procedure](../platforms/android/android-swift-java-qualification.md).
+Keep the direct Gradle path for CI. Add app-specific manifest and signing options
 without requiring a copy of the host.
 
 **Gate.** Run the existing Android lanes after extraction. Exercise
