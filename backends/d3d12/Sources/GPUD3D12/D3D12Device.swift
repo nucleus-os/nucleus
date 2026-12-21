@@ -3,6 +3,7 @@ public import GPUCore
 internal import WinSDK
 internal import WinSDK.DirectX.Direct3D12
 internal import WinSDK.DirectX._DXGI
+internal import WindowsCOM
 internal import WindowsGraphics
 internal import Synchronization
 

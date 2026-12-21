@@ -1,8 +1,10 @@
-// Package windowsapi generates typed Swift for the COM interfaces of the
-// Windows graphics APIs from Microsoft's Win32 metadata. The bindings wrap
-// what Swift's WinSDK module imports from the SDK's C headers: each interface
-// becomes an owner that releases its reference, whose methods call through
-// the interface's table and throw a failed HRESULT, with its IID beside it.
+// Package windowsapi generates typed Swift for Windows COM interfaces from
+// Microsoft's Win32 metadata. The bindings wrap what Swift's WinSDK module
+// and the bindings' C modules import from the SDK's C headers. An interface
+// Swift calls becomes an owner that releases its reference, whose methods
+// call through the interface's table and throw a failed HRESULT, with its
+// IID beside it. An interface Swift implements becomes a protocol and the
+// table that calls it, filled into the headers' own vtable structure.
 package windowsapi
 
 import (
@@ -64,7 +66,9 @@ type Method struct {
 // Declaration is one COM interface.
 type Declaration struct {
 	Name string
-	GUID [16]byte
+	// Namespace is the metadata's, such as Windows.Win32.System.Ole.
+	Namespace string
+	GUID      [16]byte
 	// Base names the interface this one extends, or is empty for IUnknown's
 	// direct heirs.
 	Base    string
@@ -312,7 +316,7 @@ const unknown = "Windows.Win32.System.Com.IUnknown"
 
 func (c *Catalog) declaration(found definition) (Declaration, string, error) {
 	file := found.metadata
-	declaration := Declaration{Name: found.def.Name.String()}
+	declaration := Declaration{Name: found.def.Name.String(), Namespace: found.def.Namespace.String()}
 	guid, err := c.guid(found)
 	if err != nil {
 		return Declaration{}, "", err
@@ -414,4 +418,118 @@ func (c *Catalog) method(file *winmd.Metadata, index winmd.Index) (Method, error
 		})
 	}
 	return method, nil
+}
+
+// Constant is a value the headers define in a form Swift cannot import,
+// such as an HRESULT a cast defines, or a coclass's CLSID.
+type Constant struct {
+	// Name is the headers' spelling: E_NOINTERFACE, or CLSID_CUIAutomation
+	// for the CUIAutomation coclass.
+	Name string
+	// Swift is the type the binding declares.
+	Swift string
+	// Value is an integer constant's value, and GUID a CLSID's.
+	Value int64
+	GUID  *[16]byte
+}
+
+// Constants resolves each name: a field of a namespace's Apis class, such as
+// Windows.Win32.Foundation.Apis.E_NOINTERFACE, or a coclass, such as
+// Windows.Win32.UI.Accessibility.CUIAutomation. A name may end in :Type to
+// declare an integer under the type the headers use it as.
+func (c *Catalog) Constants(names []string) ([]Constant, error) {
+	var constants []Constant
+	for _, entry := range names {
+		name, as, _ := strings.Cut(entry, ":")
+		constant, err := c.constant(name)
+		if err != nil {
+			return nil, err
+		}
+		if as != "" {
+			constant.Swift = as
+		}
+		constants = append(constants, constant)
+	}
+	return constants, nil
+}
+
+func (c *Catalog) constant(name string) (Constant, error) {
+	if found, ok := c.types[name]; ok {
+		guid, err := c.guid(found)
+		if err != nil {
+			return Constant{}, err
+		}
+		return Constant{Name: "CLSID_" + found.def.Name.String(), Swift: "CLSID", GUID: &guid}, nil
+	}
+	cut := strings.LastIndex(name, ".")
+	if cut < 0 {
+		return Constant{}, fmt.Errorf("constant %s names no class", name)
+	}
+	owner, err := c.lookup(name[:cut])
+	if err != nil {
+		return Constant{}, err
+	}
+	file := owner.metadata
+	for index := range owner.def.FieldList.All() {
+		field, err := file.Tables.Field.At(index)
+		if err != nil {
+			return Constant{}, err
+		}
+		if field.Name.String() != name[cut+1:] {
+			continue
+		}
+		signature, err := file.FieldSignature(field.Signature)
+		if err != nil {
+			return Constant{}, err
+		}
+		resolved, err := c.resolve(file, signature.Type)
+		if err != nil {
+			return Constant{}, fmt.Errorf("%s: %w", name, err)
+		}
+		swift := resolved.Builtin
+		if swift == "" {
+			swift = resolved.Name
+		}
+		for constant, err := range file.Tables.Constant.All() {
+			if err != nil {
+				return Constant{}, err
+			}
+			if constant.Parent.Tag != winmd.HasConstant_Field || constant.Parent.Index != index {
+				continue
+			}
+			value, err := constant.DecodeValue()
+			if err != nil {
+				return Constant{}, fmt.Errorf("%s: %w", name, err)
+			}
+			integer, ok := integral(value)
+			if !ok {
+				return Constant{}, fmt.Errorf("%s is %T, no integer", name, value)
+			}
+			return Constant{Name: field.Name.String(), Swift: swift, Value: integer}, nil
+		}
+		return Constant{}, fmt.Errorf("%s has no value", name)
+	}
+	return Constant{}, fmt.Errorf("no metadata defines %s", name)
+}
+
+func integral(value any) (int64, bool) {
+	switch v := value.(type) {
+	case int8:
+		return int64(v), true
+	case uint8:
+		return int64(v), true
+	case int16:
+		return int64(v), true
+	case uint16:
+		return int64(v), true
+	case int32:
+		return int64(v), true
+	case uint32:
+		return int64(v), true
+	case int64:
+		return v, true
+	case uint64:
+		return int64(v), true
+	}
+	return 0, false
 }

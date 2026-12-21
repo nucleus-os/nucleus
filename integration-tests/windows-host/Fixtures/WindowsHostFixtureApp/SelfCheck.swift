@@ -34,7 +34,8 @@ import Foundation
 import Nucleus
 import NucleusSynchronization
 import WinSDK
-import WindowsHostC
+import WindowsCOM
+import WindowsUI
 
 /// Count distinct targets of one immutable revision only during a withheld
 /// UI response. The render owner calls this after Vulkan accepts the frame.
@@ -479,83 +480,73 @@ final class SelfCheck {
         var created: UnsafeMutableRawPointer?
         guard
             unsafe CoCreateInstance(
-                iid(0xff48_dba4, 0x60ef, 0x4201, (0xaa, 0x87, 0x54, 0x10, 0x3e, 0xef, 0x59, 0x4e)),
-                nil,
-                DWORD(CLSCTX_INPROC_SERVER.rawValue),
-                iid(0x30cb_e57d, 0xd9d0, 0x452a, (0xab, 0x13, 0x7a, 0xc5, 0xac, 0x48, 0x25, 0xee)),
-                &created) >= 0,
-            let automation = unsafe created?.assumingMemoryBound(to: IUIAutomation.self)
+                CLSID_CUIAutomation, nil, DWORD(CLSCTX_INPROC_SERVER.rawValue),
+                UIA.Automation.iid, &created) >= 0,
+            let created = unsafe created
         else { fail("UI Automation is unavailable") }
-        let methods = unsafe automation.pointee.lpVtbl.pointee
-        var root: UnsafeMutablePointer<IUIAutomationElement>?
+        let automation = unsafe UIA.Automation(owning: created)
         guard
-            unsafe methods.ElementFromHandle(automation, HWND(bitPattern: windowAddress), &root)
-                >= 0,
-            let root = unsafe root
+            let root = try? unsafe automation.elementFromHandle(
+                hwnd: UnsafeMutableRawPointer(bitPattern: windowAddress)) ?? nil
         else { fail("UI Automation found no element for the window") }
 
         // A walker over every element. Wine evaluates property conditions
         // only for Boolean and integer-array properties, so the check
         // matches elements itself.
-        var everything: UnsafeMutablePointer<IUIAutomationCondition>?
-        var walker: UnsafeMutablePointer<IUIAutomationTreeWalker>?
-        let conditioned = unsafe methods.CreateTrueCondition(automation, &everything)
-        guard conditioned >= 0, let everything = unsafe everything else {
-            fail("CreateTrueCondition \(String(UInt32(bitPattern: conditioned), radix: 16))")
+        let walker: UIA.AutomationTreeWalker
+        do {
+            guard let everything = try automation.createTrueCondition(),
+                let made = try automation.createTreeWalker(condition: everything)
+            else { fail("UI Automation made no tree walker") }
+            walker = made
+        } catch {
+            fail("the tree walker failed: \(error)")
         }
-        let walking = unsafe methods.CreateTreeWalker(automation, everything, &walker)
-        guard walking >= 0, let walker = unsafe walker else {
-            fail("CreateTreeWalker \(String(UInt32(bitPattern: walking), radix: 16))")
-        }
-        _ = unsafe everything.pointee.lpVtbl.pointee.Release(everything)
 
         /// The first element below `parent`, depth first, that `matches`.
         func find(
-            below parent: UnsafeMutablePointer<IUIAutomationElement>,
-            _ matches: (UnsafeMutablePointer<IUIAutomationElement>) -> Bool
-        ) -> UnsafeMutablePointer<IUIAutomationElement>? {
-            var child: UnsafeMutablePointer<IUIAutomationElement>?
-            _ = unsafe walker.pointee.lpVtbl.pointee.GetFirstChildElement(walker, parent, &child)
-            while let current = unsafe child {
-                if unsafe matches(current) { return unsafe current }
-                if let found = unsafe find(below: current, matches) {
-                    _ = unsafe current.pointee.lpVtbl.pointee.Release(current)
-                    return unsafe found
-                }
-                var next: UnsafeMutablePointer<IUIAutomationElement>?
-                _ = unsafe walker.pointee.lpVtbl.pointee.GetNextSiblingElement(
-                    walker, current, &next)
-                _ = unsafe current.pointee.lpVtbl.pointee.Release(current)
-                unsafe child = next
+            below parent: borrowing UIA.AutomationElement,
+            _ matches: (borrowing UIA.AutomationElement) -> Bool
+        ) -> UIA.AutomationElement? {
+            var child = (try? walker.getFirstChildElement(element: parent)) ?? nil
+            while let current = child.take() {
+                if matches(current) { return current }
+                if let found = find(below: current, matches) { return found }
+                child = (try? walker.getNextSiblingElement(element: current)) ?? nil
             }
             return nil
         }
 
-        func controlType(_ element: UnsafeMutablePointer<IUIAutomationElement>) -> Int32 {
+        func controlType(_ element: borrowing UIA.AutomationElement) -> Int32 {
             var type = Int32(0)
-            _ = unsafe element.pointee.lpVtbl.pointee.get_CurrentControlType(element, &type)
+            _ = try? unsafe element.get_CurrentControlType(retVal: &type)
             return type
         }
 
-        func name(_ element: UnsafeMutablePointer<IUIAutomationElement>) -> String {
+        func name(_ element: borrowing UIA.AutomationElement) -> String {
             var name: BSTR?
-            guard unsafe element.pointee.lpVtbl.pointee.get_CurrentName(element, &name) >= 0,
+            guard (try? unsafe element.get_CurrentName(retVal: &name)) != nil,
                 let name = unsafe name
             else { return "" }
             defer { unsafe SysFreeString(name) }
             return unsafe String(decodingCString: name, as: UTF16.self)
         }
 
-        guard let field = unsafe find(below: root, { unsafe controlType($0) == 50004 }) else {
+        guard find(below: root, { controlType($0) == 50004 }) != nil else {
             fail("UI Automation found no edit control below the window")
         }
-        guard let button = unsafe find(below: root, { unsafe name($0) == "Press" }) else {
+        guard let button = find(below: root, { name($0) == "Press" }) else {
             fail("UI Automation found no element named Press below the window")
         }
         var bounds = RECT()
-        let measured = unsafe button.pointee.lpVtbl.pointee.get_CurrentBoundingRectangle(
-            button, &bounds)
-        guard measured >= 0,
+        let measured: String
+        do {
+            try unsafe button.get_CurrentBoundingRectangle(retVal: &bounds)
+            measured = "measured"
+        } catch {
+            measured = "\(error)"
+        }
+        guard measured == "measured",
             Swift.abs(bounds.left - expected.left) <= 1, Swift.abs(bounds.top - expected.top) <= 1,
             Swift.abs(bounds.right - expected.right) <= 1,
             Swift.abs(bounds.bottom - expected.bottom) <= 1
@@ -563,13 +554,8 @@ final class SelfCheck {
             fail(
                 "the button's bounds are \(bounds.left),\(bounds.top),\(bounds.right),\(bounds.bottom)"
                     + " where it shows at \(expected.left),\(expected.top),\(expected.right),\(expected.bottom)"
-                    + ": \(String(UInt32(bitPattern: measured), radix: 16))")
+                    + ": \(measured)")
         }
-        _ = unsafe button.pointee.lpVtbl.pointee.Release(button)
-        _ = unsafe field.pointee.lpVtbl.pointee.Release(field)
-        _ = unsafe root.pointee.lpVtbl.pointee.Release(root)
-        _ = unsafe walker.pointee.lpVtbl.pointee.Release(walker)
-        _ = unsafe automation.pointee.lpVtbl.pointee.Release(automation)
     }
 
     /// Drag the clipboard's data object to wherever the cursor is, with OLE,
@@ -577,76 +563,23 @@ final class SelfCheck {
     /// OLE has polled it a few times.
     private nonisolated static func dragClipboard() {
         guard OleInitialize(nil) >= 0 else { fail("OLE did not start on the dragging thread") }
-        var data: UnsafeMutablePointer<IDataObject>?
-        guard unsafe OleGetClipboard(&data) >= 0, let data = unsafe data else {
+        var clipboard: UnsafeMutablePointer<IDataObject>?
+        guard unsafe OleGetClipboard(&clipboard) >= 0, let clipboard = unsafe clipboard else {
             fail("the clipboard offers no data object")
         }
+        let data = unsafe COM.DataObject(owning: UnsafeMutableRawPointer(clipboard))
+        let source = unsafe DropSource().interface(OLE.dropSourceTable)
+            .assumingMemoryBound(to: IDropSource.self)
+        defer { _ = unsafe ComIdentity.release(source) }
         var effect = DWORD(0)
-        let source = unsafe UnsafeMutablePointer<IDropSource>(OpaquePointer(dropSource))
-        // DROPEFFECT_COPY.
-        let result = unsafe DoDragDrop(data, source, 1, &effect)
-        // DRAGDROP_S_DROP.
-        guard result == 0x0004_0100, effect == 1 else {
+        // `data` holds the clipboard's reference until the drag ends.
+        let result = unsafe DoDragDrop(clipboard, source, DWORD(DROPEFFECT_COPY), &effect)
+        _ = consume data
+        guard result == DRAGDROP_S_DROP, effect == DWORD(DROPEFFECT_COPY) else {
             fail(
                 "the drag ended with \(String(UInt32(bitPattern: result), radix: 16)), effect \(effect)"
             )
         }
-        // IUnknown::Release, the vtable's third entry: Swift sees the data
-        // object only as a C++ class.
-        let object = UnsafeMutableRawPointer(data)
-        let release = unsafe object.load(as: UnsafeRawPointer.self)
-            .load(
-                fromByteOffset: 2 * MemoryLayout<UnsafeRawPointer>.stride, as: UnsafeRawPointer.self
-            )
-        _ = unsafe unsafeBitCast(
-            release, to: (@convention(c) (UnsafeMutableRawPointer?) -> ULONG).self)(object)
-    }
-
-    /// An `IDropSource` that drops once OLE has asked it a few times. It
-    /// is one static object, so it counts no references.
-    private nonisolated(unsafe) static let dropSource: UnsafeMutableRawPointer = {
-        typealias Unknown = @convention(c) (UnsafeMutableRawPointer?) -> ULONG
-        typealias Query =
-            @convention(c) (
-                UnsafeMutableRawPointer?, UnsafePointer<IID>?,
-                UnsafeMutablePointer<UnsafeMutableRawPointer?>?
-            ) -> HRESULT
-        typealias Continue = @convention(c) (UnsafeMutableRawPointer?, Int32, DWORD) -> HRESULT
-        typealias Feedback = @convention(c) (UnsafeMutableRawPointer?, DWORD) -> HRESULT
-        let query: Query = { this, _, out in
-            // OLE asks only for IUnknown and IDropSource.
-            unsafe out?.pointee = this
-            return S_OK
-        }
-        let reference: Unknown = { _ in 1 }
-        let proceed: Continue = { _, escape, _ in
-            guard escape == 0 else { return 0x0004_0101 }  // DRAGDROP_S_CANCEL
-            unsafe polls += 1
-            return unsafe polls < 6 ? S_OK : 0x0004_0100  // DRAGDROP_S_DROP
-        }
-        let feedback: Feedback = { _, _ in 0x0004_0102 }  // DRAGDROP_S_USEDEFAULTCURSORS
-        let vtable = UnsafeMutablePointer<UnsafeRawPointer>.allocate(capacity: 5)
-        unsafe vtable.initialize(
-            from: [
-                unsafeBitCast(query, to: UnsafeRawPointer.self),
-                unsafeBitCast(reference, to: UnsafeRawPointer.self),
-                unsafeBitCast(reference, to: UnsafeRawPointer.self),
-                unsafeBitCast(proceed, to: UnsafeRawPointer.self),
-                unsafeBitCast(feedback, to: UnsafeRawPointer.self),
-            ], count: 5)
-        let object = UnsafeMutablePointer<UnsafeRawPointer>.allocate(capacity: 1)
-        unsafe object.initialize(to: UnsafeRawPointer(vtable))
-        return UnsafeMutableRawPointer(object)
-    }()
-
-    /// Only the dragging thread counts.
-    private nonisolated(unsafe) static var polls = 0
-
-    private nonisolated static func iid(
-        _ data1: UInt32, _ data2: UInt16, _ data3: UInt16,
-        _ data4: (UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8)
-    ) -> IID {
-        IID(Data1: data1, Data2: data2, Data3: data3, Data4: data4)
     }
 
     /// Text the composition check composes.
@@ -725,4 +658,21 @@ final class SelfCheck {
         FileHandle.standardError.write(Data("self-check failed: \(reason)\n".utf8))
         exit(1)
     }
+}
+
+/// An `IDropSource` that drops once OLE has asked it a few times. Only
+/// the dragging thread calls it.
+nonisolated private final class DropSource: OLE.DropSourceImplementation {
+    let com = ComIdentity([OLE.dropSourceTable])
+    private var polls = 0
+
+    init() { com.bind(self) }
+
+    func queryContinueDrag(fEscapePressed: Bool, grfKeyState: UInt32) -> HRESULT {
+        guard !fEscapePressed else { return DRAGDROP_S_CANCEL }
+        polls += 1
+        return polls < 6 ? S_OK : DRAGDROP_S_DROP
+    }
+
+    func giveFeedback(dwEffect: UInt32) -> HRESULT { DRAGDROP_S_USEDEFAULTCURSORS }
 }

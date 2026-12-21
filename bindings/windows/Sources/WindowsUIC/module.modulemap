@@ -1,0 +1,7 @@
+module WindowsUIC {
+    header "WindowsUIC.h"
+    link "uiautomationcore"
+    link "oleaut32"
+    link "ole32"
+    export *
+}

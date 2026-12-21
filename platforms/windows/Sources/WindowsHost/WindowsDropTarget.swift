@@ -6,17 +6,18 @@
 
 #if os(Windows)
 import NucleusUI
-import WindowsHostC
+import WindowsCOM
 import WindowsTranslation
+import WindowsUI
 import WinSDK
 
 @MainActor
-@safe final class WindowsDropTarget {
+@safe final class WindowsDropTarget: OLE.DropTargetImplementation {
+    nonisolated let com = ComIdentity([OLE.dropTargetTable])
     private let window: HWND
     private weak var scene: WindowScene?
     /// A screen pixel as a scene point.
     private let scenePoint: (POINTL) -> Point
-    private nonisolated(unsafe) let slot: UnsafeMutablePointer<NucleusComSlot>
     /// The entered drag: its formats by content type, and what its source
     /// allows.
     private var formats: [String: UInt32] = [:]
@@ -28,30 +29,76 @@ import WinSDK
         unsafe self.window = window
         self.scene = scene
         self.scenePoint = scenePoint
-        unsafe slot = WindowsCOM.slots([Self.vtable])
-        unsafe WindowsCOM.bind(slot, count: 1, to: self)
-    }
-
-    deinit {
-        unsafe slot.deallocate()
+        com.bind(self)
     }
 
     /// Receive drags. OLE holds a reference until `revoke`.
     func register() -> Bool {
-        let target = unsafe WindowsCOM.interface(slot, of: self)
-        defer { _ = unsafe WindowsCOM.release(target) }
-        return unsafe nucleus_register_drop_target(window, target) >= 0
+        let target = unsafe interface(OLE.dropTargetTable).assumingMemoryBound(
+            to: IDropTarget.self)
+        defer { _ = unsafe ComIdentity.release(target) }
+        return unsafe RegisterDragDrop(window, target) >= 0
     }
 
     func revoke() {
-        unsafe nucleus_revoke_drop_target(window)
+        _ = unsafe RevokeDragDrop(window)
         scene?.cancelDrag()
     }
 
-    // MARK: IDropTarget
+    // MARK: IDropTarget, which OLE calls on the window's thread
 
-    private func enter(_ data: UnsafeMutableRawPointer?) {
-        formats = unsafe data.map { unsafe Self.contentTypes($0) } ?? [:]
+    nonisolated func dragEnter(
+        dataObj: UnsafeMutablePointer<IDataObject>?, grfKeyState: UInt32, pt: POINTL,
+        pdwEffect: UnsafeMutablePointer<UInt32>?
+    ) -> HRESULT {
+        guard let pdwEffect = unsafe pdwEffect else { return E_POINTER }
+        let offered = unsafe pdwEffect.pointee
+        let formats =
+            unsafe dataObj.map { unsafe Self.contentTypes(UnsafeMutableRawPointer($0)) } ?? [:]
+        unsafe pdwEffect.pointee = MainActor.assumeIsolated {
+            enter(formats)
+            return begin(grfKeyState, at: pt, effect: offered)
+        }
+        return S_OK
+    }
+
+    nonisolated func dragOver(
+        grfKeyState: UInt32, pt: POINTL, pdwEffect: UnsafeMutablePointer<UInt32>?
+    ) -> HRESULT {
+        guard let pdwEffect = unsafe pdwEffect else { return E_POINTER }
+        unsafe pdwEffect.pointee = MainActor.assumeIsolated { over(keys: grfKeyState, at: pt) }
+        return S_OK
+    }
+
+    nonisolated func dragLeave() -> HRESULT {
+        MainActor.assumeIsolated { leave() }
+        return S_OK
+    }
+
+    nonisolated func drop(
+        dataObj: UnsafeMutablePointer<IDataObject>?, grfKeyState: UInt32, pt: POINTL,
+        pdwEffect: UnsafeMutablePointer<UInt32>?
+    ) -> HRESULT {
+        guard let pdwEffect = unsafe pdwEffect else { return E_POINTER }
+        guard let dataObj = unsafe dataObj else {
+            MainActor.assumeIsolated { leave() }
+            unsafe pdwEffect.pointee = 0
+            return S_OK
+        }
+        // OLE calls on the window's thread; the address crosses into its
+        // actor, which takes its own reference.
+        let address = Int(bitPattern: dataObj)
+        unsafe pdwEffect.pointee = MainActor.assumeIsolated {
+            let data = unsafe COM.DataObject(
+                retaining: UnsafeMutableRawPointer(bitPattern: address)!)
+            return drop(
+                read: { format in Self.read(data, format: format) }, keys: grfKeyState, at: pt)
+        }
+        return S_OK
+    }
+
+    private func enter(_ formats: [String: UInt32]) {
+        self.formats = formats
         payloads = [:]
     }
 
@@ -67,8 +114,9 @@ import WinSDK
         payloads = [:]
     }
 
-    private func drop(_ data: UnsafeMutableRawPointer?, keys: UInt32, at point: POINTL) -> UInt32 {
-        guard let data = unsafe data, let scene else { return 0 }
+    /// Drop what `read` reads of the chosen format.
+    private func drop(read: (UInt32) -> [UInt8]?, keys: UInt32, at point: POINTL) -> UInt32 {
+        guard let scene else { return 0 }
         let location = scenePoint(point)
         let proposal = scene.updateDrag(at: location)
         let effect = WindowsDragDrop.effect(proposal?.operation, allowed: allowed, keys: keys)
@@ -76,13 +124,10 @@ import WinSDK
             leave()
             return 0
         }
-        var size: SIZE_T = 0
-        guard let bytes = unsafe nucleus_data_read(data, format, &size) else {
+        guard let read = read(format) else {
             leave()
             return 0
         }
-        let read = unsafe Array(UnsafeRawBufferPointer(start: bytes, count: Int(size)))
-        unsafe nucleus_data_free(bytes)
         payloads[proposal.contentType] = WindowsDragDrop.payload(
             read, contentType: proposal.contentType)
         Task { _ = await scene.drop(at: location) }
@@ -114,92 +159,56 @@ import WinSDK
 
     private enum DropFailure: Error { case unread }
 
-    /// The content types `data` offers, by the format that carries each.
-    private static func contentTypes(_ data: UnsafeMutableRawPointer) -> [String: UInt32] {
-        var offered = [UInt32](repeating: 0, count: 64)
-        let count = unsafe Int(nucleus_data_formats(data, &offered, Int32(offered.count)))
+    /// The content types `data` offers in global memory, by the format that
+    /// carries each.
+    private nonisolated static func contentTypes(_ raw: UnsafeMutableRawPointer) -> [String: UInt32]
+    {
+        let data = unsafe COM.DataObject(retaining: raw)
+        guard let offered = try? data.enumFormatEtc(dwDirection: UInt32(DATADIR_GET.rawValue))
+        else { return [:] }
         var types: [String: UInt32] = [:]
-        for format in offered.prefix(min(count, offered.count)) {
-            if let type = WindowsDragDrop.contentType(format: format, name: name(of: format)) {
-                types[type] = types[type] ?? format
+        var format = unsafe FORMATETC()
+        var fetched: UInt32 = 0
+        while (try? unsafe offered.next(celt: 1, rgelt: &format, pceltFetched: &fetched)) != nil,
+            fetched == 1
+        {
+            if let device = unsafe format.ptd { unsafe CoTaskMemFree(device) }
+            guard unsafe format.tymed & UInt32(TYMED_HGLOBAL.rawValue) != 0,
+                unsafe format.dwAspect == UInt32(DVASPECT_CONTENT.rawValue)
+            else { continue }
+            let clipboard = UInt32(unsafe format.cfFormat)
+            if let type = WindowsDragDrop.contentType(format: clipboard, name: name(of: clipboard))
+            {
+                types[type] = types[type] ?? clipboard
             }
         }
         return types
     }
 
-    private static func name(of format: UInt32) -> String? {
+    /// A copy of what `data` holds in `format` in global memory.
+    private nonisolated static func read(_ data: borrowing COM.DataObject, format: UInt32)
+        -> [UInt8]?
+    {
+        var request = unsafe FORMATETC(
+            cfFormat: CLIPFORMAT(truncatingIfNeeded: format), ptd: nil,
+            dwAspect: UInt32(DVASPECT_CONTENT.rawValue), lindex: -1,
+            tymed: UInt32(TYMED_HGLOBAL.rawValue))
+        var medium = unsafe STGMEDIUM()
+        guard (try? unsafe data.getData(pformatetcIn: &request, pmedium: &medium)) != nil else {
+            return nil
+        }
+        defer { unsafe ReleaseStgMedium(&medium) }
+        guard unsafe medium.tymed == UInt32(TYMED_HGLOBAL.rawValue),
+            let global = unsafe medium.hGlobal, let bytes = unsafe GlobalLock(global)
+        else { return nil }
+        defer { _ = unsafe GlobalUnlock(global) }
+        return unsafe Array(UnsafeRawBufferPointer(start: bytes, count: Int(GlobalSize(global))))
+    }
+
+    private nonisolated static func name(of format: UInt32) -> String? {
         var name = [UInt16](repeating: 0, count: 256)
         let length = unsafe GetClipboardFormatNameW(format, &name, Int32(name.count))
         return length > 0 ? String(decoding: name.prefix(Int(length)), as: UTF16.self) : nil
-    }
-
-    // MARK: Vtable
-
-    private nonisolated static let dropTargetID = WindowsCOM.iid(
-        0x0000_0122, 0, 0, (0xC0, 0, 0, 0, 0, 0, 0, 0x46))
-
-    private nonisolated static func this(_ interface: UnsafeMutableRawPointer?) -> WindowsDropTarget
-    {
-        unsafe WindowsCOM.owner(interface, as: WindowsDropTarget.self)
-    }
-
-    private nonisolated(unsafe) static let vtable = unsafe makeVtable()
-
-    private nonisolated static func makeVtable() -> UnsafeRawPointer {
-        unsafe WindowsCOM.vtable(
-            NucleusDropTargetVtbl(
-                QueryInterface: { this, identifier, out in
-                    guard let out = unsafe out, let identifier = unsafe identifier else {
-                        return WindowsCOM.E_POINTER
-                    }
-                    let wanted = unsafe identifier.pointee
-                    guard
-                        WindowsCOM.same(wanted, WindowsCOM.unknownID)
-                            || WindowsCOM.same(wanted, WindowsDropTarget.dropTargetID)
-                    else {
-                        unsafe out.pointee = nil
-                        return WindowsCOM.E_NOINTERFACE
-                    }
-                    _ = unsafe WindowsCOM.addRef(this)
-                    unsafe out.pointee = this
-                    return S_OK
-                },
-                AddRef: { unsafe WindowsCOM.addRef($0) },
-                Release: { unsafe WindowsCOM.release($0) },
-                DragEnter: { this, data, keys, point, effect in
-                    guard let effect = unsafe effect else { return WindowsCOM.E_POINTER }
-                    let offered = unsafe effect.pointee
-                    let target = unsafe WindowsDropTarget.this(this)
-                    let data = Int(bitPattern: data)
-                    unsafe effect.pointee = MainActor.assumeIsolated {
-                        unsafe target.enter(UnsafeMutableRawPointer(bitPattern: data))
-                        return target.begin(keys, at: point, effect: offered)
-                    }
-                    return S_OK
-                },
-                DragOver: { this, keys, point, effect in
-                    guard let effect = unsafe effect else { return WindowsCOM.E_POINTER }
-                    let target = unsafe WindowsDropTarget.this(this)
-                    unsafe effect.pointee = MainActor.assumeIsolated {
-                        target.over(keys: keys, at: point)
-                    }
-                    return S_OK
-                },
-                DragLeave: { this in
-                    let target = unsafe WindowsDropTarget.this(this)
-                    MainActor.assumeIsolated { target.leave() }
-                    return S_OK
-                },
-                Drop: { this, data, keys, point, effect in
-                    guard let effect = unsafe effect else { return WindowsCOM.E_POINTER }
-                    let target = unsafe WindowsDropTarget.this(this)
-                    let data = Int(bitPattern: data)
-                    unsafe effect.pointee = MainActor.assumeIsolated {
-                        unsafe target.drop(
-                            UnsafeMutableRawPointer(bitPattern: data), keys: keys, at: point)
-                    }
-                    return S_OK
-                }))
     }
 }
 #endif

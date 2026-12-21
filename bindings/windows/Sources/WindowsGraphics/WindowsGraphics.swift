@@ -8,24 +8,31 @@ package import WinSDK
 package import WinSDK.DirectX.Direct3D11
 package import WinSDK.DirectX.Direct3D12
 package import WinSDK.DirectX._DXGI
+package import WindowsCOM
 
-/// The D3D12 interfaces' owners.
+/// The D3D12 interfaces.
 package enum D3D12 {}
 
-/// The D3D interfaces' owners.
+/// The D3D interfaces.
 package enum D3D {}
 
-/// The DXGI interfaces' owners.
+/// The DXGI interfaces.
 package enum DXGI {}
 
 extension D3D12 {
     /// Owns one reference to an `ID3D12Debug`.
     @safe package struct Debug: ComInterface, ~Copyable {
-        package static let iid = IID(Data1: 0x344488b7, Data2: 0x6846, Data3: 0x474b, Data4: (0xb9, 0x89, 0xf0, 0x27, 0x44, 0x82, 0x45, 0xe0))
+        package static let iid = GUID(Data1: 0x344488b7, Data2: 0x6846, Data3: 0x474b, Data4: (0xb9, 0x89, 0xf0, 0x27, 0x44, 0x82, 0x45, 0xe0))
         package let pointer: UnsafeMutablePointer<ID3D12Debug>
 
         package init(owning raw: UnsafeMutableRawPointer) {
             unsafe pointer = raw.assumingMemoryBound(to: ID3D12Debug.self)
+        }
+
+        /// Takes a reference of its own to an interface pointer that COM lends.
+        package init(retaining raw: UnsafeMutableRawPointer) {
+            unsafe self.init(owning: raw)
+            _ = unsafe pointer.pointee.lpVtbl.pointee.AddRef(pointer)
         }
 
         deinit { _ = unsafe pointer.pointee.lpVtbl.pointee.Release(pointer) }
@@ -42,11 +49,17 @@ extension D3D12 {
 extension D3D12 {
     /// Owns one reference to an `ID3D12InfoQueue`.
     @safe package struct InfoQueue: ComInterface, ~Copyable {
-        package static let iid = IID(Data1: 0x0742a90b, Data2: 0xc387, Data3: 0x483f, Data4: (0xb9, 0x46, 0x30, 0xa7, 0xe4, 0xe6, 0x14, 0x58))
+        package static let iid = GUID(Data1: 0x0742a90b, Data2: 0xc387, Data3: 0x483f, Data4: (0xb9, 0x46, 0x30, 0xa7, 0xe4, 0xe6, 0x14, 0x58))
         package let pointer: UnsafeMutablePointer<ID3D12InfoQueue>
 
         package init(owning raw: UnsafeMutableRawPointer) {
             unsafe pointer = raw.assumingMemoryBound(to: ID3D12InfoQueue.self)
+        }
+
+        /// Takes a reference of its own to an interface pointer that COM lends.
+        package init(retaining raw: UnsafeMutableRawPointer) {
+            unsafe self.init(owning: raw)
+            _ = unsafe pointer.pointee.lpVtbl.pointee.AddRef(pointer)
         }
 
         deinit { _ = unsafe pointer.pointee.lpVtbl.pointee.Release(pointer) }
@@ -250,11 +263,17 @@ extension D3D12 {
 extension D3D12 {
     /// Owns one reference to an `ID3D12Object`.
     @safe package struct Object: ComInterface, ~Copyable {
-        package static let iid = IID(Data1: 0xc4fec28f, Data2: 0x7966, Data3: 0x4e95, Data4: (0x9f, 0x94, 0xf4, 0x31, 0xcb, 0x56, 0xc3, 0xb8))
+        package static let iid = GUID(Data1: 0xc4fec28f, Data2: 0x7966, Data3: 0x4e95, Data4: (0x9f, 0x94, 0xf4, 0x31, 0xcb, 0x56, 0xc3, 0xb8))
         package let pointer: UnsafeMutablePointer<ID3D12Object>
 
         package init(owning raw: UnsafeMutableRawPointer) {
             unsafe pointer = raw.assumingMemoryBound(to: ID3D12Object.self)
+        }
+
+        /// Takes a reference of its own to an interface pointer that COM lends.
+        package init(retaining raw: UnsafeMutableRawPointer) {
+            unsafe self.init(owning: raw)
+            _ = unsafe pointer.pointee.lpVtbl.pointee.AddRef(pointer)
         }
 
         deinit { _ = unsafe pointer.pointee.lpVtbl.pointee.Release(pointer) }
@@ -290,11 +309,17 @@ extension D3D12 {
 extension D3D12 {
     /// Owns one reference to an `ID3D12Device`.
     @safe package struct Device: ComInterface, ~Copyable {
-        package static let iid = IID(Data1: 0x189819f1, Data2: 0x1db6, Data3: 0x4b57, Data4: (0xbe, 0x54, 0x18, 0x21, 0x33, 0x9b, 0x85, 0xf7))
+        package static let iid = GUID(Data1: 0x189819f1, Data2: 0x1db6, Data3: 0x4b57, Data4: (0xbe, 0x54, 0x18, 0x21, 0x33, 0x9b, 0x85, 0xf7))
         package let pointer: UnsafeMutablePointer<ID3D12Device>
 
         package init(owning raw: UnsafeMutableRawPointer) {
             unsafe pointer = raw.assumingMemoryBound(to: ID3D12Device.self)
+        }
+
+        /// Takes a reference of its own to an interface pointer that COM lends.
+        package init(retaining raw: UnsafeMutableRawPointer) {
+            unsafe self.init(owning: raw)
+            _ = unsafe pointer.pointee.lpVtbl.pointee.AddRef(pointer)
         }
 
         deinit { _ = unsafe pointer.pointee.lpVtbl.pointee.Release(pointer) }
@@ -614,11 +639,17 @@ extension D3D12 {
 extension D3D12 {
     /// Owns one reference to an `ID3D12Device1`.
     @safe package struct Device1: ComInterface, ~Copyable {
-        package static let iid = IID(Data1: 0x77acce80, Data2: 0x638e, Data3: 0x4e65, Data4: (0x88, 0x95, 0xc1, 0xf2, 0x33, 0x86, 0x86, 0x3e))
+        package static let iid = GUID(Data1: 0x77acce80, Data2: 0x638e, Data3: 0x4e65, Data4: (0x88, 0x95, 0xc1, 0xf2, 0x33, 0x86, 0x86, 0x3e))
         package let pointer: UnsafeMutablePointer<ID3D12Device1>
 
         package init(owning raw: UnsafeMutableRawPointer) {
             unsafe pointer = raw.assumingMemoryBound(to: ID3D12Device1.self)
+        }
+
+        /// Takes a reference of its own to an interface pointer that COM lends.
+        package init(retaining raw: UnsafeMutableRawPointer) {
+            unsafe self.init(owning: raw)
+            _ = unsafe pointer.pointee.lpVtbl.pointee.AddRef(pointer)
         }
 
         deinit { _ = unsafe pointer.pointee.lpVtbl.pointee.Release(pointer) }
@@ -959,11 +990,17 @@ extension D3D12 {
 extension D3D12 {
     /// Owns one reference to an `ID3D12Device2`.
     @safe package struct Device2: ComInterface, ~Copyable {
-        package static let iid = IID(Data1: 0x30baa41e, Data2: 0xb15b, Data3: 0x475c, Data4: (0xa0, 0xbb, 0x1a, 0xf5, 0xc5, 0xb6, 0x43, 0x28))
+        package static let iid = GUID(Data1: 0x30baa41e, Data2: 0xb15b, Data3: 0x475c, Data4: (0xa0, 0xbb, 0x1a, 0xf5, 0xc5, 0xb6, 0x43, 0x28))
         package let pointer: UnsafeMutablePointer<ID3D12Device2>
 
         package init(owning raw: UnsafeMutableRawPointer) {
             unsafe pointer = raw.assumingMemoryBound(to: ID3D12Device2.self)
+        }
+
+        /// Takes a reference of its own to an interface pointer that COM lends.
+        package init(retaining raw: UnsafeMutableRawPointer) {
+            unsafe self.init(owning: raw)
+            _ = unsafe pointer.pointee.lpVtbl.pointee.AddRef(pointer)
         }
 
         deinit { _ = unsafe pointer.pointee.lpVtbl.pointee.Release(pointer) }
@@ -1315,11 +1352,17 @@ extension D3D12 {
 extension D3D12 {
     /// Owns one reference to an `ID3D12Device3`.
     @safe package struct Device3: ComInterface, ~Copyable {
-        package static let iid = IID(Data1: 0x81dadc15, Data2: 0x2bad, Data3: 0x4392, Data4: (0x93, 0xc5, 0x10, 0x13, 0x45, 0xc4, 0xaa, 0x98))
+        package static let iid = GUID(Data1: 0x81dadc15, Data2: 0x2bad, Data3: 0x4392, Data4: (0x93, 0xc5, 0x10, 0x13, 0x45, 0xc4, 0xaa, 0x98))
         package let pointer: UnsafeMutablePointer<ID3D12Device3>
 
         package init(owning raw: UnsafeMutableRawPointer) {
             unsafe pointer = raw.assumingMemoryBound(to: ID3D12Device3.self)
+        }
+
+        /// Takes a reference of its own to an interface pointer that COM lends.
+        package init(retaining raw: UnsafeMutableRawPointer) {
+            unsafe self.init(owning: raw)
+            _ = unsafe pointer.pointee.lpVtbl.pointee.AddRef(pointer)
         }
 
         deinit { _ = unsafe pointer.pointee.lpVtbl.pointee.Release(pointer) }
@@ -1695,11 +1738,17 @@ extension D3D12 {
 extension D3D12 {
     /// Owns one reference to an `ID3D12Device4`.
     @safe package struct Device4: ComInterface, ~Copyable {
-        package static let iid = IID(Data1: 0xe865df17, Data2: 0xa9ee, Data3: 0x46f9, Data4: (0xa4, 0x63, 0x30, 0x98, 0x31, 0x5a, 0xa2, 0xe5))
+        package static let iid = GUID(Data1: 0xe865df17, Data2: 0xa9ee, Data3: 0x46f9, Data4: (0xa4, 0x63, 0x30, 0x98, 0x31, 0x5a, 0xa2, 0xe5))
         package let pointer: UnsafeMutablePointer<ID3D12Device4>
 
         package init(owning raw: UnsafeMutableRawPointer) {
             unsafe pointer = raw.assumingMemoryBound(to: ID3D12Device4.self)
+        }
+
+        /// Takes a reference of its own to an interface pointer that COM lends.
+        package init(retaining raw: UnsafeMutableRawPointer) {
+            unsafe self.init(owning: raw)
+            _ = unsafe pointer.pointee.lpVtbl.pointee.AddRef(pointer)
         }
 
         deinit { _ = unsafe pointer.pointee.lpVtbl.pointee.Release(pointer) }
@@ -2137,11 +2186,17 @@ extension D3D12 {
 extension D3D12 {
     /// Owns one reference to an `ID3D12Device5`.
     @safe package struct Device5: ComInterface, ~Copyable {
-        package static let iid = IID(Data1: 0x8b4f173b, Data2: 0x2fea, Data3: 0x4b80, Data4: (0x8f, 0x58, 0x43, 0x07, 0x19, 0x1a, 0xb9, 0x5d))
+        package static let iid = GUID(Data1: 0x8b4f173b, Data2: 0x2fea, Data3: 0x4b80, Data4: (0x8f, 0x58, 0x43, 0x07, 0x19, 0x1a, 0xb9, 0x5d))
         package let pointer: UnsafeMutablePointer<ID3D12Device5>
 
         package init(owning raw: UnsafeMutableRawPointer) {
             unsafe pointer = raw.assumingMemoryBound(to: ID3D12Device5.self)
+        }
+
+        /// Takes a reference of its own to an interface pointer that COM lends.
+        package init(retaining raw: UnsafeMutableRawPointer) {
+            unsafe self.init(owning: raw)
+            _ = unsafe pointer.pointee.lpVtbl.pointee.AddRef(pointer)
         }
 
         deinit { _ = unsafe pointer.pointee.lpVtbl.pointee.Release(pointer) }
@@ -2639,11 +2694,17 @@ extension D3D12 {
 extension D3D12 {
     /// Owns one reference to an `ID3D12DeviceChild`.
     @safe package struct DeviceChild: ComInterface, ~Copyable {
-        package static let iid = IID(Data1: 0x905db94b, Data2: 0xa00c, Data3: 0x4140, Data4: (0x9d, 0xf5, 0x2b, 0x64, 0xca, 0x9e, 0xa3, 0x57))
+        package static let iid = GUID(Data1: 0x905db94b, Data2: 0xa00c, Data3: 0x4140, Data4: (0x9d, 0xf5, 0x2b, 0x64, 0xca, 0x9e, 0xa3, 0x57))
         package let pointer: UnsafeMutablePointer<ID3D12DeviceChild>
 
         package init(owning raw: UnsafeMutableRawPointer) {
             unsafe pointer = raw.assumingMemoryBound(to: ID3D12DeviceChild.self)
+        }
+
+        /// Takes a reference of its own to an interface pointer that COM lends.
+        package init(retaining raw: UnsafeMutableRawPointer) {
+            unsafe self.init(owning: raw)
+            _ = unsafe pointer.pointee.lpVtbl.pointee.AddRef(pointer)
         }
 
         deinit { _ = unsafe pointer.pointee.lpVtbl.pointee.Release(pointer) }
@@ -2688,11 +2749,17 @@ extension D3D12 {
 extension D3D12 {
     /// Owns one reference to an `ID3D12Pageable`.
     @safe package struct Pageable: ComInterface, ~Copyable {
-        package static let iid = IID(Data1: 0x63ee58fb, Data2: 0x1268, Data3: 0x4835, Data4: (0x86, 0xda, 0xf0, 0x08, 0xce, 0x62, 0xf0, 0xd6))
+        package static let iid = GUID(Data1: 0x63ee58fb, Data2: 0x1268, Data3: 0x4835, Data4: (0x86, 0xda, 0xf0, 0x08, 0xce, 0x62, 0xf0, 0xd6))
         package let pointer: UnsafeMutablePointer<ID3D12Pageable>
 
         package init(owning raw: UnsafeMutableRawPointer) {
             unsafe pointer = raw.assumingMemoryBound(to: ID3D12Pageable.self)
+        }
+
+        /// Takes a reference of its own to an interface pointer that COM lends.
+        package init(retaining raw: UnsafeMutableRawPointer) {
+            unsafe self.init(owning: raw)
+            _ = unsafe pointer.pointee.lpVtbl.pointee.AddRef(pointer)
         }
 
         deinit { _ = unsafe pointer.pointee.lpVtbl.pointee.Release(pointer) }
@@ -2737,11 +2804,17 @@ extension D3D12 {
 extension D3D12 {
     /// Owns one reference to an `ID3D12CommandQueue`.
     @safe package struct CommandQueue: ComInterface, ~Copyable {
-        package static let iid = IID(Data1: 0x0ec870a6, Data2: 0x5d7e, Data3: 0x4c22, Data4: (0x8c, 0xfc, 0x5b, 0xaa, 0xe0, 0x76, 0x16, 0xed))
+        package static let iid = GUID(Data1: 0x0ec870a6, Data2: 0x5d7e, Data3: 0x4c22, Data4: (0x8c, 0xfc, 0x5b, 0xaa, 0xe0, 0x76, 0x16, 0xed))
         package let pointer: UnsafeMutablePointer<ID3D12CommandQueue>
 
         package init(owning raw: UnsafeMutableRawPointer) {
             unsafe pointer = raw.assumingMemoryBound(to: ID3D12CommandQueue.self)
+        }
+
+        /// Takes a reference of its own to an interface pointer that COM lends.
+        package init(retaining raw: UnsafeMutableRawPointer) {
+            unsafe self.init(owning: raw)
+            _ = unsafe pointer.pointee.lpVtbl.pointee.AddRef(pointer)
         }
 
         deinit { _ = unsafe pointer.pointee.lpVtbl.pointee.Release(pointer) }
@@ -2853,11 +2926,17 @@ extension D3D12 {
 extension D3D12 {
     /// Owns one reference to an `ID3D12CommandAllocator`.
     @safe package struct CommandAllocator: ComInterface, ~Copyable {
-        package static let iid = IID(Data1: 0x6102dee4, Data2: 0xaf59, Data3: 0x4b09, Data4: (0xb9, 0x99, 0xb4, 0x4d, 0x73, 0xf0, 0x9b, 0x24))
+        package static let iid = GUID(Data1: 0x6102dee4, Data2: 0xaf59, Data3: 0x4b09, Data4: (0xb9, 0x99, 0xb4, 0x4d, 0x73, 0xf0, 0x9b, 0x24))
         package let pointer: UnsafeMutablePointer<ID3D12CommandAllocator>
 
         package init(owning raw: UnsafeMutableRawPointer) {
             unsafe pointer = raw.assumingMemoryBound(to: ID3D12CommandAllocator.self)
+        }
+
+        /// Takes a reference of its own to an interface pointer that COM lends.
+        package init(retaining raw: UnsafeMutableRawPointer) {
+            unsafe self.init(owning: raw)
+            _ = unsafe pointer.pointee.lpVtbl.pointee.AddRef(pointer)
         }
 
         deinit { _ = unsafe pointer.pointee.lpVtbl.pointee.Release(pointer) }
@@ -2908,11 +2987,17 @@ extension D3D12 {
 extension D3D12 {
     /// Owns one reference to an `ID3D12CommandList`.
     @safe package struct CommandList: ComInterface, ~Copyable {
-        package static let iid = IID(Data1: 0x7116d91c, Data2: 0xe7e4, Data3: 0x47ce, Data4: (0xb8, 0xc6, 0xec, 0x81, 0x68, 0xf4, 0x37, 0xe5))
+        package static let iid = GUID(Data1: 0x7116d91c, Data2: 0xe7e4, Data3: 0x47ce, Data4: (0xb8, 0xc6, 0xec, 0x81, 0x68, 0xf4, 0x37, 0xe5))
         package let pointer: UnsafeMutablePointer<ID3D12CommandList>
 
         package init(owning raw: UnsafeMutableRawPointer) {
             unsafe pointer = raw.assumingMemoryBound(to: ID3D12CommandList.self)
+        }
+
+        /// Takes a reference of its own to an interface pointer that COM lends.
+        package init(retaining raw: UnsafeMutableRawPointer) {
+            unsafe self.init(owning: raw)
+            _ = unsafe pointer.pointee.lpVtbl.pointee.AddRef(pointer)
         }
 
         deinit { _ = unsafe pointer.pointee.lpVtbl.pointee.Release(pointer) }
@@ -2962,11 +3047,17 @@ extension D3D12 {
 extension D3D12 {
     /// Owns one reference to an `ID3D12GraphicsCommandList`.
     @safe package struct GraphicsCommandList: ComInterface, ~Copyable {
-        package static let iid = IID(Data1: 0x5b160d0f, Data2: 0xac1b, Data3: 0x4185, Data4: (0x8b, 0xa8, 0xb3, 0xae, 0x42, 0xa5, 0xa4, 0x55))
+        package static let iid = GUID(Data1: 0x5b160d0f, Data2: 0xac1b, Data3: 0x4185, Data4: (0x8b, 0xa8, 0xb3, 0xae, 0x42, 0xa5, 0xa4, 0x55))
         package let pointer: UnsafeMutablePointer<ID3D12GraphicsCommandList>
 
         package init(owning raw: UnsafeMutableRawPointer) {
             unsafe pointer = raw.assumingMemoryBound(to: ID3D12GraphicsCommandList.self)
+        }
+
+        /// Takes a reference of its own to an interface pointer that COM lends.
+        package init(retaining raw: UnsafeMutableRawPointer) {
+            unsafe self.init(owning: raw)
+            _ = unsafe pointer.pointee.lpVtbl.pointee.AddRef(pointer)
         }
 
         deinit { _ = unsafe pointer.pointee.lpVtbl.pointee.Release(pointer) }
@@ -3281,11 +3372,17 @@ extension D3D12 {
 extension D3D12 {
     /// Owns one reference to an `ID3D12Fence`.
     @safe package struct Fence: ComInterface, ~Copyable {
-        package static let iid = IID(Data1: 0x0a753dcf, Data2: 0xc4d8, Data3: 0x4b91, Data4: (0xad, 0xf6, 0xbe, 0x5a, 0x60, 0xd9, 0x5a, 0x76))
+        package static let iid = GUID(Data1: 0x0a753dcf, Data2: 0xc4d8, Data3: 0x4b91, Data4: (0xad, 0xf6, 0xbe, 0x5a, 0x60, 0xd9, 0x5a, 0x76))
         package let pointer: UnsafeMutablePointer<ID3D12Fence>
 
         package init(owning raw: UnsafeMutableRawPointer) {
             unsafe pointer = raw.assumingMemoryBound(to: ID3D12Fence.self)
+        }
+
+        /// Takes a reference of its own to an interface pointer that COM lends.
+        package init(retaining raw: UnsafeMutableRawPointer) {
+            unsafe self.init(owning: raw)
+            _ = unsafe pointer.pointee.lpVtbl.pointee.AddRef(pointer)
         }
 
         deinit { _ = unsafe pointer.pointee.lpVtbl.pointee.Release(pointer) }
@@ -3347,11 +3444,17 @@ extension D3D12 {
 extension D3D12 {
     /// Owns one reference to an `ID3D12Resource`.
     @safe package struct Resource: ComInterface, ~Copyable {
-        package static let iid = IID(Data1: 0x696442be, Data2: 0xa72e, Data3: 0x4059, Data4: (0xbc, 0x79, 0x5b, 0x5c, 0x98, 0x04, 0x0f, 0xad))
+        package static let iid = GUID(Data1: 0x696442be, Data2: 0xa72e, Data3: 0x4059, Data4: (0xbc, 0x79, 0x5b, 0x5c, 0x98, 0x04, 0x0f, 0xad))
         package let pointer: UnsafeMutablePointer<ID3D12Resource>
 
         package init(owning raw: UnsafeMutableRawPointer) {
             unsafe pointer = raw.assumingMemoryBound(to: ID3D12Resource.self)
+        }
+
+        /// Takes a reference of its own to an interface pointer that COM lends.
+        package init(retaining raw: UnsafeMutableRawPointer) {
+            unsafe self.init(owning: raw)
+            _ = unsafe pointer.pointee.lpVtbl.pointee.AddRef(pointer)
         }
 
         deinit { _ = unsafe pointer.pointee.lpVtbl.pointee.Release(pointer) }
@@ -3437,11 +3540,17 @@ extension D3D12 {
 extension D3D12 {
     /// Owns one reference to an `ID3D12DescriptorHeap`.
     @safe package struct DescriptorHeap: ComInterface, ~Copyable {
-        package static let iid = IID(Data1: 0x8efb471d, Data2: 0x616c, Data3: 0x4f49, Data4: (0x90, 0xf7, 0x12, 0x7b, 0xb7, 0x63, 0xfa, 0x51))
+        package static let iid = GUID(Data1: 0x8efb471d, Data2: 0x616c, Data3: 0x4f49, Data4: (0x90, 0xf7, 0x12, 0x7b, 0xb7, 0x63, 0xfa, 0x51))
         package let pointer: UnsafeMutablePointer<ID3D12DescriptorHeap>
 
         package init(owning raw: UnsafeMutableRawPointer) {
             unsafe pointer = raw.assumingMemoryBound(to: ID3D12DescriptorHeap.self)
+        }
+
+        /// Takes a reference of its own to an interface pointer that COM lends.
+        package init(retaining raw: UnsafeMutableRawPointer) {
+            unsafe self.init(owning: raw)
+            _ = unsafe pointer.pointee.lpVtbl.pointee.AddRef(pointer)
         }
 
         deinit { _ = unsafe pointer.pointee.lpVtbl.pointee.Release(pointer) }
@@ -3507,11 +3616,17 @@ extension D3D12 {
 extension D3D12 {
     /// Owns one reference to an `ID3D12RootSignature`.
     @safe package struct RootSignature: ComInterface, ~Copyable {
-        package static let iid = IID(Data1: 0xc54a6b66, Data2: 0x72df, Data3: 0x4ee8, Data4: (0x8b, 0xe5, 0xa9, 0x46, 0xa1, 0x42, 0x92, 0x14))
+        package static let iid = GUID(Data1: 0xc54a6b66, Data2: 0x72df, Data3: 0x4ee8, Data4: (0x8b, 0xe5, 0xa9, 0x46, 0xa1, 0x42, 0x92, 0x14))
         package let pointer: UnsafeMutablePointer<ID3D12RootSignature>
 
         package init(owning raw: UnsafeMutableRawPointer) {
             unsafe pointer = raw.assumingMemoryBound(to: ID3D12RootSignature.self)
+        }
+
+        /// Takes a reference of its own to an interface pointer that COM lends.
+        package init(retaining raw: UnsafeMutableRawPointer) {
+            unsafe self.init(owning: raw)
+            _ = unsafe pointer.pointee.lpVtbl.pointee.AddRef(pointer)
         }
 
         deinit { _ = unsafe pointer.pointee.lpVtbl.pointee.Release(pointer) }
@@ -3556,11 +3671,17 @@ extension D3D12 {
 extension D3D12 {
     /// Owns one reference to an `ID3D12PipelineState`.
     @safe package struct PipelineState: ComInterface, ~Copyable {
-        package static let iid = IID(Data1: 0x765a30f3, Data2: 0xf624, Data3: 0x4c6f, Data4: (0xa8, 0x28, 0xac, 0xe9, 0x48, 0x62, 0x24, 0x45))
+        package static let iid = GUID(Data1: 0x765a30f3, Data2: 0xf624, Data3: 0x4c6f, Data4: (0xa8, 0x28, 0xac, 0xe9, 0x48, 0x62, 0x24, 0x45))
         package let pointer: UnsafeMutablePointer<ID3D12PipelineState>
 
         package init(owning raw: UnsafeMutableRawPointer) {
             unsafe pointer = raw.assumingMemoryBound(to: ID3D12PipelineState.self)
+        }
+
+        /// Takes a reference of its own to an interface pointer that COM lends.
+        package init(retaining raw: UnsafeMutableRawPointer) {
+            unsafe self.init(owning: raw)
+            _ = unsafe pointer.pointee.lpVtbl.pointee.AddRef(pointer)
         }
 
         deinit { _ = unsafe pointer.pointee.lpVtbl.pointee.Release(pointer) }
@@ -3613,11 +3734,17 @@ extension D3D12 {
 extension D3D12 {
     /// Owns one reference to an `ID3D12QueryHeap`.
     @safe package struct QueryHeap: ComInterface, ~Copyable {
-        package static let iid = IID(Data1: 0x0d9658ae, Data2: 0xed45, Data3: 0x469e, Data4: (0xa6, 0x1d, 0x97, 0x0e, 0xc5, 0x83, 0xca, 0xb4))
+        package static let iid = GUID(Data1: 0x0d9658ae, Data2: 0xed45, Data3: 0x469e, Data4: (0xa6, 0x1d, 0x97, 0x0e, 0xc5, 0x83, 0xca, 0xb4))
         package let pointer: UnsafeMutablePointer<ID3D12QueryHeap>
 
         package init(owning raw: UnsafeMutableRawPointer) {
             unsafe pointer = raw.assumingMemoryBound(to: ID3D12QueryHeap.self)
+        }
+
+        /// Takes a reference of its own to an interface pointer that COM lends.
+        package init(retaining raw: UnsafeMutableRawPointer) {
+            unsafe self.init(owning: raw)
+            _ = unsafe pointer.pointee.lpVtbl.pointee.AddRef(pointer)
         }
 
         deinit { _ = unsafe pointer.pointee.lpVtbl.pointee.Release(pointer) }
@@ -3662,11 +3789,17 @@ extension D3D12 {
 extension D3D {
     /// Owns one reference to an `ID3DBlob`.
     @safe package struct Blob: ComInterface, ~Copyable {
-        package static let iid = IID(Data1: 0x8ba5fb08, Data2: 0x5195, Data3: 0x40e2, Data4: (0xac, 0x58, 0x0d, 0x98, 0x9c, 0x3a, 0x01, 0x02))
+        package static let iid = GUID(Data1: 0x8ba5fb08, Data2: 0x5195, Data3: 0x40e2, Data4: (0xac, 0x58, 0x0d, 0x98, 0x9c, 0x3a, 0x01, 0x02))
         package let pointer: UnsafeMutablePointer<ID3DBlob>
 
         package init(owning raw: UnsafeMutableRawPointer) {
             unsafe pointer = raw.assumingMemoryBound(to: ID3DBlob.self)
+        }
+
+        /// Takes a reference of its own to an interface pointer that COM lends.
+        package init(retaining raw: UnsafeMutableRawPointer) {
+            unsafe self.init(owning: raw)
+            _ = unsafe pointer.pointee.lpVtbl.pointee.AddRef(pointer)
         }
 
         deinit { _ = unsafe pointer.pointee.lpVtbl.pointee.Release(pointer) }
@@ -3688,11 +3821,17 @@ extension D3D {
 extension DXGI {
     /// Owns one reference to an `IDXGIObject`.
     @safe package struct Object: ComInterface, ~Copyable {
-        package static let iid = IID(Data1: 0xaec22fb8, Data2: 0x76f3, Data3: 0x4639, Data4: (0x9b, 0xe0, 0x28, 0xeb, 0x43, 0xa6, 0x7a, 0x2e))
+        package static let iid = GUID(Data1: 0xaec22fb8, Data2: 0x76f3, Data3: 0x4639, Data4: (0x9b, 0xe0, 0x28, 0xeb, 0x43, 0xa6, 0x7a, 0x2e))
         package let pointer: UnsafeMutablePointer<IDXGIObject>
 
         package init(owning raw: UnsafeMutableRawPointer) {
             unsafe pointer = raw.assumingMemoryBound(to: IDXGIObject.self)
+        }
+
+        /// Takes a reference of its own to an interface pointer that COM lends.
+        package init(retaining raw: UnsafeMutableRawPointer) {
+            unsafe self.init(owning: raw)
+            _ = unsafe pointer.pointee.lpVtbl.pointee.AddRef(pointer)
         }
 
         deinit { _ = unsafe pointer.pointee.lpVtbl.pointee.Release(pointer) }
@@ -3731,11 +3870,17 @@ extension DXGI {
 extension DXGI {
     /// Owns one reference to an `IDXGIFactory`.
     @safe package struct Factory: ComInterface, ~Copyable {
-        package static let iid = IID(Data1: 0x7b7166ec, Data2: 0x21c7, Data3: 0x44ae, Data4: (0xb2, 0x1a, 0xc9, 0xae, 0x32, 0x1a, 0xe3, 0x69))
+        package static let iid = GUID(Data1: 0x7b7166ec, Data2: 0x21c7, Data3: 0x44ae, Data4: (0xb2, 0x1a, 0xc9, 0xae, 0x32, 0x1a, 0xe3, 0x69))
         package let pointer: UnsafeMutablePointer<IDXGIFactory>
 
         package init(owning raw: UnsafeMutableRawPointer) {
             unsafe pointer = raw.assumingMemoryBound(to: IDXGIFactory.self)
+        }
+
+        /// Takes a reference of its own to an interface pointer that COM lends.
+        package init(retaining raw: UnsafeMutableRawPointer) {
+            unsafe self.init(owning: raw)
+            _ = unsafe pointer.pointee.lpVtbl.pointee.AddRef(pointer)
         }
 
         deinit { _ = unsafe pointer.pointee.lpVtbl.pointee.Release(pointer) }
@@ -3810,11 +3955,17 @@ extension DXGI {
 extension DXGI {
     /// Owns one reference to an `IDXGIFactory1`.
     @safe package struct Factory1: ComInterface, ~Copyable {
-        package static let iid = IID(Data1: 0x770aae78, Data2: 0xf26f, Data3: 0x4dba, Data4: (0xa8, 0x29, 0x25, 0x3c, 0x83, 0xd1, 0xb3, 0x87))
+        package static let iid = GUID(Data1: 0x770aae78, Data2: 0xf26f, Data3: 0x4dba, Data4: (0xa8, 0x29, 0x25, 0x3c, 0x83, 0xd1, 0xb3, 0x87))
         package let pointer: UnsafeMutablePointer<IDXGIFactory1>
 
         package init(owning raw: UnsafeMutableRawPointer) {
             unsafe pointer = raw.assumingMemoryBound(to: IDXGIFactory1.self)
+        }
+
+        /// Takes a reference of its own to an interface pointer that COM lends.
+        package init(retaining raw: UnsafeMutableRawPointer) {
+            unsafe self.init(owning: raw)
+            _ = unsafe pointer.pointee.lpVtbl.pointee.AddRef(pointer)
         }
 
         deinit { _ = unsafe pointer.pointee.lpVtbl.pointee.Release(pointer) }
@@ -3902,11 +4053,17 @@ extension DXGI {
 extension DXGI {
     /// Owns one reference to an `IDXGIFactory2`.
     @safe package struct Factory2: ComInterface, ~Copyable {
-        package static let iid = IID(Data1: 0x50c83a1c, Data2: 0xe072, Data3: 0x4c48, Data4: (0x87, 0xb0, 0x36, 0x30, 0xfa, 0x36, 0xa6, 0xd0))
+        package static let iid = GUID(Data1: 0x50c83a1c, Data2: 0xe072, Data3: 0x4c48, Data4: (0x87, 0xb0, 0x36, 0x30, 0xfa, 0x36, 0xa6, 0xd0))
         package let pointer: UnsafeMutablePointer<IDXGIFactory2>
 
         package init(owning raw: UnsafeMutableRawPointer) {
             unsafe pointer = raw.assumingMemoryBound(to: IDXGIFactory2.self)
+        }
+
+        /// Takes a reference of its own to an interface pointer that COM lends.
+        package init(retaining raw: UnsafeMutableRawPointer) {
+            unsafe self.init(owning: raw)
+            _ = unsafe pointer.pointee.lpVtbl.pointee.AddRef(pointer)
         }
 
         deinit { _ = unsafe pointer.pointee.lpVtbl.pointee.Release(pointer) }
@@ -4069,11 +4226,17 @@ extension DXGI {
 extension DXGI {
     /// Owns one reference to an `IDXGIFactory3`.
     @safe package struct Factory3: ComInterface, ~Copyable {
-        package static let iid = IID(Data1: 0x25483823, Data2: 0xcd46, Data3: 0x4c7d, Data4: (0x86, 0xca, 0x47, 0xaa, 0x95, 0xb8, 0x37, 0xbd))
+        package static let iid = GUID(Data1: 0x25483823, Data2: 0xcd46, Data3: 0x4c7d, Data4: (0x86, 0xca, 0x47, 0xaa, 0x95, 0xb8, 0x37, 0xbd))
         package let pointer: UnsafeMutablePointer<IDXGIFactory3>
 
         package init(owning raw: UnsafeMutableRawPointer) {
             unsafe pointer = raw.assumingMemoryBound(to: IDXGIFactory3.self)
+        }
+
+        /// Takes a reference of its own to an interface pointer that COM lends.
+        package init(retaining raw: UnsafeMutableRawPointer) {
+            unsafe self.init(owning: raw)
+            _ = unsafe pointer.pointee.lpVtbl.pointee.AddRef(pointer)
         }
 
         deinit { _ = unsafe pointer.pointee.lpVtbl.pointee.Release(pointer) }
@@ -4241,11 +4404,17 @@ extension DXGI {
 extension DXGI {
     /// Owns one reference to an `IDXGIFactory4`.
     @safe package struct Factory4: ComInterface, ~Copyable {
-        package static let iid = IID(Data1: 0x1bc6ea02, Data2: 0xef36, Data3: 0x464f, Data4: (0xbf, 0x0c, 0x21, 0xca, 0x39, 0xe5, 0x16, 0x8a))
+        package static let iid = GUID(Data1: 0x1bc6ea02, Data2: 0xef36, Data3: 0x464f, Data4: (0xbf, 0x0c, 0x21, 0xca, 0x39, 0xe5, 0x16, 0x8a))
         package let pointer: UnsafeMutablePointer<IDXGIFactory4>
 
         package init(owning raw: UnsafeMutableRawPointer) {
             unsafe pointer = raw.assumingMemoryBound(to: IDXGIFactory4.self)
+        }
+
+        /// Takes a reference of its own to an interface pointer that COM lends.
+        package init(retaining raw: UnsafeMutableRawPointer) {
+            unsafe self.init(owning: raw)
+            _ = unsafe pointer.pointee.lpVtbl.pointee.AddRef(pointer)
         }
 
         deinit { _ = unsafe pointer.pointee.lpVtbl.pointee.Release(pointer) }
@@ -4431,11 +4600,17 @@ extension DXGI {
 extension DXGI {
     /// Owns one reference to an `IDXGIFactory5`.
     @safe package struct Factory5: ComInterface, ~Copyable {
-        package static let iid = IID(Data1: 0x7632e1f5, Data2: 0xee65, Data3: 0x4dca, Data4: (0x87, 0xfd, 0x84, 0xcd, 0x75, 0xf8, 0x83, 0x8d))
+        package static let iid = GUID(Data1: 0x7632e1f5, Data2: 0xee65, Data3: 0x4dca, Data4: (0x87, 0xfd, 0x84, 0xcd, 0x75, 0xf8, 0x83, 0x8d))
         package let pointer: UnsafeMutablePointer<IDXGIFactory5>
 
         package init(owning raw: UnsafeMutableRawPointer) {
             unsafe pointer = raw.assumingMemoryBound(to: IDXGIFactory5.self)
+        }
+
+        /// Takes a reference of its own to an interface pointer that COM lends.
+        package init(retaining raw: UnsafeMutableRawPointer) {
+            unsafe self.init(owning: raw)
+            _ = unsafe pointer.pointee.lpVtbl.pointee.AddRef(pointer)
         }
 
         deinit { _ = unsafe pointer.pointee.lpVtbl.pointee.Release(pointer) }
@@ -4627,11 +4802,17 @@ extension DXGI {
 extension DXGI {
     /// Owns one reference to an `IDXGIFactory6`.
     @safe package struct Factory6: ComInterface, ~Copyable {
-        package static let iid = IID(Data1: 0xc1b6694f, Data2: 0xff09, Data3: 0x44a9, Data4: (0xb0, 0x3c, 0x77, 0x90, 0x0a, 0x0a, 0x1d, 0x17))
+        package static let iid = GUID(Data1: 0xc1b6694f, Data2: 0xff09, Data3: 0x44a9, Data4: (0xb0, 0x3c, 0x77, 0x90, 0x0a, 0x0a, 0x1d, 0x17))
         package let pointer: UnsafeMutablePointer<IDXGIFactory6>
 
         package init(owning raw: UnsafeMutableRawPointer) {
             unsafe pointer = raw.assumingMemoryBound(to: IDXGIFactory6.self)
+        }
+
+        /// Takes a reference of its own to an interface pointer that COM lends.
+        package init(retaining raw: UnsafeMutableRawPointer) {
+            unsafe self.init(owning: raw)
+            _ = unsafe pointer.pointee.lpVtbl.pointee.AddRef(pointer)
         }
 
         deinit { _ = unsafe pointer.pointee.lpVtbl.pointee.Release(pointer) }
@@ -4832,11 +5013,17 @@ extension DXGI {
 extension DXGI {
     /// Owns one reference to an `IDXGIAdapter`.
     @safe package struct Adapter: ComInterface, ~Copyable {
-        package static let iid = IID(Data1: 0x2411e7e1, Data2: 0x12ac, Data3: 0x4ccf, Data4: (0xbd, 0x14, 0x97, 0x98, 0xe8, 0x53, 0x4d, 0xc0))
+        package static let iid = GUID(Data1: 0x2411e7e1, Data2: 0x12ac, Data3: 0x4ccf, Data4: (0xbd, 0x14, 0x97, 0x98, 0xe8, 0x53, 0x4d, 0xc0))
         package let pointer: UnsafeMutablePointer<IDXGIAdapter>
 
         package init(owning raw: UnsafeMutableRawPointer) {
             unsafe pointer = raw.assumingMemoryBound(to: IDXGIAdapter.self)
+        }
+
+        /// Takes a reference of its own to an interface pointer that COM lends.
+        package init(retaining raw: UnsafeMutableRawPointer) {
+            unsafe self.init(owning: raw)
+            _ = unsafe pointer.pointee.lpVtbl.pointee.AddRef(pointer)
         }
 
         deinit { _ = unsafe pointer.pointee.lpVtbl.pointee.Release(pointer) }
@@ -4893,11 +5080,17 @@ extension DXGI {
 extension DXGI {
     /// Owns one reference to an `IDXGIAdapter1`.
     @safe package struct Adapter1: ComInterface, ~Copyable {
-        package static let iid = IID(Data1: 0x29038f61, Data2: 0x3839, Data3: 0x4626, Data4: (0x91, 0xfd, 0x08, 0x68, 0x79, 0x01, 0x1a, 0x05))
+        package static let iid = GUID(Data1: 0x29038f61, Data2: 0x3839, Data3: 0x4626, Data4: (0x91, 0xfd, 0x08, 0x68, 0x79, 0x01, 0x1a, 0x05))
         package let pointer: UnsafeMutablePointer<IDXGIAdapter1>
 
         package init(owning raw: UnsafeMutableRawPointer) {
             unsafe pointer = raw.assumingMemoryBound(to: IDXGIAdapter1.self)
+        }
+
+        /// Takes a reference of its own to an interface pointer that COM lends.
+        package init(retaining raw: UnsafeMutableRawPointer) {
+            unsafe self.init(owning: raw)
+            _ = unsafe pointer.pointee.lpVtbl.pointee.AddRef(pointer)
         }
 
         deinit { _ = unsafe pointer.pointee.lpVtbl.pointee.Release(pointer) }
@@ -4960,11 +5153,17 @@ extension DXGI {
 extension DXGI {
     /// Owns one reference to an `IDXGIAdapter2`.
     @safe package struct Adapter2: ComInterface, ~Copyable {
-        package static let iid = IID(Data1: 0x0aa1ae0a, Data2: 0xfa0e, Data3: 0x4b84, Data4: (0x86, 0x44, 0xe0, 0x5f, 0xf8, 0xe5, 0xac, 0xb5))
+        package static let iid = GUID(Data1: 0x0aa1ae0a, Data2: 0xfa0e, Data3: 0x4b84, Data4: (0x86, 0x44, 0xe0, 0x5f, 0xf8, 0xe5, 0xac, 0xb5))
         package let pointer: UnsafeMutablePointer<IDXGIAdapter2>
 
         package init(owning raw: UnsafeMutableRawPointer) {
             unsafe pointer = raw.assumingMemoryBound(to: IDXGIAdapter2.self)
+        }
+
+        /// Takes a reference of its own to an interface pointer that COM lends.
+        package init(retaining raw: UnsafeMutableRawPointer) {
+            unsafe self.init(owning: raw)
+            _ = unsafe pointer.pointee.lpVtbl.pointee.AddRef(pointer)
         }
 
         deinit { _ = unsafe pointer.pointee.lpVtbl.pointee.Release(pointer) }
@@ -5033,11 +5232,17 @@ extension DXGI {
 extension DXGI {
     /// Owns one reference to an `IDXGIAdapter3`.
     @safe package struct Adapter3: ComInterface, ~Copyable {
-        package static let iid = IID(Data1: 0x645967a4, Data2: 0x1392, Data3: 0x4310, Data4: (0xa7, 0x98, 0x80, 0x53, 0xce, 0x3e, 0x93, 0xfd))
+        package static let iid = GUID(Data1: 0x645967a4, Data2: 0x1392, Data3: 0x4310, Data4: (0xa7, 0x98, 0x80, 0x53, 0xce, 0x3e, 0x93, 0xfd))
         package let pointer: UnsafeMutablePointer<IDXGIAdapter3>
 
         package init(owning raw: UnsafeMutableRawPointer) {
             unsafe pointer = raw.assumingMemoryBound(to: IDXGIAdapter3.self)
+        }
+
+        /// Takes a reference of its own to an interface pointer that COM lends.
+        package init(retaining raw: UnsafeMutableRawPointer) {
+            unsafe self.init(owning: raw)
+            _ = unsafe pointer.pointee.lpVtbl.pointee.AddRef(pointer)
         }
 
         deinit { _ = unsafe pointer.pointee.lpVtbl.pointee.Release(pointer) }
@@ -5140,11 +5345,17 @@ extension DXGI {
 extension DXGI {
     /// Owns one reference to an `IDXGIAdapter4`.
     @safe package struct Adapter4: ComInterface, ~Copyable {
-        package static let iid = IID(Data1: 0x3c8d99d1, Data2: 0x4fbf, Data3: 0x4181, Data4: (0xa8, 0x2c, 0xaf, 0x66, 0xbf, 0x7b, 0xd2, 0x4e))
+        package static let iid = GUID(Data1: 0x3c8d99d1, Data2: 0x4fbf, Data3: 0x4181, Data4: (0xa8, 0x2c, 0xaf, 0x66, 0xbf, 0x7b, 0xd2, 0x4e))
         package let pointer: UnsafeMutablePointer<IDXGIAdapter4>
 
         package init(owning raw: UnsafeMutableRawPointer) {
             unsafe pointer = raw.assumingMemoryBound(to: IDXGIAdapter4.self)
+        }
+
+        /// Takes a reference of its own to an interface pointer that COM lends.
+        package init(retaining raw: UnsafeMutableRawPointer) {
+            unsafe self.init(owning: raw)
+            _ = unsafe pointer.pointee.lpVtbl.pointee.AddRef(pointer)
         }
 
         deinit { _ = unsafe pointer.pointee.lpVtbl.pointee.Release(pointer) }
@@ -5253,11 +5464,17 @@ extension DXGI {
 extension DXGI {
     /// Owns one reference to an `IDXGIDeviceSubObject`.
     @safe package struct DeviceSubObject: ComInterface, ~Copyable {
-        package static let iid = IID(Data1: 0x3d3e0379, Data2: 0xf9de, Data3: 0x4d58, Data4: (0xbb, 0x6c, 0x18, 0xd6, 0x29, 0x92, 0xf1, 0xa6))
+        package static let iid = GUID(Data1: 0x3d3e0379, Data2: 0xf9de, Data3: 0x4d58, Data4: (0xbb, 0x6c, 0x18, 0xd6, 0x29, 0x92, 0xf1, 0xa6))
         package let pointer: UnsafeMutablePointer<IDXGIDeviceSubObject>
 
         package init(owning raw: UnsafeMutableRawPointer) {
             unsafe pointer = raw.assumingMemoryBound(to: IDXGIDeviceSubObject.self)
+        }
+
+        /// Takes a reference of its own to an interface pointer that COM lends.
+        package init(retaining raw: UnsafeMutableRawPointer) {
+            unsafe self.init(owning: raw)
+            _ = unsafe pointer.pointee.lpVtbl.pointee.AddRef(pointer)
         }
 
         deinit { _ = unsafe pointer.pointee.lpVtbl.pointee.Release(pointer) }
@@ -5305,11 +5522,17 @@ extension DXGI {
 extension DXGI {
     /// Owns one reference to an `IDXGISwapChain`.
     @safe package struct SwapChain: ComInterface, ~Copyable {
-        package static let iid = IID(Data1: 0x310d36a0, Data2: 0xd2e7, Data3: 0x4c0a, Data4: (0xaa, 0x04, 0x6a, 0x9d, 0x23, 0xb8, 0x88, 0x6a))
+        package static let iid = GUID(Data1: 0x310d36a0, Data2: 0xd2e7, Data3: 0x4c0a, Data4: (0xaa, 0x04, 0x6a, 0x9d, 0x23, 0xb8, 0x88, 0x6a))
         package let pointer: UnsafeMutablePointer<IDXGISwapChain>
 
         package init(owning raw: UnsafeMutableRawPointer) {
             unsafe pointer = raw.assumingMemoryBound(to: IDXGISwapChain.self)
+        }
+
+        /// Takes a reference of its own to an interface pointer that COM lends.
+        package init(retaining raw: UnsafeMutableRawPointer) {
+            unsafe self.init(owning: raw)
+            _ = unsafe pointer.pointee.lpVtbl.pointee.AddRef(pointer)
         }
 
         deinit { _ = unsafe pointer.pointee.lpVtbl.pointee.Release(pointer) }
@@ -5422,11 +5645,17 @@ extension DXGI {
 extension DXGI {
     /// Owns one reference to an `IDXGISwapChain1`.
     @safe package struct SwapChain1: ComInterface, ~Copyable {
-        package static let iid = IID(Data1: 0x790a45f7, Data2: 0x0d42, Data3: 0x4876, Data4: (0x98, 0x3a, 0x0a, 0x55, 0xcf, 0xe6, 0xf4, 0xaa))
+        package static let iid = GUID(Data1: 0x790a45f7, Data2: 0x0d42, Data3: 0x4876, Data4: (0x98, 0x3a, 0x0a, 0x55, 0xcf, 0xe6, 0xf4, 0xaa))
         package let pointer: UnsafeMutablePointer<IDXGISwapChain1>
 
         package init(owning raw: UnsafeMutableRawPointer) {
             unsafe pointer = raw.assumingMemoryBound(to: IDXGISwapChain1.self)
+        }
+
+        /// Takes a reference of its own to an interface pointer that COM lends.
+        package init(retaining raw: UnsafeMutableRawPointer) {
+            unsafe self.init(owning: raw)
+            _ = unsafe pointer.pointee.lpVtbl.pointee.AddRef(pointer)
         }
 
         deinit { _ = unsafe pointer.pointee.lpVtbl.pointee.Release(pointer) }
@@ -5611,11 +5840,17 @@ extension DXGI {
 extension DXGI {
     /// Owns one reference to an `IDXGISwapChain2`.
     @safe package struct SwapChain2: ComInterface, ~Copyable {
-        package static let iid = IID(Data1: 0xa8be2ac4, Data2: 0x199f, Data3: 0x4946, Data4: (0xb3, 0x31, 0x79, 0x59, 0x9f, 0xb9, 0x8d, 0xe7))
+        package static let iid = GUID(Data1: 0xa8be2ac4, Data2: 0x199f, Data3: 0x4946, Data4: (0xb3, 0x31, 0x79, 0x59, 0x9f, 0xb9, 0x8d, 0xe7))
         package let pointer: UnsafeMutablePointer<IDXGISwapChain2>
 
         package init(owning raw: UnsafeMutableRawPointer) {
             unsafe pointer = raw.assumingMemoryBound(to: IDXGISwapChain2.self)
+        }
+
+        /// Takes a reference of its own to an interface pointer that COM lends.
+        package init(retaining raw: UnsafeMutableRawPointer) {
+            unsafe self.init(owning: raw)
+            _ = unsafe pointer.pointee.lpVtbl.pointee.AddRef(pointer)
         }
 
         deinit { _ = unsafe pointer.pointee.lpVtbl.pointee.Release(pointer) }
@@ -5843,11 +6078,17 @@ extension DXGI {
 extension DXGI {
     /// Owns one reference to an `IDXGISwapChain3`.
     @safe package struct SwapChain3: ComInterface, ~Copyable {
-        package static let iid = IID(Data1: 0x94d99bdb, Data2: 0xf1f8, Data3: 0x4ab0, Data4: (0xb2, 0x36, 0x7d, 0xa0, 0x17, 0x0e, 0xda, 0xb1))
+        package static let iid = GUID(Data1: 0x94d99bdb, Data2: 0xf1f8, Data3: 0x4ab0, Data4: (0xb2, 0x36, 0x7d, 0xa0, 0x17, 0x0e, 0xda, 0xb1))
         package let pointer: UnsafeMutablePointer<IDXGISwapChain3>
 
         package init(owning raw: UnsafeMutableRawPointer) {
             unsafe pointer = raw.assumingMemoryBound(to: IDXGISwapChain3.self)
+        }
+
+        /// Takes a reference of its own to an interface pointer that COM lends.
+        package init(retaining raw: UnsafeMutableRawPointer) {
+            unsafe self.init(owning: raw)
+            _ = unsafe pointer.pointee.lpVtbl.pointee.AddRef(pointer)
         }
 
         deinit { _ = unsafe pointer.pointee.lpVtbl.pointee.Release(pointer) }
@@ -6098,11 +6339,17 @@ extension DXGI {
 extension DXGI {
     /// Owns one reference to an `IDXGISwapChain4`.
     @safe package struct SwapChain4: ComInterface, ~Copyable {
-        package static let iid = IID(Data1: 0x3d585d5a, Data2: 0xbd4a, Data3: 0x489e, Data4: (0xb1, 0xf4, 0x3d, 0xbc, 0xb6, 0x45, 0x2f, 0xfb))
+        package static let iid = GUID(Data1: 0x3d585d5a, Data2: 0xbd4a, Data3: 0x489e, Data4: (0xb1, 0xf4, 0x3d, 0xbc, 0xb6, 0x45, 0x2f, 0xfb))
         package let pointer: UnsafeMutablePointer<IDXGISwapChain4>
 
         package init(owning raw: UnsafeMutableRawPointer) {
             unsafe pointer = raw.assumingMemoryBound(to: IDXGISwapChain4.self)
+        }
+
+        /// Takes a reference of its own to an interface pointer that COM lends.
+        package init(retaining raw: UnsafeMutableRawPointer) {
+            unsafe self.init(owning: raw)
+            _ = unsafe pointer.pointee.lpVtbl.pointee.AddRef(pointer)
         }
 
         deinit { _ = unsafe pointer.pointee.lpVtbl.pointee.Release(pointer) }

@@ -7,6 +7,7 @@ import NucleusDiagnostics
 import NucleusPresentation
 import NucleusUI
 import WindowsHostC
+import WindowsUIC
 import WindowsTranslation
 import WindowsPresentation
 import WinSDK

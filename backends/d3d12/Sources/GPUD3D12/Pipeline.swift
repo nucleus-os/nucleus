@@ -2,6 +2,7 @@
 internal import GPUCore
 internal import WinSDK
 internal import WinSDK.DirectX.Direct3D12
+internal import WindowsCOM
 internal import WindowsGraphics
 
 private extension BlendFactor {

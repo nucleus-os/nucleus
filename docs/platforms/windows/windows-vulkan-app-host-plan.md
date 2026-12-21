@@ -511,7 +511,10 @@ Extend the same `NucleusWindowsHost` with desktop services.
   the proposed type's bytes when it drops. Control asks for a copy, Shift
   for a move and both for a link. A drag leaving a scene for another
   application waits, as on Linux, for the scene to start platform drags
-  from its gestures.
+  from its gestures. The UI Automation providers and the drop target
+  implement their COM interfaces through the tables
+  [`WindowsUI`](../../../bindings/windows/README.md) generates, and the
+  fixture drives them through its generated client owners.
 - **Menus.** A native menu bar waits for a scene command vocabulary that
   every platform's menus share; none exists yet, and the macOS host builds
   only its Quit item. Context menus already render inside the scene.

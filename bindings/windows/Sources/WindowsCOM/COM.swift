@@ -1,8 +1,8 @@
+// What every generated binding shares: owners of the interfaces Swift calls,
+// and the failed HRESULT their calls throw.
+
 #if os(Windows)
 package import WinSDK
-package import WinSDK.DirectX.Direct3D11
-package import WinSDK.DirectX.Direct3D12
-package import WinSDK.DirectX._DXGI
 
 /// The owner of one reference to a COM interface. The generated owners
 /// conform; each releases its reference when it goes.
