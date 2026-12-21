@@ -23,9 +23,8 @@ import (
 type toolchain struct {
 	swiftc, clang string
 	variables     []string
-	// swiftMap and clangMap name Xcode's developer directory, which a
-	// Mac's compilers are given by path, as its usual place in what a
-	// compile writes.
+	// swiftMap and clangMap keep the location of Xcode or the Windows
+	// Swift distribution out of a compile's debug records.
 	swiftMap, clangMap []string
 	// swiftCodegen are the code generator options of a Swift compile.
 	swiftCodegen []string
@@ -177,6 +176,8 @@ func nativeWindowsToolchain(env *task.Env, writable ...string) (toolchain, error
 		variables:    variables,
 		swiftTarget:  layout.SwiftFlags(),
 		clangTarget:  append(layout.ClangFlags(), "-gcodeview"),
+		swiftMap:     []string{"-debug-prefix-map", installation.Map()},
+		clangMap:     installation.ClangMap(),
 		swiftLibrary: []string{"-static"},
 		link:         []string{"-Xlinker", "/Brepro", "-Xlinker", "/PDBALTPATH:%_PDB%", "-Xlinker", "/noimplib"},
 		include:      installation.Include(),

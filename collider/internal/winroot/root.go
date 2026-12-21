@@ -326,6 +326,12 @@ func (layout Layout) Libraries() []string {
 	return []string{filepath.Join(layout.Toolset, "lib", "x64"), filepath.Join(lib, "ucrt", "x64"), filepath.Join(lib, "um", "x64")}
 }
 
+// Map gives the SDK and compiler a stable root in CodeView source records.
+// The runner account and the directory of an extracted tree can both vary.
+func (installation Installation) Map() string {
+	return installation.Swift + `=C:\Swift`
+}
+
 // SwiftReproducible are the flags that keep a compile's bytes the same
 // wherever the checkout and the action's directory are: paths under either
 // are written relative to it, and the object holds neither the compiler's
@@ -334,18 +340,25 @@ func (installation Installation) SwiftReproducible(workspace, directory string) 
 	return []string{
 		"-g", "-debug-info-format=codeview",
 		"-file-prefix-map", workspace + "=.", "-file-prefix-map", directory + "=.",
+		"-debug-prefix-map", installation.Map(),
 		"-module-cache-path", filepath.Join(directory, "modules"),
 		"-Xfrontend", "-disable-incremental-llvm-codegen", "-Xfrontend", "-no-clang-module-breadcrumbs",
 	}
 }
 
-// ClangReproducible are SwiftReproducible's counterparts for clang, whose
-// objects would also hold its command line and the time.
-func (installation Installation) ClangReproducible(workspace, directory string) []string {
+// ClangMap keeps the compiler location, invocation and working directory
+// out of CodeView and disables incremental link timestamps.
+func (installation Installation) ClangMap() []string {
 	return []string{
-		"-g", "-gcodeview", "-gno-codeview-command-line", "-mno-incremental-linker-compatible",
-		"-ffile-prefix-map=" + workspace + "=.", "-ffile-prefix-map=" + directory + "=.", "-ffile-compilation-dir=.",
+		"-ffile-prefix-map=" + installation.Map(), "-gno-codeview-command-line",
+		"-mno-incremental-linker-compatible", "-ffile-compilation-dir=.",
 	}
+}
+
+// ClangReproducible are SwiftReproducible's counterparts for clang.
+func (installation Installation) ClangReproducible(workspace, directory string) []string {
+	return append(installation.ClangMap(), "-g", "-gcodeview",
+		"-ffile-prefix-map="+workspace+"=.", "-ffile-prefix-map="+directory+"=.")
 }
 
 // LinkReproducible are swiftc's arguments that stamp a program with what it

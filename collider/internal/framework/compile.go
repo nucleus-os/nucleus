@@ -13,6 +13,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
+	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/skiainclude"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
@@ -657,7 +658,12 @@ func (c compilation) compileCSources(ctx context.Context, env *task.Env, chain t
 		if err != nil {
 			return err
 		}
-		args := append(slices.Clone(flags), "-c", source, "-o", filepath.Join(work, "objects", fmt.Sprintf("%03d-%s.o", i, filepath.Base(file))))
+		object := fmt.Sprintf("%03d-%s.o", i, filepath.Base(file))
+		args := append(slices.Clone(flags), "-c", source, "-o", filepath.Join(work, "objects", object))
+		if c.Role == role.Windows {
+			// CodeView's S_OBJNAME bypasses Clang's source prefix maps.
+			args = append(args, "-Xclang", "-object-file-name="+object)
+		}
 		if c.Package == "" {
 			args = append(args, "-MD", "-MF", filepath.Join(work, fmt.Sprintf("headers-%d.d", i)))
 		}

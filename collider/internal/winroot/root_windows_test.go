@@ -152,6 +152,9 @@ func TestAnActionBuildsTheSameBytesWhereverItRuns(t *testing.T) {
 	}
 	second, _ := build(t, installation, filepath.Join(t.TempDir(), "another place"))
 	for _, name := range slices.Sorted(maps.Keys(first)) {
+		if bytes.Contains(first[name], []byte(installation.Swift)) || bytes.Contains(first[name], []byte(filepath.ToSlash(installation.Swift))) {
+			t.Errorf("%s embeds the location of the Swift installation", name)
+		}
 		if !bytes.Equal(first[name], second[name]) {
 			at := 0
 			for at < min(len(first[name]), len(second[name])) && first[name][at] == second[name][at] {

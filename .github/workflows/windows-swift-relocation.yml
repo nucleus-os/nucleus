@@ -74,3 +74,24 @@ jobs:
           COLLIDER_REGISTRY_TOKEN: ${{ github.token }}
         run: |
           tools/collider build --reproduce 'framework.*.release.windows-x86_64' 'test.*.windows-x86_64'
+      - name: Compare paths in mismatched objects
+        if: failure()
+        shell: bash
+        working-directory: C:/nucleus-relocation
+        run: |
+          python -I - <<'PY'
+          from pathlib import Path
+          import re
+          import tarfile
+          for saved in Path(".nucleus/runs").glob("*/differences/*/objects.stored"):
+              with tarfile.open(saved) as a, tarfile.open(saved.with_suffix(".rebuilt")) as b:
+                  for entry in a:
+                      if not entry.isfile() or not entry.name.endswith(".o"):
+                          continue
+                      def paths(archive):
+                          data = archive.extractfile(entry.name).read()
+                          return set(re.findall(rb"[A-Za-z]:[\\/][ -~]+", data))
+                      stored, rebuilt = paths(a), paths(b)
+                      for path in sorted(stored ^ rebuilt)[:4]:
+                          print(entry.name, "stored" if path in stored else "rebuilt", path[:240])
+          PY

@@ -244,7 +244,9 @@ Collider builds, runs, and tests on Windows:
   only with a network capability.
 - **Reproduction.** Outputs hold no clock, checkout path or account name:
   deterministic COFF and PE timestamps, mapped source prefixes and relative
-  PDB names. A program of Swift with Foundation and C++ over the standard
+  PDB names. Native CodeView records use `C:\Swift` for the Swift tree.
+  Clang records a stable object name and omits its absolute invocation.
+  A program of Swift with Foundation and C++ over the standard
   library comes out the same, objects and executable, from two directories.
   CI's reproduction job is still to compare the role's products from two
   checkout paths.
