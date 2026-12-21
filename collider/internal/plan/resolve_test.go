@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -337,7 +338,18 @@ func TestRunArtifactsCarryUnpublishedResultsBetweenJobs(t *testing.T) {
 	}
 	ctx := context.Background()
 	run := &memoryRun{files: map[string][]byte{}}
-	linux := testPlanner(t, root, baseline, role.Linux, Options{Run: run})
+	// A result no other job reads stays out of the run's artifacts, which a
+	// job holds a limited number of.
+	private := recipe(false)
+	private.Name = "private"
+	alone := testPlanner(t, root, baseline, role.Linux, Options{Run: run, Shared: []string{"recipe"}})
+	if kept, err := alone.resolve(ctx, private); err != nil || kept.State != StateExecuted {
+		t.Fatalf("private: %+v, %v", kept, err)
+	}
+	if len(run.files) != 0 {
+		t.Fatalf("shared what no job reads: %v", slices.Collect(maps.Keys(run.files)))
+	}
+	linux := testPlanner(t, root, baseline, role.Linux, Options{Run: run, Shared: []string{"recipe"}})
 	built, err := linux.resolve(ctx, recipe(false))
 	if err != nil || built.State != StateExecuted {
 		t.Fatalf("linux: %+v, %v", built, err)
@@ -358,7 +370,7 @@ func TestRunArtifactsCarryUnpublishedResultsBetweenJobs(t *testing.T) {
 		t.Fatalf("staged %q", data)
 	}
 
-	failing := testPlanner(t, root, baseline, role.Linux, Options{Run: run})
+	failing := testPlanner(t, root, baseline, role.Linux, Options{Run: run, Shared: []string{"recipe"}})
 	failing.tasks["recipe"] = recipe(true)
 	if err := failing.resolveReady(ctx, recipe(true)); err == nil {
 		t.Fatal("the failing build succeeded")

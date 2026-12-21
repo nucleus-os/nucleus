@@ -153,8 +153,8 @@ Gate: the measurements and the resulting lane assignment are recorded here.
 A pull request runs the jobs `collider ci jobs` plans for its revision, the
 same jobs protected main runs, all at once. They read the product store
 anonymously and publish nothing: with `collider build --share-with-run`, each
-job stores what it builds, and each failure, as an artifact of the run, and
-awaits the other jobs' products there, so a product the pull request changes
+job stores what it builds that another job reads, and each failure of it,
+as an artifact of the run, and awaits the other jobs' products there, so a product the pull request changes
 never reaches the store. The test lanes
 join them: the Linux lanes, `gpu-headless` on lavapipe, and Android on the
 Linux role, and the macOS core lanes, excluding what Phase 2 declared

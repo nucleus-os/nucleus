@@ -308,7 +308,7 @@ func TestJobsJoinByTheProductsTheyExchange(t *testing.T) {
 	ctx := context.Background()
 	exchange := &memoryRun{files: map[string][]byte{}}
 
-	linux := testPlanner(t, root, baseline, role.Linux, Options{Run: exchange, Attempt: "7-1", Job: "linux-x86_64"})
+	linux := testPlanner(t, root, baseline, role.Linux, Options{Run: exchange, Attempt: "7-1", Job: "linux-x86_64", Shared: []string{"recipe"}})
 	linuxRun, err := recordedRun(t, ctx, linux, []task.Task{recipe})
 	if err != nil {
 		t.Fatal(err)
@@ -426,7 +426,7 @@ func TestAFailedProducerIsTracedInBothJobs(t *testing.T) {
 	}
 	ctx := context.Background()
 	exchange := &memoryRun{files: map[string][]byte{}}
-	linux := testPlanner(t, root, baseline, role.Linux, Options{Run: exchange})
+	linux := testPlanner(t, root, baseline, role.Linux, Options{Run: exchange, Shared: []string{"recipe"}})
 	linuxRun, err := recordedRun(t, ctx, linux, []task.Task{recipe})
 	if err == nil {
 		t.Fatal("the failing producer passed")

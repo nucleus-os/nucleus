@@ -97,6 +97,8 @@ type Options struct {
 	// record. It enters no key.
 	Image string
 	// Shared names products this job exchanges with another scheduled job.
+	// A job that shares with its run shares only these: what another job
+	// reads, or what this one reads of another's.
 	Shared []string
 	// DeclaredKeys keeps this host's tasks under the keys of the declared
 	// toolchains even where its own differ, as in a CI job that plans before
@@ -1298,7 +1300,7 @@ func (p *planner) fail(ctx context.Context, t task.Task, result *Result, err err
 	}
 	var markErr error
 	switch {
-	case p.Run != nil:
+	case p.Run != nil && slices.Contains(p.Shared, t.Name):
 		reason := filepath.Join(p.kept, t.Name+".failure")
 		if markErr = os.WriteFile(reason, []byte(t.Name+": "+err.Error()), 0644); markErr == nil {
 			markErr = p.Run.Put(ctx, p.failureName(result.Key), reason)
@@ -2024,7 +2026,7 @@ func (p *planner) produce(ctx context.Context, t task.Task, env *task.Env, input
 		// resolveReady still has to check this task's evidence.
 		return result, nil
 	}
-	if p.Run != nil && !result.Local {
+	if p.Run != nil && !result.Local && slices.Contains(p.Shared, t.Name) {
 		sharing := p.begin(t.Name, trace.SpanShare, trace.Event{})
 		err := p.share(ctx, t, key, outputs)
 		result.Timing.ShareSeconds = sharing.end(ctx, err, trace.Event{Bytes: size})

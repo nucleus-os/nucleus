@@ -1153,8 +1153,11 @@ submodule out.
 building them. In protected-main CI, every job awaits the other roles'
 products on the store; in a pull request, which cannot publish, jobs exchange
 products through the run's artifacts (`--share-with-run`,
-`internal/runstore`). A sharing job stores each result it executed, and
-each failure, as an artifact of the run while the run is in progress. An
+`internal/runstore`). A sharing job stores each result it executed that
+another job of the run reads, and each failure of one, as an artifact of
+the run while the run is in progress. The plan names those tasks to each
+job, and the rest stay out of the run's artifacts, of which a job may hold
+only so many. An
 awaiting job stages a shared payload only after checking it against the
 digests its descriptor names. Sharing, publication, reproduction and
 fetch-only exclude one another, so shared bytes never reach the product
