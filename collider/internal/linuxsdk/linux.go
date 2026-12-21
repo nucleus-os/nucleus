@@ -165,7 +165,7 @@ func Slice(build framework.Build, name, prebuilt string) task.Task {
 					return nil, err
 				}
 			}
-			held, err := sdkarchive.Collect(ctx, env, objects, prebuilt, directory, readObject)
+			held, err := sdkarchive.Collect(ctx, env, objects, prebuilt, directory, sdkarchive.ReadELF)
 			if err != nil {
 				return nil, err
 			}

@@ -44,6 +44,15 @@ const (
 // SwiftPM builds only the destination source graph. The separately
 // keyed bindings supply generated Swift, Java and the Android runtime.
 func Host(graph framework.Graph, name, prebuilt, bindings string) task.Task {
+	return packageTask(graph, name, prebuilt, bindings, []string{target}, product, "android-host", false)
+}
+
+// SDK builds the Android archive independently of the qualification applications.
+func SDK(graph framework.Graph, name, prebuilt, bindings string) task.Task {
+	return packageTask(graph, name, prebuilt, bindings, []string{"Nucleus", androidjni.Module}, "nucleus-sdk", "android-sdk", true)
+}
+
+func packageTask(graph framework.Graph, name, prebuilt, bindings string, roots []string, product, work string, static bool) task.Task {
 	return androidjni.Environment.Reads(task.Task{
 		Name:    name,
 		Role:    role.Linux,
@@ -55,7 +64,7 @@ func Host(graph framework.Graph, name, prebuilt, bindings string) task.Task {
 			if err != nil {
 				return identity.Inputs{}, err
 			}
-			pkg, sources, err := hostSources(ctx, env, graph)
+			pkg, sources, err := hostSources(ctx, env, graph, roots, product, static)
 			if err != nil {
 				return identity.Inputs{}, err
 			}
@@ -78,7 +87,7 @@ func Host(graph framework.Graph, name, prebuilt, bindings string) task.Task {
 			if err != nil {
 				return nil, err
 			}
-			pkg, _, err := hostSources(ctx, env, graph)
+			pkg, _, err := hostSources(ctx, env, graph, roots, product, static)
 			if err != nil {
 				return nil, err
 			}
@@ -86,10 +95,10 @@ func Host(graph framework.Graph, name, prebuilt, bindings string) task.Task {
 			if err != nil {
 				return nil, err
 			}
-			scratch := filepath.Join(env.Workspace, ".nucleus", "swiftpm", "android-host")
+			scratch := filepath.Join(env.Workspace, ".nucleus", "swiftpm", work)
 			// The package stays at one path between runs, so SwiftPM's
 			// scratch directory rebuilds only what changed.
-			staged := filepath.Join(env.Workspace, ".nucleus", "swiftpm", "android-host-package")
+			staged := filepath.Join(env.Workspace, ".nucleus", "swiftpm", work+"-package")
 			if err := pkg.stage(bindingTree, staged); err != nil {
 				return nil, err
 			}
@@ -111,7 +120,9 @@ func Host(graph framework.Graph, name, prebuilt, bindings string) task.Task {
 			interop := filepath.Join(chain.SDKRoot, "swift-resources", "usr", "lib", "swift-aarch64", "android")
 			build := append(slices.Clone(common), "--disable-automatic-resolution", "--product", product)
 			linkMap := filepath.Join(scratch, "nucleus.map")
-			build = append(build, "-Xlinker", "-Map="+linkMap)
+			if !static {
+				build = append(build, "-Xlinker", "-Map="+linkMap)
+			}
 			build = append(build, chain.Flags...)
 			build = append(build, skiainclude.Flags(skiaTree)...)
 			build = append(build,
@@ -134,13 +145,18 @@ func Host(graph framework.Graph, name, prebuilt, bindings string) task.Task {
 				return nil, fmt.Errorf("locate the Android products: %w", err)
 			}
 			products := strings.TrimSpace(string(binary))
-			imports, err := checkImports(ctx, env, graph, androidBuild{
+			built := androidBuild{
+				roots: roots, product: product,
 				scratch: scratch, staged: staged, products: products, directory: directory, bindings: bindingTree,
 				sdk: chain.SDKRoot, command: chain.Command,
 				compiler: filepath.Join(filepath.Dir(swift), "swiftc"),
-			})
+			}
+			imports, err := checkImports(ctx, env, graph, built)
 			if err != nil {
 				return nil, err
+			}
+			if static {
+				return stageSDK(ctx, env, graph, built, skiaTree, imports, chain.NDK)
 			}
 			contract, err := os.ReadFile(filepath.Join(env.Workspace, kotlinContract))
 			if err != nil {
@@ -174,15 +190,17 @@ type hostPackage struct {
 }
 
 // hostSources keys the generated manifest, destination sources and Kotlin contract.
-func hostSources(ctx context.Context, env *task.Env, graph framework.Graph) (hostPackage, []identity.Source, error) {
-	roots := []string{target}
-	manifest, err := sdk.RootPackage(graph, framework.Android, roots, product)
+func hostSources(ctx context.Context, env *task.Env, graph framework.Graph, roots []string, product string, static bool) (hostPackage, []identity.Source, error) {
+	manifest, err := sdk.RootPackage(graph, framework.Android, roots, product, static)
 	if err != nil {
 		return hostPackage{}, nil, err
 	}
 	sources, err := sdk.ResolveSourcePackage(ctx, env.Workspace, graph, framework.Android, roots, nil)
 	if err != nil {
 		return hostPackage{}, nil, err
+	}
+	if static {
+		return hostPackage{manifest: manifest, sources: sources}, sources.Sources, nil
 	}
 	others, err := identity.GitSources(ctx, env.Workspace, []string{kotlinContract, "LICENSE", "third-party/swift-java", "third-party/swift-java-jni-core"})
 	if err != nil {

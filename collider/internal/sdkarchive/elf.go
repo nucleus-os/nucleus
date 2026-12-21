@@ -1,17 +1,15 @@
-package linuxsdk
+package sdkarchive
 
 import (
 	"bytes"
 	"debug/elf"
 	"errors"
 	"fmt"
-
-	"github.com/nucleus-os/nucleus/collider/internal/sdkarchive"
 )
 
-// readObject reads an ELF object's symbols.
-func readObject(name string, data []byte) (sdkarchive.Object, error) {
-	o := sdkarchive.Object{Name: name, Data: data, Defined: map[string]bool{}}
+// ReadELF reads an ELF object's symbols.
+func ReadELF(name string, data []byte) (Object, error) {
+	o := Object{Name: name, Data: data, Defined: map[string]bool{}}
 	file, err := elf.NewFile(bytes.NewReader(data))
 	if err != nil {
 		return o, fmt.Errorf("%s: %w", name, err)

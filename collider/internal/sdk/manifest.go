@@ -48,7 +48,7 @@ func closure(graph framework.Graph, platform framework.Platform, roots []string)
 
 // render declares a module as a SwiftPM target on platform. Only a root
 // package's targets may carry linker flags SwiftPM has no setting for.
-func render(graph framework.Graph, module framework.Module, platform framework.Platform, root bool) (string, error) {
+func render(graph framework.Graph, module framework.Module, platform framework.Platform, root, evolution bool) (string, error) {
 	quoted := strconv.Quote(module.Name)
 	if module.Kind == framework.SystemLibrary {
 		// SwiftPM reads the package's compiler and linker flags, which
@@ -110,6 +110,13 @@ func render(graph framework.Graph, module framework.Module, platform framework.P
 		for _, define := range values(module.SwiftDefines, platform) {
 			swift = append(swift, renderDefine(define))
 		}
+		if evolution {
+			flags := []string{"-enable-library-evolution"}
+			if module.Public {
+				flags = append(flags, "-emit-module-interface")
+			}
+			swift = append(swift, ".unsafeFlags(["+QuotedList(flags)+"])")
+		}
 		if root && platform == framework.Android && module.AndroidEntry != "" {
 			// Android enters through JNI. Give each linked @main its own symbol.
 			swift = append(swift, ".unsafeFlags([\"-Xfrontend\", \"-entry-point-function-name\", \"-Xfrontend\", "+strconv.Quote(module.Name+"_main")+"])")
@@ -168,14 +175,20 @@ func dependency(pkg framework.Package) string {
 
 // RootPackage links prebuilt Android bindings supplied by Collider. The
 // application package has no plugin or network resolution step.
-func RootPackage(graph framework.Graph, platform framework.Platform, roots []string, product string) (string, error) {
+func RootPackage(graph framework.Graph, platform framework.Platform, roots []string, product string, static bool) (string, error) {
 	modules, packages, err := closure(graph, platform, roots)
 	if err != nil {
 		return "", err
 	}
+	kind := ".dynamic"
+	var evolving []string
+	if static {
+		kind = ".static"
+		evolving = graph.Closure([]string{"Nucleus"}, platform)
+	}
 	var targets []string
 	for _, module := range modules {
-		target, err := render(graph, module, platform, true)
+		target, err := render(graph, module, platform, true, slices.Contains(evolving, module.Name))
 		if err != nil {
 			return "", err
 		}
@@ -186,8 +199,8 @@ func RootPackage(graph framework.Graph, platform framework.Platform, roots []str
 			return "", fmt.Errorf("no prebuilt Android dependency for %s", pkg.Name)
 		}
 	}
-	return fmt.Sprintf(manifestHeader+"\nlet package = Package(\n    name: %q,\n    products: [.library(name: %q, type: .dynamic, targets: [%s])],\n    dependencies: [],\n    targets: [\n        %s\n    ],\n    swiftLanguageModes: [.v6],\n    cxxLanguageStandard: .cxx20\n)\n",
-		product, product, QuotedList(roots), strings.Join(targets, ",\n        ")), nil
+	return fmt.Sprintf(manifestHeader+"\nlet package = Package(\n    name: %q,\n    products: [.library(name: %q, type: %s, targets: [%s])],\n    dependencies: [],\n    targets: [\n        %s\n    ],\n    swiftLanguageModes: [.v6],\n    cxxLanguageStandard: .cxx20\n)\n",
+		product, product, kind, QuotedList(roots), strings.Join(targets, ",\n        ")), nil
 }
 
 func values(settings []framework.Setting, platform framework.Platform) []string {
@@ -228,7 +241,7 @@ func section(graph framework.Graph, platform Platform) (string, error) {
 	}
 	var targets []string
 	for _, module := range modules {
-		target, err := render(graph, module, platform.Platform, false)
+		target, err := render(graph, module, platform.Platform, false, false)
 		if err != nil {
 			return "", err
 		}

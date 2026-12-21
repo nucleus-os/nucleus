@@ -94,7 +94,7 @@ func PlaceInterface(ctx context.Context, env *task.Env, producer, staging, conte
 // Collect reads, with read, every object of the frameworks and what they
 // reach of Skia.
 func Collect(ctx context.Context, env *task.Env, producers []string, prebuilt, directory string, read Reader) ([]Object, error) {
-	var frameworks, skia []Object
+	var frameworks []Object
 	for _, producer := range producers {
 		tree, err := env.Fetch(ctx, producer, "objects")
 		if err != nil {
@@ -132,6 +132,12 @@ func Collect(ctx context.Context, env *task.Env, producers []string, prebuilt, d
 	if err := archive.Extract(tree, staging); err != nil {
 		return nil, fmt.Errorf("unpack the Skia prebuilt: %w", err)
 	}
+	return WithSkia(frameworks, staging, read)
+}
+
+// WithSkia appends only native objects reachable from the framework objects.
+func WithSkia(frameworks []Object, staging string, read Reader) ([]Object, error) {
+	var skia []Object
 	archives, err := filepath.Glob(filepath.Join(staging, "lib", "*.a"))
 	if err != nil || len(archives) == 0 {
 		return nil, fmt.Errorf("the Skia prebuilt has no static archives")

@@ -1,7 +1,8 @@
 # Android SDK and samples plan
 
 Status: active. Phase 1 passed with two linked consumers. Phase 2 verified
-shared runtime loading. Extracting the native archive is next. The
+shared runtime loading and isolated imports from the native archive build.
+Separating qualification hooks and registering the consumer app remain open. The
 published Swift SDK serves macOS and Linux today. Standalone Android
 builds and the commands below are planned.
 
@@ -125,6 +126,17 @@ verified the displayed states. Resolver tests rejected missing and
 conflicting transitive providers. This checks the in-tree build only.
 
 ### Compile the SDK and register the app
+
+The internal `android.sdk` candidate excludes AndroidDeployment and both
+application targets. A clean SwiftPM consumer compiled in debug and
+release with the 12 public textual interfaces and no producer modules,
+headers or plugins. `collider test android-sdk.linux-x86_64` linked both
+arm64 libraries with section garbage collection and verified the app entry,
+JNI thunks, shared runtime, search paths and 16 KiB load alignment. The
+probe retains the entire SDK archive at link input. Replace that with the
+explicit JNI roots in step 5. The archive still includes qualification hooks inside
+AndroidCore and AndroidJNI. Keep it internal until those hooks are
+separate and a consumer can register and launch its own application.
 
 1. Derive the implementation closure from `Nucleus`, the production Android
    host and JNI roots. Include the generated Swift thunks, platform bridges,

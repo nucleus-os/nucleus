@@ -819,7 +819,18 @@ reads that product by digest. The generator extracts JNI thunks and
 Java wrappers from the declared JNI inputs. Collider reuses its macro
 executable to cross-compile the SwiftJava modules and runtime with the
 Android Swift SDK. Only Android artifacts and generated sources enter
-the bindings tree. `android.host` consumes that tree and Android Skia,
+the bindings tree.
+
+`android.sdk` builds a static SwiftPM product from Nucleus and AndroidJNI.
+It combines those objects with reachable Skia members in `libNucleus.a`
+and stages the public Nucleus interfaces, Swift autolink inputs and shared
+SwiftJava library. The [consumer test](../../collider/internal/android/consumer.go)
+mounts only the staged tree, pinned tools and an independent SwiftPM fixture.
+It compiles the app separately and links the arm64 library with Swift and
+LLD. SwiftPM's debug shared link embeds its local PackageFrameworks path.
+The final link must keep runtime search paths relative to the library.
+
+`android.host` consumes the bindings tree and Android Skia,
 then builds the destination package with SwiftPM and checks its imports
 and JNI exports against the handwritten Kotlin and generated Swift
 declarations. Both SwiftJava and the host link the same shared Swift

@@ -72,22 +72,11 @@ func (c toolchain) buildRuntime(ctx context.Context, env *task.Env, name, direct
 		actions = append(actions, task.Action{Name: action, After: after, Class: task.Compile, Command: c.Command(swiftc, env.Workspace, args...)})
 		after = []string{action}
 	}
-	// Link with the NDK's compiler runtime and linker, matching the
-	// Android Swift SDK package build.
-	const prebuilt = "toolchains/llvm/prebuilt/linux-x86_64"
-	llvm := filepath.Join(c.NDK, prebuilt)
-	resources, err := filepath.Glob(filepath.Join(c.NDKTree, prebuilt, "lib", "clang", "*"))
-	if err != nil || len(resources) != 1 {
-		return fmt.Errorf("expected one Clang resource directory under the NDK's %s/lib/clang, found %v", prebuilt, resources)
-	}
 	linkMap := filepath.Join(directory, "SwiftJava.map")
-	link := []string{"-Xlinker", "-Map=" + linkMap, "-target", Triple, "-emit-library",
-		"-sysroot", filepath.Join(llvm, "sysroot"), "-resource-dir", swiftResources,
-		"-Xclang-linker", "-resource-dir", "-Xclang-linker", filepath.Join(llvm, "lib", "clang", filepath.Base(resources[0])),
-		"-use-ld=lld", "-ld-path=" + filepath.Join(llvm, "bin", "ld.lld"),
-		"-Xlinker", "--gc-sections", "-Xlinker", "-rpath", "-Xlinker", "$ORIGIN",
-		"-Xlinker", "-z", "-Xlinker", "max-page-size=16384", "-Xlinker", "-soname", "-Xlinker", "libSwiftJava.so",
-		"-o", filepath.Join(stage, "libSwiftJava.so")}
+	link, err := c.SharedLink(filepath.Join(stage, "libSwiftJava.so"), linkMap)
+	if err != nil {
+		return err
+	}
 	actions = append(actions, task.Action{Name: name + ".runtime", After: after, Command: c.Command(swiftc, env.Workspace, append(link, objects...)...)})
 	if err := env.Execute(ctx, actions); err != nil {
 		return err
@@ -102,6 +91,27 @@ func (c toolchain) buildRuntime(ctx context.Context, env *task.Env, name, direct
 		}
 	}
 	return nil
+}
+
+// SharedLink selects the pinned Swift and NDK runtimes for an Android shared library.
+func (c toolchain) SharedLink(output, linkMap string) ([]string, error) {
+	swiftResources := filepath.Join(c.SDKRoot, "swift-resources", "usr", "lib", "swift-aarch64")
+	// Link with the NDK's compiler runtime and linker, matching the
+	// Android Swift SDK package build.
+	const prebuilt = "toolchains/llvm/prebuilt/linux-x86_64"
+	llvm := filepath.Join(c.NDK, prebuilt)
+	resources, err := filepath.Glob(filepath.Join(c.NDKTree, prebuilt, "lib", "clang", "*"))
+	if err != nil || len(resources) != 1 {
+		return nil, fmt.Errorf("expected one Clang resource directory under the NDK's %s/lib/clang, found %v", prebuilt, resources)
+	}
+	link := []string{"-Xlinker", "-Map=" + linkMap, "-target", Triple, "-emit-library",
+		"-sysroot", filepath.Join(llvm, "sysroot"), "-resource-dir", swiftResources,
+		"-Xclang-linker", "-resource-dir", "-Xclang-linker", filepath.Join(llvm, "lib", "clang", filepath.Base(resources[0])),
+		"-use-ld=lld", "-ld-path=" + filepath.Join(llvm, "bin", "ld.lld"),
+		"-Xlinker", "--gc-sections", "-Xlinker", "-rpath", "-Xlinker", "$ORIGIN",
+		"-Xlinker", "-z", "-Xlinker", "max-page-size=16384", "-Xlinker", "-soname", "-Xlinker", filepath.Base(output),
+		"-o", output}
+	return link, nil
 }
 
 // CheckLinkMap rejects static Swift runtime members before debug symbols are stripped.

@@ -15,9 +15,15 @@ import (
 )
 
 type androidBuild struct {
+	roots                                                         []string
+	product                                                       string
 	scratch, staged, products, directory, sdk, compiler, bindings string
 	// command returns a command in the root the host was built in.
 	command func(path, directory string, args ...string) process.Command
+}
+
+func (b androidBuild) intermediate(name, suffix string) string {
+	return filepath.Join(b.scratch, "out", "Intermediates.noindex", b.product+".build", "Release-android-aarch64", name+"-t.build", "Objects-normal", "aarch64", name+suffix)
 }
 
 // Swift Build produces one file list per target, including generated
@@ -26,12 +32,12 @@ type androidBuild struct {
 func checkImports(ctx context.Context, env *task.Env, g framework.Graph, b androidBuild) (string, error) {
 	var actions []task.Action
 	expected := map[string][]string{}
-	for _, name := range g.Closure([]string{target}, framework.Android) {
+	for _, name := range g.Closure(b.roots, framework.Android) {
 		m := g.Module(name)
 		if m.Kind != framework.Library || m.Package != "" {
 			continue
 		}
-		list := filepath.Join(b.scratch, "out", "Intermediates.noindex", product+".build", "Release-android-aarch64", name+"-t.build", "Objects-normal", "aarch64", name+".SwiftFileList")
+		list := b.intermediate(name, ".SwiftFileList")
 		if info, err := os.Stat(list); err != nil || info.Size() == 0 {
 			return "", fmt.Errorf("%s: missing Android compiler source list %s", name, list)
 		}
