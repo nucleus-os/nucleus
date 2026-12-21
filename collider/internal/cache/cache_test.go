@@ -499,16 +499,22 @@ func TestMain(m *testing.M) {
 	if root := os.Getenv("CACHE_TEST_OWNER"); root != "" {
 		store := At(root)
 		ctx := context.Background()
-		if _, err := store.Use(ctx, "held", exists, write("0123456789")); err != nil {
+		lease, err := store.Use(ctx, "held", exists, write("0123456789"))
+		if err != nil {
 			os.Exit(2)
 		}
+		// Only process death should release the file lock. Exercise file
+		// finalization before telling the parent it is safe to prune.
+		runtime.GC()
 		_, _ = store.Use(ctx, "partial", exists, func(staging string) error {
 			if err := os.WriteFile(staging, []byte("half"), 0600); err != nil {
 				return err
 			}
 			os.Stdout.WriteString("ready\n")
-			select {}
+			time.Sleep(time.Hour)
+			return context.DeadlineExceeded
 		})
+		runtime.KeepAlive(lease)
 		os.Exit(3)
 	}
 	if root := os.Getenv("CACHE_TEST_TESTATOR"); root != "" {
