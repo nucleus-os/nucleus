@@ -1,6 +1,22 @@
 import D3D12Scenes
 import GPUD3D12
 import Testing
+import WinSDK
+
+// DIAGNOSTIC: report the debug layer's exception 0x87D and continue past it.
+nonisolated(unsafe) let diagnosticHandler: UnsafeMutableRawPointer? = unsafe AddVectoredExceptionHandler(1) { info in
+    guard let record = unsafe info?.pointee.ExceptionRecord?.pointee,
+        record.ExceptionCode == 0x87D
+    else { return 0 }
+    var text = "DIAG exception 0x87D flags \(record.ExceptionFlags) parameters \(record.NumberParameters):"
+    unsafe withUnsafeBytes(of: record.ExceptionInformation) { words in
+        for index in 0..<Int(record.NumberParameters) {
+            text += " " + String(unsafe words.load(fromByteOffset: index * 8, as: UInt.self), radix: 16)
+        }
+    }
+    print(text)
+    return -1
+}
 
 /// GPUD3D12 on WARP, the software rasterizer every Windows installation
 /// carries, so the checks run where no GPU is. Every device a process opens
@@ -8,6 +24,8 @@ import Testing
 /// remove the others' devices: the checks run one at a time, and each
 /// releases its device before the next opens one.
 @Suite(.serialized) struct WARPTests {
+    init() { _ = unsafe diagnosticHandler }
+
     /// A back-culling pipeline draws the counter-clockwise triangle with
     /// counter-clockwise faces in front and culls it with clockwise ones,
     /// and each pixel matches the geometry.
