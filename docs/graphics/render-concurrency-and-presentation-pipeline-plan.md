@@ -13,8 +13,7 @@ cost the separated owners nothing measured. Application stages
 are complete, and [stage 3F](#3f--move-android-presentation) runs on
 the Android render looper. The [stage 3G](#3g--qualify-application-owners-together)
 automated stall checks passed on Linux, macOS, Windows under Proton and
-the Android guest. Physical Android qualification and the hardware and
-Android content checks stay open in [application render qualification](application-render-qualification.md).
+the Android guest. Hardware qualification remains open in [application render qualification](application-render-qualification.md).
 [Desktop concurrency](../desktop/desktop-concurrency-plan.md)
 Phase 3 is complete. Recheck the [service budgets](../desktop/desktop-handoff-qualification.md#service-budgets)
 as each owner moves.
@@ -733,8 +732,9 @@ and recovered from a rejected submission.
 The Windows and Android fixtures reconciled swapchain acquisitions,
 submission fences and presentation fences by use through teardown.
 The Android guest checked retained animation completion and scrolling
-in native Swift views across resume and replacement. Repeat under burst
-publication and a UI stall. Physical Android remains deferred.
+in native Swift views across resume and replacement. A retained sample
+advanced during suspended UI delivery. Burst edits converged after
+recording and retirement holds. Full physical Android qualification remains deferred.
 Record unsupported cases and outstanding hardware evidence explicitly.
 Repeat the affected cases when a later host integration changes a route.
 

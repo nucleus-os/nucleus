@@ -1,7 +1,7 @@
 # Android render stack plan
 
-Status: active. Phases 1 through 3 passed on the Android 17.2 emulator.
-Phase 4 covers changing scenes under stalls. The physical lane covers
+Status: deferred. Phases 1 through 4 passed on the Android 17.2 emulator.
+The physical lane covers
 startup, interaction and lifecycle smoke checks. Full physical qualification
 and NitroUI integration remain deferred.
 
@@ -83,12 +83,22 @@ Physical driver and keyboard qualification remain in Phase 5.
 
 ## Phase 4 — Qualify changing scenes
 
-Repeat the [application owner checks](../../graphics/application-render-qualification.md#platform-adapters)
-with the native Swift fixture. Stall UI delivery, recording and GPU
-retirement independently while input changes the scene.
+The render looper samples the published animation at the preferred target.
+Cape Solis moves its sailboat, reflections and lighthouse beam on separate
+retained layers. The UI owns the animation endpoints and completions.
 
-**Gate.** Retained animation advances during a UI stall. Recovery shows
-the newest eligible revision and every admitted use retires once.
+**Gate passed on the emulator.** The [owner checks](android-swift-java-qualification.md#changing-scenes-under-pressure)
+observed moonlight on the held revision before the UI completed the
+transition. The note accepted seven edits with recording suspended and
+again with both submission slots occupied. Recovery submitted the newest
+revision. Pause revoked each hold across separate launches, and the
+swapchain audit drained through replacement and teardown.
+
+The Android 17 Pixel 7 Pro smoke check exposed a free submission slot
+before a SurfaceView image was available. A nonblocking Vulkan timeout
+now retains the publication for the next tick. Both launches passed with
+scrcpy capture, including a run with repeated dequeue timeouts and no
+extra renderer failure. This checks recovery only.
 
 ## Phase 5 — Qualify devices
 

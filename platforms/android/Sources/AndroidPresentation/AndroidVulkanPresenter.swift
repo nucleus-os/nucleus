@@ -18,6 +18,11 @@ final class AndroidVulkanPresenter: PresentationBackend {
     // The single Android output id (one ANativeWindow surface).
     static let outputID: UInt64 = 1
 
+    let audit: SwapchainAudit?
+    var defersGpuResourceRetirement: Bool { audit?.holdingSubmissions == true }
+    var sampling = false
+    func wantsPresent(_ outputID: UInt64) -> Bool { sampling && outputID == Self.outputID }
+
     private let swapchain: SwapchainPresenter
     /// Build over the render GPU's device. Its instance must enable
     /// `VK_KHR_surface` + `VK_KHR_android_surface` and its device `VK_KHR_swapchain`
@@ -30,6 +35,7 @@ final class AndroidVulkanPresenter: PresentationBackend {
         else {
             return nil
         }
+        self.audit = audit
         self.swapchain = swapchain
     }
 
@@ -43,6 +49,7 @@ final class AndroidVulkanPresenter: PresentationBackend {
     var lastExtentWidth: Int32 { swapchain.lastExtentWidth }
     var lastExtentHeight: Int32 { swapchain.lastExtentHeight }
     var lastStatus: RenderStatus { Self.map(swapchain.lastStatus) }
+    var acquisitionDeferred: Bool { swapchain.acquisitionDeferred && current?() == true }
 
     /// (Re)create the swapchain for the drawable size. Android surfaces are opaque here.
     @discardableResult

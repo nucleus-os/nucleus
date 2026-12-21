@@ -258,6 +258,13 @@ public final class AndroidHost {
         }
     }
 
+    /// Arm one qualification hold on the active generation, or release it with zero.
+    public func referenceStall(_ stage: Int32) -> Bool {
+        withActiveOwner(operation: "AndroidHost.referenceStall", neutral: false) {
+            core.renderChannel.referenceStall(stage)
+        }
+    }
+
     /// Whether the qualification scene is waiting for input on the UI looper.
     public func referenceHeld() -> Bool {
         withActiveOwner(operation: "AndroidHost.referenceHeld", neutral: false) {

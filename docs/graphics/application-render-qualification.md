@@ -232,8 +232,8 @@ display behavior and physical Android evidence separate.
 
 The signed Android emulator run checked both holds on startup and view
 replacement across two process launches. The UI serviced key down and up
-before each release. Recovery produced a matching timeline and the green
-center pixel. A pause followed by resume increased the same view's post
+before each release. Recovery produced a matching timeline and the expected
+scene. A pause followed by resume increased the same view's post
 count. Both the Android and Windows fixtures passed with the Vulkan
 audit enabled. The synthetic replacement case held a new submission
 across retirement of the preceding device's presentation and released
@@ -244,5 +244,6 @@ and repeated from the initial state after view replacement. The
 [lifecycle sequence](../platforms/android/android-swift-java-qualification.md#phase-3--qualify-on-device)
 then rotated the same window, changed density, composed text and
 recreated the surface at three points in a frame. Close during the
-final hold reported retirement on the UI looper. Burst publication
-and animation during a UI stall remain open.
+final hold reported retirement on the UI looper. The [changing-scene checks](../platforms/android/android-swift-java-qualification.md#changing-scenes-under-pressure)
+exercise burst publication during recording and retirement holds and
+retained animation with UI delivery suspended.

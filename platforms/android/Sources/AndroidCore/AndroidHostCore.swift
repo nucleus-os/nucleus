@@ -85,6 +85,14 @@ enum Diagnostic {
     static let render_started: Int32 = 55
     static let render_attempt_count: Int32 = 56
     static let timeline_matched: Int32 = 66
+    static let published: Int32 = 69
+    static let samples: Int32 = 70
+    static let heldRevision: Int32 = 71
+    static let heldSlots: Int32 = 72
+    static let replacements: Int32 = 73
+    static let frozen: Int32 = 74
+    static let recovered: Int32 = 75
+    static let completions: Int32 = 76
     static let reference_input: Int32 = 68
     static let settled_revision: Int32 = 67
     static let render_post_count: Int32 = 57
@@ -715,6 +723,14 @@ package final class AndroidHostCore {
         case Diagnostic.render_started: return boolValue(renderer.started)
         case Diagnostic.render_attempt_count: return u64Value(renderer.render_attempt_count)
         case Diagnostic.timeline_matched: return renderer.channel.report.matched ? 1 : 0
+        case Diagnostic.published: return u64Value(renderer.channel.report.published)
+        case Diagnostic.samples: return u64Value(renderer.channel.report.samples)
+        case Diagnostic.heldRevision: return u64Value(renderer.channel.report.heldRevision)
+        case Diagnostic.heldSlots: return Int64(renderer.channel.report.heldSlots)
+        case Diagnostic.replacements: return u64Value(renderer.channel.report.replacements)
+        case Diagnostic.frozen: return boolValue(renderer.channel.report.frozen)
+        case Diagnostic.recovered: return u64Value(renderer.channel.report.recovered)
+        case Diagnostic.completions: return u64Value(renderer.referenceCompletions)
         case Diagnostic.reference_input: return renderer.referenceInput
         case Diagnostic.settled_revision: return u64Value(renderer.channel.report.settled ?? 0)
         case Diagnostic.render_post_count: return u64Value(renderer.render_post_count)

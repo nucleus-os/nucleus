@@ -54,6 +54,23 @@ func exercise(ctx context.Context, g guest, apk string) (result error) {
 		if err := g.interact(ctx, pid, 0); err != nil {
 			return err
 		}
+		if strings.HasPrefix(g.serial, "emulator-") {
+			// Pause with a selected request on one launch and both GPU
+			// slots full on the next. Only revocation can release the hold.
+			name, key, slots := "recording", "F7", uint64(0)
+			if pass == 1 {
+				name, key, slots = "retirement", "F8", 2
+			}
+			if err := g.stage(ctx, key); err != nil {
+				return err
+			}
+			if err := g.awaitLog(ctx, pid, "pressure before pause", func(logs string) bool {
+				r, ok := latestOwner(logs, name, 0)
+				return ok && r.held != 0 && r.slots == slots && r.completions == 1
+			}); err != nil {
+				return err
+			}
+		}
 		if _, err := g.run(ctx, "shell", "input", "keyevent", "HOME"); err != nil {
 			return err
 		}
@@ -222,12 +239,22 @@ func (g guest) interact(ctx context.Context, pid string, replacement int) error 
 			return err
 		}
 	}
+	if emulator && replacement == 0 {
+		if err := g.stage(ctx, "F6"); err != nil {
+			return err
+		}
+	}
 	x, y := view.point(88, 287)
 	if _, err := g.run(ctx, "shell", "input", "tap", strconv.Itoa(x), strconv.Itoa(y)); err != nil {
 		return err
 	}
 	if err := g.await(ctx, pid, fmt.Sprintf("touch replacements=%d .*touches=[1-9]", replacement)); err != nil {
 		return err
+	}
+	if emulator && replacement == 0 {
+		if err := g.retainedSky(ctx, pid); err != nil {
+			return err
+		}
 	}
 	if err := check(selectedScene, false); err != nil {
 		return err

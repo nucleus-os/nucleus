@@ -111,6 +111,41 @@ Install the smoke APK, create and resize the Nucleus view, exercise
 generated API calls, Surface replacement,
 AssetManager access, pause/resume, process recreation, and repeated teardown.
 
+### Changing scenes under pressure
+
+Run the [owner checks](../../../collider/internal/androidsmoke/concurrency.go)
+in the signed emulator lane. Each process starts a fresh scene. A matching
+timeline means both owners saw the same preferred target during this
+generation. Polling two live clock values can miss the matching instant.
+Require fresh evidence after each stage marker on the same view and PID.
+
+- Arm UI suspension before tapping Nightfall. Once the transition is
+  published, keep only the newest pending UI target. Require multiple
+  submissions sampling the same revision and the moon on screen while
+  the switch still offers Nightfall. Release delivery and require one
+  completion, a newer settled publication and the Sunset switch.
+- Hold recording after selection. Separately withhold submission fence
+  observation in the audited swapchain until both slots carry new uses.
+  The render looper continues serving the clock and cancellation.
+  Alternate deletion and insertion in the note through seven distinct
+  publications. Require the exact text after each edit, no dropped events,
+  no new post during the hold and at least six superseded publications.
+  Release and require a submission covering the newest edit.
+- Pause with the selected request held on the first launch and both slots
+  occupied on the second. Revocation must release the hold. Require fresh
+  posts after resume and the same sky and scroll position. Repeat the
+  lifecycle and close sequence. The swapchain audit checks each image,
+  submission and presentation exactly once through device teardown.
+
+For device diagnosis, follow the app's SurfaceView layer separately
+from the activity window. Correlate the Nucleus Render thread with
+BufferQueue, fences and SurfaceFlinger activity in Perfetto. Check which
+tracks the device exposes before interpreting a capture. A queue depth
+alone cannot establish latency or a missed frame. See the Android
+[BufferQueue guide](https://source.android.com/docs/core/graphics/arch-bq-gralloc)
+and the [FrameTimeline coverage notes](https://perfetto.dev/docs/data-sources/frametimeline).
+Keep emulator evidence limited to correctness.
+
 ### Repeatable UI iteration
 
 Keep the disposable lane as the clean-start check. Build the interactive

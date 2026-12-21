@@ -155,6 +155,12 @@ func (g guest) lifecycle(ctx context.Context, pid string) error {
 	if err := g.await(ctx, pid, "periodic replacements=1 .*referenceInput=2,"); err != nil {
 		return err
 	}
+	if err := g.pressure(ctx, pid, "recording", "F7", 0); err != nil {
+		return err
+	}
+	if err := g.pressure(ctx, pid, "retirement", "F8", 2); err != nil {
+		return err
+	}
 	for i, stage := range []string{"queued", "submitted", "presented", "close"} {
 		if err := key(fmt.Sprintf("F%d", i+2)); err != nil {
 			return err

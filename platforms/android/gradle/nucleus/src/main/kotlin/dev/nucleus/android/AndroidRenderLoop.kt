@@ -67,12 +67,16 @@ internal class RenderMailbox(
 
     fun publish(bound: Long, target: AndroidFrameTarget): Boolean = synchronized(lock) {
         if (bound == 0L || bound != generation || closed) return false
-        if (pending.offer(target)) {
-            postUI {
-                synchronized(lock) { pending.take() }?.let(deliver)
-            }
-        }
+        if (pending.offer(target)) scheduleUI()
         true
+    }
+
+    fun suspendDelivery(value: Boolean) = synchronized(lock) {
+        if (!closed && pending.suspendDelivery(value)) scheduleUI()
+    }
+
+    private fun scheduleUI() {
+        postUI { synchronized(lock) { pending.take() }?.let(deliver) }
     }
 
     data class Command(
@@ -108,6 +112,8 @@ internal class AndroidRenderLoop(
     fun configure(value: Long) = mailbox.configure(value)
 
     fun requestFrame() = mailbox.requestFrame()
+
+    fun suspendDelivery(value: Boolean) = mailbox.suspendDelivery(value)
 
     fun close(onRetired: () -> Unit) = mailbox.close(onRetired)
 

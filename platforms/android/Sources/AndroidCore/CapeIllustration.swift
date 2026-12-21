@@ -7,12 +7,63 @@ func coastColor(_ rgb: UInt32, _ alpha: Float = 1) -> Color {
 /// A pair of retained illustrations share the same coastline. The compositor
 /// dissolves between them without asking the UI thread to redraw the paths.
 final class CapeIllustration: View {
+    private enum Part { case coast, water, boat, beam }
     private let night: Bool
+    private let part: Part
+    private var details: [CapeIllustration] = []
+    private var started = false
 
-    init(night: Bool) {
+    convenience init(night: Bool) {
+        self.init(night: night, part: .coast)
+        let parts: [Part] = night ? [.water, .boat, .beam] : [.water, .boat]
+        for part in parts {
+            let detail = CapeIllustration(night: night, part: part)
+            details.append(detail)
+            addSubview(detail)
+        }
+    }
+
+    private init(night: Bool, part: Part) {
         self.night = night
+        self.part = part
         super.init()
         isHitTestingEnabled = false
+    }
+
+    override func layout() {
+        for detail in details {
+            detail.frame = Rect(
+                x: detail.frame.origin.x, y: 0, width: bounds.size.width, height: bounds.size.height
+            )
+            if !detail.started && window != nil {
+                detail.started = true
+                detail.move(outbound: true)
+            }
+        }
+    }
+
+    // Only the endpoints need UI work. Resizing redraws the path in the
+    // new coordinate space without resetting its retained position.
+    private func move(outbound: Bool) {
+        let property: AnimatableProperty
+        let low, high, duration: Double
+        switch part {
+        case .boat:
+            (property, low, high, duration) = (.positionX, 0, 22, 13)
+        case .water:
+            (property, low, high, duration) = (.positionX, 0, 4, 1.7)
+        case .beam:
+            (property, low, high, duration) = (.opacity, 1, 0.18, 2.8)
+        case .coast:
+            return
+        }
+        animate(
+            property, from: outbound ? low : high, to: outbound ? high : low,
+            timing: AnimationTiming(duration: duration)
+        ) { [weak self] outcome in
+            guard let self, outcome == .completed, window != nil else { return }
+            move(outbound: !outbound)
+        }
     }
 
     override func draw(in g: GraphicsContext) {
@@ -46,6 +97,57 @@ final class CapeIllustration: View {
             g.fill(
                 rect(0, top, 360, bottom - top),
                 with: .linearGradient(from: point(0, top), to: point(0, bottom), stops: stops))
+        }
+        // Keep the glints in register when resizing or dissolving between skies.
+        var seed: UInt32 = 871
+        func sample() -> Double {
+            seed = seed &* 1664525 &+ 1013904223
+            return Double(seed) / Double(UInt32.max)
+        }
+        let ink = tone(0x22263e, 0x0b1c32)
+        switch part {
+        case .water:
+            for _ in 0..<104 {
+                let depth = sample()
+                let y = 197 + depth * depth * 76
+                let length = 2 + sample() * (24 - 17 * depth)
+                let x = 218 + (sample() - 0.5) * (24 + depth * 21)
+                g.fill(
+                    rect(x - length / 2, y, length, 0.4 + sample() * 0.95),
+                    with: .color(coastColor(night ? 0xc1ecff : 0xffdf94, 0.74)))
+            }
+            return
+        case .boat:
+            // The boat and its broken reflection share the same waterline.
+            shape(ink, (126, 230), (154, 230), (149, 234), (130, 234))
+            g.fill(rect(140, 205, 1, 25), with: .color(ink))
+            shape(tone(0xffe8bf, 0x9abacf), (139, 207), (139, 228), (127, 228))
+            shape(tone(0xffbc79, 0x698fac), (142, 211), (142, 228), (152, 228))
+            for i in 0..<6 {
+                g.fill(
+                    rect(129 + sample() * 10, 235 + Double(i) * 1.7, 14 - Double(i), 0.8),
+                    with: .color(coastColor(0x10172b, 0.42)))
+            }
+            return
+        case .beam:
+            if night {
+                var beam = Path()
+                beam.move(to: point(286, 130))
+                beam.addLine(to: point(64, 105))
+                beam.addLine(to: point(64, 174))
+                beam.close()
+                g.fill(
+                    beam,
+                    with: .linearGradient(
+                        from: point(286, 130), to: point(64, 140),
+                        stops: [
+                            .init(location: 0, color: coastColor(0xffeda3, 0.68)),
+                            .init(location: 1, color: coastColor(0xfff3c5, 0)),
+                        ]))
+            }
+            return
+        case .coast:
+            break
         }
         band(
             0, 196,
@@ -88,54 +190,12 @@ final class CapeIllustration: View {
                 tone(0xf79c68, 0x5388a6), tone(0x90576a, 0x184161), tone(0x323451, 0x0f233d),
                 coastColor(0x0c1b28),
             ])
-        // Keep the glints in register when resizing or dissolving between skies.
-        var seed: UInt32 = 871
-        func sample() -> Double {
-            seed = seed &* 1664525 &+ 1013904223
-            return Double(seed) / Double(UInt32.max)
-        }
-        for _ in 0..<104 {
-            let depth = sample()
-            let y = 197 + depth * depth * 76
-            let length = 2 + sample() * (24 - 17 * depth)
-            let x = 218 + (sample() - 0.5) * (24 + depth * 21)
-            g.fill(
-                rect(x - length / 2, y, length, 0.4 + sample() * 0.95),
-                with: .color(coastColor(night ? 0xc1ecff : 0xffdf94, 0.74)))
-        }
         for _ in 0..<105 {
             g.fill(
                 rect(sample() * 360, 198 + sample() * 83, 3 + sample() * 18, 0.7),
                 with: .color(coastColor(0xffffff, 0.19)))
         }
-        let ink = tone(0x22263e, 0x0b1c32)
         shape(ink, (0, 168), (46, 184), (56, 195), (90, 199), (106, 206), (89, 210), (0, 212))
-        // The boat and its broken reflection share the same waterline.
-        shape(ink, (126, 230), (154, 230), (149, 234), (130, 234))
-        g.fill(rect(140, 205, 1, 25), with: .color(ink))
-        shape(tone(0xffe8bf, 0x9abacf), (139, 207), (139, 228), (127, 228))
-        shape(tone(0xffbc79, 0x698fac), (142, 211), (142, 228), (152, 228))
-        for i in 0..<6 {
-            g.fill(
-                rect(129 + sample() * 10, 235 + Double(i) * 1.7, 14 - Double(i), 0.8),
-                with: .color(coastColor(0x10172b, 0.42)))
-        }
-        // The lantern sits above a tapered tower with painted bands and a shaded side.
-        if night {
-            var beam = Path()
-            beam.move(to: point(286, 130))
-            beam.addLine(to: point(64, 105))
-            beam.addLine(to: point(64, 174))
-            beam.close()
-            g.fill(
-                beam,
-                with: .linearGradient(
-                    from: point(286, 130), to: point(64, 140),
-                    stops: [
-                        .init(location: 0, color: coastColor(0xffeda3, 0.68)),
-                        .init(location: 1, color: coastColor(0xfff3c5, 0)),
-                    ]))
-        }
         let wall = tone(0xffdfad, 0x83b1c9)
         let red = tone(0xd24c34, 0x384465)
         shape(wall, (282, 138), (294, 138), (300, 190), (276, 190))

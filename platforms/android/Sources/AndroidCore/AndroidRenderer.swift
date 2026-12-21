@@ -138,6 +138,13 @@ struct AndroidRenderer {
         }
     }
 
+    var referenceCompletions: UInt64 {
+        guard active else { return 0 }
+        return MainActor.assumeIsolated { [scene] in
+            (scene.application?.content as? CapeGuide)?.skyCompletions ?? 0
+        }
+    }
+
     var editorID: Int64 {
         guard active else { return 0 }
         return MainActor.assumeIsolated { [scene] in scene.application?.editorID ?? 0 }
@@ -194,7 +201,11 @@ struct AndroidRenderer {
                     target, generation: generation, width: width,
                     height: height, scale: scale, insets: insets, settled: channel.report.settled)
                 {
-                    channel.publish(publication, generation: generation)
+                    let guide = scene.application?.content as? CapeGuide
+                    precondition((scene.application?.liveSnapshots ?? 0) <= 4)
+                    channel.publish(
+                        publication, generation: generation,
+                        transitioning: guide?.transitioning == true)
                 }
             }
         }

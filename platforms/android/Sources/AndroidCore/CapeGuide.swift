@@ -96,6 +96,8 @@ private final class Waypoint: View {
 }
 
 final class CapeGuide: View {
+    private(set) var skyCompletions: UInt64 = 0
+    private(set) var transitioning = false
     private let sunset = CapeIllustration(night: false)
     private let stars = CapeIllustration(night: true)
     private let region = caption("PACIFIC COAST     /     01", 11, 0xffdfa4, bold: true)
@@ -126,13 +128,17 @@ final class CapeGuide: View {
         stars.alphaValue = 0
         toggle.onPrimaryAction { [weak self] _ in
             guard let self else { return }
+            transitioning = true
             let night = stars.alphaValue == 0
             stars.animate(
                 .opacity, from: stars.alphaValue, to: night ? 1 : 0,
                 timing: AnimationTiming(duration: 0.55)
             ) {
                 [weak self] outcome in
-                if outcome == .completed { self?.toggle.update(night: night) }
+                guard let self, outcome == .completed else { return }
+                transitioning = false
+                skyCompletions += 1
+                toggle.update(night: night)
             }
         }
         photo.source = .resource(

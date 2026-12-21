@@ -34,16 +34,29 @@ fileprivate enum ReferenceHold: Int32, Sendable {
     case queued, submitted, presented
 }
 
+private enum ReferenceStall: Int32, Sendable {
+    case none, ui, recording, retirement
+}
+
 private struct FrameRequest: Sendable {
     let id: UInt64
     let generation: Int64
     let target: FrameTarget
     let lease: WindowLease
     let publication: ScenePublication
+    let stall: ReferenceStall
     let probe: Bool
 }
 
 struct AndroidRenderReport: Sendable {
+    var published: UInt64 = 0
+    var samples: UInt64 = 0
+    var heldRevision: UInt64 = 0
+    var heldSlots = 0
+    var replacements: UInt64 = 0
+    var frozen = false
+    var recovery: UInt64 = 0
+    var recovered: UInt64 = 0
     var settled: UInt64?
     var attempts: UInt64 = 0
     var posts: UInt64 = 0
@@ -53,7 +66,9 @@ struct AndroidRenderReport: Sendable {
     var height: Int32 = 0
     var target: FrameTarget?
     var uiTarget: FrameTarget?
-    var matched: Bool { target != nil && target == uiTarget }
+    // Remember a real pair in this generation. During continuous animation
+    // the UI may already have the next target when diagnostics sample us.
+    var matched = false
 }
 
 /// One replaceable configuration and one cumulative reply. No lock spans
@@ -69,6 +84,8 @@ package final class AndroidRenderChannel: Sendable {
         var notifyUI: AndroidRenderWakeSink?
         var barrier: AndroidRenderWakeSink?
         var recordingChecked = false
+        var stall = ReferenceStall.none
+        var claimed: UInt64 = 0
         var surfaceLoss: ReferenceHold?
     }
     let resources = SwiftResourceHost()
@@ -95,11 +112,38 @@ package final class AndroidRenderChannel: Sendable {
         }
     }
 
+    // Advance only the selected owner to its barrier. Choreographer and
+    // lifecycle delivery stay live even when no recording can proceed.
+    package func referenceStall(_ stage: Int32) -> Bool {
+        precondition(nucleus_android_current_thread_id() == uiThread)
+        guard let mode = ReferenceStall(rawValue: stage) else { return false }
+        let wake = state.withLock { state -> AndroidRenderWakeSink? in
+            guard state.reference, let lease = state.lease, !state.interruptFirstSubmission,
+                state.surfaceLoss == nil, state.barrier == nil,
+                (state.stall == .none) != (mode == .none)
+            else { return nil }
+            state.stall = mode
+            state.report.frozen = false
+            if mode == .none {
+                state.report.recovery = state.report.published
+            } else {
+                state.report.heldRevision = 0
+                state.report.replacements = 0
+                state.report.samples = 0
+                state.report.recovery = 0
+                state.report.recovered = 0
+            }
+            return lease.wake
+        }
+        wake?.signalRenderWork()
+        return wake != nil
+    }
+
     package func armSurfaceLoss(_ stage: Int32) -> Bool {
         precondition(nucleus_android_current_thread_id() == uiThread)
         guard let hold = ReferenceHold(rawValue: stage) else { return false }
         return state.withLock {
-            guard $0.reference, $0.lease != nil, !$0.interruptFirstSubmission,
+            guard $0.reference, $0.lease != nil, !$0.interruptFirstSubmission, $0.stall == .none,
                 $0.surfaceLoss == nil, $0.barrier == nil
             else { return false }
             $0.surfaceLoss = hold
@@ -175,17 +219,29 @@ package final class AndroidRenderChannel: Sendable {
         precondition(nucleus_android_current_thread_id() == uiThread)
         return state.withLock {
             $0.report.uiTarget = target
+            if $0.report.target == target { $0.report.matched = true }
             return $0.lease == nil ? 0 : $0.generation
         }
     }
 
-    func publish(_ publication: ScenePublication, generation: Int64) {
+    func publish(_ publication: ScenePublication, generation: Int64, transitioning: Bool) {
         precondition(nucleus_android_current_thread_id() == uiThread)
         // Keep the displaced snapshot alive until the lock has been released.
         let displaced = state.withLock { state -> (ScenePublication?, AndroidRenderWakeSink)? in
             guard state.generation == generation, let lease = state.lease else { return nil }
             let previous = state.publication
             if let previous, previous.scene.revision >= publication.scene.revision { return nil }
+            let revision = publication.scene.revision
+            if state.stall != .none, state.report.heldRevision != 0,
+                state.report.published > state.claimed
+            {
+                state.report.replacements += 1
+            }
+            if state.stall == .ui && transitioning {
+                state.report.heldRevision = revision
+                state.report.frozen = true
+            }
+            state.report.published = revision
             state.publication = publication
             return (previous, lease.wake)
         }
@@ -207,10 +263,11 @@ package final class AndroidRenderChannel: Sendable {
             $0.generation += 1
             $0.lease = lease
             $0.publication = publication
-            if lease != nil { $0.report.status = .none }
-            $0.report.settled = nil
-            $0.report.target = nil
-            $0.report.uiTarget = nil
+            $0.stall = .none
+            $0.claimed = 0
+            $0.report = AndroidRenderReport(
+                attempts: $0.report.attempts, posts: $0.report.posts,
+                failures: $0.report.failures, status: lease == nil ? $0.report.status : .none)
             return (old, held)
         }
         barrier?.signalRenderWork()
@@ -226,24 +283,35 @@ package final class AndroidRenderChannel: Sendable {
             guard generation == $0.generation, let lease = $0.lease,
                 let publication = $0.publication
             else { return nil }
+            if ($0.stall != .recording || $0.report.heldRevision == 0) && $0.report.heldSlots < 2 {
+                $0.claimed = publication.scene.revision
+            }
+            if $0.stall == .recording && $0.report.heldRevision == 0 {
+                $0.report.heldRevision = $0.claimed
+            }
             return FrameRequest(
                 id: $0.report.attempts + 1, generation: generation,
                 target: target, lease: lease, publication: publication,
-                probe: $0.interruptFirstSubmission || $0.surfaceLoss != nil)
+                stall: $0.stall, probe: $0.interruptFirstSubmission || $0.surfaceLoss != nil)
         }
     }
 
     fileprivate func finish(
         _ request: FrameRequest, _ outcome: OutputRenderOutcome,
-        width: Int32, height: Int32, status: RenderStatus
+        width: Int32, height: Int32, status: RenderStatus, sampled: Bool, slots: Int
     ) -> Bool {
         state.withLock {
             guard $0.generation == request.generation, $0.lease === request.lease else {
                 return false
             }
             let previous = $0.report.settled
+            $0.report.heldSlots = slots
+            if request.stall == .retirement, slots > 0, $0.report.heldRevision == 0 {
+                $0.report.heldRevision = request.publication.scene.revision
+            }
             precondition(request.id == $0.report.attempts + 1)
             $0.report.attempts = request.id
+            if $0.report.uiTarget == request.target { $0.report.matched = true }
             $0.report.target = request.target
             $0.report.width = width
             $0.report.height = height
@@ -251,6 +319,17 @@ package final class AndroidRenderChannel: Sendable {
             case .submitted:
                 $0.report.settled = request.publication.scene.revision
                 $0.report.posts += 1
+                if sampled && $0.report.frozen
+                    && $0.report.heldRevision == request.publication.scene.revision
+                {
+                    $0.report.samples += 1
+                }
+                if $0.report.recovery != 0
+                    && request.publication.scene.revision >= $0.report.recovery
+                {
+                    $0.report.recovered = request.publication.scene.revision
+                    $0.report.recovery = 0
+                }
                 $0.report.status = .posted
             case .unchanged:
                 $0.report.settled = request.publication.scene.revision
@@ -275,6 +354,7 @@ package final class AndroidRenderOwner {
     private let wake: AndroidRenderWakeSink
     private var engine: AndroidRenderEngine?
     private var retry = true
+    private var paused: FrameRequest?
     package var wakeDescriptor: Int32 { wake.descriptor }
 
     package init?(channel: AndroidRenderChannel, generation: Int64) {
@@ -298,6 +378,13 @@ package final class AndroidRenderOwner {
             refreshIntervalNanoseconds: interval > 0 ? UInt64(interval) : nil)
         guard let request = channel.request(generation, target: target) else { return false }
         _ = wake.consume()
+        if request.stall == .recording {
+            // Pin only the selected request. Its successors share the
+            // channel's single replaceable publication until release.
+            if paused == nil { paused = request }
+            return true
+        }
+        paused = nil
         let lease = request.lease
         if engine == nil {
             engine = unsafe AndroidRenderEngine(
@@ -310,7 +397,7 @@ package final class AndroidRenderOwner {
             engine?.frame(
                 width: lease.width, height: lease.height, scale: lease.scale,
                 generation: UInt64(generation), target: target.presentationNanoseconds,
-                publication: request.publication,
+                publication: request.publication, holdRetirement: request.stall == .retirement,
                 current: { [channel, generation] in channel.generation == generation },
                 acceptSubmission: { [channel, generation, probe = request.probe] in
                     if probe { channel.holdReferenceFrame(generation, at: .submitted) }
@@ -322,13 +409,14 @@ package final class AndroidRenderOwner {
         }
         let deliverSettlement = channel.finish(
             request, result, width: engine?.lastExtentWidth ?? 0,
-            height: engine?.lastExtentHeight ?? 0, status: engine?.lastStatus ?? .invalid_surface)
+            height: engine?.lastExtentHeight ?? 0, status: engine?.lastStatus ?? .invalid_surface,
+            sampled: engine?.sampling == true, slots: engine?.heldSubmissions ?? 0)
         guard generation == channel.generation else { return false }
         switch result {
         case .blocked: return true
         case .unchanged, .submitted:
             retry = true
-            return deliverSettlement || wake.isPending
+            return deliverSettlement || wake.isPending || engine?.sampling == true
         case .failed, .rejected, .offered:
             engine = nil
             defer { retry = false }

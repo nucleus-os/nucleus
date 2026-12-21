@@ -20,6 +20,7 @@ package final class AndroidApplication: PlatformAppHost {
     private let textSystem = TextSystem()
     private let wake: @Sendable () -> Void
     private var scene: WindowScene?
+    private var publishedRevision: UInt64?
     private var dirty = true
     private var generation: Int64 = 0
 
@@ -101,6 +102,9 @@ package final class AndroidApplication: PlatformAppHost {
     private var scale = 1.0
     private weak var editor: (any TextInputClient)?
     private var session: Int64 = 0
+
+    package var content: View? { scene?.windows.first?.root }
+    package var liveSnapshots: Int { store.snapshotUsage.revisions }
 
     package var focusedTextField: TextField? {
         scene?.keyWindow?.textInputContext.activeClient as? TextField
@@ -201,7 +205,18 @@ package final class AndroidApplication: PlatformAppHost {
             scene.displayBounds = bounds
             dirty = true
         }
-        guard dirty else { return nil }
+        // A retained animation can advance on the render looper while the
+        // producer waits for its previous presentation. Real UI changes
+        // always publish, including when the device is out of slots.
+        if !dirty {
+            guard let settled, settled == publishedRevision, store.hasActiveAnimations else {
+                return nil
+            }
+            // Render samples own interpolation. Publish only a lifecycle
+            // change, so an unchanged UI cannot crowd out its own reply.
+            store.evaluateAnimations(atPresentationNs: target.presentationNanoseconds)
+            guard !store.drainAnimationEvents().isEmpty else { return nil }
+        }
         dirty = false
         let result = try scene.runFrame(
             FrameTime(
@@ -211,15 +226,17 @@ package final class AndroidApplication: PlatformAppHost {
         let roots = result.published.visualContent.filter {
             $0.visible && $0.rootLayerID != 0
         }.map { $0.rootLayerID }
-        if store.evaluateAnimations(atPresentationNs: target.presentationNanoseconds) {
-            requestFrame()
-        }
+        store.evaluateAnimations(atPresentationNs: target.presentationNanoseconds)
         // Presentation observers receive terminal outcomes through markPresented.
         _ = store.drainAnimationEvents()
         let publication = store.publishScene(
             rootContexts: [output: [.init(raw: scene.visualContext.id.rawValue)]],
             rootLayers: [output: roots])
-        if publication == nil { dirty = true }
+        if let publication {
+            publishedRevision = publication.scene.revision
+        } else {
+            dirty = true
+        }
         return publication
     }
 }

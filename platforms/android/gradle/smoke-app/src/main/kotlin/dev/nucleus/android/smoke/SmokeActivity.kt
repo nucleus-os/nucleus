@@ -46,6 +46,10 @@ class SmokeActivity : Activity() {
             KeyEvent.KEYCODE_F3 -> "submitted"
             KeyEvent.KEYCODE_F4 -> "presented"
             KeyEvent.KEYCODE_F5 -> "close"
+            KeyEvent.KEYCODE_F6 -> "ui"
+            KeyEvent.KEYCODE_F7 -> "recording"
+            KeyEvent.KEYCODE_F8 -> "retirement"
+            KeyEvent.KEYCODE_F9 -> "release"
             else -> return false
         }
         if (event.action == KeyEvent.ACTION_UP) exercise(stage)
@@ -55,6 +59,16 @@ class SmokeActivity : Activity() {
     private fun exercise(stage: String) {
         val target = view ?: return
         when (stage) {
+            "ui", "recording", "retirement", "release" -> {
+                val hold = when (stage) {
+                    "ui" -> NucleusHost.Stall.UI
+                    "recording" -> NucleusHost.Stall.RECORDING
+                    "retirement" -> NucleusHost.Stall.RETIREMENT
+                    else -> NucleusHost.Stall.NONE
+                }
+                target.referenceStall(hold)
+                reportDiagnostics("stall-$stage")
+            }
             "ime" -> {
                 check(target.onCheckIsTextEditor())
                 val stale = checkNotNull(target.onCreateInputConnection(EditorInfo()))

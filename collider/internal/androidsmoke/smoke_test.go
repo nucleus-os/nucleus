@@ -7,6 +7,19 @@ import (
 	"testing"
 )
 
+func TestOwnerReportsRequireFreshMatchingHold(t *testing.T) {
+	const start = "stall-recording replacements=1 "
+	const line = "periodic replacements=1 dropped=0} posted=7,failures=1,revision=4,published=18,samples=0,heldRevision=5,heldSlots=0,superseded=9,frozen=0,recovered=0,completions=1,referenceInput=2,"
+	if r, ok := latestOwner(start+"\n"+line, "recording", 1); !ok || r.published != 18 || r.held != 5 || r.superseded != 9 {
+		t.Fatal("missing pressure evidence", r)
+	}
+	for _, logs := range []string{line, line + "\n" + start, start + "\n" + line + "\nperiodic replacements=1 dropped=1}"} {
+		if _, ok := latestOwner(logs, "recording", 1); ok {
+			t.Fatal("accepted stale report")
+		}
+	}
+}
+
 func TestRestoredCounterRequiresBothFlanksAboveKeyboard(t *testing.T) {
 	frame := image.NewRGBA(image.Rect(0, 0, 720, 1280))
 	fill := func(x int, c color.RGBA) {

@@ -10,6 +10,30 @@ import org.junit.Test
 
 class AndroidFrameLoopTest {
     @Test
+    fun suspendedDeliveryCoalescesEvenWhenTheCallbackIsAlreadyQueued() {
+        val ui = ArrayDeque<() -> Unit>()
+        val delivered = mutableListOf<AndroidFrameTarget>()
+        val mailbox = RenderMailbox({ ui.addLast(it) }) { delivered += it }
+        mailbox.configure(1)
+        mailbox.publish(1, target(1))
+        mailbox.suspendDelivery(true)
+        ui.removeFirst().invoke()
+        repeat(1000) { mailbox.publish(1, target(it + 2L)) }
+        assertTrue(delivered.isEmpty() && ui.isEmpty())
+        mailbox.suspendDelivery(false)
+        mailbox.suspendDelivery(false)
+        ui.removeFirst().invoke()
+        assertEquals(listOf(target(1001)), delivered)
+        assertTrue(ui.isEmpty())
+        mailbox.suspendDelivery(true)
+        mailbox.publish(1, target(1002))
+        mailbox.configure(2)
+        mailbox.publish(2, target(1003))
+        ui.removeFirst().invoke()
+        assertEquals(listOf(target(1001), target(1003)), delivered)
+    }
+
+    @Test
     fun closeBeforeBindingCarriesOneCompletionAndDropsPendingInput() {
         var completions = 0
         var wakes = 0

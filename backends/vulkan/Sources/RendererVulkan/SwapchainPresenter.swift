@@ -30,6 +30,26 @@ package final class SwapchainAudit {
         }
     }
 
+    // Qualification can defer observing new fences while existing slots
+    // drain normally. Destruction always waits for the actual device.
+    private var cutoff: UInt64?
+    package var holdingSubmissions: Bool {
+        get { cutoff != nil }
+        set {
+            if newValue != holdingSubmissions { cutoff = newValue ? serial : nil }
+        }
+    }
+
+    fileprivate func withheld(_ use: Use?) -> Bool {
+        guard let cutoff, let use else { return false }
+        return use.id > cutoff
+    }
+
+    package var heldSubmissions: Int {
+        guard let cutoff else { return 0 }
+        return live[.submission]?.count(where: { $0 > cutoff }) ?? 0
+    }
+
     private var serial: UInt64 = 0
     private(set) var live: [Obligation: Set<UInt64>] = [:]
 
@@ -203,6 +223,8 @@ package final class SwapchainAudit {
     private var hasAlpha = false
 
     package private(set) var lastStatus: SwapchainStatus = .none
+    /// The last nonblocking acquisition found no image available yet.
+    package private(set) var acquisitionDeferred = false
     /// The presentation, on `CLOCK_MONOTONIC`, the next frame's content was
     /// rendered for. A swapchain that presents at an absolute time holds the
     /// frame until then, so a frame finished early shows when its animations
@@ -469,6 +491,7 @@ package final class SwapchainAudit {
         case .available: return true
         case .failed: return false
         case .submitted:
+            if audit?.withheld(slot.submission) == true { return false }
             return unsafe commands.vkGetFenceStatus(device.handle, slot.completionFence)
                 == VK_SUCCESS
         }
@@ -483,6 +506,7 @@ package final class SwapchainAudit {
     package var imageColorSpace: VkColorSpaceKHR { surfaceFormat.colorSpace }
 
     package func acquireTarget(_ outputID: UInt64) -> VulkanFrameTarget? {
+        acquisitionDeferred = false
         guard outputID == self.outputID, acquired == nil,
             let generation = activeGeneration,
             isReadyToPresent(outputID)
@@ -512,6 +536,7 @@ package final class SwapchainAudit {
             device.handle, generation.swapchain, 0, slot.acquireSemaphore, nil, &imageIndex)
         switch SwapchainAcquisition(result) {
         case .retry:
+            acquisitionDeferred = true
             lastStatus = .none
             return nil
         case .recreate:

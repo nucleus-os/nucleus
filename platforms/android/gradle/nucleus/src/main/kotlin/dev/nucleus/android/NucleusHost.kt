@@ -214,6 +214,27 @@ class NucleusHost() : AutoCloseable {
         return host.renderGeneration()
     }
 
+    /** The independent qualification barriers. Release with NONE. */
+    enum class Stall(internal val code: Int) {
+        /** Allow all owners to proceed. */
+        NONE(0),
+        /** Withhold UI delivery after publication of the sky transition. */
+        UI(1),
+        /** Keep the selected revision before recording. */
+        RECORDING(2),
+        /** Keep new submissions in their frame slots. */
+        RETIREMENT(3),
+    }
+
+    private var testingUI = false
+    internal fun withholdingUI() = testingUI && diagnosticBoolean(Nucleus.DIAGNOSTIC_FROZEN)
+
+    internal fun referenceStall(stage: Stall) {
+        checkOpen()
+        requireNative(host.referenceStall(stage.code), "reference stall")
+        testingUI = stage == Stall.UI
+    }
+
     private var onSurfaceLoss: (() -> Unit)? = null
 
     /** Stages of the reference frame that can be interrupted by surface loss. */
@@ -417,6 +438,14 @@ class NucleusHost() : AutoCloseable {
         @JvmField val timelineMatched = host.diagnosticBoolean(Nucleus.DIAGNOSTIC_TIMELINE_MATCHED)
         @JvmField val renderPostCount: Long = host.diagnosticValue(Nucleus.DIAGNOSTIC_RENDER_POST_COUNT)
         @JvmField val renderFailureCount: Long = host.diagnosticValue(Nucleus.DIAGNOSTIC_RENDER_FAILURE_COUNT)
+        private val published = host.diagnosticValue(Nucleus.DIAGNOSTIC_PUBLISHED)
+        private val samples = host.diagnosticValue(Nucleus.DIAGNOSTIC_SAMPLES)
+        private val heldRevision = host.diagnosticValue(Nucleus.DIAGNOSTIC_HELD_REVISION)
+        private val heldSlots = host.diagnosticValue(Nucleus.DIAGNOSTIC_HELD_SLOTS)
+        private val replacements = host.diagnosticValue(Nucleus.DIAGNOSTIC_REPLACEMENTS)
+        private val frozen = host.diagnosticValue(Nucleus.DIAGNOSTIC_FROZEN)
+        private val recovered = host.diagnosticValue(Nucleus.DIAGNOSTIC_RECOVERED)
+        private val completions = host.diagnosticValue(Nucleus.DIAGNOSTIC_COMPLETIONS)
         private val referenceInput = host.diagnosticValue(Nucleus.DIAGNOSTIC_REFERENCE_INPUT)
         private val settledRevision = host.diagnosticValue(Nucleus.DIAGNOSTIC_SETTLED_REVISION)
         @JvmField val renderStatusCode: Int = host.diagnosticInt(Nucleus.DIAGNOSTIC_RENDER_STATUS_CODE)
@@ -473,6 +502,8 @@ class NucleusHost() : AutoCloseable {
                 ",matched=$timelineMatched,posted=$renderPostCount" +
                 ",failures=$renderFailureCount" +
                 ",revision=$settledRevision" +
+                ",published=$published,samples=$samples,heldRevision=$heldRevision,heldSlots=$heldSlots" +
+                ",superseded=$replacements,frozen=$frozen,recovered=$recovered,completions=$completions" +
                 ",referenceInput=$referenceInput" +
                 ",buffer=${renderLastBufferWidth}x$renderLastBufferHeight" +
                 "/$renderLastBufferStride" +

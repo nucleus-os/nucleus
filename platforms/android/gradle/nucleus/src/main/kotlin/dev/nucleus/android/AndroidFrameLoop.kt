@@ -123,21 +123,33 @@ internal class AndroidFrameLoop(
 internal class PendingUIFrame {
     private var latest: AndroidFrameTarget? = null
     private var scheduled = false
+    private var suspended = false
 
     /** Only the first offer needs to enqueue a message. */
     fun offer(target: AndroidFrameTarget): Boolean {
         latest = target
-        if (scheduled) return false
+        return schedule()
+    }
+
+    fun suspendDelivery(value: Boolean): Boolean {
+        suspended = value
+        return schedule()
+    }
+
+    private fun schedule(): Boolean {
+        if (scheduled || suspended || latest == null) return false
         scheduled = true
         return true
     }
 
     fun revoke() {
+        suspended = false
         latest = null
     }
 
     fun take(): AndroidFrameTarget? {
         scheduled = false
+        if (suspended) return null
         return latest.also { latest = null }
     }
 }

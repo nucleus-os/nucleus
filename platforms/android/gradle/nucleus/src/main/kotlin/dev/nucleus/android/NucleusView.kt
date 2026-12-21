@@ -217,10 +217,17 @@ class NucleusView @JvmOverloads constructor(
         return true
     }
 
+    /** Suspend one qualification stage or resume the newest retained frame target. */
+    fun referenceStall(stage: NucleusHost.Stall) {
+        host.referenceStall(stage)
+        if (stage == NucleusHost.Stall.NONE) frameLoop.suspendDelivery(false)
+    }
+
     private fun doFrame(target: AndroidFrameTarget) {
         if (closed || !runtimeStarted) return
         host.frame(target.vsyncNanos)
         host.runtimeFrame(target.presentationNanos, target.deadlineNanos, target.refreshIntervalNanos)
+        if (host.withholdingUI()) frameLoop.suspendDelivery(true)
         editor.refresh()
     }
 

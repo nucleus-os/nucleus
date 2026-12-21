@@ -1249,6 +1249,13 @@ The [application host](../../platforms/android/Sources/AndroidPresentation/Andro
 publishes the visible roots and visual context at that target. The channel
 keeps resources alive across renderer replacement. The UI settles only
 the revision the current generation reports as submitted or unchanged.
+The render looper samples active animations from the immutable snapshot
+at each preferred target. Each presentation copy keeps the snapshot lease
+and has its own compilation identity. The UI looper owns the model,
+publishes animation lifecycle changes and delivers completions only
+after the matching settlement. It can skip intermediate targets while a
+retained animation advances independently.
+
 One replaceable publication belongs to the active generation. The
 channel accepts a newer revision and signals that generation's eventfd
 outside the lock. The [render owner](../../platforms/android/Sources/AndroidCore/AndroidRenderOwner.swift)

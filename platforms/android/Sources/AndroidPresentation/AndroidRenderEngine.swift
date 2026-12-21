@@ -25,6 +25,9 @@ package final class AndroidRenderEngine {
     /// Surface generation the swapchain was last configured for; .max = unconfigured.
     private var configuredGeneration: UInt64 = .max
 
+    package var heldSubmissions: Int { presenter.audit?.heldSubmissions ?? 0 }
+    package var sampling: Bool { presenter.sampling }
+
     package var lastExtentWidth: Int32 { presenter.lastExtentWidth }
     package var lastExtentHeight: Int32 { presenter.lastExtentHeight }
     package var lastStatus: RenderStatus { presenter.lastStatus }
@@ -87,7 +90,7 @@ package final class AndroidRenderEngine {
     /// Record a leased publication into this generation's Vulkan surface.
     package func frame(
         width: Int32, height: Int32, scale: Double,
-        generation: UInt64, target: UInt64, publication: ScenePublication,
+        generation: UInt64, target: UInt64, publication: ScenePublication, holdRetirement: Bool,
         current: @escaping @Sendable () -> Bool,
         acceptSubmission: @escaping @Sendable () -> Bool
     ) -> OutputRenderOutcome {
@@ -108,7 +111,11 @@ package final class AndroidRenderEngine {
             configuredGeneration = generation
         }
 
-        core.adopt(publication)
+        presenter.audit?.holdingSubmissions = holdRetirement
+        let sample = publication.scene.samplingAnimations(at: target)
+        let frame = sample.map { ScenePublication(scene: $0, elapsedNs: 0) } ?? publication
+        presenter.sampling = sample != nil
+        core.adopt(frame)
         presenter.current = current
         presenter.acceptSubmission = acceptSubmission
         presenter.targetPresentationNanoseconds = target
@@ -118,7 +125,10 @@ package final class AndroidRenderEngine {
             presenter.targetPresentationNanoseconds = nil
         }
         var result = OutputRenderOutcome.failed(.unavailable)
-        _ = core.renderReady(backend: presenter, adopted: publication) { result = $0.outcome }
+        _ = core.renderReady(backend: presenter, adopted: frame) { result = $0.outcome }
+        // A free submission slot can precede a free SurfaceView image.
+        // Keep the publication and retry on the next Choreographer tick.
+        if case .failed(.acquisition) = result, presenter.acquisitionDeferred { return .blocked }
         return result
     }
 }
