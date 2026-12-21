@@ -9,15 +9,18 @@ import Testing
             enableVulkanValidation: true,
             traceProtocol: true,
             traceDrmDemand: true,
-            displayDevicePath: "/dev/dri/card0",
+            displayDevicePaths: ["/dev/dri/card0", "/dev/dri/card3"],
             renderDevicePath: "/dev/dri/renderD129",
             seat: "seat-nucleus-test",
             wallpaperPath: "~/Pictures/wallpaper.jpeg",
             xwaylandExecutablePath: "/usr/bin/Xwayland")
         #expect(try SessionConfiguration(encoded: expected.encoded) == expected)
+        let defaults = try SessionConfiguration(encoded: SessionConfiguration.defaults.encoded)
+        #expect(defaults.seat == "seat0")
+        #expect(defaults.displayDevicePaths.isEmpty)
+        let one = try SessionConfiguration(displayDevicePaths: ["/dev/dri/card1"])
         #expect(
-            try SessionConfiguration(encoded: SessionConfiguration.defaults.encoded).seat == "seat0"
-        )
+            try SessionConfiguration(encoded: one.encoded).displayDevicePaths == ["/dev/dri/card1"])
     }
 
     @Test func typedConfigurationRejectsInvalidValuesAndBytes() throws {
@@ -27,8 +30,10 @@ import Testing
         #expect(throws: SessionConfigurationFailure.self) {
             _ = try SessionConfiguration(renderDevicePath: "renderD129")
         }
-        #expect(throws: SessionConfigurationFailure.self) {
-            _ = try SessionConfiguration(displayDevicePath: "card0")
+        for paths in [["card0"], ["/dev/dri/card0", ""], ["/dev/dri/card0\0/dev/dri/card1"]] {
+            #expect(throws: SessionConfigurationFailure.self) {
+                _ = try SessionConfiguration(displayDevicePaths: paths)
+            }
         }
         for seat in ["", "nucleus-test", "seat/0", "seat 1"] {
             #expect(throws: SessionConfigurationFailure.self) {

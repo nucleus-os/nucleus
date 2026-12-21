@@ -1877,16 +1877,25 @@ The GPU that drives a display renders for it. Rendering on one GPU for a
 display another GPU drives is not supported: the compositor refuses the
 pair before it takes the seat, naming the GPU that drives the display. A
 display device with no GPU of its own, such as vkms or a USB dock, takes
-copies from the GPU named to render for it.
+copies from one GPU.
 
-A session names its display device, render device, and seat
-(`--display-device`, `--render-device`, `--seat`), or discovers them: the
-GPU driving a connected display, which renders too, and `seat0`. A
-session drives one GPU's displays. When several GPUs drive one, discovery
-takes the boot GPU's, or refuses to choose when none of them is the boot
-GPU. The other displays stay dark until
-[multi-GPU sessions](../desktop/compositor/multi-gpu-session-plan.md)
-land. The renderer always opens the GPU's render node; the presenter owns
+Before it takes the seat, a session resolves the
+[display topology](../../desktop/compositor/Sources/CompositorRendererLinux/drm/DisplayTopology.swift)
+of its seat, `--seat` or `seat0`: every display device whose primary node
+udev assigns to that seat, each GPU's own with its connected displays, and
+each display device without a GPU with the GPU that copies for it. It
+reads the connectors of the seat's own devices alone and never opens
+another seat's. `--display-device`, which may repeat, limits the session
+to the named display devices. `--render-device` names the GPU that copies
+for display devices without a GPU of their own, and a session with none
+of those refuses it. Otherwise the boot GPU among those driving a display
+copies. Until [multi-GPU sessions](../desktop/compositor/multi-gpu-session-plan.md)
+render on every GPU, a session drives one display device: the first
+named, or else the first GPU's own with a connected display, the boot
+GPU's first. It logs each connected display it leaves dark, naming the
+connector and its GPU.
+
+The renderer always opens the GPU's render node; the presenter owns
 the display device's primary node. For a display device with no GPU, each
 output's frame renders in the GPU's own tiled image and is copied once
 into a linear DMA-BUF in host-cached system memory, which the display

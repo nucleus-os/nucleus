@@ -33,6 +33,21 @@ func TestCommandLaunchesTheCompositorThroughTheSession(t *testing.T) {
 	}
 }
 
+func TestCommandNamesEveryDisplayDeviceInOrder(t *testing.T) {
+	launch := Launch{Scale: 1, DisplayDevices: []string{"/dev/dri/card2", "/dev/dri/card1"},
+		RenderDevice: "/dev/dri/renderD128"}
+	_, args, err := launch.Command("/prefix")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"--display-device", "/dev/dri/card2", "--display-device", "/dev/dri/card1",
+		"--render-device", "/dev/dri/renderD128"}
+	if start := slices.Index(args, "--display-device"); start < 0 ||
+		!slices.Equal(args[start:start+len(want)], want) {
+		t.Fatalf("got %q", args)
+	}
+}
+
 func TestValidationLayerSearchesLikeTheLoader(t *testing.T) {
 	home := t.TempDir()
 	layers := filepath.Join(home, ".local/share/vulkan/explicit_layer.d")

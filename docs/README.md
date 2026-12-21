@@ -160,6 +160,7 @@ verification below.
    and keeps client imports, and its Phase 3 restores idle windows across
    renderer replacement. Preserve display diagnostics.
 8. Complete [multi-GPU sessions](desktop/compositor/multi-gpu-session-plan.md).
+   Phase 1 resolves the seat's display topology.
    Every display on the seat lights, each GPU renders its own displays,
    and a GPU without one sleeps. Keep physical cases open where the
    hardware is unavailable.

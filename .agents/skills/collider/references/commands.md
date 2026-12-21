@@ -388,11 +388,11 @@ Usage: `collider run [-- COMPOSITOR-ARGUMENTS...] [flags]`
 Flags:
 
 - `--debug`: Build the runtime without optimization, to step through it in a debugger; nothing published serves it
-- `--display-device` `<string>`: DRM primary node to display on (default: the GPU driving a connected display)
+- `--display-device` `<stringArray>`: DRM primary node to display on; repeat it to name several (default: every display device of the seat)
 - `--profile`: Build with Tracy and record the session with Tracy's capture tool
 - `--profile-name` `<string>`: Profile directory name under .nucleus/profiles (default: the start time)
 - `--profile-port` `<int>`: First TCP port to try for the Tracy client (default `8086`)
-- `--render-device` `<string>`: DRM render node of the GPU to render on (default: the display device's own GPU)
+- `--render-device` `<string>`: DRM render node of the GPU that renders for display devices without a GPU of their own (default: the boot GPU among those driving a display)
 - `--repository` `<string>`: Product repository (default `ghcr.io/nucleus-os/products`)
 - `--sanitize` `<string>`: Build the runtime with a SwiftPM sanitizer: address, undefined, or thread
 - `--scale` `<float64>`: Output scale (default `1`)

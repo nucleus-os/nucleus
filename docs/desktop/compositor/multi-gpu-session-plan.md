@@ -1,7 +1,6 @@
 # Multi-GPU sessions
 
-Status: active. Start after [display composition](display-composition-plan.md)
-Phases 2 and 3 close Phase 3 of [render concurrency](../../graphics/render-concurrency-and-presentation-pipeline-plan.md).
+Status: active. Phase 1 is complete, and Phase 2 is next.
 Finish before [render concurrency Phase 4](../../graphics/render-concurrency-and-presentation-pipeline-plan.md#phase-4--schedule-outputs-independently-and-split-frame-stages)
 builds the execution graph, so the graph starts with one owner per GPU.
 The [execution order](../../README.md#compositor-responsiveness-and-display-correctness)
@@ -16,13 +15,13 @@ DisplayLink dock or vkms, takes a copy from one GPU. A GPU that drives no
 display holds no compositor state, so it can sleep. Clients choose their
 own GPU. The compositor tells each surface which GPU reads its buffers.
 
-Today a session drives one GPU's displays. [Device discovery](../../../desktop/compositor/Sources/CompositorRendererLinux/drm/DrmDevice.swift)
-takes the GPU with a connected display, or the boot GPU when several
-have one, and [bring-up](../../../desktop/compositor/Sources/RenderServerRuntime/CompositorBringup.swift)
-opens one display device and one render node. On a laptop whose panel
+Today a session drives one display device. The [display topology](../../../desktop/compositor/Sources/CompositorRendererLinux/drm/DisplayTopology.swift)
+lists every display device of its seat, and [bring-up](../../../desktop/compositor/Sources/RenderServerRuntime/CompositorBringup.swift)
+opens the one it drives and one render node. On a laptop whose panel
 hangs off the integrated GPU and whose HDMI port hangs off the discrete
-GPU, a monitor on that port stays dark. A DisplayLink dock works only as
-the session's only display.
+GPU, a monitor on that port stays dark, and the session log names it. A
+DisplayLink dock lights only as the session's only display or when named
+first.
 
 | Topology | Session |
 | --- | --- |
@@ -86,6 +85,31 @@ candidates, with an unreadable primary node, a display device outside the
 seat and repeated or conflicting flags. A KMS session resolves the same
 devices as before. On a machine with a display on each of two GPUs, the
 log names the dark one.
+
+**Complete.** [`DisplayTopology`](../../../desktop/compositor/Sources/CompositorRendererLinux/drm/DisplayTopology.swift)
+resolves the seat's display devices from libdrm's list, the `ID_SEAT` udev
+assigns each primary node, and the connected connectors of the seat's own
+devices; another seat's are never opened. A device udev has not yet
+processed belongs to no seat. Bring-up drives the first named device, or
+else the first GPU's own with a connected display, the boot GPU's first,
+and logs the topology and each dark display with its connector and GPU.
+The refusals name the GPU that drives the display, as the device rule
+requires, and now advise leaving `--render-device` out. `nucomp session`
+and `collider run` take `--display-device` repeatedly, and
+`SessionConfiguration.displayDevicePaths` carries the list.
+
+**Gate evidence.** `DisplayTopologyTests` resolves every row of the
+topology table, an unreadable primary node, devices of another seat or of
+none, and named devices repeated, unknown or conflicting with
+`--render-device`, in run `20261221T092544.436Z-3566546708` beside the
+session configuration and supervisor tests. The KMS tier's 96 tests pass
+in run `20261221T091810.213Z-2847519861`. Each session there logs its vkms
+device on the test seat without a GPU, copied from `renderD128`, and
+drives it, as before. The `gpu-drm` lane passes in run
+`20261221T092621.143Z-202545981`. The second GPU here drives no display,
+so the log naming a dark display on real hardware stays open under
+[GPU placement](compositor-hardware-qualification.md#gpu-placement) until
+a monitor or display emulator plug is connected to it.
 
 ## Phase 2 — Drive several display devices from one GPU
 

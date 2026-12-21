@@ -23,7 +23,7 @@ internal import NucleusSessionProtocol
 // the runtime-owned desktop.server and frame-demand coordinator directly.
 
 extension CompositorRuntime {
-    /// Bring the compositor up. Discovers the DRM device (Swift, over libdrm), opens
+    /// Bring the compositor up. Discovers the display topology (Swift, over libdrm), opens
     /// the seat + DRM primary node, brings up the render runtime, and starts the
     /// router/shell/input. Returns false on a fatal bring-up failure (the caller
     /// tears down + exits non-zero).
@@ -35,12 +35,15 @@ extension CompositorRuntime {
         // policy rather than a temporary default.
         let sessionConfiguration = liveConfiguration
 
-        // ── DRM device discovery (Swift-owned, over libdrm) ───────────────
-        let drmDevice: DrmDiscovery
-        switch discoverDrmDevices(
-            display: configuration.displayDevicePath, render: configuration.renderDevicePath)
+        // ── Display topology (Swift-owned, over libdrm and udev) ──────────
+        // Until each GPU renders for its own displays, the session drives
+        // one display device, and discovery logs the displays it leaves dark.
+        let drmDevice: DisplayTopology.DisplayDevice
+        switch discoverDisplayTopology(
+            seat: configuration.seat, displays: configuration.displayDevicePaths,
+            render: configuration.renderDevicePath)
         {
-        case .success(let devices): drmDevice = devices
+        case .success(let topology): drmDevice = topology.driven
         case .failure(let error):
             NucleusLogger(subsystem: "compositor-runtime").error("cannot start: \(error)")
             return false

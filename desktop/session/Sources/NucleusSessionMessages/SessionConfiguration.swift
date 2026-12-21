@@ -1,7 +1,8 @@
 /// Why a session configuration could not be made, encoded, or read.
 public enum SessionConfigurationFailure: Error, CustomStringConvertible {
     case invalidScale
-    /// A display or render device path, named here, is not absolute.
+    /// A display or render device path, named here, is not absolute or
+    /// holds a NUL byte.
     case invalidDevicePath(String)
     /// The named seat is not a udev seat name: `seat` followed by letters,
     /// digits, `-`, or `_`.
@@ -17,7 +18,7 @@ public enum SessionConfigurationFailure: Error, CustomStringConvertible {
         case .invalidScale:
             "output scale must be positive and finite"
         case .invalidDevicePath(let path):
-            "DRM device path '\(path)' must be absolute"
+            "DRM device path '\(path)' must be absolute, without NUL bytes"
         case .invalidSeat(let seat):
             "seat '\(seat)' must be 'seat' followed by letters, digits, '-', or '_'"
         case .invalidExecutablePath:
@@ -44,7 +45,7 @@ public struct SessionConfiguration: Sendable, Equatable {
     public static let defaultSeat = "seat0"
 
     private static let magic: UInt32 = 0x4E_55_43_46
-    private static let version: UInt16 = 3
+    private static let version: UInt16 = 4
     /// Magic, version, flags, scale, and one length per string field.
     private static let fixedSize = 16 + 4 * stringFieldCount
     private static let stringFieldCount = 5
@@ -54,12 +55,14 @@ public struct SessionConfiguration: Sendable, Equatable {
     public let enableVulkanValidation: Bool
     public let traceProtocol: Bool
     public let traceDrmDemand: Bool
-    /// The DRM primary node the compositor scans out on, or nil to choose the
-    /// GPU driving a connected display.
-    public let displayDevicePath: String?
-    /// The DRM render node of the GPU the compositor renders on, or nil to
-    /// render on the display device's own GPU. A display device without a
-    /// render node, such as a virtual display, needs one named.
+    /// The DRM primary nodes of the display devices the session drives, or
+    /// none to drive every display device of its seat.
+    public let displayDevicePaths: [String]
+    /// The DRM render node of the GPU that renders for display devices
+    /// without a GPU of their own, such as a virtual display or a USB dock,
+    /// or nil to take the boot GPU among those driving a display. Every
+    /// other display renders on the GPU that drives it, and a session
+    /// without such a display device refuses one named here.
     public let renderDevicePath: String?
     /// The udev seat whose display and input devices the session takes.
     /// A seat other than ``defaultSeat`` is opened without logind: its udev
@@ -73,7 +76,7 @@ public struct SessionConfiguration: Sendable, Equatable {
         enableVulkanValidation: Bool = false,
         traceProtocol: Bool = false,
         traceDrmDemand: Bool = false,
-        displayDevicePath: String? = nil,
+        displayDevicePaths: [String] = [],
         renderDevicePath: String? = nil,
         seat: String = SessionConfiguration.defaultSeat,
         wallpaperPath: String? = nil,
@@ -82,9 +85,14 @@ public struct SessionConfiguration: Sendable, Equatable {
         guard outputScale.isFinite, outputScale > 0 else {
             throw SessionConfigurationFailure.invalidScale
         }
-        for path in [displayDevicePath, renderDevicePath].compactMap({ $0 })
-        where !path.isEmpty && !path.hasPrefix("/") {
+        for path in displayDevicePaths
+        where !path.hasPrefix("/") || path.utf8.contains(0) {
             throw SessionConfigurationFailure.invalidDevicePath(path)
+        }
+        if let renderDevicePath, !renderDevicePath.isEmpty,
+            !renderDevicePath.hasPrefix("/") || renderDevicePath.utf8.contains(0)
+        {
+            throw SessionConfigurationFailure.invalidDevicePath(renderDevicePath)
         }
         guard Self.isSeatName(seat) else {
             throw SessionConfigurationFailure.invalidSeat(seat)
@@ -98,7 +106,7 @@ public struct SessionConfiguration: Sendable, Equatable {
         self.enableVulkanValidation = enableVulkanValidation
         self.traceProtocol = traceProtocol
         self.traceDrmDemand = traceDrmDemand
-        self.displayDevicePath = displayDevicePath.flatMap { $0.isEmpty ? nil : $0 }
+        self.displayDevicePaths = displayDevicePaths
         self.renderDevicePath = renderDevicePath.flatMap { $0.isEmpty ? nil : $0 }
         self.seat = seat
         self.wallpaperPath = wallpaperPath.flatMap { $0.isEmpty ? nil : $0 }
@@ -118,10 +126,14 @@ public struct SessionConfiguration: Sendable, Equatable {
             }
     }
 
-    /// The string fields in wire order; an absent one is empty.
+    /// The string fields in wire order; an absent one is empty. The display
+    /// devices share one field, NUL-separated, a byte no path holds.
     private var stringFields: [[UInt8]] {
-        [displayDevicePath, renderDevicePath, seat, wallpaperPath, xwaylandExecutablePath]
-            .map { Array(($0 ?? "").utf8) }
+        [
+            displayDevicePaths.joined(separator: "\0"), renderDevicePath, seat, wallpaperPath,
+            xwaylandExecutablePath,
+        ]
+        .map { Array(($0 ?? "").utf8) }
     }
 
     public var encoded: [UInt8] {
@@ -167,7 +179,10 @@ public struct SessionConfiguration: Sendable, Equatable {
             enableVulkanValidation: flags & (1 << 0) != 0,
             traceProtocol: flags & (1 << 1) != 0,
             traceDrmDemand: flags & (1 << 2) != 0,
-            displayDevicePath: strings[0],
+            displayDevicePaths: strings[0].isEmpty
+                ? []
+                : strings[0].split(separator: "\0", omittingEmptySubsequences: false).map(
+                    String.init),
             renderDevicePath: strings[1],
             seat: strings[2],
             wallpaperPath: strings[3],

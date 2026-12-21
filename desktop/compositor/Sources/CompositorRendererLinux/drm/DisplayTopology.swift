@@ -1,0 +1,228 @@
+//
+// The display devices a session drives and the GPU that renders for each,
+// resolved from what enumeration found and what the session names. The
+// resolution is pure and value-typed, so it is tested against synthetic
+// candidates with no DRM hardware. `DisplayTopologyDiscovery.swift`
+// enumerates the real devices.
+
+/// A DRM device enumeration found: a GPU, which has a render node, or a
+/// display device without a GPU of its own, such as vkms or a USB dock.
+struct DrmDeviceCandidate: Sendable, Equatable {
+    /// The primary node, which scans out, or nil for a GPU that only renders.
+    var primaryPath: String?
+    /// The render node, or nil for a display device without a GPU.
+    var renderPath: String?
+    /// The PCI address, `DDDD:BB:DD.F`, of a device on the PCI bus.
+    var pciAddress: String?
+    /// The udev seat the primary node belongs to, or nil without a primary
+    /// node or before udev has assigned one.
+    var seat: String?
+    /// The connectors with a display that offers a mode, by connector name,
+    /// or nil when the primary node was not read: it could not be opened, or
+    /// it belongs to another seat.
+    var connectedDisplays: [String]?
+    /// Whether the firmware displayed its boot screen on this GPU, PCI's
+    /// `boot_vga`.
+    var isBootVGA: Bool = false
+}
+
+/// The display devices a session drives and the GPU that renders for each.
+///
+/// The GPU that drives a display renders for it. A display device without a
+/// GPU of its own takes a copy of each frame from the copying GPU. Until a
+/// session renders on every GPU that drives a display, it drives ``driven``
+/// alone and leaves the ``dark`` displays unlit.
+package struct DisplayTopology: Sendable, Equatable {
+    /// A display device of the session's seat.
+    package struct DisplayDevice: Sendable, Equatable {
+        /// Its primary node.
+        package let primaryPath: String
+        /// The render node of the GPU that renders for it: its own GPU's, or
+        /// the copying GPU's when it has none.
+        package let renderPath: String
+        /// Whether ``renderPath`` is its own GPU's.
+        package let hasOwnGPU: Bool
+        /// The PCI address of its own GPU, or nil off the PCI bus.
+        package let pciAddress: String?
+        /// Whether the firmware displayed its boot screen here.
+        package let isBootVGA: Bool
+        /// Its connected displays by connector name, or nil when its primary
+        /// node could not be read.
+        package let displays: [String]?
+    }
+
+    /// A connected display the session leaves unlit.
+    package struct DarkDisplay: Sendable, Equatable {
+        /// The connector's name, such as `HDMI-A-1`.
+        package let connector: String
+        /// The display device the connector belongs to.
+        package let device: DisplayDevice
+    }
+
+    /// The session's display devices: in the order the session named them,
+    /// or else the GPUs' own, the boot GPU's first and then by PCI address,
+    /// followed by those without a GPU.
+    package let devices: [DisplayDevice]
+    /// The render node of the GPU that renders for the devices without a GPU
+    /// of their own, or nil when the session has none.
+    package let copyingGPU: String?
+    /// The display device the session drives.
+    package let driven: DisplayDevice
+
+    /// The connected displays of every device but ``driven``.
+    package var dark: [DarkDisplay] {
+        devices.filter { $0 != driven }.flatMap { device in
+            (device.displays ?? []).map { DarkDisplay(connector: $0, device: device) }
+        }
+    }
+}
+
+/// Why a session has no display topology.
+package enum DisplayTopologyError: Error, Equatable, CustomStringConvertible {
+    /// `drmGetDevices2` or udev failed.
+    case enumerationFailed
+    /// The seat has no display device.
+    case noDisplayDevice(seat: String)
+    /// The named path is no DRM device's primary node.
+    case notADisplayDevice(String)
+    /// The named display device belongs to `seat`, not to the session's.
+    case displayDeviceOnAnotherSeat(String, seat: String, session: String)
+    /// The same display device was named twice.
+    case displayDeviceNamedTwice(String)
+    /// The named render node is not a GPU's.
+    case notAGPURenderNode(String)
+    /// The display device has no GPU of its own, and no GPU of the session
+    /// drives a display to render for it: one must be named.
+    case displayHasNoRenderNode(String)
+    /// The named display device belongs to the GPU of `gpu`, and another GPU
+    /// was named to render: a GPU renders only for the displays it drives.
+    case displayBelongsToAnotherGPU(display: String, gpu: String, render: String)
+    /// A GPU was named to render for display devices without a GPU of their
+    /// own, and the session has none. The GPUs of `displayGPUs` render for
+    /// the session's displays.
+    case nothingToRenderFor(render: String, displayGPUs: [String])
+
+    package var description: String {
+        switch self {
+        case .enumerationFailed: "DRM device enumeration failed"
+        case .noDisplayDevice(let seat): "\(seat) has no display device"
+        case .notADisplayDevice(let path): "\(path) is not a DRM display device"
+        case .displayDeviceOnAnotherSeat(let path, let seat, let session):
+            "\(path) belongs to \(seat), not to the session's \(session)"
+        case .displayDeviceNamedTwice(let path): "--display-device names \(path) twice"
+        case .notAGPURenderNode(let path): "\(path) is not a GPU's DRM render node"
+        case .displayHasNoRenderNode(let display):
+            "\(display) has no GPU of its own; name the GPU to render on with --render-device"
+        case .displayBelongsToAnotherGPU(let display, let gpu, let render):
+            "\(display) is driven by the GPU of \(gpu), not by \(render). Nucleus renders on "
+                + "the GPU that drives the display: leave --render-device out"
+        case .nothingToRenderFor(let render, let displayGPUs):
+            "the GPU of \(render) is named to render for display devices without a GPU of "
+                + "their own, and the session has none"
+                + (displayGPUs.isEmpty
+                    ? ""
+                    : ": the GPU of \(displayGPUs.joined(separator: " and of ")) renders for "
+                        + "the session's displays")
+                + ". Leave --render-device out"
+        }
+    }
+}
+
+/// Resolve a session's display topology on `seat` from enumerated
+/// `candidates`, as canonical node paths.
+///
+/// - `displays` limits the session to the named display devices, each of
+///   the seat and named once. Without any, the session takes every display
+///   device of the seat.
+/// - `render` names the GPU that renders for display devices without a GPU
+///   of their own, and a session with none of those refuses it. Without it,
+///   the boot GPU among the session's GPUs that drive a display takes that
+///   role, else the first by PCI address, else the same among every GPU of
+///   the session.
+/// - The session drives the first named display device, or else the first
+///   GPU's own device with a connected display, then the first device
+///   without a GPU that has one, then the first device.
+func resolveDisplayTopology(
+    from candidates: [DrmDeviceCandidate], seat: String,
+    displays named: [String], render: String?
+) -> Result<DisplayTopology, DisplayTopologyError> {
+    var session: [DrmDeviceCandidate] = []
+    for path in named {
+        guard !session.contains(where: { $0.primaryPath == path }) else {
+            return .failure(.displayDeviceNamedTwice(path))
+        }
+        guard let candidate = candidates.first(where: { $0.primaryPath == path }) else {
+            return .failure(.notADisplayDevice(path))
+        }
+        guard candidate.seat == seat else {
+            return .failure(
+                .displayDeviceOnAnotherSeat(path, seat: candidate.seat ?? "no seat", session: seat))
+        }
+        session.append(candidate)
+    }
+    if let render, !candidates.contains(where: { $0.renderPath == render }) {
+        return .failure(.notAGPURenderNode(render))
+    }
+    if named.isEmpty {
+        let seatDevices = candidates.filter { $0.primaryPath != nil && $0.seat == seat }
+        session =
+            seatDevices.filter { $0.renderPath != nil }.sorted(by: precedes)
+            + seatDevices.filter { $0.renderPath == nil }.sorted {
+                $0.primaryPath! < $1.primaryPath!
+            }
+    }
+    guard !session.isEmpty else { return .failure(.noDisplayDevice(seat: seat)) }
+
+    let gpus = session.filter { $0.renderPath != nil }
+    let withoutGPU = session.filter { $0.renderPath == nil }
+    let copyingGPU: String?
+    if let render {
+        guard !withoutGPU.isEmpty else {
+            if let other = gpus.first(where: { $0.renderPath != render }), !named.isEmpty {
+                return .failure(
+                    .displayBelongsToAnotherGPU(
+                        display: other.primaryPath!, gpu: other.renderPath!, render: render))
+            }
+            return .failure(
+                .nothingToRenderFor(render: render, displayGPUs: gpus.compactMap(\.renderPath)))
+        }
+        copyingGPU = render
+    } else if let first = withoutGPU.first {
+        let displaying = gpus.filter { !($0.connectedDisplays ?? []).isEmpty }
+        let pool = (displaying.isEmpty ? gpus : displaying).sorted(by: precedes)
+        guard let gpu = pool.first else {
+            return .failure(.displayHasNoRenderNode(first.primaryPath!))
+        }
+        copyingGPU = gpu.renderPath
+    } else {
+        copyingGPU = nil
+    }
+
+    let devices = session.map { candidate in
+        DisplayTopology.DisplayDevice(
+            primaryPath: candidate.primaryPath!,
+            renderPath: candidate.renderPath ?? copyingGPU!,
+            hasOwnGPU: candidate.renderPath != nil,
+            pciAddress: candidate.pciAddress,
+            isBootVGA: candidate.isBootVGA,
+            displays: candidate.connectedDisplays)
+    }
+    let lit = { (device: DisplayTopology.DisplayDevice) in !(device.displays ?? []).isEmpty }
+    let driven =
+        named.isEmpty
+        ? devices.first { $0.hasOwnGPU && lit($0) } ?? devices.first { lit($0) } ?? devices[0]
+        : devices[0]
+    return .success(DisplayTopology(devices: devices, copyingGPU: copyingGPU, driven: driven))
+}
+
+/// The boot GPU first, then by PCI address, devices on the PCI bus before
+/// the rest, then by primary node.
+private func precedes(_ a: DrmDeviceCandidate, _ b: DrmDeviceCandidate) -> Bool {
+    if a.isBootVGA != b.isBootVGA { return a.isBootVGA }
+    switch (a.pciAddress, b.pciAddress) {
+    case (let left?, let right?) where left != right: return left < right
+    case (.some, nil): return true
+    case (nil, .some): return false
+    default: return (a.primaryPath ?? "") < (b.primaryPath ?? "")
+    }
+}

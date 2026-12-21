@@ -1,4 +1,4 @@
 Name: nucleus-compositor-drm
-Description: Nucleus compositor DRM, GBM, and EDID system dependencies
+Description: Nucleus compositor DRM, GBM, EDID, and device seat system dependencies
 Version: 1
-Requires: libdrm gbm libdisplay-info
+Requires: libdrm gbm libdisplay-info libudev

@@ -632,7 +632,10 @@ one GPU for another's display. Record the render node and the GPU that
 drives each connector in every run, and confirm they match. On a machine
 with two GPUs, start a session that names the other GPU's render node,
 with and without the display device: it must exit before taking the seat
-with an error naming the GPU that drives the display. For vkms, also
+with an error naming the GPU that drives the display. With a display on
+each of two GPUs, the session log names every display device with its GPU
+and, until each GPU renders for its own displays, each connected display
+left dark with its connector and GPU. For vkms, also
 record the host desktop's GPU and activity. Both workloads can compete
 for the same link even on separate seats.
 

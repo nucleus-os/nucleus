@@ -12,15 +12,16 @@ import (
 // Launch is how collider run starts a built runtime.
 type Launch struct {
 	Scale float64
-	// DisplayDevice is the DRM primary node the session displays on,
-	// RenderDevice the render node of the GPU it renders on, and Seat the
-	// udev seat it takes; empty means the session's choice.
-	DisplayDevice string
-	RenderDevice  string
-	Seat          string
-	Wallpaper     string
-	Xwayland      string
-	Validation    bool
+	// DisplayDevices are the DRM primary nodes the session displays on,
+	// RenderDevice the render node of the GPU that renders for display
+	// devices without a GPU of their own, and Seat the udev seat it takes;
+	// empty means the session's choice.
+	DisplayDevices []string
+	RenderDevice   string
+	Seat           string
+	Wallpaper      string
+	Xwayland       string
+	Validation     bool
 	// Diagnostics traces the compositor's protocol and DRM demand.
 	Diagnostics bool
 	// Valgrind runs the compositor under memcheck, logging to this file.
@@ -48,8 +49,8 @@ func (l Launch) Command(prefix string) (string, []string, error) {
 	if l.Diagnostics {
 		args = append(args, "--trace-protocol", "--trace-drm-demand")
 	}
-	if l.DisplayDevice != "" {
-		args = append(args, "--display-device", l.DisplayDevice)
+	for _, device := range l.DisplayDevices {
+		args = append(args, "--display-device", device)
 	}
 	if l.RenderDevice != "" {
 		args = append(args, "--render-device", l.RenderDevice)

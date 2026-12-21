@@ -1,8 +1,9 @@
 /*
- * CompositorDrmC: the compositor's KMS, GBM, and EDID system headers.
- * Swift consumes the upstream `drmMode*` resource, property, atomic,
- * framebuffer, and event APIs, the GBM device and buffer-object API, and
- * libdisplay-info directly through the headers imported here. It adds
+ * CompositorDrmC: the compositor's KMS, GBM, EDID, and device seat system
+ * headers. Swift consumes the upstream `drmMode*` resource, property, atomic,
+ * framebuffer, and event APIs, the GBM device and buffer-object API,
+ * libdisplay-info, and libudev's device properties directly through the
+ * headers imported here. It adds
  * `static inline` façades only where the Swift importer cannot reach: libdrm's
  * event dispatch through bare C callbacks, and descriptor polls. The generic
  * device, syncobj, and sync_file layer every GPU process shares is
@@ -30,6 +31,9 @@
 
 /* Mesa GBM: scanout/buffer-object allocation and DMA-BUF plane export. */
 #include <gbm.h>
+
+/* libudev: the seat each display device belongs to, its `ID_SEAT`. */
+#include <libudev.h>
 
 /* libdisplay-info parses each connector's EDID and DisplayID: the make,
  * model, and serial an output is named by. Its headers carry no `extern "C"`

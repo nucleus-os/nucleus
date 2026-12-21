@@ -182,7 +182,7 @@ private final class SupervisorFixture {
         if configuration.enableVulkanValidation { arguments.append("--vulkan-validation") }
         if configuration.traceProtocol { arguments.append("--trace-protocol") }
         if configuration.traceDrmDemand { arguments.append("--trace-drm-demand") }
-        if let path = configuration.displayDevicePath { arguments += ["--display-device", path] }
+        for path in configuration.displayDevicePaths { arguments += ["--display-device", path] }
         if let path = configuration.renderDevicePath { arguments += ["--render-device", path] }
         if configuration.seat != SessionConfiguration.defaultSeat {
             arguments += ["--seat", configuration.seat]
@@ -316,7 +316,7 @@ private func processIsGone(_ processID: pid_t) -> Bool {
         let configuration = try SessionConfiguration(
             outputScale: 1.75,
             enableVulkanValidation: true,
-            displayDevicePath: "/dev/dri/card7",
+            displayDevicePaths: ["/dev/dri/card7", "/dev/dri/card8"],
             renderDevicePath: "/dev/dri/renderD129",
             seat: "seat-nucleus-test",
             wallpaperPath: "/tmp/acceptance-wallpaper.jpeg")

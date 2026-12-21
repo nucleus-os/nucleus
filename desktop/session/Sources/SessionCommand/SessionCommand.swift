@@ -33,15 +33,20 @@ struct Session: ParsableCommand {
     @Flag(help: "Trace the compositor's DRM frame demand.")
     var traceDrmDemand = false
 
-    @Option(help: "The DRM primary node to display on, such as /dev/dri/card1.")
-    var displayDevice: String?
+    @Option(
+        help: """
+            A DRM primary node to display on, such as /dev/dri/card1. Repeat it to name \
+            several; the session drives only those named, or else every display device of its seat.
+            """)
+    var displayDevice: [String] = []
 
     @Option(
         help: """
-            The DRM render node of the GPU to render on, such as /dev/dri/renderD128. \
-            It must be the GPU that drives the display, unless the display has no GPU of its own.
+            The DRM render node of the GPU that renders for display devices without a GPU \
+            of their own, such as /dev/dri/renderD128. Every other display renders on the GPU \
+            that drives it.
             """)
-    var renderDevice: String?
+    var renderDevice: [String] = []
 
     @Option(help: "The udev seat whose display and input devices the session takes.")
     var seat: String?
@@ -70,6 +75,9 @@ struct Session: ParsableCommand {
         guard (1...600).contains(startupTimeoutSeconds) else {
             throw ValidationError("--startup-timeout-seconds must be between 1 and 600")
         }
+        guard renderDevice.count <= 1 else {
+            throw ValidationError("--render-device names one GPU")
+        }
     }
 
     func run() throws {
@@ -92,8 +100,8 @@ struct Session: ParsableCommand {
                 enableVulkanValidation: vulkanValidation,
                 traceProtocol: traceProtocol,
                 traceDrmDemand: traceDrmDemand,
-                displayDevicePath: displayDevice ?? defaults.displayDevicePath,
-                renderDevicePath: renderDevice ?? defaults.renderDevicePath,
+                displayDevicePaths: displayDevice,
+                renderDevicePath: renderDevice.first,
                 seat: seat ?? defaults.seat,
                 wallpaperPath: wallpaper ?? defaults.wallpaperPath,
                 xwaylandExecutablePath: xwayland ?? defaults.xwaylandExecutablePath)
