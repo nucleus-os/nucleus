@@ -146,6 +146,8 @@ package final class AndroidApplication: PlatformAppHost {
         if store.evaluateAnimations(atPresentationNs: target.presentationNanoseconds) {
             requestFrame()
         }
+        // Presentation observers receive terminal outcomes through markPresented.
+        _ = store.drainAnimationEvents()
         let publication = store.publishScene(
             rootContexts: [output: [.init(raw: scene.visualContext.id.rawValue)]],
             rootLayers: [output: roots])

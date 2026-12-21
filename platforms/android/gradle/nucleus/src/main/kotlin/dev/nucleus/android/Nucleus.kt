@@ -96,6 +96,7 @@ object Nucleus {
     const val DIAGNOSTIC_RENDER_LAST_LOCK_RESULT: Int = 64
     /** The UI and renderer consumed the same preferred frame timeline. */
     const val DIAGNOSTIC_TIMELINE_MATCHED: Int = 66
+    internal const val DIAGNOSTIC_SETTLED_REVISION: Int = 67
     const val DIAGNOSTIC_RENDER_LAST_POST_RESULT: Int = 65
 
     init {

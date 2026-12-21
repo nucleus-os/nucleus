@@ -1,7 +1,7 @@
 # Android render stack plan
 
-Status: active. Phase 1 passed on the Android 17.2 emulator.
-Phase 2 adds interactive content. Physical Android qualification and
+Status: active. Phases 1 and 2 passed on the Android 17.2 emulator.
+Phase 3 covers lifecycle and input. Physical Android qualification and
 NitroUI integration are deferred.
 
 ## Invariant
@@ -48,13 +48,16 @@ replacement. The guest repeated the checks after process restart.
 
 ## Phase 2 — Exercise interactive content
 
-Build a deterministic Swift fixture with text, images, a button, a
-scrollable list and a retained animation. Drive it with Collider's
-headless emulator lane. Require input to change Swift state and check
-the resulting pixels and revision after each transition.
+The Swift fixture displays a title, a coastal image, a button and three
+scrollable rows. The button starts a retained opacity animation. Only
+its completion callback changes the selection color.
 
-**Gate.** Verify the initial scene and interaction sequence in a fresh
-process and again after view replacement.
+**Gate passed.** The [emulator lane](android-swift-java-qualification.md#phase-3--qualify-on-device)
+checked title contrast, image colors and the initial controls. The tap
+hid the marker and changed the background. A swipe exposed the next row.
+Each interaction advanced the settled revision. Selection and scroll
+position survived resume. The full sequence passed again on a replacement
+view and after process restart.
 
 ## Phase 3 — Close lifecycle and input
 

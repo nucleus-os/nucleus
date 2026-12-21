@@ -1,4 +1,4 @@
-// The host state machine + 65 diagnostic codes + error codes. AndroidHostCore
+// The host state machine, diagnostics and error codes. AndroidHostCore
 // is the C++-interop-side host (it owns the renderer/runtime/Vulkan sub-states
 // that require cxx-interop). The non-cxx AndroidJNI facade `AndroidHost`
 // wraps an instance of this and is what swift-java extracts; this type carries
@@ -85,6 +85,7 @@ enum Diagnostic {
     static let render_started: Int32 = 55
     static let render_attempt_count: Int32 = 56
     static let timeline_matched: Int32 = 66
+    static let settled_revision: Int32 = 67
     static let render_post_count: Int32 = 57
     static let render_failure_count: Int32 = 58
     static let render_status_code: Int32 = 59
@@ -695,6 +696,7 @@ package final class AndroidHostCore {
         case Diagnostic.render_started: return boolValue(renderer.started)
         case Diagnostic.render_attempt_count: return u64Value(renderer.render_attempt_count)
         case Diagnostic.timeline_matched: return renderer.channel.report.matched ? 1 : 0
+        case Diagnostic.settled_revision: return u64Value(renderer.channel.report.settled ?? 0)
         case Diagnostic.render_post_count: return u64Value(renderer.render_post_count)
         case Diagnostic.render_failure_count: return u64Value(renderer.render_failure_count)
         case Diagnostic.render_status_code: return intValue(renderer.last_render_status.rawValue)

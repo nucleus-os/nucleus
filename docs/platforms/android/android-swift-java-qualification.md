@@ -46,9 +46,15 @@ Run `collider test android-emulator.linux-x86_64` on Linux with KVM.
 The guest exercised the packaged arm64 app through startup, generated
 and handwritten JNI calls, surface presentation, touch, pause, resume
 and process recreation. Match the preferred timeline on both owners.
-Require a green center pixel at launch, blue after a tap on the same view,
-blue after pause and resume, then green again after replacing the view.
-Repeat after process restart. Physical arm64 validation is deferred.
+On the pinned 720 × 1280 guest, require the title glyphs, both regions
+of the coastal image, a yellow marker, a green center and a cyan first
+row. Tap the button. Its retained opacity animation hides the marker,
+and the completion callback turns the background blue. Swipe the list
+and require the magenta row to replace the cyan one. Check that each
+interaction advances the settled revision for that view and process.
+Require selection and scroll position to survive pause and resume.
+Repeat from the initial state after replacing the view and after process
+restart. Physical arm64 validation is deferred.
 
 Require a key down and up during each independent hold, first after
 selection and then after registering the submission fence. The smoke

@@ -725,9 +725,9 @@ and recovered from a rejected submission.
 
 The Windows and Android fixtures reconciled swapchain acquisitions,
 submission fences and presentation fences by use through teardown.
-The Android guest checked a touch-driven revision on the same window
-and retained selection across resume. Repeat under burst publication
-and retained animation with native Swift views. Physical Android remains deferred.
+The Android guest checked retained animation completion and scrolling
+in native Swift views across resume and replacement. Repeat under burst
+publication and a UI stall. Physical Android remains deferred.
 Record unsupported cases and outstanding hardware evidence explicitly.
 Repeat the affected cases when a later host integration changes a route.
 

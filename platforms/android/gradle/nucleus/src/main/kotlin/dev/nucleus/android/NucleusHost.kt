@@ -373,6 +373,7 @@ class NucleusHost() : AutoCloseable {
         @JvmField val timelineMatched = host.diagnosticBoolean(Nucleus.DIAGNOSTIC_TIMELINE_MATCHED)
         @JvmField val renderPostCount: Long = host.diagnosticValue(Nucleus.DIAGNOSTIC_RENDER_POST_COUNT)
         @JvmField val renderFailureCount: Long = host.diagnosticValue(Nucleus.DIAGNOSTIC_RENDER_FAILURE_COUNT)
+        private val settledRevision = host.diagnosticValue(Nucleus.DIAGNOSTIC_SETTLED_REVISION)
         @JvmField val renderStatusCode: Int = host.diagnosticInt(Nucleus.DIAGNOSTIC_RENDER_STATUS_CODE)
         @JvmField val renderLastBufferWidth: Int = host.diagnosticInt(Nucleus.DIAGNOSTIC_RENDER_LAST_BUFFER_WIDTH)
         @JvmField val renderLastBufferHeight: Int = host.diagnosticInt(Nucleus.DIAGNOSTIC_RENDER_LAST_BUFFER_HEIGHT)
@@ -426,6 +427,7 @@ class NucleusHost() : AutoCloseable {
                 ",attempts=$renderAttemptCount" +
                 ",matched=$timelineMatched,posted=$renderPostCount" +
                 ",failures=$renderFailureCount" +
+                ",revision=$settledRevision" +
                 ",buffer=${renderLastBufferWidth}x$renderLastBufferHeight" +
                 "/$renderLastBufferStride" +
                 ",format=$renderLastBufferFormat" +

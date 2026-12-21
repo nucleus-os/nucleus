@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
 	"image/color"
 	"image/png"
 	"os/exec"
@@ -45,20 +46,11 @@ func exercise(ctx context.Context, g guest, apk string) (result error) {
 		if err := g.await(ctx, pid, "periodic .*keys=4,.*matched=true,posted=[1-9][0-9]*,failures=1,"); err != nil {
 			return err
 		}
-		if err := g.reference(ctx, initialScene); err != nil {
-			return err
-		}
 		window, err := g.run(ctx, "shell", "dumpsys", "window")
 		if err != nil || !regexp.MustCompile("mCurrentFocus=.*dev\\.nucleus\\.android\\.smoke/").MatchString(window) {
 			return fmt.Errorf("test activity does not have input focus")
 		}
-		if _, err := g.run(ctx, "shell", "input", "tap", "240", "420"); err != nil {
-			return err
-		}
-		if err := g.await(ctx, pid, "touch .*touches=[1-9]"); err != nil {
-			return err
-		}
-		if err := g.reference(ctx, selectedScene); err != nil {
+		if err := g.interact(ctx, pid, 0); err != nil {
 			return err
 		}
 		if _, err := g.run(ctx, "shell", "input", "keyevent", "HOME"); err != nil {
@@ -73,7 +65,7 @@ func exercise(ctx context.Context, g guest, apk string) (result error) {
 		if err := g.awaitLog(ctx, pid, "fresh post after resume", resumed); err != nil {
 			return err
 		}
-		if err := g.reference(ctx, selectedScene); err != nil {
+		if err := g.reference(ctx, selectedScene, true); err != nil {
 			return err
 		}
 		if _, err := g.run(ctx, append(launch, "--activity-single-top", "--ez", "replace", "true")...); err != nil {
@@ -82,8 +74,10 @@ func exercise(ctx context.Context, g guest, apk string) (result error) {
 		if err := g.await(ctx, pid, "periodic replacements=1 .*keys=4,.*matched=true,posted=[1-9][0-9]*,failures=1,"); err != nil {
 			return err
 		}
-		if err := g.reference(ctx, initialScene); err != nil {
-			return err
+		if strings.HasPrefix(g.serial, "emulator-") {
+			if err := g.interact(ctx, pid, 1); err != nil {
+				return err
+			}
 		}
 		if _, err := g.run(ctx, "shell", "am", "force-stop", app); err != nil {
 			return err
@@ -174,7 +168,113 @@ func resumed(logs string) bool {
 	return false
 }
 
-func (g guest) reference(ctx context.Context, want color.RGBA) error {
+// A replacement starts its own revision sequence. Only periodic reports
+// from this view and process can acknowledge a transition.
+func settledRevision(logs string, replacement int) uint64 {
+	pattern := regexp.MustCompile(fmt.Sprintf("periodic replacements=%d .*matched=true,posted=[1-9][0-9]*,failures=1,revision=([0-9]+),", replacement))
+	matches := pattern.FindAllStringSubmatch(logs, -1)
+	if len(matches) == 0 {
+		return 0
+	}
+	revision, _ := strconv.ParseUint(matches[len(matches)-1][1], 10, 64)
+	return revision
+}
+
+func (g guest) interact(ctx context.Context, pid string, replacement int) error {
+	emulator := strings.HasPrefix(g.serial, "emulator-")
+	var revision uint64
+	check := func(background color.RGBA, scrolled bool) error {
+		if err := g.reference(ctx, background, scrolled); err != nil {
+			return fmt.Errorf("view %d after revision %d: %w", replacement, revision, err)
+		}
+		return g.awaitLog(ctx, pid, fmt.Sprintf("view %d revision after %d", replacement, revision), func(logs string) bool {
+			if revision != 0 {
+				touch := strings.LastIndex(logs, fmt.Sprintf("touch replacements=%d ", replacement))
+				if touch < 0 {
+					return false
+				}
+				logs = logs[touch:]
+			}
+			next := settledRevision(logs, replacement)
+			if next <= revision {
+				return false
+			}
+			revision = next
+			return true
+		})
+	}
+	if emulator {
+		if err := check(initialScene, false); err != nil {
+			return err
+		}
+	}
+	if _, err := g.run(ctx, "shell", "input", "tap", "240", "420"); err != nil {
+		return err
+	}
+	if err := g.await(ctx, pid, fmt.Sprintf("touch replacements=%d .*touches=[1-9]", replacement)); err != nil {
+		return err
+	}
+	if !emulator {
+		return nil
+	}
+	if err := check(selectedScene, false); err != nil {
+		return err
+	}
+	if _, err := g.run(ctx, "shell", "input", "swipe", "480", "1080", "480", "770", "400"); err != nil {
+		return err
+	}
+	return check(selectedScene, true)
+}
+
+// Sample the pinned 720x1280 guest away from control borders, system bars
+// and antialiased glyph edges. The photo contains warm sky and dark water.
+func verifyScene(frame image.Image, want color.RGBA, scrolled bool) error {
+	at := func(x, y int) color.RGBA {
+		return color.RGBAModel.Convert(frame.At(x, y)).(color.RGBA)
+	}
+	marker := color.RGBA{R: 255, G: 255, A: 255}
+	if want == selectedScene {
+		marker = want
+	}
+	row := color.RGBA{G: 255, B: 255, A: 255}
+	if scrolled {
+		row = color.RGBA{R: 255, B: 255, A: 255}
+	}
+	if at(360, 640) != want || at(560, 420) != marker || at(480, 860) != row {
+		return fmt.Errorf("center, marker, row: got %v %v %v, want %v %v %v",
+			at(360, 640), at(560, 420), at(480, 860), want, marker, row)
+	}
+	var ink, panel, sky, water int
+	var brightest uint8
+	for y := 110; y < 295; y++ {
+		for x := 40; x < 350; x++ {
+			p := at(x, y)
+			brightest = max(brightest, min(p.R, p.G, p.B))
+			// Guest compositing can leave glyph interiors below full white.
+			if max(p.R, p.G, p.B) < 32 {
+				panel++
+			}
+			if min(p.R, p.G, p.B) > 160 {
+				ink++
+			}
+		}
+		for x := 400; x < 656; x++ {
+			p := at(x, y)
+			if p.R > 200 && p.G > 120 && p.B < 145 {
+				sky++
+			}
+			if p.R < 70 && p.G > 40 && p.B > 70 && p.B < 160 {
+				water++
+			}
+		}
+	}
+	if panel < 10000 || ink < 100 || sky < 100 || water < 100 {
+		return fmt.Errorf("missing title or photo pixels: ink=%d panel=%d brightest=%d sky=%d water=%d", ink, panel, brightest, sky, water)
+	}
+	return nil
+}
+
+func (g guest) reference(ctx context.Context, want color.RGBA, scrolled bool) error {
 	if !strings.HasPrefix(g.serial, "emulator-") {
 		return nil // Never capture a physical device's screen.
 	}
@@ -191,13 +291,13 @@ func (g guest) reference(ctx context.Context, want color.RGBA) error {
 		if err != nil {
 			return err
 		}
-		got := color.RGBAModel.Convert(frame.At(frame.Bounds().Dx()/2, frame.Bounds().Dy()/2))
-		if got == want {
+		err = verifyScene(frame, want, scrolled)
+		if err == nil {
 			return nil
 		}
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("expected center pixel %v, got %v", want, got)
+			return err
 		case <-time.After(300 * time.Millisecond):
 		}
 	}

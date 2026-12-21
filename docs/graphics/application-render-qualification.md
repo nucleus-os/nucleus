@@ -238,6 +238,7 @@ count. Both the Android and Windows fixtures passed with the Vulkan
 audit enabled. The synthetic replacement case held a new submission
 across retirement of the preceding device's presentation and released
 all handles. The Swift smoke app launched its window from a main-actor
-job on the UI looper. The guest showed blue after the tap and resume,
-then green after view replacement. Burst publication and retained
-animation remain open for the interactive fixture.
+job on the UI looper. The guest checked a retained fade through its
+completion callback and scrolled the list. Both changes survived resume
+and repeated from the initial state after view replacement. Burst
+publication and animation during a UI stall remain open.
