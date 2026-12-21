@@ -433,8 +433,21 @@ func specific(mask windows.ACCESS_MASK) windows.ACCESS_MASK {
 }
 
 // profile returns the container's identifier, registering its profile where
-// the account holds none.
+// the account holds none. Every contained action registers it from its own
+// process, and two registrations at once can fail with ERROR_KEY_DELETED, so
+// a mutex the session's processes share admits one at a time.
 func profile() (*windows.SID, error) {
+	guard, err := windows.CreateMutex(nil, false, windows.StringToUTF16Ptr(`Local\nucleus-container-profile`))
+	if err != nil {
+		return nil, fmt.Errorf("guard the container's registration: %w", err)
+	}
+	defer windows.CloseHandle(guard)
+	switch event, err := windows.WaitForSingleObject(guard, windows.INFINITE); event {
+	case windows.WAIT_OBJECT_0, windows.WAIT_ABANDONED:
+	default:
+		return nil, fmt.Errorf("guard the container's registration: %w", err)
+	}
+	defer windows.ReleaseMutex(guard)
 	name := windows.StringToUTF16Ptr(containerName)
 	var sid *windows.SID
 	status, _, _ := createProfile.Call(uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(name)), 0, 0, uintptr(unsafe.Pointer(&sid)))
