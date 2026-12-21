@@ -18,16 +18,15 @@ import (
 // snapshotKey carries a snapshot in a context.
 type snapshotKey struct{}
 
-// snapshot holds each selection of sources read through one context.
+// A dry resolution shares the three Git queries across all its selections.
 type snapshot struct {
-	mu      sync.Mutex
-	entries map[string]*selection
+	roots sync.Map // checkout directory -> func() (*inventory, error)
 }
 
-type selection struct {
-	once    sync.Once
-	sources []Source
-	err     error
+type inventory struct {
+	names []string
+	index map[string]Source
+	dirty map[string]func() (Source, error)
 }
 
 // WithSnapshot returns a context under which each selection of sources is
@@ -40,38 +39,39 @@ func WithSnapshot(ctx context.Context) context.Context {
 	if _, ok := ctx.Value(snapshotKey{}).(*snapshot); ok {
 		return ctx
 	}
-	return context.WithValue(ctx, snapshotKey{}, &snapshot{entries: map[string]*selection{}})
+	return context.WithValue(ctx, snapshotKey{}, new(snapshot))
 }
 
 // GitSources returns the effective sources selected by literal repository paths.
 // A gitlink is a pinned input. Recipes that read submodule worktree bytes query
 // that worktree separately and prefix its returned paths.
 func GitSources(ctx context.Context, root string, paths []string) ([]Source, error) {
-	held, ok := ctx.Value(snapshotKey{}).(*snapshot)
-	if !ok {
-		return gitSources(ctx, root, paths)
-	}
-	name := root + "\x00" + strings.Join(paths, "\x00")
-	held.mu.Lock()
-	selected := held.entries[name]
-	if selected == nil {
-		selected = new(selection)
-		held.entries[name] = selected
-	}
-	held.mu.Unlock()
-	selected.once.Do(func() { selected.sources, selected.err = gitSources(ctx, root, paths) })
-	return slices.Clone(selected.sources), selected.err
-}
-
-func gitSources(ctx context.Context, root string, paths []string) ([]Source, error) {
 	if len(paths) == 0 {
 		return nil, nil
 	}
 	for _, path := range paths {
-		if !filepath.IsLocal(path) {
+		if !filepath.IsLocal(path) || strings.ContainsRune(path, 0) {
 			return nil, fmt.Errorf("source path must be checkout-relative: %q", path)
 		}
 	}
+	if held, ok := ctx.Value(snapshotKey{}).(*snapshot); ok {
+		load, _ := held.roots.LoadOrStore(root, sync.OnceValues(func() (*inventory, error) {
+			return readInventory(ctx, root, []string{"."})
+		}))
+		tree, err := load.(func() (*inventory, error))()
+		if err != nil {
+			return nil, err
+		}
+		return tree.sources(tree.selectPaths(paths))
+	}
+	tree, err := readInventory(ctx, root, paths)
+	if err != nil {
+		return nil, err
+	}
+	return tree.sources(tree.names)
+}
+
+func readInventory(ctx context.Context, root string, paths []string) (*inventory, error) {
 	index, err := git(ctx, root, nil, append([]string{"ls-files", "--stage", "-z", "--"}, paths...)...)
 	if err != nil {
 		return nil, err
@@ -89,32 +89,85 @@ func gitSources(ctx context.Context, root string, paths []string) ([]Source, err
 	for entry := range records(index) {
 		header, path, ok := strings.Cut(entry, "\t")
 		fields := strings.Fields(header)
-		if !ok || len(fields) != 3 || fields[2] != "0" {
+		if !ok || len(fields) != 3 {
 			return nil, fmt.Errorf("unmerged or invalid Git entry for %q", path)
+		}
+		if fields[2] != "0" {
+			// A conflict outside the selected paths does not affect this task.
+			sources[path] = Source{}
+			continue
 		}
 		sources[path] = Source{Path: path, Mode: fields[0], Object: fields[1]}
 	}
+	tree := &inventory{index: sources, dirty: make(map[string]func() (Source, error))}
 	for path := range records(append(changed, untracked...)) {
-		if sources[path].Mode == "160000" {
+		entry, tracked := sources[path]
+		if entry.Mode == "160000" || tracked && entry.Path == "" {
 			continue
 		}
-		source, err := workingSource(ctx, root, path, sources[path].Mode)
+		// Only open working files a task selects. Overlapping selections
+		// share the first observation, including a deletion or a read error.
+		sources[path] = Source{Path: path}
+		tree.dirty[path] = sync.OnceValues(func() (Source, error) {
+			return workingSource(ctx, root, path, entry.Mode)
+		})
+	}
+	for path := range sources {
+		tree.names = append(tree.names, path)
+	}
+	slices.Sort(tree.names)
+	return tree, nil
+}
+
+// A literal path selects itself and its descendants, never a sibling
+// sharing the same prefix. Merge overlapping selections in Git path order.
+func (tree *inventory) selectPaths(paths []string) []string {
+	var names []string
+	for _, path := range paths {
+		name := filepath.ToSlash(filepath.Clean(path))
+		if name == "." {
+			return tree.names
+		}
+		if _, ok := tree.index[name]; ok {
+			names = append(names, name)
+		}
+		prefix := name + "/"
+		start, _ := slices.BinarySearch(tree.names, prefix)
+		for _, child := range tree.names[start:] {
+			if !strings.HasPrefix(child, prefix) {
+				break
+			}
+			names = append(names, child)
+		}
+	}
+	if len(paths) > 1 {
+		slices.Sort(names)
+		names = slices.Compact(names)
+	}
+	return names
+}
+
+func (tree *inventory) sources(names []string) ([]Source, error) {
+	result := make([]Source, 0, len(names))
+	for _, path := range names {
+		entry := tree.index[path]
+		if entry.Path == "" {
+			return nil, fmt.Errorf("unmerged or invalid Git entry for %q", path)
+		}
+		read := tree.dirty[path]
+		if read == nil {
+			result = append(result, entry)
+			continue
+		}
+		source, err := read()
 		if errors.Is(err, os.ErrNotExist) {
-			delete(sources, path)
 			continue
 		}
 		if err != nil {
 			return nil, fmt.Errorf("read source %q: %w", path, err)
 		}
-		sources[path] = source
-	}
-	result := make([]Source, 0, len(sources))
-	for _, source := range sources {
 		result = append(result, source)
 	}
-	slices.SortFunc(result, func(left, right Source) int {
-		return strings.Compare(left.Path, right.Path)
-	})
 	return result, nil
 }
 

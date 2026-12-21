@@ -29,7 +29,12 @@ framework's interface and binary module stay as they were, which is what
 the compiler writes for an edit its clients cannot see.
 `TestCatalogKeys` in `collider/internal/catalog` derives every key without a
 store. Its declaration and independent edit cases share one checkout
-snapshot. The repeat case reads the checkout again. Its environment case
+snapshot. The repeat case reads the checkout again. Compare overlapping
+and disjoint snapshot selections with direct Git reads in
+`TestSnapshotMatchesGitSelections`. Trace `TestCatalogKeys` with
+`GIT_TRACE2_EVENT` and count two `ls-files` calls and one `diff-files`
+per checkout per snapshot, independent of the number of modules.
+Its environment case
 reads from every key what the task can see of the system: only a Linux
 task reads a tree, a task that names a host package layers none, the
 tasks that name one are the SDK consumer check, the Wayland benchmarks,

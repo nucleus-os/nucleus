@@ -4,8 +4,65 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
+
+func TestSnapshotMatchesGitSelections(t *testing.T) {
+	root := t.TempDir()
+	ctx := t.Context()
+	run := func(args ...string) {
+		t.Helper()
+		if _, err := git(ctx, root, nil, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(name, value string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, name), []byte(value), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run("init", "-q")
+	if err := os.Mkdir(filepath.Join(root, "pkg"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	write("pkg/dirty", "original")
+	write("pkg/file[1]", "literal")
+	write("pkg/file1", "sibling")
+	write("pkg/gone", "gone")
+	write("pkg-extra", "other")
+	write(".gitignore", "ignored\n")
+	run("add", ".")
+	write("pkg/dirty", "edited")
+	write("pkg/new file", "new")
+	write("pkg/ignored", "ignored")
+	if err := os.Remove(filepath.Join(root, "pkg/gone")); err != nil {
+		t.Fatal(err)
+	}
+	held := WithSnapshot(ctx)
+	for _, paths := range [][]string{
+		{"pkg"}, {"pkg/dirty", "pkg", "pkg"}, {"pkg/file[1]"},
+		{"pkg/new file", "pkg-extra"}, {"pkg/gone"}, {"missing"}, {"."},
+	} {
+		want, err := GitSources(ctx, root, paths)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := GitSources(held, root, paths); err != nil || !slices.Equal(got, want) {
+			t.Fatalf("%v: snapshot %v (%v), Git %v", paths, got, err, want)
+		}
+	}
+	write("pkg/dirty", "another edit")
+	selection := []string{"pkg/dirty"}
+	current, err := GitSources(ctx, root, selection)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if prior, err := GitSources(held, root, selection); err != nil || len(prior) != 1 || slices.Equal(prior, current) {
+		t.Fatalf("overlapping selection lost the first edit: %v, %v", prior, err)
+	}
+}
 
 func TestEffectiveSourceKeySurvivesCommit(t *testing.T) {
 	ctx := context.Background()

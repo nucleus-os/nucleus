@@ -538,6 +538,12 @@ A key is the SHA-256 of a canonical description of:
 `collider plan` shows each task's key, state, and canonical inputs, and
 `--results` writes them as JSON.
 
+A dry resolution reads the Git index, changed paths and untracked names
+once per checkout, including each selected submodule checkout. Literal
+selections share that inventory. Read a working file's bytes only on its
+first selection. A resolution that executes tasks queries each selection
+as its task resolves so earlier tasks cannot leave it with stale inputs.
+
 A declaration is no part of a recipe. `internal/modules` holds what the
 checkout declares and nothing that runs; no recipe imports it. The catalog
 resolves the declarations: it hands each recipe the graph, and the recipe
