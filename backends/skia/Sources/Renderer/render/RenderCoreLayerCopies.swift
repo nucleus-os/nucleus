@@ -90,6 +90,8 @@ extension RenderCore {
             rootLayerIDs: [request.rootLayerID])
         // The layers draw the client content committed so far, whether or not
         // an output frame has drawn it yet.
+        clientContentSource?.provideClientContent(
+            plan.resourceSummary.clientSurfaceIDs, forOutput: nil)
         submitPendingClientUploads()
         finishPipelineWarmup()
         guard

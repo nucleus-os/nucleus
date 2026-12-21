@@ -29,8 +29,10 @@ extension RenderCore {
                         snapshotTelemetry.capturesFailed)
                 }
             }
-            // The latest upload may still wait for a frame because no output
-            // was ready. Transfer it before resolving the transition boundary.
+            // The latest content may still wait for a frame because no output
+            // was ready, or none of the core's shows it. Transfer it before
+            // resolving the transition boundary.
+            clientContentSource?.provideClientContent([clientSurfaceID], forOutput: nil)
             submitPendingClientUploads(only: clientSurfaceID)
             guard clientSurfaceID != 0,
                 let driver = frameDriver,

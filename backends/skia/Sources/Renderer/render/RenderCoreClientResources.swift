@@ -5,6 +5,16 @@ internal import RenderModel
 import SkiaGraphiteBridge
 import Tracy
 
+/// Keeps client content outside a `RenderCore` until something the core
+/// draws reads it, so a core imports and uploads only what it shows.
+package protocol ClientContentSource: AnyObject {
+    /// Give the core the newest content of each of `clientSurfaceIDs` it
+    /// does not hold yet, before it reads them. `outputID` names the output
+    /// whose frame reads them; nil for a read no frame makes, such as a copy
+    /// of one window's layers or a snapshot.
+    func provideClientContent(_ clientSurfaceIDs: [UInt64], forOutput outputID: UInt64?)
+}
+
 extension RenderCore {
     /// Allocate a fresh non-zero client surface id for a new client surface.
     package func allocSurfaceId() -> UInt32 {
@@ -210,8 +220,17 @@ extension RenderCore {
     /// detached). Evicts the registry entry and retires the GPU import.
     package func releaseSurfaceTexture(clientSurfaceID: UInt64) where GPU: GraphiteImageExchange {
         clientCommitInstants[clientSurfaceID] = nil
-        clientContents[clientSurfaceID] = nil
         clientColorSpaces[clientSurfaceID] = nil
+        evictClientSurfaceContent(clientSurfaceID: clientSurfaceID)
+    }
+
+    /// Let go of the content the core holds for `clientSurfaceID`, which it
+    /// may be given again later, and keep how the surface's buffers are read.
+    /// Its texture and import retire at the last submission that may sample
+    /// them, and a waiting upload is refused.
+    package func evictClientSurfaceContent(clientSurfaceID: UInt64)
+    where GPU: GraphiteImageExchange {
+        clientContents[clientSurfaceID] = nil
         _ = frameDriver?.registry.release(.clientSurface(clientSurfaceID))
         dropPendingClientUpload(clientSurfaceID: clientSurfaceID)
         gpu.releaseClientSurface(

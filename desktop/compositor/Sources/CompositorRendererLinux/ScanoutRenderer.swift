@@ -287,6 +287,9 @@ internal import VulkanC
             scanoutReason = eligibility.reason
             return .compose
         }
+        // The frame shows this surface alone, which no plan says when the
+        // buffer goes to the screen as it is.
+        renderer.provideClientContent([clientSurfaceID], forOutput: frame.outputID)
         guard let buffer = clientBuffers[clientSurfaceID],
             core.gpu.hasImport(forClientSurface: clientSurfaceID, retaining: buffer.attachment)
         else {
@@ -742,6 +745,7 @@ internal import VulkanC
     func detach(_ outputID: UInt64) {
         guard swapchains.removeValue(forKey: outputID) != nil else { return }
         core.detachOutputGeometry(outputID: outputID)
+        renderer.forgetDrawnSurfaces(of: outputID)
     }
 }
 

@@ -33,23 +33,31 @@ extension VirtualDisplayTests {
             client.core.waitForGpuIdle()
             withExtendedLifetime((client, buffer)) {}
         }
-        // Import the client's image, or what is left of it without its planes,
-        // and say which content the surface has then.
+        // Attach the client's image, or what is left of it without its planes,
+        // and say whether the renderer refused it at once and which content
+        // the surface has then.
         func register(
-            broken: Bool = false, attachment: ClientAttachment, acquireFence: SyncFile?
-        ) async throws -> (accepted: Bool, content: UInt64?) {
-            try await presenter.onRenderer { frames in
+            broken: Bool = false, retired: @escaping @Sendable () -> Void = {},
+            acquireFence: SyncFile?
+        ) async throws -> (refused: Bool, content: UInt64?) {
+            let refusals = ReleaseLog()
+            return try await presenter.onRenderer { frames in
                 let planes = buffer.planes.map {
                     DmaBufPlane(offset: UInt64($0.offset), rowPitch: UInt64($0.stride))
                 }
-                let accepted = frames.renderer.registerSurfaceDmabuf(
+                frames.renderer.registerSurfaceDmabuf(
                     ImportedClientBuffer(
                         identity: buffer, client: 1, clientSurfaceID: 42,
                         fd: buffer.keptDmaBufFd,
                         width: buffer.width, height: buffer.height, drmFormat: buffer.drmFormat,
                         modifier: buffer.modifier, planes: broken ? [] : planes, content: 1),
-                    attachment: attachment, acquireFence: acquireFence?.fileDescriptor)
-                return (accepted, frames.renderer.core.clientContent(clientSurfaceID: 42))
+                    attachment: ClientAttachment(
+                        refused: refusals.handler("refused"), retired: retired),
+                    acquireFence: acquireFence?.fileDescriptor)
+                return (
+                    !refusals.released.isEmpty,
+                    frames.renderer.core.clientContent(clientSurfaceID: 42)
+                )
             }
         }
         var flipped: (flip: ScanoutFlip, cost: CompositionCost?)?
@@ -89,10 +97,11 @@ extension VirtualDisplayTests {
                     buffer, width: Int32(side), height: Int32(side), color: fill,
                     blends: blends, core: client.core)
                 ready = signal
-                let imported = try await register(
-                    attachment: ClientAttachment(retired: {}), acquireFence: signal.fence)
-                try requireTrue(imported.accepted, "client import failed")
-                #expect(imported.content == 1)
+                // No frame drew the surface yet: the one that does imports
+                // the buffer.
+                let attached = try await register(acquireFence: signal.fence)
+                try requireTrue(!attached.refused, "client import failed")
+                #expect(attached.content == nil)
                 update.content = .external(ClientSurfaceID(raw: 42))
             } else {
                 let base = PaintCommand(
@@ -159,11 +168,18 @@ extension VirtualDisplayTests {
         }
         // A buffer the renderer cannot import leaves the surface blank, not on
         // what it showed.
+        var shown = LayerPropertyUpdate(nodeId: 1)
+        shown.content = .external(ClientSurfaceID(raw: 42))
+        var showing = Transaction(contextId: compositorContextId)
+        showing.propertyUpdates = [shown]
+        guard case .success = store.ingest(showing) else {
+            throw VulkanLaneTestFailure.requirement("rejected the client's scene")
+        }
+        #expect(try show(output.id, of: store, on: presenter).outcome == .submitted)
         let log = ReleaseLog()
         let refused = try await register(
-            broken: true, attachment: ClientAttachment(retired: log.handler("broken")),
-            acquireFence: nil)
-        #expect(!refused.accepted)
+            broken: true, retired: log.handler("broken"), acquireFence: nil)
+        #expect(refused.refused)
         #expect(refused.content == nil)
         #expect(log.released == ["broken"])
         await shutDown(presenter)

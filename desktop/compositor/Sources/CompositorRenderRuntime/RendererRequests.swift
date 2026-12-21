@@ -39,7 +39,7 @@ extension CompositorRenderer {
         }
         withExtendedLifetime(request) {
             let planes = buffer.borrowedPlanes
-            _ = registerSurfaceDmabuf(
+            registerSurfaceDmabuf(
                 ImportedClientBuffer(
                     identity: buffer, client: buffer.client,
                     clientSurfaceID: UInt64(request.clientSurfaceID),

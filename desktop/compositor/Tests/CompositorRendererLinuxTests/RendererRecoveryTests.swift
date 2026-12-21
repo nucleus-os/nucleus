@@ -244,19 +244,19 @@ import Testing
         let painted = try ExternalImageDmaBufTests().paint(
             buffer, width: Int32(Self.side), height: Int32(Self.side), color: Self.blue,
             core: lane.core)
-        try requireTrue(
-            lane.renderer.registerSurfaceDmabuf(
-                ImportedClientBuffer(
-                    identity: buffer, client: 1, clientSurfaceID: Self.heldDmabuf,
-                    fd: buffer.keptDmaBufFd, width: Self.side, height: Self.side,
-                    drmFormat: buffer.drmFormat, modifier: buffer.modifier,
-                    planes: buffer.planes.map {
-                        DmaBufPlane(offset: UInt64($0.offset), rowPitch: UInt64($0.stride))
-                    },
-                    content: 1),
-                attachment: ClientAttachment(retired: retired),
-                acquireFence: painted.fence?.fileDescriptor),
-            "the client's buffer did not import")
+        let refusals = ReleaseLog()
+        lane.renderer.registerSurfaceDmabuf(
+            ImportedClientBuffer(
+                identity: buffer, client: 1, clientSurfaceID: Self.heldDmabuf,
+                fd: buffer.keptDmaBufFd, width: Self.side, height: Self.side,
+                drmFormat: buffer.drmFormat, modifier: buffer.modifier,
+                planes: buffer.planes.map {
+                    DmaBufPlane(offset: UInt64($0.offset), rowPitch: UInt64($0.stride))
+                },
+                content: 1),
+            attachment: ClientAttachment(refused: refusals.handler("refused"), retired: retired),
+            acquireFence: painted.fence?.fileDescriptor)
+        try requireTrue(refusals.released.isEmpty, "the client's buffer did not import")
         lane.renderer.waitForGpuIdle()
         withExtendedLifetime(painted) {}
         try damage(Self.heldDmabuf, in: lane)

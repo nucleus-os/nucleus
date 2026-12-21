@@ -141,16 +141,21 @@ package struct RenderDeviceIdentity: Sendable {
     /// Whether a lost device was left unreplaced.
     private var stopped = false
 
-    /// What a client surface shows, kept so a device replacing a lost one
-    /// shows it again: a buffer with the attachment that keeps its release
-    /// authority and the fence its client signals when done drawing, or the
-    /// newest upload, whose staging holds the whole image.
+    /// What a client surface shows: a buffer with the attachment that keeps
+    /// its release authority and the fence its client signals when done
+    /// drawing, or the newest upload, whose staging holds the whole image.
+    /// The core holds it only while an output of this renderer shows the
+    /// surface, and a device replacing a lost one holds it again.
     private enum ShownContent {
         case buffer(ImportedClientBuffer, ClientAttachment, acquire: SyncFile?)
         case upload(ClientUpload, content: UInt64)
     }
     /// By client surface.
     private var shownContents: [UInt64: ShownContent] = [:]
+    /// The client surfaces whose newest content the core holds.
+    private var heldSurfaces: Set<UInt64> = []
+    /// The client surfaces each output's latest frame drew, by the output.
+    private var drawnSurfaces: [UInt64: Set<UInt64>] = [:]
 
     /// Adjust the colors `outputID` shows, from its next frame.
     package func setColorAdjustment(_ adjustment: OutputColorAdjustment, outputID: UInt64) {
@@ -172,6 +177,7 @@ package struct RenderDeviceIdentity: Sendable {
         identity = RenderDeviceIdentity(
             nodeID: nodeID, sampledFormats: core.dmabufSupportedFormats(),
             description: String(describing: core.gpu.deviceIdentity))
+        core.clientContentSource = self
     }
 
     /// Bring up the render device of the DRM render node at `path`, which the
@@ -298,16 +304,21 @@ package struct RenderDeviceIdentity: Sendable {
             rendererDrmLog.error("the replacement device samples other client layouts")
             return false
         }
-        for (clientSurfaceID, content) in shownContents {
-            restore(content, of: clientSurfaceID)
+        let held = heldSurfaces
+        heldSurfaces = []
+        for clientSurfaceID in held {
+            hold(clientSurfaceID)
         }
         return presenter?.deviceReplaced() ?? true
     }
 
-    /// Show `content` on the replacement device. Content that cannot be
-    /// shown leaves its surface empty until its client commits again.
-    private func restore(_ content: ShownContent, of clientSurfaceID: UInt64) {
-        switch content {
+    /// Have the core hold `clientSurfaceID`'s newest content in full.
+    /// Content that cannot be shown leaves its surface empty until its
+    /// client commits again.
+    private func hold(_ clientSurfaceID: UInt64) {
+        switch shownContents[clientSurfaceID] {
+        case nil:
+            return
         case .buffer(let buffer, let attachment, let acquire):
             // A fence that signaled an error leaves the buffer half drawn.
             guard acquire?.signaledError != true,
@@ -315,15 +326,37 @@ package struct RenderDeviceIdentity: Sendable {
                     buffer, attachment: attachment, acquireFence: acquire?.fileDescriptor)
             else {
                 rendererDrmLog.error(
-                    "surface \(clientSurfaceID): its buffer could not be shown again")
+                    "surface \(clientSurfaceID): its buffer could not be shown")
                 attachment.refuse()
                 releaseSurfaceTexture(clientSurfaceID: clientSurfaceID)
                 return
             }
         case .upload(let upload, let content):
+            pendingClientAcquires[clientSurfaceID] = nil
+            presenter?.clientBufferReleased(clientSurfaceID)
             core.registerClientUpload(
                 clientSurfaceID: clientSurfaceID, upload: upload.everyRow, content: content)
         }
+        heldSurfaces.insert(clientSurfaceID)
+    }
+
+    /// Have the core let go of what it holds of `clientSurfaceID`, which no
+    /// output of this renderer shows, and keep only its newest content.
+    private func letGo(_ clientSurfaceID: UInt64) {
+        guard heldSurfaces.remove(clientSurfaceID) != nil else { return }
+        pendingClientAcquires[clientSurfaceID] = nil
+        presenter?.clientBufferReleased(clientSurfaceID)
+        core.evictClientSurfaceContent(clientSurfaceID: clientSurfaceID)
+    }
+
+    /// Whether an output's latest frame drew `clientSurfaceID`.
+    private func isDrawn(_ clientSurfaceID: UInt64) -> Bool {
+        drawnSurfaces.values.contains { $0.contains(clientSurfaceID) }
+    }
+
+    /// `outputID` is gone: its frames draw nothing any more.
+    func forgetDrawnSurfaces(of outputID: UInt64) {
+        drawnSurfaces[outputID] = nil
     }
 
     private func stop(_ reason: String) {
@@ -335,20 +368,52 @@ package struct RenderDeviceIdentity: Sendable {
     // MARK: Client buffers
 
     /// Show `buffer` from the next frame, once `acquireFence` signals when its
-    /// client synchronizes explicitly. The caller keeps the fence. Returns
-    /// false for a buffer the renderer cannot import, which the attachment
-    /// refuses and which leaves the surface without content.
+    /// client synchronizes explicitly. The caller keeps the fence. The
+    /// renderer imports the buffer once a frame of its own outputs draws the
+    /// surface: at once when the last one did. A buffer in a layout the
+    /// renderer does not sample leaves the surface without content here,
+    /// for another renderer to show. One the renderer cannot import, now or
+    /// when a frame first draws it, the attachment refuses, and the surface
+    /// is left without content.
     package func registerSurfaceDmabuf(
         _ buffer: ImportedClientBuffer, attachment: ClientAttachment, acquireFence: Int32?
-    ) -> Bool {
+    ) {
+        let id = buffer.clientSurfaceID
+        guard samples(buffer) else {
+            letGo(id)
+            shownContents[id] = nil
+            return
+        }
+        guard isDrawn(id) else {
+            letGo(id)
+            var acquire: SyncFile?
+            if let acquireFence {
+                acquire = SyncFile(duplicating: acquireFence)
+                // Read without its fence, the buffer could show half drawn.
+                guard acquire != nil else {
+                    attachment.refuse()
+                    return releaseSurfaceTexture(clientSurfaceID: id)
+                }
+            }
+            shownContents[id] = .buffer(buffer, attachment, acquire: acquire)
+            return
+        }
         let imported = importSurfaceDmabuf(
             buffer, attachment: attachment, acquireFence: acquireFence)
         if Trace.enabled { Trace.plot("frame.imported", UInt64(imported ? 1 : 0)) }
-        if !imported {
+        if imported {
+            heldSurfaces.insert(id)
+        } else {
             attachment.refuse()
-            releaseSurfaceTexture(clientSurfaceID: buffer.clientSurfaceID)
+            releaseSurfaceTexture(clientSurfaceID: id)
         }
-        return imported
+    }
+
+    /// Whether the renderer samples `buffer`'s layout.
+    private func samples(_ buffer: ImportedClientBuffer) -> Bool {
+        identity.sampledFormats.contains {
+            $0.format == buffer.drmFormat && $0.modifier == buffer.modifier
+        }
     }
 
     private func importSurfaceDmabuf(
@@ -401,13 +466,18 @@ package struct RenderDeviceIdentity: Sendable {
     }
 
     /// Show `upload`, generation `content` of `clientSurfaceID`'s content, from
-    /// the next frame.
+    /// the next frame. The renderer transfers it once an output of its own
+    /// shows the surface.
     package func registerClientUpload(
         clientSurfaceID: UInt64, upload: ClientUpload, content: UInt64
     ) {
-        pendingClientAcquires[clientSurfaceID] = nil
         shownContents[clientSurfaceID] = .upload(upload, content: content)
+        guard isDrawn(clientSurfaceID) else { return letGo(clientSurfaceID) }
+        guard heldSurfaces.contains(clientSurfaceID) else { return hold(clientSurfaceID) }
+        pendingClientAcquires[clientSurfaceID] = nil
         presenter?.clientBufferReleased(clientSurfaceID)
+        // The texture holds every image uploaded before, which the rows
+        // update.
         core.registerClientUpload(
             clientSurfaceID: clientSurfaceID, upload: upload, content: content)
     }
@@ -426,6 +496,7 @@ package struct RenderDeviceIdentity: Sendable {
     package func releaseSurfaceTexture(clientSurfaceID: UInt64) {
         pendingClientAcquires[clientSurfaceID] = nil
         shownContents[clientSurfaceID] = nil
+        heldSurfaces.remove(clientSurfaceID)
         presenter?.clientBufferReleased(clientSurfaceID)
         core.releaseSurfaceTexture(clientSurfaceID: clientSurfaceID)
     }
@@ -606,4 +677,18 @@ package struct RenderDeviceIdentity: Sendable {
 
     /// Wait for the device to finish every submission.
     package func waitForGpuIdle() { core.waitForGpuIdle() }
+}
+
+extension CompositorRenderer: ClientContentSource {
+    /// An output's frame, or a read of one surface or window, reads these
+    /// surfaces: the core takes the newest content of each it does not hold.
+    /// A surface an output's frame draws stays held, and takes each later
+    /// commit as it comes, until a frame of none of the renderer's outputs
+    /// draws it.
+    package func provideClientContent(_ clientSurfaceIDs: [UInt64], forOutput outputID: UInt64?) {
+        if let outputID { drawnSurfaces[outputID] = Set(clientSurfaceIDs) }
+        for clientSurfaceID in clientSurfaceIDs where !heldSurfaces.contains(clientSurfaceID) {
+            hold(clientSurfaceID)
+        }
+    }
 }

@@ -60,6 +60,24 @@ import Testing
                 colorAdjustment: .init())
         }
 
+        /// Put client surface `surface` on the output as layer `node`, at
+        /// `index` among the layers there, and draw a frame of it, which the
+        /// display takes. The renderer imports what is attached to a surface
+        /// once a frame draws it, as a session's does once a window maps.
+        @MainActor
+        func show(_ surface: UInt64, as node: UInt64, at index: UInt32) throws {
+            var layer = LayerCreated(
+                nodeId: node, kind: .container, position: Point2D(x: 0, y: 0),
+                anchorPoint: Point2D(x: 0, y: 0), bounds: Bounds(w: Float(side), h: Float(side)))
+            layer.initialContent = .external(ClientSurfaceID(raw: UInt32(surface)))
+            var transaction = Transaction(contextId: compositorContextId)
+            transaction.created = [layer]
+            transaction.inserted = [LayerInserted(nodeId: node, parentId: 0, index: index)]
+            try scene.store.ingest(transaction).get()
+            let offer = try requireValue(try draw(nil).offer, "no frame of the surface")
+            frames.settle(offer, accepted: true)
+        }
+
         /// Mark the client's whole surface changed, as its commit does.
         @MainActor
         func commit() throws {
@@ -108,7 +126,9 @@ import Testing
     }
 
     /// One output with two buffers, whose primary plane scans out opaque
-    /// buffers in every layout the renderer draws into.
+    /// buffers in every layout the renderer draws into. The client's surface
+    /// covers it, and a frame has drawn the surface before anything was
+    /// attached to it.
     private func makeLane() throws -> Lane {
         let resourceHost = SwiftResourceHost()
         let renderNode = try requireProvisionedDrmRenderNode()
@@ -157,6 +177,7 @@ import Testing
                 logicalX: 0, logicalY: 0, logicalWidth: Double(Self.side),
                 logicalHeight: Double(Self.side), fractionalScale: 1, adaptiveSync: nil,
                 color: .sRGBDefault))
+        try lane.show(Self.surfaceID, as: 1, at: 0)
         return lane
     }
 
@@ -168,7 +189,8 @@ import Testing
     ) throws -> ScanoutCandidate {
         let buffer = try lane.makeBuffer()
         try attach(buffer, in: lane, fenced: fenced, retired: retired)
-        return try showSurface(in: lane, buffer: buffer)
+        try lane.commit()
+        return Self.candidate(laidOutAs: buffer)
     }
 
     /// Paint `buffer` `color` as its client does, and attach it to `surface`
@@ -187,17 +209,17 @@ import Testing
             buffer, width: Int32(side), height: Int32(side), color: color,
             core: lane.renderer.core)
         if !fenced { lane.renderer.waitForGpuIdle() }
-        try requireTrue(
-            lane.renderer.registerSurfaceDmabuf(
-                ImportedClientBuffer(
-                    identity: object ?? buffer, client: 1, clientSurfaceID: surface,
-                    fd: buffer.keptDmaBufFd,
-                    width: side, height: side, drmFormat: buffer.drmFormat,
-                    modifier: buffer.modifier, planes: Self.planes(of: buffer),
-                    content: content),
-                attachment: ClientAttachment(retired: retired),
-                acquireFence: fenced ? painted.fence?.fileDescriptor : nil),
-            "the client's buffer did not import")
+        let refusals = ReleaseLog()
+        lane.renderer.registerSurfaceDmabuf(
+            ImportedClientBuffer(
+                identity: object ?? buffer, client: 1, clientSurfaceID: surface,
+                fd: buffer.keptDmaBufFd,
+                width: side, height: side, drmFormat: buffer.drmFormat,
+                modifier: buffer.modifier, planes: Self.planes(of: buffer),
+                content: content),
+            attachment: ClientAttachment(refused: refusals.handler("refused"), retired: retired),
+            acquireFence: fenced ? painted.fence?.fileDescriptor : nil)
+        try requireTrue(refusals.released.isEmpty, "the client's buffer did not import")
         lane.renderer.waitForGpuIdle()
         withExtendedLifetime(painted) {}
     }
@@ -246,20 +268,10 @@ import Testing
         return try requireValue(pixel, "copy \(id) never finished")
     }
 
-    /// Put the client's surface over the whole output, showing buffers laid
-    /// out as `buffer` is, and return the candidate it makes.
-    private func showSurface(in lane: Lane, buffer: ScanoutBuffer) throws -> ScanoutCandidate {
-        let side = Self.side
-        var layer = LayerCreated(
-            nodeId: 1, kind: .container, position: Point2D(x: 0, y: 0),
-            anchorPoint: Point2D(x: 0, y: 0), bounds: Bounds(w: Float(side), h: Float(side)))
-        layer.initialContent = .external(ClientSurfaceID(raw: UInt32(Self.surfaceID)))
-        var transaction = Transaction(contextId: compositorContextId)
-        transaction.created = [layer]
-        transaction.inserted = [LayerInserted(nodeId: 1, parentId: 0, index: 0)]
-        try lane.scene.store.ingest(transaction).get()
-
-        return ScanoutCandidate(
+    /// The candidate the client's surface makes, over the whole output,
+    /// showing buffers laid out as `buffer` is.
+    private static func candidate(laidOutAs buffer: ScanoutBuffer) -> ScanoutCandidate {
+        ScanoutCandidate(
             inputs: OutputScanoutFacts(),
             candidate: FullscreenCandidate(
                 outputLogicalX: 0, outputLogicalY: 0, outputLogicalWidth: Double(side),
@@ -345,7 +357,7 @@ import Testing
         let validation = try #require(renderer.core.gpu.device.instance.validation)
         let buffers = try (0..<3).map { _ in try lane.makeBuffer() }
         let capture = try lane.makeBuffer()
-        let candidate = try showSurface(in: lane, buffer: buffers[0])
+        let candidate = Self.candidate(laidOutAs: buffers[0])
         // A buffer's next round always paints it another color.
         let palette = [
             nucleus.skia.Color(r: 1, g: 0, b: 0, a: 1), nucleus.skia.Color(r: 0, g: 0, b: 1, a: 1),
@@ -470,7 +482,7 @@ import Testing
         let renderer = lane.renderer
         let validation = try #require(renderer.core.gpu.device.instance.validation)
         let buffers = try (0..<18).map { _ in try lane.makeBuffer() }
-        let candidate = try showSurface(in: lane, buffer: buffers[0])
+        let candidate = Self.candidate(laidOutAs: buffers[0])
         let start = renderer.clientImports
         for buffer in buffers {
             try attach(buffer, in: lane)
@@ -504,7 +516,7 @@ import Testing
         let storage = try lane.makeBuffer()
         let other = try lane.makeBuffer()
         let (first, second) = (BufferObject(), BufferObject())
-        let candidate = try showSurface(in: lane, buffer: storage)
+        let candidate = Self.candidate(laidOutAs: storage)
         let start = renderer.clientImports
         let blue = nucleus.skia.Color(r: 0, g: 0, b: 1, a: 1)
         try attach(storage, in: lane, as: first, color: nucleus.skia.Color(r: 1, g: 0, b: 0, a: 1))
@@ -524,6 +536,7 @@ import Testing
         try attach(other, in: lane, color: green)
         #expect(try composedPixel(in: lane, candidate, copy: 2) == Self.bgra(green))
 
+        try lane.show(Self.surfaceID + 1, as: 2, at: 1)
         try attach(storage, in: lane, as: second, to: Self.surfaceID + 1)
         let counts = renderer.clientImports
         #expect(counts.imports - start.imports == 3)
@@ -542,7 +555,7 @@ import Testing
         let renderer = lane.renderer
         let validation = try #require(renderer.core.gpu.device.instance.validation)
         let buffer = try lane.makeBuffer()
-        let candidate = try showSurface(in: lane, buffer: buffer)
+        let candidate = Self.candidate(laidOutAs: buffer)
         let gray = nucleus.skia.Color(r: 0.5, g: 0.5, b: 0.5, a: 1)
         try attach(buffer, in: lane, color: gray, content: 1)
         let encoded = try composedPixel(in: lane, candidate, copy: 1)
@@ -669,16 +682,17 @@ import Testing
         lane.renderer.core.pollCaptureWork()
         #expect(finished.isEmpty)
 
+        // The display took one frame before, the lane's first.
         let composed = try lane.compose(candidate)
         #expect(composed.copies?.ids == [1])
-        #expect(composed.copies?.frame == 1)
+        #expect(composed.copies?.frame == 2)
         lane.frames.settle(try requireValue(composed.offer, "no composed frame"), accepted: true)
         wait(for: [1])
 
         try copy(2)
         let shown = try lane.draw(candidate)
         #expect(shown.copies?.ids == [2])
-        #expect(shown.copies?.frame == 2)
+        #expect(shown.copies?.frame == 3)
         // What a client's buffer changed is not known.
         #expect(shown.copies?.damage == nil)
         lane.frames.settle(

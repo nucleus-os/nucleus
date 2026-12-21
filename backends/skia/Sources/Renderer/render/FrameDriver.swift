@@ -453,10 +453,12 @@ struct FrameRenderResult {
 
     /// Plan one output's frame and find the range of colors it draws: a
     /// layer's own colors, paint content and the images it draws, which are
-    /// known once decoded.
+    /// known once decoded. `provideClientContent` gets the client surfaces
+    /// the plan reads before their images are looked at.
     func planFrame(
         _ request: FramePlanRequest,
-        resolver: any FrameResourceResolver
+        resolver: any FrameResourceResolver,
+        provideClientContent: ([UInt64]) -> Void = { _ in }
     ) -> PlannedFrame {
         let clock = ContinuousClock()
         let started = clock.now
@@ -475,6 +477,7 @@ struct FrameRenderResult {
             lockContexts: request.snapshot.allowedContexts(on: output),
             sampleTime: { saturatingNanoseconds(started.duration(to: clock.now)) }
         )
+        provideClientContent(plan.resourceSummary.clientSurfaceIDs)
         let extended =
             plan.needsExtendedRange
             || plan.resourceSummary.clientSurfaceIDs.contains {

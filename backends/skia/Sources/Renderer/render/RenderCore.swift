@@ -43,6 +43,9 @@ import Tracy
 
     var context: nucleus.skia.GraphiteContext { unsafe gpu.graphiteContext }
     var frameDriver: FrameDriver?
+    /// Whoever keeps client content outside the core until something reads
+    /// it.
+    package weak var clientContentSource: (any ClientContentSource)?
     /// The warm-up compiling the current context's pipelines, so no frame
     /// waits on a compile; dropped before the context goes.
     var pipelineWarmup: PipelineWarmup?

@@ -112,7 +112,10 @@ extension RenderCore {
                 target: renderTarget,
                 frame: frame,
                 colorPipeline: colorPipeline(outputID: outputID)),
-            resolver: RenderCoreFrameResourceResolver(owner: self, lease: scene.lease))
+            resolver: RenderCoreFrameResourceResolver(owner: self, lease: scene.lease),
+            provideClientContent: { [weak self] in
+                self?.clientContentSource?.provideClientContent($0, forOutput: outputID)
+            })
         return PlannedOutputFrame(
             outputID: outputID, frame: planned, frameSerial: frameSerial,
             treeSnapshotNs: publication.elapsedNs, binding: binding,

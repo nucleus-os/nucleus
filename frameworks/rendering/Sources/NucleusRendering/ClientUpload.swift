@@ -21,6 +21,9 @@ package protocol ClientStaging: AnyObject, Sendable {
 /// renderer may drop a pending upload for a newer one. After a refusal the
 /// producer sends every row. The renderer resolves it while the producer may
 /// be reading it: a producer that still reads `pending` only sends more rows.
+///
+/// Each GPU that shows the surface resolves the same receipt. A refusal
+/// stands once any of them refused, so every one of them gets every row.
 package final class ClientUploadReceipt: Sendable {
     package enum State: Sendable {
         /// Not yet in the surface's texture, and it may never be.
@@ -36,7 +39,9 @@ package final class ClientUploadReceipt: Sendable {
 
     package init() {}
 
-    package func resolve(_ state: State) { current.withLock { $0 = state } }
+    package func resolve(_ state: State) {
+        current.withLock { if $0 != .refused { $0 = state } }
+    }
 }
 
 /// Little-endian BGRA with premultiplied alpha, or BGRX with ignored X, staged
