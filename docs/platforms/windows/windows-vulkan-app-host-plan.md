@@ -457,10 +457,14 @@ Extend the same `NucleusWindowsHost` with desktop services.
   translation tests on the hosted runner judge touch and pen. A precision
   touchpad scrolls through the wheel messages its driver sends, in
   fractions of a detent with the driver's own inertia. DirectManipulation,
-  which would add gesture phases, momentum and pinch, is deferred until a
-  check can run it: Wine implements DirectManipulation as a stub and the
-  hosted runner has no touchpad, and a fault there would take away the
-  scrolling the wheel messages give.
+  which would add gesture phases, momentum and pinch, is deferred future
+  work. Wine implements it as a stub and the hosted runner has no
+  touchpad, so its check runs on the hosted runner without a GPU: a hidden
+  window hands a synthetic touch device's contacts, injected with
+  `InjectSyntheticPointerInput`, to the viewport a touchpad's
+  `DM_POINTERHITTEST` contacts reach, and requires the scroll events'
+  phases and momentum. The translation from viewport status and content
+  transform to events stays pure and tested beside the others.
 - **Text input.** An IMM32 adapter over the platform-neutral editor maps
   composition to preedit and the result string to commit, with the same
   semantics as the text-input-v3 adapter, and places the candidate window
