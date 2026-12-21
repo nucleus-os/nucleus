@@ -12,7 +12,7 @@ nonisolated(unsafe) let diagnosticHandler: UnsafeMutableRawPointer? =
         let count = Int(unsafe record.NumberParameters)
         let words = unsafe record.ExceptionInformation
         var text = "DIAG exception 0x87D parameters \(count):"
-        unsafe withUnsafeBytes(of: words) { bytes in
+        withUnsafeBytes(of: words) { bytes in
             for index in 0..<min(count, 15) {
                 let word = unsafe bytes.load(fromByteOffset: index * 8, as: UInt.self)
                 text += " " + String(word, radix: 16)
