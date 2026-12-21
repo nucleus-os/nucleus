@@ -729,7 +729,11 @@ reproduces it, written to fail with the defect put back.
 ## Actions cache
 
 Restore the Windows Go cache before `collider setup --install`, which
-builds Collider to acquire and verify Swift. Keep the installed Swift
+builds Collider to acquire and verify Swift. The Windows host test uses
+the same runner-local digest records as setup. It checks the file list,
+sizes and modification times before reusing a digest and compares each
+result with the declared role. Keep those records out of Actions cache.
+Keep the installed Swift
 tree out of Actions cache. The pinned 6.4.4 installer alone would consume
 about a fifth of the repository budget and still require installation.
 Reconsider caching the digest-verified download if the budget grows or

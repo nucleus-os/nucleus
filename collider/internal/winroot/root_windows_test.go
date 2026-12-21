@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nucleus-os/nucleus/collider/internal/cache"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 )
@@ -50,6 +51,12 @@ func installed(t *testing.T) (Installation, role.Baseline) {
 
 func TestTheHostHoldsWhatTheRoleDeclares(t *testing.T) {
 	installation, baseline := installed(t)
+	// Setup has already hashed the installed trees on this runner. Observe
+	// checks the file inventory, sizes and timestamps before reusing a digest.
+	account, err := cache.Root()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if found := System(); found != baseline.Windows.System {
 		t.Errorf("the system is %s, declared %s", found, baseline.Windows.System)
 	}
@@ -58,7 +65,7 @@ func TestTheHostHoldsWhatTheRoleDeclares(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		found, err := installation.Observe(tool, t.TempDir())
+		found, err := installation.Observe(tool, filepath.Join(account, Records))
 		if err != nil || found != declared {
 			t.Errorf("%s is %s, declared %s (%v)", tool, found, declared, err)
 		}

@@ -34,6 +34,7 @@ type fixture struct {
 	root     string
 	declared Declarations
 	release  Configuration
+	restore  bool
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -123,6 +124,19 @@ func newFixture(t *testing.T) *fixture {
 func (f *fixture) write(path, contents string) {
 	f.t.Helper()
 	full := filepath.Join(f.root, path)
+	if f.restore {
+		// Matrix rows edit existing files. Restore exact bytes even if a
+		// row fails, including repeated writes to the same declaration.
+		original, err := os.ReadFile(full)
+		if err != nil {
+			f.t.Fatal(err)
+		}
+		f.t.Cleanup(func() {
+			if err := os.WriteFile(full, original, 0o644); err != nil {
+				f.t.Fatal(err)
+			}
+		})
+	}
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		f.t.Fatal(err)
 	}
@@ -300,9 +314,9 @@ func TestFrameworkSandboxDoesNotInvalidateSkia(t *testing.T) {
 func TestInvalidationMatrix(t *testing.T) {
 	everything := []string{"*"}
 	rows := []struct {
-		name   string
-		assume plan.Assume
-		change func(f *fixture)
+		name            string
+		stableInterface bool
+		change          func(f *fixture)
 		// reaches are patterns the changed keys match, each matched by
 		// one at least; preserves are patterns no changed key matches.
 		reaches, preserves []string
@@ -313,7 +327,7 @@ func TestInvalidationMatrix(t *testing.T) {
 			// The implementation and its library refresh, the programs
 			// relink and the tests run again against the changed library,
 			// and no client's objects are recompiled.
-			name: "private body, compiler inputs unchanged for clients", assume: compilerInputsUnchanged,
+			name: "private body, compiler inputs unchanged for clients", stableInterface: true,
 			change: func(f *fixture) { f.edit("core/Core.swift", "func detail() {}\n") },
 			reaches: []string{
 				"framework.Core.release.linux-x86_64", "framework.Core.address.linux-x86_64", "framework.Core.release.macos-arm64",
@@ -476,7 +490,6 @@ func TestInvalidationMatrix(t *testing.T) {
 			// nothing macOS reads of it.
 			name: "platform-conditional import",
 			change: func(f *fixture) {
-				f.declared.Modules = slices.Clone(f.declared.Modules)
 				f.declared.Modules[3].Imports = []Import{Only("Base", Linux)}
 			},
 			reaches:   []string{"framework.Other.*linux-x86_64", "framework.Other.library.*linux-x86_64", "framework.OtherTests.*linux-x86_64", "test.OtherTests.linux"},
@@ -485,7 +498,6 @@ func TestInvalidationMatrix(t *testing.T) {
 		{
 			name: "portable import",
 			change: func(f *fixture) {
-				f.declared.Modules = slices.Clone(f.declared.Modules)
 				f.declared.Modules[3].Imports = Imports("Base")
 			},
 			reaches:   []string{"framework.Other.*linux-x86_64", "framework.Other.*macos-arm64", "framework.OtherTests.*", "test.OtherTests.*"},
@@ -496,9 +508,8 @@ func TestInvalidationMatrix(t *testing.T) {
 			// import the module runs again over the interface it already
 			// has. The module's own compile changes with its declaration,
 			// and its unchanged interface stops the change there.
-			name: "policy alone", assume: compilerInputsUnchanged,
+			name: "policy alone", stableInterface: true,
 			change: func(f *fixture) {
-				f.declared.Modules = slices.Clone(f.declared.Modules)
 				f.declared.Modules[1].Public = false
 			},
 			reaches: []string{"framework.Core.public.*", "framework.Base.public.*", "framework.Base.release.*", "framework.Base.address.*", "framework.Base.library.*",
@@ -511,7 +522,6 @@ func TestInvalidationMatrix(t *testing.T) {
 			// module's domain or the targets it may ship on.
 			name: "ownership alone",
 			change: func(f *fixture) {
-				f.declared.Modules = slices.Clone(f.declared.Modules)
 				for i := range f.declared.Modules {
 					f.declared.Modules[i].Domain = "elsewhere"
 					f.declared.Modules[i].Targets = []Platform{Android}
@@ -523,26 +533,36 @@ func TestInvalidationMatrix(t *testing.T) {
 			// nothing that does not consume them.
 			name: "module move",
 			change: func(f *fixture) {
-				if err := os.Rename(filepath.Join(f.root, "other"), filepath.Join(f.root, "moved")); err != nil {
+				old, moved := filepath.Join(f.root, "other"), filepath.Join(f.root, "moved")
+				if err := os.Rename(old, moved); err != nil {
 					f.t.Fatal(err)
 				}
-				f.declared.Modules = slices.Clone(f.declared.Modules)
+				f.t.Cleanup(func() {
+					if err := os.Rename(moved, old); err != nil {
+						f.t.Fatal(err)
+					}
+				})
 				f.declared.Modules[3].Path = "moved"
 			},
 			reaches:   []string{"framework.Other.*", "framework.OtherTests.*", "test.OtherTests.*"},
 			preserves: []string{"framework.Core*", "framework.Base.*", "framework.Tool.*", "framework.SysC.*", "test.CoreTests.*", "sanitize.*"},
 		},
 	}
+	// Materialize and index the recipes once. Rows run serially with their
+	// own declarations, and each edited checkout gets a fresh key resolution.
+	base := newFixture(t)
+	ordinary := base.keys(plan.EveryOutputFollowsItsKey)
+	unchanged := base.keys(compilerInputsUnchanged)
 	for _, row := range rows {
 		t.Run(row.name, func(t *testing.T) {
-			t.Parallel()
-			f := newFixture(t)
-			assume := row.assume
-			if assume == nil {
-				assume = plan.EveryOutputFollowsItsKey
+			f := *base
+			f.t, f.restore = t, true
+			f.declared.Modules = slices.Clone(base.declared.Modules)
+			before, assume := ordinary, plan.EveryOutputFollowsItsKey
+			if row.stableInterface {
+				before, assume = unchanged, compilerInputsUnchanged
 			}
-			before := f.keys(assume)
-			row.change(f)
+			row.change(&f)
 			expect(t, row.name, changed(before, f.keys(assume)), row.reaches, row.preserves)
 		})
 	}
