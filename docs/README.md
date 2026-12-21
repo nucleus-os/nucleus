@@ -127,8 +127,9 @@ verification below.
    client buffer keeps its imports and framebuffer while it lives, and
    only the timed comparison on the physical display remains. Display
    composition Phases 2 and 3 finish this phase.
-   Independently, follow the [application stages](graphics/render-concurrency-and-presentation-pipeline-plan.md#platform-clocks-and-application-connections)
-   in order. Text replay is isolated. Linux connection ownership comes next.
+   The [application stages](graphics/render-concurrency-and-presentation-pipeline-plan.md#platform-clocks-and-application-connections)
+   moved presentation off the UI thread on Linux, macOS and Android.
+   Complete Android device qualification and the combined owner checks.
    Both tracks must pass the [Phase 3 gate](graphics/render-concurrency-and-presentation-pipeline-plan.md#phase-3-gate).
    The other
    controls in Phase 1 of [native render execution](graphics/native-render-execution-plan.md)
