@@ -539,7 +539,7 @@ func (p program) run(ctx context.Context, env *task.Env, directory string) (map[
 		// The driver links as it compiled: the configuration's optimization
 		// and instrumentation, with debug information, which on macOS makes
 		// it collect the objects' into a dSYM beside the program.
-		args = append(args, "-g")
+		args = append(args, chain.swiftDebug()...)
 		args = append(args, p.Swift...)
 		if p.Sanitizer != "" && p.Sanitizer != "undefined" {
 			args = append(args, "-sanitize="+p.Sanitizer)
@@ -664,7 +664,7 @@ func (c compilation) compileProgramSwift(ctx context.Context, env *task.Env, cha
 	}
 	defer release()
 	args = append(args, "-module-cache-path", shared)
-	args = append(args, c.swiftFlags(env.Workspace)...)
+	args = append(args, c.swiftFlags(env.Workspace, chain)...)
 	args = append(args, chain.swiftMap...)
 	command := chain.compileCommand(chain.swiftc, env.Workspace)
 	importer, err := c.clangImporter(ctx, chain, env)

@@ -137,7 +137,7 @@ func windowsToolchain(ctx context.Context, env *task.Env, writable ...string) (t
 			"INCLUDE=" + strings.Join(layout.Headers(), ";"),
 			"LIB=" + strings.Join(layout.Libraries(), ";"),
 		},
-		swiftTarget:  append(layout.SwiftFlags(), "-I", static, "-debug-info-format=codeview"),
+		swiftTarget:  append(layout.SwiftFlags(), "-I", static),
 		clangTarget:  append(layout.ClangFlags(), "-gcodeview"),
 		swiftLibrary: []string{"-static"},
 		link:         append(link, "-Xlinker", "/Brepro", "-Xlinker", "/PDBALTPATH:%_PDB%", "-Xlinker", "/noimplib"),
@@ -175,7 +175,7 @@ func nativeWindowsToolchain(env *task.Env, writable ...string) (toolchain, error
 	return toolchain{
 		swiftc: installation.Tool("swiftc"), clang: installation.Tool("clang"), linker: installation.Tool("lld-link"),
 		variables:    variables,
-		swiftTarget:  append(layout.SwiftFlags(), "-debug-info-format=codeview"),
+		swiftTarget:  layout.SwiftFlags(),
 		clangTarget:  append(layout.ClangFlags(), "-gcodeview"),
 		swiftLibrary: []string{"-static"},
 		link:         []string{"-Xlinker", "/Brepro", "-Xlinker", "/PDBALTPATH:%_PDB%", "-Xlinker", "/noimplib"},
@@ -532,4 +532,13 @@ func (build Build) RunEnvironment(ctx context.Context, env *task.Env) (RunEnviro
 		Variables: chain.variables, RuntimeVariables: chain.runtimeVariables,
 		Toolchain: filepath.Dir(filepath.Dir(filepath.Dir(chain.swiftc))),
 	}, nil
+}
+
+// swiftDebug keeps CodeView paired with -g. The public interface loader
+// only typechecks, so its target must be usable without either flag.
+func (chain toolchain) swiftDebug() []string {
+	if chain.platform == Windows {
+		return []string{"-g", "-debug-info-format=codeview"}
+	}
+	return []string{"-g"}
 }

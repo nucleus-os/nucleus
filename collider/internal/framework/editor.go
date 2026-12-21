@@ -70,7 +70,7 @@ func (build Build) EditorArguments(ctx context.Context, env *task.Env, module Mo
 		swift = []string{"-module-name", strings.ReplaceAll(module.Name, "-", "_"), "-parse-as-library",
 			"-module-cache-path", filepath.Join(directory, "module-cache")}
 		swift = append(swift, chain.swiftTarget...)
-		swift = append(swift, c.swiftFlags(env.Workspace)...)
+		swift = append(swift, c.swiftFlags(env.Workspace, chain)...)
 		if module.Kind == Library && module.Package == "" {
 			swift = append(swift, "-enable-library-evolution")
 		}

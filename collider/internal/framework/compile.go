@@ -392,16 +392,17 @@ func relativeSources(workspace string, files []string) error {
 }
 
 // swiftFlags are the flags the module's Swift compiles with.
-func (c compilation) swiftFlags(workspace string) []string {
+func (c compilation) swiftFlags(workspace string, chain toolchain) []string {
 	// A cached object outlives the compiler's module cache. Keep source
 	// debug information, but omit references to ephemeral Clang modules:
 	// their IDs include the extraction times of imported headers.
 	// Each compile starts with an empty object directory. The LLVM
 	// incremental hash includes unmapped paths and has no reader here.
-	flags := []string{"-swift-version", "6", "-g",
-		"-debug-prefix-map", workspace + "=.",
+	flags := append([]string{"-swift-version", "6"}, chain.swiftDebug()...)
+	flags = append(flags,
+		"-debug-prefix-map", workspace+"=.",
 		"-Xfrontend", "-disable-incremental-llvm-codegen",
-		"-Xfrontend", "-no-clang-module-breadcrumbs"}
+		"-Xfrontend", "-no-clang-module-breadcrumbs")
 	flags = append(flags, c.Swift...)
 	if c.LTO != "" {
 		flags = append(flags, "-lto="+c.LTO)
@@ -551,7 +552,7 @@ func (c compilation) compileSwift(ctx context.Context, env *task.Env, chain tool
 	}
 	args = append(args, chain.swiftTarget...)
 	args = append(args, chain.swiftLibrary...)
-	args = append(args, c.swiftFlags(env.Workspace)...)
+	args = append(args, c.swiftFlags(env.Workspace, chain)...)
 	args = append(args, chain.swiftMap...)
 	args = append(args, chain.swiftCodegen...)
 	if testing {
