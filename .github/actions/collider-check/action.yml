@@ -31,17 +31,18 @@ runs:
         key: go-check-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}
         restore-keys: |
           go-check-${{ runner.os }}-${{ runner.arch }}-
-    # Windows setup builds Collider to install Swift. Give that first
-    # invocation the restored toolchain, module downloads and Go objects.
-    - uses: ./.github/actions/windows-role
-      if: runner.os == 'Windows'
     - name: Run the tests and compare the runner
       shell: bash
       run: |
         # The catalog reads the checkout through Git, Tracy's public
         # directory included, and compiler tests invoke external tools.
         # Reuse builds, always run the tests.
-        git submodule update --init -- third-party/tracy
+        if [[ "$RUNNER_OS" == Windows ]]; then
+          # Keep setup from changing the checkout under the catalog tests.
+          git submodule update --init -- third-party/tracy third-party/swift-java third-party/swift-java-jni-core
+        else
+          git submodule update --init -- third-party/tracy
+        fi
         # A test acquires nothing and skips without the tree it reads, as
         # on a host that has built nothing yet: assemble the role's trees
         # from the fetched files first, so none of them is skipped here.
@@ -53,11 +54,31 @@ runs:
         # The race detector needs a C compiler, which the Windows role
         # gives its actions and not Go.
         if [[ "$RUNNER_OS" == Windows ]]; then
-          # Go runs packages concurrently. Attribute time to individual
-          # tests in the same run, without serializing or repeating them.
           events="$RUNNER_TEMP/collider-tests.jsonl"
-          tools/collider --go-tool test -json -count=1 ./... |
-            tee "$events" | jq -j --unbuffered 'select(.Output) | .Output'
+          run_tests() {
+            local log=$1
+            shift
+            tools/collider --go-tool test -json -count=1 "$@" |
+              tee "$log" | jq -j --unbuffered 'select(.Output) | .Output'
+          }
+          # Only winroot requires the installed role. Give each stream
+          # its own log and join both even when one suite fails.
+          (
+            bash .github/actions/windows-role/install.sh
+            run_tests "$events.host" ./internal/winroot
+          ) &
+          host=$!
+          independent() {
+            local packages
+            local -a selection
+            packages=$(tools/collider --go-tool list ./... | tr -d '\r' | grep -v '/internal/winroot$') || return 1
+            mapfile -t selection <<< "$packages"
+            run_tests "$events" "${selection[@]}"
+          }
+          status=0
+          independent || status=1
+          wait "$host" || status=1
+          (( status == 0 )) || exit "$status"
           {
             echo '### Slowest Windows Collider tests by package'
             jq -sr '
@@ -66,7 +87,7 @@ runs:
               | group_by(.Package)[]
               | sort_by(-.Elapsed)[:5][]
               | "- \(.Package | split("/") | last) / \(.Test) — \(.Elapsed)s"
-            ' "$events"
+            ' "$events" "$events.host"
           } | tee -a "$GITHUB_STEP_SUMMARY"
         else
           tools/collider --go-tool test -race -count=1 ./...

@@ -733,6 +733,13 @@ Windows role starts downloading the pinned Swift installer while the
 launcher builds Collider. A complete download can populate the fresh
 runner's local downloads directory before setup opens the entry. Setup
 checks the SHA-256 pin and fetches a missing or invalid file itself.
+The Windows Collider check initializes Tracy and both Swift Java
+submodules before setup so the catalog reads a stable checkout. Run
+the Go packages listed by the pinned toolchain concurrently with setup,
+except for `internal/winroot`, which requires the installed role. Start
+that package as soon as setup succeeds. Require both test groups to pass
+and keep their JSON streams separate until both finish.
+
 The SDK and Visual Studio checks can run while Swift installs. Check
 Swift only after the installer exits, and fail setup on a missing or
 mismatched installation. Each cold digest hashes the inventory already
