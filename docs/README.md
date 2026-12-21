@@ -261,6 +261,24 @@ record holds the matrix and the rows no protected run has shown yet.
    Qualify the compiler and isolate desktop installations before changing
    Collider's framework defaults and reuse rules.
 
+### Android SDK and external applications
+
+The [Android host](platforms/android/android-render-stack-plan.md#phase-5--qualify-devices)
+passed physical qualification on the Pixel 7 Pro. Standalone SDK
+delivery starts here and has no NitroUI or engine dependency.
+
+1. Start [Android SDK and samples](distribution/android-sdk-and-samples-plan.md)
+   Phase 1 with [Nucleus CLI](distribution/nucleus-command-line-tool-plan.md)
+   Phase 1. Launch an application supplied by the consumer and identify
+   its first presented frame.
+2. Prove the isolated build in Android SDK Phase 2. Use CLI Phases 2
+   and 3 for standalone build, install and launch in Android SDK Phase 3.
+3. Move Cape Solis to the samples repository in Phase 4. Keep the
+   internal qualification fixture independent. Qualify the shared app
+   and extend public sample checks in Phases 5 and 6. Add Windows and
+   Web independently as their distribution gates permit.
+4. Continue CLI Phases 4 and 5 for agents and application distribution.
+
 ### Windows applications
 
 1. Follow the [Windows Vulkan host](platforms/windows/windows-vulkan-app-host-plan.md)
@@ -578,9 +596,6 @@ and the following work independent of each other.
 - [Console platform feasibility](platforms/console-platform-feasibility.md)
   requires authorized SDK and hardware access for restricted gates.
   Windows development trials can supply preliminary evidence only.
-- [Nucleus command-line tool](distribution/nucleus-command-line-tool-plan.md),
-  with the skill that takes an agent to a running application, waits for
-  the owner to start it.
 
 ## Research and qualification
 

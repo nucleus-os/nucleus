@@ -124,10 +124,17 @@ A version requires Linux x86_64 and macOS arm64, whatever CI can host on a
 given day. A suspended or failed platform leaves the last version in place.
 Adding a target to that set is a product decision. Android and
 the browser archive deliver through their own gates,
-[Android qualification](../platforms/android/android-swift-java-qualification.md)
+[Android SDK and samples](android-sdk-and-samples-plan.md)
 and [Web distribution](#web-distribution), each once its own packaging and
 consumer requirements pass, and the browser archive keeps its requirement
 on a native version.
+
+Android host qualification covers the in-tree application. The
+[external build gate](android-sdk-and-samples-plan.md#phase-2--prove-an-isolated-android-sdk-build)
+also requires a matched native SDK, host AAR and build integration.
+Test the candidate with an isolated consumer before publication and the
+published set from the samples repository afterward. Preserve the
+macOS and Linux release requirements while Android qualifies separately.
 
 - The version's package is `sdk.release`: each platform's tested package,
   `sdk.package.linux` and `sdk.package.macos`, joined

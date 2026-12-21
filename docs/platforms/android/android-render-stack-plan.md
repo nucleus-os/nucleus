@@ -18,6 +18,11 @@ backend owns reusable swapchain operations and synchronization.
 The [native execution plan](../../graphics/native-render-execution-plan.md)
 qualifies application operations in Phase 5 after this baseline.
 
+The [Android SDK and samples plan](../../distribution/android-sdk-and-samples-plan.md)
+owns consumer registration, standalone builds and the move of Cape Solis
+out of the host. It starts from the physical baseline independently of
+the deferred NitroUI work.
+
 ## Landed foundation
 
 - The Android host package Collider generates from its framework declarations cross-compiles the portable render modules and Skia Graphite for Android/arm64.

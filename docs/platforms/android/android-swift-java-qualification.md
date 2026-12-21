@@ -222,6 +222,13 @@ resizes it or Vulkan reports it out of date.
 
 ### Repeatable UI iteration
 
+Collider owns the in-tree fixture. The [public CLI](../../distribution/nucleus-command-line-tool-plan.md#android-application-workflow)
+applies the same session and observation rules to external applications.
+Keep common device operations independent of the checkout. The
+[Cape Solis move](../../distribution/android-sdk-and-samples-plan.md#phase-4--move-cape-solis-to-samples)
+must transfer the checks above to a small fixture before removing the
+current reference scene.
+
 Keep the disposable lane as the clean-start check. Build the interactive
 workflow on the same pinned guest, Vulkan contract and smoke driver.
 Implement it in this order.

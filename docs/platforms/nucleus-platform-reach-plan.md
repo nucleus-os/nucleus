@@ -48,8 +48,11 @@ background recovery and a signed archive accepted for distribution.
 
 ## Phase 3 — Qualify Android integration
 
-After the [Android render stack](android/android-render-stack-plan.md) and
-[Swift and Java qualification](android/android-swift-java-qualification.md),
+This phase covers downstream engine integration. The
+[standalone Android SDK](../distribution/android-sdk-and-samples-plan.md)
+and its native Swift samples proceed independently of that work.
+Use the [Android render baseline](android/android-render-stack-plan.md#phase-5--qualify-devices)
+and [Swift and Java qualification](android/android-swift-java-qualification.md) to
 exercise Vulkan, native audio, touch and GameActivity controllers in an
 independent application. Verify suspend, surface replacement and resume.
 

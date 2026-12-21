@@ -1,0 +1,170 @@
+# Android SDK and samples plan
+
+Status: active. Phase 1 starts with the qualified Android host. The
+published Swift SDK serves macOS and Linux today. Standalone Android
+builds and the commands below are planned.
+
+## Invariant
+
+A developer with a clean checkout of [Nucleus samples](https://github.com/nucleus-os/samples)
+can build, install and launch an application on Android using published
+artifacts. The checkout needs no Nucleus sources, Collider, private
+credentials, generated files from a developer machine or local Skia build.
+The first build host is Linux x86_64. The application targets Android
+arm64. Keep the [Pixel 7 Pro baseline](../platforms/android/android-render-stack-plan.md#phase-5--qualify-devices)
+and the disposable emulator as separate checks.
+
+The planned workflow starts in the samples repository.
+
+```sh
+cd cape-solis
+nucleus doctor --platform android
+nucleus devices
+nucleus run --platform android --device "$SERIAL"
+```
+
+The same package runs with `swift run` on Linux and macOS. Its application
+entry point uses the public SDK.
+
+```swift
+import Nucleus
+
+@main
+struct CapeSolisApp: App {
+    var body: some Scene {
+        WindowGroup("Cape Solis") { CapeGuide() }
+    }
+}
+```
+
+## Phase 1 — Launch an application supplied by the consumer
+
+The [Android scene](../../platforms/android/Sources/AndroidCore/AndroidScene.swift)
+currently selects a private application. The [renderer](../../platforms/android/Sources/AndroidCore/AndroidRenderer.swift)
+knows the guide's content and diagnostics. Separate scene construction
+from those qualification hooks. Move the existing coastal application
+into an in-tree consumer while it still supplies the reference frames.
+Keep the generic host independent of its types and test controls.
+
+Connect the [public App entry point](../../sdk/Sources/Nucleus/Nucleus.swift)
+to Android's returning launch path. Generate the app-specific registration
+at build time. Android owns process startup and the UI looper. Start the
+registered Swift application once per host on that looper, retain it
+across surface replacement and retire it on close. Keep JNI ownership,
+the render looper, input and presentation in the SDK. Application authors
+write no JNI code or platform-specific Swift entry point.
+
+**Gate.** Build two independent applications against the same host. Give
+each different content and verify its own first frame, touch response,
+pause, resume, surface replacement and process restart. Reject missing
+or duplicate registration with a useful diagnostic. Exercise stale
+callbacks and teardown with the [existing host checks](../platforms/android/android-swift-java-qualification.md#phase-3--qualify-on-device).
+
+## Phase 2 — Prove an isolated Android SDK build
+
+Produce three coordinated artifacts from one revision.
+
+| Artifact | Responsibility |
+|---|---|
+| Native SDK | Prebuilt arm64 Nucleus and Skia code, public Swift modules, required C and C++ headers, module maps and link inputs |
+| Host AAR | Activity and view integration, Swift/Java bindings, lifecycle and input adapters, theme, manifest and runtime dependencies |
+| Build integration | Resolve the matching artifacts, compile consumer Swift, connect registration, package resources and assemble and sign the APK through Gradle |
+
+Start from the [current host packaging](../../platforms/android/gradle/README.md).
+It already places a complete native host in the AAR. Establish one
+native link boundary for application code and the prebuilt host. Verify
+one copy of the Swift runtime, Nucleus type metadata and JNI entry points
+in the loaded application. Inspect the final libraries and dependencies.
+Keep smoke artwork, fault injection, test keys and validation layers out
+of the consumer closure.
+
+Publish machine-readable compatibility and integrity information for the
+Swift compiler and Android Swift SDK, target ABI, API floor, NDK, JDK,
+Gradle and Android plugin. Start with Swift 6.4.4. Resolve a matching set
+from the package's selected SDK version. Reject mixed versions or damaged
+artifacts before linking. Keep signing keys outside the project.
+
+**Gate.** Stage a candidate, then build an independent SwiftPM consumer
+in a clean environment where the source checkout, Collider, workspace
+caches and internal artifact store are inaccessible. Acquire declared
+dependencies first and repeat the build offline. Verify the signed APK
+on an emulator and the Pixel. Load a bundled resource, edit text, persist
+state and reopen it. Change only the consumer and prove the native SDK
+is reused. Repeat with a missing ABI, mismatched compiler and corrupted
+archive and check the diagnostic for each failure.
+
+## Phase 3 — Launch from a standalone checkout
+
+Implement the [Android commands](nucleus-command-line-tool-plan.md#android-application-workflow)
+over the verified build integration. Keep a documented direct build
+path for consumers and CI. The CLI discovers tools, selects the target
+and drives the same build. Put required flags and platform defaults in
+the SDK. Allow an application to supply its identity, resources, manifest
+and signing configuration without maintaining a copy of the host.
+
+**Gate.** Exercise the CLI and SDK candidates together before publication.
+From a fresh Linux account, repeat with the published tools and SDK.
+Run a public-API consumer on an authorized phone and a managed emulator.
+Confirm the first presented frame belongs to the new build. Edit and
+relaunch twice while retaining app data. Repeat without the CLI using
+the documented build integration. A missing device, ambiguous selection,
+signing conflict and failed launch each identify the remedy. Verify this
+path before making a sample depend on the new distribution.
+
+## Phase 4 — Move Cape Solis to samples
+
+Create `cape-solis/` in the samples repository with its own
+`Package.swift`, sources, bundled resources, tests and README. Import
+`Nucleus` through the published package. Preserve the custom coastal
+drawing, animated boat, water and lighthouse, sky transition, scrollable
+waypoints and trail note. Make the note persist across launches. Use
+the full-window theme, safe areas and keyboard insets. Keep platform
+configuration limited to what the application owns.
+
+Replace the in-tree coastal consumer with a small independent fixture
+through the same registration path. Preserve coverage for custom drawing,
+text and images, input and IME, held UI delivery, recording and retirement,
+recovery, bounded queues, frame pacing and teardown. Move pixel probes to
+the new fixture and establish its own physical baseline. Remove the old
+artwork and guide-specific diagnostics from Nucleus. Keep test-only
+controls and injected failures out of the public sample.
+
+**Gate.** Build and run Cape Solis on macOS, Linux and Android from the
+samples checkout alone. Re-run the in-tree qualification with that
+checkout absent. Verify each repository succeeds independently.
+
+## Phase 5 — Qualify the shared application on each platform
+
+Exercise phone, tablet and resizable desktop layouts, portrait and
+landscape, pointer and touch, keyboard navigation, focus, text editing,
+accessibility, reduced motion, resource loading and storage. Test the
+scene at different scales and with system and keyboard insets. Compare
+observable states and important image regions. Keep host-specific
+expectations with the relevant test.
+
+Use the [Web preview](swift-sdk-distribution.md#web-distribution) for the
+browser build and the [Windows SDK](prebuilt-swift-sdk-plan.md#phase-5--add-the-windows-archive)
+once available. Keep the same scene sources. Record unavailable APIs
+or packaging gaps in the owning platform plan. Qualify each additional
+target independently as its public distribution becomes available.
+
+**Gate.** The sample README and platform declarations match the verified
+builds. Every claimed target launches, renders and accepts input. A
+preview remains labeled as such. Pending targets do not delay supported
+targets or their release checks.
+
+## Phase 6 — Verify published versions across samples
+
+Extend the [public sample checks](swift-sdk-distribution.md#publication-contract)
+to build each eligible Android application against the exact published
+SDK version. Start with Cape Solis. Qualify Pelagia, Orbit Studio,
+Field Notes and UI Basics individually. Check touch alternatives for
+pointer interactions and resource and storage behavior where used.
+Keep Web-only samples scoped to the APIs they require.
+
+**Gate.** A clean samples job resolves only public artifacts, builds
+signed debug APKs and verifies launch and interaction on a disposable
+emulator. Save revision, target, logs and failure captures. Preserve the
+separate physical qualification for GPU timing and pacing. Nucleus CI
+continues to use its own external-consumer fixture and never checks out
+the samples repository.

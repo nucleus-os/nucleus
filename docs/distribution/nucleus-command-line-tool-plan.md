@@ -1,8 +1,8 @@
 # Nucleus command-line tool plan
 
-Status: deferred until the owner starts it. The
-[published SDK](swift-sdk-distribution.md) already meets its prerequisite on
-macOS and Linux.
+Status: active. Phase 1 defines first-frame reporting alongside
+[Android SDK delivery](android-sdk-and-samples-plan.md). The published
+Swift SDK already supports macOS and Linux. The commands below are planned.
 
 ## Invariant
 
@@ -36,9 +36,11 @@ nucleus new MyApp && cd MyApp && nucleus run
   application, and the tool copies it from the version it selects. The
   release check builds and runs that template, so a published version never
   carries one that fails, and the tool needs no release when the API moves.
-- **No version of its own to choose.** `new` takes the newest published SDK
-  version and writes `.upToNextMinor(from:)`. An installed tool works with
-  every later SDK version.
+- **SDK selection.** `new` takes the newest published SDK version for the
+  requested target and writes `.upToNextMinor(from:)`. For an existing
+  package, resolve Android artifacts against the exact SwiftPM selection.
+  If that version has no Android artifacts, report compatible versions
+  without changing the project.
 - **One Swift version.** An SDK version [supports one](prebuilt-swift-sdk-plan.md#decisions),
   currently 6.4.4. `doctor` reads it from the SDK package and compares it
   with the compiler in use.
@@ -46,8 +48,9 @@ nucleus new MyApp && cd MyApp && nucleus run
   it changes. On Linux it can install Swift through Swiftly. On macOS it
   names the Xcode version to install, because only the App Store or an Apple
   account provides it. `--yes` gives consent in advance.
-- **No telemetry.** The only hosts it contacts are those that serve the SDK,
-  Swift and the tool itself.
+- **No telemetry.** Resolve dependencies from the project's declared
+  sources and the SDK's toolchain manifest. Contact only the selected
+  device for deployment and observation. Keep logs and captures local.
 
 ## Commands
 
@@ -63,6 +66,42 @@ nucleus new MyApp && cd MyApp && nucleus run
 `swift package` keeps dependency editing and `swift test` keeps tests. Add a
 command only where SwiftPM has none.
 
+## Android application workflow
+
+Use the same SwiftPM project for desktop and Android. Begin the launch
+contract in [Android Phase 1](android-sdk-and-samples-plan.md#phase-1--launch-an-application-supplied-by-the-consumer).
+Prove the direct Gradle build in Android Phase 2 before adding the
+Android build and device commands. Deliver the runnable CLI in Android
+Phase 3. Keep the integration independent of Collider, even on a machine
+that also has the monorepo.
+
+| Planned command | Observable result |
+|---|---|
+| `nucleus doctor --platform android` | Check the selected SDK's toolchain requirements, ADB access and target capabilities. Explain missing or incompatible components. |
+| `nucleus devices` | List connected devices and emulators by serial, authorization, ABI, Android version and available capabilities. |
+| `nucleus build --platform android` | Compile the consumer and return the signed APK path, application ID, selected SDK and build identity. No device is required. |
+| `nucleus run --platform android --device SERIAL` | Install and launch on that target. Preserve data across compatible updates. Support `--check` and `--capture FILE`. |
+| `nucleus logs --device SERIAL` | Stream the application's logs for the selected launch. |
+| `nucleus screenshot --device SERIAL` | Capture the focused application on explicit request and report the output path, dimensions and density. |
+| `nucleus emulator start` | Start a managed, headless guest and return its identity. Support an explicit `--window`, plus `status` and `stop` for owned guests. |
+| `nucleus profile --platform android --device SERIAL` | Capture a local Perfetto trace on a physical device and report available render, GPU and presentation evidence. |
+
+Without `--device`, select the sole eligible target or report the
+alternatives. Never replace an unrelated installation, erase data to
+work around a signing conflict, or stop someone else's emulator. Use
+stable per-developer debug signing across rebuilds. Keep release signing
+separate. A failed install must never open the previous build as if it
+were current.
+
+Share the [guest ownership and observation rules](../platforms/android/android-swift-java-qualification.md#repeatable-ui-iteration)
+with the internal tooling. A standalone session owns its AVD, ports and
+cleanup. Use bounded waits for the installed revision, process and
+surface generation. Return them in `--json` with status, diagnostics and
+artifact paths. Check focus before a requested capture and explain any
+whole-display capture scope. Keep virtual evidence to correctness.
+Follow the [physical tracing rules](../platforms/android/android-swift-java-qualification.md#physical-presentation)
+for pacing. Report unavailable tracks explicitly.
+
 ## Phase 1 — Report the first frame
 
 The SDK's hosts report that a window's first frame reached the screen, and
@@ -77,14 +116,20 @@ because no hosted job opens a window. Establish whether the hosted macOS
 runner can present one. If it cannot, the check runs on a development Mac and
 its record is required before a release.
 
-**Gate.** A windowed client passes the check on both native platforms. With
-that fault restored, the check fails and names it.
+**Gate.** A windowed client passes the check on macOS and Linux. With
+that fault restored, the check fails and names it. On Android bind the
+report to the newly launched app's SurfaceView. Reject an activity start,
+a previous process's frame and a frame from a revoked surface as evidence.
 
 ## Phase 2 — Create, run and diagnose
 
 Build `new`, `run` and `doctor`, and put the template in the SDK package. The
 release check creates a project with the tool from the candidate, builds it
 with the tool and with plain SwiftPM, and runs its test.
+Add Android discovery, build, install and launch over the isolated
+consumer build. Test one authorized device, multiple devices, an
+unauthorized device and an incompatible ABI. Keep the SDK version
+selected by the project through all four commands.
 
 **Gate.** In a clean Ubuntu 26.04 container and on a Mac with Xcode alone,
 `new` and `run --check` succeed with the commands `doctor` prints and nothing
@@ -103,8 +148,10 @@ into the tool, Swift, the SDK and the build. Report them for a fast and a
 limited connection. Then reduce the largest part that is ours.
 
 **Gate.** The install command, `new` and `run --check` succeed in order in a
-clean container and on a fresh macOS account. Removing the tool leaves no
-file outside the project.
+clean container and on a fresh macOS account. On Linux exercise the
+[standalone Android launch](android-sdk-and-samples-plan.md#phase-3--launch-from-a-standalone-checkout)
+without a source checkout. Removing the tool leaves the developer's
+projects, credentials and independently installed tools intact.
 
 ## Phase 4 — Teach agents
 
@@ -113,6 +160,10 @@ It covers the path from a request to a running application: install the tool,
 run `doctor`, create the project, change it, and confirm the result with
 `run --check --capture`. API guidance stays in the `nucleus-sdk` skill, which
 it names.
+Exercise Android logs, screenshots and warm emulator iteration from a
+noninteractive session. Add physical profiling once the application
+reports stable frame identity. Include an example that recovers from
+a failed deploy without losing application data.
 
 **Gate.** An agent given the skill and one sentence describing an
 application, in a clean container with a virtual display, produces one whose
@@ -130,10 +181,17 @@ Linux archive runs on a clean desktop with no Swift installation.
 
 ## Windows
 
-Every command gains its Windows form after the
+Support `nucleus run --platform windows` and the other native commands after the
 [Windows archive](prebuilt-swift-sdk-plan.md#phase-5--add-the-windows-archive)
 ships. Keep paths, process control and bundle assembly behind one platform
 interface from Phase 2 on.
+
+## Web
+
+Add `nucleus run --platform web` over the
+[Web SDK](swift-sdk-distribution.md#web-distribution) once its public
+build and serving interfaces are available. Preserve the browser preview
+label, its separate version selection and its deployment requirements.
 
 ## Open decisions
 
