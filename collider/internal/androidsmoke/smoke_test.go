@@ -4,8 +4,36 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"strings"
 	"testing"
 )
+
+func TestFrameEvidence(t *testing.T) {
+	const header = "ticks,scheduled,fences,intervals,losses,cpu,wall,fence,median,max,vsync,vsync_gaps,display_gaps\n"
+	const baseline = "578,578,554,579,0,5.076,5.151,3.618,8.333,8.466,8.333,0,0"
+	if err := checkFrames(header + baseline); err != nil {
+		t.Fatal(err)
+	}
+	for index, bad := range map[int]string{1: "577", 2: "0", 3: "0", 4: "1", 10: "NaN", 11: "1", 12: "1"} {
+		fields := strings.Split(baseline, ",")
+		fields[index] = bad
+		if checkFrames(header+strings.Join(fields, ",")) == nil {
+			t.Errorf("accepted invalid column %d", index)
+		}
+	}
+}
+
+func TestIdleRequiresStableUIAndRenderCounts(t *testing.T) {
+	const line = "periodic replacements=2 host{frames=1} attempts=1,matched=true,posted=1,failures=0,\n"
+	if !idleSurface(strings.Repeat(line, 3)) || idleSurface(line+line) {
+		t.Fatal("require three settled observations")
+	}
+	for _, field := range []string{"frames", "attempts", "posted"} {
+		if idleSurface(line + line + strings.Replace(line, field+"=1", field+"=2", 1)) {
+			t.Fatal("missed activity", field)
+		}
+	}
+}
 
 func TestOwnerReportsRequireFreshMatchingHold(t *testing.T) {
 	const start = "stall-recording replacements=1 "

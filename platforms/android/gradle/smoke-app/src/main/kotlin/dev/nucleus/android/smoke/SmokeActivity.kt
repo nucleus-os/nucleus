@@ -121,8 +121,17 @@ class SmokeActivity : Activity() {
         }
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        Log.i(TAG, "trim level=$level resumed=$resumed replacements=$replacements")
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (intent.getBooleanExtra("landscape", false)) {
+            requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            return
+        }
         if (!intent.getBooleanExtra("replace", false)) return
         view?.let {
             it.removeCallbacks(diagnosticsReporter)
@@ -130,16 +139,16 @@ class SmokeActivity : Activity() {
             it.close { Log.i(TAG, "retired replacements=$prior") }
         }
         replacements++
-        installView()
+        installView(idle = intent.getBooleanExtra("idle", false))
         if (resumed) {
             view?.start()
             scheduleDiagnostics(250)
         }
     }
 
-    private fun installView() {
+    private fun installView(idle: Boolean = false) {
         val smokeView = NucleusView(this)
-        smokeView.host().selectReferenceScene()
+        if (!idle) smokeView.host().selectReferenceScene()
         smokeView.setOnTouchListener { target, _ ->
             target.post { reportDiagnostics("touch") }
             false

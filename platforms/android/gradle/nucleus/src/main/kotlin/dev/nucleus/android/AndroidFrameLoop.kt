@@ -72,8 +72,8 @@ internal class ChoreographerFrameScheduler(
  *
  * Eligibility is the conjunction of host start, a live surface, and runtime
  * start. A callback is posted only while the surface is eligible and armed:
- * becoming eligible arms it, [requestFrame] arms it, and a delivered frame
- * re-arms it only when [deliver] reports more work. Repeated requests cannot
+ * becoming eligible arms it and [requestFrame] arms it. Continuous frames
+ * reserve the following vsync before rendering. Repeated requests cannot
  * post duplicates. The looper cancels the callback before it
  * retires the device. The UI independently revokes the surface generation.
  */
@@ -83,6 +83,7 @@ internal class AndroidFrameLoop(
 ) {
     private var eligible = false
     private var pending: AndroidFrameCallback? = null
+    private var reserved: AndroidFrameCallback? = null
 
     fun setEligible(eligible: Boolean) {
         val becameEligible = eligible && !this.eligible
@@ -96,16 +97,30 @@ internal class AndroidFrameLoop(
 
     /** Arm a frame at the next vsync. */
     fun requestFrame() {
+        reserved = null
         postIfNeeded()
     }
 
-    private fun postIfNeeded() {
+    private fun postIfNeeded(continuing: Boolean = false) {
         if (!eligible || pending != null) return
         val callback = object : AndroidFrameCallback {
             override fun doFrame(target: AndroidFrameTarget) {
                 if (pending !== this) return
                 pending = null
-                if (eligible && deliver(target)) postIfNeeded()
+                if (!eligible) return
+                // A late registration after queuePresent can miss a whole
+                // refresh. Reserve one callback during continuous work.
+                if (continuing) {
+                    postIfNeeded(continuing = true)
+                    reserved = pending
+                }
+                val more = deliver(target)
+                if (more) {
+                    postIfNeeded(continuing = true)
+                } else if (reserved != null && reserved === pending) {
+                    removeIfPosted()
+                }
+                reserved = null
             }
         }
         pending = callback
@@ -113,6 +128,7 @@ internal class AndroidFrameLoop(
     }
 
     private fun removeIfPosted() {
+        reserved = null
         val callback = pending ?: return
         pending = null
         scheduler.remove(callback)

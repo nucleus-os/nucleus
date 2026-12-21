@@ -35,6 +35,7 @@ func exercise(ctx context.Context, g guest, apk string) (result error) {
 		}
 	}()
 	launch := []string{"shell", "am", "start", "-W", "-n", app + "/.SmokeActivity"}
+	var pacing error
 	for pass := 0; pass < 2; pass++ {
 		start, err := g.run(ctx, launch...)
 		if err != nil {
@@ -50,6 +51,9 @@ func exercise(ctx context.Context, g guest, apk string) (result error) {
 		window, err := g.run(ctx, "shell", "dumpsys", "window")
 		if err != nil || !regexp.MustCompile("mCurrentFocus=.*dev\\.nucleus\\.android\\.smoke/").MatchString(window) {
 			return fmt.Errorf("test activity does not have input focus")
+		}
+		if g.profiling() {
+			pacing = errors.Join(pacing, g.profile(ctx, pid, pass))
 		}
 		if err := g.interact(ctx, pid, 0); err != nil {
 			return err
@@ -77,6 +81,11 @@ func exercise(ctx context.Context, g guest, apk string) (result error) {
 		if err := g.await(ctx, pid, "touch .*touches=[1-9](?s:.*?)pause-after-stop .*runtime\\{attached=false"); err != nil {
 			return err
 		}
+		if pass == 1 && g.profiling() {
+			if err := g.trimBackground(ctx, pid); err != nil {
+				return err
+			}
+		}
 		if _, err := g.run(ctx, launch...); err != nil {
 			return err
 		}
@@ -100,11 +109,16 @@ func exercise(ctx context.Context, g guest, apk string) (result error) {
 				return err
 			}
 		}
+		if pass == 1 && g.profiling() {
+			if err := g.checkStatic(ctx, pid, launch); err != nil {
+				return err
+			}
+		}
 		if _, err := g.run(ctx, "shell", "am", "force-stop", app); err != nil {
 			return err
 		}
 	}
-	return nil
+	return pacing
 }
 
 // A cold guest can report a successful am start -W before pidof sees

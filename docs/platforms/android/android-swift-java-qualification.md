@@ -137,6 +137,50 @@ Require fresh evidence after each stage marker on the same view and PID.
   lifecycle and close sequence. The swapchain audit checks each image,
   submission and presentation exactly once through device teardown.
 
+### Physical presentation
+
+For the confirmed physical lane above, put Perfetto v59.1
+`trace_processor` on PATH and set `NUCLEUS_TEST_ANDROID_PERFETTO=1`.
+Keep screen recording off. Record display mode, GPU, scanout, clock
+policy, thermal state and load. The lane streams five seconds of system
+tracing over ADB on each launch before input. Traces include system
+process and scheduling activity. Keep the private trace and CSV under
+`.nucleus/android-profile-*` local.
+
+Leave refresh selection to Android. Compare consecutive SurfaceView
+present fences to the median SurfaceFlinger vsync interval within the
+overlap with complete Nucleus render callbacks and scheduler coverage.
+An interval above one
+and a half periods indicates a possible skipped refresh. Investigate
+changes of mode separately. Reject missing tracks and lost data.
+Scheduled CPU time is the intersection of the render callback with
+its thread's running intervals. Wall time includes waits. GPU track
+duration measures buffer queue to acquire fence, including waits.
+These separate distributions cannot be added to infer latency.
+
+On the second launch, wait for ActivityManager to place the paused
+process in the background.
+Send it a background trim, require the callback and resume in the same
+process. Rotate the activity, check the landscape buffer against the
+view dimensions and replace the scene with a static publication. Require
+three consecutive diagnostic samples with unchanged UI frame, render
+attempt and post counts after the first successful post. The trim
+exercises Android's notification path without exhausting device memory.
+
+On the Pixel 7 Pro (Android 17 CP31.260623.005), the Mali-G710 drove
+the built-in 1440 × 3120 panel through HWC display 0 at 120 Hz.
+Android managed clocks with the sched_pixel CPU governor, battery saver
+off and thermal status 0. Normal background services and wireless ADB
+remained active. No recorder ran during the traces.
+
+One 16.667 ms display interval coincided with a late request for the
+next callback. After reserving the callback before continuous recording,
+each launch measured 584 intervals with a median of 8.333 ms. Neither
+trace lost data. The maxima were 8.453 and 8.451 ms. Render-thread CPU
+p95 was 5.124 and 5.147 ms. Queue-to-fence p95 was 3.654 and 3.694 ms.
+The trace did not expose hardware GPU execution durations. Recheck
+cadence after changing callback scheduling or submission behavior.
+
 For device diagnosis, follow the app's SurfaceView layer separately
 from the activity window. Correlate the Nucleus Render thread with
 BufferQueue, fences and SurfaceFlinger activity in Perfetto. Check which

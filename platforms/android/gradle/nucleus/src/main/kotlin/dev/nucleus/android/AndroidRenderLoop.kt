@@ -126,8 +126,13 @@ internal class AndroidRenderLoop(
         var bound = 0L
         var wake: ParcelFileDescriptor? = null
         val frames = AndroidFrameLoop(ChoreographerFrameScheduler(Choreographer.getInstance())) { target ->
-            mailbox.publish(bound, target) &&
-                owner.tick(target.presentationNanos, target.deadlineNanos, target.refreshIntervalNanos)
+            android.os.Trace.beginSection("Nucleus.render")
+            try {
+                mailbox.publish(bound, target) &&
+                    owner.tick(target.presentationNanos, target.deadlineNanos, target.refreshIntervalNanos)
+            } finally {
+                android.os.Trace.endSection()
+            }
         }
 
         fun applyCommand() {

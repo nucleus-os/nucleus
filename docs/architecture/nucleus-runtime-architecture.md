@@ -1217,7 +1217,9 @@ Recheck these observations when the draw vocabulary or driver changes.
 Linux delivers surface ticks directly to rendering. macOS runs a
 `CAMetalDisplayLink` per visible window on one [Metal thread](../../platforms/macos/Sources/MacPresentation/MacRenderExecutor.swift). Android binds
 [Choreographer and the render wake descriptor](../../platforms/android/gradle/nucleus/src/main/kotlin/dev/nucleus/android/AndroidRenderLoop.kt)
-to each view's render looper. Its confined JNI arena owns the Vulkan
+to each view's render looper. During continuous work the looper requests
+the next vsync before recording. It cancels that reservation at idle
+unless another request arrived during delivery. Its confined JNI arena owns the Vulkan
 renderer. The UI looper owns a separate arena for lifecycle and input.
 The Android window has no stock app bar. Its surface covers the window.
 The UI looper retains the latest visible system bar, cutout and keyboard

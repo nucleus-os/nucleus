@@ -1,9 +1,8 @@
 # Android render stack plan
 
-Status: deferred. Phases 1 through 4 passed on the Android 17.2 emulator.
-The physical lane covers
-startup, interaction and lifecycle smoke checks. Full physical qualification
-and NitroUI integration remain deferred.
+Status: active. Phases 1 through 4 passed on the Android 17.2 emulator.
+Phase 5 is qualifying physical presentation at the device's active
+refresh rate. NitroUI integration remains deferred.
 
 ## Invariant
 
@@ -104,7 +103,20 @@ extra renderer failure. This checks recovery only.
 
 Run reference-frame, pacing, resize, device-loss, and memory-pressure checks on the supported arm64 device matrix. Record CPU/GPU frame timing and confirm the normal frame path contains no CPU framebuffer copy.
 
-Gate: 60 Hz UI stays within budget, idle surfaces stop waking, and validation layers report no lifetime or synchronization errors.
+Keep the system's refresh policy. Compare continuous animation against
+the [observed display cadence](android-swift-java-qualification.md#physical-presentation).
+Use the SurfaceView's presentation fences as evidence of delivery.
+An idle surface must stop requesting frames. Require validation layers
+to report no lifetime or synchronization errors in a separate run.
+
+The Android 17 Pixel 7 Pro passed at its selected 120 Hz. Two launches
+covered 1,168 display intervals without a missed refresh. Each recovered
+from the injected failure after GPU submission. Background trim, resume,
+landscape resize and idle checks passed. The normal host presents Vulkan
+swapchain images directly. No CPU framebuffer copy occurs in that path.
+The [measurement record](android-swift-java-qualification.md#physical-presentation)
+distinguishes fence readiness from hardware execution. Validation-layer
+coverage and evidence on other supported devices remain open.
 
 ## Deferred NitroUI integration
 

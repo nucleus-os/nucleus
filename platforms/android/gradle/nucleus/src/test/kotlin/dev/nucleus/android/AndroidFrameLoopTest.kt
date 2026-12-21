@@ -10,6 +10,23 @@ import org.junit.Test
 
 class AndroidFrameLoopTest {
     @Test
+    fun continuousWorkReservesVsyncAndPreservesReentrantDemand() {
+        val scheduler = RecordingFrameScheduler()
+        lateinit var loop: AndroidFrameLoop
+        var tick = 0
+        loop = AndroidFrameLoop(scheduler) {
+            tick++
+            if (tick > 1) assertEquals(1, scheduler.callbacks.size)
+            if (tick == 2) loop.requestFrame()
+            tick == 1
+        }
+        loop.setEligible(true)
+        repeat(3) { scheduler.fire(target(it.toLong())) }
+        assertTrue(scheduler.callbacks.isEmpty())
+        assertEquals(1, scheduler.removeCount)
+    }
+
+    @Test
     fun suspendedDeliveryCoalescesEvenWhenTheCallbackIsAlreadyQueued() {
         val ui = ArrayDeque<() -> Unit>()
         val delivered = mutableListOf<AndroidFrameTarget>()
