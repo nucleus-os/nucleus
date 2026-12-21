@@ -54,6 +54,9 @@ type toolchain struct {
 	link []string
 	// isolated runs the role's commands in the sandbox.
 	isolated bool
+	// trees are the declared trees that hold the compilers and every
+	// header a compile reads, which key the module cache off the Mac.
+	trees []string
 	// root is the filesystem the role's commands run in on Linux, made of
 	// the environment's trees.
 	root     *process.Root
@@ -100,6 +103,7 @@ func newToolchain(ctx context.Context, env *task.Env, v variant, writable ...str
 		isolated:         true,
 		root:             root,
 		platform:         Linux,
+		trees:            linuxroot.Compile.Trees(),
 	}, nil
 }
 
@@ -141,6 +145,7 @@ func windowsToolchain(ctx context.Context, env *task.Env, writable ...string) (t
 		testing:      []string{"-plugin-path", plugins(swiftc)},
 		isolated:     true,
 		root:         root,
+		trees:        linuxroot.Compile.Trees(),
 		platform:     Windows,
 	}, nil
 }
@@ -179,6 +184,7 @@ func nativeWindowsToolchain(env *task.Env, writable ...string) (toolchain, error
 		testingLink:  testing.Link,
 		isolated:     true,
 		root:         root,
+		trees:        winroot.Tools,
 		platform:     Windows,
 	}, nil
 }
@@ -317,6 +323,7 @@ func hostToolchain(owner, xcode, workspace, tree string) (toolchain, error) {
 		runtimeVariables: []string{"LD_LIBRARY_PATH=" + runtime},
 		isolated:         true,
 		platform:         Linux,
+		trees:            linuxroot.Compile.Trees(),
 	}, nil
 }
 

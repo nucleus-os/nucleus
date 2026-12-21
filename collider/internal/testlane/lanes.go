@@ -690,8 +690,9 @@ func Tasks(graph framework.Graph, lanes []Lane) []task.Task {
 	for _, k := range order {
 		// An uninstrumented build also builds every root of its platform,
 		// so each module an editor serves has a task, whether or not a
-		// lane reaches it.
-		if build := builds[k]; build.Configuration.Sanitizer == "" {
+		// lane reaches it. A build without Skia, as the Windows role's is
+		// until it builds Skia itself, builds only what its lanes reach.
+		if build := builds[k]; build.Configuration.Sanitizer == "" && build.Skia != "" {
 			roots[k] = append(roots[k], build.Graph.Roots(build.Platform())...)
 		}
 		for _, built := range builds[k].Tasks(roots[k]) {
