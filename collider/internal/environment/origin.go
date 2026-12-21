@@ -195,7 +195,7 @@ func archives(name, holds string, inputs ...string) Origin {
 				}
 				unpacked := filepath.Join(filepath.Dir(root), fmt.Sprintf("unpacked-%d", index))
 				if strings.HasSuffix(entry.URL, ".zip") {
-					err = unzip(fetched.Path, unpacked)
+					err = archive.Unzip(fetched.Path, unpacked)
 				} else {
 					err = archive.Extract(fetched.Path, unpacked)
 				}

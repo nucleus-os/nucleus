@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,8 +14,29 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 )
+
+// zipTree writes a zip archive of a directory named name that holds files,
+// each with mode.
+func zipTree(t *testing.T, name string, files map[string]string, mode fs.FileMode) string {
+	t.Helper()
+	root := filepath.Join(t.TempDir(), name)
+	if err := os.Mkdir(root, 0755); err != nil {
+		t.Fatal(err)
+	}
+	for file, content := range files {
+		if err := os.WriteFile(filepath.Join(root, file), []byte(content), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := filepath.Join(t.TempDir(), "archive.zip")
+	if err := archive.WriteZip(root, path); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
 
 // pinArchives writes a checkout's toolchain inputs with one entry for each
 // served archive, and returns the checkout.
@@ -57,10 +79,8 @@ func TestArchivesPlaceEachArchiveWithItsDeclaredFiles(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
 	t.Setenv("LocalAppData", filepath.Join(home, ".cache"))
 	served := map[string]string{
-		"platform": writeZip(t,
-			zipped{name: "android-9/android.jar", content: "platform", mode: 0644},
-			zipped{name: "android-9/source.properties", content: "upstream", mode: 0644}),
-		"tools": writeZip(t, zipped{name: "tools-r9/aapt", content: "#!/bin/sh\n", mode: 0755}),
+		"platform": zipTree(t, "android-9", map[string]string{"android.jar": "platform", "source.properties": "upstream"}, 0644),
+		"tools":    zipTree(t, "tools-r9", map[string]string{"aapt": "#!/bin/sh\n"}, 0755),
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFile(w, r, served[filepath.Base(r.URL.Path[:len(r.URL.Path)-len(".zip")])])

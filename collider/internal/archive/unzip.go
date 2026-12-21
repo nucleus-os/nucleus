@@ -1,4 +1,4 @@
-package environment
+package archive
 
 import (
 	"archive/zip"
@@ -9,11 +9,11 @@ import (
 	"path/filepath"
 )
 
-// unzip extracts a zip archive into a new directory, keeping what a tree
+// Unzip extracts a zip archive into a new directory, keeping what a tree
 // records: regular files with their executable bit, directories and
 // symbolic links. It refuses an entry that names a path outside the
 // destination, itself or through a link, or is none of those.
-func unzip(archive, destination string) error {
+func Unzip(archive, destination string) error {
 	reader, err := zip.OpenReader(archive)
 	if err != nil {
 		return err

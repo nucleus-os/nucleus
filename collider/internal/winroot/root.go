@@ -243,8 +243,9 @@ func sum(path string) (digest [sha256.Size]byte, err error) {
 	return [sha256.Size]byte(hash.Sum(nil)), nil
 }
 
-// toolchain is the directory of the Swift toolchain's own usr.
-func (installation Installation) toolchain() string {
+// Toolchain is the directory of the Swift toolchain's own usr, whose bin
+// holds the role's Clang, clang-cl and LLD.
+func (installation Installation) Toolchain() string {
 	return filepath.Join(installation.Swift, "Toolchains", installation.versions[Swift]+"+Asserts", "usr")
 }
 
@@ -256,7 +257,7 @@ func (installation Installation) SDK() string {
 // Tool returns the path of one of the Swift toolchain's programs, which are
 // also the role's Clang and LLD.
 func (installation Installation) Tool(name string) string {
-	return filepath.Join(installation.toolchain(), "bin", name+".exe")
+	return filepath.Join(installation.Toolchain(), "bin", name+".exe")
 }
 
 // Layout is where a compiler finds what it builds for Windows with: the
@@ -390,13 +391,13 @@ func (installation Installation) ClangChecked() []string {
 // Include is the toolchain's header directory, which holds
 // <swift/bridging> for C++ modules.
 func (installation Installation) Include() string {
-	return filepath.Join(installation.toolchain(), "include")
+	return filepath.Join(installation.Toolchain(), "include")
 }
 
 // CxxHeaders is the directory of what a C++ header generated for a Swift
 // module includes.
 func (installation Installation) CxxHeaders() string {
-	return filepath.Join(installation.toolchain(), "lib", "swift")
+	return filepath.Join(installation.Toolchain(), "lib", "swift")
 }
 
 // SwiftTesting is how a test program is compiled, linked and started.
@@ -412,7 +413,7 @@ func (installation Installation) Testing() SwiftTesting {
 		"Testing-"+installation.versions[Swift], "usr")
 	modules := filepath.Join(usr, "lib", "swift", "windows")
 	return SwiftTesting{
-		Compile:   []string{"-I", modules, "-load-plugin-library", filepath.Join(installation.toolchain(), "bin", "TestingMacros.dll")},
+		Compile:   []string{"-I", modules, "-load-plugin-library", filepath.Join(installation.Toolchain(), "bin", "TestingMacros.dll")},
 		Link:      []string{"-L", filepath.Join(modules, "x86_64")},
 		Libraries: filepath.Join(usr, "bin64"),
 	}
@@ -473,7 +474,7 @@ func (installation Installation) Action(directory string) (*process.Root, []stri
 		// The container's temporary directory is under LOCALAPPDATA.
 		"LOCALAPPDATA=" + local,
 		"USERPROFILE=" + home,
-		"PATH=" + strings.Join([]string{filepath.Join(installation.toolchain(), "bin"), runtimes, filepath.Join(system, "System32")}, ";"),
+		"PATH=" + strings.Join([]string{filepath.Join(installation.Toolchain(), "bin"), runtimes, filepath.Join(system, "System32")}, ";"),
 		"SDKROOT=" + installation.SDK(),
 		"SystemDrive=" + filepath.VolumeName(system),
 		"SystemRoot=" + system,
