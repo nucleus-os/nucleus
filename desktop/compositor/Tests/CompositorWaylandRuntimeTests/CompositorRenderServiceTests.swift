@@ -15,7 +15,6 @@ import Testing
 final class SpyStaging: ClientStaging {
     let descriptor: Int32
     let byteCount: Int
-    let isRetired = false
 
     init?(byteCount: Int) {
         let fd = unsafe memfd_create("spy-staging", UInt32(MFD_CLOEXEC))

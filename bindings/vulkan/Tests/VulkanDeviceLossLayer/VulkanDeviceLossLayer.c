@@ -1,0 +1,393 @@
+#define _GNU_SOURCE
+#include "VulkanDeviceLossLayer.h"
+
+#include <dlfcn.h>
+#include <errno.h>
+#include <limits.h>
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "vulkan/vk_layer.h"
+
+// The loader gives every dispatchable object of an instance, and of a
+// device, the dispatch table of its owner as its first word: a physical
+// device keys its instance, and a queue its device.
+static void *key(const void *object) { return *(void *const *)object; }
+
+typedef struct {
+    void *key;
+    VkInstance instance;
+    PFN_vkGetInstanceProcAddr next;
+    PFN_vkDestroyInstance destroy;
+} Instance;
+
+typedef struct {
+    void *key;
+    PFN_vkGetDeviceProcAddr next;
+    PFN_vkDestroyDevice destroy;
+    PFN_vkQueueSubmit queueSubmit;
+    PFN_vkQueueSubmit2 queueSubmit2;
+    PFN_vkQueueSubmit2 queueSubmit2KHR;
+    PFN_vkQueueBindSparse queueBindSparse;
+    PFN_vkQueueWaitIdle queueWaitIdle;
+    PFN_vkDeviceWaitIdle deviceWaitIdle;
+    PFN_vkWaitForFences waitForFences;
+    PFN_vkGetFenceStatus getFenceStatus;
+    PFN_vkWaitSemaphores waitSemaphores;
+    PFN_vkWaitSemaphores waitSemaphoresKHR;
+    PFN_vkGetSemaphoreCounterValue getSemaphoreCounterValue;
+    PFN_vkGetSemaphoreCounterValue getSemaphoreCounterValueKHR;
+    atomic_bool lost;
+} Device;
+
+enum { capacity = 16 };
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+static Instance instances[capacity];
+static Device devices[capacity];
+
+static Instance *find_instance(void *wanted) {
+    Instance *found = NULL;
+    pthread_mutex_lock(&lock);
+    for (int index = 0; index < capacity && found == NULL; index++) {
+        if (instances[index].key == wanted) found = &instances[index];
+    }
+    pthread_mutex_unlock(&lock);
+    return found;
+}
+
+// A device the layer did not create is a fault of the layer's own.
+static Device *device_of(const void *object) {
+    void *wanted = key(object);
+    Device *found = NULL;
+    pthread_mutex_lock(&lock);
+    for (int index = 0; index < capacity && found == NULL; index++) {
+        if (devices[index].key == wanted) found = &devices[index];
+    }
+    pthread_mutex_unlock(&lock);
+    if (found == NULL) {
+        fprintf(stderr, "%s: a call on a device it did not create\n", VULKAN_DEVICE_LOSS_LAYER_NAME);
+        abort();
+    }
+    return found;
+}
+
+// MARK: - The test's request
+
+static pthread_once_t trigger_once = PTHREAD_ONCE_INIT;
+static char trigger[PATH_MAX];
+
+static void find_trigger(void) {
+    const char *directory = getenv(VULKAN_DEVICE_LOSS_DIRECTORY_VARIABLE);
+    if (directory == NULL || directory[0] == '\0') return;
+    int length = snprintf(trigger, sizeof trigger, "%s/%s", directory, program_invocation_short_name);
+    if (length < 0 || (size_t)length >= sizeof trigger) trigger[0] = '\0';
+}
+
+// Whether the test asked for a loss since the last one, which this answers.
+static bool requested(void) {
+    pthread_once(&trigger_once, find_trigger);
+    return trigger[0] != '\0' && unlink(trigger) == 0;
+}
+
+// Whether `device` is lost, losing it first when the test asked. The work
+// submitted before the loss finishes first, so nothing the program frees
+// once it hears of the loss is still in use: on a device the driver lost,
+// nothing runs either. The caller holds `queue`, the device's only queue a
+// program of this repository submits to.
+static bool lost(Device *device, VkQueue queue) {
+    if (atomic_load(&device->lost)) return true;
+    if (!requested()) return false;
+    device->queueWaitIdle(queue);
+    atomic_store(&device->lost, true);
+    fprintf(stderr, "%s: %s lost a device as asked\n", VULKAN_DEVICE_LOSS_LAYER_NAME,
+            program_invocation_short_name);
+    return true;
+}
+
+// MARK: - Submissions and waits
+
+static VKAPI_ATTR VkResult VKAPI_CALL layer_QueueSubmit(
+    VkQueue queue, uint32_t count, const VkSubmitInfo *submits, VkFence fence) {
+    Device *device = device_of(queue);
+    if (lost(device, queue)) return VK_ERROR_DEVICE_LOST;
+    return device->queueSubmit(queue, count, submits, fence);
+}
+
+static VKAPI_ATTR VkResult VKAPI_CALL layer_QueueSubmit2(
+    VkQueue queue, uint32_t count, const VkSubmitInfo2 *submits, VkFence fence) {
+    Device *device = device_of(queue);
+    if (lost(device, queue)) return VK_ERROR_DEVICE_LOST;
+    return device->queueSubmit2(queue, count, submits, fence);
+}
+
+static VKAPI_ATTR VkResult VKAPI_CALL layer_QueueSubmit2KHR(
+    VkQueue queue, uint32_t count, const VkSubmitInfo2 *submits, VkFence fence) {
+    Device *device = device_of(queue);
+    if (lost(device, queue)) return VK_ERROR_DEVICE_LOST;
+    return device->queueSubmit2KHR(queue, count, submits, fence);
+}
+
+static VKAPI_ATTR VkResult VKAPI_CALL layer_QueueBindSparse(
+    VkQueue queue, uint32_t count, const VkBindSparseInfo *binds, VkFence fence) {
+    Device *device = device_of(queue);
+    if (lost(device, queue)) return VK_ERROR_DEVICE_LOST;
+    return device->queueBindSparse(queue, count, binds, fence);
+}
+
+// The waits for a whole queue or device still wait, so they return only
+// once nothing runs.
+static VKAPI_ATTR VkResult VKAPI_CALL layer_QueueWaitIdle(VkQueue queue) {
+    Device *device = device_of(queue);
+    VkResult result = device->queueWaitIdle(queue);
+    return atomic_load(&device->lost) ? VK_ERROR_DEVICE_LOST : result;
+}
+
+static VKAPI_ATTR VkResult VKAPI_CALL layer_DeviceWaitIdle(VkDevice handle) {
+    Device *device = device_of(handle);
+    VkResult result = device->deviceWaitIdle(handle);
+    return atomic_load(&device->lost) ? VK_ERROR_DEVICE_LOST : result;
+}
+
+// A fence or semaphore of a lost device never signals, so its waits return
+// at once.
+static VKAPI_ATTR VkResult VKAPI_CALL layer_WaitForFences(
+    VkDevice handle, uint32_t count, const VkFence *fences, VkBool32 all, uint64_t timeout) {
+    Device *device = device_of(handle);
+    if (atomic_load(&device->lost)) return VK_ERROR_DEVICE_LOST;
+    return device->waitForFences(handle, count, fences, all, timeout);
+}
+
+static VKAPI_ATTR VkResult VKAPI_CALL layer_GetFenceStatus(VkDevice handle, VkFence fence) {
+    Device *device = device_of(handle);
+    if (atomic_load(&device->lost)) return VK_ERROR_DEVICE_LOST;
+    return device->getFenceStatus(handle, fence);
+}
+
+static VKAPI_ATTR VkResult VKAPI_CALL layer_WaitSemaphores(
+    VkDevice handle, const VkSemaphoreWaitInfo *info, uint64_t timeout) {
+    Device *device = device_of(handle);
+    if (atomic_load(&device->lost)) return VK_ERROR_DEVICE_LOST;
+    return device->waitSemaphores(handle, info, timeout);
+}
+
+static VKAPI_ATTR VkResult VKAPI_CALL layer_WaitSemaphoresKHR(
+    VkDevice handle, const VkSemaphoreWaitInfo *info, uint64_t timeout) {
+    Device *device = device_of(handle);
+    if (atomic_load(&device->lost)) return VK_ERROR_DEVICE_LOST;
+    return device->waitSemaphoresKHR(handle, info, timeout);
+}
+
+static VKAPI_ATTR VkResult VKAPI_CALL layer_GetSemaphoreCounterValue(
+    VkDevice handle, VkSemaphore semaphore, uint64_t *value) {
+    Device *device = device_of(handle);
+    if (atomic_load(&device->lost)) return VK_ERROR_DEVICE_LOST;
+    return device->getSemaphoreCounterValue(handle, semaphore, value);
+}
+
+static VKAPI_ATTR VkResult VKAPI_CALL layer_GetSemaphoreCounterValueKHR(
+    VkDevice handle, VkSemaphore semaphore, uint64_t *value) {
+    Device *device = device_of(handle);
+    if (atomic_load(&device->lost)) return VK_ERROR_DEVICE_LOST;
+    return device->getSemaphoreCounterValueKHR(handle, semaphore, value);
+}
+
+// MARK: - Devices
+
+static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL layer_GetDeviceProcAddr(VkDevice, const char *);
+
+static VKAPI_ATTR void VKAPI_CALL layer_DestroyDevice(
+    VkDevice handle, const VkAllocationCallbacks *allocator) {
+    if (handle == VK_NULL_HANDLE) return;
+    Device *device = device_of(handle);
+    PFN_vkDestroyDevice destroy = device->destroy;
+    pthread_mutex_lock(&lock);
+    device->key = NULL;
+    pthread_mutex_unlock(&lock);
+    destroy(handle, allocator);
+}
+
+static PFN_vkVoidFunction own_device_function(const char *name) {
+    static const struct {
+        const char *name;
+        PFN_vkVoidFunction function;
+    } functions[] = {
+        {"vkGetDeviceProcAddr", (PFN_vkVoidFunction)layer_GetDeviceProcAddr},
+        {"vkDestroyDevice", (PFN_vkVoidFunction)layer_DestroyDevice},
+        {"vkQueueSubmit", (PFN_vkVoidFunction)layer_QueueSubmit},
+        {"vkQueueSubmit2", (PFN_vkVoidFunction)layer_QueueSubmit2},
+        {"vkQueueSubmit2KHR", (PFN_vkVoidFunction)layer_QueueSubmit2KHR},
+        {"vkQueueBindSparse", (PFN_vkVoidFunction)layer_QueueBindSparse},
+        {"vkQueueWaitIdle", (PFN_vkVoidFunction)layer_QueueWaitIdle},
+        {"vkDeviceWaitIdle", (PFN_vkVoidFunction)layer_DeviceWaitIdle},
+        {"vkWaitForFences", (PFN_vkVoidFunction)layer_WaitForFences},
+        {"vkGetFenceStatus", (PFN_vkVoidFunction)layer_GetFenceStatus},
+        {"vkWaitSemaphores", (PFN_vkVoidFunction)layer_WaitSemaphores},
+        {"vkWaitSemaphoresKHR", (PFN_vkVoidFunction)layer_WaitSemaphoresKHR},
+        {"vkGetSemaphoreCounterValue", (PFN_vkVoidFunction)layer_GetSemaphoreCounterValue},
+        {"vkGetSemaphoreCounterValueKHR", (PFN_vkVoidFunction)layer_GetSemaphoreCounterValueKHR},
+    };
+    for (size_t index = 0; index < sizeof functions / sizeof functions[0]; index++) {
+        if (strcmp(name, functions[index].name) == 0) return functions[index].function;
+    }
+    return NULL;
+}
+
+// A command the device below does not offer, such as one of an extension
+// the program did not enable, the layer does not offer either.
+static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL layer_GetDeviceProcAddr(
+    VkDevice handle, const char *name) {
+    Device *device = device_of(handle);
+    PFN_vkVoidFunction next = device->next(handle, name);
+    if (next == NULL) return NULL;
+    PFN_vkVoidFunction own = own_device_function(name);
+    return own != NULL ? own : next;
+}
+
+static VKAPI_ATTR VkResult VKAPI_CALL layer_CreateDevice(
+    VkPhysicalDevice physicalDevice, const VkDeviceCreateInfo *info,
+    const VkAllocationCallbacks *allocator, VkDevice *handle) {
+    VkLayerDeviceCreateInfo *link = (VkLayerDeviceCreateInfo *)info->pNext;
+    while (link != NULL && !(link->sType == VK_STRUCTURE_TYPE_LOADER_DEVICE_CREATE_INFO &&
+                             link->function == VK_LAYER_LINK_INFO)) {
+        link = (VkLayerDeviceCreateInfo *)link->pNext;
+    }
+    if (link == NULL) return VK_ERROR_INITIALIZATION_FAILED;
+    PFN_vkGetInstanceProcAddr nextInstance = link->u.pLayerInfo->pfnNextGetInstanceProcAddr;
+    PFN_vkGetDeviceProcAddr next = link->u.pLayerInfo->pfnNextGetDeviceProcAddr;
+    link->u.pLayerInfo = link->u.pLayerInfo->pNext;
+    Instance *owner = find_instance(key(physicalDevice));
+    PFN_vkCreateDevice create = (PFN_vkCreateDevice)nextInstance(
+        owner != NULL ? owner->instance : VK_NULL_HANDLE, "vkCreateDevice");
+    if (create == NULL) return VK_ERROR_INITIALIZATION_FAILED;
+    VkResult result = create(physicalDevice, info, allocator, handle);
+    if (result != VK_SUCCESS) return result;
+
+    Device device = {.key = key(*handle), .next = next};
+    device.destroy = (PFN_vkDestroyDevice)next(*handle, "vkDestroyDevice");
+    device.queueSubmit = (PFN_vkQueueSubmit)next(*handle, "vkQueueSubmit");
+    device.queueSubmit2 = (PFN_vkQueueSubmit2)next(*handle, "vkQueueSubmit2");
+    device.queueSubmit2KHR = (PFN_vkQueueSubmit2)next(*handle, "vkQueueSubmit2KHR");
+    device.queueBindSparse = (PFN_vkQueueBindSparse)next(*handle, "vkQueueBindSparse");
+    device.queueWaitIdle = (PFN_vkQueueWaitIdle)next(*handle, "vkQueueWaitIdle");
+    device.deviceWaitIdle = (PFN_vkDeviceWaitIdle)next(*handle, "vkDeviceWaitIdle");
+    device.waitForFences = (PFN_vkWaitForFences)next(*handle, "vkWaitForFences");
+    device.getFenceStatus = (PFN_vkGetFenceStatus)next(*handle, "vkGetFenceStatus");
+    device.waitSemaphores = (PFN_vkWaitSemaphores)next(*handle, "vkWaitSemaphores");
+    device.waitSemaphoresKHR = (PFN_vkWaitSemaphores)next(*handle, "vkWaitSemaphoresKHR");
+    device.getSemaphoreCounterValue =
+        (PFN_vkGetSemaphoreCounterValue)next(*handle, "vkGetSemaphoreCounterValue");
+    device.getSemaphoreCounterValueKHR =
+        (PFN_vkGetSemaphoreCounterValue)next(*handle, "vkGetSemaphoreCounterValueKHR");
+    bool recorded = false;
+    pthread_mutex_lock(&lock);
+    for (int index = 0; index < capacity && !recorded; index++) {
+        if (devices[index].key != NULL) continue;
+        devices[index] = device;
+        atomic_init(&devices[index].lost, false);
+        recorded = true;
+    }
+    pthread_mutex_unlock(&lock);
+    if (!recorded) {
+        device.destroy(*handle, allocator);
+        *handle = VK_NULL_HANDLE;
+        return VK_ERROR_OUT_OF_HOST_MEMORY;
+    }
+    return VK_SUCCESS;
+}
+
+// MARK: - Instances
+
+static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL layer_GetInstanceProcAddr(VkInstance, const char *);
+
+static VKAPI_ATTR VkResult VKAPI_CALL layer_CreateInstance(
+    const VkInstanceCreateInfo *info, const VkAllocationCallbacks *allocator, VkInstance *handle) {
+    VkLayerInstanceCreateInfo *link = (VkLayerInstanceCreateInfo *)info->pNext;
+    while (link != NULL && !(link->sType == VK_STRUCTURE_TYPE_LOADER_INSTANCE_CREATE_INFO &&
+                             link->function == VK_LAYER_LINK_INFO)) {
+        link = (VkLayerInstanceCreateInfo *)link->pNext;
+    }
+    if (link == NULL) return VK_ERROR_INITIALIZATION_FAILED;
+    PFN_vkGetInstanceProcAddr next = link->u.pLayerInfo->pfnNextGetInstanceProcAddr;
+    link->u.pLayerInfo = link->u.pLayerInfo->pNext;
+    PFN_vkCreateInstance create = (PFN_vkCreateInstance)next(VK_NULL_HANDLE, "vkCreateInstance");
+    if (create == NULL) return VK_ERROR_INITIALIZATION_FAILED;
+    VkResult result = create(info, allocator, handle);
+    if (result != VK_SUCCESS) return result;
+
+    Instance instance = {
+        .key = key(*handle),
+        .instance = *handle,
+        .next = next,
+        .destroy = (PFN_vkDestroyInstance)next(*handle, "vkDestroyInstance"),
+    };
+    bool recorded = false;
+    pthread_mutex_lock(&lock);
+    for (int index = 0; index < capacity && !recorded; index++) {
+        if (instances[index].key != NULL) continue;
+        instances[index] = instance;
+        recorded = true;
+    }
+    pthread_mutex_unlock(&lock);
+    if (!recorded) {
+        instance.destroy(*handle, allocator);
+        *handle = VK_NULL_HANDLE;
+        return VK_ERROR_OUT_OF_HOST_MEMORY;
+    }
+    return VK_SUCCESS;
+}
+
+static VKAPI_ATTR void VKAPI_CALL layer_DestroyInstance(
+    VkInstance handle, const VkAllocationCallbacks *allocator) {
+    if (handle == VK_NULL_HANDLE) return;
+    Instance *instance = find_instance(key(handle));
+    if (instance == NULL) return;
+    PFN_vkDestroyInstance destroy = instance->destroy;
+    pthread_mutex_lock(&lock);
+    instance->key = NULL;
+    pthread_mutex_unlock(&lock);
+    destroy(handle, allocator);
+}
+
+static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL layer_GetInstanceProcAddr(
+    VkInstance handle, const char *name) {
+    if (strcmp(name, "vkGetInstanceProcAddr") == 0) {
+        return (PFN_vkVoidFunction)layer_GetInstanceProcAddr;
+    }
+    if (strcmp(name, "vkCreateInstance") == 0) return (PFN_vkVoidFunction)layer_CreateInstance;
+    if (strcmp(name, "vkDestroyInstance") == 0) return (PFN_vkVoidFunction)layer_DestroyInstance;
+    if (strcmp(name, "vkCreateDevice") == 0) return (PFN_vkVoidFunction)layer_CreateDevice;
+    if (strcmp(name, "vkGetDeviceProcAddr") == 0) {
+        return (PFN_vkVoidFunction)layer_GetDeviceProcAddr;
+    }
+    if (handle == VK_NULL_HANDLE) return NULL;
+    Instance *instance = find_instance(key(handle));
+    return instance != NULL ? instance->next(handle, name) : NULL;
+}
+
+// MARK: - Loading
+
+VKAPI_ATTR VkResult VKAPI_CALL vkNegotiateLoaderLayerInterfaceVersion(
+    VkNegotiateLayerInterface *interface) {
+    if (interface == NULL || interface->sType != LAYER_NEGOTIATE_INTERFACE_STRUCT ||
+        interface->loaderLayerInterfaceVersion < 2) {
+        return VK_ERROR_INITIALIZATION_FAILED;
+    }
+    interface->loaderLayerInterfaceVersion = 2;
+    interface->pfnGetInstanceProcAddr = layer_GetInstanceProcAddr;
+    interface->pfnGetDeviceProcAddr = layer_GetDeviceProcAddr;
+    interface->pfnGetPhysicalDeviceProcAddr = NULL;
+    return VK_SUCCESS;
+}
+
+static const char marker = 0;
+
+const char *vulkan_device_loss_layer_library(void) {
+    Dl_info info;
+    if (dladdr(&marker, &info) == 0) return NULL;
+    return info.dli_fname;
+}

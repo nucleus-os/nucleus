@@ -17,7 +17,9 @@ import VulkanC
 // GPU, also an exportable
 // render semaphore and the acquire semaphore imported from its sync_file,
 // which Mesa's software driver cannot export. The layer must report no error,
-// and the device and instance must end with the last of them.
+// and the device and instance must end with the last of them but the
+// staging, which belongs to no device: the device takes its buffer over the
+// staging back when it goes, and the staging keeps no device.
 @MainActor
 @Suite(.serialized) struct GPUReleaseOrderTests {
     /// The objects each case builds, by index, as the orders name them.
@@ -104,9 +106,13 @@ import VulkanC
                 {
                     #expect(core.recreateGraphiteRenderer(), "the core replaces its context")
                 }
+                var keeping = Set(order.filter { $0 != .staging })
                 for held in order {
                     slots[held.rawValue] = nil
-                    if held != order.last {
+                    keeping.remove(held)
+                    if keeping.isEmpty {
+                        #expect(device == nil, "the device outlived its last object, \(held)")
+                    } else {
                         #expect(device != nil, "the device outlives \(held)")
                     }
                 }

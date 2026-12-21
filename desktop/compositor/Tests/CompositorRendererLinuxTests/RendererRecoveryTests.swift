@@ -107,9 +107,18 @@ import Testing
         }
     }
 
+    /// How a copy ended, keeping only the pixels at its windows' centers:
+    /// the rows of a copy keep the device that read them back.
+    private enum CopyEnd {
+        /// The BGRA pixel at the center of each window; nil when the rows
+        /// could not be read.
+        case copied(windows: [[UInt8]]?)
+        case failed
+    }
+
     /// The outcomes of each copy, by the name the request gave it.
     @MainActor private final class Copies {
-        var outcomes: [UInt64: [FrameCopyOutcome]] = [:]
+        var outcomes: [UInt64: [CopyEnd]] = [:]
     }
 
     /// One output whose display takes every frame it is offered. A `copied`
@@ -148,11 +157,12 @@ import Testing
                     device: renderer.core.gpu.device, width: width, height: Self.side,
                     drmFormat: DrmFourcc.argb8888, modifiers: [drmFormatModLinear]),
                 "could not allocate a linear buffer for the display")
-            lane.destinations.append(destination)
+            lane.destinations.append(destination.exported)
             return SlotDrawing(
-                ScanoutSlot(buffer: buffer, framebuffer: nil, destination: destination),
+                ScanoutSlot(buffer: buffer, framebuffer: nil, destination: destination.exported),
                 copy: try requireValue(
-                    DmaBufImageCopy(device: renderer.core.gpu.device), "no copy"))
+                    DmaBufImageCopy(device: renderer.core.gpu.device), "no copy"),
+                into: destination.image)
         }
         lane.drawings = slots
         lane.frames.attach(
@@ -271,13 +281,18 @@ import Testing
                     outputID: Self.outputID, width: Int32(3 * Self.side),
                     height: Int32(Self.side), destination: .pixels),
                 completion: { outcome in
-                    MainActor.assumeIsolated { copies.outcomes[id, default: []].append(outcome) }
+                    let end: CopyEnd =
+                        switch outcome {
+                        case .copied(let pixels): .copied(windows: Self.windows(in: pixels))
+                        case .failed: .failed
+                        }
+                    MainActor.assumeIsolated { copies.outcomes[id, default: []].append(end) }
                 }),
             "the copy was refused")
     }
 
     /// Wait for copy `id` to end, and return how it ended.
-    private func outcome(of id: UInt64, in copies: Copies, lane: Lane) throws -> FrameCopyOutcome {
+    private func outcome(of id: UInt64, in copies: Copies, lane: Lane) throws -> CopyEnd {
         let deadline = ContinuousClock.now.advanced(by: .seconds(10))
         while copies.outcomes[id] == nil, ContinuousClock.now < deadline {
             lane.core.pollCaptureWork()
@@ -290,8 +305,14 @@ import Testing
 
     /// The BGRA pixel at the center of each window in a copied frame, or nil
     /// when the copy failed.
-    private static func windows(of outcome: FrameCopyOutcome) -> [[UInt8]]? {
-        guard case .copied(let pixels?) = outcome, let bytes = pixels.bytes() else { return nil }
+    private static func windows(of end: CopyEnd) -> [[UInt8]]? {
+        guard case .copied(let windows) = end else { return nil }
+        return windows
+    }
+
+    /// The BGRA pixel at the center of each window in `pixels`.
+    private static func windows(in pixels: FrameCopyPixels?) -> [[UInt8]]? {
+        guard let bytes = pixels?.bytes() else { return nil }
         let width = Int(3 * side)
         let center = Int(side) / 2
         return (0..<surfaces.count).map { index in
@@ -379,7 +400,9 @@ import Testing
     /// commits again, each replacement imports the held buffer once, its
     /// attachment ends only when its client lets go, and validation reports
     /// nothing on any device. A display on another device reads each of
-    /// those frames from the same buffers it read before the loss.
+    /// those frames from the same buffers it read before the loss. No lost
+    /// device outlives its replacement's frames, but the one that painted
+    /// the fixture's held buffer.
     @Test(arguments: [false, true])
     func gpuDRM_windowsKeepTheirContentWhenTheDeviceIsReplaced(copied: Bool) throws {
         let retirements = Lock(0)
@@ -422,10 +445,10 @@ import Testing
             // Each cycle's first frame loses the device.
             for cycle in 0..<3 {
                 let lost = ObjectIdentifier(lane.core.gpu)
+                weak let lostGPU = lane.core.gpu
+                weak let lostDevice = lane.core.gpu.device
                 let validation = try #require(lane.core.gpu.device.instance.validation)
                 validationErrors.append { validation.errorCount }
-                let staged = try #require(lane.renderer.makeClientStaging(byteCount: 64))
-                #expect(!staged.isRetired)
                 var history = [try lane.shown()]
                 for round in 0..<3 {
                     image += 1
@@ -445,11 +468,6 @@ import Testing
                         #expect(
                             ObjectIdentifier(lane.core.gpu) != lost,
                             "cycle \(cycle): the core kept the lost device")
-                        // Staging the lost device made takes no new image;
-                        // the replacement's does.
-                        #expect(staged.isRetired)
-                        let fresh = try #require(lane.renderer.makeClientStaging(byteCount: 64))
-                        #expect(!fresh.isRetired)
                         history.append(try lane.shown())
                         continue
                     }
@@ -467,6 +485,15 @@ import Testing
                         its slots showed \(history)
                         """)
                 }
+                // Nothing keeps a lost device once its replacement drew: the
+                // memory the windows were staged in and the display reads
+                // stays, imported anew. The first device also painted the
+                // held buffer, standing in for its client's own device, so
+                // the fixture keeps that one.
+                #expect(lostGPU == nil, "cycle \(cycle): the lost render GPU was kept")
+                #expect(
+                    cycle == 0 || lostDevice == nil,
+                    "cycle \(cycle): the lost device was kept")
                 #expect(retirements.withLock { $0 } == 0, "the held attachment ended while shown")
                 #expect(lane.core.gpu.clientImportResidency == residency, "cycle \(cycle)")
                 #expect(

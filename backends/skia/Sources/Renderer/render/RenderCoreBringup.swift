@@ -117,6 +117,15 @@ extension RenderCore {
         return true
     }
 
+    /// Check whether the device is lost. When one of its users outside the
+    /// core, such as a copy its presenter submitted, found it lost since the
+    /// core last looked, the core first stops using it as ``loseDevice()``
+    /// does.
+    package func checkForDeviceLoss() -> Bool {
+        if !isDeviceLost, gpu.isDeviceLost { loseDevice() }
+        return isDeviceLost
+    }
+
     /// Stop every use of a lost device. The frame being recorded is
     /// discarded, the queue is waited on, undecided offers are withdrawn and
     /// every copy fails. The frame driver goes, so nothing is admitted until

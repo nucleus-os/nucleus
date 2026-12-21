@@ -38,7 +38,12 @@ internal import VulkanC
 
     private let scope: Scope
     private var submissions: UInt64 = 0
-    private var lost = false
+    /// Whether a copy found the device lost. It records the loss on the
+    /// device too, so the renderer replaces it at once rather than when its
+    /// next frame finds it lost.
+    private var lost = false {
+        didSet { if lost { device.markLost() } }
+    }
     private var pending:
         (
             VkOwnedImageBox, VkOwnedImageBox,

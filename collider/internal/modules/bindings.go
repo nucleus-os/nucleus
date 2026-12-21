@@ -9,5 +9,6 @@ var bindingsModules = []Module{
 	{Name: "Vulkan", Domain: "vulkan-binding", Kind: Library, Path: "bindings/vulkan/Sources/Vulkan", Imports: Imports("VulkanC"), Experimental: []string{"Lifetimes"}, Targets: []Platform{Linux, Android, Windows}},
 	{Name: "TracyTests", Domain: "validation", Kind: TestSuite, Path: "bindings/tracy/Tests/TracyTests", Imports: Imports("Tracy"), Platforms: []Platform{Linux}},
 	{Name: "VulkanProbeC", Domain: "validation", Kind: CLibrary, Path: "bindings/vulkan/Tests/VulkanProbeC", Imports: Imports("VulkanC")},
+	{Name: "VulkanDeviceLossLayer", Domain: "validation", Kind: CLibrary, Path: "bindings/vulkan/Tests/VulkanDeviceLossLayer", Imports: Imports("VulkanC")},
 	{Name: "VulkanTests", Domain: "validation", Kind: TestSuite, Path: "bindings/vulkan/Tests/VulkanTests", Imports: Imports("Vulkan", "VulkanC", "VulkanProbeC"), Platforms: []Platform{Linux}},
 }

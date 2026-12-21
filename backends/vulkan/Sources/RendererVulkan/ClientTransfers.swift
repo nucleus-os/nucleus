@@ -9,59 +9,192 @@ internal import NucleusRendering
 #if os(Linux)
 import Glibc
 import NucleusDiagnostics
+import NucleusSynchronization
 internal import Renderer
 import SkiaGraphiteBridge
 import Vulkan
 import VulkanC
 
 /// System memory a client image is staged in, exported as a DMA-BUF a writer
-/// in another process maps. The transfers keep it alive while one reads it.
-///
-/// Unchecked because it owns raw Vulkan handles. Nothing in it changes after
-/// `allocate`, and Vulkan asks only that a buffer and its memory are freed
-/// once nothing else uses them, on any thread: its last holder frees them, and
-/// a transfer that reads them is one.
-@safe final class ClientStagingBuffer: ClientStaging, @unchecked Sendable {
+/// in another process maps. It belongs to no device: the DMA-BUF keeps the
+/// memory, and each device that transfers from it reads it through a buffer
+/// of its own over it. Memory a lost device allocated stays, and the device
+/// that replaces it imports the same memory.
+@safe final class ClientStagingBuffer: ClientStaging, Sendable {
     let byteCount: Int
-    /// The DMA-BUF of the memory. The buffer closes it.
+    /// The DMA-BUF of the memory, closed with it.
     let descriptor: Int32
-    /// The buffer, which frees its memory with it.
-    private let storage: VkOwned<VK.Buffer>
-    /// The device the buffer belongs to: only its transfers may read it.
-    let device: VulkanDeviceLifetime
+    /// Each device's buffer over the memory, by device. They go with the
+    /// staging, in the call that lets go of it last, which the renderer runs
+    /// between frames and times. A device that goes first takes its buffer
+    /// back, so the staging keeps no device. A buffer keeps its device, so
+    /// no other device takes its key while it is here.
+    private let buffers = Lock<[ObjectIdentifier: StagingBuffer]>([:])
 
-    var buffer: VkBuffer { unsafe storage.handle.raw }
-
-    var isRetired: Bool { device.isLost }
-
-    private init(
-        byteCount: Int, descriptor: Int32, storage: consuming VkOwned<VK.Buffer>,
-        device: VulkanDeviceLifetime
-    ) {
+    fileprivate init(byteCount: Int, descriptor: Int32) {
         self.byteCount = byteCount
         self.descriptor = descriptor
-        self.storage = storage
-        self.device = device
     }
 
     deinit { close(descriptor) }
 
-    /// Storage of `byteCount` bytes in host memory the CPU writes through its
-    /// cache, or nil when the device refuses any step.
-    static func allocate(device: VulkanDeviceLifetime, byteCount: Int) -> ClientStagingBuffer? {
+    /// `device`'s buffer over the memory, if it made one.
+    fileprivate func buffer(of device: VulkanDeviceLifetime) -> StagingBuffer? {
+        buffers.withLock { $0[ObjectIdentifier(device)] }
+    }
+
+    fileprivate func keep(_ buffer: StagingBuffer, of device: VulkanDeviceLifetime) {
+        buffers.withLock { $0[ObjectIdentifier(device)] = buffer }
+    }
+
+    /// Let go of `device`'s buffer, which a transfer still reading it keeps
+    /// until its fence signals.
+    fileprivate func release(of device: VulkanDeviceLifetime) {
+        let released = buffers.withLock { $0.removeValue(forKey: ObjectIdentifier(device)) }
+        withExtendedLifetime(released) {}
+    }
+}
+
+/// One device's buffer over staging memory: the buffer the device allocated
+/// the memory with, or one over the memory's DMA-BUF that a device which
+/// replaced a lost one imported. Its staging and each transfer that reads it
+/// keep it; it frees the device's hold on the memory.
+///
+/// Unchecked because it owns raw Vulkan handles. Nothing in it changes after
+/// it is made, and Vulkan asks only that a buffer and its memory are freed
+/// once nothing else uses them, on any thread: its last holder frees them.
+@safe private final class StagingBuffer: @unchecked Sendable {
+    private let storage: VkOwned<VK.Buffer>
+    var buffer: VkBuffer { unsafe storage.handle.raw }
+
+    private init(storage: consuming VkOwned<VK.Buffer>) {
+        self.storage = storage
+    }
+
+    private static let dmaBuf = VK.ExternalMemoryHandleTypeFlags.dmaBufBitEXT.rawValue
+
+    /// Staging of `byteCount` bytes in host memory the CPU writes through its
+    /// cache, and `device`'s buffer over it, or nil when the device refuses
+    /// any step.
+    static func allocate(device: VulkanDeviceLifetime, byteCount: Int)
+        -> (staging: ClientStagingBuffer, buffer: StagingBuffer)?
+    {
+        let handle = unsafe device.handle
+        guard let allocateMemory = unsafe device.dispatch.vkAllocateMemory,
+            let freeMemory = unsafe device.dispatch.vkFreeMemory,
+            let getMemoryFd = unsafe device.dispatch.vkGetMemoryFdKHR
+        else { return nil }
+        var descriptor: Int32 = -1
+        guard
+            let storage = unsafe make(
+                device: device, byteCount: byteCount,
+                memory: { _, requirements in
+                    guard
+                        let typeIndex = clientMemoryType(
+                            device: device, allowed: requirements.memoryTypeBits, host: true)
+                    else { return nil }
+                    var export = unsafe VkExportMemoryAllocateInfo()
+                    unsafe export.handleTypes = dmaBuf
+                    var info = unsafe VkMemoryAllocateInfo()
+                    unsafe info.allocationSize = requirements.size
+                    unsafe info.memoryTypeIndex = typeIndex
+                    var memory: VkDeviceMemory? = nil
+                    let allocated = unsafe VK.withInput(&info, &export) {
+                        unsafe allocateMemory(handle, $0.pointer, nil, &memory)
+                    }
+                    guard allocated == VK_SUCCESS, let memory = unsafe memory else { return nil }
+                    var getFd = unsafe VkMemoryGetFdInfoKHR()
+                    unsafe getFd.sType = VK_STRUCTURE_TYPE_MEMORY_GET_FD_INFO_KHR
+                    unsafe getFd.memory = memory
+                    unsafe getFd.handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT
+                    guard unsafe getMemoryFd(handle, &getFd, &descriptor) == VK_SUCCESS,
+                        descriptor >= 0
+                    else {
+                        unsafe freeMemory(handle, memory, nil)
+                        return nil
+                    }
+                    return unsafe memory
+                })
+        else {
+            if descriptor >= 0 { close(descriptor) }
+            return nil
+        }
+        return (
+            ClientStagingBuffer(byteCount: byteCount, descriptor: descriptor),
+            StagingBuffer(storage: storage)
+        )
+    }
+
+    /// `device`'s buffer over `staging`, which another device allocated, or
+    /// nil when `device` refuses its DMA-BUF.
+    static func importing(_ staging: ClientStagingBuffer, device: VulkanDeviceLifetime)
+        -> StagingBuffer?
+    {
+        let handle = unsafe device.handle
+        guard let allocateMemory = unsafe device.dispatch.vkAllocateMemory,
+            let getMemoryFdProperties = unsafe device.dispatch.vkGetMemoryFdPropertiesKHR
+        else { return nil }
+        guard
+            let storage = unsafe make(
+                device: device, byteCount: staging.byteCount,
+                memory: { buffer, requirements in
+                    // The memory owns the descriptor it imports.
+                    let descriptor = fcntl(staging.descriptor, F_DUPFD_CLOEXEC, 0)
+                    guard descriptor >= 0 else { return nil }
+                    var properties = unsafe VkMemoryFdPropertiesKHR()
+                    unsafe properties.sType = VK_STRUCTURE_TYPE_MEMORY_FD_PROPERTIES_KHR
+                    let queried = unsafe getMemoryFdProperties(
+                        handle, VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT, descriptor,
+                        &properties)
+                    guard queried == VK_SUCCESS,
+                        let typeIndex = unsafe clientMemoryType(
+                            device: device,
+                            allowed: requirements.memoryTypeBits & properties.memoryTypeBits,
+                            host: true)
+                    else {
+                        close(descriptor)
+                        return nil
+                    }
+                    var importInfo = unsafe VkImportMemoryFdInfoKHR()
+                    unsafe importInfo.handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT
+                    unsafe importInfo.fd = descriptor
+                    // The import serves this buffer alone.
+                    var dedicated = unsafe VkMemoryDedicatedAllocateInfo()
+                    unsafe dedicated.buffer = buffer
+                    var info = unsafe VkMemoryAllocateInfo()
+                    unsafe info.allocationSize = requirements.size
+                    unsafe info.memoryTypeIndex = typeIndex
+                    var memory: VkDeviceMemory? = nil
+                    let allocated = unsafe VK.withInput(&info, &importInfo, &dedicated) {
+                        unsafe allocateMemory(handle, $0.pointer, nil, &memory)
+                    }
+                    guard allocated == VK_SUCCESS, let memory = unsafe memory else {
+                        close(descriptor)
+                        return nil
+                    }
+                    return unsafe memory
+                })
+        else { return nil }
+        return StagingBuffer(storage: storage)
+    }
+
+    /// A transfer source of `byteCount` bytes that can be bound to DMA-BUF
+    /// memory, bound to the memory `allocate` makes for it and its
+    /// requirements. Nil when the device refuses the buffer, the memory or
+    /// the binding.
+    private static func make(
+        device: VulkanDeviceLifetime, byteCount: Int,
+        memory allocate: (VkBuffer, VkMemoryRequirements) -> VkDeviceMemory?
+    ) -> VkOwned<VK.Buffer>? {
         let dispatch = device.dispatch
         let handle = unsafe device.handle
         guard byteCount > 0,
             let createBuffer = unsafe dispatch.vkCreateBuffer,
             let destroyBuffer = unsafe dispatch.vkDestroyBuffer,
             let getRequirements = unsafe dispatch.vkGetBufferMemoryRequirements,
-            let allocateMemory = unsafe dispatch.vkAllocateMemory,
             let freeMemory = unsafe dispatch.vkFreeMemory,
-            let bindMemory = unsafe dispatch.vkBindBufferMemory,
-            let getMemoryFd = unsafe dispatch.vkGetMemoryFdKHR
+            let bindMemory = unsafe dispatch.vkBindBufferMemory
         else { return nil }
-        let dmaBuf = VK.ExternalMemoryHandleTypeFlags.dmaBufBitEXT.rawValue
-
         var buffer: VkBuffer? = nil
         var external = unsafe VkExternalMemoryBufferCreateInfo()
         unsafe external.handleTypes = dmaBuf
@@ -73,71 +206,23 @@ import VulkanC
             unsafe createBuffer(handle, $0.pointer, nil, &buffer)
         }
         guard created == VK_SUCCESS, let buffer = unsafe buffer else { return nil }
-        var memory: VkDeviceMemory? = nil
-        var adopted = false
-        defer {
-            if !adopted {
-                unsafe destroyBuffer(handle, buffer, nil)
-                if let memory = unsafe memory { unsafe freeMemory(handle, memory, nil) }
-            }
-        }
-
         var requirements = VkMemoryRequirements()
         unsafe getRequirements(handle, buffer, &requirements)
-        guard
-            let typeIndex = clientMemoryType(
-                device: device, allowed: requirements.memoryTypeBits, host: true)
-        else { return nil }
-        var export = unsafe VkExportMemoryAllocateInfo()
-        unsafe export.handleTypes = dmaBuf
-        var memoryInfo = unsafe VkMemoryAllocateInfo()
-        unsafe memoryInfo.allocationSize = requirements.size
-        unsafe memoryInfo.memoryTypeIndex = typeIndex
-        let allocated = unsafe VK.withInput(&memoryInfo, &export) {
-            unsafe allocateMemory(handle, $0.pointer, nil, &memory)
+        guard let memory = unsafe allocate(buffer, requirements) else {
+            unsafe destroyBuffer(handle, buffer, nil)
+            return nil
         }
-        guard allocated == VK_SUCCESS, let bound = unsafe memory,
-            unsafe bindMemory(handle, buffer, bound, 0) == VK_SUCCESS
-        else { return nil }
-
-        var getFd = unsafe VkMemoryGetFdInfoKHR()
-        unsafe getFd.sType = VK_STRUCTURE_TYPE_MEMORY_GET_FD_INFO_KHR
-        unsafe getFd.memory = bound
-        unsafe getFd.handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT
-        var fd: Int32 = -1
-        guard unsafe getMemoryFd(handle, &getFd, &fd) == VK_SUCCESS, fd >= 0 else { return nil }
-
-        adopted = true
-        let owned = unsafe VkOwned(
+        guard unsafe bindMemory(handle, buffer, memory, 0) == VK_SUCCESS else {
+            unsafe destroyBuffer(handle, buffer, nil)
+            unsafe freeMemory(handle, memory, nil)
+            return nil
+        }
+        return unsafe VkOwned(
             adopting: VK.Buffer(buffer), device: device,
             destroy: { device, buffer in
                 unsafe destroyBuffer(device, buffer.raw, nil)
-                unsafe freeMemory(device, bound, nil)
+                unsafe freeMemory(device, memory, nil)
             })
-        return ClientStagingBuffer(
-            byteCount: byteCount, descriptor: fd, storage: owned, device: device)
-    }
-
-    /// Storage of `device` holding a copy of `source`: storage another
-    /// device made, which `device` inherits from the device it replaced.
-    /// Nil when either cannot be mapped or `device` refuses the storage.
-    static func copy(of source: any ClientStaging, device: VulkanDeviceLifetime)
-        -> ClientStagingBuffer?
-    {
-        let count = source.byteCount
-        guard let copied = allocate(device: device, byteCount: count),
-            let from = unsafe mmap(nil, count, PROT_READ, MAP_SHARED, source.descriptor, 0),
-            unsafe from != MAP_FAILED
-        else { return nil }
-        defer { _ = unsafe munmap(from, count) }
-        guard
-            let to = unsafe mmap(
-                nil, count, PROT_READ | PROT_WRITE, MAP_SHARED, copied.descriptor, 0),
-            unsafe to != MAP_FAILED
-        else { return nil }
-        defer { _ = unsafe munmap(to, count) }
-        unsafe to.copyMemory(from: from, byteCount: count)
-        return copied
     }
 }
 
@@ -278,13 +363,17 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
     private var textures: [UInt64: ClientTexture] = [:]
     /// Replaced or released textures a submitted frame may still sample.
     private var retired: [(serial: UInt64, texture: ClientTexture)] = []
+    /// The staging that keeps a buffer of the device's, which takes each
+    /// back when it goes.
+    private var lent: [Lent] = []
+    private struct Lent { weak var staging: ClientStagingBuffer? }
 
     private struct Transfer {
         var clientSurfaceID: UInt64
         var texture: ClientTexture
         /// The last submission that may sample the texture this one replaces.
         var previousRetirementSerial: UInt64
-        var staging: ClientStagingBuffer
+        var staging: StagingBuffer
         var lease: AnyObject?
         var stride: Int
         var rows: [Range<Int>]
@@ -318,8 +407,11 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
     }
     /// Submissions whose fences have not been seen signaled, oldest first.
     private var submitted: [Submission] = []
-    /// Whether a transfer found the device lost.
-    private(set) var lost = false
+    /// Whether a transfer found the device lost. It records the loss on the
+    /// device too, for whoever else uses it.
+    private var lost = false {
+        didSet { if lost { device.markLost() } }
+    }
 
     private func succeeded(_ result: VkResult) -> Bool {
         if result == VK_ERROR_DEVICE_LOST { lost = true }
@@ -335,27 +427,53 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
         unsafe self.copyImage = copyImage
     }
 
+    /// Staging of `byteCount` bytes a writer outside the renderer fills, or
+    /// nil when the device refuses it.
+    func makeStaging(byteCount: Int) -> ClientStagingBuffer? {
+        guard let made = StagingBuffer.allocate(device: device, byteCount: byteCount) else {
+            return nil
+        }
+        lend(made.buffer, to: made.staging)
+        return made.staging
+    }
+
+    /// The device's buffer over `staging`, imported when another device
+    /// allocated it; nil when the device refuses it.
+    private func buffer(over staging: ClientStagingBuffer) -> StagingBuffer? {
+        if let known = staging.buffer(of: device) { return known }
+        guard let imported = StagingBuffer.importing(staging, device: device) else { return nil }
+        lend(imported, to: staging)
+        return imported
+    }
+
+    private func lend(_ buffer: StagingBuffer, to staging: ClientStagingBuffer) {
+        staging.keep(buffer, of: device)
+        lent.removeAll { $0.staging == nil }
+        lent.append(Lent(staging: staging))
+    }
+
+    /// Take back every buffer of the device's that staging keeps.
+    private func takeBackStaging() {
+        for staging in lent.compactMap(\.staging) { staging.release(of: device) }
+        lent.removeAll()
+    }
+
     /// Stage a transfer of `upload` into `clientSurfaceID`'s texture and
     /// return Graphite's image of that texture, which holds the upload once
     /// the staged transfers are submitted. An upload of another size takes a
     /// new texture; the one it replaces retires at `previousRetirementSerial`.
     /// Returns nil when the upload carries rows alone and no texture holds
     /// their image, or when Vulkan refuses a texture; nothing is then staged.
-    /// Storage another device made, which this device inherits from a lost
-    /// one, is copied into storage of this device first.
+    /// Staging another device allocated, which this device inherits from a
+    /// lost one, is imported first. Staging that no ``ClientTransfers`` made
+    /// is refused.
     func stage(
         _ upload: ClientUpload, forClientSurface clientSurfaceID: UInt64,
         recorder: nucleus.skia.Recorder, retiringPreviousAt previousRetirementSerial: UInt64
     ) -> nucleus.skia.Image? {
-        guard !lost else { return nil }
-        let staging: ClientStagingBuffer
-        if let own = upload.staging as? ClientStagingBuffer, own.device === device {
-            staging = own
-        } else {
-            guard let copied = ClientStagingBuffer.copy(of: upload.staging, device: device)
-            else { return nil }
-            staging = copied
-        }
+        guard !lost, let owned = upload.staging as? ClientStagingBuffer,
+            let staging = buffer(over: owned)
+        else { return nil }
         let staged = batch.last { $0.clientSurfaceID == clientSurfaceID }?.texture
         var texture = staged ?? textures[clientSurfaceID]
         if let existing = texture,
@@ -582,13 +700,15 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
         }
     }
 
-    /// Wait for every submitted transfer, then drop every texture. The caller
-    /// has already dropped Graphite's work that samples them.
+    /// Wait for every submitted transfer, then drop every texture and take
+    /// back every buffer over staging. The caller has already dropped
+    /// Graphite's work that samples them.
     func releaseAll() {
         waitForSubmissions()
         batch.removeAll()
         textures.removeAll()
         retired.removeAll()
+        takeBackStaging()
     }
 
     private func waitForSubmissions() {
@@ -675,6 +795,7 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
 
     deinit {
         waitForSubmissions()
+        takeBackStaging()
     }
 }
 #endif

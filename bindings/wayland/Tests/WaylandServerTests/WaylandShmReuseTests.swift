@@ -6,7 +6,6 @@ import Testing
 /// Memory a supplier hands the cache.
 final class Staging: WaylandShmStorage {
     let descriptor: Int32
-    var isRetired = false
     private let onRelease: @Sendable () -> Void
 
     init?(_ size: Int, onRelease: @escaping @Sendable () -> Void = {}) {
@@ -194,50 +193,6 @@ extension WaylandResourceOwnershipTests {
     /// A free holds up its supplier's next frame, so a turn frees a slot only
     /// when the longest of the recent frees ends before that frame starts.
     /// Until a free was timed, only a turn with no frame due frees one.
-    /// Memory its supplier retired, as when the renderer that reads it was
-    /// replaced, takes no new image: neither the slot a reader still holds
-    /// nor an idle one is handed out again, and each is freed in its turn
-    /// with its credit.
-    @Test func retiredStorageTakesNoNewImageAndIsFreed() throws {
-        let cache = ShmSnapshotCache()
-        let client = WaylandAccounts()
-        var supplied: [Staging] = []
-        var handedBack: [(free: @Sendable () -> Void, freed: @MainActor () -> Void)] = []
-        cache.supplier = WaylandShmStorageSupplier(
-            request: { size, answer in
-                let staging = Staging(size)
-                if let staging { supplied.append(staging) }
-                answer(staging)
-            },
-            release: { free, freed in handedBack.append((free, freed)) })
-        let layout = try ShmLayout(format: 0, offset: 0, width: 2, height: 1, stride: 8, extent: 8)
-        var held = try #require(cache.acquire(client, layout: layout))
-        // A second image while the first is held, then let it go: it is idle.
-        try #require(cache.acquire(client, layout: layout) != nil)
-        try #require(supplied.count == 2 && cache.idleBytes(for: client) == 8)
-
-        for staging in supplied { staging.isRetired = true }
-        let next = try #require(cache.acquire(client, layout: layout))
-        #expect(supplied.count == 3, "an image went into retired memory")
-        #expect(next.storage === supplied[2])
-        #expect(cache.idleBytes(for: client) == 0)
-        held = next
-        // The first image's reader let go of it with that.
-        #expect(cache.idleBytes(for: client) == 0)
-        for _ in 0..<2 {
-            #expect(cache.hasPendingRetirements)
-            cache.releaseRetiredStorage(nextFrameIn: nil)
-            try #require(handedBack.count == 1)
-            let next = handedBack.removeFirst()
-            next.free()
-            next.freed()
-        }
-        #expect(!cache.hasPendingRetirements)
-        #expect(client.used[.snapshotSlots] == 1)
-        #expect(client.used[.snapshots] == 8)
-        withExtendedLifetime(held) {}
-    }
-
     @Test func setAsideStorageIsFreedWhenItFitsBeforeTheNextFrame() throws {
         let cache = ShmSnapshotCache()
         let client = WaylandAccounts()

@@ -23,11 +23,11 @@ import NucleusGraphics
     /// writer in another process fills it.
     @MainActor
     private static func staging(
-        device: VulkanDeviceLifetime, width: Int, height: Int, stride: Int, rows: [Range<Int>],
+        transfers: ClientTransfers, width: Int, height: Int, stride: Int, rows: [Range<Int>],
         pixel: (_ x: Int, _ y: Int) -> Pixel
     ) throws -> ClientStagingBuffer {
         let staging = try requireValue(
-            ClientStagingBuffer.allocate(device: device, byteCount: stride * height),
+            transfers.makeStaging(byteCount: stride * height),
             "could not allocate client staging")
         let mapped = unsafe mmap(
             nil, staging.byteCount, PROT_READ | PROT_WRITE, MAP_SHARED, staging.descriptor, 0)
@@ -52,12 +52,12 @@ import NucleusGraphics
     /// in those rows alone.
     @MainActor
     private static func upload(
-        device: VulkanDeviceLifetime, width: Int, height: Int, stride: Int,
+        transfers: ClientTransfers, width: Int, height: Int, stride: Int,
         format: ClientPixelFormat,
         rows: [Range<Int>]?, lease: Lease? = nil, pixel: (_ x: Int, _ y: Int) -> Pixel
     ) throws -> ClientUpload {
         let staging = try staging(
-            device: device, width: width, height: height, stride: stride,
+            transfers: transfers, width: width, height: height, stride: stride,
             rows: rows ?? [0..<height], pixel: pixel)
         return try requireValue(
             ClientUpload(
@@ -142,7 +142,7 @@ import NucleusGraphics
             // Rows alone have no image to update before a complete one.
             do {
                 let rowsOnly = try Self.upload(
-                    device: device, width: width, height: height, stride: stride,
+                    transfers: transfers, width: width, height: height, stride: stride,
                     format: .premultipliedBGRA, rows: changed, pixel: second)
                 let refused = unsafe transfers.stage(
                     rowsOnly, forClientSurface: 1, recorder: recorder, retiringPreviousAt: 0)
@@ -156,7 +156,7 @@ import NucleusGraphics
                 let lease = Lease()
                 firstLease = lease
                 let complete = try Self.upload(
-                    device: device, width: width, height: height, stride: stride,
+                    transfers: transfers, width: width, height: height, stride: stride,
                     format: .premultipliedBGRA, rows: nil, lease: lease, pixel: first)
                 let image = try unsafe requireValue(
                     unsafe transfers.stage(
@@ -182,7 +182,7 @@ import NucleusGraphics
             // Listed rows change; every other row keeps the image it held.
             do {
                 let rows = try Self.upload(
-                    device: device, width: width, height: height, stride: stride,
+                    transfers: transfers, width: width, height: height, stride: stride,
                     format: .premultipliedBGRA, rows: changed, pixel: second)
                 let image = try unsafe requireValue(
                     unsafe transfers.stage(
@@ -202,7 +202,7 @@ import NucleusGraphics
             do {
                 let small = 8
                 let mismatched = try Self.upload(
-                    device: device, width: small, height: small, stride: small * 4,
+                    transfers: transfers, width: small, height: small, stride: small * 4,
                     format: .premultipliedBGRA, rows: [0..<1], pixel: second)
                 let refused = unsafe transfers.stage(
                     mismatched, forClientSurface: 1, recorder: recorder, retiringPreviousAt: serial)
@@ -212,7 +212,7 @@ import NucleusGraphics
                     (UInt8(x * 30), UInt8(y * 30), 90, 0)
                 }
                 let resized = try Self.upload(
-                    device: device, width: small, height: small, stride: small * 4,
+                    transfers: transfers, width: small, height: small, stride: small * 4,
                     format: .opaqueBGRX, rows: nil, pixel: undefinedAlpha)
                 let image = try unsafe requireValue(
                     unsafe transfers.stage(

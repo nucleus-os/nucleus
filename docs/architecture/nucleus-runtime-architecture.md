@@ -926,8 +926,10 @@ surface shows again what it showed last: a buffer its client still holds
 is imported again with the same attachment, which keeps its release
 authority, and an image the client uploaded is transferred again in
 full from the staging it was uploaded through. No client commits again,
-and no output changes mode. Staging the lost device made takes no new
-client image: the Wayland display frees it once its reader lets go.
+and no output changes mode. Staging, and the memory a display on another
+device reads, belongs to no device: each device imports the memory it
+uses and keeps that import, so the lost device goes with its imports
+once its replacement draws, and the replacement reads the same memory.
 Each output repairs completely. A device lost a fourth time within a
 minute, or one whose
 replacement fails, stays lost; the compositor then exits and the session

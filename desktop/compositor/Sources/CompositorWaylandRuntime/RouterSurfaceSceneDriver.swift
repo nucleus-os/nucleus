@@ -44,7 +44,6 @@ final class RendererShmStorage: WaylandShmStorage {
     init(_ staging: any ClientStaging) { self.staging = staging }
 
     var descriptor: Int32 { staging.descriptor }
-    var isRetired: Bool { staging.isRetired }
 }
 
 extension WaylandShmSnapshot {

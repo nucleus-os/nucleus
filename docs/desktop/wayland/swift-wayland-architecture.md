@@ -172,10 +172,8 @@ the request, the connection ends with `no_memory`.
 The [snapshot cache](../../../bindings/wayland/Sources/WaylandServer/WaylandShmSnapshot.swift)
 sets aside renderer slots on eviction, disconnect and storage supplier
 replacement. Include slots returned after disconnect by the last reader.
-Memory its supplier [retired](../../../bindings/wayland/Sources/WaylandServer/WaylandShmSnapshot.swift),
-as when the renderer replaced the device that made it, takes no new
-image: an idle slot of it is set aside before the next read chooses a
-slot, and one a reader holds when that reader lets go.
+A slot's memory outlives the renderer device that allocated it, so a
+replaced device sets nothing aside.
 
 The supplier of a slot's memory frees it. In the compositor that is the
 renderer, whose thread also allocates staging and reads it, so the three

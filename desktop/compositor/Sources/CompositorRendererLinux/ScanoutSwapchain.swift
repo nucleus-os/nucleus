@@ -90,11 +90,17 @@ final class SlotDrawing {
     /// the slot became writable again. A refused copy consumes no signal.
     var copyWait: RenderCompletionSemaphore?
 
-    init(_ slot: ScanoutSlot, copy: DmaBufImageCopy? = nil) {
-        precondition((slot.destination == nil) == (copy == nil), "a destination needs its copy")
+    /// Draw into `slot`, copying each frame with `copy` into `destination`,
+    /// the render device's image of the slot's destination.
+    init(
+        _ slot: ScanoutSlot, copy: DmaBufImageCopy? = nil, into destination: VkOwnedImageBox? = nil
+    ) {
+        precondition(
+            (slot.destination == nil) == (copy == nil) && (copy == nil) == (destination == nil),
+            "a destination needs its copy and the render device's image of it")
         self.slot = slot
         self.copy = copy
-        copyDestination = slot.destination?.owner
+        copyDestination = destination
     }
 
     /// Draw through `device`, which replaced the lost device that drew what

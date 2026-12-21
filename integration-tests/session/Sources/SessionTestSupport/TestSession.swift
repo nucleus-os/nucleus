@@ -1,6 +1,7 @@
 import Foundation
 import Glibc
 import LinuxSessionC
+import VulkanDeviceLossLayer
 package import NucleusConfig
 package import DesktopControlClient
 package import ControlProtocol
@@ -85,6 +86,9 @@ package final class TestSession {
     /// `Virtual-1`. A configuration names them `@CONNECTOR-1@` onward.
     package private(set) var connectorNames: [String] = []
     private let directory: URL
+    /// The directory the device-loss layer reads requests from, when the
+    /// session's programs load it.
+    private let deviceLossRequests: URL?
     private let sessionID: String
     private let supervisor: Supervisor
     private var stopped = false
@@ -138,16 +142,21 @@ package final class TestSession {
     ///
     /// - Parameter configuration: the session's `config.json`, or nil for
     ///   the built-in configuration.
+    /// - Parameter deviceLoss: whether the session's programs load the
+    ///   device-loss layer, through which ``losingRenderDevice(_:)`` loses
+    ///   the compositor's render device. KMS tier only.
     package static func run<Result>(
         connectors: Int = 1,
         configuration: String? = nil,
         wallpaper: TestWallpaper = .solid,
         shell: String? = nil,
+        deviceLoss: Bool = false,
         _ body: (TestSession) async throws -> Result
     ) async throws -> Result {
         let session = try await TestSession(
-            connectors: connectors, configuration: configuration, wallpaper: wallpaper, shell: shell
-        )
+            connectors: connectors, configuration: configuration, wallpaper: wallpaper,
+            shell: shell,
+            deviceLoss: deviceLoss)
         let result: Result
         do {
             result = try await body(session)
@@ -168,7 +177,8 @@ package final class TestSession {
     }
 
     private init(
-        connectors: Int, configuration: String?, wallpaper pattern: TestWallpaper, shell: String?
+        connectors: Int, configuration: String?, wallpaper pattern: TestWallpaper, shell: String?,
+        deviceLoss: Bool
     ) async throws {
         guard (1...4).contains(connectors) else {
             throw TestSessionFailure("a session has 1 to 4 connectors, not \(connectors)")
@@ -185,12 +195,18 @@ package final class TestSession {
         if tier == .seat, connectors != 1 {
             throw TestSessionFailure("the seat tier runs on the machine's own connectors")
         }
+        // The layer stands between the compositor and its driver, which a
+        // session on this machine's own display would measure.
+        if tier == .seat, deviceLoss {
+            throw TestSessionFailure("only a KMS-tier session loses its render device")
+        }
         self.runtime = runtime
         self.connectors = connectors
 
         let made = try Self.makeSessionDirectory()
         sessionID = made.id
         directory = made.directory
+        deviceLossRequests = deviceLoss ? directory.appendingPathComponent("device-loss") : nil
         Self.copyPipelineCaches(
             from: Self.keptPipelineCaches, to: Self.pipelineCaches(in: directory), as: sessionID)
         let configurationFile = directory.appendingPathComponent(
@@ -216,6 +232,11 @@ package final class TestSession {
         ]
         var variables = Self.sessionVariables(
             environment, directory: directory, sessionID: sessionID)
+        if let deviceLossRequests {
+            try variables.merge(
+                Self.deviceLossVariables(in: directory, requests: deviceLossRequests)
+            ) { $1 }
+        }
         if let shell {
             arguments += ["--shell", shell]
             variables["NUCLEUS_SESSION_FIXTURE_DIRECTORY"] = directory.path
@@ -320,6 +341,43 @@ package final class TestSession {
             variables[name] = nil
         }
         return variables
+    }
+
+    /// The environment that has the session's programs load the device-loss
+    /// layer, through a manifest in `directory` that names the layer's
+    /// library, and read their requests from `requests`.
+    private static func deviceLossVariables(
+        in directory: URL, requests: URL
+    ) throws -> [String: String] {
+        guard let library = unsafe vulkan_device_loss_layer_library() else {
+            throw TestSessionFailure("the device-loss layer's library has no path")
+        }
+        let path = unsafe String(cString: library)
+        guard path.hasPrefix("/") else {
+            throw TestSessionFailure(
+                "the device-loss layer's library is at \(path), not a full path")
+        }
+        let layers = directory.appendingPathComponent("vulkan-layers")
+        for created in [layers, requests] {
+            try FileManager.default.createDirectory(at: created, withIntermediateDirectories: true)
+        }
+        let manifest: [String: Any] = [
+            "file_format_version": "1.2.0",
+            "layer": [
+                "name": VULKAN_DEVICE_LOSS_LAYER_NAME, "type": "GLOBAL", "library_path": path,
+                "api_version": "1.4.0", "implementation_version": "1",
+                "description": "Loses a device when a session test asks",
+            ],
+        ]
+        // The loader takes any key after "layer" for a second layer and
+        // rejects the manifest, so "layer" sorts last.
+        try JSONSerialization.data(withJSONObject: manifest, options: .sortedKeys)
+            .write(to: layers.appendingPathComponent("device-loss.json"))
+        return [
+            "VK_ADD_LAYER_PATH": layers.path,
+            "VK_LOADER_LAYERS_ENABLE": VULKAN_DEVICE_LOSS_LAYER_NAME,
+            VULKAN_DEVICE_LOSS_DIRECTORY_VARIABLE: requests.path,
+        ]
     }
 
     /// How `nucomp session` ended when it did not start, and what it printed.
@@ -684,6 +742,29 @@ package final class TestSession {
         guard case .completed = response else {
             throw TestSessionFailure("the session answered \(action.name) with \(response)")
         }
+    }
+
+    /// Lose the compositor's render device while `drive` makes it draw. The
+    /// compositor's next queue submission, once the work submitted before it
+    /// finished, reports `VK_ERROR_DEVICE_LOST`, and so does every later use
+    /// of that device, as when its driver loses it. Throws when the
+    /// compositor submitted nothing before `drive` returned. A session
+    /// started with `deviceLoss` only.
+    package func losingRenderDevice<Value>(_ drive: () throws -> Value) throws -> Value {
+        guard let deviceLossRequests else {
+            throw TestSessionFailure("the session was started without the device-loss layer")
+        }
+        let request = deviceLossRequests.appendingPathComponent("NucleusCompositor").path
+        guard FileManager.default.createFile(atPath: request, contents: nil) else {
+            throw TestSessionFailure("could not ask for a device loss at \(request)")
+        }
+        defer { try? FileManager.default.removeItem(atPath: request) }
+        let value = try drive()
+        guard !FileManager.default.fileExists(atPath: request) else {
+            throw TestSessionFailure(
+                "the compositor submitted no work while it was to lose its device")
+        }
+        return value
     }
 
     /// Capture `output` from `source`.

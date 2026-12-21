@@ -7,15 +7,13 @@ internal import NucleusSynchronization
 
 /// Backend storage a client image is staged in. A writer maps `descriptor`
 /// and fills rows; the backend reads them in a transfer. The renderer makes
-/// it and the producer keeps it, so either may be the last to let go.
+/// it and the producer keeps it, so either may be the last to let go. It
+/// outlives the device that made it: a device that replaces a lost one
+/// reads the same storage.
 package protocol ClientStaging: AnyObject, Sendable {
     /// The storage's file descriptor, which the storage keeps open.
     var descriptor: Int32 { get }
     var byteCount: Int { get }
-    /// Whether the backend takes no new image in this storage, as once the
-    /// device that made it was lost. A producer stages nothing more in it
-    /// and lets it go. Any thread reads it, and it never reverts.
-    var isRetired: Bool { get }
 }
 
 /// What became of an upload. A producer names each upload's rows against an

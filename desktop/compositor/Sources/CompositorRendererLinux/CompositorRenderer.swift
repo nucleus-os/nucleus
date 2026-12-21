@@ -254,10 +254,11 @@ package struct RenderDeviceIdentity: Sendable {
     /// presenter draws through the new device: no client commits again, and
     /// every attachment keeps its release authority. A device lost more than
     /// `maximumReplacements` times within `replacementWindow`, or one whose
-    /// replacement fails, stays lost, and `onDeviceLost` hears of it. Either
-    /// way, staging the lost device made takes no new client image.
+    /// replacement fails, stays lost, and `onDeviceLost` hears of it. The
+    /// memory clients are staged in and displays read outlives the lost
+    /// device, which goes once its own imports of that memory do.
     package func recoverIfLost() {
-        guard core.isDeviceLost, !stopped else { return }
+        guard !stopped, core.checkForDeviceLoss() else { return }
         core.gpu.device.markLost()
         let now = ContinuousClock.now
         replacements.removeAll { $0.duration(to: now) > Self.replacementWindow }

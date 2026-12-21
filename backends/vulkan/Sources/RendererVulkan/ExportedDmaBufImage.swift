@@ -6,12 +6,12 @@ package import DmaBufLayout
 package import Vulkan
 internal import VulkanC
 
-/// A Vulkan image exported as a DMA-BUF in a modifier chosen from an explicit
-/// list.
+/// Host memory a Vulkan device exported as a DMA-BUF image, in a modifier
+/// chosen from an explicit list, for a display on another device to read.
+/// It belongs to no Vulkan device: the DMA-BUF keeps the memory, and each
+/// device that copies into it does so through an image of its own. Memory a
+/// lost device allocated stays, and the device that replaces it imports it.
 @safe package final class ExportedDmaBufImage: Sendable {
-    private let image: VulkanDmaBuf
-    /// The copy retains the image independently of the exported descriptor.
-    package var owner: VkOwnedImageBox { image.owner }
     package let width: UInt32
     package let height: UInt32
     /// The DRM fourcc of the image's format.
@@ -24,41 +24,50 @@ internal import VulkanC
     package let fileDescriptor: Int32
 
     private init(
-        image: VulkanDmaBuf, width: UInt32, height: UInt32, drmFormat: UInt32
+        fileDescriptor: Int32, width: UInt32, height: UInt32, drmFormat: UInt32,
+        modifier: UInt64, planes: [DmaBufPlane]
     ) {
-        self.image = image
+        self.fileDescriptor = fileDescriptor
         self.width = width
         self.height = height
         self.drmFormat = drmFormat
-        self.modifier = image.modifier
-        self.planes = image.planes.map { DmaBufPlane(offset: $0.offset, rowPitch: $0.rowPitch) }
-        self.fileDescriptor = image.fileDescriptor
+        self.modifier = modifier
+        self.planes = planes
     }
 
-    /// Export host-cached storage for a different display device to read.
+    deinit { close(fileDescriptor) }
+
+    /// Export host-cached storage for a different display device to read,
+    /// with `device`'s image of it, which `device` copies frames into.
     package static func allocate(
         device: VulkanDeviceLifetime,
         width: UInt32,
         height: UInt32,
         drmFormat: UInt32,
         modifiers: [UInt64]
-    ) -> ExportedDmaBufImage? {
+    ) -> (exported: ExportedDmaBufImage, image: VkOwnedImageBox)? {
         let log = NucleusLogger(subsystem: "vulkan-export")
         let format = vulkanFormatForDrm(drmFormat)
         guard
-            let image = VulkanDmaBuf.allocate(
+            let allocated = VulkanDmaBuf.allocate(
                 device: device, width: width, height: height, format: format,
                 usage: DmaBufImageUse.copyDestination.usage.rawValue, modifiers: modifiers,
                 hostCached: true,
                 report: { log.error($0) })
         else { return nil }
-        return ExportedDmaBufImage(
-            image: image, width: width, height: height, drmFormat: drmFormat)
+        // The allocation closes its own descriptor.
+        let descriptor = fcntl(allocated.fileDescriptor, F_DUPFD_CLOEXEC, 0)
+        guard descriptor >= 0 else { return nil }
+        let exported = ExportedDmaBufImage(
+            fileDescriptor: descriptor, width: width, height: height, drmFormat: drmFormat,
+            modifier: allocated.modifier,
+            planes: allocated.planes.map { DmaBufPlane(offset: $0.offset, rowPitch: $0.rowPitch) })
+        return (exported, allocated.owner)
     }
 
     /// The same memory as a copy destination of `device`, which replaced the
-    /// device that exported it; nil when `device` refuses it. The exporting
-    /// device keeps the memory, and the display device keeps reading it.
+    /// device that allocated it; nil when `device` refuses it. The display
+    /// device keeps reading it.
     package func imported(into device: VulkanDeviceLifetime) -> VkOwnedImageBox? {
         let descriptor = dup(fileDescriptor)
         guard descriptor >= 0 else { return nil }

@@ -423,6 +423,24 @@ final class DeliveryClient {
         return elapsed
     }
 
+    /// The events the compositor sent the client since it last waited for
+    /// one: a round trip through the feedback's free ID makes sure every
+    /// event sent before it arrived.
+    func pendingEvents() throws -> [WireMessage] {
+        var sync = WireBuilder()
+        sync.message(object: 1, opcode: 0) { $0.newId(feedbackId) }
+        try send(sync)
+        try deleted(feedbackId)
+        defer { inbox.removeAll() }
+        return inbox.filter { $0.objectId != 1 && $0.objectId != feedbackId }
+    }
+
+    /// The wire ID of the buffer the client attached last.
+    var attachedBuffer: UInt32 {
+        guard gpuImages != nil else { return imageId }
+        return frameNumber.isMultiple(of: 2) ? imageId : imageId - 1
+    }
+
     private func prepareCapture(_ frame: ControlRect, fullOutput: Bool) throws
         -> (width: Int, height: Int, stride: Int, start: UInt64)
     {

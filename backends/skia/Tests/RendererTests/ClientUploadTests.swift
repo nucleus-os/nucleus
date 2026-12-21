@@ -6,7 +6,6 @@ import Testing
     private final class Staging: ClientStaging {
         let descriptor: Int32 = -1
         let byteCount = 96
-        let isRetired = false
     }
 
     @Test func transferCountsOnlyPixelBytesInSelectedRows() throws {

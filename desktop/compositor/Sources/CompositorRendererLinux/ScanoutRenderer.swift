@@ -657,7 +657,7 @@ internal import VulkanC
                     "the frame's image or the buffer it is copied into could not be made")
                 return nil
             }
-            guard let framebuffer = destination.makeFramebuffer(importingInto: gemHandles)
+            guard let framebuffer = destination.exported.makeFramebuffer(importingInto: gemHandles)
             else {
                 rendererDrmLog.error(
                     "importing the copied frame's buffer into the display failed "
@@ -665,8 +665,9 @@ internal import VulkanC
                 return nil
             }
             return SlotDrawing(
-                ScanoutSlot(buffer: buffer, framebuffer: framebuffer, destination: destination),
-                copy: copy)
+                ScanoutSlot(
+                    buffer: buffer, framebuffer: framebuffer, destination: destination.exported),
+                copy: copy, into: destination.image)
         }
     }
 

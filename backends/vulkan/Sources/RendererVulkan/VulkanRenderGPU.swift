@@ -118,8 +118,6 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
     package let presentsAtAbsoluteTime: Bool
     private let vulkanContract: VkRequirements.Contract
     package private(set) var graphiteContext: nucleus.skia.GraphiteContext
-    /// Whether a wait on the queue found the device lost.
-    private var queueLost = false
     #if os(Linux)
     /// The DMA-BUF formats and modifiers the device imports as sampled client
     /// content.
@@ -786,7 +784,10 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
     package func scanoutSource(forClientSurface clientSurfaceID: UInt64) -> ScanoutSource? {
         guard let backing = importedSurfaceImages[clientSurfaceID] else { return nil }
         if let source = backing.source { return source }
-        let source = unsafe ScanoutSource { [self, backing] recording, serial in
+        // The import keeps its source, so the source must not keep the GPU:
+        // a lost GPU keeps its imports, and would never go.
+        let source = unsafe ScanoutSource { [weak self, backing] recording, serial in
+            guard let self else { return nucleus.skia.SubmissionResult() }
             var waits: [UInt64] = []
             if let acquire = backing.acquire {
                 waits.append(
@@ -808,7 +809,8 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
     }
 
     package func makeClientStaging(byteCount: Int) -> (any ClientStaging)? {
-        ClientStagingBuffer.allocate(device: device, byteCount: byteCount)
+        if clientTransfers == nil { clientTransfers = ClientTransfers(device: device) }
+        return clientTransfers?.makeStaging(byteCount: byteCount)
     }
 
     package func stageClientUpload(
@@ -929,14 +931,13 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
     package func waitForIdle() {
         let result = unsafe waitQueue(device.graphicsQueue.raw)
         precondition(result == VK_SUCCESS || result == VK_ERROR_DEVICE_LOST)
-        if result == VK_ERROR_DEVICE_LOST { queueLost = true }
+        if result == VK_ERROR_DEVICE_LOST { device.markLost() }
     }
 
+    /// Whether Skia, or any of this device's own submissions, transfers,
+    /// copies and waits, found the device lost.
     package var isDeviceLost: Bool {
-        #if os(Linux)
-        if clientTransfers?.lost == true { return true }
-        #endif
-        return unsafe queueLost || graphiteContext.isDeviceLost()
+        unsafe device.isLost || graphiteContext.isDeviceLost()
     }
 
     /// Waits for the queue before its stored properties release: client

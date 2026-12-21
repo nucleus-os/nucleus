@@ -296,8 +296,12 @@ the display reads, so no framebuffer changes, and each client surface
 shows again what it showed last. A held buffer is imported again with
 its attachment, and an uploaded image is transferred again from the
 staging the Wayland display still retains for it, so no client commits
-again. Staging the lost device made takes no new image, and the Wayland
-display frees it once its reader lets go. The fixture loses the device
+again. Staging and the memory a display on another device reads belong
+to no device: each device imports the memory it uses and keeps that
+import, so a lost device goes with its imports while the memory stays,
+and its replacement imports the same memory without a copy. The fixture
+checks that no lost device but the one that painted its own held buffer
+outlives its replacement's first frames. The fixture loses the device
 three times, for an output whose display scans out the render buffers
 and for one on another device that reads copies: each lost frame is not
 offered and its copy fails, every frame afterward shows both idle
@@ -310,7 +314,19 @@ admitted afterward and the held buffer stays with the lost device until
 teardown. Vulkan leaves memory exported from a lost device undefined;
 the staging is host memory, which drivers keep across a reset, but the
 fixture's loss leaves the device's memory intact, so a real loss remains
-unshown. The lock and capture rules and the session-level gate remain.
+unshown. In a test session, a [Vulkan layer](../../../bindings/vulkan/Tests/VulkanDeviceLossLayer/VulkanDeviceLossLayer.c)
+that only test sessions load makes the compositor's next queue
+submission report its device lost on request. [`DeviceLossTests`](../../../integration-tests/session/Tests/SessionIntegrationTests/DeviceLossTests.swift)
+loses the running compositor's device three times within a minute, each
+time in the frame that carries an animated window's next image, beside
+an idle SHM window and an idle window whose client holds its DMA-BUF.
+The same process replaces its device each time. Every window shows where
+it was, the idle ones unchanged and the animated one's new image,
+neither idle client hears an event, keyboard input reaches the focused
+window, and the compositor's open files return to their count before the
+first loss. The held image is released once, when its client attaches
+the next. The lock and capture rules, a copy pending across a loss and
+the locked, unplug and unavailable-storage variants remain.
 
 1. Stop admission to the failed generation. Cancel unsubmitted work,
    invalidate dependent offers and quarantine accepted uses. Fail pending
