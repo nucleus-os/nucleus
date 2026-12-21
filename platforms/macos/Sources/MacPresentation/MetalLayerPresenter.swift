@@ -108,6 +108,9 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
         defer { offered = nil; acquired = nil }
         let scene = sample.map { ScenePublication(scene: $0, elapsedNs: 0) } ?? publication
         let revision = scene.scene.revision
+        if let observe = output.gate.observe, output.gate.usage.submitted == 0 {
+            observe(.recording)
+        }
         let submitted = core.renderReady(backend: self, adopted: scene)
         if dirty && (submitted || core.everyOutputShows(revision)) {
             dirty = false
@@ -147,7 +150,9 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
             let marker = core.gpu.queue.makeCommandBuffer(), let attachment,
             let serial = attachment.output.gate.reserve(attachment.generation)
         else { return false }
+        let revision = publication?.scene.revision
         marker.addCompletedHandler { [gate = attachment.output.gate] buffer in
+            if let revision { gate.observe?(.retirement(serial: serial, revision: revision)) }
             gate.retire(serial, success: buffer.status == .completed)
         }
         let input = pendingInput

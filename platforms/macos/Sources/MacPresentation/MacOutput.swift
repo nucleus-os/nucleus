@@ -19,6 +19,11 @@ struct MacAttachment: @unchecked Sendable {
 /// A queued delivery holds one replaceable target. Revocation cancels it
 /// immediately, even if the render thread is still inside recording.
 package final class MacTickGate: Sendable {
+    package enum Stage: Sendable {
+        case recording
+        case retirement(serial: UInt64, revision: UInt64)
+    }
+    let observe: (@Sendable (Stage) -> Void)?
     private struct State: Sendable {
         var generation: UInt64 = 0
         var pending: FrameTarget?
@@ -29,7 +34,9 @@ package final class MacTickGate: Sendable {
         var failed: UInt64 = 0
     }
     private let state = Lock(State())
-    package init() {}
+    package init(observe: (@Sendable (Stage) -> Void)? = nil) {
+        self.observe = observe
+    }
     /// All attachments share two slots. A late completion removes only its
     /// own serial, even when the old link no longer exists.
     package var usage: (submitted: UInt64, completed: UInt64, failed: UInt64, outstanding: Int) {
@@ -81,7 +88,7 @@ package final class MacTickGate: Sendable {
 @MainActor
 final class MacOutput: MacWindowOutput {
     nonisolated let id: UInt64
-    nonisolated let gate = MacTickGate()
+    nonisolated let gate: MacTickGate
     let services: MacApplicationServices
     private let layer: CAMetalLayer
     private let executor: MacRenderExecutor
@@ -96,8 +103,9 @@ final class MacOutput: MacWindowOutput {
 
     init(
         id: UInt64, layer: CAMetalLayer, device: any MTLDevice, services: MacApplicationServices,
-        executor: MacRenderExecutor
+        executor: MacRenderExecutor, observe: (@Sendable (MacTickGate.Stage) -> Void)?
     ) {
+        gate = MacTickGate(observe: observe)
         self.id = id
         self.layer = layer
         self.services = services

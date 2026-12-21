@@ -1,4 +1,5 @@
 #if os(macOS)
+import Foundation
 import NucleusRendering
 import NucleusPresentation
 import MacPresentation
@@ -7,6 +8,42 @@ import QuartzCore
 import Testing
 
 @Suite struct MacPresentationTests {
+    @MainActor private final class Probe {
+        weak var output: (any MacWindowOutput)?
+        nonisolated let markers = AsyncStream<(UInt64, UInt64)>.makeStream()
+        var recording = false
+        var retirement = false
+
+        nonisolated func hold(_ stage: MacTickGate.Stage) {
+            precondition(!Thread.isMainThread)
+            if case .retirement(let serial, let revision) = stage {
+                markers.continuation.yield((serial, revision))
+                if serial != 1 { return }
+            }
+            let resume = DispatchSemaphore(value: 0)
+            Task { @MainActor in
+                defer { resume.signal() }
+                guard let output else {
+                    Issue.record("lost the output during delivery")
+                    return
+                }
+                let usage = output.gate.usage
+                switch stage {
+                case .recording:
+                    #expect(usage.submitted == 0)
+                    #expect(!recording)
+                    recording = true
+                case .retirement:
+                    #expect(recording)
+                    retirement = true
+                    #expect((1...2).contains(usage.outstanding))
+                    #expect(usage.submitted == usage.completed + UInt64(usage.outstanding))
+                }
+                output.arm()
+            }
+            precondition(resume.wait(timeout: .now() + 10) == .success)
+        }
+    }
     private struct Wake: AsyncRenderWakeSink {
         func signalRenderWork() {}
     }
@@ -26,11 +63,16 @@ import Testing
                 duration: 60, curve: .linear, id: 1, completionToken: 0), to: root)
         try transaction.commit()
         let layer = CAMetalLayer()
-        let output = try #require(services.makeOutput(id: 1, layer: layer))
+        let probe = Probe()
+        let (recovered, completion) = AsyncStream<(UInt64, UInt64)>.makeStream()
+        let output = try #require(services.makeOutput(id: 1, layer: layer, observe: probe.hold))
+        probe.output = output
         let (ticks, sink) = AsyncStream<FrameTarget>.makeStream()
         let watchdog = Task {
             try await Task.sleep(for: .seconds(10))
             sink.finish()
+            probe.markers.continuation.finish()
+            completion.finish()
         }
         defer { watchdog.cancel() }
         var first = true
@@ -78,15 +120,62 @@ import Testing
             try await Task.sleep(for: .milliseconds(10))
         }
         #expect(output.gate.usage.completed >= baseline + 3)
+        var markers = probe.markers.stream.makeAsyncIterator()
+        let (firstSerial, firstRevision) = try #require(await markers.next())
+        var retired = [firstSerial: firstRevision]
+        // Use a fresh pool for the replacement. An unattached layer can
+        // exhaust its drawables before another UI tick arrives.
         output.detach()
         output.detach()
+        let next = try #require(
+            services.makeOutput(id: 2, layer: CAMetalLayer()) { stage in
+                if case .retirement(let serial, let revision) = stage {
+                    completion.yield((serial, revision))
+                }
+            })
+        var replacement = Layers.LayerTransaction(context: context)
+        try replacement.removeAnimation(for: .opacity, from: root)
+        try replacement.setProperties(.init(opacity: 1), for: root)
+        try replacement.commit()
+        next.onTick = { target in
+            next.onTick = nil
+            next.publish(
+                target: target, contextID: context.id.rawValue,
+                root: root.id.rawValue, input: [])
+        }
+        next.resize(width: 96, height: 48, scale: 2, maximumFPS: 120)
+        next.setVisible(true)
+        var completions = recovered.makeAsyncIterator()
+        var replacementMarkers: [UInt64: UInt64] = [:]
+        while let (serial, revision) = await completions.next() {
+            #expect(replacementMarkers.updateValue(revision, forKey: serial) == nil)
+            if revision > firstRevision { break }
+        }
+        next.detach()
         services.invalidate()
         await withCheckedContinuation { continuation in
             services.whenStopped { continuation.resume() }
         }
         #expect(received == 3)
         let usage = output.gate.usage
+        probe.markers.continuation.finish()
+        while let (serial, revision) = await markers.next() {
+            #expect(retired.updateValue(revision, forKey: serial) == nil)
+        }
+        completion.finish()
+        while let (serial, revision) = await completions.next() {
+            #expect(replacementMarkers.updateValue(revision, forKey: serial) == nil)
+        }
+        #expect(retired.values.allSatisfy { $0 == firstRevision })
+        #expect(replacementMarkers.values.contains { $0 > firstRevision })
+        let final = next.gate.usage
+        #expect(Set(replacementMarkers.keys) == Set(1..<(final.submitted + 1)))
+        #expect(final.completed == final.submitted)
+        #expect(final.outstanding == 0)
+        #expect(Set(retired.keys) == Set(1...usage.submitted))
         #expect(usage.completed == usage.submitted)
+        #expect(usage.outstanding == 0)
+        #expect(probe.recording && probe.retirement)
         #expect(usage.failed == 0)
     }
 }

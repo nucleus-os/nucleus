@@ -92,10 +92,14 @@ package final class MacApplicationServices {
             })
     }
 
-    package func makeOutput(id: UInt64, layer: CAMetalLayer) -> (any MacWindowOutput)? {
+    package func makeOutput(
+        id: UInt64, layer: CAMetalLayer,
+        observe: (@Sendable (MacTickGate.Stage) -> Void)? = nil
+    ) -> (any MacWindowOutput)? {
         guard executor.reserveWindow(id) else { return nil }
         return MacOutput(
-            id: id, layer: layer, device: externalImages.device, services: self, executor: executor)
+            id: id, layer: layer, device: externalImages.device, services: self, executor: executor,
+            observe: observe)
     }
 
     func remove(_ id: UInt64) {

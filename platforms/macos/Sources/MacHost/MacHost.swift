@@ -69,7 +69,7 @@ final class NucleusMacHost: PlatformAppHost {
                 scene: scene,
                 window: window,
                 outputID: outputID,
-                makeOutput: services.makeOutput)
+                makeOutput: { services.makeOutput(id: $0, layer: $1) })
         else {
             throw .presentationFailed("Metal output capacity exhausted")
         }
