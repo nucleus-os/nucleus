@@ -162,14 +162,18 @@ product jobs and its reproduction. A job waits only for jobs of its own
 chain and for the shared gates. `qualify` follows every chain and judges
 the release for every platform once.
 
-- `collider (ubuntu-26.04)` and `collider (xcode-27)` run the race suite and
-  check the launcher, one job for each role the plan leaves running. Each
-  reports its runner against its role. A test acquires nothing and skips
+- Collider checks run the Go suite and check the launcher on each selected
+  role. Linux and macOS enable the race detector. Windows gives the C
+  compiler to isolated build actions only. Its job reports the five
+  slowest tests in each of `catalog`, `framework` and `winroot` from the
+  same Go test event stream. Package runs overlap and subtest times are
+  included in their parents. Each job reports its runner against its role.
+  A test acquires nothing and skips
   without the tree it reads, as on a host that has built nothing yet, so
   the Linux job first assembles the role's trees with
   `collider environment provision`. No test assembles one: under the race
-  detector unpacking the toolchain alone outlasts a test's bound. Each job
-  reports the disk it leaves free. Reuse compiled packages.
+  detector unpacking the toolchain alone outlasts a test's bound. The Linux
+  job reports the disk it leaves free. Reuse compiled packages.
   Force a fresh test run with `-count=1` because Git reads checkout
   inputs and the compiler and editor run outside the Go test process.
 - `linux-role` supplies the prepared role to CI and reproduction.
@@ -723,6 +727,13 @@ A defect that escapes to a session gets a test in the lowest tier that
 reproduces it, written to fail with the defect put back.
 
 ## Actions cache
+
+Restore the Windows Go cache before `collider setup --install`, which
+builds Collider to acquire and verify Swift. Keep the installed Swift
+tree out of Actions cache. The pinned 6.4.4 installer alone would consume
+about a fifth of the repository budget and still require installation.
+Reconsider caching the digest-verified download if the budget grows or
+the installer shrinks and a restore beats the download.
 
 The repository's Actions cache, 10 GB evicted least recently used, holds
 each OS's Go toolchain, module, and build cache, one entry per `go.sum`,

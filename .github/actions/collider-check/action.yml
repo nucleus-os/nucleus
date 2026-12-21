@@ -12,8 +12,6 @@ runs:
       if: runner.os == 'Linux'
     - uses: ./.github/actions/select-xcode
       if: runner.os == 'macOS'
-    - uses: ./.github/actions/windows-role
-      if: runner.os == 'Windows'
     # The check job keeps its own cache: its race-instrumented test builds
     # would otherwise lose the shared key to the faster chain jobs. The key
     # follows the module's dependencies only: Go's build cache reuses what
@@ -33,6 +31,10 @@ runs:
         key: go-check-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}
         restore-keys: |
           go-check-${{ runner.os }}-${{ runner.arch }}-
+    # Windows setup builds Collider to install Swift. Give that first
+    # invocation the restored toolchain, module downloads and Go objects.
+    - uses: ./.github/actions/windows-role
+      if: runner.os == 'Windows'
     - name: Run the tests and compare the runner
       shell: bash
       run: |
@@ -50,11 +52,25 @@ runs:
         fi
         # The race detector needs a C compiler, which the Windows role
         # gives its actions and not Go.
-        race=(-race)
         if [[ "$RUNNER_OS" == Windows ]]; then
-          race=()
+          # Go runs packages concurrently. Attribute time to individual
+          # tests in the same run, without serializing or repeating them.
+          events="$RUNNER_TEMP/collider-tests.jsonl"
+          tools/collider --go-tool test -json -count=1 ./... |
+            tee "$events" | jq -j --unbuffered 'select(.Output) | .Output'
+          {
+            echo '### Slowest Windows Collider tests by package'
+            jq -sr '
+              map(select(.Action == "pass" and .Test and
+                (.Package | test("/internal/(catalog|framework|winroot)$"))))
+              | group_by(.Package)[]
+              | sort_by(-.Elapsed)[:5][]
+              | "- \(.Package | split("/") | last) / \(.Test) — \(.Elapsed)s"
+            ' "$events"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+        else
+          tools/collider --go-tool test -race -count=1 ./...
         fi
-        tools/collider --go-tool test "${race[@]}" -count=1 ./...
         # Setup reports this runner against its role from a subdirectory.
         (cd collider/cmd && ../../tools/collider setup)
         # The trees are the largest thing this job puts on the runner.
