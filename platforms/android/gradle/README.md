@@ -18,6 +18,12 @@ Set `window.setDecorFitsSystemWindows(false)` before installing the
 surface fixed when the keyboard opens. Place controls using the scene's
 insets. Keep diagnostic messages in logcat.
 
+This Gradle project uses the qualification bindings. The separate
+`android.sdk` native library uses the application bindings and enters
+the consumer's generated function on the UI looper at runtime start.
+The qualification AAR calls methods absent from those bindings and
+cannot package the independent consumer.
+
 The qualification APK links Cape Solis and Color Switch against one host.
 Call `view.host().selectApplication(name, validation)` before attaching the
 view. The smoke activity defaults to `CapeSolis` and accepts `ColorSwitch`

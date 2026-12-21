@@ -1,6 +1,6 @@
 internal import NucleusPresentation
 
-// Runtime lifecycle + smoke/verification hashes.
+// Runtime lifecycle.
 //
 // The renderer is owned by value, embedded as a struct field.
 
@@ -111,40 +111,6 @@ struct AndroidRuntimeHost {
         attached = false
         detach_count &+= 1
         return true
-    }
-
-    func smokeValue() -> Int32 {
-        var hash: UInt32 = 2_166_136_261
-        hash = nucMix(hash, attached ? 1 : 0)
-        hash = nucMix(hash, started ? 1 : 0)
-        hash = nucMixU64(hash, attach_count)
-        hash = nucMixU64(hash, start_count)
-        hash = nucMixU64(hash, frame_count)
-        hash = nucMixU64(hash, drained_event_count)
-        hash = nucMixU64(hash, stop_count)
-        hash = nucMixU64(hash, detach_count)
-        hash = nucMixU64(hash, snapshot.surface_generation)
-        hash = nucMix(hash, snapshot.queued_events)
-        hash = nucMix(hash, last_event_hash)
-        hash = nucMix(hash, UInt32(bitPattern: renderer.smokeValue()))
-        return Int32(hash & 0x7fff_ffff)
-    }
-
-    func verificationValue() -> Int32 {
-        var hash: UInt32 = 2_166_136_261
-        hash = nucMix(hash, snapshot.platform_configured ? 1 : 0)
-        hash = nucMix(hash, snapshot.asset_provider_available ? 1 : 0)
-        hash = nucMix(hash, renderer.surface_available_at_attach ? 1 : 0)
-        hash = nucMixU64(hash, attach_count)
-        hash = nucMixU64(hash, frame_count)
-        hash = nucMixU64(hash, drained_event_count)
-        hash = nucMix(hash, last_event_hash)
-        hash = nucMix(hash, UInt32(bitPattern: renderer.smokeValue()))
-        return Int32(hash & 0x7fff_ffff)
-    }
-
-    func renderSmokeValue() -> Int32 {
-        return renderer.smokeValue()
     }
 
     func renderStatusCode() -> Int32 {

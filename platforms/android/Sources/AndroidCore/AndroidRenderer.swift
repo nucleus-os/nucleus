@@ -109,7 +109,6 @@ struct AndroidRenderer {
     private func installSurface() {
         channel.install(surface, scale: scale, cache: cacheDirectory) { hasApplication in
             if hasApplication {
-                MainActor.assumeIsolated { [scene, channel] in scene.start(channel) }
                 return nil
             }
             var tree = LayerTree()
@@ -164,8 +163,13 @@ struct AndroidRenderer {
         }
     }
 
+    func startApplication() -> Bool {
+        guard channel.registration != nil else { return true }
+        return MainActor.assumeIsolated { [scene, channel] in scene.start(channel) }
+    }
+
     mutating func start() -> Bool {
-        if !attached { return false }
+        guard attached else { return false }
         started = true
         installSurface()
         start_count &+= 1
@@ -233,24 +237,4 @@ struct AndroidRenderer {
         return last_render_status.rawValue
     }
 
-    func smokeValue() -> Int32 {
-        var hash: UInt32 = 2_166_136_261
-        hash = nucMix(hash, attached ? 1 : 0)
-        hash = nucMix(hash, started ? 1 : 0)
-        hash = nucMix(hash, surface_available_at_attach ? 1 : 0)
-        hash = nucMix(hash, asset_provider_available_at_attach ? 1 : 0)
-        hash = nucMix(hash, UInt32(bitPattern: surface.width))
-        hash = nucMix(hash, UInt32(bitPattern: surface.height))
-        hash = nucMixU64(hash, surface.generation)
-        hash = nucMixU64(hash, frame_count)
-        hash = nucMixU64(hash, drained_event_count)
-        hash = nucMix(hash, last_event_hash)
-        hash = nucMixU64(hash, render_attempt_count)
-        hash = nucMixU64(hash, render_post_count)
-        hash = nucMixU64(hash, render_failure_count)
-        hash = nucMix(hash, UInt32(bitPattern: last_render_status.rawValue))
-        hash = nucMix(hash, UInt32(bitPattern: last_buffer_width))
-        hash = nucMix(hash, UInt32(bitPattern: last_buffer_height))
-        return Int32(hash & 0x7fff_ffff)
-    }
 }

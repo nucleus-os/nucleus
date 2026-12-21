@@ -9,7 +9,7 @@ internal import RenderModel
 /// ANativeWindow references may cross threads. Configuration is immutable.
 /// The UI drops its reference immediately on replacement. A request keeps
 /// the old one alive independently until the render owner releases it.
-@safe private final class WindowLease: @unchecked Sendable {
+@safe final class WindowLease: @unchecked Sendable {
     let window: UnsafeMutableRawPointer
     let width, height: Int32
     let scale: Double
@@ -30,11 +30,11 @@ internal import RenderModel
     deinit { unsafe nucleus_android_window_release(window) }
 }
 
-fileprivate enum ReferenceHold: Int32, Sendable {
+enum ReferenceHold: Int32, Sendable {
     case queued, submitted, presented
 }
 
-private enum ReferenceStall: Int32, Sendable {
+enum ReferenceStall: Int32, Sendable {
     case none, ui, recording, retirement
 }
 
@@ -45,7 +45,7 @@ private struct FrameRequest: Sendable {
     let lease: WindowLease
     let publication: ScenePublication
     let stall: ReferenceStall
-    let probe: Bool
+    let checkpoint: AndroidRenderChannel.Checkpoint?
 }
 
 struct AndroidRenderReport: Sendable {
@@ -75,12 +75,15 @@ struct AndroidRenderReport: Sendable {
 /// One replaceable configuration and one cumulative reply. No lock spans
 /// a device call, callback, or window release.
 package final class AndroidRenderChannel: Sendable {
-    private struct State: Sendable {
+    typealias Checkpoint = @Sendable (AndroidRenderChannel, Int64, ReferenceHold) -> Bool
+
+    struct State: Sendable {
         var generation: Int64 = 0
         var lease: WindowLease?
         var publication: ScenePublication?
         var report = AndroidRenderReport()
-        var registration: AndroidRegistration?
+        var registration = AndroidRegistration.initial
+        var checkpoint: Checkpoint?
         var reference: Bool { registration?.probe != nil }
         var validation = false
         var interruptFirstSubmission = false
@@ -99,114 +102,14 @@ package final class AndroidRenderChannel: Sendable {
         wake?.signalRenderWork()
     }
 
-    private let state = Lock(State())
-    fileprivate let uiThread = nucleus_android_current_thread_id()
+    let state = Lock(State())
+    let uiThread = nucleus_android_current_thread_id()
     package var generation: Int64 { state.withLock { $0.lease == nil ? 0 : $0.generation } }
     package var postedGeneration: Int64 {
         state.withLock { $0.lease != nil && $0.report.submitted ? $0.generation : 0 }
     }
 
     var report: AndroidRenderReport { state.withLock { $0.report } }
-
-    package func selectApplication(_ name: String, validation: Bool) -> Int32 {
-        guard let registration = AndroidRegistration.lookup(name) else { return -1 }
-        let notify = AndroidRenderWakeSink()
-        return state.withLock {
-            guard $0.generation == 0, $0.registration == nil else { return -1 }
-            $0.registration = registration
-            $0.validation = validation
-            $0.interruptFirstSubmission = $0.reference
-            $0.notifyUI = notify
-            return notify.descriptor
-        }
-    }
-
-    // Advance only the selected owner to its barrier. Choreographer and
-    // lifecycle delivery stay live even when no recording can proceed.
-    package func referenceStall(_ stage: Int32) -> Bool {
-        precondition(nucleus_android_current_thread_id() == uiThread)
-        guard let mode = ReferenceStall(rawValue: stage) else { return false }
-        let wake = state.withLock { state -> AndroidRenderWakeSink? in
-            guard state.reference, let lease = state.lease, !state.interruptFirstSubmission,
-                state.surfaceLoss == nil, state.barrier == nil,
-                (state.stall == .none) != (mode == .none)
-            else { return nil }
-            state.stall = mode
-            state.report.frozen = false
-            if mode == .none {
-                state.report.recovery = state.report.published
-            } else {
-                state.report.heldRevision = 0
-                state.report.replacements = 0
-                state.report.samples = 0
-                state.report.recovery = 0
-                state.report.recovered = 0
-            }
-            return lease.wake
-        }
-        wake?.signalRenderWork()
-        return wake != nil
-    }
-
-    package func armSurfaceLoss(_ stage: Int32) -> Bool {
-        precondition(nucleus_android_current_thread_id() == uiThread)
-        guard let hold = ReferenceHold(rawValue: stage) else { return false }
-        return state.withLock {
-            guard $0.reference, $0.lease != nil, !$0.interruptFirstSubmission, $0.stall == .none,
-                $0.surfaceLoss == nil, $0.barrier == nil
-            else { return false }
-            $0.surfaceLoss = hold
-            return true
-        }
-    }
-
-    // Only the smoke scene installs these holds. The UI never waits. Give
-    // each hold its own descriptor so a late signal cannot release the next.
-    fileprivate func holdReferenceFrame(_ generation: Int64, at stage: ReferenceHold) {
-        let barrier = AndroidRenderWakeSink()
-        let notify = state.withLock { state -> AndroidRenderWakeSink? in
-            guard state.generation == generation,
-                state.surfaceLoss == stage
-                    || (state.interruptFirstSubmission
-                        && (stage == .submitted || (stage == .queued && !state.recordingChecked)))
-            else { return nil }
-            state.barrier = barrier
-            state.recordingChecked = true
-            return state.notifyUI
-        }
-        guard let notify else { return }
-        notify.signalRenderWork()
-        var descriptor = pollfd(fd: barrier.descriptor, events: Int16(POLLIN), revents: 0)
-        var result: Int32
-        repeat {
-            result = unsafe poll(&descriptor, 1, 10_000)
-        } while result < 0 && errno == EINTR
-        precondition(result == 1 && barrier.isPending, "reference frame missed UI input")
-    }
-
-    package var referenceHeld: Bool { state.withLock { $0.barrier != nil } }
-
-    package func releaseReferenceFrame() {
-        precondition(nucleus_android_current_thread_id() == uiThread)
-        let barrier = state.withLock { state in
-            defer { state.barrier = nil }
-            return state.barrier
-        }
-        barrier?.signalRenderWork()
-    }
-
-    // The qualification scene loses its first device after real GPU
-    // submission. Exercise discard and recreation without a driver reset.
-    fileprivate func acceptSubmission(_ generation: Int64) -> Bool {
-        state.withLock {
-            guard $0.generation == generation else { return false }
-            if $0.interruptFirstSubmission {
-                $0.interruptFirstSubmission = false
-                return false
-            }
-            return true
-        }
-    }
 
     var registration: AndroidRegistration? { state.withLock { $0.registration } }
     fileprivate var validates: Bool { state.withLock { $0.validation } }
@@ -303,7 +206,9 @@ package final class AndroidRenderChannel: Sendable {
             return FrameRequest(
                 id: $0.report.attempts + 1, generation: generation,
                 target: target, lease: lease, publication: publication,
-                stall: $0.stall, probe: $0.interruptFirstSubmission || $0.surfaceLoss != nil)
+                stall: $0.stall,
+                checkpoint: $0.interruptFirstSubmission || $0.surfaceLoss != nil
+                    ? $0.checkpoint : nil)
         }
     }
 
@@ -409,20 +314,20 @@ package final class AndroidRenderOwner {
                 reference: lease.reference, validation: channel.validates,
                 resourceHost: channel.resources, asyncRenderWakeSink: wake)
         }
-        if request.probe { channel.holdReferenceFrame(generation, at: .queued) }
+        _ = request.checkpoint?(channel, generation, .queued)
         let result =
             engine?.frame(
                 width: lease.width, height: lease.height, scale: lease.scale,
                 generation: UInt64(generation), target: target.presentationNanoseconds,
                 publication: request.publication, holdRetirement: request.stall == .retirement,
                 current: { [channel, generation] in channel.generation == generation },
-                acceptSubmission: { [channel, generation, probe = request.probe] in
-                    if probe { channel.holdReferenceFrame(generation, at: .submitted) }
-                    return channel.acceptSubmission(generation)
+                acceptSubmission: { [channel, generation, checkpoint = request.checkpoint] in
+                    checkpoint?(channel, generation, .submitted)
+                        ?? (channel.generation == generation)
                 })
             ?? .failed(.unavailable)
-        if request.probe, case .submitted = result {
-            channel.holdReferenceFrame(generation, at: .presented)
+        if case .submitted = result {
+            _ = request.checkpoint?(channel, generation, .presented)
         }
         let deliverSettlement = channel.finish(
             request, result, width: engine?.lastExtentWidth ?? 0,

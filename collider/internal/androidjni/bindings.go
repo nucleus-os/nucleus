@@ -53,8 +53,10 @@ func Bindings(source, name, generator string) task.Task {
 				return nil, err
 			}
 			stage := filepath.Join(directory, "stage")
-			if err := chain.extract(ctx, env, name, source, directory, products, stage); err != nil {
-				return nil, err
+			for _, assembly := range []string{"Application", "Qualification"} {
+				if err := chain.extract(ctx, env, name, source, directory, products, stage, assembly); err != nil {
+					return nil, err
+				}
 			}
 			if err := swiftpmstage.CopyTree(filepath.Join(env.Workspace, jniCore, "Sources", "CSwiftJavaJNI", "include"), filepath.Join(stage, "modules", "CSwiftJavaJNI")); err != nil {
 				return nil, err
@@ -68,20 +70,26 @@ func Bindings(source, name, generator string) task.Task {
 	})
 }
 
-func (chain toolchain) extract(ctx context.Context, env *task.Env, name, source, directory, products, stage string) error {
-	input := filepath.Join(directory, "jni")
+func (chain toolchain) extract(ctx context.Context, env *task.Env, name, source, directory, products, stage, assembly string) error {
+	input := filepath.Join(directory, assembly)
+	if assembly == "Application" {
+		stage = filepath.Join(stage, "application")
+	}
 	files, err := identity.GitSources(ctx, env.Workspace, []string{source})
 	if err != nil {
 		return err
 	}
 	for _, file := range files {
 		// Raw JNI entry points already have C linkage. Extract only the Swift facades.
-		if filepath.Base(file.Path) == "AndroidJNI.swift" {
+		if filepath.Base(file.Path) == "AndroidJNI.swift" || filepath.Base(file.Path) == "Smoke.swift" || filepath.Base(file.Path) == "Load.swift" {
 			continue
 		}
 		relative, err := filepath.Rel(source, file.Path)
 		if err != nil {
 			return err
+		}
+		if !Included(relative, assembly == "Application") {
+			continue
 		}
 		if err := swiftpmstage.CopyFile(filepath.Join(env.Workspace, file.Path), filepath.Join(input, relative), 0644); err != nil {
 			return err
@@ -94,6 +102,15 @@ func (chain toolchain) extract(ctx context.Context, env *task.Env, name, source,
 		args = append(args, "--depends-on", module+"="+filepath.Join(path, "swift-java.config")+","+path)
 	}
 	return env.Execute(ctx, []task.Action{{
-		Name: name + ".extract", Command: chain.Command(filepath.Join(products, "swift-java"), env.Workspace, args...),
+		Name: name + ".extract." + assembly, Command: chain.Command(filepath.Join(products, "swift-java"), env.Workspace, args...),
 	}})
+}
+
+// Included selects the same assembly sources for jextract and SwiftPM.
+func Included(relative string, application bool) bool {
+	dir := filepath.Base(filepath.Dir(relative))
+	if application {
+		return dir != "Qualification"
+	}
+	return dir != "Application"
 }

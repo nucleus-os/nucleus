@@ -24,8 +24,9 @@ package final class AndroidApplication: PlatformAppHost {
     private var dirty = true
     private var generation: Int64 = 0
 
-    package init<A: App>(
-        _ app: A.Type, resources: SwiftResourceHost, wake: @escaping @Sendable () -> Void
+    package init(
+        entry: @MainActor () -> Void, resources: SwiftResourceHost,
+        wake: @escaping @Sendable () -> Void
     ) throws {
         resourceHost = resources
         store = RetainedTreeStore(resourceHost: resources)
@@ -35,7 +36,7 @@ package final class AndroidApplication: PlatformAppHost {
         guard SkiaTextLayoutBackend.install(in: textSystem) else {
             throw PlatformAppHostError.presentationFailed("Android text backend unavailable")
         }
-        try NucleusAppRuntime.start(app, on: self)
+        try NucleusAppRuntime.enter(on: self, entry)
     }
 
     package func makeContext(for request: ScenePresentationRequest)

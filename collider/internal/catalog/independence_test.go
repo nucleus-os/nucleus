@@ -186,6 +186,8 @@ func checkIndependentEdits(t *testing.T, baseline explain.Set) {
 		{"platforms/android/Package.resolved", []string{"android.generator", "android.bindings", android, "android.project"}, []string{"skia.prebuilt.android-arm64"}, false},
 		{"platforms/android/Sources/CapeSolis/CapeGuide.swift", []string{android, "android.project"}, []string{"android.sdk", "test.android-sdk" + linux, "android.bindings"}, false},
 		{"collider/internal/android/testdata/consumer/Sources/Probe/Probe.swift", []string{"test.android-sdk" + linux}, []string{"android.sdk", android, "android.project"}, false},
+		{"platforms/android/Sources/AndroidCore/Qualification/Controls.swift", []string{android, "android.project"}, []string{"android.sdk", "test.android-sdk" + linux, "android.bindings"}, false},
+		{"platforms/android/Sources/AndroidCore/Application/Entry.swift", []string{"android.sdk", "test.android-sdk" + linux}, []string{android, "android.project", "android.bindings"}, false},
 		{"platforms/android/Sources/AndroidCore/AndroidHostCore.swift", []string{android, "android.project", "android.sdk", "test.android-sdk" + linux}, []string{"android.bindings", "android.generator", "runtime" + linux}, false},
 		{"platforms/linux/system/Sources/LinuxReactor/LinuxHostReactor.swift",
 			[]string{"runtime" + linux, "shell.runtime" + linux, "test.LinuxReactorTests" + linux},

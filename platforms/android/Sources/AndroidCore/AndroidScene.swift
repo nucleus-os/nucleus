@@ -1,35 +1,17 @@
 internal import AndroidC
 internal import AndroidPresentation
-package import NucleusApp
 package import NucleusUI
 internal import NucleusPresentation
 internal import RenderModel
 
-internal import NucleusSynchronization
-
 package struct AndroidRegistration: Sendable {
     package typealias Probe = @MainActor @Sendable (View?, TextField?) -> (Int64, UInt64, Bool)
-    let resolve: @MainActor @Sendable () -> any App.Type
+    let entry: @MainActor @Sendable () -> Void
     let probe: Probe?
 
-    package init(_ resolve: @escaping @MainActor @Sendable () -> any App.Type, probe: Probe? = nil)
-    {
-        self.resolve = resolve
+    package init(_ entry: @escaping @MainActor @Sendable () -> Void, probe: Probe? = nil) {
+        self.entry = entry
         self.probe = probe
-    }
-
-    private static let applications = Lock<[String: AndroidRegistration]>([:])
-
-    package static func install(_ entries: [String: AndroidRegistration]) {
-        applications.withLock {
-            precondition(
-                $0.isEmpty && !entries.isEmpty, "Missing or duplicate application registration")
-            $0 = entries
-        }
-    }
-
-    static func lookup(_ name: String) -> AndroidRegistration? {
-        applications.withLock { $0[name] }
     }
 }
 
@@ -44,24 +26,26 @@ final class AndroidScene {
 
     nonisolated init() {}
 
-    func start(_ channel: AndroidRenderChannel) {
-        guard !launched, !closed, let registration = channel.registration else { return }
+    func start(_ channel: AndroidRenderChannel) -> Bool {
+        guard !closed else { return false }
+        guard !launched else { return application != nil }
+        guard let registration = channel.registration else { return false }
         launched = true
-        precondition(Self.mainQueue == 1)
-        let uiThread = nucleus_android_current_thread_id()
-        Task { @MainActor [weak self, channel] in
-            precondition(nucleus_android_current_thread_id() == uiThread)
-            guard let self, !closed else { return }
-            do {
-                application = try AndroidApplication(
-                    registration.resolve(), resources: channel.resources
-                ) { [weak channel] in
-                    channel?.requestFrame()
-                }
-                channel.requestFrame()
-            } catch {
-                preconditionFailure("Android application launch failed: \(error)")
+        guard Self.mainQueue == 1 else { return false }
+        do {
+            let host = try AndroidApplication(
+                entry: registration.entry, resources: channel.resources
+            ) {
+                [weak channel] in channel?.requestFrame()
             }
+            guard !closed else {
+                host.close()
+                return false
+            }
+            application = host
+            return true
+        } catch {
+            return false
         }
     }
 

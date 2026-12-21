@@ -15,6 +15,9 @@
 extern "C" {
 #endif
 
+// Implemented by the generated source in the application module.
+void nucleus_application_main(void);
+
 // Register the process main dispatch queue on Android's UI looper.
 int nucleus_android_install_main_queue(void);
 

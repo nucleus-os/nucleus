@@ -1,8 +1,8 @@
 # Android SDK and samples plan
 
 Status: active. Phase 1 passed with two linked consumers. Phase 2 verified
-shared runtime loading and isolated imports from the native archive build.
-Separating qualification hooks and registering the consumer app remain open. The
+shared runtime loading, isolated registration and the native consumer link.
+Packaging the application bindings in a matching AAR is next. The
 published Swift SDK serves macOS and Linux today. Standalone Android
 builds and the commands below are planned.
 
@@ -92,12 +92,10 @@ packages the final library in the application. The reusable AAR contains
 no application library or native runtime. Editing Swift application code
 must leave the archive, bindings and AAR reusable.
 
-The [current host](../../collider/internal/android/host.go) still compiles
-both applications in one SwiftPM package. A second Swift package cannot
-call the generated package-visible factory in the first. A separate
-application shared library would also need an exported Swift host ABI
-and rules for distributing type metadata across libraries. Keep that
-boundary at the final static link.
+The [qualification host](../../collider/internal/android/host.go) compiles
+two applications in one SwiftPM package. Only that assembly selects by name.
+The SDK assembly calls a single app-owned symbol in the same linked image.
+No Swift host ABI crosses a shared library boundary.
 
 ### Prove one runtime first
 
@@ -127,57 +125,33 @@ conflicting transitive providers. This checks the in-tree build only.
 
 ### Compile the SDK and register the app
 
-The internal `android.sdk` candidate excludes AndroidDeployment and both
-application targets. A clean SwiftPM consumer compiled in debug and
-release with the 12 public textual interfaces and no producer modules,
-headers or plugins. `collider test android-sdk.linux-x86_64` linked both
-arm64 libraries with section garbage collection and verified the app entry,
-JNI thunks, shared runtime, search paths and 16 KiB load alignment. The
-probe retains the entire SDK archive at link input. Replace that with the
-explicit JNI roots in step 5. The archive still includes qualification hooks inside
-AndroidCore and AndroidJNI. Keep it internal until those hooks are
-separate and a consumer can register and launch its own application.
+The internal `android.sdk` archive contains the Nucleus and AndroidJNI
+implementation closure and reachable Skia members. Its 12 public interfaces
+come from Nucleus alone. The [binding generator](../../collider/internal/androidjni/bindings.go)
+and SwiftPM select the same application sources. The qualification assembly
+alone adds the app selector, diagnostic probes, smoke reads, submission
+interruptions and input barriers. It shares the production launch path.
 
-1. Derive the implementation closure from `Nucleus`, the production Android
-   host and JNI roots. Include the generated Swift thunks, platform bridges,
-   renderer, Skia and required native objects once. Keep SwiftJava as the
-   shared dependency proved above. Separate qualification entry points,
-   probes, injected failures and assets at their source. Build the internal
-   test assembly against the same production host. Exclude the current
-   [two-app deployment](../../platforms/android/Sources/AndroidDeployment/AndroidDeployment.swift),
-   test keys and validation layers from the distributed inputs.
-2. Use [the SDK archive rules](../../collider/internal/sdkarchive/collect.go)
-   for object ownership and public interface placement. Generate the
-   application import surface from the Android `Nucleus` product. The
-   current `collider graph Nucleus --platform android` has 12 public
-   modules. The deployment graph has 15. Host reachability alone grants
-   no consumer import. Enable library evolution where required to emit
-   and verify textual interfaces. Rebuild their import closure with an
-   empty module cache and only the staged headers and module maps.
-   Reject private Swift imports, absolute checkout paths and reliance on
-   compiler plugins from the producer. Prove the Android SwiftPM search
-   paths with the pinned compiler before selecting a binary container.
-3. Replace package-to-package registration with one generated link symbol.
-   Compile a small Swift file **in the consumer module** so it can name
-   the internal `@main` type. Its no-argument C entry calls the existing
-   [App.main()](../../sdk/Sources/Nucleus/Nucleus.swift) on the UI actor.
-   The native host references that symbol directly. Require exactly one
-   entry and diagnose zero or multiple candidates before linking. Keep
-   Swift type metadata, closures, host pointers and JNI handles out of
-   this call. Generate no application source edits or public registration API.
-4. Scope the returning launch to one host. Prepare the host on the UI
-   looper, enter the generated function synchronously and route
-   `App.main()` to [the throwing start path](../../frameworks/application/Sources/NucleusApp/PlatformAppHost.swift).
-   Consume the pending host before constructing the app, clear it on
-   every exit and propagate errors to the initiating host. Reject reentry
-   and missing launch. Test two live hosts, replacement and close during
-   delivery. Keep application construction out of `JNI_OnLoad`.
-5. Drive the final shared link with the pinned Swift driver and LLD.
-   Supply the archive, Swift autolink inputs, C++ and system dependencies
-   and explicit roots for JNI methods reached only by name. Keep the app
-   entry local to the linked image. Verify the final export set and one
-   owner for Nucleus metadata. Test section garbage collection in release
-   and debug builds. No downstream build runs jextract or recompiles Skia.
+The [consumer fixture](../../collider/internal/android/consumer.go) generates
+a no-argument C entry in the app module. It calls the internal app type's
+`main()` on the UI actor. Check both the Swift entry and the generated
+entry for missing or duplicate definitions before linking. Swift and LLD
+link the app and SDK archives with section garbage collection. An explicit
+list roots JNI functions reached only by name. Only JNI exports leave the
+shared image. The [launch scope](../frameworks/application-framework-architecture.md#returning-application-launch)
+consumes the host before constructing the app. The JVM load hook only
+negotiates the JNI version.
+
+**Native checks passed.** `collider test android-sdk.linux-x86_64`
+compiled and linked debug and release consumers without checkout access,
+binary producer modules, jextract or a Skia rebuild. It checked the local
+app entry, JNI exports, shared runtime, search paths and 16 KiB alignment.
+Linux and macOS AppTests covered independent hosts, reentry, missing and
+duplicate launches, failure propagation and teardown. The Android 17
+emulator passed both qualification apps through cold launch, input,
+pause, resume and replacement using the returning entry. The isolated
+consumer still needs its own APK and the window and rotation checks
+in [application navigation Phase 1](../frameworks/application-navigation-plan.md#phase-1--preserve-the-host-boundary).
 
 ### Isolate the consumer build
 

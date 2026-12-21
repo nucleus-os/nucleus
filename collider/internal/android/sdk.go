@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
@@ -36,6 +38,23 @@ func stageSDK(ctx context.Context, env *task.Env, graph framework.Graph, b andro
 	if err != nil {
 		return nil, err
 	}
+	// JNI methods have no native callers. Root exactly the methods that
+	// Java resolves by name and keep Swift implementation symbols local.
+	var roots []string
+	for _, object := range objects {
+		for symbol := range object.Defined {
+			if symbol == "JNI_OnLoad" || strings.HasPrefix(symbol, "Java_dev_nucleus_android_") {
+				roots = append(roots, "EXTERN("+symbol+")")
+			}
+		}
+	}
+	slices.Sort(roots)
+	if err := os.WriteFile(filepath.Join(stage, "JNI.ld"), []byte(strings.Join(roots, "\n")+"\n"), 0644); err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(stage, "JNI.exports"), []byte("{ global: JNI_OnLoad; Java_dev_nucleus_android_*; local: *; };\n"), 0644); err != nil {
+		return nil, err
+	}
 	selected, err := sdkarchive.WithSkia(objects, skia, sdkarchive.ReadELF)
 	if err != nil {
 		return nil, err
@@ -57,10 +76,6 @@ func stageSDK(ctx context.Context, env *task.Env, graph framework.Graph, b andro
 		return nil, err
 	}
 	if err := swiftpmstage.CopyFile(filepath.Join(b.bindings, bridgeSO), filepath.Join(stage, bridgeSO), 0644); err != nil {
-		return nil, err
-	}
-	extract := filepath.Join(filepath.Dir(b.compiler), "swift-autolink-extract")
-	if err := env.Execute(ctx, []task.Action{{Name: "android.sdk.autolink", Command: b.command(extract, stage, "libNucleus.a", "-o", "Nucleus.autolink")}}); err != nil {
 		return nil, err
 	}
 	output := filepath.Join(b.directory, "tree.tar")

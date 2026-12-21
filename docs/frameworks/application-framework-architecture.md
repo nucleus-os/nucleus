@@ -42,6 +42,16 @@ the [execution index](../README.md#active-execution-plans) for outstanding
 capabilities and proposed platforms. The [NitroUI integration](nitro-ui/nitro-ui-native-integration-plan.md)
 describes future mixed authoring over NucleusUI.
 
+### Returning application launch
+
+On Android the UI looper enters the consumer synchronously. The
+[launch scope](../../frameworks/application/Sources/NucleusApp/PlatformAppHost.swift)
+belongs to one host and consumes it before constructing the app. A nested
+entry cannot take that host. Missing, repeated or failed launch tears
+down the attempted scenes and returns the error to the initiating host.
+A later invocation can start an independent window. Surface replacement
+keeps the existing application and its root.
+
 ### Planned screen navigation
 
 The [application navigation plan](application-navigation-plan.md) places

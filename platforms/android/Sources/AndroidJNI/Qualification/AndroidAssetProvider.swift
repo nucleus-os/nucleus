@@ -1,4 +1,4 @@
-// Asset checksum + path validation.
+// Qualification asset checksum and path validation.
 //
 // The raw NUL-terminated path pointer is passed straight through to
 // `nucleus_android_asset_open`. The djb2-ish checksum and path normalization

@@ -17,16 +17,12 @@
 
 import AndroidC
 
-public enum NucleusAndroidSmoke {
-    public static let linkedMarker: Int32 = 4
-}
-
 package let JNI_VERSION_1_6: Int32 = 0x0001_0006
 private let JNI_TRUE: UInt8 = 1
 private let JNI_FALSE: UInt8 = 0
 
 // Mirror of the AndroidErrorCode raw values this layer sets (core is the source of truth).
-private enum JNIError {
+enum JNIError {
     static let surfaceNull: Int32 = 4
     static let surfaceAcquireFailed: Int32 = 5
     static let contextNull: Int32 = 8
@@ -50,25 +46,6 @@ private func registeredOwner(
         return nil
     }
     return host
-}
-
-func assetProviderErrorCode(_ error: Error) -> Int32 {
-    switch error {
-    case AssetReadError.pathRejected: return JNIError.assetPathRejected
-    case AssetReadError.openFailed: return JNIError.assetOpenFailed
-    case AssetReadError.readFailed: return JNIError.assetReadFailed
-    default: return JNIError.assetReadFailed
-    }
-}
-
-// MARK: - Load / smoke
-
-@c
-public func Java_dev_nucleus_android_NucleusNative_smokeValue(
-    _ env: UnsafeMutableRawPointer?,
-    _ clazz: UnsafeMutableRawPointer?
-) -> Int32 {
-    return 6400 + NucleusAndroidSmoke.linkedMarker
 }
 
 // MARK: - Configure (AssetManager → AAssetManager)

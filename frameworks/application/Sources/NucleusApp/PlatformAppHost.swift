@@ -137,6 +137,37 @@ extension PlatformAppHost {
 package enum NucleusAppRuntime {
     private static var installedHost: (any PlatformAppHost)?
 
+    // The consumer entry has C linkage and cannot return a Swift error. Keep
+    // its result in the synchronous calling scope, independent of installHost.
+    private final class Invocation {
+        var host: (any PlatformAppHost)?
+        var failure: (any Error)?
+
+        init(_ host: any PlatformAppHost) { self.host = host }
+    }
+
+    private static var invocation: Invocation?
+
+    package static func enter(on host: any PlatformAppHost, _ entry: @MainActor () -> Void) throws {
+        guard invocation == nil, !host.lifetime.started else {
+            throw PlatformAppHostError.alreadyLaunched
+        }
+        try host.lifetime.checkAttached()
+        let call = Invocation(host)
+        invocation = call
+        defer { invocation = nil }
+        entry()
+        if let failure = call.failure {
+            host.detach()
+            throw failure
+        }
+        guard call.host == nil else {
+            host.detach()
+            throw PlatformAppHostError.presentationFailed(
+                "Application entry did not call App.main()")
+        }
+    }
+
     /// Install the platform backend's host. Call once, before the app's `main()` runs
     /// (at the backend's bring-up). An installed host takes precedence over the
     /// platform's default host. The embedding owner retains it after launch.
@@ -152,6 +183,19 @@ package enum NucleusAppRuntime {
         _ appType: A.Type,
         defaultHost: () -> (any PlatformAppHost)? = { nil }
     ) {
+        if let call = invocation {
+            guard let host = call.host else {
+                call.failure = PlatformAppHostError.alreadyLaunched
+                return
+            }
+            call.host = nil
+            do {
+                try start(appType, on: host)
+            } catch {
+                call.failure = error
+            }
+            return
+        }
         guard let host = installedHost ?? defaultHost() else {
             writeStderr(
                 "NucleusApp: no PlatformAppHost available; refusing to build "

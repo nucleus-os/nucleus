@@ -816,18 +816,25 @@ in the generator key. A different host ABI requires its own executables.
 Keep the command, macro and SwiftExtract bundle together. The
 [`android.bindings`](../../collider/internal/androidjni/bindings.go) task
 reads that product by digest. The generator extracts JNI thunks and
-Java wrappers from the declared JNI inputs. Collider reuses its macro
+Java wrappers separately for the application and qualification assemblies.
+SwiftPM and jextract select the same source directories. The application
+omits the scenario selector, injected failures and diagnostic calls.
+Collider reuses its macro
 executable to cross-compile the SwiftJava modules and runtime with the
 Android Swift SDK. Only Android artifacts and generated sources enter
 the bindings tree.
 
 `android.sdk` builds a static SwiftPM product from Nucleus and AndroidJNI.
 It combines those objects with reachable Skia members in `libNucleus.a`
-and stages the public Nucleus interfaces, Swift autolink inputs and shared
-SwiftJava library. The [consumer test](../../collider/internal/android/consumer.go)
+and stages the public Nucleus interfaces, JNI link inputs and shared
+SwiftJava library. The Swift driver extracts autolink requirements from
+both archives. The [consumer test](../../collider/internal/android/consumer.go)
 mounts only the staged tree, pinned tools and an independent SwiftPM fixture.
-It compiles the app separately and links the arm64 library with Swift and
-LLD. SwiftPM's debug shared link embeds its local PackageFrameworks path.
+The generated Swift file calls the internal application's `main()` in its
+own module. The test checks the static app archive for one Swift entry
+and one C entry before linking with Swift and LLD. The SDK linker script
+roots JNI methods reached by name. The export map keeps the app entry
+and Swift implementation local to `libnucleus-android.so`. SwiftPM's debug shared link embeds its local PackageFrameworks path.
 The final link must keep runtime search paths relative to the library.
 
 `android.host` consumes the bindings tree and Android Skia,

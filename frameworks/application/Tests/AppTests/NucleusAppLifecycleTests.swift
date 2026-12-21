@@ -91,6 +91,42 @@ import Testing
         }
     }
 
+    @Test func returningEntryConsumesOnlyItsOwnHost() throws {
+        let first = InMemoryAppHost()
+        let second = InMemoryAppHost()
+        try NucleusAppRuntime.enter(on: first) {
+            #expect(throws: PlatformAppHostError.alreadyLaunched) {
+                try NucleusAppRuntime.enter(on: second) {}
+            }
+            NucleusAppRuntime.launch(ReturningApp.self)
+        }
+        try NucleusAppRuntime.enter(on: second) { NucleusAppRuntime.launch(ReturningApp.self) }
+        #expect(first.presentedScenes.count == 1)
+        #expect(second.presentedScenes.count == 1)
+        first.detach()
+        #expect(second.presentedScenes.count == 1)
+        second.detach()
+    }
+
+    @Test func returningEntryRejectsMissingRepeatedAndFailedLaunch() throws {
+        let missing = InMemoryAppHost()
+        #expect(throws: PlatformAppHostError.self) { try NucleusAppRuntime.enter(on: missing) {} }
+        #expect(missing.lifetime.isDetached)
+        let duplicate = InMemoryAppHost()
+        #expect(throws: PlatformAppHostError.alreadyLaunched) {
+            try NucleusAppRuntime.enter(on: duplicate) {
+                NucleusAppRuntime.launch(ReturningApp.self)
+                NucleusAppRuntime.launch(ReturningApp.self)
+            }
+        }
+        #expect(duplicate.presentedScenes.isEmpty)
+        let failed = InMemoryAppHost()
+        #expect(throws: Failure.rejected) {
+            try NucleusAppRuntime.enter(on: failed) { NucleusAppRuntime.launch(FailingApp.self) }
+        }
+        #expect(failed.lifetime.isDetached)
+    }
+
     @Test func aFailedSecondSceneTearsDownTheFirst() {
         let host = InMemoryAppHost()
         #expect(throws: Failure.rejected) {

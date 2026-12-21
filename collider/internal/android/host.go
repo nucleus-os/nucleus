@@ -184,9 +184,10 @@ func packageTask(graph framework.Graph, name, prebuilt, bindings string, roots [
 
 // hostPackage is the generated package the host builds.
 type hostPackage struct {
-	manifest string
-	entries  []string
-	sources  sdk.SourcePackage
+	application bool
+	manifest    string
+	entries     []string
+	sources     sdk.SourcePackage
 }
 
 // hostSources keys the generated manifest, destination sources and Kotlin contract.
@@ -199,8 +200,16 @@ func hostSources(ctx context.Context, env *task.Env, graph framework.Graph, root
 	if err != nil {
 		return hostPackage{}, nil, err
 	}
+	sources.Sources = slices.DeleteFunc(sources.Sources, func(file identity.Source) bool {
+		for _, module := range []string{"AndroidCore", androidjni.Module} {
+			if strings.HasPrefix(file.Path, graph.Module(module).Path+"/") {
+				return !androidjni.Included(file.Path, static)
+			}
+		}
+		return false
+	})
 	if static {
-		return hostPackage{manifest: manifest, sources: sources}, sources.Sources, nil
+		return hostPackage{application: true, manifest: manifest, sources: sources}, sources.Sources, nil
 	}
 	others, err := identity.GitSources(ctx, env.Workspace, []string{kotlinContract, "LICENSE", "third-party/swift-java", "third-party/swift-java-jni-core"})
 	if err != nil {
@@ -231,10 +240,13 @@ func (pkg hostPackage) stage(bindings, path string) error {
 	}
 	for _, entry := range pkg.entries {
 		name, app, _ := strings.Cut(entry, "=")
-		source := fmt.Sprintf("import Nucleus\npackage func registeredApplication() -> any App.Type { %s.self }\n", app)
+		source := fmt.Sprintf("import Nucleus\n@MainActor package func registeredApplication() { %s.main() }\n", app)
 		if err := os.WriteFile(filepath.Join(next, "Sources", name, "Registration.swift"), []byte(source), 0644); err != nil {
 			return err
 		}
+	}
+	if pkg.application {
+		bindings = filepath.Join(bindings, "application")
 	}
 	if err := swiftpmstage.CopyTree(filepath.Join(bindings, "swift"), filepath.Join(next, "Sources", androidjni.Module, "Generated")); err != nil {
 		return err

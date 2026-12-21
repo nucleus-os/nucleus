@@ -13,6 +13,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkarchive"
 	"github.com/nucleus-os/nucleus/collider/internal/swiftpmstage"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
@@ -57,7 +58,8 @@ func SDKConsumer(producer string) task.Task {
 				return nil, err
 			}
 			var actions []task.Action
-			var libraries []string
+			var libraries, archives []string
+			var links []task.Action
 			for _, configuration := range []string{"Debug", "Release"} {
 				mode := strings.ToLower(configuration)
 				project := filepath.Join(dir, mode)
@@ -70,7 +72,14 @@ func SDKConsumer(producer string) task.Task {
 						return nil, err
 					}
 				}
-				libraries = append(libraries, filepath.Join(project, "libProbe.so"))
+				entry := filepath.Join(project, "Sources", "Probe", "NucleusEntry.swift")
+				if err := os.WriteFile(entry, []byte(`import Nucleus
+@MainActor @c(nucleus_application_main)
+func nucleusApplicationMain() { Probe.main() }
+`), 0644); err != nil {
+					return nil, err
+				}
+				libraries = append(libraries, filepath.Join(project, hostSO))
 				const work = "/mnt/consumer"
 				args := []string{"build", "--scratch-path", work + "/build", "--disable-automatic-resolution", "--swift-sdks-path", androidjni.SDKs, "--swift-sdk", triple, "--product", "Probe", "-c", mode,
 					"-Xswiftc", "-I/mnt/sdk/Modules", "-Xswiftc", "-Xfrontend", "-Xswiftc", "-entry-point-function-name", "-Xswiftc", "-Xfrontend", "-Xswiftc", "Probe_main"}
@@ -79,22 +88,33 @@ func SDKConsumer(producer string) task.Task {
 				cmd.Root = root.With(process.Bind{Source: chain.Installed.Path, Target: androidjni.SDKs}, process.Bind{Source: tree, Target: "/mnt/sdk"}, process.Bind{Source: project, Target: work, Writable: true})
 				compile := name + "." + mode
 				actions = append(actions, task.Action{Name: compile, Command: cmd})
-				link, err := chain.SharedLink(work+"/libProbe.so", work+"/Probe.map")
+				link, err := chain.SharedLink(work+"/"+hostSO, work+"/Probe.map")
 				if err != nil {
 					return nil, err
 				}
 				app := filepath.Join(work, "build", "out", "Products", configuration+"-android-aarch64", "libProbe.a")
-				// Keep the app positional for Swift autolinking. Forward the
-				// entire SDK group together so the driver preserves its order.
-				link = append(link, app, "-L/mnt/sdk", "-Xlinker", "--whole-archive",
-					"-Xlinker", "/mnt/sdk/libNucleus.a", "-Xlinker", "--no-whole-archive",
-					"-Xlinker", "-u", "-Xlinker", "Probe_main", "-Xlinker", "@/mnt/sdk/Nucleus.autolink", "-lSwiftJava", "-landroid", "-lvulkan", "-llog", "-lm", "-lz", "-ldl", "-lc++_shared", "-Xlinker", "-z", "-Xlinker", "defs")
+				archives = append(archives, filepath.Join(project, strings.TrimPrefix(app, work+"/")))
+				link = append(link, app, "-L/mnt/sdk", "/mnt/sdk/libNucleus.a",
+					"-Xlinker", "/mnt/sdk/JNI.ld", "-Xlinker", "--version-script=/mnt/sdk/JNI.exports",
+					"-lSwiftJava", "-landroid", "-lvulkan", "-llog", "-lm", "-lz", "-ldl", "-lc++_shared", "-Xlinker", "-z", "-Xlinker", "defs")
 				final := chain.Command(filepath.Join(chain.Usr, "bin", "swiftc"), work, link...)
 				final.Root = cmd.Root
-				actions = append(actions, task.Action{Name: compile + ".link", After: []string{compile}, Command: final})
+				links = append(links, task.Action{Name: compile + ".link", Command: final})
 			}
 			if err := env.Execute(ctx, actions); err != nil {
 				return nil, fmt.Errorf("isolated SwiftPM consumer: %w", err)
+			}
+			for _, archive := range archives {
+				objects, err := sdkarchive.ReadArchive(archive, sdkarchive.ReadELF)
+				if err != nil {
+					return nil, err
+				}
+				if err := checkEntry(objects); err != nil {
+					return nil, err
+				}
+			}
+			if err := env.Execute(ctx, links); err != nil {
+				return nil, err
 			}
 			for _, lib := range libraries {
 				if err := androidjni.CheckLinkMap(filepath.Join(filepath.Dir(lib), "Probe.map")); err != nil {
@@ -108,6 +128,21 @@ func SDKConsumer(producer string) task.Task {
 			return map[string]string{"record": record}, os.WriteFile(record, []byte("passed\n"), 0644)
 		},
 	})
+}
+
+func checkEntry(objects []sdkarchive.Object) error {
+	for _, name := range []string{"Probe_main", "nucleus_application_main"} {
+		count := 0
+		for _, object := range objects {
+			if object.Defined[name] {
+				count++
+			}
+		}
+		if count != 1 {
+			return fmt.Errorf("expected one application entry %s, found %d", name, count)
+		}
+	}
+	return nil
 }
 
 func checkConsumer(path string) error {
@@ -129,7 +164,7 @@ func checkConsumer(path string) error {
 	if err != nil {
 		return err
 	}
-	if !slices.ContainsFunc(local, func(s elf.Symbol) bool { return s.Name == "Probe_main" && s.Section != elf.SHN_UNDEF }) {
+	if !slices.ContainsFunc(local, func(s elf.Symbol) bool { return s.Name == "nucleus_application_main" && s.Section != elf.SHN_UNDEF }) {
 		return fmt.Errorf("missing application entry")
 	}
 	symbols, err := f.DynamicSymbols()
@@ -141,6 +176,14 @@ func checkConsumer(path string) error {
 	for _, sym := range symbols {
 		if sym.Section == elf.SHN_UNDEF {
 			continue
+		}
+		if elf.ST_BIND(sym.Info) == elf.STB_GLOBAL && sym.Name != "JNI_OnLoad" && !strings.HasPrefix(sym.Name, "Java_dev_nucleus_android_") {
+			return fmt.Errorf("unexpected export %s", sym.Name)
+		}
+		for _, hook := range []string{"SmokeValue", "smokeValue", "armSurfaceLoss", "referenceHeld", "referenceStall", "releaseReferenceFrame", "selectApplication", "diagnosticValue", "runtimeVerificationValue"} {
+			if strings.Contains(sym.Name, hook) {
+				return fmt.Errorf("qualification export %s", sym.Name)
+			}
 		}
 		if strings.HasPrefix(sym.Name, "Java_dev_nucleus_android_AndroidHost__") {
 			thunks++

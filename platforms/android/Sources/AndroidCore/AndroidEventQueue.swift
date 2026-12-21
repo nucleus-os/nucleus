@@ -77,11 +77,6 @@ struct DrainStats {
     var hash: UInt32 = 2_166_136_261
     var dropped_count: UInt64 = 0
 
-    func smokeValue() -> Int32 {
-        var value = nucMix(hash, count)
-        value = nucMixU64(value, dropped_count)
-        return Int32(value & 0x7fff_ffff)
-    }
 }
 
 // MARK: - Bounded ring buffer
@@ -120,10 +115,6 @@ struct AndroidEventQueue {
         let tail = (head + len) % AndroidEventQueue.capacity
         events[tail] = item
         len += 1
-    }
-
-    mutating func drainSmokeValue() -> Int32 {
-        return drainStats().smokeValue()
     }
 
     mutating func drainStats() -> DrainStats {
