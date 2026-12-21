@@ -49,8 +49,14 @@ func moduleCache(ctx context.Context, env *task.Env, chain toolchain) (string, f
 			identity.Write([]byte("\x00confined"))
 		}
 	} else {
+		// The Windows role declares its trees in the baseline, by version
+		// and digest; Linux roots, in the checkout's environment.
+		declared := env.Declared
+		if runtime.GOOS == "windows" {
+			declared = env.Baseline.Tool
+		}
 		for _, tree := range chain.trees {
-			digest, err := env.Declared(tree)
+			digest, err := declared(tree)
 			if err != nil {
 				return "", nil, err
 			}
