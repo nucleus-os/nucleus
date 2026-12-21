@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "vulkan/vk_layer.h"
@@ -46,6 +47,8 @@ typedef struct {
     PFN_vkDestroyImage destroyImage;
     PFN_vkAllocateMemory allocateMemory;
     atomic_bool lost;
+    /// What of the device's work the test stopped: a `Stall`.
+    atomic_int stall;
 } Device;
 
 enum { capacity = 16 };
@@ -222,12 +225,126 @@ static VKAPI_ATTR VkResult VKAPI_CALL layer_AllocateMemory(
     return device->allocateMemory(handle, info, allocator, memory);
 }
 
+// MARK: - Work the test stops
+
+typedef enum {
+    /// The device runs and reports its work.
+    stall_none,
+    /// A submission never returned, as a driver's that hangs.
+    stall_submission,
+    /// The device still runs what it is given, but reports nothing
+    /// finished, as a driver that lost track of its queue.
+    stall_completion,
+} Stall;
+
+static pthread_once_t stall_once = PTHREAD_ONCE_INIT;
+static char stall_request[PATH_MAX];
+
+static void find_stall(void) {
+    const char *directory = getenv(VULKAN_DEVICE_LOSS_DIRECTORY_VARIABLE);
+    if (directory == NULL || directory[0] == '\0') return;
+    int length = snprintf(stall_request, sizeof stall_request, "%s/%s%s", directory,
+                          program_invocation_short_name, VULKAN_DEVICE_LOSS_STALL_SUFFIX);
+    if (length < 0 || (size_t)length >= sizeof stall_request) stall_request[0] = '\0';
+}
+
+// What the test asked to stop since its last request, which this answers.
+static Stall requested_stall(void) {
+    pthread_once(&stall_once, find_stall);
+    if (stall_request[0] == '\0') return stall_none;
+    FILE *request = fopen(stall_request, "re");
+    if (request == NULL) return stall_none;
+    char kind[16] = {0};
+    bool named = fscanf(request, "%15s", kind) == 1;
+    fclose(request);
+    if (unlink(stall_request) != 0 || !named) return stall_none;
+    if (strcmp(kind, "submission") == 0) return stall_submission;
+    if (strcmp(kind, "completion") == 0) return stall_completion;
+    return stall_none;
+}
+
+// The calling thread never comes back, as from a driver call that hangs.
+_Noreturn static void hang(void) {
+    for (;;) sleep(3600);
+}
+
+// Stop `device` as the test asked, from the submission that finds the
+// request on. A stopped submission never returns; otherwise the work goes
+// to the driver.
+static void stop_if_asked(Device *device) {
+    if (atomic_load(&device->stall) == stall_none) {
+        Stall asked = requested_stall();
+        int expected = stall_none;
+        if (asked != stall_none && atomic_compare_exchange_strong(&device->stall, &expected, asked)) {
+            fprintf(stderr, "%s: %s %s as asked\n", VULKAN_DEVICE_LOSS_LAYER_NAME,
+                    program_invocation_short_name,
+                    asked == stall_submission ? "stopped a submission"
+                                              : "stopped reporting finished work");
+        }
+    }
+    if (atomic_load(&device->stall) == stall_submission) hang();
+}
+
+// Whether `device` reports none of its work finished.
+static bool hides_completion(Device *device) {
+    return atomic_load(&device->stall) == stall_completion;
+}
+
+// A wait for work that never finishes returns once its timeout passed, or
+// never.
+static VkResult time_out(uint64_t timeout) {
+    if (timeout == UINT64_MAX) hang();
+    struct timespec left = {.tv_sec = (time_t)(timeout / 1000000000),
+                            .tv_nsec = (long)(timeout % 1000000000)};
+    while (nanosleep(&left, &left) != 0 && errno == EINTR) {
+    }
+    return VK_TIMEOUT;
+}
+
+// The value each timeline semaphore of a device that hides its completions
+// had when the program first read it afterwards, which it keeps.
+typedef struct {
+    void *device;
+    VkSemaphore semaphore;
+    uint64_t value;
+} HeldCounter;
+
+static HeldCounter held_counters[capacity * 4];
+
+static VkResult held_counter(VkDevice handle, VkSemaphore semaphore, uint64_t *value,
+                             PFN_vkGetSemaphoreCounterValue read) {
+    enum { count = sizeof held_counters / sizeof held_counters[0] };
+    bool found = false;
+    pthread_mutex_lock(&lock);
+    for (int index = 0; index < count && !found; index++) {
+        if (held_counters[index].device != key(handle) ||
+            held_counters[index].semaphore != semaphore) {
+            continue;
+        }
+        *value = held_counters[index].value;
+        found = true;
+    }
+    pthread_mutex_unlock(&lock);
+    if (found) return VK_SUCCESS;
+    VkResult result = read(handle, semaphore, value);
+    if (result != VK_SUCCESS) return result;
+    pthread_mutex_lock(&lock);
+    for (int index = 0; index < count; index++) {
+        if (held_counters[index].device != NULL) continue;
+        held_counters[index] = (HeldCounter){key(handle), semaphore, *value};
+        break;
+    }
+    pthread_mutex_unlock(&lock);
+    return VK_SUCCESS;
+}
+
 // MARK: - Submissions and waits
 
 static VKAPI_ATTR VkResult VKAPI_CALL layer_QueueSubmit(
     VkQueue queue, uint32_t count, const VkSubmitInfo *submits, VkFence fence) {
     Device *device = device_of(queue);
     if (lost(device, queue)) return VK_ERROR_DEVICE_LOST;
+    stop_if_asked(device);
     return device->queueSubmit(queue, count, submits, fence);
 }
 
@@ -235,6 +352,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL layer_QueueSubmit2(
     VkQueue queue, uint32_t count, const VkSubmitInfo2 *submits, VkFence fence) {
     Device *device = device_of(queue);
     if (lost(device, queue)) return VK_ERROR_DEVICE_LOST;
+    stop_if_asked(device);
     return device->queueSubmit2(queue, count, submits, fence);
 }
 
@@ -242,6 +360,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL layer_QueueSubmit2KHR(
     VkQueue queue, uint32_t count, const VkSubmitInfo2 *submits, VkFence fence) {
     Device *device = device_of(queue);
     if (lost(device, queue)) return VK_ERROR_DEVICE_LOST;
+    stop_if_asked(device);
     return device->queueSubmit2KHR(queue, count, submits, fence);
 }
 
@@ -249,35 +368,41 @@ static VKAPI_ATTR VkResult VKAPI_CALL layer_QueueBindSparse(
     VkQueue queue, uint32_t count, const VkBindSparseInfo *binds, VkFence fence) {
     Device *device = device_of(queue);
     if (lost(device, queue)) return VK_ERROR_DEVICE_LOST;
+    stop_if_asked(device);
     return device->queueBindSparse(queue, count, binds, fence);
 }
 
 // The waits for a whole queue or device still wait, so they return only
-// once nothing runs.
+// once nothing runs: on a stopped device, never.
 static VKAPI_ATTR VkResult VKAPI_CALL layer_QueueWaitIdle(VkQueue queue) {
     Device *device = device_of(queue);
+    if (atomic_load(&device->stall) != stall_none) hang();
     VkResult result = device->queueWaitIdle(queue);
     return atomic_load(&device->lost) ? VK_ERROR_DEVICE_LOST : result;
 }
 
 static VKAPI_ATTR VkResult VKAPI_CALL layer_DeviceWaitIdle(VkDevice handle) {
     Device *device = device_of(handle);
+    if (atomic_load(&device->stall) != stall_none) hang();
     VkResult result = device->deviceWaitIdle(handle);
     return atomic_load(&device->lost) ? VK_ERROR_DEVICE_LOST : result;
 }
 
 // A fence or semaphore of a lost device never signals, so its waits return
-// at once.
+// at once. One of a device that hides its completions never signals
+// either, and its waits run out their time.
 static VKAPI_ATTR VkResult VKAPI_CALL layer_WaitForFences(
     VkDevice handle, uint32_t count, const VkFence *fences, VkBool32 all, uint64_t timeout) {
     Device *device = device_of(handle);
     if (atomic_load(&device->lost)) return VK_ERROR_DEVICE_LOST;
+    if (hides_completion(device)) return time_out(timeout);
     return device->waitForFences(handle, count, fences, all, timeout);
 }
 
 static VKAPI_ATTR VkResult VKAPI_CALL layer_GetFenceStatus(VkDevice handle, VkFence fence) {
     Device *device = device_of(handle);
     if (atomic_load(&device->lost)) return VK_ERROR_DEVICE_LOST;
+    if (hides_completion(device)) return VK_NOT_READY;
     return device->getFenceStatus(handle, fence);
 }
 
@@ -285,6 +410,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL layer_WaitSemaphores(
     VkDevice handle, const VkSemaphoreWaitInfo *info, uint64_t timeout) {
     Device *device = device_of(handle);
     if (atomic_load(&device->lost)) return VK_ERROR_DEVICE_LOST;
+    if (hides_completion(device)) return time_out(timeout);
     return device->waitSemaphores(handle, info, timeout);
 }
 
@@ -292,6 +418,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL layer_WaitSemaphoresKHR(
     VkDevice handle, const VkSemaphoreWaitInfo *info, uint64_t timeout) {
     Device *device = device_of(handle);
     if (atomic_load(&device->lost)) return VK_ERROR_DEVICE_LOST;
+    if (hides_completion(device)) return time_out(timeout);
     return device->waitSemaphoresKHR(handle, info, timeout);
 }
 
@@ -299,6 +426,9 @@ static VKAPI_ATTR VkResult VKAPI_CALL layer_GetSemaphoreCounterValue(
     VkDevice handle, VkSemaphore semaphore, uint64_t *value) {
     Device *device = device_of(handle);
     if (atomic_load(&device->lost)) return VK_ERROR_DEVICE_LOST;
+    if (hides_completion(device)) {
+        return held_counter(handle, semaphore, value, device->getSemaphoreCounterValue);
+    }
     return device->getSemaphoreCounterValue(handle, semaphore, value);
 }
 
@@ -306,6 +436,9 @@ static VKAPI_ATTR VkResult VKAPI_CALL layer_GetSemaphoreCounterValueKHR(
     VkDevice handle, VkSemaphore semaphore, uint64_t *value) {
     Device *device = device_of(handle);
     if (atomic_load(&device->lost)) return VK_ERROR_DEVICE_LOST;
+    if (hides_completion(device)) {
+        return held_counter(handle, semaphore, value, device->getSemaphoreCounterValueKHR);
+    }
     return device->getSemaphoreCounterValueKHR(handle, semaphore, value);
 }
 
@@ -408,6 +541,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL layer_CreateDevice(
         if (devices[index].key != NULL) continue;
         devices[index] = device;
         atomic_init(&devices[index].lost, false);
+        atomic_init(&devices[index].stall, stall_none);
         recorded = true;
     }
     pthread_mutex_unlock(&lock);

@@ -35,6 +35,9 @@ import Tracy
         var sleeping = false
         var ended = false
         var thread: pthread_t?
+        /// When the piece of work running now began; nil while the thread
+        /// sleeps or is about to.
+        var pieceStartedNs: UInt64?
     }
 
     private enum Next {
@@ -106,6 +109,11 @@ import Tracy
         _ = unsafe write(wakeDescriptor, &count, MemoryLayout<UInt64>.size)
     }
 
+    /// When the piece of work the thread runs now began, on
+    /// `CLOCK_MONOTONIC`: a job, a call or a turn. Nil while it sleeps. A
+    /// thread that never sleeps under load still starts a piece for each.
+    var busySinceNanoseconds: UInt64? { state.withLock { $0.pieceStartedNs } }
+
     /// The runtime asks this where code says that it is on the actor.
     func isIsolatingCurrentContext() -> Bool? {
         guard let thread = state.withLock({ $0.thread }) else { return false }
@@ -142,11 +150,23 @@ import Tracy
         }
     }
 
+    /// The next piece to run, which starts now. A thread that is not about to
+    /// sleep takes its turn next.
     private func next(sleeping: Bool) -> Next {
-        state.withLock { state in
-            if !state.work.isEmpty { return .run(state.work.removeFirst()) }
-            if state.ended { return .end }
+        var now = timespec()
+        unsafe clock_gettime(CLOCK_MONOTONIC, &now)
+        let nowNs = UInt64(now.tv_sec) &* 1_000_000_000 &+ UInt64(now.tv_nsec)
+        return state.withLock { state in
+            if !state.work.isEmpty {
+                state.pieceStartedNs = nowNs
+                return .run(state.work.removeFirst())
+            }
+            if state.ended {
+                state.pieceStartedNs = nil
+                return .end
+            }
             state.sleeping = sleeping
+            state.pieceStartedNs = sleeping ? nil : nowNs
             return .nothing
         }
     }

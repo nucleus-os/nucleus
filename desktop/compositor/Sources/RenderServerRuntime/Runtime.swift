@@ -5,6 +5,17 @@ package import NucleusConfig
 package import ControlTransport
 package import NucleusSessionProtocol
 
+/// How the compositor ended, which its process turns into how it exits.
+package enum CompositorEnding: Sendable, Equatable {
+    /// It ended everything it held, and exits with `status`.
+    case finished(status: Int32)
+    /// Its renderer's or display's thread did not come back from the
+    /// driver, or its GPU finished nothing. Nothing ends that thread, and
+    /// anything that runs after might call into the same driver, so the
+    /// process ends at once and the kernel takes the devices back.
+    case abandoned
+}
+
 @MainActor
 package func runNucleusCompositor(
     configuration: SessionConfiguration = .defaults,
@@ -19,7 +30,7 @@ package func runNucleusCompositor(
     shellPolicyAttachments:
         ShellPolicyAttachmentChannel? = nil,
     readinessReporter: SessionReadinessReporter? = nil
-) async -> Int32 {
+) async -> CompositorEnding {
     // Session-runtime isolation first: validate the launcher-provided runtime dir
     // or create + export the direct-run fallback, so XDG_RUNTIME_DIR is set before
     // the router adds its listen socket. Torn down after the loop returns.
@@ -28,7 +39,7 @@ package func runNucleusCompositor(
         session = try SessionIsolation.start(.fromEnvironment())
     } catch {
         logRuntime("session isolation failed: \(error)")
-        return Int32(1)
+        return .finished(status: 1)
     }
     defer { session.shutdown() }
 
@@ -42,12 +53,12 @@ package func runNucleusCompositor(
             controlChannel: controlChannel,
             shellPolicyAttachments: shellPolicyAttachments,
             readinessReporter: readinessReporter)
-    else { return Int32(1) }
+    else { return .finished(status: 1) }
     guard await runtime.bringUp() else {
         await runtime.teardown()
-        return Int32(1)
+        return .finished(status: 1)
     }
     await runtime.run()
     await runtime.teardown()
-    return Int32(0)
+    return runtime.abandonedOwner == nil ? .finished(status: 0) : .abandoned
 }

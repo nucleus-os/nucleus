@@ -69,7 +69,23 @@ actor ThreadOwner<Resident: ThreadResident> {
     /// is left on its thread when this returns.
     func end() { resident = nil }
 
+    /// When the piece of work its thread runs now began, on
+    /// `CLOCK_MONOTONIC`; nil while the thread sleeps. Any thread reads it.
+    nonisolated var busySinceNanoseconds: UInt64? { thread.busySinceNanoseconds }
+
     private func turn() -> OwnerThread.Wait { resident?.turn() ?? .init() }
+}
+
+/// A thread of the compositor's own that works on something, and since when.
+package struct BusyOwner: Sendable, Equatable {
+    package enum Role: String, Sendable {
+        case renderer
+        case display
+    }
+
+    package let role: Role
+    /// When the piece of work it runs now began, on `CLOCK_MONOTONIC`.
+    package let sinceNanoseconds: UInt64
 }
 
 /// Owns a renderer and the buffers its frames are drawn into. Between requests

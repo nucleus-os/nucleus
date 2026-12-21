@@ -125,6 +125,39 @@ import Testing
         #expect(turns.withLock { $0 } >= 5)
     }
 
+    /// A thread is busy from the start of the piece it runs until it sleeps,
+    /// so the desktop can tell a thread held in one piece from one that keeps
+    /// working through many.
+    @Test func aThreadIsBusySinceThePieceItRunsBegan() throws {
+        let thread = try #require(OwnerThread(name: "nucleus-test"))
+        defer { thread.end() }
+        Self.wait { thread.busySinceNanoseconds == nil }
+        #expect(thread.busySinceNanoseconds == nil, "an idle thread is busy")
+
+        let held = Lock(true)
+        let running = Lock(false)
+        var before = timespec()
+        unsafe clock_gettime(CLOCK_MONOTONIC, &before)
+        thread.perform {
+            running.withLock { $0 = true }
+            while held.withLock({ $0 }) { usleep(1_000) }
+        }
+        Self.wait { running.withLock { $0 } }
+        let since = try #require(thread.busySinceNanoseconds, "a working thread is not busy")
+        #expect(since >= UInt64(before.tv_sec) * 1_000_000_000 + UInt64(before.tv_nsec))
+        usleep(20_000)
+        #expect(thread.busySinceNanoseconds == since, "the piece began again while it ran")
+
+        // A piece after it begins anew, and the thread is idle once it sleeps.
+        held.withLock { $0 = false }
+        let next = Lock<UInt64?>(nil)
+        thread.perform { next.withLock { $0 = thread.busySinceNanoseconds } }
+        Self.wait { next.withLock { $0 } != nil }
+        #expect(try #require(next.withLock { $0 }) > since, "the next piece kept the first's start")
+        Self.wait { thread.busySinceNanoseconds == nil }
+        #expect(thread.busySinceNanoseconds == nil, "a thread that went to sleep is busy")
+    }
+
     /// The thread runs what it was given before it goes, also the release of
     /// what lives on it, and takes nothing with it.
     @Test func anEndedThreadFinishesAndGoes() throws {

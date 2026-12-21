@@ -8,14 +8,16 @@ complete: each client buffer keeps its imports, one recorder image and
 its KMS framebuffer while it lives, and allocation feedback follows
 lasting facts. Its checks on a driver that scans out client buffers
 stay open in [hardware qualification](compositor-hardware-qualification.md#display-composition-scenarios).
-Phase 3 has started: windows keep their content when a Graphite
+Phase 3 is complete: windows keep their content when a Graphite
 context is replaced on a healthy device and when the render device is
-lost and replaced in the same process, in the renderer's fixture and in
-a running session.
+lost and replaced in the same process, also locked, during unplug and
+with storage the replacement cannot import. A device that stops without
+a loss ends the compositor, and the session starts it again. Every
+failure is injected; a real device loss stays open in [hardware qualification](compositor-hardware-qualification.md#display-composition-scenarios).
 Finish each [hardware control](compositor-hardware-qualification.md#presentation-failure-cases)
 before the phase here that changes its path.
-Complete Phase 3 here at the end of Phase 3 of [render concurrency](../../graphics/render-concurrency-and-presentation-pipeline-plan.md).
-Use the execution graph built in render Phase 4. Complete Phases 4 and 5
+Use the execution graph built in [render concurrency](../../graphics/render-concurrency-and-presentation-pipeline-plan.md)
+Phase 4. Complete Phases 4 and 5
 here during render Phase 6, and Phase 6 here during desktop concurrency
 Phases 6 and 7.
 The GPU that drives each output renders for it; a display without a GPU
@@ -280,7 +282,7 @@ The held attachment ends once, when its client lets go. A failed queue
 submission reports the context usable, and nothing asks Skia whether
 the device is lost, so a lost device keeps its renderer.
 
-**Progress.** A context replaced on a healthy device keeps every client
+**Achieved.** A context replaced on a healthy device keeps every client
 surface's import and uploaded texture, with its pixels and pending
 acquire, and wraps each again for the replacement. The fixture fails the
 context three times: every frame after each failure shows both idle
@@ -354,9 +356,22 @@ acknowledges the lock only once a frame composed under it has presented
 on every output, so a frame lost during the transition acknowledges
 nothing. Captures copy the composited frame, so a copy during recovery
 fails or shows what the replacement device composed, the lock screen
-while locked. A completion that never arrives without a loss report
-still has no bound: nothing yet escalates a render owner that waits on
-it forever.
+while locked. A device that stops without reporting a loss is told
+apart from a lost one. Work that goes unfinished for ten seconds stalls
+the core: every copy and read fails and none is taken after them. A
+renderer or display thread that spends ten seconds on one piece of work
+is given up by the desktop, which watches both. Neither is replaced in
+place, since no timeout finishes the work and nothing it uses can be
+reused. The compositor disables the outputs if the display still
+answers, disconnects its clients and ends its process without ending the
+owner or running exit handlers that could call into the same driver, and
+the session relaunches it. [`RenderStallTests`](../../../integration-tests/session/Tests/SessionIntegrationTests/RenderStallTests.swift)
+has the layer stop the device in the frame that carries a window's next
+image, either with a submission that never returns or by reporting no
+work finished. In the first case the renderer's thread is given up. In
+the second the stalled core reports it while the thread still runs. Each
+time the compositor never replaces its device, the session starts a new
+one and a client of the new one shows its window.
 
 1. Stop admission to the failed generation. Cancel unsubmitted work,
    invalidate dependent offers and quarantine accepted uses. Fail pending
@@ -392,6 +407,18 @@ one release per use, bounded time to first correct frame and stable
 resource counts over repeated cycles. Repeat locked, during unplug and
 with unavailable storage. Distinguish fixture evidence from real device
 loss. Repeat this gate for each new presentation path.
+
+**Gate evidence.** On December 21, 2026 on the RTX 4090, the GPU lane,
+with Vulkan validation, passed `RendererRecoveryTests` for a failed
+context and a lost device, three times each. The virtual-display session
+lane passed `DeviceLossTests` three times over and `RenderStallTests`
+for both stalls. Two early runs found the compositor holding one more
+DMA-BUF after the second loss of three, and no more after the third;
+the 54 runs since held none, and the check now names the exporter and
+size of any file it finds changed. Graphite's context fault and the test layer inject
+every failure, and the fixtures check counts and order, never time. A
+real loss, and what it leaves in the device's memory, stays open in
+[hardware qualification](compositor-hardware-qualification.md#display-composition-scenarios).
 
 ## Phase 4 — Assign visible content to hardware planes
 

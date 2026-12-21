@@ -82,6 +82,14 @@ final class CompositorRuntime {
     private var paused = false
     /// The wait for the display, once the session ends.
     private var shutdown: SessionShutdown?
+    /// The renderer or the display, once its thread is given up for one
+    /// that does not come back from its driver, or for a device that
+    /// finishes nothing. Nothing can end it, so the process ends without it.
+    private(set) var abandonedOwner: BusyOwner.Role?
+    /// How long the renderer's or the display's thread may spend on one piece
+    /// of work. Bringing up a replacement device and compiling its pipelines
+    /// from an empty cache take a fraction of it.
+    static let ownerLimitNanoseconds: UInt64 = 10_000_000_000
     var shutdownDisposition = SessionShutdown.Disposition.outputsDisabled
     // Frame pacing is deadline-driven off each output's DisplayLink (vblank-phased predicted
     // present, corrected by real page-flip timestamps); `frameIntervalNs` is only the fallback
@@ -213,6 +221,41 @@ final class CompositorRuntime {
             }
             runtime.desktop.wayland.completeSessionPause()
         }
+    }
+
+    /// Give up the owner whose thread spent `ownerLimitNanoseconds` on one
+    /// piece of work, as a driver call that does not return keeps it.
+    private func watchOwners() {
+        guard abandonedOwner == nil, let busy = desktop.backend.busiestOwner else { return }
+        let now = Self.monotonicNowNs()
+        guard now >= busy.sinceNanoseconds else { return }
+        let busyNs = now - busy.sinceNanoseconds
+        guard busyNs >= Self.ownerLimitNanoseconds else { return }
+        abandon(
+            busy.role, because: "its thread spent \(busyNs / 1_000_000) ms on one piece of work")
+    }
+
+    /// How long the loop may wait before `watchOwners` has to look again.
+    /// A thread that starts work during the wait is looked at once the
+    /// limit passed.
+    private func ownerWatchDelay() -> UInt64 {
+        guard abandonedOwner == nil, let busy = desktop.backend.busiestOwner else {
+            return Self.ownerLimitNanoseconds
+        }
+        let deadline = busy.sinceNanoseconds &+ Self.ownerLimitNanoseconds
+        let now = Self.monotonicNowNs()
+        return deadline > now ? min(deadline - now, Self.ownerLimitNanoseconds) : 0
+    }
+
+    /// End the compositor without `owner`, which nothing can end: the
+    /// display, if it still answers, disables the outputs, every client is
+    /// disconnected, and the process ends without waiting for the owner or
+    /// running anything that could call into its driver. The session
+    /// relaunches the compositor.
+    private func abandon(_ owner: BusyOwner.Role, because reason: String) {
+        logRuntime("\(owner.rawValue): \(reason); ending the compositor without it")
+        abandonedOwner = owner
+        exitRequested = true
     }
 
     private func beginShutdown() {
@@ -369,6 +412,7 @@ final class CompositorRuntime {
         Trace.setThreadName("Nucleus compositor main")
 
         while true {
+            watchOwners()
             if exitRequested, shutdown == nil { beginShutdown() }
             if let disposition = shutdown?.disposition(
                 atNanoseconds: Self.monotonicNowNs())
@@ -404,7 +448,7 @@ final class CompositorRuntime {
             // bound, so it is a ceiling, not a fixed cadence: a client request or input arrives
             // on its fd, and an answer of the renderer or the display, such as a page flip,
             // wakes the reactor.
-            let timeout: UInt64?
+            var timeout: UInt64?
             if let deadline = shutdown?.deadlineNanoseconds {
                 let now = Self.monotonicNowNs()
                 timeout = now >= deadline ? 0 : deadline - now
@@ -413,6 +457,7 @@ final class CompositorRuntime {
             } else {
                 timeout = earliestDeadlineNanoseconds()
             }
+            timeout = min(timeout ?? .max, ownerWatchDelay())
             let waitZone = Trace.beginZone("runtime.ioring_wait", color: Trace.Color.blue)
             let batch: LinuxReactorBatch
             do {
@@ -444,16 +489,16 @@ final class CompositorRuntime {
             // answer gives back.
             if let renderService = desktop.backend.renderService {
                 renderService.deliverAnswers()
-                if let failure = renderService.failure, !exitRequested {
-                    switch failure {
-                    case .stalled:
-                        logRuntime(
-                            "capture: GPU completion made no progress; "
-                                + "shutting down renderer safely")
-                    case .deviceLost:
-                        logRuntime("renderer: the GPU device was lost; shutting down")
-                    }
+                switch renderService.failure {
+                case .stalled where abandonedOwner == nil:
+                    abandon(
+                        .renderer,
+                        because: "its GPU finished no work and reported no loss")
+                case .deviceLost where !exitRequested:
+                    logRuntime("renderer: the GPU device was lost; shutting down")
                     exitRequested = true
+                case .stalled, .deviceLost, nil:
+                    break
                 }
             }
             let interactionEnd = interactionDeadline()

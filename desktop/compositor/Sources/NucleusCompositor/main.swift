@@ -1,3 +1,4 @@
+import Glibc
 import NucleusDiagnostics
 import LinuxReactor
 internal import RenderServerRuntime
@@ -27,7 +28,7 @@ LinuxMainRunLoop.run {
         let shellPolicyAttachments =
             try ShellPolicyAttachmentChannel.inherited()
         let readiness = try SessionReadinessReporter.inherited(role: .compositor)
-        let status = await runNucleusCompositor(
+        let ending = await runNucleusCompositor(
             configuration: session,
             liveConfiguration: liveConfiguration,
             configurationEpoch: publication.epoch,
@@ -36,11 +37,21 @@ LinuxMainRunLoop.run {
             controlChannel: controlChannel,
             shellPolicyAttachments: shellPolicyAttachments,
             readinessReporter: readiness)
-        if status != 0 {
+        switch ending {
+        case .finished(let status):
+            if status != 0 {
+                NucleusLogger(subsystem: "compositor").error(
+                    "render server terminated with status \(status)")
+            }
+            return status
+        case .abandoned:
+            // No exit handler runs: one could wait in the driver the
+            // abandoned thread never came back from.
             NucleusLogger(subsystem: "compositor").error(
-                "render server terminated with status \(status)")
+                "render server abandoned a thread stuck in its driver")
+            fflush(nil)
+            _exit(1)
         }
-        return status
     } catch {
         NucleusLogger(subsystem: "compositor").error(
             "invalid session launch contract: \(error)")

@@ -121,9 +121,11 @@ package struct RenderDeviceIdentity: Sendable {
     package let identity: RenderDeviceIdentity
     /// Whether the device validates every call, as its replacements do.
     private let enableValidation: Bool
-    /// Hears once that the GPU stopped finishing copies and reads. The
-    /// renderer failed those waiting and refuses new ones from then on.
-    package var onCaptureStall: (() -> Void)?
+    /// Hears once that the GPU stopped finishing work and reported no loss.
+    /// The renderer failed every copy and read and refuses new ones from then
+    /// on. Nothing that work uses can be released, and a wait for the device
+    /// may never return, so only the end of the process gives it up.
+    package var onStall: (() -> Void)?
     /// Hears once that the GPU device is lost and is not replaced: the device
     /// was lost too often, or its replacement failed. The renderer stopped
     /// using it, failed every copy and admits no frame from then on.
@@ -544,14 +546,20 @@ package struct RenderDeviceIdentity: Sendable {
     /// nothing waits on the GPU or to be released. Direct-to-direct flips,
     /// disconnects and late copies can retire imports without another composed
     /// frame to notice that the GPU is done with them, and the last layer to
-    /// show a snapshot can go without one either.
+    /// show a snapshot can go without one either. Work the GPU never finishes
+    /// stalls the device by its deadline, with no frame to notice.
     package var gpuWorkPollDelay: UInt64? {
         if core.hasRetiredSnapshots { return 0 }
-        return core.capturePollDelay ?? (core.gpu.hasRetiringClientImages ? 16_000_000 : nil)
+        let delays = [
+            core.capturePollDelay, core.gpu.hasRetiringClientImages ? 16_000_000 : nil,
+            core.stallCheckDelay,
+        ]
+        return delays.compactMap(\.self).min()
     }
 
     /// Complete the copies and reads the GPU finished, and release the client
-    /// images it no longer reads and the snapshots nothing shows.
+    /// images it no longer reads and the snapshots nothing shows. Work left
+    /// unfinished too long stalls the device, which `onStall` hears.
     package func pollGpuWork() {
         core.releaseRetiredSnapshots()
         core.pollCaptureWork()
@@ -559,7 +567,8 @@ package struct RenderDeviceIdentity: Sendable {
             core.releaseRetiredGpuResources()
             traceClientImportResidency()
         }
-        if core.captureWorkStalled { onCaptureStall.take()?() }
+        core.detectStall()
+        if core.isStalled { onStall.take()?() }
         recoverIfLost()
     }
 

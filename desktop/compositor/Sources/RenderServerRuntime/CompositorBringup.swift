@@ -179,7 +179,8 @@ extension CompositorRuntime {
     /// and end the renderer and the display. The loop disabled the outputs
     /// before returning, or a failed bring-up never presented. Both threads let
     /// go of the DRM device first, so the seat closes it on the main actor with
-    /// its last user. Releasing the runtime then frees everything else.
+    /// its last user. Releasing the runtime then frees everything else. An
+    /// abandoned owner is not ended: its process ends without it.
     func teardown() async {
         logRuntime("shutdown: stop accepting clients")
         stopReactor()
@@ -195,6 +196,12 @@ extension CompositorRuntime {
             // Releasing removes the framebuffers the kernel still scans out,
             // and closing the primary node ends the rest.
             logRuntime("shutdown: outputs still enabled; releasing the device ends them")
+        }
+        if let abandonedOwner {
+            logRuntime(
+                "shutdown: the \(abandonedOwner.rawValue) does not answer; "
+                    + "the process ends without ending it")
+            return
         }
         logRuntime("shutdown: renderer and display")
         await desktop.backend.end()

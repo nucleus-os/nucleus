@@ -125,12 +125,13 @@ verification below.
    Display composition Phase 2 is complete: each client buffer keeps its
    imports and framebuffer while it lives, and a matched run on the
    physical display [timed it](graphics/render-benchmarking.md#client-imports)
-   against Phase 1. Display composition Phase 3 finishes this phase. In it,
-   windows already keep their content when a Graphite context is replaced
-   on a healthy device and when a lost render device is replaced in the
-   same process, and a running session passes that loss locked, during
-   unplug and with an image the new device cannot import. A completion
-   that never arrives without a loss report still needs a bound.
+   against Phase 1. Display composition Phase 3 is complete: windows keep
+   their content when a Graphite context is replaced on a healthy device
+   and when a lost render device is replaced in the same process, also
+   locked, during unplug and with an image the new device cannot import.
+   A device that stops without a loss ends the compositor, which the
+   session starts again. Compare that build against the separated owners
+   on the physical display to finish this phase.
    The [application stages](graphics/render-concurrency-and-presentation-pipeline-plan.md#platform-clocks-and-application-connections)
    moved presentation off the UI thread on Linux, macOS and Android.
    The combined owner checks include Windows under Proton. Run

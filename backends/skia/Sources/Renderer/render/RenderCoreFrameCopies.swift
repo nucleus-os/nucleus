@@ -101,8 +101,8 @@ extension RenderCore {
         completion: @escaping (FrameCopyOutcome) -> Void
     ) -> Bool {
         let refusal: String? =
-            if captureWorkStalled {
-                "capture work stalled"
+            if isStalled {
+                "the device stalled"
             } else if frameDriver == nil {
                 "no frame driver"
             } else if outputTargets[request.outputID] == nil {
@@ -143,7 +143,7 @@ extension RenderCore {
         completion: @escaping (FrameCopyOutcome) -> Void
     ) -> Bool {
         let outputID = request.outputID
-        guard !captureWorkStalled, frameDriver != nil, outputTargets[outputID] != nil,
+        guard !isStalled, frameDriver != nil, outputTargets[outputID] != nil,
             request.width > 0, request.height > 0
         else {
             rejectCapture()

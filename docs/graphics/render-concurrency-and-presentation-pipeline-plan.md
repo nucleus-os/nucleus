@@ -329,7 +329,10 @@ The [executor comparison](render-benchmarking.md#across-the-ownership-move) is
 frozen. Staging retires [between frames](../desktop/wayland/swift-wayland-architecture.md#returning-memory),
 and [beside idle-only retirement](render-benchmarking.md#staging-between-frames)
 it added no late frame. Display composition Phase 2 keeps each client
-buffer's imports while it lives, and its Phase 3 finishes this phase.
+buffer's imports while it lives. Its Phase 3 keeps every window through
+a replaced context or a lost device in the same process, and gives up a
+device that stops without a loss. The comparison of that build against
+the separated owners remains for this phase's gate.
 Advance the
 [application stages](#platform-clocks-and-application-connections)
 independently. Both must satisfy the [Phase 3 gate](#phase-3-gate).

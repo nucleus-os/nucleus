@@ -53,7 +53,7 @@ extension RenderCore {
         adopted publication: ScenePublication,
         completion: @escaping (FrameCopyOutcome) -> Void
     ) -> Bool {
-        guard lockComposition == nil, !captureWorkStalled, let driver = frameDriver,
+        guard lockComposition == nil, !isStalled, let driver = frameDriver,
             outputTargets[request.outputID] != nil, request.width > 0, request.height > 0,
             request.logicalWidth > 0, request.logicalHeight > 0
         else {

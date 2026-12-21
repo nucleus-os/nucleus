@@ -520,6 +520,16 @@ struct AttachedOutput {
         return true
     }
 
+    /// The renderer's or the display's thread, whichever has spent longest
+    /// on the piece of work it runs now; nil while both sleep.
+    package var busiestOwner: BusyOwner? {
+        let owners = [
+            renderer.busySinceNanoseconds.map { BusyOwner(role: .renderer, sinceNanoseconds: $0) },
+            display.busySinceNanoseconds.map { BusyOwner(role: .display, sinceNanoseconds: $0) },
+        ]
+        return owners.compactMap(\.self).min { $0.sinceNanoseconds < $1.sinceNanoseconds }
+    }
+
     /// End the renderer and then the display device, each once it did
     /// everything asked of it. They take nothing from then on, and nothing
     /// they were given is left on their threads. Everything still owed an

@@ -79,7 +79,15 @@ import Tracy
     var outputsNeedingInitialFrame: Set<UInt64> = []
     var outputPresentationLedger = OutputPresentationLedger()
     var frameSerial: UInt64 = 0
-    package internal(set) var lastSubmittedSerial: UInt64 = 0
+    package internal(set) var lastSubmittedSerial: UInt64 = 0 {
+        didSet {
+            if lastSubmittedSerial > oldValue {
+                unfinishedSubmissions.submitted(lastSubmittedSerial, at: telemetryClock.now)
+            }
+        }
+    }
+    /// The submissions the GPU has not been seen to finish.
+    var unfinishedSubmissions = UnfinishedSubmissions()
     /// The frame each output's display still decides on.
     var offeredFrames: [UInt64: OfferedFrame<GPU.FrameTarget>] = [:]
     let telemetryClock = ContinuousClock()
@@ -160,7 +168,12 @@ import Tracy
     var shownFrameCounts: [UInt64: UInt64] = [:]
     var capturePollDelayNanoseconds = RenderCaptureLimits.pollMinimumNanoseconds
     var rejectedCaptureCount: UInt64 = 0
-    package internal(set) var captureWorkStalled = false
+    /// Whether work the core gave its device went unfinished for longer
+    /// than `renderStallNanoseconds`, while the device reported no loss.
+    /// The core then fails every copy and read and takes none after them.
+    /// Nothing that work uses can be released or reused, and a wait for it
+    /// may never return: only the end of the process gives the device up.
+    package internal(set) var isStalled = false
 
     // Snapshot registry: refcounted snapshot handles over the texture registry.
     let snapshots: SnapshotService
@@ -266,5 +279,10 @@ enum RenderCaptureLimits {
     static let maximumPendingPixelBytes = 256 * 1024 * 1024
     static let pollMinimumNanoseconds: UInt64 = 250_000
     static let pollMaximumNanoseconds: UInt64 = 16_000_000
-    static let stallNanoseconds: UInt64 = 10_000_000_000
 }
+
+/// How long submitted work, a copy or a read may go unfinished before the
+/// core counts its device as stalled. A GPU's kernel driver times out a
+/// hung job in about this time and reports the device lost; past it, the
+/// driver reports nothing at all.
+let renderStallNanoseconds: UInt64 = 10_000_000_000

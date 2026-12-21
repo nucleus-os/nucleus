@@ -1,3 +1,4 @@
+import NucleusDiagnostics
 internal import RenderModel
 import SkiaGraphiteBridge
 import Tracy
@@ -13,7 +14,7 @@ extension RenderCore {
         _ id: UInt64, clientSurfaceID: UInt64,
         completion: @escaping (RenderCorePixelCapture?) -> Void
     ) -> Bool {
-        guard !captureWorkStalled,
+        guard !isStalled,
             pendingPixelCaptureJobs.count
                 < RenderCaptureLimits.maximumPendingPixelJobs
         else {
@@ -108,7 +109,7 @@ extension RenderCore {
             pending.completion?(capture)
         }
 
-        detectCaptureStall()
+        detectStall()
         if madeProgress {
             capturePollDelayNanoseconds = RenderCaptureLimits.pollMinimumNanoseconds
         } else {
@@ -147,19 +148,38 @@ extension RenderCore {
             rejectedCaptureCount)
     }
 
-    func detectCaptureStall() {
-        guard !captureWorkStalled else { return }
+    /// How long until the oldest submission the device has not finished
+    /// stalls it, if it stays unfinished; nil while none is, or once the core
+    /// stalled.
+    package var stallCheckDelay: UInt64? {
+        guard !isStalled, let oldest = unfinishedSubmissions.oldestSubmitted else { return nil }
+        let age = elapsedNanoseconds(oldest, telemetryClock.now)
+        return renderStallNanoseconds - min(age, renderStallNanoseconds)
+    }
+
+    /// Stall once a submission, a read or a copy has gone unfinished for
+    /// `renderStallNanoseconds`: every read and copy fails, and none is taken
+    /// again. Nothing the work uses is released. See `isStalled`.
+    package func detectStall() {
+        guard !isStalled else { return }
+        _ = pollCompletedSubmissionSerial()
         let now = telemetryClock.now
+        let oldestSubmission =
+            unfinishedSubmissions.oldestSubmitted.map { elapsedNanoseconds($0, now) } ?? 0
         let oldestPixel =
             pendingPixelCaptureJobs.values.map { elapsedNanoseconds($0.startedAt, now) }.max()
             ?? 0
         let oldestCopy =
             inFlightFrameCopies.values.filter { !$0.awaitsDisplay }
             .map { elapsedNanoseconds($0.startedAt, now) }.max() ?? 0
-        guard max(oldestPixel, oldestCopy) >= RenderCaptureLimits.stallNanoseconds else {
+        guard max(oldestSubmission, oldestPixel, oldestCopy) >= renderStallNanoseconds else {
             return
         }
-        captureWorkStalled = true
+        isStalled = true
+        NucleusLogger(subsystem: "renderer").error(
+            "the device finished no work for \(renderStallNanoseconds / 1_000_000_000) s "
+                + "and reported no loss: submission \(oldestSubmission / 1_000_000) ms, "
+                + "read \(oldestPixel / 1_000_000) ms, copy \(oldestCopy / 1_000_000) ms old")
         let pixelFailures = pendingPixelCaptureJobs.values.compactMap(\.completion)
         for pending in pendingPixelCaptureJobs.values { pending.completion = nil }
         let copyFailures = inFlightFrameCopies.values.compactMap(\.completion)

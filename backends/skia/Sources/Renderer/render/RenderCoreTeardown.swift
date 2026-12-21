@@ -59,7 +59,7 @@ extension RenderCore {
             copy.releaseSurface()
             copy.completion?(.failed)
         }
-        captureWorkStalled = false
+        isStalled = false
     }
 
     /// Release resources whose last possible queue use is no newer than a completed
@@ -80,7 +80,9 @@ extension RenderCore {
     /// use the same serial authority to retire objects from submissions that never
     /// reached their normal presentation-completion path.
     package func pollCompletedSubmissionSerial() -> UInt64 {
-        frameDriver?.pollCompletedSubmissionSerial() ?? .max
+        let completed = frameDriver?.pollCompletedSubmissionSerial() ?? .max
+        unfinishedSubmissions.finished(through: completed)
+        return completed
     }
 
     /// Consume the Graphite timestamp-query duration for one completed
@@ -94,5 +96,6 @@ extension RenderCore {
     /// objects are destroyed during shutdown or exceptional presentation recovery.
     package func waitForGpuIdle() {
         gpu.waitForIdle()
+        unfinishedSubmissions.removeAll()
     }
 }

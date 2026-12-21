@@ -9,7 +9,9 @@ import Tracy
 /// Why a renderer can do no more work. The compositor then stops, and the
 /// session starts it again.
 package enum RendererFailure: Sendable {
-    /// The GPU stopped finishing copies and reads.
+    /// The GPU stopped finishing work and reported no loss. A wait for the
+    /// device may never return, so the compositor does not end the renderer
+    /// and leaves the device to the end of its process.
     case stalled
     /// The GPU device is lost.
     case deviceLost
@@ -39,7 +41,7 @@ package final class DesktopRenderService {
         self.requests = requests
         self.answers = answers
         requests.post { [answers, weak self] renderer in
-            renderer.onCaptureStall = { answers.add { self?.fail(.stalled) } }
+            renderer.onStall = { answers.add { self?.fail(.stalled) } }
             renderer.onDeviceLost = { answers.add { self?.fail(.deviceLost) } }
         }
     }

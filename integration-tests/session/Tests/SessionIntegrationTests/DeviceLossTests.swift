@@ -75,11 +75,46 @@ extension SessionTests {
                 let animatedRegion = try #require(
                     Self.region(of: Self.animatedColor(0), in: first),
                     "the animated window is not shown: \(first.keep(named: "device-loss-first"))")
-                /// The compositor's open files: the lost devices' render
-                /// nodes, memory and sync files close with them.
-                func openFiles() throws -> Int {
-                    try FileManager.default.contentsOfDirectory(atPath: "/proc/\(compositor)/fd")
-                        .count
+                /// What the compositor's open files are, each counted: the lost
+                /// devices' render nodes, memory and sync files close with
+                /// them.
+                func openFiles() throws -> [String: Int] {
+                    let directory = "/proc/\(compositor)/fd"
+                    var files: [String: Int] = [:]
+                    for descriptor in try FileManager.default.contentsOfDirectory(atPath: directory)
+                    {
+                        let target =
+                            (try? FileManager.default.destinationOfSymbolicLink(
+                                atPath: "\(directory)/\(descriptor)")) ?? "<closed>"
+                        // An anonymous file's name carries its inode, which
+                        // changes when it is opened again. A DMA-BUF is told
+                        // by who exported it and its size.
+                        var kind = target.replacing(/:\[\d+\]$/, with: "")
+                        if kind == "/dmabuf:",
+                            let info = try? String(
+                                contentsOfFile: "/proc/\(compositor)/fdinfo/\(descriptor)",
+                                encoding: .utf8)
+                        {
+                            let fields = info.split(separator: "\n").filter {
+                                $0.hasPrefix("exp_name") || $0.hasPrefix("size")
+                            }
+                            kind +=
+                                " "
+                                + fields.map {
+                                    $0.split(whereSeparator: \.isWhitespace).joined(separator: "=")
+                                }
+                                .joined(separator: " ")
+                        }
+                        files[kind, default: 0] += 1
+                    }
+                    return files
+                }
+                /// What `after` holds more or fewer of than `before`.
+                func change(from before: [String: Int], to after: [String: Int]) -> [String: Int] {
+                    Set(before.keys).union(after.keys).reduce(into: [:]) { change, kind in
+                        let difference = after[kind, default: 0] - before[kind, default: 0]
+                        if difference != 0 { change[kind] = difference }
+                    }
                 }
                 // A window that commits while its last image is shown takes a
                 // second snapshot of shared memory, which stays for the next.
@@ -122,8 +157,11 @@ extension SessionTests {
                         "loss \(cycle): the compositor process did not survive")
                     let files = try openFiles()
                     #expect(
-                        files == filesBefore,
-                        "loss \(cycle): the compositor has \(files) files open, not \(filesBefore)")
+                        files.values.reduce(0, +) == filesBefore.values.reduce(0, +),
+                        """
+                        loss \(cycle): the compositor's open files changed by \
+                        \(change(from: filesBefore, to: files))
+                        """)
                     _ = try animated.input(session)
                 }
                 let replaced =

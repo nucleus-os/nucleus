@@ -16,6 +16,14 @@ package struct TestSessionFailure: Error, CustomStringConvertible {
     }
 }
 
+/// What of the compositor's GPU work a test stops.
+package enum RenderDeviceStall: String, Sendable {
+    /// A queue submission never returns, as a driver call that hangs.
+    case submission
+    /// The work runs, but the driver reports none of it finished.
+    case completion
+}
+
 /// Where a test session runs, as the lane names it in
 /// `NUCLEUS_TEST_SESSION_TIER`.
 package enum TestSessionTier: String, Sendable {
@@ -767,6 +775,23 @@ package final class TestSession {
                 "the compositor submitted no work while it was to lose its device")
         }
         return value
+    }
+
+    /// Stop the compositor's render device as `stall` names, from its next
+    /// queue submission on, which takes the request. The process never gets
+    /// the device back. A session started with `deviceLoss` only.
+    package func stallRenderDevice(_ stall: RenderDeviceStall) throws {
+        guard let deviceLossRequests else {
+            throw TestSessionFailure("the session was started without the device-loss layer")
+        }
+        let request = deviceLossRequests.appendingPathComponent(
+            "NucleusCompositor" + VULKAN_DEVICE_LOSS_STALL_SUFFIX
+        ).path
+        guard
+            FileManager.default.createFile(atPath: request, contents: Data(stall.rawValue.utf8))
+        else {
+            throw TestSessionFailure("could not stall the render device at \(request)")
+        }
     }
 
     /// Have the compositor's devices fail to import the DMA-BUF of every

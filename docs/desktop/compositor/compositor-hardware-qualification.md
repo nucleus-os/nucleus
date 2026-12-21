@@ -580,6 +580,11 @@ Keep physical pixel evidence open if only the compositor copy was checked.
    Check the original pixels, focus and connection identities without a
    redraw. Record device loss separately. Exercise missing storage, a
    missing completion and a lock arriving mid-recovery in fixtures.
+   `RendererRecoveryTests`, `DeviceLossTests` and `RenderStallTests` do
+   so on the RTX 4090 through Graphite's context fault and a test Vulkan
+   layer. A real loss stays open: nothing on a GPU that drives the
+   user's display may hang it, and Vulkan leaves the memory a lost device
+   exported undefined, which only a real loss shows.
 3. **Plane transitions.** Show a volume indicator and a notification
    over a fullscreen game. Repeat with a borderless window, a covering
    child, subtitles, floating video, a translucent edge and a backdrop.

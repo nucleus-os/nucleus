@@ -943,6 +943,21 @@ replacement fails, stays lost; the compositor then exits and the session
 starts it again. Until then no client buffer the lost device held is
 released.
 
+A device that stops without reporting a loss is not replaced: no
+timeout finishes its work, so nothing that work uses can be released or
+reused, and a wait for it may never return. Work the core submitted, a
+read or a copy that goes unfinished for ten seconds [stalls the core](../../backends/skia/Sources/Renderer/render/RenderCoreCapture.swift),
+which fails every copy and read and takes none after them. The desktop
+watches the [renderer's and the display's threads](../../desktop/compositor/Sources/CompositorRendererLinux/OwnerThread.swift),
+each busy from the start of the piece of work it runs until it sleeps,
+and gives up one that spends ten seconds on one piece, as a driver call
+that never returns keeps it. Either way the compositor gives up that
+owner: the display disables the outputs if it still answers, every
+client is disconnected, and the process ends without ending the owner
+and without exit handlers, which could call into the same driver. The
+kernel takes the devices back, and the session starts the compositor
+again.
+
 Vulkan leaves memory exported from a lost device undefined. The staging
 is host memory, which drivers keep across a reset, so an image read from
 it again is the one its client sent. The fixture that loses the device

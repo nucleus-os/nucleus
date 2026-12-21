@@ -82,6 +82,11 @@ package final class DRMOutputBackend: OutputBackend {
         self.presenter = nil
     }
 
+    /// The renderer's or the display's thread, whichever has spent longest on
+    /// the piece of work it runs now; nil while both sleep or before
+    /// bring-up.
+    package var busiestOwner: BusyOwner? { presenter?.busiestOwner }
+
     /// The render device and its driver, once brought up.
     package var renderDeviceDescription: String? { presenter?.identity.description }
 
