@@ -1196,11 +1196,52 @@ three buffers. Fresh images held at most one orphaned import and
   compile load, so the run assigns them no cause.
 
 [Display composition Phase 2](../desktop/compositor/display-composition-plan.md#phase-2--keep-imports-for-the-lifetime-of-reusable-storage)
-starts from these counts. Retaining the probe removes one import per
+started from these counts. Retaining the probe removes one import per
 new buffer, and charging idle imports per client keeps one busy desktop
-from evicting every window's storage. Repeat this run on an idle machine
-before comparing Phase 2 against it. The timed run of the retained
-imports remains outstanding.
+from evicting every window's storage.
+
+Traces 20261221T012556 and 20261221T012820 UTC compare Phase 1 at
+`0a06a797d` with Phase 2 at `9feb14c8c`, back to back on the same
+display, GPU, driver and clocks. Each lane held the machine alone, so no
+other Collider action ran beside it. Browser, terminal, agent and
+tracing processes used under 0.3 s of CPU in each workload. During the
+last 5.7 s of Phase 2's single window, a parallel checkout's command
+planned and spent 5 s of CPU on Collider and git. A command now waits
+for such a lane before it plans. Times are µs as median, p95 and
+maximum of the renderer's import request. The import total sums every
+request in the workload.
+
+| Workload | Phase | Cold | Warm | After eviction | Import total | Compositor CPU | Missed |
+| --- | --- | --- | --- | --- | ---: | ---: | ---: |
+| One native window, 1,200 frames | 1 | 2: 108, 127 | 1,200: 14, 37, 78 | none | 20.9 ms | 1.06 s | 2 |
+| | 2 | 2: 17, 32 | 1,198: 14, 43, 113 | none | 21.7 ms | 1.17 s | 2 |
+| Ten native windows, 1,200 frames each | 1 | 20: 121, 646, 707 | 4,852: 8, 16, 84 | 7,221: 106, 187, 576 | 905 ms | 4.03 s | 2 |
+| | 2 | 20: 11, 19, 35 | 12,072: 9, 20, 110 | none | 128 ms | 2.98 s | 2 |
+| Two 4K GPU images, 240 commits | 1 | 1: 658 | 239: 10, 15, 20 | none | 3.3 ms | 0.18 s | 0 |
+| | 2 | 1: 54 | 239: 9, 18, 19 | none | 2.5 ms | 0.19 s | 0 |
+| A new 4K GPU image per commit, 240 commits | 1 | 240: 365, 383, 620 | none | none | 88.1 ms | 0.44 s | 0 |
+| | 2 | 240: 12, 14, 31 | none | none | 3.0 ms | 0.33 s | 0 |
+
+- Ten windows imported 60% of their attachments again in Phase 1 and
+  none in Phase 2. Their import time fell by 86% and the compositor's
+  CPU by 26%.
+- A buffer's first attachment takes its probe's import, in 11 to 54 µs
+  instead of 108 to 658 µs.
+- Each new 4K buffer cost the renderer about 0.86 ms in Phase 1: the
+  probe and a second import. In Phase 2 it costs about 0.59 ms: the
+  probe, the reused import and a 0.17 ms release once the client
+  destroys it. The render thread's CPU fell from 331 to 230 ms.
+- The single window's imports are unchanged. Its 11% more compositor
+  CPU in Phase 2 coincides with the parallel planning.
+- Both phases missed the same frames, and the p99 of the Wayland ready
+  delay stayed between 34 and 289 µs. At 120 Hz on this GPU, import work
+  cost no frame once nothing else shared the machine.
+
+An earlier pair overlapped a parallel track's virtual-display sessions.
+Each vkms device they added or removed sent a DRM uevent. The seat
+compositor answered by probing every connector of its GPU on its main
+thread, which nvidia-drm's GSP firmware path held for up to about
+110 ms. That pair missed up to 15 frames per workload and is discarded.
 
 ## Wayland protocol measurements
 

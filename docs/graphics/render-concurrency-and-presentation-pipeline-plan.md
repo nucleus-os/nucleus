@@ -324,7 +324,8 @@ nor the display waits in the GPU's driver for a [busy renderer](render-benchmark
 The [executor comparison](render-benchmarking.md#across-the-ownership-move) is
 frozen. Staging retires [between frames](../desktop/wayland/swift-wayland-architecture.md#returning-memory),
 and [beside idle-only retirement](render-benchmarking.md#staging-between-frames)
-it added no late frame. Display composition Phases 2 and 3 finish this phase.
+it added no late frame. Display composition Phase 2 keeps each client
+buffer's imports while it lives, and its Phase 3 finishes this phase.
 Advance the
 [application stages](#platform-clocks-and-application-connections)
 independently. Both must satisfy the [Phase 3 gate](#phase-3-gate).
@@ -738,10 +739,12 @@ the turnover fixture. Storage peaked at the same budget, and no late
 frame followed a free. Frees between frames cost more than at idle in
 the turnover run; that record names when to reopen the policy.
 
-Finish this phase with [display composition](../desktop/compositor/display-composition-plan.md)
-Phases 2 and 3 in order. Separate reusable imports from commit uses,
-then replace the renderer while clients remain connected. Compare each
-change against the separated owners. Require correct idle windows from
+[Display composition](../desktop/compositor/display-composition-plan.md)
+Phase 2 separated reusable imports from commit uses and
+[compared them](render-benchmarking.md#client-imports) against the
+separated owners. Finish this phase with its Phase 3: replace the
+renderer while clients remain connected, and compare that change
+against the separated owners too. Require correct idle windows from
 held sources and prove safe loss of unavailable content. Establish the
 new baseline before desktop concurrency Phases 4 and 5.
 

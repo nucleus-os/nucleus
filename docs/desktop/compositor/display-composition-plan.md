@@ -3,14 +3,14 @@
 Status: active. Phase 1 is open. Output queries distinguish accepted and
 displayed paths. The trace counts the [import work](../../graphics/render-benchmarking.md#client-imports)
 behind each client attachment, and one timed run on the physical
-display recorded the client pool under background load. In Phase 2 each
-client buffer keeps its imports, one recorder image and its KMS
-framebuffer while it lives, and allocation feedback follows lasting
-facts. Its timed comparison against Phase 1 on the physical display
-remains.
+display recorded the client pool under background load. Phase 2 is
+complete: each client buffer keeps its imports, one recorder image and
+its KMS framebuffer while it lives, and allocation feedback follows
+lasting facts. Its checks on a driver that scans out client buffers
+stay open in [hardware qualification](compositor-hardware-qualification.md#display-composition-scenarios).
 Finish each [hardware control](compositor-hardware-qualification.md#presentation-failure-cases)
 before the phase here that changes its path.
-Complete Phases 2 and 3 here at the end of Phase 3 of [render concurrency](../../graphics/render-concurrency-and-presentation-pipeline-plan.md).
+Complete Phase 3 here at the end of Phase 3 of [render concurrency](../../graphics/render-concurrency-and-presentation-pipeline-plan.md).
 Use the execution graph built in render Phase 4. Complete Phases 4 and 5
 here during render Phase 6, and Phase 6 here during desktop concurrency
 Phases 6 and 7.
@@ -246,8 +246,14 @@ remember only layout refusals on a virtual display device,
 [`gpuDRM_stalledAndRejectedOutputsRecoverStableHandlePixels`](../../../desktop/compositor/Tests/CompositorRendererLinuxTests/ExternalImageDmaBufTests.swift)
 covers delayed readers on two outputs, and a popup over a fullscreen
 window [changes no feedback](../../../desktop/compositor/Tests/CompositorWaylandRuntimeTests/FrameCallbackVisibilityTests.swift).
-Time to useful scanout needs hardware that promotes client buffers. The
-CPU and input comparison against Phase 1 on the physical display remains.
+A [matched run](../../graphics/render-benchmarking.md#client-imports)
+on the RTX 4090's 4K display compared both phases, each holding the
+machine alone. Ten windows no longer imported 60% of their attachments
+again: their import time fell by 86% and the compositor's CPU by 26%. A
+first attachment fell from 108–658 µs to 11–54 µs. Both phases missed
+the same frames with matching Wayland dispatch tails. Time to useful
+scanout needs a driver that scans out client buffers and stays open in
+[hardware qualification](compositor-hardware-qualification.md#display-composition-scenarios).
 
 ## Phase 3 — Restore idle windows after renderer loss
 

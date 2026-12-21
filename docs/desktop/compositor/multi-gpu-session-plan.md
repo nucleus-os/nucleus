@@ -189,7 +189,11 @@ added copy and the carried image's delay on both displays.
 
 ## Phase 5 — Follow GPUs and displays as they come and go
 
-Watch udev for DRM devices and connectors on every GPU in the seat. Open
+Watch udev for DRM devices and connectors on every GPU in the seat.
+Probe only the GPU a uevent names, and never on the main thread. Before
+this phase any DRM uevent, even a virtual display's on another seat,
+made the compositor probe every connector of its GPU on its main thread,
+which nvidia-drm's GSP firmware path held for up to about 110 ms. Open
 a GPU's render and display owners when its first display connects.
 Release them, with every import, cache and descriptor, when its last
 display leaves, so the GPU can suspend. A switch or a cable moved

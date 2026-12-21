@@ -122,11 +122,10 @@ verification below.
    Phase 2 is complete. In Phase 3 the renderer and the display have their
    own threads, and the [runs on each side of that move](graphics/render-benchmarking.md#across-the-ownership-move)
    are frozen. Staging retires [between frames](graphics/render-benchmarking.md#staging-between-frames).
-   The trace counts and times the [client import](graphics/render-benchmarking.md#client-imports)
-   work that display composition Phase 2 changes. In that phase each
-   client buffer keeps its imports and framebuffer while it lives, and
-   only the timed comparison on the physical display remains. Display
-   composition Phases 2 and 3 finish this phase.
+   Display composition Phase 2 is complete: each client buffer keeps its
+   imports and framebuffer while it lives, and a matched run on the
+   physical display [timed it](graphics/render-benchmarking.md#client-imports)
+   against Phase 1. Display composition Phase 3 finishes this phase.
    The [application stages](graphics/render-concurrency-and-presentation-pipeline-plan.md#platform-clocks-and-application-connections)
    moved presentation off the UI thread on Linux, macOS and Android.
    Complete Android device qualification and the combined owner checks.
@@ -147,10 +146,10 @@ verification below.
    In render Phase 3 the render owner with its staging memory and the
    display owner run on their own threads. Repeat the
    [retirement checks](graphics/swift-vulkan-qualification.md#ownership-and-retirement)
-   on them. Finish that phase with display
-   composition Phases 2 and 3. Preserve display diagnostics, stabilize
-   allocation feedback, reuse client imports and restore idle windows
-   across renderer replacement.
+   on them. Display composition Phase 2 stabilized allocation feedback
+   and keeps client imports. Finish that phase with display composition
+   Phase 3. Preserve display diagnostics and restore idle windows across
+   renderer replacement.
 8. Complete [multi-GPU sessions](desktop/compositor/multi-gpu-session-plan.md).
    Every display on the seat lights, each GPU renders its own displays,
    and a GPU without one sleeps. Keep physical cases open where the
