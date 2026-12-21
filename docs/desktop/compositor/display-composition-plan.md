@@ -10,7 +10,8 @@ lasting facts. Its checks on a driver that scans out client buffers
 stay open in [hardware qualification](compositor-hardware-qualification.md#display-composition-scenarios).
 Phase 3 has started: windows keep their content when a Graphite
 context is replaced on a healthy device and when the render device is
-lost and replaced in the same process.
+lost and replaced in the same process, in the renderer's fixture and in
+a running session.
 Finish each [hardware control](compositor-hardware-qualification.md#presentation-failure-cases)
 before the phase here that changes its path.
 Complete Phase 3 here at the end of Phase 3 of [render concurrency](../../graphics/render-concurrency-and-presentation-pipeline-plan.md).
@@ -325,8 +326,11 @@ it was, the idle ones unchanged and the animated one's new image,
 neither idle client hears an event, keyboard input reaches the focused
 window, and the compositor's open files return to their count before the
 first loss. The held image is released once, when its client attaches
-the next. The lock and capture rules, a copy pending across a loss and
-the locked, unplug and unavailable-storage variants remain.
+the next. A screen copy asked for in the frame that loses the device
+fails, and the copy asked for next shows both idle windows as their
+clients sent them, with neither client hearing an event. The lock and
+capture rules and the locked, unplug and unavailable-storage variants
+remain.
 
 1. Stop admission to the failed generation. Cancel unsubmitted work,
    invalidate dependent offers and quarantine accepted uses. Fail pending

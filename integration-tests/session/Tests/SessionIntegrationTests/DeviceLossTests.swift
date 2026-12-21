@@ -139,5 +139,56 @@ extension SessionTests {
                 #expect(released.isEmpty, "the held image was released again")
             }
         }
+
+        /// A screen copy asked for in the frame that loses the device fails,
+        /// as that frame never reached memory, and the copy asked for next
+        /// shows each window as its client last sent it.
+        @Test func aCopyOfTheLostFrameFailsAndTheNextShowsTheWindows() async throws {
+            try await TestSession.run(deviceLoss: true) { session in
+                let output = try #require(try session.outputs().first(where: \.enabled)?.id)
+                let idle = try DeliveryClient(
+                    session, width: 560, height: 400, verifyPixels: false, fill: Self.idleColor)
+                let held = try DeliveryClient(
+                    session, width: 400, height: 280, verifyPixels: false, fill: Self.heldColor,
+                    gpu: true)
+                try await session.awaitQuiet(output)
+                let first = try session.capture(output, source: .composited)
+                let expected = [
+                    Self.region(of: Self.idleColor, in: first),
+                    Self.region(of: Self.heldColor, in: first),
+                ]
+                try #require(
+                    !expected.contains(nil),
+                    "the windows are not shown: \(first.keep(named: "device-loss-copy-first"))")
+                _ = try idle.pendingEvents()
+                _ = try held.pendingEvents()
+
+                let lost = try session.losingRenderDevice {
+                    Result { try session.capture(output, source: .composited) }
+                }
+                guard case .failure(let failure) = lost else {
+                    Issue.record("the copy of the frame that lost the device succeeded")
+                    return
+                }
+                #expect(
+                    "\(failure)".contains("the copy of output"),
+                    "the copy of the lost frame failed otherwise: \(failure)")
+
+                try await session.awaitQuiet(output)
+                let next = try session.capture(output, source: .composited)
+                let shown = [
+                    Self.region(of: Self.idleColor, in: next),
+                    Self.region(of: Self.heldColor, in: next),
+                ]
+                #expect(
+                    shown == expected,
+                    """
+                    after the loss the windows showed \(shown), not \(expected): \
+                    \(next.keep(named: "device-loss-copy-next"))
+                    """)
+                let events = try idle.pendingEvents() + held.pendingEvents()
+                #expect(events.isEmpty, "the idle clients heard \(events.count) events")
+            }
+        }
     }
 }
