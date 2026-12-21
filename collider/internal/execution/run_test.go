@@ -33,6 +33,22 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
+// The report serializes writes. Signal only when it has actually observed
+// contention, even when the runner schedules the measurement late.
+type machineWaitReport struct {
+	text    strings.Builder
+	waiting chan struct{}
+	once    sync.Once
+}
+
+func (r *machineWaitReport) Write(p []byte) (int, error) {
+	n, err := r.text.Write(p)
+	if strings.Contains(r.text.String(), "waiting for the machine behind task in ") {
+		r.once.Do(func() { close(r.waiting) })
+	}
+	return n, err
+}
+
 // A measurement in one checkout waits for another checkout's action and then
 // keeps its next one from starting. An application the user runs does
 // neither.
@@ -44,7 +60,7 @@ func TestAMeasurementHasTheMachineAcrossCheckouts(t *testing.T) {
 		}
 		return session
 	}
-	var said strings.Builder
+	said := machineWaitReport{waiting: make(chan struct{})}
 	builder, measurer, desktop := open(io.Discard), open(&said), open(io.Discard)
 	building, built, measuring, measured := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
 	var alone atomic.Bool
@@ -78,7 +94,9 @@ func TestAMeasurementHasTheMachineAcrossCheckouts(t *testing.T) {
 	select {
 	case <-measuring:
 		t.Error("a measurement ran beside another checkout's action")
-	case <-time.After(300 * time.Millisecond):
+	case <-said.waiting:
+	case <-time.After(30 * time.Second):
+		t.Error("the measurement did not report contention")
 	}
 	close(built)
 	<-measuring
@@ -89,9 +107,6 @@ func TestAMeasurementHasTheMachineAcrossCheckouts(t *testing.T) {
 	}
 	close(measured)
 	wait.Wait()
-	if !strings.Contains(said.String(), "waiting for the machine behind task in ") {
-		t.Errorf("the measurement did not say what it waited for: %q", said.String())
-	}
 }
 
 // printing is a command that writes text.
