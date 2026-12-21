@@ -2,8 +2,8 @@
 
 Status: active. The [ownership audit](../architecture/system-architecture-qualification.md#post-split-sdk-audit) is complete.
 Phases 1 through 3 and [client isolation](../graphics/render-benchmarking.md#client-isolation-and-frame-timing)
-are complete. Finish [render concurrency Phase 3](../graphics/render-concurrency-and-presentation-pipeline-plan.md#phase-3-gate)
-before Phase 4. Preserve the [baseline](desktop-handoff-qualification.md)
+are complete. [Render concurrency Phase 3](../graphics/render-concurrency-and-presentation-pipeline-plan.md#phase-3-gate),
+which Phase 4 waited on, is complete. Preserve the [baseline](desktop-handoff-qualification.md)
 and extend the handoff checks with each migration.
 The [execution order](../README.md#compositor-responsiveness-and-display-correctness)
 interleaves this plan with rendering. Complete
