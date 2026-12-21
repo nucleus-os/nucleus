@@ -432,8 +432,15 @@ Extend the same `NucleusWindowsHost` with desktop services.
   boundary and verify progress during live resize, continuous input,
   GPU waits and shutdown. Reserve `dispatch_main()` for console programs.
 - **Windows.** Each scene is a per-monitor-v2 DPI-aware `HWND`.
-- **Input.** Pointer input arrives through `WM_POINTER`. Precision-touchpad and
-  touch scrolling run through DirectManipulation, so inertia comes from Windows.
+- **Input.** Touch and pen arrive through `WM_POINTER`. Each contact is
+  one NucleusUI sequence named by its pointer identifier; a pen carries its
+  pressure, its barrel button as the right button and its eraser as the
+  eraser tool. The mouse keeps its own messages: taking it through
+  `WM_POINTER` needs `EnableMouseInPointer`, which Wine does not honor, and
+  one path serves both. Wine implements no touch injection, so the
+  translation tests on the hosted runner judge touch and pen. Precision
+  touchpad scrolling runs through DirectManipulation, so inertia comes from
+  Windows.
 - **Text input.** An IMM32 adapter over the platform-neutral editor maps
   composition to preedit and the result string to commit, with the same
   semantics as the text-input-v3 adapter, and places the candidate window

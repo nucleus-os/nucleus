@@ -159,7 +159,7 @@ package struct WindowsInputState {
         return buttons
     }
 
-    private static func modifiers() -> EventModifierFlags {
+    package static func modifiers() -> EventModifierFlags {
         func held(_ key: Int32) -> Bool { GetKeyState(key) < 0 }
         var flags: EventModifierFlags = []
         if held(VK_SHIFT) { flags.insert(.shift) }

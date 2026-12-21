@@ -217,6 +217,20 @@ import WinSDK
         case WM_SETTINGCHANGE, WM_THEMECHANGED, WM_SYSCOLORCHANGE:
             host.systemSettingsDidChange()
             return nil
+        case let pointer where WindowsPointerInput.messages[UINT(pointer)] != nil:
+            // Windows turns a pointer message it receives back into the
+            // mouse messages of the mouse and the touchpad.
+            guard
+                let message = WindowsPointerInput.messages[UINT(pointer)],
+                let sample = unsafe WindowsPointerInput.sample(
+                    message, wParam: wParam, window: handle, scale: scale,
+                    timestamp: WindowsTime.nanoseconds())
+            else { return nil }
+            for var event in WindowsPointerTranslation.events(sample) {
+                event.location = scene.scenePoint(event.location, in: window)
+                scene.receiveInput(event)
+            }
+            return 0
         default:
             break
         }
