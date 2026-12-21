@@ -98,6 +98,17 @@ frameworks, public interface loads and tests against stored products.
 Keep all extracted files on the runner. This probe publishes nothing
 and leaves normal Windows setup unchanged.
 
+Select `compare` to run the installer and extractor on separate clean
+runners at the standard Swift root. Compare the two verification and
+installation steps after download. Both jobs then check the role digests
+and run the AppContainer fixture, skipping product reproduction.
+In the [Swift 6.4.4 comparison](https://github.com/nucleus-os/nucleus/actions/runs/50734289924)
+both passed. Verifying the bundle and installing took 65 seconds versus
+77 seconds for verification and extraction. This single pair measures
+isolated setup costs. Routine CI overlaps installation with the host
+survey. Keep the installer unless a revised extraction path demonstrates
+a saving with that overlap.
+
 The [Swift 6.4.4 relocation run](https://github.com/nucleus-os/nucleus/actions/runs/50730744398)
 on `windows-2025-vs2026` matched the declared digest under
 `C:\Relocated Swift\Programs\Swift` and reproduced all 28 selected
