@@ -48,7 +48,24 @@ jobs:
       - name: Compile, link and run Swift and C++ twice in AppContainers
         shell: bash
         working-directory: C:/nucleus-relocation
-        run: tools/collider --go-tool test -count=1 -v ./internal/winroot -run '^TestAnActionBuildsTheSameBytesWhereverItRuns$'
+        run: tools/collider --go-tool test -count=1 -timeout=4m -v ./internal/winroot -run '^TestAnActionBuildsTheSameBytesWhereverItRuns$'
+      - name: Diagnose a failed compiler launch
+        if: failure()
+        shell: pwsh
+        run: |
+          $names = 'clang++', 'clang', 'swiftc', 'swift-frontend', 'lld-link', 'winroot.test', 'WerFault'
+          $processes = Get-Process -Name $names -ErrorAction SilentlyContinue
+          foreach ($p in $processes) {
+            $p | Format-List Id, Name, Path, CPU, StartTime, MainWindowTitle
+            $p.Threads | Format-Table Id, ThreadState, WaitReason
+            Get-CimInstance Win32_Process -Filter "ProcessId = $($p.Id)" |
+              Format-List CommandLine, ParentProcessId
+          }
+          Get-WinEvent -FilterHashtable @{ LogName = 'Application','System'; StartTime = (Get-Date).AddMinutes(-10) } -ErrorAction SilentlyContinue |
+            Where-Object { $_.ProviderName -in 'Application Error','Application Popup','Windows Error Reporting','SideBySide' } |
+            Format-List ProviderName, Message
+          Get-ChildItem "$env:LOCALAPPDATA\Programs\Swift" -Recurse -Filter 'clang++.exe' |
+            ForEach-Object { icacls.exe $_.FullName }
       - name: Reproduce native frameworks, public interfaces and Windows tests
         shell: bash
         working-directory: C:/nucleus-relocation
