@@ -2,8 +2,9 @@
 
 Status: active. Phase 1 is in progress. Phase 3 render ownership passes the
 Linux cross-build and headless Proton checks. Phase 4 is in progress: the
-cursor, the system appearance, the clipboard and IMM32 composition pass
-their Proton checks, and touch and pen their translation tests. No part of the host, its build role or the
+cursor, the system appearance, the clipboard, IMM32 composition and the
+UI Automation tree pass their Proton checks, and touch and pen their
+translation tests. No part of the host, its build role or the
 static SDK needs the downstream engine core. Linux already cross-compiles
 and runs the [development experiments](../../graphics/native-render-qualification.md#windows-graphics-experiments)
 under Proton. The [native role](#builder) builds every Windows product.
@@ -175,6 +176,13 @@ passes, and the lane passes only on exit 0 within its bound:
 - `--composition-check` focuses the fixture's text field, composes text
   through the window's input context as an input method does, and requires
   the field to show it as marked text and then hold it once committed;
+- `--accessibility-check` reads the window from another thread through
+  UI Automation, as a screen reader does: it walks the tree to the text
+  field by control type and to the button by name, and requires the
+  button's bounding rectangle where the button shows, at 96 and 144 DPI.
+  Wine's client wraps no control pattern and evaluates property conditions
+  only for Boolean and integer-array properties, so patterns and actions
+  are judged by the projection's tests alone;
 - `--appearance-check` starts in a prefix whose user chose dark
   applications and an orange accent, requires the scene to show both, then
   sets the user's choice to light, sends `WM_SETTINGCHANGE` as Windows does,
@@ -453,7 +461,15 @@ Extend the same `NucleusWindowsHost` with desktop services.
   passes no key the input method consumed (`VK_PROCESSKEY`) to the client.
 - **Accessibility.** A UI Automation fragment-provider projection consumes
   `AccessibilityTreeSnapshot` and `AccessibilityTreeUpdate`. Secure content is
-  redacted before projection.
+  redacted before projection. The window's node is the fragment root its
+  HWND hosts on `WM_GETOBJECT`; every node below it is a server-side
+  fragment that answers from the snapshot the window last published, under
+  a lock, from whichever thread UI Automation calls on. Actions reach the
+  main actor without the provider waiting for them. A role chooses the
+  control type, and a node's actions and state choose its Invoke, Toggle,
+  Value, RangeValue and ExpandCollapse patterns. The window publishes its
+  tree when a client first reads it and every frame while clients listen,
+  and raises focus changes.
 - **Clipboard and drag and drop.** These use OLE data objects and drop targets.
 - **Menus.** A native menu bar waits for a scene command vocabulary that
   every platform's menus share; none exists yet, and the macOS host builds

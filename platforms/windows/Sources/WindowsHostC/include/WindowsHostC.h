@@ -1,11 +1,23 @@
-// What the Windows host's message loop reads of Dispatch. The main queue
-// signals an event when work arrives for the main thread, and the thread
-// that owns the loop runs that work. Dispatch exports both for a run loop
-// that is not its own, as Foundation's is.
+// What the Windows host reads of Dispatch and of UI Automation. The main
+// queue signals an event when work arrives for the main thread, and the
+// thread that owns the loop runs that work. Dispatch exports both for a run
+// loop that is not its own, as Foundation's is. UI Automation's interfaces
+// and the VARIANTs and SAFEARRAYs it passes come from the SDK's header,
+// which the WinSDK module leaves out.
 #ifndef WINDOWS_HOST_C_H
 #define WINDOWS_HOST_C_H
 
 #include <windows.h>
+#if __has_feature(modules)
+// UI Automation's headers are no module of their own, so they read the
+// whole Windows SDK module rather than only what windows.h imports.
+#pragma clang module import WinSDK
+#endif
+// Swift reaches COM objects through their vtables, which the SDK declares
+// as C structs only for C-style interfaces.
+#define CINTERFACE
+#include <UIAutomation.h>
+#undef CINTERFACE
 
 #ifdef __cplusplus
 extern "C" {
@@ -19,6 +31,28 @@ void _dispatch_main_queue_callback_4CF(void *message);
 
 /// The program's own module, which registers its window class.
 HINSTANCE nucleus_windows_instance(void);
+
+/// One COM interface of an object a Swift class implements: the interface
+/// pointer is this slot's address, so its first word is the vtable and its
+/// second the object that answers.
+typedef struct {
+    const void *vtable;
+    void *owner;
+} NucleusComSlot;
+
+/// Fill a VARIANT, which UI Automation passes property values in.
+void nucleus_variant_empty(VARIANT *variant);
+void nucleus_variant_int(VARIANT *variant, int value);
+void nucleus_variant_bool(VARIANT *variant, BOOL value);
+/// Returns FALSE when the string could not be allocated.
+BOOL nucleus_variant_string(VARIANT *variant, const wchar_t *text);
+/// The string a VARIANT holds, or NULL when it holds none.
+const wchar_t *nucleus_variant_string_value(const VARIANT *variant);
+void nucleus_variant_clear(VARIANT *variant);
+
+/// A SAFEARRAY of 32-bit integers, as a runtime ID; NULL when it could not
+/// be allocated.
+SAFEARRAY *nucleus_int_array(const int *values, int count);
 
 #ifdef __cplusplus
 }

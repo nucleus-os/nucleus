@@ -22,6 +22,7 @@ import WinSDK
     private let instance: HINSTANCE
     private var input = WindowsInputState()
     private let textInput: WindowsTextInput
+    private let accessibility: WindowsAccessibilityTree
     private var isClosed = false
 
     init(
@@ -57,6 +58,9 @@ import WinSDK
         self.outputID = outputID
         unsafe self.handle = created
         unsafe textInput = WindowsTextInput(window: created)
+        unsafe accessibility = WindowsAccessibilityTree(window: created) { [weak scene] request in
+            scene?.accessibilityTree.perform(request)
+        }
         window.installTextInputAdapter(textInput)
         _ = unsafe SetWindowLongPtrW(
             created, GWLP_USERDATA,
@@ -97,11 +101,29 @@ import WinSDK
                 $0.id == window.id.rawValue && $0.visible && $0.rootLayerID != 0
             }?.rootLayerID
             guard !isClosed else { return }
+            if UiaClientsAreListening() { publishAccessibility() }
             host.services.stage(
                 outputID, tick: tick, contextID: scene.visualContext.id.rawValue, root: root)
         } catch {
             NucleusLogger(subsystem: "windows-host").error(
                 "scene \(request.id.rawValue) publication failed: \(error)")
+        }
+    }
+
+    // MARK: Accessibility
+
+    /// Give UI Automation's providers the scene's current tree, and tell its
+    /// clients where focus went.
+    private func publishAccessibility() {
+        let update = scene.accessibilityTree.publish()
+        accessibility.update(
+            scene.accessibilityTree.snapshot, root: window.accessibilityID,
+            origin: window.frame.origin, scale: Double(max(96, unsafe GetDpiForWindow(handle))) / 96
+        )
+        for notification in update.notifications where notification.kind == .focus {
+            if let target = notification.target, target != window.accessibilityID {
+                accessibility.raiseFocus(target)
+            }
         }
     }
 
@@ -230,6 +252,13 @@ import WinSDK
         case WM_IME_ENDCOMPOSITION where textInput.isActive:
             textInput.endComposition()
             return 0
+        case WM_GETOBJECT where Int32(truncatingIfNeeded: lParam) == UiaRootObjectId:
+            // A client starts reading the window: it reads the tree as of now.
+            publishAccessibility()
+            let root = unsafe accessibility.rootProvider()
+            defer { _ = unsafe root.pointee.lpVtbl.pointee.Release(root) }
+            // UI Automation holds its own reference to the root.
+            return unsafe UiaReturnRawElementProvider(handle, wParam, lParam, root)
         case WM_SETTINGCHANGE, WM_THEMECHANGED, WM_SYSCOLORCHANGE:
             host.systemSettingsDidChange()
             return nil
@@ -306,6 +335,8 @@ import WinSDK
     func destroy() {
         precondition(isClosed)
         _ = unsafe SetWindowLongPtrW(handle, GWLP_USERDATA, 0)
+        // Clients holding the window's providers find them gone.
+        _ = unsafe UiaReturnRawElementProvider(handle, 0, 0, nil)
         _ = unsafe DestroyWindow(handle)
     }
 }

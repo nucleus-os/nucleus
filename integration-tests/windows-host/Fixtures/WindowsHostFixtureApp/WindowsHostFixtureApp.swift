@@ -60,7 +60,7 @@ final class FixtureRootView: View {
             guard let self else { return }
             presses += 1
             report("press \(presses)")
-            check?.buttonPressed()
+            check?.buttonPressed(field: field)
         }
         addSubview(marker)
         addSubview(title)
