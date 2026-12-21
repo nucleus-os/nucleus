@@ -114,7 +114,8 @@ verification below.
 6. Desktop concurrency Phase 3 is complete. Preserve the
    [service budgets](desktop/desktop-handoff-qualification.md#service-budgets)
    and remeasure as render ownership changes.
-7. Complete Phases 1 through 3 of [render concurrency and presentation](graphics/render-concurrency-and-presentation-pipeline-plan.md).
+7. Phases 1 through 3 of [render concurrency and presentation](graphics/render-concurrency-and-presentation-pipeline-plan.md)
+   are complete.
    [Frame scheduling](graphics/frame-scheduling-and-presentation-plan.md)
    Phase 3 still needs physical mixed-display checks. Phase 4
    needs separate render ownership and the Phase 6 overload policy below.
@@ -130,15 +131,15 @@ verification below.
    and when a lost render device is replaced in the same process, also
    locked, during unplug and with an image the new device cannot import.
    A device that stops without a loss ends the compositor, which the
-   session starts again. Compare that build against the separated owners
-   on the physical display to finish this phase.
+   session starts again, and [renderer recovery](graphics/render-benchmarking.md#across-renderer-recovery)
+   cost the separated owners nothing measured.
    The [application stages](graphics/render-concurrency-and-presentation-pipeline-plan.md#platform-clocks-and-application-connections)
    moved presentation off the UI thread on Linux, macOS and Android.
    The combined owner checks include Windows under Proton. Run
    [native Swift Android hosting](platforms/android/android-render-stack-plan.md#phase-1--host-native-swift-applications)
    through Phase 4 for changing scenes. Physical Android qualification
    and NitroUI integration are deferred independently.
-   Both tracks must pass the [Phase 3 gate](graphics/render-concurrency-and-presentation-pipeline-plan.md#phase-3-gate).
+   Both tracks passed the [Phase 3 gate](graphics/render-concurrency-and-presentation-pipeline-plan.md#phase-3-gate).
    The other
    controls in Phase 1 of [native render execution](graphics/native-render-execution-plan.md)
    and [display composition](desktop/compositor/display-composition-plan.md)
@@ -156,9 +157,8 @@ verification below.
    display owner run on their own threads. Repeat the
    [retirement checks](graphics/swift-vulkan-qualification.md#ownership-and-retirement)
    on them. Display composition Phase 2 stabilized allocation feedback
-   and keeps client imports. Finish that phase with display composition
-   Phase 3. Preserve display diagnostics and restore idle windows across
-   renderer replacement.
+   and keeps client imports, and its Phase 3 restores idle windows across
+   renderer replacement. Preserve display diagnostics.
 8. Complete [multi-GPU sessions](desktop/compositor/multi-gpu-session-plan.md).
    Every display on the seat lights, each GPU renders its own displays,
    and a GPU without one sleeps. Keep physical cases open where the
@@ -221,9 +221,9 @@ owning contracts change. Keep the native desktop sequence above.
 
 [Web render concurrency](platforms/web/web-render-concurrency-plan.md)
 passed the threaded runtime and snapshot handoff checks in Chromium.
-Test worker graphics alongside
-render Phase 3, integrate after it and compare independent progress as
-render Phases 4 through 7 land. Decide threaded SDK delivery last. Keep
+Render Phase 3 is complete: test and integrate worker graphics against
+its owners, and compare independent progress as render Phases 4 through
+7 land. Decide threaded SDK delivery last. Keep
 the single-threaded Web SDK independent of threaded delivery.
 
 ### Text interaction

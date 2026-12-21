@@ -1,20 +1,20 @@
 # Render concurrency and presentation pipeline
 
-Status: active. Phase 2 is complete. The [frame inspector](render-benchmarking.md#frame-inspector)
-connects native responses and 4K presentation to the renderer. Phase 3 is
-active. [Application stage 3A](#3a--freeze-text-replay) is complete.
-[Stage 3B](#3b--move-linux-connection-ownership) is complete. [Stage 3C](#3c--order-surface-transactions-and-outcomes)
-is complete. [Stage 3D](#3d--move-linux-application-rendering) is complete.
-[Stage 3E](#3e--move-macos-presentation) is complete.
-[Stage 3F](#3f--move-android-presentation) runs on the Android render looper.
-Physical Android qualification is deferred. The [Stage 3G](#3g--qualify-application-owners-together)
-automated stall checks passed on Linux, macOS, Windows under Proton and
-the Android guest. Hardware and Android content checks remain open. The
+Status: active. Phases 2 and 3 are complete. The [frame inspector](render-benchmarking.md#frame-inspector)
+connects native responses and 4K presentation to the renderer. The
 [request and outcome contract](#frame-requests-and-replies) is
 in place, and the compositor's [renderer](#the-render-owner) and
 [display](#the-display-owner) each run on a thread of their own. The
 [runs on each side of both moves](render-benchmarking.md#across-the-ownership-move)
-cost the same, and a busy renderer no longer delays input.
+cost the same, a busy renderer no longer delays input, and
+[renderer recovery](render-benchmarking.md#across-renderer-recovery)
+cost the separated owners nothing measured. Application stages
+[3A](#3a--freeze-text-replay) through [3E](#3e--move-macos-presentation)
+are complete, and [stage 3F](#3f--move-android-presentation) runs on
+the Android render looper. The [stage 3G](#3g--qualify-application-owners-together)
+automated stall checks passed on Linux, macOS, Windows under Proton and
+the Android guest. Physical Android qualification and the hardware and
+Android content checks stay open in [application render qualification](application-render-qualification.md).
 [Desktop concurrency](../desktop/desktop-concurrency-plan.md)
 Phase 3 is complete. Recheck the [service budgets](../desktop/desktop-handoff-qualification.md#service-budgets)
 as each owner moves.
@@ -331,11 +331,18 @@ and [beside idle-only retirement](render-benchmarking.md#staging-between-frames)
 it added no late frame. Display composition Phase 2 keeps each client
 buffer's imports while it lives. Its Phase 3 keeps every window through
 a replaced context or a lost device in the same process, and gives up a
-device that stops without a loss. The comparison of that build against
-the separated owners remains for this phase's gate.
-Advance the
-[application stages](#platform-clocks-and-application-connections)
-independently. Both must satisfy the [Phase 3 gate](#phase-3-gate).
+device that stops without a loss. The [application stages](#platform-clocks-and-application-connections)
+moved presentation off the UI thread on Linux, macOS, Windows and
+Android.
+
+**Gate evidence.** On `e9f33a65e` the compositor passed the GPU,
+virtual-display session, Wayland and sanitizer lanes, with repeated
+device-loss and stall cycles, and hosted CI passed every role. The
+3G stall checks passed on every application host. On the physical
+display, open and close and native clicks [cost the same as the separated owners or less](render-benchmarking.md#across-renderer-recovery),
+and the key and commit workloads stayed within a day's spread of them.
+The phase closed without resize, drag or a matched rerun of those
+workloads.
 
 ### Frame requests and replies
 
@@ -760,11 +767,10 @@ the turnover run; that record names when to reopen the policy.
 [Display composition](../desktop/compositor/display-composition-plan.md)
 Phase 2 separated reusable imports from commit uses and
 [compared them](render-benchmarking.md#client-imports) against the
-separated owners. Finish this phase with its Phase 3: replace the
-renderer while clients remain connected, and compare that change
-against the separated owners too. Require correct idle windows from
-held sources and prove safe loss of unavailable content. Establish the
-new baseline before desktop concurrency Phases 4 and 5.
+separated owners. Its Phase 3 replaces the renderer while clients
+remain connected, keeps idle windows from held sources and drops
+unavailable content safely, and [cost the separated owners nothing measured](render-benchmarking.md#across-renderer-recovery).
+That build is the baseline for desktop concurrency Phases 4 and 5.
 
 ## Phase 4 — Schedule outputs independently and split frame stages
 

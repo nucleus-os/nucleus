@@ -1,7 +1,8 @@
 # Web render concurrency
 
 Status: active. Phases 1 and 2 passed in Chromium. Worker graphics follow
-alongside [render Phase 3](../../graphics/render-concurrency-and-presentation-pipeline-plan.md#phase-3--separate-rendering-gpu-submission-and-display-ownership).
+[render Phase 3](../../graphics/render-concurrency-and-presentation-pipeline-plan.md#phase-3--separate-rendering-gpu-submission-and-display-ownership),
+which is complete.
 The [Web platform plan](nucleus-web-platform-plan.md) owns baseline SDK
 delivery independently. Threaded SDK delivery remains open.
 

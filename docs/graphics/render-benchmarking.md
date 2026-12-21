@@ -127,6 +127,38 @@ where the renderer is busy: the [driver stall](#driver-stall) delays keys by
 up to 11 ms on one thread and by under 1 ms on three. One run on each side
 sets no noise allowance, so read nothing into the smaller differences.
 
+### Across renderer recovery
+
+Did keeping imports and recovering the renderer in [display composition](../desktop/compositor/display-composition-plan.md)
+Phases 2 and 3 cost the separated owners anything? The December 21, 2026
+runs from 0714 to 0736 UTC ran each workload once on `00ba8aa97` and
+once on `e9f33a65e`, in alternating order, under the conditions above,
+beside the user's browser at a load average of 0.14. Another checkout's
+uncommitted edits reached the resize and drag runs of `e9f33a65e`, so
+neither counts. The baseline's records of the key and commit runs were
+lost; those rows compare with the December 20 run of the same baseline.
+Times are in ms, median / 95th percentile / longest.
+
+| Workload | Measure | `00ba8aa97` | `e9f33a65e` |
+| --- | --- | ---: | ---: |
+| Open and close | Composition start to display commit | 0.60 / 2.42 / 10.45 | 0.58 / 2.42 / 9.28 |
+| | Composition start to ready | 1.53 / 4.27 / 10.45 | 1.49 / 4.24 / 9.28 |
+| | Ready after target | 10 of 668 | 9 of 669 |
+| Native click, fixture shell | Input to flip, median / longest | 5.96 / 14.73 | 4.42 / 9.08 |
+| Native click, installed shell | Input to flip, median / longest | 12.86 / 23.19 | 6.99 / 10.42 |
+| Small window, December 20 baseline | Key to flip | 4.57 / 8.48 / 12.52 | 5.58 / 11.83 / 12.47 |
+| Small window, busy clients, December 20 baseline | Key to flip | 6.69 / 12.14 / 12.38 | 7.32 / 11.86 / 12.26 |
+| 4K SHM image, December 20 baseline | Commit to flip | 20.97 / 25.78 / 34.57 | 21.43 / 26.21 / 34.91 |
+| | Missed deadlines, with keys and without | 1,585 of 2,001 | 1,648 of 2,001 |
+| 4K, changed rows, December 20 baseline | Commit to flip | 5.98 / 9.91 / 11.13 | 6.33 / 10.40 / 12.34 |
+| 4K, GPU image, December 20 baseline | Commit to flip | 8.74 / 14.33 / 16.25 | 9.14 / 15.00 / 21.68 |
+
+Open and close cost the same. Clicks reached the display sooner on
+`e9f33a65e`, but twenty clicks a run set no allowance. The rows against
+December 20 differ by no more than one run's spread between days. Render
+Phase 3 closed on this evidence; resize, drag and a matched rerun of the
+key and commit workloads were not measured.
+
 ## Application and shell traces
 
 Extend the [input correlation procedure](#follow-an-input-through-a-displayed-frame)
