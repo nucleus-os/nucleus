@@ -129,7 +129,8 @@ private let discoveryLog = NucleusLogger(subsystem: "drm-discover")
 /// enumerate the DRM devices and resolve the named display devices and
 /// render node against them (see `resolveDisplayTopology`). Paths compare
 /// canonically, so a `/dev/dri/by-path` link names its node. Logs every
-/// device of the session and each connected display it leaves dark.
+/// device of the session, the devices each GPU it renders on drives, and the
+/// devices it leaves idle.
 package func discoverDisplayTopology(
     seat: String, displays: [String], render: String?
 ) -> Result<DisplayTopology, DisplayTopologyError> {
@@ -152,16 +153,16 @@ package func discoverDisplayTopology(
                 : "gpu=none copied_from=\(device.renderPath)"
             discoveryLog.info("display device \(device.primaryPath) \(gpu) displays=\(displays)")
         }
-        let driven = topology.driven.map(\.primaryPath).joined(separator: ", ")
-        discoveryLog.info("driving \(driven) rendered by \(topology.renderNode)")
-        for display in topology.dark {
-            let gpu =
-                display.device.hasOwnGPU
-                ? "on the GPU of \(display.device.renderPath)"
-                : "copied from \(display.device.renderPath)"
-            discoveryLog.warning(
-                "\(display.connector) of \(display.device.primaryPath), \(gpu), stays dark: "
-                    + "the session renders on \(topology.renderNode) alone")
+        let gpus = topology.gpus
+        for gpu in gpus {
+            let driven = gpu.devices.map(\.primaryPath).joined(separator: ", ")
+            discoveryLog.info("driving \(driven) rendered by \(gpu.renderPath)")
+        }
+        let rendering = Set(gpus.map(\.renderPath))
+        for device in topology.devices where !rendering.contains(device.renderPath) {
+            discoveryLog.info(
+                "\(device.primaryPath) stays idle: the GPU of \(device.renderPath) renders for "
+                    + "no connected display")
         }
     case .failure(let error):
         discoveryLog.info("display topology failed: \(error)")

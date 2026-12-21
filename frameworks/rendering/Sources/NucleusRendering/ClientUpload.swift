@@ -101,6 +101,29 @@ package struct ClientUpload: Sendable {
         return whole
     }
 
+    /// This image as an upload of its own rows and those of `earlier`, which
+    /// it replaces before `earlier` reached the texture. Another GPU may have
+    /// accepted `earlier`, and the producer then names rows against it, so
+    /// the texture takes every row either changed. It keeps this lease and
+    /// receipt.
+    package func replacing(_ earlier: ClientUpload) -> ClientUpload {
+        var merged = self
+        guard let rows, let earlierRows = earlier.rows else {
+            merged.rows = nil
+            return merged
+        }
+        var union: [Range<Int>] = []
+        for row in (rows + earlierRows).sorted(by: { $0.lowerBound < $1.lowerBound }) {
+            if let last = union.last, row.lowerBound <= last.upperBound {
+                union[union.count - 1] = last.lowerBound..<max(last.upperBound, row.upperBound)
+            } else {
+                union.append(row)
+            }
+        }
+        merged.rows = union
+        return merged
+    }
+
     /// The bytes the transfer reads.
     package var transferBytes: UInt64 {
         let count = rows?.reduce(0) { $0 + $1.count } ?? Int(height)

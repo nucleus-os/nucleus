@@ -194,7 +194,7 @@ package protocol CurrentScenePublisher: AnyObject {
     func publishCurrentScene() -> ScenePublication?
 }
 
-/// What the render device can do. It is fixed when the renderer comes up, so
+/// What one render device can do. It is fixed when its renderer comes up, so
 /// the desktop keeps it and answers clients without asking the renderer.
 package struct RenderDeviceFacts: Sendable {
     /// The `dev_t` of the render node clients allocate on.
@@ -227,6 +227,10 @@ package struct RenderDeviceFacts: Sendable {
 /// it showed before.
 @MainActor
 package protocol CompositorRenderService: AnyObject {
+    /// The place in the server's `renderDevices` of the GPU that draws
+    /// `outputID`; nil while no renderer draws it.
+    func renderDevice(drawing outputID: UInt64) -> Int?
+
     /// Grant memory of `byteCount` bytes the Wayland display copies a client
     /// image into for `importShm`, or refuse with nil. Every request is
     /// answered once, so a display that no longer needs the memory still
@@ -298,9 +302,11 @@ package protocol CompositorRenderService: AnyObject {
     func cancelReadSurface(_ id: UInt64)
 
     /// Give `snapshot` a picture of what client surface `clientSurfaceID`
-    /// shows now; the surface may go as soon as this is asked. `failed`
-    /// reports that `snapshot` gets none.
+    /// shows now, from the GPU of each output in `outputs`, which the
+    /// snapshot shows on, or from the primary GPU when it names none a GPU
+    /// draws. The surface may go as soon as this is asked. `failed` reports
+    /// that `snapshot` gets none.
     func captureSurfaceSnapshot(
-        _ snapshot: SnapshotHandle, of clientSurfaceID: UInt32,
+        _ snapshot: SnapshotHandle, of clientSurfaceID: UInt32, shownOn outputs: Set<UInt64>,
         failed: @escaping @MainActor () -> Void)
 }

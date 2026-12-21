@@ -74,7 +74,8 @@ import Testing
             transaction.created = [layer]
             transaction.inserted = [LayerInserted(nodeId: node, parentId: 0, index: index)]
             try scene.store.ingest(transaction).get()
-            let offer = try requireValue(try draw(nil).offer, "no frame of the surface")
+            let drawn = try draw(nil)
+            let offer = try requireValue(drawn.offer, "no frame of the surface")
             frames.settle(offer, accepted: true)
         }
 
@@ -148,7 +149,7 @@ import Testing
             frames: ScanoutRenderer(
                 renderer: renderer,
                 devices: [
-                    ScanoutDevice(
+                    0: ScanoutDevice(
                         allocation: .native(gbm),
                         gemHandles: GemHandleTable(device: renderer.device),
                         clientStorage: .supported)

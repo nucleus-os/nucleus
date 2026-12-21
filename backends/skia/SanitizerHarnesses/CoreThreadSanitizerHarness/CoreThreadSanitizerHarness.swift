@@ -217,7 +217,7 @@ enum NucleusCoreThreadSanitizerHarness {
             snapshots.fill(
                 handle, with: TextureHandle(raw: UInt64(index + 1)), size: Bounds(w: 32, h: 32),
                 retiringInto: retired)
-            _ = snapshots.resolve(handle)
+            _ = snapshots.resolve(handle, in: retired)
             snapshots.release(handle)
             snapshots.release(handle)
         }

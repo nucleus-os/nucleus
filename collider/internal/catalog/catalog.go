@@ -548,10 +548,11 @@ func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOS
 		},
 		// GBM allocation and dma-buf import on a GPU's DRM render node, which
 		// hosted runners lack: it runs on hardware. A virtual display on the
-		// test seat takes the GPU's frames over PRIME.
+		// test seat takes the GPU's frames over PRIME. Two renderers on the
+		// one GPU, each driving a display, stand in for two GPUs.
 		testlane.Lane{
 			Name: "test.gpu-drm." + role.Linux, Build: linux(test),
-			Suites:    []string{"CompositorRendererLinuxTests", "GPUVulkanTests", "LinuxHostIntegrationTests"},
+			Suites:    []string{"CompositorRendererLinuxTests", "CompositorRenderRuntimeTests", "GPUVulkanTests", "LinuxHostIntegrationTests"},
 			Selection: task.TestSelection{Filters: []string{"gpuDRM_"}}, RenderNode: true, VirtualDisplay: 2,
 			Hardware: "a GPU's DRM render node and the test seat's virtual displays",
 			// kitty is the real client window motion runs against.

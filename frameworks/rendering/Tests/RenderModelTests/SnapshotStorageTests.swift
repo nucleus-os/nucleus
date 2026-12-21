@@ -118,10 +118,10 @@ import Testing
         host.snapshots.release(handle)
         host.snapshots.fill(
             handle, with: texture, size: Bounds(w: 20, h: 10), retiringInto: retired)
-        #expect(host.snapshots.resolve(handle)?.texture == texture)
+        #expect(host.snapshots.resolve(handle, in: retired)?.texture == texture)
         #expect(store.snapshotUsage.restorationBytes == 0)
         host.snapshots.releaseAll()
-        #expect(host.snapshots.resolve(handle) == nil)
+        #expect(host.snapshots.resolve(handle, in: retired) == nil)
         #expect(held?.tree.get(1)?.presentedContent() == .snapshot(handle))
         held = nil
         while store.reclaimSnapshots() > 0 {}

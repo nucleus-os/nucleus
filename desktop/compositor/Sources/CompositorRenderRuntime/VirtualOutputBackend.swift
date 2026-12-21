@@ -306,7 +306,7 @@ package final class VirtualOutputBackend: OutputBackend {
         let service = DesktopRenderService(
             requests: presenter, answers: RenderAnswers(wake: {}))
         renderService = service
-        server.install(service, on: renderer.identity, synchronization: synchronization)
+        server.install(service, on: [renderer.identity], synchronization: synchronization)
         return true
     }
 

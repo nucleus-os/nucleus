@@ -213,11 +213,14 @@ final class RenderServiceSpy: CompositorRenderService {
     func cancelReadSurface(_ id: UInt64) { cancelledSurfaceReads.append(id) }
 
     func captureSurfaceSnapshot(
-        _ snapshot: SnapshotHandle, of clientSurfaceID: UInt32,
+        _ snapshot: SnapshotHandle, of clientSurfaceID: UInt32, shownOn outputs: Set<UInt64>,
         failed: @escaping @MainActor () -> Void
     ) {
         snapshotRequests.append((snapshot, clientSurfaceID, failed))
     }
+
+    /// One GPU draws every output.
+    func renderDevice(drawing outputID: UInt64) -> Int? { 0 }
 }
 
 /// An image whose rows do not start on a pixel is copied packed, so the
@@ -323,14 +326,25 @@ final class RenderServiceSpy: CompositorRenderService {
     #expect(driver.dmabufSupportedFormats().isEmpty)
     #expect(!driver.takesGammaRamp(WlOutput(state: shown)))
 
-    server.renderDevice = RenderServiceSpy.deviceFacts
+    // A second GPU samples one layout of the primary GPU's and one of its own.
+    let second = RenderDeviceFacts(
+        mainDevice: 10,
+        sampledFormats: [
+            RenderDmabufFormat(format: 0x3432_5241, modifier: 12),
+            RenderDmabufFormat(format: 0x3432_5258, modifier: 0),
+        ],
+        prepareColorSpace: { $0.preparedForRendering() })
+    server.renderDevices = [RenderServiceSpy.deviceFacts, second]
 
-    #expect(driver.dmabufMainDevice() == 9)
-    #expect(
-        driver.dmabufSupportedFormats() == [
-            DmabufFormat(format: 0x3432_5258, modifier: 11),
-            DmabufFormat(format: 0x3432_5241, modifier: 12),
-        ])
+    // Clients allocate for the primary GPU, and a buffer may take a layout
+    // either GPU samples.
+    let primary = [
+        DmabufFormat(format: 0x3432_5258, modifier: 11),
+        DmabufFormat(format: 0x3432_5241, modifier: 12),
+    ]
+    #expect(driver.dmabufRenderTranche() == DmabufTranche(device: 9, formats: primary))
+    let other = DmabufFormat(format: 0x3432_5258, modifier: 0)
+    #expect(driver.dmabufSupportedFormats() == primary + [other])
     #expect(driver.takesGammaRamp(WlOutput(state: shown)))
     let gone = testOutput(id: 5, pixelWidth: 800, pixelHeight: 600, name: "GONE")
     #expect(!driver.takesGammaRamp(WlOutput(state: gone)))

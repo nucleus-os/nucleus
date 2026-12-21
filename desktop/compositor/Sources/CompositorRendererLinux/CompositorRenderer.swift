@@ -21,6 +21,7 @@ import Glibc
 import CompositorDrmC
 package import RenderModel
 package import NucleusRendering
+internal import NucleusSynchronization
 package import Renderer
 package import RendererVulkan
 import Tracy
@@ -50,11 +51,13 @@ protocol RendererPresenter: AnyObject {
 package final class ClientAttachment: Sendable {
     private let refused: @Sendable () -> Void
     private let retired: @Sendable () -> Void
+    private let isRefused = Lock(false)
 
-    /// `refused` runs when the renderer cannot show the commit's buffer: it
-    /// could not import it, or could not import it again on a device that
-    /// replaced a lost one. It runs on the renderer's thread, before
-    /// `retired`.
+    /// `refused` runs once when a renderer cannot show the commit's buffer:
+    /// it could not import it, or could not import it again on a device that
+    /// replaced a lost one. It runs on that renderer's thread, before
+    /// `retired`. Every GPU that shows the surface shares the attachment, so
+    /// `retired` runs once the last of them let go.
     package init(
         refused: @escaping @Sendable () -> Void = {}, retired: @escaping @Sendable () -> Void
     ) {
@@ -63,7 +66,13 @@ package final class ClientAttachment: Sendable {
     }
 
     /// Report that the renderer cannot show the buffer.
-    func refuse() { refused() }
+    func refuse() {
+        let isFirst = isRefused.withLock { isRefused in
+            defer { isRefused = true }
+            return !isRefused
+        }
+        if isFirst { refused() }
+    }
 
     deinit { retired() }
 }
@@ -167,17 +176,32 @@ package struct RenderDeviceIdentity: Sendable {
 
     package var clientUploadStats: RenderCoreClientUploadStats { core.clientUploadStats }
 
+    /// Whether the renderer samples linear client buffers alone; see
+    /// `DisplayGPU.samplesLinearOnly`.
+    private let samplesLinearOnly: Bool
+
     private init(
         core: RenderCore<VulkanRenderGPU>, device: DrmDeviceLifetime, nodeID: UInt64,
-        enableValidation: Bool
+        enableValidation: Bool, samplesLinearOnly: Bool
     ) {
         self.core = core
         self.device = device
         self.enableValidation = enableValidation
+        self.samplesLinearOnly = samplesLinearOnly
         identity = RenderDeviceIdentity(
-            nodeID: nodeID, sampledFormats: core.dmabufSupportedFormats(),
+            nodeID: nodeID,
+            sampledFormats: Self.sampledFormats(of: core, linearOnly: samplesLinearOnly),
             description: String(describing: core.gpu.deviceIdentity))
         core.clientContentSource = self
+    }
+
+    /// The client buffer layouts `core`'s device samples, or the linear ones
+    /// among them.
+    private static func sampledFormats(
+        of core: RenderCore<VulkanRenderGPU>, linearOnly: Bool
+    ) -> [DmaBufFormatModifier] {
+        let sampled = core.dmabufSupportedFormats()
+        return linearOnly ? sampled.filter { $0.modifier == drmFormatModLinear } : sampled
     }
 
     /// Bring up the render device of the DRM render node at `path`, which the
@@ -188,15 +212,31 @@ package struct RenderDeviceIdentity: Sendable {
         resourceHost: SwiftResourceHost,
         asyncRenderWakeSink: any AsyncRenderWakeSink
     ) -> CompositorRenderer? {
+        create(
+            renderNode: path, enableValidation: enableValidation, samplesLinearOnly: false,
+            resourceHost: resourceHost, asyncRenderWakeSink: asyncRenderWakeSink)
+    }
+
+    /// Bring up the render device of the DRM render node at `path`, sampling
+    /// linear client buffers alone where `samplesLinearOnly` says so.
+    static func create(
+        renderNode path: String,
+        enableValidation: Bool,
+        samplesLinearOnly: Bool,
+        resourceHost: SwiftResourceHost,
+        asyncRenderWakeSink: any AsyncRenderWakeSink
+    ) -> CompositorRenderer? {
         guard let device = DrmDeviceLifetime(openingNode: path) else { return nil }
         return create(
             device: device, enableValidation: enableValidation,
+            samplesLinearOnly: samplesLinearOnly,
             resourceHost: resourceHost, asyncRenderWakeSink: asyncRenderWakeSink)
     }
 
     private static func create(
         device: DrmDeviceLifetime,
         enableValidation: Bool,
+        samplesLinearOnly: Bool,
         resourceHost: SwiftResourceHost,
         asyncRenderWakeSink: any AsyncRenderWakeSink
     ) -> CompositorRenderer? {
@@ -219,7 +259,8 @@ package struct RenderDeviceIdentity: Sendable {
         }
         core.prepareBackdropScratch()
         return CompositorRenderer(
-            core: core, device: device, nodeID: deviceID, enableValidation: enableValidation)
+            core: core, device: device, nodeID: deviceID, enableValidation: enableValidation,
+            samplesLinearOnly: samplesLinearOnly)
     }
 
     /// The node `deviceID` as its major and minor numbers.
@@ -297,7 +338,7 @@ package struct RenderDeviceIdentity: Sendable {
         else { return false }
         // Clients chose their buffers' layouts from what the lost device
         // sampled.
-        let sampled = core.dmabufSupportedFormats()
+        let sampled = Self.sampledFormats(of: core, linearOnly: samplesLinearOnly)
         guard sampled.count == identity.sampledFormats.count,
             sampled.allSatisfy(identity.sampledFormats.contains)
         else {
@@ -379,7 +420,7 @@ package struct RenderDeviceIdentity: Sendable {
         _ buffer: ImportedClientBuffer, attachment: ClientAttachment, acquireFence: Int32?
     ) {
         let id = buffer.clientSurfaceID
-        guard samples(buffer) else {
+        guard samples(buffer.drmFormat, buffer.modifier) else {
             letGo(id)
             shownContents[id] = nil
             return
@@ -409,11 +450,10 @@ package struct RenderDeviceIdentity: Sendable {
         }
     }
 
-    /// Whether the renderer samples `buffer`'s layout.
-    private func samples(_ buffer: ImportedClientBuffer) -> Bool {
-        identity.sampledFormats.contains {
-            $0.format == buffer.drmFormat && $0.modifier == buffer.modifier
-        }
+    /// Whether the renderer samples client buffers of `drmFormat` laid out
+    /// as `modifier` says.
+    private func samples(_ drmFormat: UInt32, _ modifier: UInt64) -> Bool {
+        identity.sampledFormats.contains { $0.format == drmFormat && $0.modifier == modifier }
     }
 
     private func importSurfaceDmabuf(
@@ -512,13 +552,15 @@ package struct RenderDeviceIdentity: Sendable {
         surfaceIDs.compactMap { pendingClientAcquires.removeValue(forKey: $0) }
     }
 
-    /// Whether the device can show the buffer `identity`. It keeps a
-    /// successful import, charged to `client`, for the first attachment.
+    /// Whether the device can show the buffer `identity`: a buffer in a
+    /// layout it samples that it imports. It keeps a successful import,
+    /// charged to `client`, for the first attachment.
     package func canImportSurfaceDmabuf(
         fd: Int32, width: UInt32, height: UInt32, drmFormat: UInt32, modifier: UInt64,
         planes: [DmaBufPlane], identity: AnyObject, client: UInt64
     ) -> Bool {
-        core.canImportSurfaceDmaBuf(
+        guard samples(drmFormat, modifier) else { return false }
+        return core.canImportSurfaceDmaBuf(
             fd: fd, width: width, height: height, drmFormat: drmFormat,
             modifier: modifier, planes: planes, buffer: identity, client: client)
     }

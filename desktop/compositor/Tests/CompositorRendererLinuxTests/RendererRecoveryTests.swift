@@ -143,7 +143,7 @@ import Testing
             frames: ScanoutRenderer(
                 renderer: renderer,
                 devices: [
-                    ScanoutDevice(
+                    0: ScanoutDevice(
                         allocation: copied ? .copied(render: gbm) : .native(gbm),
                         gemHandles: GemHandleTable(device: renderer.device),
                         clientStorage: .supported)

@@ -63,19 +63,20 @@ package final class RetiredTextures: Sendable {
 }
 
 /// Snapshots by name. Whoever wants one reserves its name and can give that
-/// to layers at once. The renderer fills in the picture when it has taken it,
-/// and until then the name draws nothing.
+/// to layers at once. Each renderer that shows it fills in a picture of its
+/// own when it has taken it, and until then the name draws nothing there.
 ///
-/// The last reference can belong to either a layer or the renderer, so the
-/// registration keeps where its texture retires, never its caller.
+/// The last reference can belong to either a layer or a renderer, so the
+/// registration keeps where each texture retires, never its caller.
 package final class SnapshotService: Sendable {
     private struct Registration {
         var references: UInt32 = 1
-        /// Nil until the renderer has taken the picture.
-        var picture: (entry: SnapshotEntry, retired: RetiredTextures)?
+        /// The picture each renderer took, by where its textures retire:
+        /// every GPU that shows the name takes one of its own.
+        var pictures: [ObjectIdentifier: (entry: SnapshotEntry, retired: RetiredTextures)] = [:]
 
         func retire() {
-            if let picture { picture.retired.add(picture.entry.texture) }
+            for picture in pictures.values { picture.retired.add(picture.entry.texture) }
         }
     }
 
@@ -95,11 +96,14 @@ package final class SnapshotService: Sendable {
 
     package init() {}
 
-    /// Resolve a handle to its picture; nil for `none`, a name nothing holds
-    /// any more and one that has no picture yet.
-    package func resolve(_ handle: SnapshotHandle) -> SnapshotEntry? {
+    /// Resolve a handle to the picture the renderer whose textures retire
+    /// into `retired` took; nil for `none`, a name nothing holds any more and
+    /// one that renderer has no picture of yet.
+    package func resolve(_ handle: SnapshotHandle, in retired: RetiredTextures) -> SnapshotEntry? {
         if handle.isNone { return nil }
-        return state.withLock { $0.registrations[handle]?.picture?.entry }
+        return state.withLock {
+            $0.registrations[handle]?.pictures[ObjectIdentifier(retired)]?.entry
+        }
     }
 
     /// Hold `handle`, filled or not. False when nothing held it any more.
@@ -144,18 +148,20 @@ package final class SnapshotService: Sendable {
         }
     }
 
-    /// Give `handle` its picture, which it takes once. The texture goes to
-    /// `retired` when nothing holds the name any more: at once when that is
-    /// already so.
+    /// Give `handle` the picture a renderer took, whose textures retire into
+    /// `retired`: one per renderer. The texture goes to `retired` when
+    /// nothing holds the name any more: at once when that is already so.
     package func fill(
         _ handle: SnapshotHandle, with texture: TextureHandle, size: Bounds,
         provenance: SnapshotProvenance = .unknown, retiringInto retired: RetiredTextures
     ) {
         let entry = SnapshotEntry(texture: texture, size: size, provenance: provenance)
+        let renderer = ObjectIdentifier(retired)
         let isWanted = state.withLock { state in
             guard let registration = state.registrations[handle] else { return false }
-            precondition(registration.picture == nil, "a snapshot takes one picture")
-            state.registrations[handle]?.picture = (entry, retired)
+            precondition(
+                registration.pictures[renderer] == nil, "a renderer takes one picture of a name")
+            state.registrations[handle]?.pictures[renderer] = (entry, retired)
             return true
         }
         if !isWanted { retired.add(texture) }

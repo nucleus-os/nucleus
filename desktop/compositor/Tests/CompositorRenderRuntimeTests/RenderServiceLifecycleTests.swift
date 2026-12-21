@@ -21,8 +21,11 @@ private struct LifecycleTestWakeSink: AsyncRenderWakeSink {
 
     await #expect(throws: DisplayBringUpFailure.noRenderer(renderNode: "/nonexistent/renderD999")) {
         try await runtime.bringUp(
-            renderNode: "/nonexistent/renderD999",
-            displays: [DisplayNode(path: "/nonexistent/card999", fileDescriptor: -1)],
+            gpus: [
+                DisplayGPU(
+                    renderPath: "/nonexistent/renderD999",
+                    displays: [DisplayNode(path: "/nonexistent/card999", fileDescriptor: -1)])
+            ],
             closeDisplay: { descriptor in
                 MainActor.assumeIsolated { closed.descriptors.append(descriptor) }
             },
@@ -31,7 +34,7 @@ private struct LifecycleTestWakeSink: AsyncRenderWakeSink {
             asyncRenderWakeSink: LifecycleTestWakeSink())
     }
     #expect(server.renderService == nil)
-    #expect(server.renderDevice == nil)
+    #expect(server.renderDevices.isEmpty)
     #expect(server.clientSynchronization == nil)
     #expect(closed.descriptors == [-1], "the adopted node closes with the failed bring-up")
     await runtime.end()

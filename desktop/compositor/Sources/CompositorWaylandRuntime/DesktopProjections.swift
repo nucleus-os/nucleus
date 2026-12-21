@@ -24,8 +24,9 @@ protocol ToplevelInventory: DesktopEvents {
 @MainActor
 protocol CaptureSources: DesktopEvents {
     func captureParameters(outputID: DisplayID) -> ScreencopyParams?
-    var captureFormats: [RenderDmabufFormat] { get }
-    var captureDevice: UInt64 { get }
+    /// The render device that draws `outputID`, or the primary GPU's when
+    /// `outputID` is nil or no renderer draws it; nil without a renderer.
+    func renderDevice(drawing outputID: UInt64?) -> RenderDeviceFacts?
 }
 
 extension NucleusCompositorServer: ToplevelInventory, CaptureSources {
@@ -42,9 +43,6 @@ extension NucleusCompositorServer: ToplevelInventory, CaptureSources {
     func captureParameters(outputID: DisplayID) -> ScreencopyParams? {
         RenderBridge.screencopyParams(server: self, outputId: outputID)
     }
-
-    var captureFormats: [RenderDmabufFormat] { renderDevice?.sampledFormats ?? [] }
-    var captureDevice: UInt64 { renderDevice?.mainDevice ?? 0 }
 }
 
 enum WorkspaceRequest {

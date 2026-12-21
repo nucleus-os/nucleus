@@ -38,8 +38,10 @@ private final class AcceptingDmabufDelegate: DmabufDelegate {
     }
     func dmabufProbe(_: RenderDmabuf, answer _: @escaping @MainActor (Bool) -> Void) {}
     func dmabufReleased(_: RenderDmabuf) {}
-    func dmabufMainDevice() -> UInt64 { 0 }
-    func dmabufScanoutTranche(outputID: UInt64) -> DmabufScanoutTranche? { nil }
+    func dmabufRenderTranche() -> DmabufTranche? {
+        DmabufTranche(device: 0, formats: dmabufSupportedFormats())
+    }
+    func dmabufScanoutTranche(outputID: UInt64) -> DmabufTranche? { nil }
 }
 
 /// A renderer with two outputs whose primary planes take different layouts.
@@ -48,12 +50,12 @@ private final class TwoOutputDmabufDelegate: DmabufDelegate {
     static let tiledXRGB = DmabufFormat(format: testDrmFormatXrgb8888, modifier: 0x10)
     static let linearARGB = DmabufFormat(format: 0x3432_5241, modifier: 0)
 
-    var tranches: [UInt64: DmabufScanoutTranche] = [
-        1: DmabufScanoutTranche(
+    var tranches: [UInt64: DmabufTranche] = [
+        1: DmabufTranche(
             device: 0xA,
             // The plane also lists a layout the renderer does not sample.
             formats: [tiledXRGB, DmabufFormat(format: testDrmFormatXrgb8888, modifier: 0x999)]),
-        2: DmabufScanoutTranche(device: 0xB, formats: [linearXRGB]),
+        2: DmabufTranche(device: 0xB, formats: [linearXRGB]),
     ]
 
     func dmabufSupportedFormats() -> [DmabufFormat] {
@@ -61,8 +63,10 @@ private final class TwoOutputDmabufDelegate: DmabufDelegate {
     }
     func dmabufProbe(_: RenderDmabuf, answer _: @escaping @MainActor (Bool) -> Void) {}
     func dmabufReleased(_: RenderDmabuf) {}
-    func dmabufMainDevice() -> UInt64 { 0x7 }
-    func dmabufScanoutTranche(outputID: UInt64) -> DmabufScanoutTranche? { tranches[outputID] }
+    func dmabufRenderTranche() -> DmabufTranche? {
+        DmabufTranche(device: 0x7, formats: dmabufSupportedFormats())
+    }
+    func dmabufScanoutTranche(outputID: UInt64) -> DmabufTranche? { tranches[outputID] }
 }
 
 /// One decoded linux-dmabuf feedback tranche.
@@ -1973,7 +1977,7 @@ struct WaylandProtocolConformanceTests {
             refresh([candidate.objectId: 2])
                 == [[FeedbackTranche(device: 0xB, indices: [0], flags: 1), render]])
         // The plane's layouts changing resends.
-        delegate.tranches[2] = DmabufScanoutTranche(
+        delegate.tranches[2] = DmabufTranche(
             device: 0xB, formats: [TwoOutputDmabufDelegate.linearARGB])
         #expect(
             refresh([candidate.objectId: 2])

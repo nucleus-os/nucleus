@@ -25,9 +25,9 @@ internal import VulkanC
     /// The render device whose frames the displays scan out.
     let renderer: CompositorRenderer
     var core: RenderCore<VulkanRenderGPU> { renderer.core }
-    /// The display devices it draws for, by their place among the
-    /// presenter's.
-    let devices: [ScanoutDevice]
+    /// The display devices it draws for, by their places among the
+    /// presenter's, which another GPU's renderer draws for the rest of.
+    let devices: [Int: ScanoutDevice]
     /// The device that scans clients' buffers out, if one does: the GPU's own
     /// display device, whose driver is known to take a client's memory.
     private let clientScanout: ScanoutDevice?
@@ -71,15 +71,19 @@ internal import VulkanC
 
     private var eligibilityChangeCount: UInt64 = 0
 
-    init(renderer: CompositorRenderer, devices: [ScanoutDevice]) {
+    init(renderer: CompositorRenderer, devices: [Int: ScanoutDevice]) {
         self.renderer = renderer
         self.devices = devices
-        clientScanout = devices.first(where: \.scansOutClients)
+        // A GPU has one display device of its own.
+        clientScanout = devices.values.first(where: \.scansOutClients)
     }
 
-    /// The display device that shows `outputID`.
+    /// The display device that shows `outputID`, one this renderer draws for.
     private func device(of outputID: UInt64) -> ScanoutDevice {
-        devices[DeviceConnector(outputID: outputID).device]
+        guard let device = devices[DeviceConnector(outputID: outputID).device] else {
+            preconditionFailure("output \(outputID) is another renderer's")
+        }
+        return device
     }
 
     /// Submitted frames still draw into the buffers and signal their fences.

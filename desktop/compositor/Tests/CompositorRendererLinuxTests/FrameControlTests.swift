@@ -63,7 +63,8 @@ extension VirtualDisplayTests {
         var flipped: (flip: ScanoutFlip, cost: CompositionCost?)?
         let report: @MainActor (ScanoutFlip, CompositionCost?) -> Void = { flipped = ($0, $1) }
         // The renderer tells a frame's cost once, to the first who asks.
-        presenter.displays[0].display.post { [answers, renderer = presenter.renderer] device in
+        presenter.displays[0].display.post {
+            [answers, renderer = presenter.renderers[0].owner] device in
             device.report = { [goOn = device.report] said in
                 if case .flipped(let flip) = said {
                     renderer.post { frames in

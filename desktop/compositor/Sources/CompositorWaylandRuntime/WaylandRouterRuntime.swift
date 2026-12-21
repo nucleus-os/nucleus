@@ -124,8 +124,9 @@ package final class WaylandRouterRuntime {
         let viewporter = WpViewporter()
         let fractionalScale = WpFractionalScaleManager()
         let alphaModifier = WpAlphaModifierManager()
+        // Every GPU's renderer converts a client's color space alike.
         let colorManager = WpColorManager { [weak server] in
-            server?.renderDevice?.prepareColorSpace ?? { _ in nil }
+            server?.renderDevices.first?.prepareColorSpace ?? { _ in nil }
         }
         let colorRepresentation = WpColorRepresentationManager()
         let idle = IdleManager()

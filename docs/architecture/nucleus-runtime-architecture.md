@@ -1902,12 +1902,32 @@ another seat's. `--display-device`, which may repeat, limits the session
 to the named display devices. `--render-device` names the GPU that copies
 for display devices without a GPU of their own, and a session with none
 of those refuses it. Otherwise the boot GPU among those driving a display
-copies. Until [multi-GPU sessions](../desktop/compositor/multi-gpu-session-plan.md)
-render on every GPU, a session renders on one GPU: that of the first
-named display device, or else of the first GPU's own with a connected
-display, the boot GPU's first. It drives every display device that GPU
-renders for, its own and those that copy from it, and logs each connected
-display it leaves dark, naming the connector and its GPU.
+copies. The session's primary GPU is that of the first named display
+device, or else of the first GPU's own with a connected display, the boot
+GPU's first. The session renders on it and on every GPU that renders for
+a connected display. Each such GPU has a render owner of its own, a thread
+named `nucleus-render` on the primary GPU and `nucleus-render<N>` on the
+others, with its own device, Graphite context and imports. It drives
+every display device it renders for, its own and those that copy from it.
+A GPU that renders for no connected display stays idle, and the session
+logs it.
+
+Every scene publication goes to each render owner, and a render owner
+holds a client surface's content only while its own outputs draw it. It
+imports a DMA-BUF in a layout it samples and uploads SHM content from
+staging in the primary GPU's memory, which every GPU imports. A client
+buffer goes back to its client once, after the last render owner lets go
+of it. The server keeps each GPU's device facts. A new buffer must take a
+layout some GPU samples, and one no GPU samples is refused at once. A GPU
+that does not sample a buffer's layout shows nothing of it on its outputs
+until [multi-GPU sessions Phase 4](../desktop/compositor/multi-gpu-session-plan.md#phase-4--allocate-client-buffers-for-the-gpu-that-reads-them)
+gives clients feedback for the GPUs that show them; until then, feedback
+names the primary GPU. Client synchronization waits on the primary GPU's
+node. A screen capture reads the output's own GPU, and a window capture
+the GPU of the surface's main output or else the primary GPU. Each GPU
+takes its own picture of a closing or resizing window for the outputs it
+draws. Renderers on identical GPUs share one pipeline cache file, and
+each store replaces the file whole.
 
 The renderer always opens the GPU's render node; the presenter owns each
 display device's primary node, and each display device commits on a

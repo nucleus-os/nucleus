@@ -197,7 +197,8 @@ extension DRMScanoutPresenter {
             outputID: binding.outputID, generation: binding.generation, planes: binding.planes,
             width: binding.width, height: binding.height,
             color: attachment.color, modifier: modifier)
-        let buffers = try await renderer.run { frames throws(OutputAttachFailure) in
+        let buffers = try await renderer(of: proposed.id).run {
+            frames throws(OutputAttachFailure) in
             try frames.prepareBuffers(wanted)
         }
         guard let buffers else { throw .backendInactive }
@@ -208,7 +209,7 @@ extension DRMScanoutPresenter {
     /// `kept` and their buffers.
     private func discardPrepared(keeping kept: Set<UInt64> = []) {
         for presented in displays { presented.display.post { $0.discardPrepared(keeping: kept) } }
-        renderer.post { $0.discardPrepared(keeping: kept) }
+        for renderer in renderers { renderer.owner.post { $0.discardPrepared(keeping: kept) } }
     }
 
     /// Attach one output of the current proposal, whose first frame is its
@@ -300,7 +301,8 @@ extension DRMScanoutPresenter {
         var modeset = DeviceModeset(disabled: part.disable)
         for output in selected {
             let buffers = output.buffers
-            guard let drawn = await renderer.run({ $0.drawBlack(into: buffers) }) ?? nil
+            let owner = renderer(of: output.binding.outputID)
+            guard let drawn = await owner.run({ $0.drawBlack(into: buffers) }) ?? nil
             else { return .failed }
             modeset.shown.append(output.shown(drawn: drawn))
         }

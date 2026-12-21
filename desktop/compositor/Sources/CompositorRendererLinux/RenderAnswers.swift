@@ -1,11 +1,19 @@
 internal import NucleusSynchronization
 
-/// Where the desktop's requests of a renderer go. Each runs where the
-/// renderer lives, after everything asked of it before, and answers later if
-/// it answers at all.
+/// Where the desktop's requests of its renderers go: one renderer per GPU
+/// that drives a display. Each request runs where its renderer lives, after
+/// everything asked of that renderer before, and answers later if it answers
+/// at all.
 @MainActor
 package protocol RendererRequestQueue: AnyObject {
-    func post(_ request: @escaping @Sendable (CompositorRenderer) -> Void)
+    /// The renderers' devices by their places, the primary GPU's first. Never
+    /// empty.
+    var renderDevices: [RenderDeviceIdentity] { get }
+    /// The place of the renderer that draws `outputID`; nil for an output
+    /// none draws.
+    func renderer(drawing outputID: UInt64) -> Int?
+    /// Run `request` on the renderer at `place`.
+    func post(to place: Int, _ request: @escaping @Sendable (CompositorRenderer) -> Void)
 }
 
 /// What the renderer and the display tell the desktop, oldest first. Any

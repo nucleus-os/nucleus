@@ -10,10 +10,12 @@ import WinSDK
 #endif
 
 /// Where a process keeps the renderer's Vulkan pipeline caches between runs:
-/// one file per program and GPU, which a later run's Graphite context loads
-/// so it skips the compiles this run made. A program with no cache its
-/// GPU's driver wrote starts from another program's, since every program's
-/// warm-up compiles the same catalog.
+/// one file per program and kind of GPU, which a later run's Graphite
+/// context loads so it skips the compiles this run made. A program with no
+/// cache its GPU's driver wrote starts from another program's, since every
+/// program's warm-up compiles the same catalog. Identical GPUs, such as two
+/// renderers' in one compositor, share the file: their driver compiles the
+/// same pipelines, and each store replaces the file whole.
 package struct VulkanPipelineCache: Sendable, Equatable {
     /// The directory holding the cache files; created on first use.
     package var directory: String

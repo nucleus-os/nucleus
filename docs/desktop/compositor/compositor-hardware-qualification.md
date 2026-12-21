@@ -633,9 +633,13 @@ drives each connector in every run, and confirm they match. On a machine
 with two GPUs, start a session that names the other GPU's render node,
 with and without the display device: it must exit before taking the seat
 with an error naming the GPU that drives the display. With a display on
-each of two GPUs, the session log names every display device with its GPU
-and, until each GPU renders for its own displays, each connected display
-left dark with its connector and GPU. For vkms, also
+each of two GPUs, the session log names every display device with the GPU
+that renders for it, and both GPUs render. Open, drag across both
+displays, span and close windows that show SHM, linear DMA-BUF and tiled
+DMA-BUF buffers. Each GPU imports and uploads only what its own displays
+show, every buffer goes back to its client once, and the session's open
+descriptors and GPU memory return to their baseline. A GPU without a
+connected display stays idle, and the log names it. For vkms, also
 record the host desktop's GPU and activity. Both workloads can compete
 for the same link even on separate seats.
 

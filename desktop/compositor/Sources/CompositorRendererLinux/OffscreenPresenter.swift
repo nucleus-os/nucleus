@@ -244,10 +244,18 @@ extension OffscreenPresenter: RendererPresenter {
     }
 }
 
-/// Virtual outputs draw where their backend runs, so a request runs at once,
-/// and one that finds the device lost has it replaced before returning.
+/// Virtual outputs draw on one renderer, where their backend runs, so a
+/// request runs at once, and one that finds the device lost has it replaced
+/// before returning.
 extension OffscreenPresenter: RendererRequestQueue {
-    package func post(_ request: @escaping @Sendable (CompositorRenderer) -> Void) {
+    package var renderDevices: [RenderDeviceIdentity] { [renderer.identity] }
+
+    package func renderer(drawing outputID: UInt64) -> Int? {
+        targets[outputID] == nil ? nil : 0
+    }
+
+    package func post(to place: Int, _ request: @escaping @Sendable (CompositorRenderer) -> Void) {
+        precondition(place == 0, "virtual outputs draw on one renderer")
         request(renderer)
         renderer.recoverIfLost()
     }

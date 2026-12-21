@@ -1,0 +1,529 @@
+import CompositorDrmC
+import CompositorServer
+internal import DmaBufLayout
+import Drm
+import Foundation
+import Glibc
+internal import NucleusRendering
+internal import NucleusSynchronization
+import RenderModel
+import RendererVulkan
+import Testing
+
+@testable import CompositorRenderRuntime
+@testable import CompositorRendererLinux
+@testable import Renderer
+
+// Two renderers on the lane's GPU stand in for two GPUs: each is a render
+// core of its own, with its own device, and they share only DMA-BUFs. The
+// second samples linear client buffers alone, as a discrete GPU reads an
+// integrated GPU of another vendor. Each drives a virtual display of its own,
+// the two side by side, and the desktop's render service reaches both.
+@MainActor
+@Suite(.serialized) struct TwoRendererTests {
+    /// What the renderers and the displays say, heard in `serve`.
+    let answers = RenderAnswers(wake: {})
+
+    private static let side: UInt32 = 64
+    /// The client surfaces: one shows DMA-BUFs, the other SHM images.
+    private static let dmabufSurface: UInt32 = 7
+    private static let shmSurface: UInt32 = 8
+    /// The layer that shows a surface.
+    private static let node: UInt64 = 1
+
+    private struct Failure: Error, CustomStringConvertible {
+        let description: String
+    }
+
+    private final class Flips {
+        var count: [UInt64: Int] = [:]
+    }
+
+    private struct Fixture {
+        let presenter: DRMScanoutPresenter
+        let service: DesktopRenderService
+        let store: RetainedTreeStore
+        let resourceHost: SwiftResourceHost
+        /// The first renderer's output, then the narrowed one's to its right.
+        let outputs: [ConnectedOutput]
+        /// Where the narrowed renderer's output starts.
+        let boundary: Float
+        /// Allocates clients' tiled buffers on the GPU.
+        let gbm: GbmDeviceLifetime
+        let flips: Flips
+    }
+
+    /// What a renderer imported and uploaded.
+    private struct Held: Equatable, Sendable {
+        var imports: UInt64
+        var uploads: UInt64
+    }
+
+    private struct WakeSink: AsyncRenderWakeSink {
+        nonisolated func signalRenderWork() {}
+    }
+
+    /// Records what became of a client's buffer, in order. Each renderer
+    /// lets go on a thread of its own.
+    private final class ReleaseLog: Sendable {
+        private let names = Lock<[String]>([])
+        var released: [String] { names.withLock { $0 } }
+
+        func handler(_ name: String) -> @Sendable () -> Void {
+            { [self] in names.withLock { $0.append(name) } }
+        }
+    }
+
+    private func require<T>(_ value: T?, _ message: @autoclosure () -> String) throws -> T {
+        guard let value else { throw Failure(description: message()) }
+        return value
+    }
+
+    private func require(_ condition: Bool, _ message: @autoclosure () -> String) throws {
+        guard condition else { throw Failure(description: message()) }
+    }
+
+    /// Run `body` on the two renderers and their displays, and end them
+    /// however it ends.
+    private func withFixture(_ body: @MainActor (Fixture) async throws -> Void) async throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard let renderNode = environment["NUCLEUS_TEST_DRM_RENDER_NODE"], !renderNode.isEmpty
+        else {
+            try Test.cancel(
+                "NUCLEUS_TEST_DRM_RENDER_NODE is not provisioned; the DRM lane runs only under Collider on a machine with a render node"
+            )
+        }
+        let laneNode = try require(
+            environment["NUCLEUS_TEST_DRM_DISPLAY_NODE"], "the lane provisions no virtual display")
+        let cards =
+            (try? FileManager.default.contentsOfDirectory(atPath: "/sys/devices/faux/vkms/drm"))
+            ?? []
+        let card = try require(
+            cards.first { $0.hasPrefix("card") },
+            "vkms has no default device; tools/session-testing/install loads it with one")
+        func open(_ path: String) throws -> DisplayNode {
+            let descriptor = path.withCString { unsafe Glibc.open($0, O_RDWR | O_CLOEXEC) }
+            try require(descriptor >= 0, "could not open \(path)")
+            return DisplayNode(path: path, fileDescriptor: descriptor)
+        }
+        let first = DisplayGPU(renderPath: renderNode, displays: [try open(laneNode)])
+        var narrowed = DisplayGPU(renderPath: renderNode, displays: [try open("/dev/dri/\(card)")])
+        narrowed.samplesLinearOnly = true
+        let resourceHost = SwiftResourceHost()
+        let presenter = try await DRMScanoutPresenter.create(
+            gpus: [first, narrowed], enableValidation: true, resourceHost: resourceHost,
+            asyncRenderWakeSink: WakeSink(), answers: answers, close: { _ = Glibc.close($0) })
+        do {
+            let fixture = try await attach(presenter, resourceHost: resourceHost, on: renderNode)
+            try await body(fixture)
+        } catch {
+            _ = await end(presenter)
+            throw error
+        }
+        #expect(await end(presenter) == .complete, "the virtual displays' outputs did not retire")
+    }
+
+    /// Put each renderer's output beside the other's and show one layer.
+    private func attach(
+        _ presenter: DRMScanoutPresenter, resourceHost: SwiftResourceHost,
+        on renderNode: String
+    ) async throws -> Fixture {
+        try require(presenter.identities.count == 2, "two renderers did not come up")
+        let proposal = try require(
+            presenter.proposeTopology(), "the virtual displays proposed no topology")
+        var outputs: [ConnectedOutput] = []
+        var x = 0.0
+        for device in 0..<2 {
+            let output = try require(
+                proposal.outputs.first { DeviceConnector(outputID: $0.id).device == device },
+                "display device \(device) has no output")
+            let mode = output.preferredMode
+            try await presenter.attach(
+                output,
+                OutputAttachment(
+                    mode: .listed(mode), logicalX: x, logicalY: 0,
+                    logicalWidth: Double(mode.pixelWidth),
+                    logicalHeight: Double(mode.pixelHeight), fractionalScale: 1,
+                    adaptiveSync: nil, color: .sRGBDefault))
+            outputs.append(output)
+            x += Double(mode.pixelWidth)
+        }
+        presenter.commitTopology(
+            generation: proposal.generation, appliedOutputIDs: Set(outputs.map(\.id)))
+        #expect(outputs.map { presenter.rendererPlace(of: $0.id) } == [0, 1])
+
+        let flips = Flips()
+        presenter.onOutputFlipped = { flips.count[$0.outputID, default: 0] += 1 }
+        let store = RetainedTreeStore(resourceHost: resourceHost)
+        var layer = LayerCreated(
+            nodeId: Self.node, kind: .container, position: Point2D(x: 0, y: 0),
+            anchorPoint: Point2D(x: 0, y: 0),
+            bounds: Bounds(w: Float(Self.side), h: Float(Self.side)))
+        layer.initialContent = .external(ClientSurfaceID(raw: Self.dmabufSurface))
+        var created = Transaction(contextId: compositorContextId)
+        created.created = [layer]
+        created.inserted = [LayerInserted(nodeId: Self.node, parentId: 0, index: 0)]
+        try store.ingest(created).get()
+        let gbm = try require(
+            DrmDeviceLifetime(openingNode: renderNode).flatMap(GbmDeviceLifetime.init),
+            "GBM rejected \(renderNode)")
+        return Fixture(
+            presenter: presenter,
+            service: DesktopRenderService(requests: presenter, answers: answers),
+            store: store, resourceHost: resourceHost, outputs: outputs,
+            boundary: Float(outputs[0].preferredMode.pixelWidth), gbm: gbm, flips: flips)
+    }
+
+    /// Retire the outputs and end every thread, so the devices close with
+    /// the presenter and the next test can drive them.
+    private func end(_ presenter: DRMScanoutPresenter) async -> RendererRetirementResult? {
+        var result: RendererRetirementResult?
+        presenter.suspend { result = $0 }
+        serve { result != nil }
+        await presenter.end()
+        answers.deliver()
+        return result
+    }
+
+    /// Hear the renderers' and the displays' answers until `done`, as the
+    /// session's loop does.
+    private func serve(until done: () -> Bool) {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while !done(), ContinuousClock.now < deadline {
+            answers.deliver()
+            usleep(1_000)
+        }
+    }
+
+    /// Run `work` with the renderer at `place`, on its thread and after
+    /// everything asked of it before.
+    private func onRenderer<Answer: Sendable>(
+        at place: Int, of fixture: Fixture, _ work: @Sendable (ScanoutRenderer) -> Answer
+    ) async throws -> Answer {
+        try require(
+            await fixture.presenter.renderers[place].owner.run(work), "the renderer ended")
+    }
+
+    /// Draw a frame on each output, and wait for each that drew something
+    /// new to flip.
+    private func draw(_ fixture: Fixture) throws {
+        for output in fixture.outputs {
+            let publication = try require(
+                fixture.store.publishScene(), "the store had no room for the scene")
+            let generation = try require(
+                fixture.presenter.bindingGenerations[output.id], "the output has no binding")
+            var result: OutputRenderResult?
+            let before = fixture.flips.count[output.id, default: 0]
+            fixture.presenter.renderOutput(
+                output.id, generation: generation, requestID: 1,
+                publication: publication, colorAdjustment: .init(), cursor: nil, scanout: nil
+            ) { result = $0 }
+            serve { result != nil }
+            guard try require(result, "the output's frame had no reply").outcome == .submitted
+            else { continue }
+            serve { fixture.flips.count[output.id, default: 0] > before }
+            try require(
+                fixture.flips.count[output.id, default: 0] > before, "the frame did not flip")
+        }
+    }
+
+    /// Move the layer to `x` and show `surface` on it, changed whole, as a
+    /// client's commit does.
+    private func show(_ surface: UInt32, at x: Float, in fixture: Fixture) throws {
+        var update = LayerPropertyUpdate(nodeId: Self.node)
+        update.position = Point2D(x: x, y: 0)
+        update.content = .external(ClientSurfaceID(raw: surface))
+        update.contentDamage = RenderRect(x: 0, y: 0, w: Float(Self.side), h: Float(Self.side))
+        var transaction = Transaction(contextId: compositorContextId)
+        transaction.propertyUpdates = [update]
+        try fixture.store.ingest(transaction).get()
+    }
+
+    /// Where the layer shows on the first renderer's output alone, on both,
+    /// and on the narrowed one's alone.
+    private static let onFirst: Float = 0
+    private static func spanning(_ fixture: Fixture) -> Float {
+        fixture.boundary - Float(side) / 2
+    }
+    private static func onNarrowed(_ fixture: Fixture) -> Float { fixture.boundary + 8 }
+
+    /// What each renderer imported and uploaded so far.
+    private func holdings(_ fixture: Fixture) async throws -> [Held] {
+        var held: [Held] = []
+        for place in 0..<2 {
+            held.append(
+                try await onRenderer(at: place, of: fixture) { frames in
+                    Held(
+                        imports: frames.renderer.clientImports.imports,
+                        uploads: frames.renderer.core.clientUploadStats.uploaded)
+                })
+        }
+        return held
+    }
+
+    /// The layouts of `fixture`'s first renderer samples that are tiled.
+    private func tiledLayouts(_ fixture: Fixture) throws -> [UInt64] {
+        let tiled = fixture.presenter.identities[0].sampledFormats.filter {
+            $0.format == DrmFourcc.argb8888 && $0.modifier != drmFormatModLinear
+        }.map(\.modifier)
+        try require(!tiled.isEmpty, "the GPU samples no tiled layout")
+        return tiled
+    }
+
+    /// A client's linear buffer, which the first renderer's device exports,
+    /// its layout named `named` when given. `kept` keeps its storage.
+    private func linear(
+        named: UInt64? = nil, in fixture: Fixture, keeping kept: inout [AnyObject]
+    ) async throws -> RenderDmabuf {
+        let side = Self.side
+        let allocated = try await onRenderer(at: 0, of: fixture) { frames in
+            ExportedDmaBufImage.allocate(
+                device: frames.renderer.core.gpu.device, width: side, height: side,
+                drmFormat: DrmFourcc.argb8888, modifiers: [drmFormatModLinear]
+            )?.exported
+        }
+        let image = try require(allocated, "the GPU exported no linear buffer")
+        kept.append(image)
+        let plane = try require(image.planes.first, "the buffer has no plane")
+        try require(image.planes.count == 1, "the buffer has several planes")
+        let descriptor = fcntl(image.fileDescriptor, F_DUPFD_CLOEXEC, 0)
+        try require(descriptor >= 0, "could not duplicate the buffer's descriptor")
+        return Self.dmabuf(
+            descriptor, modifier: named ?? image.modifier, offset: UInt32(plane.offset),
+            stride: UInt32(plane.rowPitch), traceID: UInt64(kept.count))
+    }
+
+    /// A client's buffer in one of the tiled `modifiers`, which GBM
+    /// allocates. `kept` keeps its storage.
+    private func tiled(
+        _ modifiers: [UInt64], in fixture: Fixture, keeping kept: inout [AnyObject]
+    ) throws -> RenderDmabuf {
+        let side = Self.side
+        let allocated = unsafe fixture.gbm.makeBuffer { device in
+            modifiers.withUnsafeBufferPointer { mods in
+                unsafe gbm_bo_create_with_modifiers2(
+                    device, side, side, DrmFourcc.argb8888, mods.baseAddress,
+                    UInt32(mods.count), GBM_BO_USE_RENDERING.rawValue)
+            }
+        }
+        let buffer = try require(allocated, "GBM allocated no buffer in \(modifiers)")
+        kept.append(buffer)
+        let bo = unsafe buffer.handle
+        try require(unsafe gbm_bo_get_plane_count(bo) == 1, "the buffer has several planes")
+        let descriptor = unsafe gbm_bo_get_fd(bo)
+        try require(descriptor >= 0, "the buffer exported no DMA-BUF")
+        let modifier = unsafe gbm_bo_get_modifier(bo)
+        let offset = unsafe gbm_bo_get_offset(bo, 0)
+        let stride = unsafe gbm_bo_get_stride_for_plane(bo, 0)
+        return Self.dmabuf(
+            descriptor, modifier: modifier, offset: offset, stride: stride,
+            traceID: UInt64(kept.count))
+    }
+
+    /// A one-plane client buffer of `descriptor`, which it adopts.
+    private static func dmabuf(
+        _ descriptor: Int32, modifier: UInt64, offset: UInt32, stride: UInt32, traceID: UInt64
+    ) -> RenderDmabuf {
+        RenderDmabuf(
+            width: side, height: side, drmFormat: DrmFourcc.argb8888, modifier: modifier,
+            planes: [
+                RenderDmabufPlane(
+                    descriptor: RenderDescriptor(adopting: descriptor), offset: offset,
+                    stride: stride)
+            ],
+            client: 1, traceID: traceID)
+    }
+
+    /// Attach `buffer` to the DMA-BUF surface as its content `content`,
+    /// shown at `x`. The log hears the attachment refused and retired.
+    private func attach(
+        _ buffer: RenderDmabuf, content: UInt64, at x: Float, in fixture: Fixture
+    ) throws -> ReleaseLog {
+        let log = ReleaseLog()
+        let (refused, retired) = (log.handler("refused"), log.handler("retired"))
+        fixture.service.importDmabuf(
+            RenderDmabufImport(
+                clientSurfaceID: Self.dmabufSurface, buffer: buffer, content: content,
+                acquireFence: nil, traceUse: content),
+            refused: { refused() }, retired: { retired() })
+        try show(Self.dmabufSurface, at: x, in: fixture)
+        return log
+    }
+
+    /// Send the SHM surface an image as its content `content`, shown at `x`.
+    private func upload(content: UInt64, at x: Float, in fixture: Fixture) throws {
+        let side = Int(Self.side)
+        var granted: (any ClientStaging)??
+        fixture.service.requestClientStaging(byteCount: side * side * 4) { granted = .some($0) }
+        serve { granted != nil }
+        let staging = try require(granted ?? nil, "the renderer granted no staging")
+        let upload = try require(
+            ClientUpload(
+                staging: staging, width: side, height: side, stride: side * 4,
+                format: .premultipliedBGRA, rows: nil, lease: nil, receipt: ClientUploadReceipt()),
+            "could not describe the upload")
+        fixture.service.importShm(Self.shmSurface, upload: upload, content: content)
+        try show(Self.shmSurface, at: x, in: fixture)
+    }
+
+    /// Each renderer imports a buffer when its own outputs show it, and
+    /// uploads an image when its own outputs show it: a surface that moves
+    /// or spans both outputs is held by each renderer that shows it, and
+    /// each buffer goes back to its client once, after the last renderer let
+    /// go. The narrowed renderer shows nothing of a tiled buffer, which the
+    /// other imports alone.
+    @Test func gpuDRM_eachRendererHoldsWhatItsOwnOutputsShow() async throws {
+        try await withFixture { fixture in
+            let narrowed = fixture.presenter.identities[1].sampledFormats
+            #expect(!narrowed.isEmpty && narrowed.allSatisfy { $0.modifier == drmFormatModLinear })
+            let tiledLayouts = try tiledLayouts(fixture)
+            var kept: [AnyObject] = []
+            defer { withExtendedLifetime(kept) {} }
+            var held = try await holdings(fixture)
+            /// Each renderer's imports and uploads since the last check.
+            @MainActor func added() async throws -> [Held] {
+                let now = try await holdings(fixture)
+                defer { held = now }
+                return zip(now, held).map {
+                    Held(imports: $0.imports - $1.imports, uploads: $0.uploads - $1.uploads)
+                }
+            }
+            let none = Held(imports: 0, uploads: 0)
+            let imported = Held(imports: 1, uploads: 0)
+            let uploaded = Held(imports: 0, uploads: 1)
+            let narrowedX = Self.onNarrowed(fixture)
+            let spanningX = Self.spanning(fixture)
+
+            // A linear buffer on the first output alone: its renderer
+            // imports it.
+            let linear1 = try attach(
+                try await linear(in: fixture, keeping: &kept), content: 1, at: Self.onFirst,
+                in: fixture)
+            try draw(fixture)
+            #expect(try await added() == [imported, none])
+            // Spanning both outputs, the narrowed renderer imports it too,
+            // and each takes a picture of its own for a snapshot shown on
+            // both.
+            try show(Self.dmabufSurface, at: spanningX, in: fixture)
+            try draw(fixture)
+            #expect(try await added() == [none, imported])
+            let snapshots = fixture.resourceHost.snapshots
+            let snapshot = snapshots.reserve()
+            var failed = false
+            fixture.service.captureSurfaceSnapshot(
+                snapshot, of: Self.dmabufSurface, shownOn: Set(fixture.outputs.map(\.id))
+            ) { failed = true }
+            var pictures: [Bool] = []
+            for place in 0..<2 {
+                pictures.append(
+                    try await onRenderer(at: place, of: fixture) { frames in
+                        frames.renderer.core.frameDriver.map {
+                            snapshots.resolve(snapshot, in: $0.retiredSnapshots) != nil
+                        } ?? false
+                    })
+            }
+            answers.deliver()
+            #expect(pictures == [true, true])
+            #expect(!failed)
+            snapshots.release(snapshot)
+            // Moved onto the narrowed renderer's output, the next buffer is
+            // its alone, and the first goes back once both let go.
+            try show(Self.dmabufSurface, at: narrowedX, in: fixture)
+            try draw(fixture)
+            let linear2 = try attach(
+                try await linear(in: fixture, keeping: &kept), content: 2, at: narrowedX,
+                in: fixture)
+            try draw(fixture)
+            #expect(try await added() == [none, imported])
+            serve { linear1.released == ["retired"] }
+            #expect(linear1.released == ["retired"])
+            let linear3 = try attach(
+                try await linear(in: fixture, keeping: &kept), content: 3, at: narrowedX,
+                in: fixture)
+            try draw(fixture)
+            #expect(try await added() == [none, imported])
+            serve { linear2.released == ["retired"] }
+            #expect(linear2.released == ["retired"])
+
+            // A tiled buffer spanning both: the first renderer imports it,
+            // and the narrowed one, which samples no tiling, shows nothing
+            // of it.
+            try show(Self.dmabufSurface, at: spanningX, in: fixture)
+            try draw(fixture)
+            #expect(try await added() == [imported, none])
+            let tiled1 = try attach(
+                try tiled(tiledLayouts, in: fixture, keeping: &kept), content: 4, at: spanningX,
+                in: fixture)
+            try draw(fixture)
+            #expect(try await added() == [imported, none])
+            serve { linear3.released == ["retired"] }
+            #expect(linear3.released == ["retired"])
+            // On the narrowed output alone, nothing imports the next one
+            // until the surface moves back to the first output.
+            try show(Self.dmabufSurface, at: narrowedX, in: fixture)
+            try draw(fixture)
+            let tiled2 = try attach(
+                try tiled(tiledLayouts, in: fixture, keeping: &kept), content: 5, at: narrowedX,
+                in: fixture)
+            try draw(fixture)
+            #expect(try await added() == [none, none])
+            serve { tiled1.released == ["retired"] }
+            #expect(tiled1.released == ["retired"])
+            try show(Self.dmabufSurface, at: Self.onFirst, in: fixture)
+            try draw(fixture)
+            #expect(try await added() == [imported, none])
+            fixture.service.releaseClientSurface(Self.dmabufSurface)
+            _ = try await holdings(fixture)
+            serve { tiled2.released == ["retired"] }
+            #expect(tiled2.released == ["retired"])
+
+            // SHM images upload where they show, on each renderer that
+            // shows them.
+            try upload(content: 1, at: Self.onFirst, in: fixture)
+            try draw(fixture)
+            #expect(try await added() == [uploaded, none])
+            try show(Self.shmSurface, at: spanningX, in: fixture)
+            try draw(fixture)
+            #expect(try await added() == [none, uploaded])
+            try show(Self.shmSurface, at: narrowedX, in: fixture)
+            try draw(fixture)
+            try upload(content: 2, at: narrowedX, in: fixture)
+            try draw(fixture)
+            #expect(try await added() == [none, uploaded])
+
+            for place in 0..<2 {
+                let errors = try await onRenderer(at: place, of: fixture) { frames in
+                    frames.renderer.core.gpu.device.instance.validation?.errorCount
+                }
+                #expect(errors == 0, "renderer \(place) broke Vulkan's rules")
+            }
+        }
+    }
+
+    /// A buffer goes to the renderers that sample its layout: a probe tries
+    /// them in turn, and one no renderer samples is refused at once.
+    @Test func gpuDRM_aBufferNoRendererSamplesIsRefused() async throws {
+        try await withFixture { fixture in
+            var kept: [AnyObject] = []
+            defer { withExtendedLifetime(kept) {} }
+            @MainActor func probe(_ buffer: RenderDmabuf) -> Bool? {
+                var answer: Bool?
+                fixture.service.probeDmabuf(buffer) { answer = $0 }
+                #expect(answer == nil, "the probe answered inside the call that asked")
+                serve { answer != nil }
+                return answer
+            }
+            #expect(probe(try await linear(in: fixture, keeping: &kept)) == true)
+            #expect(
+                probe(try tiled(try tiledLayouts(fixture), in: fixture, keeping: &kept)) == true)
+            // A layout no renderer samples.
+            let unsampled = try await linear(
+                named: 0x00ff_ffff_ffff_fff0, in: fixture, keeping: &kept)
+            #expect(probe(unsampled) == false)
+            let log = try attach(unsampled, content: 1, at: Self.onFirst, in: fixture)
+            #expect(log.released.isEmpty, "the refusal came inside the call that asked")
+            serve { log.released.count == 2 }
+            #expect(log.released == ["refused", "retired"])
+        }
+    }
+}

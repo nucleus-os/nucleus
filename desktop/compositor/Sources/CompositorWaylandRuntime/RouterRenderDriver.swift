@@ -31,7 +31,7 @@ extension RouterRenderDriver: GammaControlDelegate {
     /// The renderer's final pass applies ramps, so every output takes one once
     /// there is a renderer.
     func takesGammaRamp(_ output: WlOutput) -> Bool {
-        server.renderDevice != nil && server.layout.display(id: output.outputId) != nil
+        !server.renderDevices.isEmpty && server.layout.display(id: output.outputId) != nil
     }
 
     func setGammaRamp(_ ramp: OutputGammaRamp?, on output: WlOutput) {
@@ -39,21 +39,36 @@ extension RouterRenderDriver: GammaControlDelegate {
     }
 }
 
-// zwp_linux_dmabuf: advertise the GPU's importable format/modifier table + the
-// render-node device. Creation asks the renderer to try the real Vulkan import
-// path; commit-time import still handles device loss and allocation failure.
+// zwp_linux_dmabuf: accept a buffer in any layout some GPU samples, and point
+// clients at the primary GPU's render node and layouts. Creation asks the
+// renderers to try the real Vulkan import path; commit-time import still
+// handles device loss and allocation failure.
 extension RouterRenderDriver: DmabufDelegate {
     func dmabufSupportedFormats() -> [DmabufFormat] {
-        server.renderDevice?.sampledFormats.map {
-            DmabufFormat(format: $0.format, modifier: $0.modifier)
-        } ?? []
+        var formats: [DmabufFormat] = []
+        var seen: Set<DmabufFormat> = []
+        for device in server.renderDevices {
+            for sampled in device.sampledFormats {
+                let format = DmabufFormat(format: sampled.format, modifier: sampled.modifier)
+                if seen.insert(format).inserted { formats.append(format) }
+            }
+        }
+        return formats
     }
 
-    func dmabufMainDevice() -> UInt64 { server.renderDevice?.mainDevice ?? 0 }
+    func dmabufRenderTranche() -> DmabufTranche? {
+        server.renderDevices.first.map { device in
+            DmabufTranche(
+                device: device.mainDevice,
+                formats: device.sampledFormats.map {
+                    DmabufFormat(format: $0.format, modifier: $0.modifier)
+                })
+        }
+    }
 
-    func dmabufScanoutTranche(outputID: UInt64) -> DmabufScanoutTranche? {
+    func dmabufScanoutTranche(outputID: UInt64) -> DmabufTranche? {
         server.displayPlanes?.scanoutTranche(outputID: outputID).map {
-            DmabufScanoutTranche(
+            DmabufTranche(
                 device: $0.device,
                 formats: $0.formats.map {
                     DmabufFormat(format: $0.format, modifier: $0.modifier)

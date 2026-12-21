@@ -17,12 +17,14 @@ package enum RendererFailure: Sendable {
     case deviceLost
 }
 
-/// The desktop's side of the renderer. It passes on what the desktop asks and
-/// keeps who asked. What the renderer answers waits for the desktop's next
-/// turn, so an answer never runs inside the call that asked or inside the
+/// The desktop's side of its renderers, one per GPU that drives a display. It
+/// passes on what the desktop asks to the renderers it concerns and keeps who
+/// asked. Every renderer hears of every client's content, and holds it while
+/// its own outputs show it. What a renderer answers waits for the desktop's
+/// next turn, so an answer never runs inside the call that asked or inside a
 /// renderer's own work, and a request cancelled meanwhile gets none.
 ///
-/// The renderer's thread holds no strong reference to this. Its last release
+/// No renderer's thread holds a strong reference to this. Its last release
 /// belongs to the main actor, as everything it holds does.
 @MainActor
 package final class DesktopRenderService {
@@ -30,19 +32,44 @@ package final class DesktopRenderService {
     private let answers: RenderAnswers
     private var frameCopies: [UInt64: @MainActor (RenderFrameCopyOutcome) -> Void] = [:]
     private var surfaceReads: [UInt64: @MainActor (RenderPixelCapture?) -> Void] = [:]
-    /// Why the renderer can do no more work, once it cannot. The first
+    /// Why a renderer can do no more work, once one cannot. The first
     /// reason heard stays.
     package private(set) var failure: RendererFailure?
 
+    /// The primary GPU's renderer, which serves what no output asks for.
+    private static let primary = 0
+
     /// - Parameters:
-    ///   - requests: Takes what the desktop asks to the renderer.
-    ///   - answers: Where everything the renderer has to say waits.
+    ///   - requests: Takes what the desktop asks to the renderers.
+    ///   - answers: Where everything the renderers have to say waits.
     package init(requests: any RendererRequestQueue, answers: RenderAnswers) {
         self.requests = requests
         self.answers = answers
-        requests.post { [answers, weak self] renderer in
+        everywhere { [answers, weak self] renderer in
             renderer.onStall = { answers.add { self?.fail(.stalled) } }
             renderer.onDeviceLost = { answers.add { self?.fail(.deviceLost) } }
+        }
+    }
+
+    /// Run `request` on every renderer.
+    private func everywhere(_ request: @escaping @Sendable (CompositorRenderer) -> Void) {
+        for place in requests.renderDevices.indices { requests.post(to: place, request) }
+    }
+
+    /// The places of the renderers that draw `outputs`, the primary GPU's when
+    /// none draws any of them.
+    private func renderers(drawing outputs: some Sequence<UInt64>) -> [Int] {
+        let places = Set(outputs.compactMap(requests.renderer(drawing:)))
+        return places.isEmpty ? [Self.primary] : places.sorted()
+    }
+
+    /// The renderers whose devices sample `buffer`'s layout, the primary GPU's
+    /// first.
+    private func renderers(sampling buffer: RenderDmabuf) -> [Int] {
+        requests.renderDevices.indices.filter { place in
+            requests.renderDevices[place].sampledFormats.contains {
+                $0.format == buffer.drmFormat && $0.modifier == buffer.modifier
+            }
         }
     }
 
@@ -69,10 +96,15 @@ package final class DesktopRenderService {
 }
 
 extension DesktopRenderService: CompositorRenderService {
+    package func renderDevice(drawing outputID: UInt64) -> Int? {
+        requests.renderer(drawing: outputID)
+    }
+
+    /// Staging is the primary GPU's memory, which every other GPU imports.
     package func requestClientStaging(
         byteCount: Int, answer: @escaping @MainActor ((any ClientStaging)?) -> Void
     ) {
-        requests.post { [answers] renderer in
+        requests.post(to: Self.primary) { [answers] renderer in
             let staging = Trace.zone("Wayland snapshot allocation") {
                 renderer.makeClientStaging(byteCount: byteCount)
             }
@@ -83,99 +115,136 @@ extension DesktopRenderService: CompositorRenderService {
     package func releaseClientStaging(
         _ free: @escaping @Sendable () -> Void, freed: @escaping @MainActor () -> Void
     ) {
-        requests.post { [answers] _ in
+        requests.post(to: Self.primary) { [answers] _ in
             free()
             answers.add(freed)
         }
     }
 
+    /// Every renderer hears of the upload, and transfers it where its own
+    /// outputs show the surface.
     package func importShm(_ id: UInt32, upload: ClientUpload, content: UInt64) {
-        requests.post {
+        everywhere {
             $0.registerClientUpload(
                 clientSurfaceID: UInt64(id), upload: upload, content: content)
         }
     }
 
+    /// Every renderer that samples the buffer's layout hears of it, and
+    /// imports it where its own outputs show the surface; one that does not
+    /// shows nothing of the surface. A buffer no renderer samples is refused
+    /// at once.
     package func importDmabuf(
         _ request: RenderDmabufImport, refused: @escaping @MainActor () -> Void,
         retired: @escaping @MainActor () -> Void
     ) {
-        // The renderer can hold the buffer for longer than this service lives,
-        // or end before it reads it. Its client gets it back either way. The
-        // renderer refuses the buffer when it cannot import it, now or on a
-        // device that replaces a lost one.
+        guard !renderers(sampling: request.buffer).isEmpty else {
+            answers.add(refused)
+            answers.add(retired)
+            return
+        }
+        // The renderers can hold the buffer for longer than this service
+        // lives, or end before they read it. Its client gets it back once the
+        // last lets go. A renderer refuses the buffer when it cannot import
+        // it, now or on a device that replaces a lost one.
         let attachment = ClientAttachment(
             refused: { [answers] in answers.add(refused) },
             retired: { [answers] in answers.add(retired) })
-        requests.post { renderer in renderer.importDmabuf(request, attachment: attachment) }
+        everywhere { renderer in renderer.importDmabuf(request, attachment: attachment) }
     }
 
     package func releaseClientSurface(_ id: UInt32) {
         guard id != 0 else { return }
-        requests.post { $0.releaseSurfaceTexture(clientSurfaceID: UInt64(id)) }
+        everywhere { $0.releaseSurfaceTexture(clientSurfaceID: UInt64(id)) }
     }
 
     package func setSurfaceColorSpace(_ id: UInt32, _ space: SurfaceColorSpace?) {
         guard id != 0 else { return }
-        requests.post { $0.setClientSurfaceColorSpace(clientSurfaceID: UInt64(id), space) }
+        everywhere { $0.setClientSurfaceColorSpace(clientSurfaceID: UInt64(id), space) }
     }
 
+    /// The renderers that sample the buffer's layout try it in turn, the
+    /// primary GPU's first, until one imports it.
     package func probeDmabuf(
         _ buffer: RenderDmabuf, answer: @escaping @MainActor (Bool) -> Void
     ) {
-        requests.post { [answers] renderer in
+        probe(buffer, on: renderers(sampling: buffer)[...], answer: answer)
+    }
+
+    private func probe(
+        _ buffer: RenderDmabuf, on places: ArraySlice<Int>,
+        answer: @escaping @MainActor (Bool) -> Void
+    ) {
+        guard let place = places.first else { return answers.add { answer(false) } }
+        requests.post(to: place) { [answers, weak self] renderer in
             let importable = renderer.canImport(buffer)
-            answers.add { answer(importable) }
+            answers.add {
+                let rest = places.dropFirst()
+                guard !importable, !rest.isEmpty, let self else { return answer(importable) }
+                self.probe(buffer, on: rest, answer: answer)
+            }
         }
     }
 
     package func releaseDmabuf(_ buffer: RenderDmabuf) {
-        requests.post { $0.releaseImports(of: buffer) }
+        everywhere { $0.releaseImports(of: buffer) }
     }
 
+    /// The output's own renderer copies its frame.
     package func requestFrameCopy(
         _ id: UInt64, _ copy: RenderFrameCopy,
         completion: @escaping @MainActor (RenderFrameCopyOutcome) -> Void
     ) {
         frameCopies[id] = completion
         let report = copyReport(id)
-        requests.post { renderer in
+        guard let place = requests.renderer(drawing: copy.outputID) else {
+            return report(.failed)
+        }
+        requests.post(to: place) { renderer in
             if !renderer.copyFrame(id, copy, completion: report) { report(.failed) }
         }
     }
 
     package func releaseWaitingFrameCopy(_ id: UInt64, cursor: OutputCursor?) {
-        requests.post { $0.releaseWaitingFrameCopy(id, cursor: cursor) }
+        everywhere { $0.releaseWaitingFrameCopy(id, cursor: cursor) }
     }
 
+    /// The renderer of the output whose resources the copy draws at copies
+    /// the layers, the primary GPU's when no renderer draws that output. Every
+    /// renderer takes the publication.
     package func requestLayerCopy(
         _ id: UInt64, _ copy: RenderLayerCopy, of publication: ScenePublication,
         completion: @escaping @MainActor (RenderFrameCopyOutcome) -> Void
     ) {
         frameCopies[id] = completion
         let report = copyReport(id)
-        requests.post { renderer in
-            // Also for a copy refused below: the next publication carries only
-            // the damage since this one.
-            renderer.adopt(publication)
-            if !renderer.copyLayers(id, copy, adopted: publication, completion: report) {
-                report(.failed)
+        let copying = renderers(drawing: [copy.outputID])[0]
+        for place in requests.renderDevices.indices {
+            requests.post(to: place) { renderer in
+                // Also for a copy refused below: the next publication carries
+                // only the damage since this one.
+                renderer.adopt(publication)
+                guard place == copying else { return }
+                if !renderer.copyLayers(id, copy, adopted: publication, completion: report) {
+                    report(.failed)
+                }
             }
         }
     }
 
     package func cancelFrameCopy(_ id: UInt64) {
         frameCopies[id] = nil
-        requests.post { $0.cancelFrameCopy(id) }
+        everywhere { $0.cancelFrameCopy(id) }
     }
 
+    /// The primary GPU's renderer reads the surface.
     package func beginReadSurface(
         _ id: UInt64, clientSurfaceID: UInt32,
         completion: @escaping @MainActor (RenderPixelCapture?) -> Void
     ) {
         surfaceReads[id] = completion
         let report = readReport(id)
-        requests.post { renderer in
+        requests.post(to: Self.primary) { renderer in
             if !renderer.readSurface(id, clientSurfaceID: clientSurfaceID, completion: report) {
                 report(nil)
             }
@@ -184,35 +253,63 @@ extension DesktopRenderService: CompositorRenderService {
 
     package func cancelReadSurface(_ id: UInt64) {
         surfaceReads[id] = nil
-        requests.post { $0.cancelReadSurface(id) }
+        requests.post(to: Self.primary) { $0.cancelReadSurface(id) }
     }
 
+    /// The renderer of each output in `outputs` takes a picture of its own,
+    /// the primary GPU's when none draws one of them. The snapshot failed once
+    /// every one of them failed.
     package func captureSurfaceSnapshot(
-        _ snapshot: SnapshotHandle, of clientSurfaceID: UInt32,
+        _ snapshot: SnapshotHandle, of clientSurfaceID: UInt32, shownOn outputs: Set<UInt64>,
         failed: @escaping @MainActor () -> Void
     ) {
-        requests.post { [answers] renderer in
-            if !renderer.captureSurfaceSnapshot(snapshot, of: clientSurfaceID) {
-                answers.add(failed)
+        let places = renderers(drawing: outputs)
+        let tally = SnapshotTally(waiting: places.count, failed: failed)
+        for place in places {
+            requests.post(to: place) { [answers] renderer in
+                let taken = renderer.captureSurfaceSnapshot(snapshot, of: clientSurfaceID)
+                answers.add { tally.hear(taken: taken) }
             }
         }
     }
 }
 
+/// The renderers a snapshot still waits for, and whether one took it.
+@MainActor
+private final class SnapshotTally {
+    private var waiting: Int
+    private var taken = false
+    private let failed: @MainActor () -> Void
+
+    init(waiting: Int, failed: @escaping @MainActor () -> Void) {
+        self.waiting = waiting
+        self.failed = failed
+    }
+
+    func hear(taken: Bool) {
+        self.taken = self.taken || taken
+        waiting -= 1
+        if waiting == 0, !self.taken { failed() }
+    }
+}
+
 extension NucleusCompositorServer {
-    /// Give the desktop `service`, what its render device `device` can do, and
-    /// client synchronization on the same render node.
+    /// Give the desktop `service`, what each render device of `devices`, the
+    /// primary GPU's first, can do, and client synchronization on the
+    /// primary GPU's render node, which stays for the session.
     func install(
-        _ service: DesktopRenderService, on device: RenderDeviceIdentity,
+        _ service: DesktopRenderService, on devices: [RenderDeviceIdentity],
         synchronization: DrmClientSynchronization
     ) {
         renderService = service
-        renderDevice = RenderDeviceFacts(
-            mainDevice: device.nodeID,
-            sampledFormats: device.sampledFormats.map {
-                RenderDmabufFormat(format: $0.format, modifier: $0.modifier)
-            },
-            prepareColorSpace: { $0.preparedForRendering() })
+        renderDevices = devices.map { device in
+            RenderDeviceFacts(
+                mainDevice: device.nodeID,
+                sampledFormats: device.sampledFormats.map {
+                    RenderDmabufFormat(format: $0.format, modifier: $0.modifier)
+                },
+                prepareColorSpace: { $0.preparedForRendering() })
+        }
         clientSynchronization = synchronization
     }
 }

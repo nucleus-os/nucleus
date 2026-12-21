@@ -158,10 +158,12 @@ import VulkanC
 
         let snapshots = resourceHost.snapshots
         let snapshot = snapshots.reserve()
-        let registry = try requireValue(core.frameDriver, "the core has no driver").registry
+        let driver = try requireValue(core.frameDriver, "the core has no driver")
+        let registry = driver.registry
         try requireTrue(
             core.captureSurfaceSnapshot(snapshot, of: surface), "the snapshot was refused")
-        outcome.snapshotResolved = snapshots.resolve(snapshot) != nil
+        outcome.snapshotResolved =
+            snapshots.resolve(snapshot, in: driver.retiredSnapshots) != nil
         outcome.textures = [registry.count]
         try onAnotherThread { snapshots.release(snapshot) }
         outcome.textures.append(registry.count)

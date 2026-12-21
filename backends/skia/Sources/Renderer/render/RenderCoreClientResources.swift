@@ -89,10 +89,10 @@ extension RenderCore {
 
     /// Display `upload` as the content of `clientSurfaceID` from the next frame.
     /// The transfer waits for that frame, outside Wayland dispatch; a newer
-    /// upload for the surface replaces one still waiting. The upload's
-    /// receipt says what became of it. `content` is the client's own name for
-    /// the image, which a frame's contributions report once its transfer is
-    /// submitted.
+    /// upload for the surface replaces one still waiting, and transfers the
+    /// rows of both. The upload's receipt says what became of it. `content`
+    /// is the client's own name for the image, which a frame's contributions
+    /// report once its transfer is submitted.
     @discardableResult
     package func registerClientUpload(
         clientSurfaceID: UInt64, upload: ClientUpload, content: UInt64? = nil
@@ -102,12 +102,14 @@ extension RenderCore {
             upload.receipt.resolve(.refused)
             return false
         }
-        let pending = PendingClientUpload(
-            upload: upload, generation: nextGeneration(), content: content)
-        if let replaced = pendingClientUploads.updateValue(pending, forKey: clientSurfaceID) {
+        var upload = upload
+        if let replaced = pendingClientUploads[clientSurfaceID] {
+            upload = upload.replacing(replaced.upload)
             clientUploadStats.coalesced &+= 1
             clientUploadStats.pendingBytes &-= replaced.upload.transferBytes
         }
+        pendingClientUploads[clientSurfaceID] = PendingClientUpload(
+            upload: upload, generation: nextGeneration(), content: content)
         clientUploadStats.enqueued &+= 1
         if Trace.enabled {
             Trace.plot("swift.renderer.transfer.enqueued_bytes", upload.transferBytes)

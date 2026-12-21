@@ -36,9 +36,8 @@ extension CompositorRuntime {
         let sessionConfiguration = liveConfiguration
 
         // ── Display topology (Swift-owned, over libdrm and udev) ──────────
-        // Until each GPU renders for its own displays, the session renders on
-        // one GPU and drives the display devices it renders for, and
-        // discovery logs the displays it leaves dark.
+        // The session renders on every GPU that drives a connected display,
+        // and each drives the display devices it renders for.
         let topology: DisplayTopology
         switch discoverDisplayTopology(
             seat: configuration.seat, displays: configuration.displayDevicePaths,
@@ -79,19 +78,25 @@ extension CompositorRuntime {
         installShellPolicyPublication()
 
         // ── Swift render runtime ──────────────────────────────────────────
-        var displays: [DisplayNode] = []
-        for device in topology.driven {
-            let primaryFd = device.primaryPath.withCString {
-                unsafe drmSession.open(path: $0)
+        var gpus: [DisplayGPU] = []
+        for gpu in topology.gpus {
+            var displays: [DisplayNode] = []
+            for device in gpu.devices {
+                let primaryFd = device.primaryPath.withCString {
+                    unsafe drmSession.open(path: $0)
+                }
+                guard primaryFd >= 0 else {
+                    logRuntime(
+                        "session: failed to open DRM primary node \(device.primaryPath) "
+                            + "through the seat")
+                    for display in gpus.flatMap(\.displays) + displays {
+                        drmSession.close(display.fileDescriptor)
+                    }
+                    return false
+                }
+                displays.append(DisplayNode(path: device.primaryPath, fileDescriptor: primaryFd))
             }
-            guard primaryFd >= 0 else {
-                logRuntime(
-                    "session: failed to open DRM primary node \(device.primaryPath) "
-                        + "through the seat")
-                for display in displays { drmSession.close(display.fileDescriptor) }
-                return false
-            }
-            displays.append(DisplayNode(path: device.primaryPath, fileDescriptor: primaryFd))
+            gpus.append(DisplayGPU(renderPath: gpu.renderPath, displays: displays))
         }
         // The presenter adopts the primary nodes at once, and the seat closes
         // each after the last object using it is released. The seat takes
@@ -99,8 +104,7 @@ extension CompositorRuntime {
         // there.
         do {
             try await desktop.backend.bringUp(
-                renderNode: topology.renderNode,
-                displays: displays,
+                gpus: gpus,
                 closeDisplay: { [drmSession] fd in
                     MainActor.assumeIsolated { drmSession.close(fd) }
                 },

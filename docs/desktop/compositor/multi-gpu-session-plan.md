@@ -1,6 +1,6 @@
 # Multi-GPU sessions
 
-Status: active. Phases 1 and 2 are complete, and Phase 3 is next.
+Status: active. Phases 1 through 3 are complete, and Phase 4 is next.
 Finish before [render concurrency Phase 4](../../graphics/render-concurrency-and-presentation-pipeline-plan.md#phase-4--schedule-outputs-independently-and-split-frame-stages)
 builds the execution graph, so the graph starts with one owner per GPU.
 The [execution order](../../README.md#compositor-responsiveness-and-display-correctness)
@@ -162,42 +162,68 @@ DisplayLink dock stays open under [GPU placement](compositor-hardware-qualificat
 
 ## Phase 3 — Render on every GPU that drives a display
 
-Run one render owner per GPU with displays. Each has its own device,
-Graphite context, staging, imports and pipeline cache. The
-[pipeline cache](../../../backends/vulkan/Sources/RendererVulkan/VulkanPipelineCache.swift)
-is keyed by vendor and device, so two identical GPUs would write one
-file. Give each owner its own. Publish every scene revision to each render
-owner. Revisions are immutable and their leases outlive any one reader.
-A render owner reads only what its outputs show.
+The session renders on its primary GPU and on every GPU that renders for
+a connected display. Each has a [render owner](../../../desktop/compositor/Sources/CompositorRendererLinux/RendererDevice.swift)
+of its own, with its own device, Graphite context, imports and display
+devices. A GPU with no connected display stays idle until Phase 5 follows
+displays as they arrive. Every scene publication goes to each render
+owner, whose lease on it outlives any other reader. A render owner holds
+a client surface's content only while a frame of its own outputs draws
+it: it imports the surface's DMA-BUF, or uploads its SHM image, when its
+outputs first draw the surface, and lets go when none does. Identical
+GPUs share one [pipeline cache](../../../backends/vulkan/Sources/RendererVulkan/VulkanPipelineCache.swift)
+file, since their driver compiles the same pipelines. Each store writes
+a temporary file of its own and replaces the cache whole, so renderers
+in one process never write the same file at once.
 
-Keep the server's device facts per GPU: main device, sampled layouts and
-client color spaces. Admit a client buffer for the GPUs that show its
-surface. A GPU imports a DMA-BUF only in a layout it samples, under the
-per-device identity of [display composition Phase 2](display-composition-plan.md#phase-2--keep-imports-for-the-lifetime-of-reusable-storage).
-Upload SHM content on each GPU that shows it, from the one
+The server keeps each GPU's device facts. The
+[render service](../../../desktop/compositor/Sources/CompositorRenderRuntime/DesktopRenderService.swift)
+refuses at once a DMA-BUF in a layout no GPU samples. It hands any other
+to every render owner under one attachment, so its client hears at most
+one refusal and gets the buffer back once, after its last reader lets
+go. A GPU that does not sample the buffer's layout shows nothing of it
+until Phase 4 gives clients feedback for the GPUs that show them.
+Feedback names the primary GPU, and a new buffer may take any layout
+some GPU samples. A probe asks the GPUs that sample the layout in turn,
+the primary GPU first. SHM staging lives in the primary GPU's memory,
+which every GPU imports, and each GPU uploads from the one
 [snapshot](../wayland/swift-wayland-architecture.md#shm-snapshot-ownership)
-the Wayland display owns. Release a client buffer after its last reader
-on every GPU. [Client synchronization](../../../desktop/compositor/Sources/CompositorServer/ClientSynchronization.swift)
-waits for acquire points on the CPU and hands each GPU a sync file, so it
-needs no particular GPU. Keep its node on a GPU that stays in the session.
+the Wayland display owns. [Client synchronization](../../../desktop/compositor/Sources/CompositorServer/ClientSynchronization.swift)
+keeps the primary GPU's node. It waits for acquire points on the CPU, so
+every GPU reads the sync files it hands over.
 
-A surface on outputs of two GPUs gets damage, snapshots and copies from
-each. A screen capture reads the output's own GPU. A window capture reads
-the GPU of the surface's main output, or the boot GPU when nothing shows
-it. [Desktop observation](../../../desktop/compositor/Sources/RenderServerRuntime/DesktopObservation.swift)
+A frame copy and a screen capture read the output's own GPU. A window
+capture reads the GPU of the surface's main output, or the primary GPU
+when nothing shows it, and names that GPU's device and layouts to its
+client. Each GPU whose outputs show a closing or resizing window takes
+its own picture of it, and the snapshot fails only when none could.
+[Desktop observation](../../../desktop/compositor/Sources/RenderServerRuntime/DesktopObservation.swift)
 names each output's render and display devices.
 
-Build a fixture that needs no second GPU: two Vulkan devices on one
-physical GPU, each a render core that shares only DMA-BUFs with the
-other. Narrow one core's sampled layouts to linear, as a discrete GPU
-reads an integrated GPU of another vendor. Run it in the `gpu-drm` lane.
+The [two-renderer fixture](../../../desktop/compositor/Tests/CompositorRenderRuntimeTests/TwoRendererTests.swift)
+needs no second GPU. Two render owners on the `gpu-drm` lane's GPU each
+drive a virtual display of their own, side by side, and share only
+DMA-BUFs. The second samples linear layouts alone, as a discrete GPU
+reads an integrated GPU of another vendor.
 
-**Gate.** On the fixture, move a surface between the two cores' outputs
-and span both. Use SHM, linear DMA-BUF and a tiled layout the narrowed
-core refuses. Imports, uploads and releases match the outputs that
-showed each buffer, with one release per buffer. On a machine with a
-display on each of two GPUs, open, drag, span and close windows of each
-kind. Resource counts return to their baseline.
+**Gate evidence.** In run `20261221T185447.549Z-2793861422` on the RTX
+4090, the `gpu-drm` lane's 99 tests pass, the fixture's among them. A
+linear DMA-BUF on the first output imports on its renderer alone.
+Spanning both outputs, it imports on the narrowed renderer too, and each
+renderer takes its own picture for a snapshot shown on both. Moved onto
+the narrowed output, the next buffers import there alone, and each
+earlier buffer goes back to its client once, after both renderers let
+go. A tiled buffer spanning both imports on the first renderer alone. On
+the narrowed output alone nothing imports it, until the surface returns
+to the first output. SHM images upload on each renderer whose output
+shows them. A probe tries the renderers that sample a layout, and a
+buffer in a layout neither samples is refused and returned in a later
+turn. Neither renderer reports a Vulkan validation error. In run
+`20261221T190508.373Z-1919581222` the KMS tier's 97 tests pass on one
+GPU. Windows of each kind on a display of each of two GPUs, with resource
+counts back at their baseline, stay open under
+[GPU placement](compositor-hardware-qualification.md#gpu-placement)
+until a display is connected to a second GPU.
 
 ## Phase 4 — Allocate client buffers for the GPU that reads them
 

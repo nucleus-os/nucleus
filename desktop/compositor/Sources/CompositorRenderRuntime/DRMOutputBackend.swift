@@ -8,9 +8,10 @@ package import RenderModel
 internal import Renderer
 
 /// The session's outputs on DRM connectors. The desktop lives on the main
-/// actor, beside the session's loop, and the renderer and each display device
-/// on a thread of its own. A frame that was asked for is drawn, committed and
-/// flipped without the loop, which meanwhile serves clients and input.
+/// actor, beside the session's loop, and each GPU's renderer and each display
+/// device on a thread of its own. A frame that was asked for is drawn,
+/// committed and flipped without the loop, which meanwhile serves clients and
+/// input.
 @MainActor
 package final class DRMOutputBackend: OutputBackend {
     private let server: NucleusCompositorServer
@@ -23,7 +24,6 @@ package final class DRMOutputBackend: OutputBackend {
     /// The display device at the path is gone: none of its outputs flips
     /// again.
     package var onDisplayLost: (@MainActor (_ path: String) -> Void)?
-    private var renderNode: String?
     private var readiness = OutputReadiness()
     private let wake: @Sendable () -> Void
 
@@ -36,34 +36,37 @@ package final class DRMOutputBackend: OutputBackend {
         self.wake = wake
     }
 
-    /// Bring up the renderer on the GPU of `renderNode` and KMS presentation on
-    /// each of `displays`, primary nodes the presenter adopts. `closeDisplay`
-    /// ends one on the main actor, after the last object using it is released:
-    /// in `end`, or when bring-up fails. Throws when the GPU or a display
-    /// device is unavailable.
+    /// Bring up a renderer on each of `gpus`, the primary GPU first, and KMS
+    /// presentation on each GPU's displays, primary nodes the presenter
+    /// adopts. `closeDisplay` ends one on the main actor, after the last
+    /// object using it is released: in `end`, or when bring-up fails. Throws
+    /// when a GPU or a display device is unavailable.
     package func bringUp(
-        renderNode: String,
-        displays: [DisplayNode],
+        gpus: [DisplayGPU],
         closeDisplay: @escaping @Sendable (Int32) -> Void,
         enableValidation: Bool,
         resourceHost: SwiftResourceHost,
         asyncRenderWakeSink: any AsyncRenderWakeSink
     ) async throws(DisplayBringUpFailure) {
         precondition(presenter == nil, "the render runtime is already up")
-        guard let synchronization = DrmClientSynchronization(renderNode: renderNode) else {
-            for display in displays { closeDisplay(display.fileDescriptor) }
-            throw .noRenderer(renderNode: renderNode)
+        precondition(!gpus.isEmpty, "a session renders on at least one GPU")
+        // Client synchronization waits on the CPU and hands each GPU a sync
+        // file, so the primary GPU's node, which stays for the session, serves
+        // every client.
+        let primary = gpus[0].renderPath
+        guard let synchronization = DrmClientSynchronization(renderNode: primary) else {
+            for display in gpus.flatMap(\.displays) { closeDisplay(display.fileDescriptor) }
+            throw .noRenderer(renderNode: primary)
         }
         let answers = RenderAnswers(wake: wake)
         let runtime = try await DRMScanoutPresenter.create(
-            renderPath: renderNode, enableValidation: enableValidation,
+            gpus: gpus, enableValidation: enableValidation,
             resourceHost: resourceHost, asyncRenderWakeSink: asyncRenderWakeSink,
-            answers: answers, displays: displays, close: closeDisplay)
-        self.renderNode = renderNode
+            answers: answers, close: closeDisplay)
         presenter = runtime
         let service = DesktopRenderService(requests: runtime, answers: answers)
         renderService = service
-        server.install(service, on: runtime.identity, synchronization: synchronization)
+        server.install(service, on: runtime.identities, synchronization: synchronization)
         installPresentationReports(runtime)
     }
 
@@ -83,8 +86,11 @@ package final class DRMOutputBackend: OutputBackend {
     /// the piece of work it runs now; nil while all sleep or before bring-up.
     package var busiestOwner: BusyOwner? { presenter?.busiestOwner }
 
-    /// The render device and its driver, once brought up.
-    package var renderDeviceDescription: String? { presenter?.identity.description }
+    /// Each render device and its driver, the primary GPU's first, once
+    /// brought up.
+    package var renderDeviceDescription: String? {
+        presenter?.identities.map(\.description).joined(separator: "; ")
+    }
 
     /// Discover and globally allocate every connected DRM output without changing
     /// live KMS bindings. The output topology owner applies the returned proposal.
@@ -221,12 +227,17 @@ package final class DRMOutputBackend: OutputBackend {
             contributions: accepted.contributions,
             compiledPipelines: rendered.telemetry?.compiledPipelines ?? 0)
         submission.frameSerial = accepted.frameSerial
-        submission.renderNode = renderNode
+        submission.renderNode = presenter?.renderPath(of: request.outputID)
         submission.displayNode = presenter?.displayPath(of: request.outputID)
         return submission
     }
 
-    package func releaseSceneBaseline() { presenter?.post { $0.releaseSceneBaseline() } }
+    package func releaseSceneBaseline() {
+        guard let presenter else { return }
+        for place in presenter.identities.indices {
+            presenter.post(to: place) { $0.releaseSceneBaseline() }
+        }
+    }
 
     /// Route the presenter's page flips and discarded flips to the
     /// presentation sink.

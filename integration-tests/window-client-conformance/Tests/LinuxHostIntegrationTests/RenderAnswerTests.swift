@@ -48,7 +48,9 @@ struct RenderAnswerTests {
                 clientSurfaceID: 42, buffer: unusable, content: 1, acquireFence: nil, traceUse: 1),
             refused: { answers.append("refused") }, retired: { answers.append("retired") })
         let snapshot = SurfaceSnapshot(in: server.snapshots)
-        service.captureSurfaceSnapshot(snapshot.handle, of: 42) { answers.append("no snapshot") }
+        service.captureSurfaceSnapshot(snapshot.handle, of: 42, shownOn: []) {
+            answers.append("no snapshot")
+        }
         service.cancelFrameCopy(copies[0])
         service.cancelReadSurface(reads[1])
         #expect(answers.isEmpty)

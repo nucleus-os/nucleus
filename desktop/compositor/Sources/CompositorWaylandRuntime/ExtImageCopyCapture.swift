@@ -74,6 +74,11 @@ final class ExtForeignToplevelImageCaptureSourceManager:
 struct ImageCaptureConstraints: Equatable {
     var width: UInt32
     var height: UInt32
+    /// The render node of the GPU that renders the capture, and the layouts
+    /// it samples: the output's own, or for a window that of the output it
+    /// is on.
+    var device: UInt64 = 0
+    var sampledFormats: [RenderDmabufFormat] = []
 }
 
 /// The copy-capture manager: opens sessions on sources and copies their
@@ -164,31 +169,41 @@ final class ExtImageCopyCaptureManager: ExtImageCopyCaptureManagerV1Requests,
 
     /// The constraints of `source` now; nil when it cannot be captured.
     func constraints(of source: ImageCaptureSource) -> ImageCaptureConstraints? {
+        var constraints: ImageCaptureConstraints
+        let outputID: UInt64
         switch source {
         case .output(let id):
             guard let params = server.captureParameters(outputID: id)
             else { return nil }
-            return ImageCaptureConstraints(width: params.width, height: params.height)
+            constraints = ImageCaptureConstraints(width: params.width, height: params.height)
+            outputID = id
         case .toplevel(let id):
             guard let layers = windowLayers(id) else { return nil }
-            return ImageCaptureConstraints(width: layers.pixelWidth, height: layers.pixelHeight)
+            constraints = ImageCaptureConstraints(
+                width: layers.pixelWidth, height: layers.pixelHeight)
+            outputID = layers.outputID
         case .gone:
             return nil
         }
+        if let device = server.renderDevice(drawing: outputID) {
+            constraints.device = device.mainDevice
+            constraints.sampledFormats = device.sampledFormats
+        }
+        return constraints
     }
 
-    /// The DMA-BUF layouts a capture renders into: each capture format with
-    /// the modifiers the renderer imports it with.
-    func dmabufFormats() -> [(format: UInt32, modifiers: [UInt64])] {
-        let importable = server.captureFormats
-        return Self.formats.map { format in
-            var modifiers = importable.filter { $0.format == format.drm }.map(\.modifier)
+    /// The DMA-BUF layouts a capture under `constraints` renders into: each
+    /// capture format with the modifiers its GPU imports it with.
+    static func dmabufFormats(
+        _ constraints: ImageCaptureConstraints
+    ) -> [(format: UInt32, modifiers: [UInt64])] {
+        formats.map { format in
+            var modifiers = constraints.sampledFormats.filter { $0.format == format.drm }
+                .map(\.modifier)
             if !modifiers.contains(0) { modifiers.insert(0, at: 0) }
             return (format.drm, modifiers)
         }
     }
-
-    var mainDevice: UInt64 { server.captureDevice }
 
     /// `outputID` changed mode or scale: its sessions take new buffers.
     func outputChanged(_ outputID: UInt64) {
@@ -255,9 +270,9 @@ private struct WeakImageCopyCaptureSession {
         for format in ExtImageCopyCaptureManager.formats {
             resource.sendShmFormat(format: format.shm)
         }
-        var device = dev_t(manager.mainDevice)
+        var device = dev_t(constraints.device)
         resource.sendDmabufDevice(device: withUnsafeBytes(of: &device) { unsafe Array($0) })
-        for layout in manager.dmabufFormats() {
+        for layout in ExtImageCopyCaptureManager.dmabufFormats(constraints) {
             resource.sendDmabufFormat(format: layout.format, modifiers: layout.modifiers)
         }
         resource.sendDone()

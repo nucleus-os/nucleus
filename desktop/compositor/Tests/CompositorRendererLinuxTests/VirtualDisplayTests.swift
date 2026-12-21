@@ -44,9 +44,9 @@ import Testing
             nodes.append(DisplayNode(path: path, fileDescriptor: displayFd))
         }
         let presenter = try await DRMScanoutPresenter.create(
-            renderPath: renderNode, enableValidation: true, resourceHost: resourceHost,
-            asyncRenderWakeSink: RendererTestWakeSink(), answers: answers,
-            displays: nodes, close: { _ = Glibc.close($0) })
+            gpus: [DisplayGPU(renderPath: renderNode, displays: nodes)], enableValidation: true,
+            resourceHost: resourceHost, asyncRenderWakeSink: RendererTestWakeSink(),
+            answers: answers, close: { _ = Glibc.close($0) })
         return (presenter, RetainedTreeStore(resourceHost: resourceHost))
     }
 
@@ -108,7 +108,7 @@ import Testing
                     cursor: .hidden, takesCursorFromImage: false, clientFillsOutput: false))
         }
         let isAccepted = if case .accepted = answer { true } else { false }
-        presenter.renderer.post { $0.settle(offer, accepted: isAccepted) }
+        presenter.renderers[0].owner.post { $0.settle(offer, accepted: isAccepted) }
         return answer
     }
 

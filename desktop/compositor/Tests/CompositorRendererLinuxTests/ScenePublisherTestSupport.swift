@@ -24,12 +24,12 @@ extension ScenePublisher {
 }
 
 extension DRMScanoutPresenter {
-    /// Run `work` with the renderer, on its thread and after everything asked
-    /// of it before.
+    /// Run `work` with the renderer at `place`, on its thread and after
+    /// everything asked of it before.
     func onRenderer<Answer: Sendable>(
-        _ work: @Sendable (ScanoutRenderer) throws -> Answer
+        at place: Int = 0, _ work: @Sendable (ScanoutRenderer) throws -> Answer
     ) async throws -> Answer {
-        let answer = try await renderer.run(work)
+        let answer = try await renderers[place].owner.run(work)
         return try requireValue(answer, "the renderer ended")
     }
 

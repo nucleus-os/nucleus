@@ -29,7 +29,7 @@ struct ColorManagementTests {
 
     private func runtime() throws -> WaylandRouterRuntime {
         graph.server.renderService = renderer
-        graph.server.renderDevice = RenderServiceSpy.deviceFacts
+        graph.server.renderDevices = [RenderServiceSpy.deviceFacts]
         let author = WindowSceneAuthor(commitSinkFactory: { InMemoryCommitSink() })
         return try #require(graph.routerRuntime(author: author))
     }

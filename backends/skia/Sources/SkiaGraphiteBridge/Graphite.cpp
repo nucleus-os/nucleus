@@ -466,7 +466,11 @@ public:
     }
 
     void store(const SkData &data) override {
-        std::string temporary = path_ + "." + std::to_string(File::processID()) + ".tmp";
+        // Contexts on identical GPUs share the file, also within a process,
+        // so each store writes a sibling of its own.
+        static std::atomic<uint64_t> stores{0};
+        std::string temporary = path_ + "." + std::to_string(File::processID()) + "-" +
+                                std::to_string(stores.fetch_add(1)) + ".tmp";
         bool written = false;
         {
             File file = File::create(temporary);

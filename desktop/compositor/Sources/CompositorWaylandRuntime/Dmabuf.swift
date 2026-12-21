@@ -3,8 +3,8 @@
 // scan out or sample directly. The router owns the params accumulation, the
 // structural validation + protocol errors, the created/failed handshake, and the
 // v4+ feedback (format table + tranches); the render side (delegate) supplies the
-// importable format/modifier set, the main device, and whether a buffer can be
-// shown.
+// layouts a buffer can take, the render device clients allocate on, and whether
+// a buffer can be shown.
 //
 // Advanced to the protocol's v5. The server owns the delivered plane fds: the
 // params object holds them until they become a buffer, which every request to
@@ -33,20 +33,26 @@ extension RenderDmabufPlane {
     }
 }
 
-/// One output's scanout tranche: the layouts its primary plane scans out that
-/// the renderer also samples, and the KMS device that scans them out.
-struct DmabufScanoutTranche: Equatable {
+/// A device and the layouts a client allocates for it: a render device and
+/// those it samples, or an output's KMS device and those its primary plane
+/// scans out.
+struct DmabufTranche: Equatable {
     var device: UInt64
     var formats: [DmabufFormat]
 }
 
-/// The render seam. The router asks the delegate which formats/modifiers it can
-/// import, the GPU main device and each output's scanout layouts.
+/// The render seam. The router asks the delegate which layouts a buffer can
+/// take, the render device clients allocate on and each output's scanout
+/// layouts.
 @MainActor
 protocol DmabufDelegate: AnyObject {
+    /// Every layout some render device samples, which a buffer must take.
     func dmabufSupportedFormats() -> [DmabufFormat]
-    func dmabufMainDevice() -> UInt64
-    func dmabufScanoutTranche(outputID: UInt64) -> DmabufScanoutTranche?
+    /// The render device clients allocate on and the layouts it samples,
+    /// which every feedback offers; nil without a renderer.
+    func dmabufRenderTranche() -> DmabufTranche?
+    /// The layouts `outputID`'s primary plane scans out, and its KMS device.
+    func dmabufScanoutTranche(outputID: UInt64) -> DmabufTranche?
     /// Ask whether the renderer can show a fully-specified buffer. The answer
     /// arrives when the renderer replies, with false when there is none.
     func dmabufProbe(_ buffer: RenderDmabuf, answer: @escaping @MainActor (Bool) -> Void)
@@ -72,7 +78,7 @@ protocol DmabufDelegate: AnyObject {
                 advertisedVersion: 5,
                 installed: { manager, handle in
                     if handle.version ?? 1 < 4 {
-                        for format in manager.supportedFormats() {
+                        for format in manager.renderTranche()?.formats ?? [] {
                             if handle.supportsModifier {
                                 handle.sendModifier(
                                     format: format.format,
@@ -88,7 +94,7 @@ protocol DmabufDelegate: AnyObject {
     }
 
     func supportedFormats() -> [DmabufFormat] { delegate?.dmabufSupportedFormats() ?? [] }
-    fileprivate func mainDevice() -> UInt64 { delegate?.dmabufMainDevice() ?? 0 }
+    fileprivate func renderTranche() -> DmabufTranche? { delegate?.dmabufRenderTranche() }
     private var lastTraceID: UInt64 = 0
 
     /// The next buffer's name in traces.
@@ -125,16 +131,15 @@ protocol DmabufDelegate: AnyObject {
     }
 
     /// The scanout tranche a surface's feedback carries: its candidate
-    /// output's layouts, kept to those in the advertised table.
-    private func scanoutTranche(forSurface surfaceObjectID: UInt32?) -> DmabufScanoutTranche? {
+    /// output's layouts, kept to those the render tranche lists.
+    private func scanoutTranche(forSurface surfaceObjectID: UInt32?) -> DmabufTranche? {
         guard let surfaceObjectID,
             let outputID = scanoutCandidates[surfaceObjectID],
             let tranche = delegate?.dmabufScanoutTranche(outputID: outputID)
         else { return nil }
-        let advertised = Set(supportedFormats())
-        let formats = tranche.formats.filter(advertised.contains)
-        return formats.isEmpty
-            ? nil : DmabufScanoutTranche(device: tranche.device, formats: formats)
+        let sampled = Set(renderTranche()?.formats ?? [])
+        let formats = tranche.formats.filter(sampled.contains)
+        return formats.isEmpty ? nil : DmabufTranche(device: tranche.device, formats: formats)
     }
 
     /// Create a feedback object and emit one atomic update: a format table
@@ -161,9 +166,10 @@ protocol DmabufDelegate: AnyObject {
     private func sendFeedback(
         _ resource:
             WaylandResourceHandle<ZwpLinuxDmabufFeedbackV1Server>,
-        scanout: DmabufScanoutTranche?
+        scanout: DmabufTranche?
     ) {
-        let formats = supportedFormats()
+        let render = renderTranche()
+        let formats = render?.formats ?? []
         guard formats.count <= Int(UInt16.max) else {
             resource.postNoMemory()
             return
@@ -191,7 +197,7 @@ protocol DmabufDelegate: AnyObject {
                 size: tableSize)
         }
 
-        let mainDeviceBytes = Self.deviceBytes(mainDevice())
+        let mainDeviceBytes = Self.deviceBytes(render?.device ?? 0)
         resource.sendMainDevice(device: mainDeviceBytes)
 
         // The scanout tranche comes first: tranches are in preference order,
@@ -457,7 +463,7 @@ private final class DmabufFeedback {
     /// The surface a surface feedback describes; nil for default feedback.
     let surfaceObjectID: UInt32?
     /// The scanout tranche last sent, so a refresh resends only on change.
-    var scanoutTranche: DmabufScanoutTranche?
+    var scanoutTranche: DmabufTranche?
 
     init(
         resource: WaylandResourceHandle<ZwpLinuxDmabufFeedbackV1Server>,

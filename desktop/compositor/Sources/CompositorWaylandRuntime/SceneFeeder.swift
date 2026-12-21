@@ -297,12 +297,13 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
             surfaceID != 0, window.visibleInScene(),
             author.scene(for: UInt64(surfaceID)) != nil
         else { return false }
-        let clientSurfaceID =
-            explicitClientSurfaceID ?? compositor?.surface(id: surfaceID)?.renderClientSurfaceID
-            ?? 0
+        let surface = compositor?.surface(id: surfaceID)
+        let clientSurfaceID = explicitClientSurfaceID ?? surface?.renderClientSurfaceID ?? 0
         // Without a picture the window departs showing no content, which is
         // what the snapshot's layer then draws.
-        let snapshot = snapshot(of: clientSurfaceID) { _ in }
+        let snapshot = snapshot(
+            of: clientSurfaceID, shownOn: surface?.enteredOutputIDs ?? []
+        ) { _ in }
         if let snapshot {
             guard
                 authoring(
@@ -339,17 +340,19 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
         return true
     }
 
-    /// Ask for a picture of what `clientSurfaceID` shows now, for layers to
-    /// show from this moment on. Nil without content or a renderer. `failed`
-    /// gets the snapshot when the renderer could not take it, after this call
-    /// and while something still holds it.
+    /// Ask for a picture of what `clientSurfaceID` shows now, for layers on
+    /// `outputs` to show from this moment on. Nil without content or a
+    /// renderer. `failed` gets the snapshot when no renderer could take it,
+    /// after this call and while something still holds it.
     private func snapshot(
-        of clientSurfaceID: UInt32, failed: @escaping @MainActor (SurfaceSnapshot) -> Void
+        of clientSurfaceID: UInt32, shownOn outputs: Set<UInt64>,
+        failed: @escaping @MainActor (SurfaceSnapshot) -> Void
     ) -> SurfaceSnapshot? {
         guard clientSurfaceID != 0, let renderService else { return nil }
         let snapshot = SurfaceSnapshot(in: server.snapshots)
-        renderService.captureSurfaceSnapshot(snapshot.handle, of: clientSurfaceID) {
-            [weak snapshot] in
+        renderService.captureSurfaceSnapshot(
+            snapshot.handle, of: clientSurfaceID, shownOn: outputs
+        ) { [weak snapshot] in
             if let snapshot { failed(snapshot) }
         }
         return snapshot
@@ -371,9 +374,9 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
         let surfaceID = window.surfaceObjectId
         guard surfaceID != 0, window.visibleInScene(),
             author.scene(for: UInt64(surfaceID)) != nil,
-            let clientSurfaceID = compositor?.surface(id: surfaceID)?.renderClientSurfaceID,
+            let surface = compositor?.surface(id: surfaceID),
             let snapshot = snapshot(
-                of: clientSurfaceID,
+                of: surface.renderClientSurfaceID, shownOn: surface.enteredOutputIDs,
                 failed: { [weak self] snapshot in
                     guard let self, self.resizeSnapshots[surfaceID] === snapshot else { return }
                     self.releaseResizeSnapshot(surfaceID: surfaceID)

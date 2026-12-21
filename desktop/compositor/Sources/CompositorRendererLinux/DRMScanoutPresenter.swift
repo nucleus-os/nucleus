@@ -141,11 +141,23 @@ struct AttachedOutput {
     }
 }
 
+/// One GPU a presenter renders on, and what the desktop knows of it.
+struct PresentedRenderer {
+    /// Its thread, which draws every frame of its display devices' outputs.
+    let owner: RenderOwner
+    /// The render device whose frames its display devices scan out.
+    let identity: RenderDeviceIdentity
+    /// Its render node's path.
+    let path: String
+}
+
 /// One display device a presenter's renderer draws for, and what the desktop
 /// knows of its topology.
 struct PresentedDisplay {
     /// Its thread, which commits its frames and takes its flips.
     let display: DisplayOwner
+    /// The place of the renderer that draws its frames.
+    let renderer: Int
     /// Its primary node. The last release of it closes it on the main actor,
     /// because the presenter keeps it until both threads let go.
     let device: DrmDeviceLifetime
@@ -169,23 +181,23 @@ struct PresentedDisplay {
     var scansOutClients: Bool { !copiesFrames && clientStorage == .supported }
 }
 
-/// The desktop's side of the display devices a GPU's renderer draws for. The
-/// `ScanoutRenderer` lives on a thread of its own, and so does each device's
-/// `DRMDisplayDevice`. A frame goes from the renderer to its output's display
-/// without coming back here, so neither it nor the next one waits for the
-/// desktop, and no display waits for another.
+/// The desktop's side of the GPUs that drive displays and of the display
+/// devices each draws for. Each GPU's `ScanoutRenderer` lives on a thread of
+/// its own, and so does each device's `DRMDisplayDevice`. A frame goes from
+/// its renderer to its output's display without coming back here, so neither
+/// it nor the next one waits for the desktop, and no display or GPU waits
+/// for another.
 ///
 /// Every question about an output is answered from what the desktop already
-/// heard. Whatever needs the renderer or a display returns at once, and its
+/// heard. Whatever needs a renderer or a display returns at once, and its
 /// answer arrives through `RenderAnswers`. An output's ID carries its device:
 /// see `DeviceConnector`.
 @MainActor
 @safe package final class DRMScanoutPresenter {
-    let renderer: RenderOwner
+    /// One per GPU that drives a display, the primary GPU's first.
+    let renderers: [PresentedRenderer]
     /// The display devices, by their place, in the order they were opened.
     var displays: [PresentedDisplay]
-    /// The render device whose frames this presenter scans out.
-    package let identity: RenderDeviceIdentity
     private let answers: RenderAnswers
 
     var state: DrmBackendState = .resuming
@@ -212,21 +224,20 @@ struct PresentedDisplay {
     /// flips.
     package var onDisplayLost: (@MainActor (_ path: String) -> Void)?
 
-    init(
-        renderer: RenderOwner, displays: [PresentedDisplay], identity: RenderDeviceIdentity,
-        answers: RenderAnswers
-    ) {
-        self.renderer = renderer
+    init(renderers: [PresentedRenderer], displays: [PresentedDisplay], answers: RenderAnswers) {
+        self.renderers = renderers
         self.displays = displays
-        self.identity = identity
         self.answers = answers
-        renderer.post { [weak self] frames in
-            frames.onBufferReady = { outputID, generation in
-                answers.add { self?.onOutputReady?(outputID, generation) }
+        for renderer in renderers {
+            renderer.owner.post { [weak self] frames in
+                frames.onBufferReady = { outputID, generation in
+                    answers.add { self?.onOutputReady?(outputID, generation) }
+                }
             }
         }
         for presented in displays {
             let path = presented.path
+            let renderer = renderers[presented.renderer].owner
             presented.display.post { [weak self] device in
                 device.report = { report in
                     if case .flipped(let flip) = report { renderer.post { $0.noteFlipped(flip) } }
@@ -236,15 +247,44 @@ struct PresentedDisplay {
         }
     }
 
+    /// The render devices, the primary GPU's first.
+    package var identities: [RenderDeviceIdentity] { renderers.map(\.identity) }
+
     /// The display device that shows `outputID`, an output of this presenter.
     func display(of outputID: UInt64) -> PresentedDisplay {
         displays[DeviceConnector(outputID: outputID).device]
+    }
+
+    /// The place of the renderer that draws `outputID`'s frames; nil for an
+    /// ID that names no display device of this presenter.
+    package func rendererPlace(of outputID: UInt64) -> Int? {
+        let device = DeviceConnector(outputID: outputID).device
+        return displays.indices.contains(device) ? displays[device].renderer : nil
+    }
+
+    /// The renderer that draws `outputID`'s frames.
+    func renderer(of outputID: UInt64) -> RenderOwner {
+        renderers[display(of: outputID).renderer].owner
+    }
+
+    /// Have every renderer but the one at `drawing` take `publication`: each
+    /// publication carries the damage since the one before, which every
+    /// renderer's outputs need.
+    private func adopt(_ publication: ScenePublication, besides drawing: Int? = nil) {
+        for (place, renderer) in renderers.enumerated() where place != drawing {
+            renderer.owner.post { $0.adopt(publication) }
+        }
     }
 
     /// The primary node of the display device that shows `outputID`.
     package func displayPath(of outputID: UInt64) -> String? {
         let device = DeviceConnector(outputID: outputID).device
         return displays.indices.contains(device) ? displays[device].path : nil
+    }
+
+    /// The render node of the GPU that draws `outputID`'s frames.
+    package func renderPath(of outputID: UInt64) -> String? {
+        rendererPlace(of: outputID).map { renderers[$0].path }
     }
 
     private func hear(_ report: DisplayReport, from path: String) {
@@ -273,8 +313,8 @@ struct PresentedDisplay {
     /// Compose and commit a frame of `publication`'s scene on `id`'s binding
     /// `generation`, in `colorAdjustment`'s colors and with `cursor` over it.
     /// Where `scanout`'s client can fill the output by itself, its buffer goes
-    /// to the screen instead. The renderer takes every publication, also one
-    /// for a binding that is gone. `requestID` names the frame in traces.
+    /// to the screen instead. Every renderer takes every publication, also
+    /// one for a binding that is gone. `requestID` names the frame in traces.
     ///
     /// `reply` runs once: before this returns where the output takes no frame
     /// now, else when the display answered or the renderer had none to show.
@@ -284,7 +324,7 @@ struct PresentedDisplay {
         reply: @escaping @MainActor (OutputRenderResult) -> Void
     ) {
         guard let output = outputs[id], output.generation == generation else {
-            renderer.post { $0.adopt(publication) }
+            adopt(publication)
             reply(OutputRenderResult(outcome: .failed(.unavailable)))
             return
         }
@@ -292,10 +332,12 @@ struct PresentedDisplay {
         guard state.admitsPresentation, !output.isStale, output.pipeline == .idle else {
             // After a commit, its flip says that the output is ready.
             if output.pipeline == .asked { outputs[id]?.refusedFrame = true }
-            renderer.post { $0.adopt(publication) }
+            adopt(publication)
             reply(OutputRenderResult(outcome: .blocked, decision: decision))
             return
         }
+        let drawing = display(of: id).renderer
+        adopt(publication, besides: drawing)
         // A locked output takes no promotion and still shows its cursor.
         let plan = output.cursor.plan(cursor)
         let preference = output.refreshPreference
@@ -330,8 +372,8 @@ struct PresentedDisplay {
                 cursor: plan,
                 takesCursorFromImage: output.cursor.composed != nil && plan.isOnPlane,
                 clientFillsOutput: scanout?.clientFillsOutput ?? false),
-            decision: decision, copiesFrames: display(of: id).copiesFrames, renderer: renderer,
-            display: display(of: id).display, answer: answer
+            decision: decision, copiesFrames: display(of: id).copiesFrames,
+            renderer: renderers[drawing].owner, display: display(of: id).display, answer: answer
         ).start()
     }
 
@@ -400,7 +442,7 @@ struct PresentedDisplay {
     // MARK: - Facts
 
     /// The device `outputID` scans out from and the client layouts its planes
-    /// scan out that the renderer also samples; nil when the output cannot
+    /// scan out that its renderer also samples; nil when the output cannot
     /// scan out a client buffer.
     package func scanoutFormats(
         outputID: UInt64
@@ -452,12 +494,14 @@ struct PresentedDisplay {
         _ binding: PreparedBinding, _ buffers: PreparedScanoutBuffers,
         _ attachment: OutputAttachment
     ) {
-        renderer.post { $0.attach(buffers, attachment) }
+        let presented = display(of: binding.outputID)
+        let renderer = renderers[presented.renderer]
+        renderer.owner.post { $0.attach(buffers, attachment) }
         outputs[binding.outputID] = AttachedOutput(
             binding, attachment,
             clientLayouts: ClientScanoutLayouts(
-                layouts: display(of: binding.outputID).scansOutClients
-                    ? identity.sampledFormats.filter {
+                layouts: presented.scansOutClients
+                    ? renderer.identity.sampledFormats.filter {
                         binding.planes.formats.get($0.format)?.modifiers.contains($0.modifier)
                             ?? false
                     } : [],
@@ -470,7 +514,7 @@ struct PresentedDisplay {
     /// The display let go of the binding that showed `outputID`.
     func forget(_ outputID: UInt64) {
         guard outputs.removeValue(forKey: outputID) != nil else { return }
-        renderer.post { $0.detach(outputID) }
+        renderer(of: outputID).post { $0.detach(outputID) }
     }
 
     /// Move or rescale an attached output, or change its variable-refresh
@@ -486,7 +530,7 @@ struct PresentedDisplay {
         display(of: outputID).display.post {
             $0.setAdaptiveSync(preference, outputID: outputID, generation: generation)
         }
-        renderer.post { $0.reconfigure(outputID, attachment) }
+        renderer(of: outputID).post { $0.reconfigure(outputID, attachment) }
         return true
     }
 
@@ -572,11 +616,15 @@ struct PresentedDisplay {
         return true
     }
 
-    /// The thread of the renderer or of a display that has spent longest on
+    /// The thread of a renderer or of a display that has spent longest on
     /// the piece of work it runs now; nil while all sleep.
     package var busiestOwner: BusyOwner? {
         let owners =
-            [renderer.busySinceNanoseconds.map { BusyOwner(role: .renderer, sinceNanoseconds: $0) }]
+            renderers.map { renderer in
+                renderer.owner.busySinceNanoseconds.map {
+                    BusyOwner(role: .renderer, sinceNanoseconds: $0)
+                }
+            }
             + displays.map { presented in
                 presented.display.busySinceNanoseconds.map {
                     BusyOwner(role: .display, sinceNanoseconds: $0)
@@ -585,23 +633,29 @@ struct PresentedDisplay {
         return owners.compactMap(\.self).min { $0.sinceNanoseconds < $1.sinceNanoseconds }
     }
 
-    /// End the renderer and then every display device, each once it did
+    /// End every renderer and then every display device, each once it did
     /// everything asked of it. They take nothing from then on, and nothing
     /// they were given is left on their threads. Everything still owed an
     /// answer has one. Releasing the presenter afterwards closes the devices.
     package func end() async {
-        await renderer.end()
+        for renderer in renderers { await renderer.owner.end() }
         // The last frames drawn went on to their displays.
         for presented in displays { await presented.display.end() }
-        // Their answers to them went back to the renderer's thread.
-        await renderer.end()
+        // Their answers to them went back to the renderers' threads.
+        for renderer in renderers { await renderer.owner.end() }
     }
 }
 
 extension DRMScanoutPresenter: RendererRequestQueue {
+    package var renderDevices: [RenderDeviceIdentity] { identities }
+
+    package func renderer(drawing outputID: UInt64) -> Int? {
+        outputs[outputID] == nil ? nil : rendererPlace(of: outputID)
+    }
+
     /// A request that finds the device lost has it replaced before the next.
-    package func post(_ request: @escaping @Sendable (CompositorRenderer) -> Void) {
-        renderer.post {
+    package func post(to place: Int, _ request: @escaping @Sendable (CompositorRenderer) -> Void) {
+        renderers[place].owner.post {
             request($0.renderer)
             $0.renderer.recoverIfLost()
         }

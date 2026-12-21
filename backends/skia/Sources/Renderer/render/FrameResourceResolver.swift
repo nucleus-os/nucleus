@@ -52,7 +52,7 @@ final class RenderCoreFrameResourceResolver<
         case .snapshot:
             guard
                 let entry = owner.snapshots.resolve(
-                    SnapshotHandle(raw: reference.handle.raw))
+                    SnapshotHandle(raw: reference.handle.raw), in: driver.retiredSnapshots)
             else {
                 return nil
             }
