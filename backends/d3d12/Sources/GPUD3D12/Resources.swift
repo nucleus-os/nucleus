@@ -170,6 +170,8 @@ extension TextureFormat {
     let height: Int
     let view: Int
     let shaderView: Int?
+    /// The format the resource stores, which copies name.
+    let stored: DXGI_FORMAT
     var state = D3D12_RESOURCE_STATE_COMMON
 
     init(_ context: Context, _ descriptor: TextureDescriptor) throws(GPUError) {
@@ -181,6 +183,7 @@ extension TextureFormat {
         else { throw .invalidResource }
         self.context = context
         format = descriptor.format
+        stored = resourceFormat
         sampled = descriptor.usage.contains(.sampled)
         width = descriptor.width
         height = descriptor.height
@@ -240,6 +243,30 @@ extension TextureFormat {
         } else {
             shaderView = nil
         }
+    }
+
+    /// A swap chain's buffer, which the swap chain allocated. Flip-model
+    /// buffers hold BGRA8 without an sRGB format, so the view writes them
+    /// as sRGB. A buffer starts in the present state, which is the common
+    /// state.
+    init(_ context: Context, presenting resource: consuming D3D12.Resource, width: Int, height: Int)
+        throws(GPUError)
+    {
+        self.context = context
+        format = .bgra8UnormSrgb
+        stored = DXGI_FORMAT_B8G8R8A8_UNORM
+        sampled = false
+        self.width = width
+        self.height = height
+        shaderView = nil
+        view = try context.renderTargets.allocate()
+        self.resource = resource
+        var desc = D3D12_RENDER_TARGET_VIEW_DESC()
+        desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM_SRGB
+        desc.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2D
+        unsafe context.device.createRenderTargetView(
+            resource: self.resource.pointer, desc: &desc,
+            destDescriptor: context.renderTargets.handle(view))
     }
 
     var target: D3D12_CPU_DESCRIPTOR_HANDLE {

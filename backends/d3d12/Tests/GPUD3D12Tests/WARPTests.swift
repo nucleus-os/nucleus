@@ -32,4 +32,30 @@ import Testing
     @Test func aRemovedDeviceReportsAndStopsWithoutBlocking() throws {
         #expect(try FailureChecks.removal(.software) == [])
     }
+
+    // Presentation to a window, with the debug layer checking every call.
+
+    @Test func presentedImagesMatchTheirGeometry() throws {
+        #expect(try PresentationChecks.present(.software, validation: true) == [])
+    }
+
+    @Test func theSurfaceFollowsTheWindowsSize() throws {
+        #expect(try PresentationChecks.resize(.software, validation: true) == [])
+    }
+
+    @Test func hiddenWindowsTakeNoImages() throws {
+        #expect(try PresentationChecks.hidden(.software, validation: true) == [])
+    }
+
+    @Test func framesPaceOnTheLatencyObject() throws {
+        #expect(try PresentationChecks.pacing(.software, validation: true) == [])
+    }
+
+    @Test func replacedAndReleasedSurfacesLetGo() throws {
+        #expect(try PresentationChecks.teardown(.software, validation: true) == [])
+    }
+
+    @Test func aRemovedDeviceLosesItsSurface() throws {
+        #expect(try PresentationChecks.loss(.software, validation: true) == [])
+    }
 }

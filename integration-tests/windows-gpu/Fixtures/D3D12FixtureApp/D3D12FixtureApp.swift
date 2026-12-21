@@ -13,6 +13,11 @@ enum D3D12Fixture {
             "--failed-initialization": FailureChecks.failedInitialization,
             "--cleanup-under-load": FailureChecks.cleanupUnderLoad,
             "--removal": FailureChecks.removal,
+            "--present": { try PresentationChecks.present($0, validation: false) },
+            "--resize": { try PresentationChecks.resize($0, validation: false) },
+            "--hidden": { try PresentationChecks.hidden($0, validation: false) },
+            "--pacing": { try PresentationChecks.pacing($0, validation: false) },
+            "--teardown": { try PresentationChecks.teardown($0, validation: false) },
         ]
         do {
             let failures: [String]

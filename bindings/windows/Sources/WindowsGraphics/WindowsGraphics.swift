@@ -19,6 +19,21 @@ package enum D3D {}
 /// The DXGI interfaces.
 package enum DXGI {}
 
+/// `DXGI_STATUS_OCCLUDED`, which the headers define in a form Swift cannot import.
+package let DXGI_STATUS_OCCLUDED: HRESULT = 0x087A0001
+
+/// `DXGI_ERROR_DEVICE_REMOVED`, which the headers define in a form Swift cannot import.
+package let DXGI_ERROR_DEVICE_REMOVED: HRESULT = HRESULT(bitPattern: 0x887A0005)
+
+/// `DXGI_ERROR_DEVICE_RESET`, which the headers define in a form Swift cannot import.
+package let DXGI_ERROR_DEVICE_RESET: HRESULT = HRESULT(bitPattern: 0x887A0007)
+
+/// `DXGI_ERROR_DEVICE_HUNG`, which the headers define in a form Swift cannot import.
+package let DXGI_ERROR_DEVICE_HUNG: HRESULT = HRESULT(bitPattern: 0x887A0006)
+
+/// `DXGI_ERROR_INVALID_CALL`, which the headers define in a form Swift cannot import.
+package let DXGI_ERROR_INVALID_CALL: HRESULT = HRESULT(bitPattern: 0x887A0001)
+
 extension D3D12 {
     /// Owns one reference to an `ID3D12Debug`.
     @safe package struct Debug: ComInterface, ~Copyable {
@@ -67,9 +82,11 @@ extension D3D12 {
         package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
 
         /// Calls `SetMessageCountLimit`.
-        package func setMessageCountLimit(messageCountLimit: UInt64) throws(WindowsError) {
+        @discardableResult
+        package func setMessageCountLimit(messageCountLimit: UInt64) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetMessageCountLimit(pointer, messageCountLimit)
             try check(status)
+            return status
         }
 
         /// Calls `ClearStoredMessages`.
@@ -78,9 +95,11 @@ extension D3D12 {
         }
 
         /// Calls `GetMessage`.
-        package func getMessage(messageIndex: UInt64, message: UnsafeMutablePointer<D3D12_MESSAGE>?, messageByteLength: UnsafeMutablePointer<UInt64>?) throws(WindowsError) {
+        @discardableResult
+        package func getMessage(messageIndex: UInt64, message: UnsafeMutablePointer<D3D12_MESSAGE>?, messageByteLength: UnsafeMutablePointer<UInt64>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetMessageA(pointer, messageIndex, message, messageByteLength)
             try check(status)
+            return status
         }
 
         /// Calls `GetNumMessagesAllowedByStorageFilter`.
@@ -114,15 +133,19 @@ extension D3D12 {
         }
 
         /// Calls `AddStorageFilterEntries`.
-        package func addStorageFilterEntries(filter: UnsafeMutablePointer<D3D12_INFO_QUEUE_FILTER>?) throws(WindowsError) {
+        @discardableResult
+        package func addStorageFilterEntries(filter: UnsafeMutablePointer<D3D12_INFO_QUEUE_FILTER>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.AddStorageFilterEntries(pointer, filter)
             try check(status)
+            return status
         }
 
         /// Calls `GetStorageFilter`.
-        package func getStorageFilter(filter: UnsafeMutablePointer<D3D12_INFO_QUEUE_FILTER>?, filterByteLength: UnsafeMutablePointer<UInt64>?) throws(WindowsError) {
+        @discardableResult
+        package func getStorageFilter(filter: UnsafeMutablePointer<D3D12_INFO_QUEUE_FILTER>?, filterByteLength: UnsafeMutablePointer<UInt64>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetStorageFilter(pointer, filter, filterByteLength)
             try check(status)
+            return status
         }
 
         /// Calls `ClearStorageFilter`.
@@ -131,21 +154,27 @@ extension D3D12 {
         }
 
         /// Calls `PushEmptyStorageFilter`.
-        package func pushEmptyStorageFilter() throws(WindowsError) {
+        @discardableResult
+        package func pushEmptyStorageFilter() throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.PushEmptyStorageFilter(pointer)
             try check(status)
+            return status
         }
 
         /// Calls `PushCopyOfStorageFilter`.
-        package func pushCopyOfStorageFilter() throws(WindowsError) {
+        @discardableResult
+        package func pushCopyOfStorageFilter() throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.PushCopyOfStorageFilter(pointer)
             try check(status)
+            return status
         }
 
         /// Calls `PushStorageFilter`.
-        package func pushStorageFilter(filter: UnsafeMutablePointer<D3D12_INFO_QUEUE_FILTER>?) throws(WindowsError) {
+        @discardableResult
+        package func pushStorageFilter(filter: UnsafeMutablePointer<D3D12_INFO_QUEUE_FILTER>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.PushStorageFilter(pointer, filter)
             try check(status)
+            return status
         }
 
         /// Calls `PopStorageFilter`.
@@ -159,15 +188,19 @@ extension D3D12 {
         }
 
         /// Calls `AddRetrievalFilterEntries`.
-        package func addRetrievalFilterEntries(filter: UnsafeMutablePointer<D3D12_INFO_QUEUE_FILTER>?) throws(WindowsError) {
+        @discardableResult
+        package func addRetrievalFilterEntries(filter: UnsafeMutablePointer<D3D12_INFO_QUEUE_FILTER>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.AddRetrievalFilterEntries(pointer, filter)
             try check(status)
+            return status
         }
 
         /// Calls `GetRetrievalFilter`.
-        package func getRetrievalFilter(filter: UnsafeMutablePointer<D3D12_INFO_QUEUE_FILTER>?, filterByteLength: UnsafeMutablePointer<UInt64>?) throws(WindowsError) {
+        @discardableResult
+        package func getRetrievalFilter(filter: UnsafeMutablePointer<D3D12_INFO_QUEUE_FILTER>?, filterByteLength: UnsafeMutablePointer<UInt64>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetRetrievalFilter(pointer, filter, filterByteLength)
             try check(status)
+            return status
         }
 
         /// Calls `ClearRetrievalFilter`.
@@ -176,21 +209,27 @@ extension D3D12 {
         }
 
         /// Calls `PushEmptyRetrievalFilter`.
-        package func pushEmptyRetrievalFilter() throws(WindowsError) {
+        @discardableResult
+        package func pushEmptyRetrievalFilter() throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.PushEmptyRetrievalFilter(pointer)
             try check(status)
+            return status
         }
 
         /// Calls `PushCopyOfRetrievalFilter`.
-        package func pushCopyOfRetrievalFilter() throws(WindowsError) {
+        @discardableResult
+        package func pushCopyOfRetrievalFilter() throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.PushCopyOfRetrievalFilter(pointer)
             try check(status)
+            return status
         }
 
         /// Calls `PushRetrievalFilter`.
-        package func pushRetrievalFilter(filter: UnsafeMutablePointer<D3D12_INFO_QUEUE_FILTER>?) throws(WindowsError) {
+        @discardableResult
+        package func pushRetrievalFilter(filter: UnsafeMutablePointer<D3D12_INFO_QUEUE_FILTER>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.PushRetrievalFilter(pointer, filter)
             try check(status)
+            return status
         }
 
         /// Calls `PopRetrievalFilter`.
@@ -204,33 +243,43 @@ extension D3D12 {
         }
 
         /// Calls `AddMessage`.
-        package func addMessage(category: D3D12_MESSAGE_CATEGORY, severity: D3D12_MESSAGE_SEVERITY, id: D3D12_MESSAGE_ID, description: PCSTR?) throws(WindowsError) {
+        @discardableResult
+        package func addMessage(category: D3D12_MESSAGE_CATEGORY, severity: D3D12_MESSAGE_SEVERITY, id: D3D12_MESSAGE_ID, description: PCSTR?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.AddMessage(pointer, category, severity, id, description)
             try check(status)
+            return status
         }
 
         /// Calls `AddApplicationMessage`.
-        package func addApplicationMessage(severity: D3D12_MESSAGE_SEVERITY, description: PCSTR?) throws(WindowsError) {
+        @discardableResult
+        package func addApplicationMessage(severity: D3D12_MESSAGE_SEVERITY, description: PCSTR?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.AddApplicationMessage(pointer, severity, description)
             try check(status)
+            return status
         }
 
         /// Calls `SetBreakOnCategory`.
-        package func setBreakOnCategory(category: D3D12_MESSAGE_CATEGORY, bEnable: WindowsBool) throws(WindowsError) {
+        @discardableResult
+        package func setBreakOnCategory(category: D3D12_MESSAGE_CATEGORY, bEnable: WindowsBool) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetBreakOnCategory(pointer, category, bEnable)
             try check(status)
+            return status
         }
 
         /// Calls `SetBreakOnSeverity`.
-        package func setBreakOnSeverity(severity: D3D12_MESSAGE_SEVERITY, bEnable: WindowsBool) throws(WindowsError) {
+        @discardableResult
+        package func setBreakOnSeverity(severity: D3D12_MESSAGE_SEVERITY, bEnable: WindowsBool) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetBreakOnSeverity(pointer, severity, bEnable)
             try check(status)
+            return status
         }
 
         /// Calls `SetBreakOnID`.
-        package func setBreakOnID(id: D3D12_MESSAGE_ID, bEnable: WindowsBool) throws(WindowsError) {
+        @discardableResult
+        package func setBreakOnID(id: D3D12_MESSAGE_ID, bEnable: WindowsBool) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetBreakOnID(pointer, id, bEnable)
             try check(status)
+            return status
         }
 
         /// Calls `GetBreakOnCategory`.
@@ -281,27 +330,35 @@ extension D3D12 {
         package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
 
         /// Calls `GetPrivateData`.
-        package func getPrivateData(guid: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func getPrivateData(guid: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetPrivateData(pointer, guid, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateData`.
-        package func setPrivateData(guid: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateData(guid: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateData(pointer, guid, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateDataInterface`.
-        package func setPrivateDataInterface(guid: UnsafePointer<GUID>?, data: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateDataInterface(guid: UnsafePointer<GUID>?, data: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateDataInterface(pointer, guid, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetName`.
-        package func setName(name: PCWSTR?) throws(WindowsError) {
+        @discardableResult
+        package func setName(name: PCWSTR?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetName(pointer, name)
             try check(status)
+            return status
         }
     }
 }
@@ -327,27 +384,35 @@ extension D3D12 {
         package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
 
         /// Calls `GetPrivateData`.
-        package func getPrivateData(guid: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func getPrivateData(guid: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetPrivateData(pointer, guid, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateData`.
-        package func setPrivateData(guid: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateData(guid: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateData(pointer, guid, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateDataInterface`.
-        package func setPrivateDataInterface(guid: UnsafePointer<GUID>?, data: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateDataInterface(guid: UnsafePointer<GUID>?, data: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateDataInterface(pointer, guid, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetName`.
-        package func setName(name: PCWSTR?) throws(WindowsError) {
+        @discardableResult
+        package func setName(name: PCWSTR?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetName(pointer, name)
             try check(status)
+            return status
         }
 
         /// Calls `GetNodeCount`.
@@ -407,9 +472,11 @@ extension D3D12 {
         }
 
         /// Calls `CheckFeatureSupport`.
-        package func checkFeatureSupport(feature: D3D12_FEATURE, featureSupportData: UnsafeMutableRawPointer?, featureSupportDataSize: UInt32) throws(WindowsError) {
+        @discardableResult
+        package func checkFeatureSupport(feature: D3D12_FEATURE, featureSupportData: UnsafeMutableRawPointer?, featureSupportDataSize: UInt32) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.CheckFeatureSupport(pointer, feature, featureSupportData, featureSupportDataSize)
             try check(status)
+            return status
         }
 
         /// Calls `CreateDescriptorHeap`.
@@ -540,9 +607,11 @@ extension D3D12 {
         }
 
         /// Calls `CreateSharedHandle`.
-        package func createSharedHandle(object: borrowing D3D12.DeviceChild, attributes: UnsafePointer<SECURITY_ATTRIBUTES>?, access: UInt32, name: PCWSTR?, handle: UnsafeMutablePointer<HANDLE?>?) throws(WindowsError) {
+        @discardableResult
+        package func createSharedHandle(object: borrowing D3D12.DeviceChild, attributes: UnsafePointer<SECURITY_ATTRIBUTES>?, access: UInt32, name: PCWSTR?, handle: UnsafeMutablePointer<HANDLE?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.CreateSharedHandle(pointer, object.pointer, attributes, access, name, handle)
             try check(status)
+            return status
         }
 
         /// Calls `OpenSharedHandle`.
@@ -555,21 +624,27 @@ extension D3D12 {
         }
 
         /// Calls `OpenSharedHandleByName`.
-        package func openSharedHandleByName(name: PCWSTR?, access: UInt32, ntHandle: UnsafeMutablePointer<HANDLE?>?) throws(WindowsError) {
+        @discardableResult
+        package func openSharedHandleByName(name: PCWSTR?, access: UInt32, ntHandle: UnsafeMutablePointer<HANDLE?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.OpenSharedHandleByName(pointer, name, access, ntHandle)
             try check(status)
+            return status
         }
 
         /// Calls `MakeResident`.
-        package func makeResident(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?) throws(WindowsError) {
+        @discardableResult
+        package func makeResident(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.MakeResident(pointer, numObjects, objects)
             try check(status)
+            return status
         }
 
         /// Calls `Evict`.
-        package func evict(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?) throws(WindowsError) {
+        @discardableResult
+        package func evict(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.Evict(pointer, numObjects, objects)
             try check(status)
+            return status
         }
 
         /// Calls `CreateFence`.
@@ -582,9 +657,11 @@ extension D3D12 {
         }
 
         /// Calls `GetDeviceRemovedReason`.
-        package func getDeviceRemovedReason() throws(WindowsError) {
+        @discardableResult
+        package func getDeviceRemovedReason() throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetDeviceRemovedReason(pointer)
             try check(status)
+            return status
         }
 
         /// Calls `GetCopyableFootprints`.
@@ -606,9 +683,11 @@ extension D3D12 {
         }
 
         /// Calls `SetStablePowerState`.
-        package func setStablePowerState(enable: WindowsBool) throws(WindowsError) {
+        @discardableResult
+        package func setStablePowerState(enable: WindowsBool) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetStablePowerState(pointer, enable)
             try check(status)
+            return status
         }
 
         /// Calls `CreateCommandSignature`.
@@ -657,27 +736,35 @@ extension D3D12 {
         package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
 
         /// Calls `GetPrivateData`.
-        package func getPrivateData(guid: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func getPrivateData(guid: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetPrivateData(pointer, guid, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateData`.
-        package func setPrivateData(guid: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateData(guid: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateData(pointer, guid, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateDataInterface`.
-        package func setPrivateDataInterface(guid: UnsafePointer<GUID>?, data: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateDataInterface(guid: UnsafePointer<GUID>?, data: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateDataInterface(pointer, guid, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetName`.
-        package func setName(name: PCWSTR?) throws(WindowsError) {
+        @discardableResult
+        package func setName(name: PCWSTR?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetName(pointer, name)
             try check(status)
+            return status
         }
 
         /// Calls `GetNodeCount`.
@@ -737,9 +824,11 @@ extension D3D12 {
         }
 
         /// Calls `CheckFeatureSupport`.
-        package func checkFeatureSupport(feature: D3D12_FEATURE, featureSupportData: UnsafeMutableRawPointer?, featureSupportDataSize: UInt32) throws(WindowsError) {
+        @discardableResult
+        package func checkFeatureSupport(feature: D3D12_FEATURE, featureSupportData: UnsafeMutableRawPointer?, featureSupportDataSize: UInt32) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.CheckFeatureSupport(pointer, feature, featureSupportData, featureSupportDataSize)
             try check(status)
+            return status
         }
 
         /// Calls `CreateDescriptorHeap`.
@@ -870,9 +959,11 @@ extension D3D12 {
         }
 
         /// Calls `CreateSharedHandle`.
-        package func createSharedHandle(object: borrowing D3D12.DeviceChild, attributes: UnsafePointer<SECURITY_ATTRIBUTES>?, access: UInt32, name: PCWSTR?, handle: UnsafeMutablePointer<HANDLE?>?) throws(WindowsError) {
+        @discardableResult
+        package func createSharedHandle(object: borrowing D3D12.DeviceChild, attributes: UnsafePointer<SECURITY_ATTRIBUTES>?, access: UInt32, name: PCWSTR?, handle: UnsafeMutablePointer<HANDLE?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.CreateSharedHandle(pointer, object.pointer, attributes, access, name, handle)
             try check(status)
+            return status
         }
 
         /// Calls `OpenSharedHandle`.
@@ -885,21 +976,27 @@ extension D3D12 {
         }
 
         /// Calls `OpenSharedHandleByName`.
-        package func openSharedHandleByName(name: PCWSTR?, access: UInt32, ntHandle: UnsafeMutablePointer<HANDLE?>?) throws(WindowsError) {
+        @discardableResult
+        package func openSharedHandleByName(name: PCWSTR?, access: UInt32, ntHandle: UnsafeMutablePointer<HANDLE?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.OpenSharedHandleByName(pointer, name, access, ntHandle)
             try check(status)
+            return status
         }
 
         /// Calls `MakeResident`.
-        package func makeResident(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?) throws(WindowsError) {
+        @discardableResult
+        package func makeResident(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.MakeResident(pointer, numObjects, objects)
             try check(status)
+            return status
         }
 
         /// Calls `Evict`.
-        package func evict(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?) throws(WindowsError) {
+        @discardableResult
+        package func evict(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.Evict(pointer, numObjects, objects)
             try check(status)
+            return status
         }
 
         /// Calls `CreateFence`.
@@ -912,9 +1009,11 @@ extension D3D12 {
         }
 
         /// Calls `GetDeviceRemovedReason`.
-        package func getDeviceRemovedReason() throws(WindowsError) {
+        @discardableResult
+        package func getDeviceRemovedReason() throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetDeviceRemovedReason(pointer)
             try check(status)
+            return status
         }
 
         /// Calls `GetCopyableFootprints`.
@@ -936,9 +1035,11 @@ extension D3D12 {
         }
 
         /// Calls `SetStablePowerState`.
-        package func setStablePowerState(enable: WindowsBool) throws(WindowsError) {
+        @discardableResult
+        package func setStablePowerState(enable: WindowsBool) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetStablePowerState(pointer, enable)
             try check(status)
+            return status
         }
 
         /// Calls `CreateCommandSignature`.
@@ -974,15 +1075,19 @@ extension D3D12 {
         }
 
         /// Calls `SetEventOnMultipleFenceCompletion`.
-        package func setEventOnMultipleFenceCompletion(fences: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Fence>?>?, fenceValues: UnsafePointer<UInt64>?, numFences: UInt32, flags: D3D12_MULTIPLE_FENCE_WAIT_FLAGS, hEvent: HANDLE?) throws(WindowsError) {
+        @discardableResult
+        package func setEventOnMultipleFenceCompletion(fences: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Fence>?>?, fenceValues: UnsafePointer<UInt64>?, numFences: UInt32, flags: D3D12_MULTIPLE_FENCE_WAIT_FLAGS, hEvent: HANDLE?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetEventOnMultipleFenceCompletion(pointer, fences, fenceValues, numFences, flags, hEvent)
             try check(status)
+            return status
         }
 
         /// Calls `SetResidencyPriority`.
-        package func setResidencyPriority(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?, priorities: UnsafePointer<D3D12_RESIDENCY_PRIORITY>?) throws(WindowsError) {
+        @discardableResult
+        package func setResidencyPriority(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?, priorities: UnsafePointer<D3D12_RESIDENCY_PRIORITY>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetResidencyPriority(pointer, numObjects, objects, priorities)
             try check(status)
+            return status
         }
     }
 }
@@ -1008,27 +1113,35 @@ extension D3D12 {
         package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
 
         /// Calls `GetPrivateData`.
-        package func getPrivateData(guid: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func getPrivateData(guid: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetPrivateData(pointer, guid, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateData`.
-        package func setPrivateData(guid: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateData(guid: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateData(pointer, guid, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateDataInterface`.
-        package func setPrivateDataInterface(guid: UnsafePointer<GUID>?, data: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateDataInterface(guid: UnsafePointer<GUID>?, data: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateDataInterface(pointer, guid, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetName`.
-        package func setName(name: PCWSTR?) throws(WindowsError) {
+        @discardableResult
+        package func setName(name: PCWSTR?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetName(pointer, name)
             try check(status)
+            return status
         }
 
         /// Calls `GetNodeCount`.
@@ -1088,9 +1201,11 @@ extension D3D12 {
         }
 
         /// Calls `CheckFeatureSupport`.
-        package func checkFeatureSupport(feature: D3D12_FEATURE, featureSupportData: UnsafeMutableRawPointer?, featureSupportDataSize: UInt32) throws(WindowsError) {
+        @discardableResult
+        package func checkFeatureSupport(feature: D3D12_FEATURE, featureSupportData: UnsafeMutableRawPointer?, featureSupportDataSize: UInt32) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.CheckFeatureSupport(pointer, feature, featureSupportData, featureSupportDataSize)
             try check(status)
+            return status
         }
 
         /// Calls `CreateDescriptorHeap`.
@@ -1221,9 +1336,11 @@ extension D3D12 {
         }
 
         /// Calls `CreateSharedHandle`.
-        package func createSharedHandle(object: borrowing D3D12.DeviceChild, attributes: UnsafePointer<SECURITY_ATTRIBUTES>?, access: UInt32, name: PCWSTR?, handle: UnsafeMutablePointer<HANDLE?>?) throws(WindowsError) {
+        @discardableResult
+        package func createSharedHandle(object: borrowing D3D12.DeviceChild, attributes: UnsafePointer<SECURITY_ATTRIBUTES>?, access: UInt32, name: PCWSTR?, handle: UnsafeMutablePointer<HANDLE?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.CreateSharedHandle(pointer, object.pointer, attributes, access, name, handle)
             try check(status)
+            return status
         }
 
         /// Calls `OpenSharedHandle`.
@@ -1236,21 +1353,27 @@ extension D3D12 {
         }
 
         /// Calls `OpenSharedHandleByName`.
-        package func openSharedHandleByName(name: PCWSTR?, access: UInt32, ntHandle: UnsafeMutablePointer<HANDLE?>?) throws(WindowsError) {
+        @discardableResult
+        package func openSharedHandleByName(name: PCWSTR?, access: UInt32, ntHandle: UnsafeMutablePointer<HANDLE?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.OpenSharedHandleByName(pointer, name, access, ntHandle)
             try check(status)
+            return status
         }
 
         /// Calls `MakeResident`.
-        package func makeResident(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?) throws(WindowsError) {
+        @discardableResult
+        package func makeResident(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.MakeResident(pointer, numObjects, objects)
             try check(status)
+            return status
         }
 
         /// Calls `Evict`.
-        package func evict(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?) throws(WindowsError) {
+        @discardableResult
+        package func evict(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.Evict(pointer, numObjects, objects)
             try check(status)
+            return status
         }
 
         /// Calls `CreateFence`.
@@ -1263,9 +1386,11 @@ extension D3D12 {
         }
 
         /// Calls `GetDeviceRemovedReason`.
-        package func getDeviceRemovedReason() throws(WindowsError) {
+        @discardableResult
+        package func getDeviceRemovedReason() throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetDeviceRemovedReason(pointer)
             try check(status)
+            return status
         }
 
         /// Calls `GetCopyableFootprints`.
@@ -1287,9 +1412,11 @@ extension D3D12 {
         }
 
         /// Calls `SetStablePowerState`.
-        package func setStablePowerState(enable: WindowsBool) throws(WindowsError) {
+        @discardableResult
+        package func setStablePowerState(enable: WindowsBool) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetStablePowerState(pointer, enable)
             try check(status)
+            return status
         }
 
         /// Calls `CreateCommandSignature`.
@@ -1325,15 +1452,19 @@ extension D3D12 {
         }
 
         /// Calls `SetEventOnMultipleFenceCompletion`.
-        package func setEventOnMultipleFenceCompletion(fences: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Fence>?>?, fenceValues: UnsafePointer<UInt64>?, numFences: UInt32, flags: D3D12_MULTIPLE_FENCE_WAIT_FLAGS, hEvent: HANDLE?) throws(WindowsError) {
+        @discardableResult
+        package func setEventOnMultipleFenceCompletion(fences: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Fence>?>?, fenceValues: UnsafePointer<UInt64>?, numFences: UInt32, flags: D3D12_MULTIPLE_FENCE_WAIT_FLAGS, hEvent: HANDLE?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetEventOnMultipleFenceCompletion(pointer, fences, fenceValues, numFences, flags, hEvent)
             try check(status)
+            return status
         }
 
         /// Calls `SetResidencyPriority`.
-        package func setResidencyPriority(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?, priorities: UnsafePointer<D3D12_RESIDENCY_PRIORITY>?) throws(WindowsError) {
+        @discardableResult
+        package func setResidencyPriority(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?, priorities: UnsafePointer<D3D12_RESIDENCY_PRIORITY>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetResidencyPriority(pointer, numObjects, objects, priorities)
             try check(status)
+            return status
         }
 
         /// Calls `CreatePipelineState`.
@@ -1370,27 +1501,35 @@ extension D3D12 {
         package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
 
         /// Calls `GetPrivateData`.
-        package func getPrivateData(guid: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func getPrivateData(guid: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetPrivateData(pointer, guid, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateData`.
-        package func setPrivateData(guid: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateData(guid: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateData(pointer, guid, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateDataInterface`.
-        package func setPrivateDataInterface(guid: UnsafePointer<GUID>?, data: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateDataInterface(guid: UnsafePointer<GUID>?, data: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateDataInterface(pointer, guid, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetName`.
-        package func setName(name: PCWSTR?) throws(WindowsError) {
+        @discardableResult
+        package func setName(name: PCWSTR?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetName(pointer, name)
             try check(status)
+            return status
         }
 
         /// Calls `GetNodeCount`.
@@ -1450,9 +1589,11 @@ extension D3D12 {
         }
 
         /// Calls `CheckFeatureSupport`.
-        package func checkFeatureSupport(feature: D3D12_FEATURE, featureSupportData: UnsafeMutableRawPointer?, featureSupportDataSize: UInt32) throws(WindowsError) {
+        @discardableResult
+        package func checkFeatureSupport(feature: D3D12_FEATURE, featureSupportData: UnsafeMutableRawPointer?, featureSupportDataSize: UInt32) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.CheckFeatureSupport(pointer, feature, featureSupportData, featureSupportDataSize)
             try check(status)
+            return status
         }
 
         /// Calls `CreateDescriptorHeap`.
@@ -1583,9 +1724,11 @@ extension D3D12 {
         }
 
         /// Calls `CreateSharedHandle`.
-        package func createSharedHandle(object: borrowing D3D12.DeviceChild, attributes: UnsafePointer<SECURITY_ATTRIBUTES>?, access: UInt32, name: PCWSTR?, handle: UnsafeMutablePointer<HANDLE?>?) throws(WindowsError) {
+        @discardableResult
+        package func createSharedHandle(object: borrowing D3D12.DeviceChild, attributes: UnsafePointer<SECURITY_ATTRIBUTES>?, access: UInt32, name: PCWSTR?, handle: UnsafeMutablePointer<HANDLE?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.CreateSharedHandle(pointer, object.pointer, attributes, access, name, handle)
             try check(status)
+            return status
         }
 
         /// Calls `OpenSharedHandle`.
@@ -1598,21 +1741,27 @@ extension D3D12 {
         }
 
         /// Calls `OpenSharedHandleByName`.
-        package func openSharedHandleByName(name: PCWSTR?, access: UInt32, ntHandle: UnsafeMutablePointer<HANDLE?>?) throws(WindowsError) {
+        @discardableResult
+        package func openSharedHandleByName(name: PCWSTR?, access: UInt32, ntHandle: UnsafeMutablePointer<HANDLE?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.OpenSharedHandleByName(pointer, name, access, ntHandle)
             try check(status)
+            return status
         }
 
         /// Calls `MakeResident`.
-        package func makeResident(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?) throws(WindowsError) {
+        @discardableResult
+        package func makeResident(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.MakeResident(pointer, numObjects, objects)
             try check(status)
+            return status
         }
 
         /// Calls `Evict`.
-        package func evict(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?) throws(WindowsError) {
+        @discardableResult
+        package func evict(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.Evict(pointer, numObjects, objects)
             try check(status)
+            return status
         }
 
         /// Calls `CreateFence`.
@@ -1625,9 +1774,11 @@ extension D3D12 {
         }
 
         /// Calls `GetDeviceRemovedReason`.
-        package func getDeviceRemovedReason() throws(WindowsError) {
+        @discardableResult
+        package func getDeviceRemovedReason() throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetDeviceRemovedReason(pointer)
             try check(status)
+            return status
         }
 
         /// Calls `GetCopyableFootprints`.
@@ -1649,9 +1800,11 @@ extension D3D12 {
         }
 
         /// Calls `SetStablePowerState`.
-        package func setStablePowerState(enable: WindowsBool) throws(WindowsError) {
+        @discardableResult
+        package func setStablePowerState(enable: WindowsBool) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetStablePowerState(pointer, enable)
             try check(status)
+            return status
         }
 
         /// Calls `CreateCommandSignature`.
@@ -1687,15 +1840,19 @@ extension D3D12 {
         }
 
         /// Calls `SetEventOnMultipleFenceCompletion`.
-        package func setEventOnMultipleFenceCompletion(fences: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Fence>?>?, fenceValues: UnsafePointer<UInt64>?, numFences: UInt32, flags: D3D12_MULTIPLE_FENCE_WAIT_FLAGS, hEvent: HANDLE?) throws(WindowsError) {
+        @discardableResult
+        package func setEventOnMultipleFenceCompletion(fences: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Fence>?>?, fenceValues: UnsafePointer<UInt64>?, numFences: UInt32, flags: D3D12_MULTIPLE_FENCE_WAIT_FLAGS, hEvent: HANDLE?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetEventOnMultipleFenceCompletion(pointer, fences, fenceValues, numFences, flags, hEvent)
             try check(status)
+            return status
         }
 
         /// Calls `SetResidencyPriority`.
-        package func setResidencyPriority(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?, priorities: UnsafePointer<D3D12_RESIDENCY_PRIORITY>?) throws(WindowsError) {
+        @discardableResult
+        package func setResidencyPriority(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?, priorities: UnsafePointer<D3D12_RESIDENCY_PRIORITY>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetResidencyPriority(pointer, numObjects, objects, priorities)
             try check(status)
+            return status
         }
 
         /// Calls `CreatePipelineState`.
@@ -1728,9 +1885,11 @@ extension D3D12 {
         }
 
         /// Calls `EnqueueMakeResident`.
-        package func enqueueMakeResident(flags: D3D12_RESIDENCY_FLAGS, numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?, fenceToSignal: borrowing D3D12.Fence, fenceValueToSignal: UInt64) throws(WindowsError) {
+        @discardableResult
+        package func enqueueMakeResident(flags: D3D12_RESIDENCY_FLAGS, numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?, fenceToSignal: borrowing D3D12.Fence, fenceValueToSignal: UInt64) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.EnqueueMakeResident(pointer, flags, numObjects, objects, fenceToSignal.pointer, fenceValueToSignal)
             try check(status)
+            return status
         }
     }
 }
@@ -1756,27 +1915,35 @@ extension D3D12 {
         package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
 
         /// Calls `GetPrivateData`.
-        package func getPrivateData(guid: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func getPrivateData(guid: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetPrivateData(pointer, guid, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateData`.
-        package func setPrivateData(guid: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateData(guid: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateData(pointer, guid, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateDataInterface`.
-        package func setPrivateDataInterface(guid: UnsafePointer<GUID>?, data: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateDataInterface(guid: UnsafePointer<GUID>?, data: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateDataInterface(pointer, guid, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetName`.
-        package func setName(name: PCWSTR?) throws(WindowsError) {
+        @discardableResult
+        package func setName(name: PCWSTR?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetName(pointer, name)
             try check(status)
+            return status
         }
 
         /// Calls `GetNodeCount`.
@@ -1836,9 +2003,11 @@ extension D3D12 {
         }
 
         /// Calls `CheckFeatureSupport`.
-        package func checkFeatureSupport(feature: D3D12_FEATURE, featureSupportData: UnsafeMutableRawPointer?, featureSupportDataSize: UInt32) throws(WindowsError) {
+        @discardableResult
+        package func checkFeatureSupport(feature: D3D12_FEATURE, featureSupportData: UnsafeMutableRawPointer?, featureSupportDataSize: UInt32) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.CheckFeatureSupport(pointer, feature, featureSupportData, featureSupportDataSize)
             try check(status)
+            return status
         }
 
         /// Calls `CreateDescriptorHeap`.
@@ -1969,9 +2138,11 @@ extension D3D12 {
         }
 
         /// Calls `CreateSharedHandle`.
-        package func createSharedHandle(object: borrowing D3D12.DeviceChild, attributes: UnsafePointer<SECURITY_ATTRIBUTES>?, access: UInt32, name: PCWSTR?, handle: UnsafeMutablePointer<HANDLE?>?) throws(WindowsError) {
+        @discardableResult
+        package func createSharedHandle(object: borrowing D3D12.DeviceChild, attributes: UnsafePointer<SECURITY_ATTRIBUTES>?, access: UInt32, name: PCWSTR?, handle: UnsafeMutablePointer<HANDLE?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.CreateSharedHandle(pointer, object.pointer, attributes, access, name, handle)
             try check(status)
+            return status
         }
 
         /// Calls `OpenSharedHandle`.
@@ -1984,21 +2155,27 @@ extension D3D12 {
         }
 
         /// Calls `OpenSharedHandleByName`.
-        package func openSharedHandleByName(name: PCWSTR?, access: UInt32, ntHandle: UnsafeMutablePointer<HANDLE?>?) throws(WindowsError) {
+        @discardableResult
+        package func openSharedHandleByName(name: PCWSTR?, access: UInt32, ntHandle: UnsafeMutablePointer<HANDLE?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.OpenSharedHandleByName(pointer, name, access, ntHandle)
             try check(status)
+            return status
         }
 
         /// Calls `MakeResident`.
-        package func makeResident(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?) throws(WindowsError) {
+        @discardableResult
+        package func makeResident(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.MakeResident(pointer, numObjects, objects)
             try check(status)
+            return status
         }
 
         /// Calls `Evict`.
-        package func evict(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?) throws(WindowsError) {
+        @discardableResult
+        package func evict(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.Evict(pointer, numObjects, objects)
             try check(status)
+            return status
         }
 
         /// Calls `CreateFence`.
@@ -2011,9 +2188,11 @@ extension D3D12 {
         }
 
         /// Calls `GetDeviceRemovedReason`.
-        package func getDeviceRemovedReason() throws(WindowsError) {
+        @discardableResult
+        package func getDeviceRemovedReason() throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetDeviceRemovedReason(pointer)
             try check(status)
+            return status
         }
 
         /// Calls `GetCopyableFootprints`.
@@ -2035,9 +2214,11 @@ extension D3D12 {
         }
 
         /// Calls `SetStablePowerState`.
-        package func setStablePowerState(enable: WindowsBool) throws(WindowsError) {
+        @discardableResult
+        package func setStablePowerState(enable: WindowsBool) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetStablePowerState(pointer, enable)
             try check(status)
+            return status
         }
 
         /// Calls `CreateCommandSignature`.
@@ -2073,15 +2254,19 @@ extension D3D12 {
         }
 
         /// Calls `SetEventOnMultipleFenceCompletion`.
-        package func setEventOnMultipleFenceCompletion(fences: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Fence>?>?, fenceValues: UnsafePointer<UInt64>?, numFences: UInt32, flags: D3D12_MULTIPLE_FENCE_WAIT_FLAGS, hEvent: HANDLE?) throws(WindowsError) {
+        @discardableResult
+        package func setEventOnMultipleFenceCompletion(fences: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Fence>?>?, fenceValues: UnsafePointer<UInt64>?, numFences: UInt32, flags: D3D12_MULTIPLE_FENCE_WAIT_FLAGS, hEvent: HANDLE?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetEventOnMultipleFenceCompletion(pointer, fences, fenceValues, numFences, flags, hEvent)
             try check(status)
+            return status
         }
 
         /// Calls `SetResidencyPriority`.
-        package func setResidencyPriority(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?, priorities: UnsafePointer<D3D12_RESIDENCY_PRIORITY>?) throws(WindowsError) {
+        @discardableResult
+        package func setResidencyPriority(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?, priorities: UnsafePointer<D3D12_RESIDENCY_PRIORITY>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetResidencyPriority(pointer, numObjects, objects, priorities)
             try check(status)
+            return status
         }
 
         /// Calls `CreatePipelineState`.
@@ -2114,9 +2299,11 @@ extension D3D12 {
         }
 
         /// Calls `EnqueueMakeResident`.
-        package func enqueueMakeResident(flags: D3D12_RESIDENCY_FLAGS, numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?, fenceToSignal: borrowing D3D12.Fence, fenceValueToSignal: UInt64) throws(WindowsError) {
+        @discardableResult
+        package func enqueueMakeResident(flags: D3D12_RESIDENCY_FLAGS, numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?, fenceToSignal: borrowing D3D12.Fence, fenceValueToSignal: UInt64) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.EnqueueMakeResident(pointer, flags, numObjects, objects, fenceToSignal.pointer, fenceValueToSignal)
             try check(status)
+            return status
         }
 
         /// Calls `CreateCommandList1`.
@@ -2204,27 +2391,35 @@ extension D3D12 {
         package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
 
         /// Calls `GetPrivateData`.
-        package func getPrivateData(guid: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func getPrivateData(guid: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetPrivateData(pointer, guid, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateData`.
-        package func setPrivateData(guid: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateData(guid: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateData(pointer, guid, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateDataInterface`.
-        package func setPrivateDataInterface(guid: UnsafePointer<GUID>?, data: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateDataInterface(guid: UnsafePointer<GUID>?, data: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateDataInterface(pointer, guid, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetName`.
-        package func setName(name: PCWSTR?) throws(WindowsError) {
+        @discardableResult
+        package func setName(name: PCWSTR?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetName(pointer, name)
             try check(status)
+            return status
         }
 
         /// Calls `GetNodeCount`.
@@ -2284,9 +2479,11 @@ extension D3D12 {
         }
 
         /// Calls `CheckFeatureSupport`.
-        package func checkFeatureSupport(feature: D3D12_FEATURE, featureSupportData: UnsafeMutableRawPointer?, featureSupportDataSize: UInt32) throws(WindowsError) {
+        @discardableResult
+        package func checkFeatureSupport(feature: D3D12_FEATURE, featureSupportData: UnsafeMutableRawPointer?, featureSupportDataSize: UInt32) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.CheckFeatureSupport(pointer, feature, featureSupportData, featureSupportDataSize)
             try check(status)
+            return status
         }
 
         /// Calls `CreateDescriptorHeap`.
@@ -2417,9 +2614,11 @@ extension D3D12 {
         }
 
         /// Calls `CreateSharedHandle`.
-        package func createSharedHandle(object: borrowing D3D12.DeviceChild, attributes: UnsafePointer<SECURITY_ATTRIBUTES>?, access: UInt32, name: PCWSTR?, handle: UnsafeMutablePointer<HANDLE?>?) throws(WindowsError) {
+        @discardableResult
+        package func createSharedHandle(object: borrowing D3D12.DeviceChild, attributes: UnsafePointer<SECURITY_ATTRIBUTES>?, access: UInt32, name: PCWSTR?, handle: UnsafeMutablePointer<HANDLE?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.CreateSharedHandle(pointer, object.pointer, attributes, access, name, handle)
             try check(status)
+            return status
         }
 
         /// Calls `OpenSharedHandle`.
@@ -2432,21 +2631,27 @@ extension D3D12 {
         }
 
         /// Calls `OpenSharedHandleByName`.
-        package func openSharedHandleByName(name: PCWSTR?, access: UInt32, ntHandle: UnsafeMutablePointer<HANDLE?>?) throws(WindowsError) {
+        @discardableResult
+        package func openSharedHandleByName(name: PCWSTR?, access: UInt32, ntHandle: UnsafeMutablePointer<HANDLE?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.OpenSharedHandleByName(pointer, name, access, ntHandle)
             try check(status)
+            return status
         }
 
         /// Calls `MakeResident`.
-        package func makeResident(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?) throws(WindowsError) {
+        @discardableResult
+        package func makeResident(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.MakeResident(pointer, numObjects, objects)
             try check(status)
+            return status
         }
 
         /// Calls `Evict`.
-        package func evict(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?) throws(WindowsError) {
+        @discardableResult
+        package func evict(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.Evict(pointer, numObjects, objects)
             try check(status)
+            return status
         }
 
         /// Calls `CreateFence`.
@@ -2459,9 +2664,11 @@ extension D3D12 {
         }
 
         /// Calls `GetDeviceRemovedReason`.
-        package func getDeviceRemovedReason() throws(WindowsError) {
+        @discardableResult
+        package func getDeviceRemovedReason() throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetDeviceRemovedReason(pointer)
             try check(status)
+            return status
         }
 
         /// Calls `GetCopyableFootprints`.
@@ -2483,9 +2690,11 @@ extension D3D12 {
         }
 
         /// Calls `SetStablePowerState`.
-        package func setStablePowerState(enable: WindowsBool) throws(WindowsError) {
+        @discardableResult
+        package func setStablePowerState(enable: WindowsBool) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetStablePowerState(pointer, enable)
             try check(status)
+            return status
         }
 
         /// Calls `CreateCommandSignature`.
@@ -2521,15 +2730,19 @@ extension D3D12 {
         }
 
         /// Calls `SetEventOnMultipleFenceCompletion`.
-        package func setEventOnMultipleFenceCompletion(fences: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Fence>?>?, fenceValues: UnsafePointer<UInt64>?, numFences: UInt32, flags: D3D12_MULTIPLE_FENCE_WAIT_FLAGS, hEvent: HANDLE?) throws(WindowsError) {
+        @discardableResult
+        package func setEventOnMultipleFenceCompletion(fences: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Fence>?>?, fenceValues: UnsafePointer<UInt64>?, numFences: UInt32, flags: D3D12_MULTIPLE_FENCE_WAIT_FLAGS, hEvent: HANDLE?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetEventOnMultipleFenceCompletion(pointer, fences, fenceValues, numFences, flags, hEvent)
             try check(status)
+            return status
         }
 
         /// Calls `SetResidencyPriority`.
-        package func setResidencyPriority(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?, priorities: UnsafePointer<D3D12_RESIDENCY_PRIORITY>?) throws(WindowsError) {
+        @discardableResult
+        package func setResidencyPriority(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?, priorities: UnsafePointer<D3D12_RESIDENCY_PRIORITY>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetResidencyPriority(pointer, numObjects, objects, priorities)
             try check(status)
+            return status
         }
 
         /// Calls `CreatePipelineState`.
@@ -2562,9 +2775,11 @@ extension D3D12 {
         }
 
         /// Calls `EnqueueMakeResident`.
-        package func enqueueMakeResident(flags: D3D12_RESIDENCY_FLAGS, numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?, fenceToSignal: borrowing D3D12.Fence, fenceValueToSignal: UInt64) throws(WindowsError) {
+        @discardableResult
+        package func enqueueMakeResident(flags: D3D12_RESIDENCY_FLAGS, numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?, fenceToSignal: borrowing D3D12.Fence, fenceValueToSignal: UInt64) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.EnqueueMakeResident(pointer, flags, numObjects, objects, fenceToSignal.pointer, fenceValueToSignal)
             try check(status)
+            return status
         }
 
         /// Calls `CreateCommandList1`.
@@ -2644,15 +2859,19 @@ extension D3D12 {
         }
 
         /// Calls `EnumerateMetaCommands`.
-        package func enumerateMetaCommands(numMetaCommands: UnsafeMutablePointer<UInt32>?, descs: UnsafeMutablePointer<D3D12_META_COMMAND_DESC>?) throws(WindowsError) {
+        @discardableResult
+        package func enumerateMetaCommands(numMetaCommands: UnsafeMutablePointer<UInt32>?, descs: UnsafeMutablePointer<D3D12_META_COMMAND_DESC>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.EnumerateMetaCommands(pointer, numMetaCommands, descs)
             try check(status)
+            return status
         }
 
         /// Calls `EnumerateMetaCommandParameters`.
-        package func enumerateMetaCommandParameters(commandId: UnsafePointer<GUID>?, stage: D3D12_META_COMMAND_PARAMETER_STAGE, totalStructureSizeInBytes: UnsafeMutablePointer<UInt32>?, parameterCount: UnsafeMutablePointer<UInt32>?, parameterDescs: UnsafeMutablePointer<D3D12_META_COMMAND_PARAMETER_DESC>?) throws(WindowsError) {
+        @discardableResult
+        package func enumerateMetaCommandParameters(commandId: UnsafePointer<GUID>?, stage: D3D12_META_COMMAND_PARAMETER_STAGE, totalStructureSizeInBytes: UnsafeMutablePointer<UInt32>?, parameterCount: UnsafeMutablePointer<UInt32>?, parameterDescs: UnsafeMutablePointer<D3D12_META_COMMAND_PARAMETER_DESC>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.EnumerateMetaCommandParameters(pointer, commandId, stage, totalStructureSizeInBytes, parameterCount, parameterDescs)
             try check(status)
+            return status
         }
 
         /// Calls `CreateMetaCommand`.
@@ -2712,27 +2931,35 @@ extension D3D12 {
         package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
 
         /// Calls `GetPrivateData`.
-        package func getPrivateData(guid: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func getPrivateData(guid: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetPrivateData(pointer, guid, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateData`.
-        package func setPrivateData(guid: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateData(guid: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateData(pointer, guid, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateDataInterface`.
-        package func setPrivateDataInterface(guid: UnsafePointer<GUID>?, data: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateDataInterface(guid: UnsafePointer<GUID>?, data: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateDataInterface(pointer, guid, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetName`.
-        package func setName(name: PCWSTR?) throws(WindowsError) {
+        @discardableResult
+        package func setName(name: PCWSTR?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetName(pointer, name)
             try check(status)
+            return status
         }
 
         /// Calls `GetDevice`.
@@ -2767,27 +2994,35 @@ extension D3D12 {
         package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
 
         /// Calls `GetPrivateData`.
-        package func getPrivateData(guid: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func getPrivateData(guid: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetPrivateData(pointer, guid, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateData`.
-        package func setPrivateData(guid: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateData(guid: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateData(pointer, guid, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateDataInterface`.
-        package func setPrivateDataInterface(guid: UnsafePointer<GUID>?, data: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateDataInterface(guid: UnsafePointer<GUID>?, data: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateDataInterface(pointer, guid, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetName`.
-        package func setName(name: PCWSTR?) throws(WindowsError) {
+        @discardableResult
+        package func setName(name: PCWSTR?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetName(pointer, name)
             try check(status)
+            return status
         }
 
         /// Calls `GetDevice`.
@@ -2822,27 +3057,35 @@ extension D3D12 {
         package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
 
         /// Calls `GetPrivateData`.
-        package func getPrivateData(guid: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func getPrivateData(guid: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetPrivateData(pointer, guid, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateData`.
-        package func setPrivateData(guid: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateData(guid: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateData(pointer, guid, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateDataInterface`.
-        package func setPrivateDataInterface(guid: UnsafePointer<GUID>?, data: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateDataInterface(guid: UnsafePointer<GUID>?, data: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateDataInterface(pointer, guid, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetName`.
-        package func setName(name: PCWSTR?) throws(WindowsError) {
+        @discardableResult
+        package func setName(name: PCWSTR?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetName(pointer, name)
             try check(status)
+            return status
         }
 
         /// Calls `GetDevice`.
@@ -2891,27 +3134,35 @@ extension D3D12 {
         }
 
         /// Calls `Signal`.
-        package func signal(fence: borrowing D3D12.Fence, value: UInt64) throws(WindowsError) {
+        @discardableResult
+        package func signal(fence: borrowing D3D12.Fence, value: UInt64) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.Signal(pointer, fence.pointer, value)
             try check(status)
+            return status
         }
 
         /// Calls `Wait`.
-        package func wait(fence: borrowing D3D12.Fence, value: UInt64) throws(WindowsError) {
+        @discardableResult
+        package func wait(fence: borrowing D3D12.Fence, value: UInt64) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.Wait(pointer, fence.pointer, value)
             try check(status)
+            return status
         }
 
         /// Calls `GetTimestampFrequency`.
-        package func getTimestampFrequency(frequency: UnsafeMutablePointer<UInt64>?) throws(WindowsError) {
+        @discardableResult
+        package func getTimestampFrequency(frequency: UnsafeMutablePointer<UInt64>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetTimestampFrequency(pointer, frequency)
             try check(status)
+            return status
         }
 
         /// Calls `GetClockCalibration`.
-        package func getClockCalibration(gpuTimestamp: UnsafeMutablePointer<UInt64>?, cpuTimestamp: UnsafeMutablePointer<UInt64>?) throws(WindowsError) {
+        @discardableResult
+        package func getClockCalibration(gpuTimestamp: UnsafeMutablePointer<UInt64>?, cpuTimestamp: UnsafeMutablePointer<UInt64>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetClockCalibration(pointer, gpuTimestamp, cpuTimestamp)
             try check(status)
+            return status
         }
 
         /// Calls `GetDesc`.
@@ -2944,27 +3195,35 @@ extension D3D12 {
         package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
 
         /// Calls `GetPrivateData`.
-        package func getPrivateData(guid: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func getPrivateData(guid: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetPrivateData(pointer, guid, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateData`.
-        package func setPrivateData(guid: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateData(guid: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateData(pointer, guid, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateDataInterface`.
-        package func setPrivateDataInterface(guid: UnsafePointer<GUID>?, data: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateDataInterface(guid: UnsafePointer<GUID>?, data: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateDataInterface(pointer, guid, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetName`.
-        package func setName(name: PCWSTR?) throws(WindowsError) {
+        @discardableResult
+        package func setName(name: PCWSTR?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetName(pointer, name)
             try check(status)
+            return status
         }
 
         /// Calls `GetDevice`.
@@ -2977,9 +3236,11 @@ extension D3D12 {
         }
 
         /// Calls `Reset`.
-        package func reset() throws(WindowsError) {
+        @discardableResult
+        package func reset() throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.Reset(pointer)
             try check(status)
+            return status
         }
     }
 }
@@ -3005,27 +3266,35 @@ extension D3D12 {
         package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
 
         /// Calls `GetPrivateData`.
-        package func getPrivateData(guid: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func getPrivateData(guid: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetPrivateData(pointer, guid, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateData`.
-        package func setPrivateData(guid: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateData(guid: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateData(pointer, guid, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateDataInterface`.
-        package func setPrivateDataInterface(guid: UnsafePointer<GUID>?, data: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateDataInterface(guid: UnsafePointer<GUID>?, data: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateDataInterface(pointer, guid, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetName`.
-        package func setName(name: PCWSTR?) throws(WindowsError) {
+        @discardableResult
+        package func setName(name: PCWSTR?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetName(pointer, name)
             try check(status)
+            return status
         }
 
         /// Calls `GetDevice`.
@@ -3065,27 +3334,35 @@ extension D3D12 {
         package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
 
         /// Calls `GetPrivateData`.
-        package func getPrivateData(guid: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func getPrivateData(guid: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetPrivateData(pointer, guid, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateData`.
-        package func setPrivateData(guid: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateData(guid: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateData(pointer, guid, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateDataInterface`.
-        package func setPrivateDataInterface(guid: UnsafePointer<GUID>?, data: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateDataInterface(guid: UnsafePointer<GUID>?, data: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateDataInterface(pointer, guid, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetName`.
-        package func setName(name: PCWSTR?) throws(WindowsError) {
+        @discardableResult
+        package func setName(name: PCWSTR?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetName(pointer, name)
             try check(status)
+            return status
         }
 
         /// Calls `GetDevice`.
@@ -3103,15 +3380,19 @@ extension D3D12 {
         }
 
         /// Calls `Close`.
-        package func close() throws(WindowsError) {
+        @discardableResult
+        package func close() throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.Close(pointer)
             try check(status)
+            return status
         }
 
         /// Calls `Reset`.
-        package func reset(allocator: borrowing D3D12.CommandAllocator, initialState: UnsafeMutablePointer<ID3D12PipelineState>?) throws(WindowsError) {
+        @discardableResult
+        package func reset(allocator: borrowing D3D12.CommandAllocator, initialState: UnsafeMutablePointer<ID3D12PipelineState>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.Reset(pointer, allocator.pointer, initialState)
             try check(status)
+            return status
         }
 
         /// Calls `ClearState`.
@@ -3390,27 +3671,35 @@ extension D3D12 {
         package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
 
         /// Calls `GetPrivateData`.
-        package func getPrivateData(guid: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func getPrivateData(guid: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetPrivateData(pointer, guid, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateData`.
-        package func setPrivateData(guid: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateData(guid: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateData(pointer, guid, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateDataInterface`.
-        package func setPrivateDataInterface(guid: UnsafePointer<GUID>?, data: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateDataInterface(guid: UnsafePointer<GUID>?, data: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateDataInterface(pointer, guid, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetName`.
-        package func setName(name: PCWSTR?) throws(WindowsError) {
+        @discardableResult
+        package func setName(name: PCWSTR?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetName(pointer, name)
             try check(status)
+            return status
         }
 
         /// Calls `GetDevice`.
@@ -3428,15 +3717,19 @@ extension D3D12 {
         }
 
         /// Calls `SetEventOnCompletion`.
-        package func setEventOnCompletion(value: UInt64, hEvent: HANDLE?) throws(WindowsError) {
+        @discardableResult
+        package func setEventOnCompletion(value: UInt64, hEvent: HANDLE?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetEventOnCompletion(pointer, value, hEvent)
             try check(status)
+            return status
         }
 
         /// Calls `Signal`.
-        package func signal(value: UInt64) throws(WindowsError) {
+        @discardableResult
+        package func signal(value: UInt64) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.Signal(pointer, value)
             try check(status)
+            return status
         }
     }
 }
@@ -3462,27 +3755,35 @@ extension D3D12 {
         package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
 
         /// Calls `GetPrivateData`.
-        package func getPrivateData(guid: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func getPrivateData(guid: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetPrivateData(pointer, guid, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateData`.
-        package func setPrivateData(guid: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateData(guid: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateData(pointer, guid, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateDataInterface`.
-        package func setPrivateDataInterface(guid: UnsafePointer<GUID>?, data: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateDataInterface(guid: UnsafePointer<GUID>?, data: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateDataInterface(pointer, guid, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetName`.
-        package func setName(name: PCWSTR?) throws(WindowsError) {
+        @discardableResult
+        package func setName(name: PCWSTR?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetName(pointer, name)
             try check(status)
+            return status
         }
 
         /// Calls `GetDevice`.
@@ -3495,9 +3796,11 @@ extension D3D12 {
         }
 
         /// Calls `Map`.
-        package func map(subresource: UInt32, readRange: UnsafePointer<D3D12_RANGE>?, data: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) throws(WindowsError) {
+        @discardableResult
+        package func map(subresource: UInt32, readRange: UnsafePointer<D3D12_RANGE>?, data: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.Map(pointer, subresource, readRange, data)
             try check(status)
+            return status
         }
 
         /// Calls `Unmap`.
@@ -3518,21 +3821,27 @@ extension D3D12 {
         }
 
         /// Calls `WriteToSubresource`.
-        package func writeToSubresource(dstSubresource: UInt32, dstBox: UnsafePointer<D3D12_BOX>?, srcData: UnsafeRawPointer?, srcRowPitch: UInt32, srcDepthPitch: UInt32) throws(WindowsError) {
+        @discardableResult
+        package func writeToSubresource(dstSubresource: UInt32, dstBox: UnsafePointer<D3D12_BOX>?, srcData: UnsafeRawPointer?, srcRowPitch: UInt32, srcDepthPitch: UInt32) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.WriteToSubresource(pointer, dstSubresource, dstBox, srcData, srcRowPitch, srcDepthPitch)
             try check(status)
+            return status
         }
 
         /// Calls `ReadFromSubresource`.
-        package func readFromSubresource(dstData: UnsafeMutableRawPointer?, dstRowPitch: UInt32, dstDepthPitch: UInt32, srcSubresource: UInt32, srcBox: UnsafePointer<D3D12_BOX>?) throws(WindowsError) {
+        @discardableResult
+        package func readFromSubresource(dstData: UnsafeMutableRawPointer?, dstRowPitch: UInt32, dstDepthPitch: UInt32, srcSubresource: UInt32, srcBox: UnsafePointer<D3D12_BOX>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.ReadFromSubresource(pointer, dstData, dstRowPitch, dstDepthPitch, srcSubresource, srcBox)
             try check(status)
+            return status
         }
 
         /// Calls `GetHeapProperties`.
-        package func getHeapProperties(heapProperties: UnsafeMutablePointer<D3D12_HEAP_PROPERTIES>?, heapFlags: UnsafeMutablePointer<D3D12_HEAP_FLAGS>?) throws(WindowsError) {
+        @discardableResult
+        package func getHeapProperties(heapProperties: UnsafeMutablePointer<D3D12_HEAP_PROPERTIES>?, heapFlags: UnsafeMutablePointer<D3D12_HEAP_FLAGS>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetHeapProperties(pointer, heapProperties, heapFlags)
             try check(status)
+            return status
         }
     }
 }
@@ -3558,27 +3867,35 @@ extension D3D12 {
         package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
 
         /// Calls `GetPrivateData`.
-        package func getPrivateData(guid: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func getPrivateData(guid: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetPrivateData(pointer, guid, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateData`.
-        package func setPrivateData(guid: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateData(guid: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateData(pointer, guid, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateDataInterface`.
-        package func setPrivateDataInterface(guid: UnsafePointer<GUID>?, data: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateDataInterface(guid: UnsafePointer<GUID>?, data: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateDataInterface(pointer, guid, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetName`.
-        package func setName(name: PCWSTR?) throws(WindowsError) {
+        @discardableResult
+        package func setName(name: PCWSTR?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetName(pointer, name)
             try check(status)
+            return status
         }
 
         /// Calls `GetDevice`.
@@ -3634,27 +3951,35 @@ extension D3D12 {
         package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
 
         /// Calls `GetPrivateData`.
-        package func getPrivateData(guid: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func getPrivateData(guid: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetPrivateData(pointer, guid, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateData`.
-        package func setPrivateData(guid: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateData(guid: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateData(pointer, guid, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateDataInterface`.
-        package func setPrivateDataInterface(guid: UnsafePointer<GUID>?, data: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateDataInterface(guid: UnsafePointer<GUID>?, data: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateDataInterface(pointer, guid, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetName`.
-        package func setName(name: PCWSTR?) throws(WindowsError) {
+        @discardableResult
+        package func setName(name: PCWSTR?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetName(pointer, name)
             try check(status)
+            return status
         }
 
         /// Calls `GetDevice`.
@@ -3689,27 +4014,35 @@ extension D3D12 {
         package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
 
         /// Calls `GetPrivateData`.
-        package func getPrivateData(guid: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func getPrivateData(guid: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetPrivateData(pointer, guid, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateData`.
-        package func setPrivateData(guid: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateData(guid: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateData(pointer, guid, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateDataInterface`.
-        package func setPrivateDataInterface(guid: UnsafePointer<GUID>?, data: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateDataInterface(guid: UnsafePointer<GUID>?, data: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateDataInterface(pointer, guid, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetName`.
-        package func setName(name: PCWSTR?) throws(WindowsError) {
+        @discardableResult
+        package func setName(name: PCWSTR?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetName(pointer, name)
             try check(status)
+            return status
         }
 
         /// Calls `GetDevice`.
@@ -3752,27 +4085,35 @@ extension D3D12 {
         package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
 
         /// Calls `GetPrivateData`.
-        package func getPrivateData(guid: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func getPrivateData(guid: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetPrivateData(pointer, guid, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateData`.
-        package func setPrivateData(guid: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateData(guid: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateData(pointer, guid, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateDataInterface`.
-        package func setPrivateDataInterface(guid: UnsafePointer<GUID>?, data: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateDataInterface(guid: UnsafePointer<GUID>?, data: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateDataInterface(pointer, guid, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetName`.
-        package func setName(name: PCWSTR?) throws(WindowsError) {
+        @discardableResult
+        package func setName(name: PCWSTR?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetName(pointer, name)
             try check(status)
+            return status
         }
 
         /// Calls `GetDevice`.
@@ -3839,21 +4180,27 @@ extension DXGI {
         package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
 
         /// Calls `SetPrivateData`.
-        package func setPrivateData(name: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateData(name: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateData(pointer, name, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateDataInterface`.
-        package func setPrivateDataInterface(name: UnsafePointer<GUID>?, unknown: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateDataInterface(name: UnsafePointer<GUID>?, unknown: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateDataInterface(pointer, name, unknown)
             try check(status)
+            return status
         }
 
         /// Calls `GetPrivateData`.
-        package func getPrivateData(name: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func getPrivateData(name: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetPrivateData(pointer, name, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `GetParent`.
@@ -3888,21 +4235,27 @@ extension DXGI {
         package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
 
         /// Calls `SetPrivateData`.
-        package func setPrivateData(name: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateData(name: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateData(pointer, name, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateDataInterface`.
-        package func setPrivateDataInterface(name: UnsafePointer<GUID>?, unknown: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateDataInterface(name: UnsafePointer<GUID>?, unknown: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateDataInterface(pointer, name, unknown)
             try check(status)
+            return status
         }
 
         /// Calls `GetPrivateData`.
-        package func getPrivateData(name: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func getPrivateData(name: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetPrivateData(pointer, name, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `GetParent`.
@@ -3923,15 +4276,19 @@ extension DXGI {
         }
 
         /// Calls `MakeWindowAssociation`.
-        package func makeWindowAssociation(windowHandle: HWND?, flags: UInt32) throws(WindowsError) {
+        @discardableResult
+        package func makeWindowAssociation(windowHandle: HWND?, flags: UInt32) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.MakeWindowAssociation(pointer, windowHandle, flags)
             try check(status)
+            return status
         }
 
         /// Calls `GetWindowAssociation`.
-        package func getWindowAssociation(windowHandle: UnsafeMutablePointer<HWND?>?) throws(WindowsError) {
+        @discardableResult
+        package func getWindowAssociation(windowHandle: UnsafeMutablePointer<HWND?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetWindowAssociation(pointer, windowHandle)
             try check(status)
+            return status
         }
 
         /// Calls `CreateSwapChain`.
@@ -3973,21 +4330,27 @@ extension DXGI {
         package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
 
         /// Calls `SetPrivateData`.
-        package func setPrivateData(name: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateData(name: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateData(pointer, name, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateDataInterface`.
-        package func setPrivateDataInterface(name: UnsafePointer<GUID>?, unknown: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateDataInterface(name: UnsafePointer<GUID>?, unknown: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateDataInterface(pointer, name, unknown)
             try check(status)
+            return status
         }
 
         /// Calls `GetPrivateData`.
-        package func getPrivateData(name: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func getPrivateData(name: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetPrivateData(pointer, name, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `GetParent`.
@@ -4008,15 +4371,19 @@ extension DXGI {
         }
 
         /// Calls `MakeWindowAssociation`.
-        package func makeWindowAssociation(windowHandle: HWND?, flags: UInt32) throws(WindowsError) {
+        @discardableResult
+        package func makeWindowAssociation(windowHandle: HWND?, flags: UInt32) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.MakeWindowAssociation(pointer, windowHandle, flags)
             try check(status)
+            return status
         }
 
         /// Calls `GetWindowAssociation`.
-        package func getWindowAssociation(windowHandle: UnsafeMutablePointer<HWND?>?) throws(WindowsError) {
+        @discardableResult
+        package func getWindowAssociation(windowHandle: UnsafeMutablePointer<HWND?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetWindowAssociation(pointer, windowHandle)
             try check(status)
+            return status
         }
 
         /// Calls `CreateSwapChain`.
@@ -4071,21 +4438,27 @@ extension DXGI {
         package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
 
         /// Calls `SetPrivateData`.
-        package func setPrivateData(name: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateData(name: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateData(pointer, name, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateDataInterface`.
-        package func setPrivateDataInterface(name: UnsafePointer<GUID>?, unknown: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateDataInterface(name: UnsafePointer<GUID>?, unknown: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateDataInterface(pointer, name, unknown)
             try check(status)
+            return status
         }
 
         /// Calls `GetPrivateData`.
-        package func getPrivateData(name: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func getPrivateData(name: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetPrivateData(pointer, name, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `GetParent`.
@@ -4106,15 +4479,19 @@ extension DXGI {
         }
 
         /// Calls `MakeWindowAssociation`.
-        package func makeWindowAssociation(windowHandle: HWND?, flags: UInt32) throws(WindowsError) {
+        @discardableResult
+        package func makeWindowAssociation(windowHandle: HWND?, flags: UInt32) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.MakeWindowAssociation(pointer, windowHandle, flags)
             try check(status)
+            return status
         }
 
         /// Calls `GetWindowAssociation`.
-        package func getWindowAssociation(windowHandle: UnsafeMutablePointer<HWND?>?) throws(WindowsError) {
+        @discardableResult
+        package func getWindowAssociation(windowHandle: UnsafeMutablePointer<HWND?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetWindowAssociation(pointer, windowHandle)
             try check(status)
+            return status
         }
 
         /// Calls `CreateSwapChain`.
@@ -4172,21 +4549,27 @@ extension DXGI {
         }
 
         /// Calls `GetSharedResourceAdapterLuid`.
-        package func getSharedResourceAdapterLuid(hResource: HANDLE?, luid: UnsafeMutablePointer<LUID>?) throws(WindowsError) {
+        @discardableResult
+        package func getSharedResourceAdapterLuid(hResource: HANDLE?, luid: UnsafeMutablePointer<LUID>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetSharedResourceAdapterLuid(pointer, hResource, luid)
             try check(status)
+            return status
         }
 
         /// Calls `RegisterStereoStatusWindow`.
-        package func registerStereoStatusWindow(windowHandle: HWND?, wMsg: UInt32, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) {
+        @discardableResult
+        package func registerStereoStatusWindow(windowHandle: HWND?, wMsg: UInt32, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.RegisterStereoStatusWindow(pointer, windowHandle, wMsg, pdwCookie)
             try check(status)
+            return status
         }
 
         /// Calls `RegisterStereoStatusEvent`.
-        package func registerStereoStatusEvent(hEvent: HANDLE?, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) {
+        @discardableResult
+        package func registerStereoStatusEvent(hEvent: HANDLE?, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.RegisterStereoStatusEvent(pointer, hEvent, pdwCookie)
             try check(status)
+            return status
         }
 
         /// Calls `UnregisterStereoStatus`.
@@ -4195,15 +4578,19 @@ extension DXGI {
         }
 
         /// Calls `RegisterOcclusionStatusWindow`.
-        package func registerOcclusionStatusWindow(windowHandle: HWND?, wMsg: UInt32, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) {
+        @discardableResult
+        package func registerOcclusionStatusWindow(windowHandle: HWND?, wMsg: UInt32, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.RegisterOcclusionStatusWindow(pointer, windowHandle, wMsg, pdwCookie)
             try check(status)
+            return status
         }
 
         /// Calls `RegisterOcclusionStatusEvent`.
-        package func registerOcclusionStatusEvent(hEvent: HANDLE?, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) {
+        @discardableResult
+        package func registerOcclusionStatusEvent(hEvent: HANDLE?, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.RegisterOcclusionStatusEvent(pointer, hEvent, pdwCookie)
             try check(status)
+            return status
         }
 
         /// Calls `UnregisterOcclusionStatus`.
@@ -4244,21 +4631,27 @@ extension DXGI {
         package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
 
         /// Calls `SetPrivateData`.
-        package func setPrivateData(name: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateData(name: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateData(pointer, name, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateDataInterface`.
-        package func setPrivateDataInterface(name: UnsafePointer<GUID>?, unknown: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateDataInterface(name: UnsafePointer<GUID>?, unknown: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateDataInterface(pointer, name, unknown)
             try check(status)
+            return status
         }
 
         /// Calls `GetPrivateData`.
-        package func getPrivateData(name: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func getPrivateData(name: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetPrivateData(pointer, name, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `GetParent`.
@@ -4279,15 +4672,19 @@ extension DXGI {
         }
 
         /// Calls `MakeWindowAssociation`.
-        package func makeWindowAssociation(windowHandle: HWND?, flags: UInt32) throws(WindowsError) {
+        @discardableResult
+        package func makeWindowAssociation(windowHandle: HWND?, flags: UInt32) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.MakeWindowAssociation(pointer, windowHandle, flags)
             try check(status)
+            return status
         }
 
         /// Calls `GetWindowAssociation`.
-        package func getWindowAssociation(windowHandle: UnsafeMutablePointer<HWND?>?) throws(WindowsError) {
+        @discardableResult
+        package func getWindowAssociation(windowHandle: UnsafeMutablePointer<HWND?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetWindowAssociation(pointer, windowHandle)
             try check(status)
+            return status
         }
 
         /// Calls `CreateSwapChain`.
@@ -4345,21 +4742,27 @@ extension DXGI {
         }
 
         /// Calls `GetSharedResourceAdapterLuid`.
-        package func getSharedResourceAdapterLuid(hResource: HANDLE?, luid: UnsafeMutablePointer<LUID>?) throws(WindowsError) {
+        @discardableResult
+        package func getSharedResourceAdapterLuid(hResource: HANDLE?, luid: UnsafeMutablePointer<LUID>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetSharedResourceAdapterLuid(pointer, hResource, luid)
             try check(status)
+            return status
         }
 
         /// Calls `RegisterStereoStatusWindow`.
-        package func registerStereoStatusWindow(windowHandle: HWND?, wMsg: UInt32, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) {
+        @discardableResult
+        package func registerStereoStatusWindow(windowHandle: HWND?, wMsg: UInt32, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.RegisterStereoStatusWindow(pointer, windowHandle, wMsg, pdwCookie)
             try check(status)
+            return status
         }
 
         /// Calls `RegisterStereoStatusEvent`.
-        package func registerStereoStatusEvent(hEvent: HANDLE?, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) {
+        @discardableResult
+        package func registerStereoStatusEvent(hEvent: HANDLE?, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.RegisterStereoStatusEvent(pointer, hEvent, pdwCookie)
             try check(status)
+            return status
         }
 
         /// Calls `UnregisterStereoStatus`.
@@ -4368,15 +4771,19 @@ extension DXGI {
         }
 
         /// Calls `RegisterOcclusionStatusWindow`.
-        package func registerOcclusionStatusWindow(windowHandle: HWND?, wMsg: UInt32, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) {
+        @discardableResult
+        package func registerOcclusionStatusWindow(windowHandle: HWND?, wMsg: UInt32, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.RegisterOcclusionStatusWindow(pointer, windowHandle, wMsg, pdwCookie)
             try check(status)
+            return status
         }
 
         /// Calls `RegisterOcclusionStatusEvent`.
-        package func registerOcclusionStatusEvent(hEvent: HANDLE?, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) {
+        @discardableResult
+        package func registerOcclusionStatusEvent(hEvent: HANDLE?, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.RegisterOcclusionStatusEvent(pointer, hEvent, pdwCookie)
             try check(status)
+            return status
         }
 
         /// Calls `UnregisterOcclusionStatus`.
@@ -4422,21 +4829,27 @@ extension DXGI {
         package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
 
         /// Calls `SetPrivateData`.
-        package func setPrivateData(name: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateData(name: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateData(pointer, name, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateDataInterface`.
-        package func setPrivateDataInterface(name: UnsafePointer<GUID>?, unknown: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateDataInterface(name: UnsafePointer<GUID>?, unknown: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateDataInterface(pointer, name, unknown)
             try check(status)
+            return status
         }
 
         /// Calls `GetPrivateData`.
-        package func getPrivateData(name: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func getPrivateData(name: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetPrivateData(pointer, name, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `GetParent`.
@@ -4457,15 +4870,19 @@ extension DXGI {
         }
 
         /// Calls `MakeWindowAssociation`.
-        package func makeWindowAssociation(windowHandle: HWND?, flags: UInt32) throws(WindowsError) {
+        @discardableResult
+        package func makeWindowAssociation(windowHandle: HWND?, flags: UInt32) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.MakeWindowAssociation(pointer, windowHandle, flags)
             try check(status)
+            return status
         }
 
         /// Calls `GetWindowAssociation`.
-        package func getWindowAssociation(windowHandle: UnsafeMutablePointer<HWND?>?) throws(WindowsError) {
+        @discardableResult
+        package func getWindowAssociation(windowHandle: UnsafeMutablePointer<HWND?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetWindowAssociation(pointer, windowHandle)
             try check(status)
+            return status
         }
 
         /// Calls `CreateSwapChain`.
@@ -4523,21 +4940,27 @@ extension DXGI {
         }
 
         /// Calls `GetSharedResourceAdapterLuid`.
-        package func getSharedResourceAdapterLuid(hResource: HANDLE?, luid: UnsafeMutablePointer<LUID>?) throws(WindowsError) {
+        @discardableResult
+        package func getSharedResourceAdapterLuid(hResource: HANDLE?, luid: UnsafeMutablePointer<LUID>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetSharedResourceAdapterLuid(pointer, hResource, luid)
             try check(status)
+            return status
         }
 
         /// Calls `RegisterStereoStatusWindow`.
-        package func registerStereoStatusWindow(windowHandle: HWND?, wMsg: UInt32, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) {
+        @discardableResult
+        package func registerStereoStatusWindow(windowHandle: HWND?, wMsg: UInt32, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.RegisterStereoStatusWindow(pointer, windowHandle, wMsg, pdwCookie)
             try check(status)
+            return status
         }
 
         /// Calls `RegisterStereoStatusEvent`.
-        package func registerStereoStatusEvent(hEvent: HANDLE?, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) {
+        @discardableResult
+        package func registerStereoStatusEvent(hEvent: HANDLE?, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.RegisterStereoStatusEvent(pointer, hEvent, pdwCookie)
             try check(status)
+            return status
         }
 
         /// Calls `UnregisterStereoStatus`.
@@ -4546,15 +4969,19 @@ extension DXGI {
         }
 
         /// Calls `RegisterOcclusionStatusWindow`.
-        package func registerOcclusionStatusWindow(windowHandle: HWND?, wMsg: UInt32, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) {
+        @discardableResult
+        package func registerOcclusionStatusWindow(windowHandle: HWND?, wMsg: UInt32, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.RegisterOcclusionStatusWindow(pointer, windowHandle, wMsg, pdwCookie)
             try check(status)
+            return status
         }
 
         /// Calls `RegisterOcclusionStatusEvent`.
-        package func registerOcclusionStatusEvent(hEvent: HANDLE?, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) {
+        @discardableResult
+        package func registerOcclusionStatusEvent(hEvent: HANDLE?, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.RegisterOcclusionStatusEvent(pointer, hEvent, pdwCookie)
             try check(status)
+            return status
         }
 
         /// Calls `UnregisterOcclusionStatus`.
@@ -4618,21 +5045,27 @@ extension DXGI {
         package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
 
         /// Calls `SetPrivateData`.
-        package func setPrivateData(name: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateData(name: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateData(pointer, name, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateDataInterface`.
-        package func setPrivateDataInterface(name: UnsafePointer<GUID>?, unknown: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateDataInterface(name: UnsafePointer<GUID>?, unknown: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateDataInterface(pointer, name, unknown)
             try check(status)
+            return status
         }
 
         /// Calls `GetPrivateData`.
-        package func getPrivateData(name: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func getPrivateData(name: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetPrivateData(pointer, name, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `GetParent`.
@@ -4653,15 +5086,19 @@ extension DXGI {
         }
 
         /// Calls `MakeWindowAssociation`.
-        package func makeWindowAssociation(windowHandle: HWND?, flags: UInt32) throws(WindowsError) {
+        @discardableResult
+        package func makeWindowAssociation(windowHandle: HWND?, flags: UInt32) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.MakeWindowAssociation(pointer, windowHandle, flags)
             try check(status)
+            return status
         }
 
         /// Calls `GetWindowAssociation`.
-        package func getWindowAssociation(windowHandle: UnsafeMutablePointer<HWND?>?) throws(WindowsError) {
+        @discardableResult
+        package func getWindowAssociation(windowHandle: UnsafeMutablePointer<HWND?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetWindowAssociation(pointer, windowHandle)
             try check(status)
+            return status
         }
 
         /// Calls `CreateSwapChain`.
@@ -4719,21 +5156,27 @@ extension DXGI {
         }
 
         /// Calls `GetSharedResourceAdapterLuid`.
-        package func getSharedResourceAdapterLuid(hResource: HANDLE?, luid: UnsafeMutablePointer<LUID>?) throws(WindowsError) {
+        @discardableResult
+        package func getSharedResourceAdapterLuid(hResource: HANDLE?, luid: UnsafeMutablePointer<LUID>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetSharedResourceAdapterLuid(pointer, hResource, luid)
             try check(status)
+            return status
         }
 
         /// Calls `RegisterStereoStatusWindow`.
-        package func registerStereoStatusWindow(windowHandle: HWND?, wMsg: UInt32, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) {
+        @discardableResult
+        package func registerStereoStatusWindow(windowHandle: HWND?, wMsg: UInt32, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.RegisterStereoStatusWindow(pointer, windowHandle, wMsg, pdwCookie)
             try check(status)
+            return status
         }
 
         /// Calls `RegisterStereoStatusEvent`.
-        package func registerStereoStatusEvent(hEvent: HANDLE?, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) {
+        @discardableResult
+        package func registerStereoStatusEvent(hEvent: HANDLE?, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.RegisterStereoStatusEvent(pointer, hEvent, pdwCookie)
             try check(status)
+            return status
         }
 
         /// Calls `UnregisterStereoStatus`.
@@ -4742,15 +5185,19 @@ extension DXGI {
         }
 
         /// Calls `RegisterOcclusionStatusWindow`.
-        package func registerOcclusionStatusWindow(windowHandle: HWND?, wMsg: UInt32, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) {
+        @discardableResult
+        package func registerOcclusionStatusWindow(windowHandle: HWND?, wMsg: UInt32, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.RegisterOcclusionStatusWindow(pointer, windowHandle, wMsg, pdwCookie)
             try check(status)
+            return status
         }
 
         /// Calls `RegisterOcclusionStatusEvent`.
-        package func registerOcclusionStatusEvent(hEvent: HANDLE?, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) {
+        @discardableResult
+        package func registerOcclusionStatusEvent(hEvent: HANDLE?, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.RegisterOcclusionStatusEvent(pointer, hEvent, pdwCookie)
             try check(status)
+            return status
         }
 
         /// Calls `UnregisterOcclusionStatus`.
@@ -4792,9 +5239,11 @@ extension DXGI {
         }
 
         /// Calls `CheckFeatureSupport`.
-        package func checkFeatureSupport(feature: DXGI_FEATURE, featureSupportData: UnsafeMutableRawPointer?, featureSupportDataSize: UInt32) throws(WindowsError) {
+        @discardableResult
+        package func checkFeatureSupport(feature: DXGI_FEATURE, featureSupportData: UnsafeMutableRawPointer?, featureSupportDataSize: UInt32) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.CheckFeatureSupport(pointer, feature, featureSupportData, featureSupportDataSize)
             try check(status)
+            return status
         }
     }
 }
@@ -4820,21 +5269,27 @@ extension DXGI {
         package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
 
         /// Calls `SetPrivateData`.
-        package func setPrivateData(name: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateData(name: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateData(pointer, name, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateDataInterface`.
-        package func setPrivateDataInterface(name: UnsafePointer<GUID>?, unknown: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateDataInterface(name: UnsafePointer<GUID>?, unknown: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateDataInterface(pointer, name, unknown)
             try check(status)
+            return status
         }
 
         /// Calls `GetPrivateData`.
-        package func getPrivateData(name: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func getPrivateData(name: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetPrivateData(pointer, name, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `GetParent`.
@@ -4855,15 +5310,19 @@ extension DXGI {
         }
 
         /// Calls `MakeWindowAssociation`.
-        package func makeWindowAssociation(windowHandle: HWND?, flags: UInt32) throws(WindowsError) {
+        @discardableResult
+        package func makeWindowAssociation(windowHandle: HWND?, flags: UInt32) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.MakeWindowAssociation(pointer, windowHandle, flags)
             try check(status)
+            return status
         }
 
         /// Calls `GetWindowAssociation`.
-        package func getWindowAssociation(windowHandle: UnsafeMutablePointer<HWND?>?) throws(WindowsError) {
+        @discardableResult
+        package func getWindowAssociation(windowHandle: UnsafeMutablePointer<HWND?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetWindowAssociation(pointer, windowHandle)
             try check(status)
+            return status
         }
 
         /// Calls `CreateSwapChain`.
@@ -4921,21 +5380,27 @@ extension DXGI {
         }
 
         /// Calls `GetSharedResourceAdapterLuid`.
-        package func getSharedResourceAdapterLuid(hResource: HANDLE?, luid: UnsafeMutablePointer<LUID>?) throws(WindowsError) {
+        @discardableResult
+        package func getSharedResourceAdapterLuid(hResource: HANDLE?, luid: UnsafeMutablePointer<LUID>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetSharedResourceAdapterLuid(pointer, hResource, luid)
             try check(status)
+            return status
         }
 
         /// Calls `RegisterStereoStatusWindow`.
-        package func registerStereoStatusWindow(windowHandle: HWND?, wMsg: UInt32, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) {
+        @discardableResult
+        package func registerStereoStatusWindow(windowHandle: HWND?, wMsg: UInt32, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.RegisterStereoStatusWindow(pointer, windowHandle, wMsg, pdwCookie)
             try check(status)
+            return status
         }
 
         /// Calls `RegisterStereoStatusEvent`.
-        package func registerStereoStatusEvent(hEvent: HANDLE?, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) {
+        @discardableResult
+        package func registerStereoStatusEvent(hEvent: HANDLE?, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.RegisterStereoStatusEvent(pointer, hEvent, pdwCookie)
             try check(status)
+            return status
         }
 
         /// Calls `UnregisterStereoStatus`.
@@ -4944,15 +5409,19 @@ extension DXGI {
         }
 
         /// Calls `RegisterOcclusionStatusWindow`.
-        package func registerOcclusionStatusWindow(windowHandle: HWND?, wMsg: UInt32, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) {
+        @discardableResult
+        package func registerOcclusionStatusWindow(windowHandle: HWND?, wMsg: UInt32, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.RegisterOcclusionStatusWindow(pointer, windowHandle, wMsg, pdwCookie)
             try check(status)
+            return status
         }
 
         /// Calls `RegisterOcclusionStatusEvent`.
-        package func registerOcclusionStatusEvent(hEvent: HANDLE?, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) {
+        @discardableResult
+        package func registerOcclusionStatusEvent(hEvent: HANDLE?, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.RegisterOcclusionStatusEvent(pointer, hEvent, pdwCookie)
             try check(status)
+            return status
         }
 
         /// Calls `UnregisterOcclusionStatus`.
@@ -4994,9 +5463,11 @@ extension DXGI {
         }
 
         /// Calls `CheckFeatureSupport`.
-        package func checkFeatureSupport(feature: DXGI_FEATURE, featureSupportData: UnsafeMutableRawPointer?, featureSupportDataSize: UInt32) throws(WindowsError) {
+        @discardableResult
+        package func checkFeatureSupport(feature: DXGI_FEATURE, featureSupportData: UnsafeMutableRawPointer?, featureSupportDataSize: UInt32) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.CheckFeatureSupport(pointer, feature, featureSupportData, featureSupportDataSize)
             try check(status)
+            return status
         }
 
         /// Calls `EnumAdapterByGpuPreference`.
@@ -5031,21 +5502,27 @@ extension DXGI {
         package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
 
         /// Calls `SetPrivateData`.
-        package func setPrivateData(name: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateData(name: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateData(pointer, name, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateDataInterface`.
-        package func setPrivateDataInterface(name: UnsafePointer<GUID>?, unknown: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateDataInterface(name: UnsafePointer<GUID>?, unknown: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateDataInterface(pointer, name, unknown)
             try check(status)
+            return status
         }
 
         /// Calls `GetPrivateData`.
-        package func getPrivateData(name: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func getPrivateData(name: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetPrivateData(pointer, name, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `GetParent`.
@@ -5058,21 +5535,27 @@ extension DXGI {
         }
 
         /// Calls `EnumOutputs`.
-        package func enumOutputs(output: UInt32, ppOutput: UnsafeMutablePointer<UnsafeMutablePointer<IDXGIOutput>?>?) throws(WindowsError) {
+        @discardableResult
+        package func enumOutputs(output: UInt32, ppOutput: UnsafeMutablePointer<UnsafeMutablePointer<IDXGIOutput>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.EnumOutputs(pointer, output, ppOutput)
             try check(status)
+            return status
         }
 
         /// Calls `GetDesc`.
-        package func getDesc(desc: UnsafeMutablePointer<DXGI_ADAPTER_DESC>?) throws(WindowsError) {
+        @discardableResult
+        package func getDesc(desc: UnsafeMutablePointer<DXGI_ADAPTER_DESC>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetDesc(pointer, desc)
             try check(status)
+            return status
         }
 
         /// Calls `CheckInterfaceSupport`.
-        package func checkInterfaceSupport(interfaceName: UnsafePointer<GUID>?, umdVersion: UnsafeMutablePointer<LARGE_INTEGER>?) throws(WindowsError) {
+        @discardableResult
+        package func checkInterfaceSupport(interfaceName: UnsafePointer<GUID>?, umdVersion: UnsafeMutablePointer<LARGE_INTEGER>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.CheckInterfaceSupport(pointer, interfaceName, umdVersion)
             try check(status)
+            return status
         }
     }
 }
@@ -5098,21 +5581,27 @@ extension DXGI {
         package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
 
         /// Calls `SetPrivateData`.
-        package func setPrivateData(name: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateData(name: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateData(pointer, name, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateDataInterface`.
-        package func setPrivateDataInterface(name: UnsafePointer<GUID>?, unknown: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateDataInterface(name: UnsafePointer<GUID>?, unknown: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateDataInterface(pointer, name, unknown)
             try check(status)
+            return status
         }
 
         /// Calls `GetPrivateData`.
-        package func getPrivateData(name: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func getPrivateData(name: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetPrivateData(pointer, name, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `GetParent`.
@@ -5125,27 +5614,35 @@ extension DXGI {
         }
 
         /// Calls `EnumOutputs`.
-        package func enumOutputs(output: UInt32, ppOutput: UnsafeMutablePointer<UnsafeMutablePointer<IDXGIOutput>?>?) throws(WindowsError) {
+        @discardableResult
+        package func enumOutputs(output: UInt32, ppOutput: UnsafeMutablePointer<UnsafeMutablePointer<IDXGIOutput>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.EnumOutputs(pointer, output, ppOutput)
             try check(status)
+            return status
         }
 
         /// Calls `GetDesc`.
-        package func getDesc(desc: UnsafeMutablePointer<DXGI_ADAPTER_DESC>?) throws(WindowsError) {
+        @discardableResult
+        package func getDesc(desc: UnsafeMutablePointer<DXGI_ADAPTER_DESC>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetDesc(pointer, desc)
             try check(status)
+            return status
         }
 
         /// Calls `CheckInterfaceSupport`.
-        package func checkInterfaceSupport(interfaceName: UnsafePointer<GUID>?, umdVersion: UnsafeMutablePointer<LARGE_INTEGER>?) throws(WindowsError) {
+        @discardableResult
+        package func checkInterfaceSupport(interfaceName: UnsafePointer<GUID>?, umdVersion: UnsafeMutablePointer<LARGE_INTEGER>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.CheckInterfaceSupport(pointer, interfaceName, umdVersion)
             try check(status)
+            return status
         }
 
         /// Calls `GetDesc1`.
-        package func getDesc1(desc: UnsafeMutablePointer<DXGI_ADAPTER_DESC1>?) throws(WindowsError) {
+        @discardableResult
+        package func getDesc1(desc: UnsafeMutablePointer<DXGI_ADAPTER_DESC1>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetDesc1(pointer, desc)
             try check(status)
+            return status
         }
     }
 }
@@ -5171,21 +5668,27 @@ extension DXGI {
         package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
 
         /// Calls `SetPrivateData`.
-        package func setPrivateData(name: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateData(name: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateData(pointer, name, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateDataInterface`.
-        package func setPrivateDataInterface(name: UnsafePointer<GUID>?, unknown: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateDataInterface(name: UnsafePointer<GUID>?, unknown: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateDataInterface(pointer, name, unknown)
             try check(status)
+            return status
         }
 
         /// Calls `GetPrivateData`.
-        package func getPrivateData(name: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func getPrivateData(name: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetPrivateData(pointer, name, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `GetParent`.
@@ -5198,33 +5701,43 @@ extension DXGI {
         }
 
         /// Calls `EnumOutputs`.
-        package func enumOutputs(output: UInt32, ppOutput: UnsafeMutablePointer<UnsafeMutablePointer<IDXGIOutput>?>?) throws(WindowsError) {
+        @discardableResult
+        package func enumOutputs(output: UInt32, ppOutput: UnsafeMutablePointer<UnsafeMutablePointer<IDXGIOutput>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.EnumOutputs(pointer, output, ppOutput)
             try check(status)
+            return status
         }
 
         /// Calls `GetDesc`.
-        package func getDesc(desc: UnsafeMutablePointer<DXGI_ADAPTER_DESC>?) throws(WindowsError) {
+        @discardableResult
+        package func getDesc(desc: UnsafeMutablePointer<DXGI_ADAPTER_DESC>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetDesc(pointer, desc)
             try check(status)
+            return status
         }
 
         /// Calls `CheckInterfaceSupport`.
-        package func checkInterfaceSupport(interfaceName: UnsafePointer<GUID>?, umdVersion: UnsafeMutablePointer<LARGE_INTEGER>?) throws(WindowsError) {
+        @discardableResult
+        package func checkInterfaceSupport(interfaceName: UnsafePointer<GUID>?, umdVersion: UnsafeMutablePointer<LARGE_INTEGER>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.CheckInterfaceSupport(pointer, interfaceName, umdVersion)
             try check(status)
+            return status
         }
 
         /// Calls `GetDesc1`.
-        package func getDesc1(desc: UnsafeMutablePointer<DXGI_ADAPTER_DESC1>?) throws(WindowsError) {
+        @discardableResult
+        package func getDesc1(desc: UnsafeMutablePointer<DXGI_ADAPTER_DESC1>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetDesc1(pointer, desc)
             try check(status)
+            return status
         }
 
         /// Calls `GetDesc2`.
-        package func getDesc2(desc: UnsafeMutablePointer<DXGI_ADAPTER_DESC2>?) throws(WindowsError) {
+        @discardableResult
+        package func getDesc2(desc: UnsafeMutablePointer<DXGI_ADAPTER_DESC2>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetDesc2(pointer, desc)
             try check(status)
+            return status
         }
     }
 }
@@ -5250,21 +5763,27 @@ extension DXGI {
         package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
 
         /// Calls `SetPrivateData`.
-        package func setPrivateData(name: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateData(name: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateData(pointer, name, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateDataInterface`.
-        package func setPrivateDataInterface(name: UnsafePointer<GUID>?, unknown: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateDataInterface(name: UnsafePointer<GUID>?, unknown: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateDataInterface(pointer, name, unknown)
             try check(status)
+            return status
         }
 
         /// Calls `GetPrivateData`.
-        package func getPrivateData(name: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func getPrivateData(name: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetPrivateData(pointer, name, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `GetParent`.
@@ -5277,39 +5796,51 @@ extension DXGI {
         }
 
         /// Calls `EnumOutputs`.
-        package func enumOutputs(output: UInt32, ppOutput: UnsafeMutablePointer<UnsafeMutablePointer<IDXGIOutput>?>?) throws(WindowsError) {
+        @discardableResult
+        package func enumOutputs(output: UInt32, ppOutput: UnsafeMutablePointer<UnsafeMutablePointer<IDXGIOutput>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.EnumOutputs(pointer, output, ppOutput)
             try check(status)
+            return status
         }
 
         /// Calls `GetDesc`.
-        package func getDesc(desc: UnsafeMutablePointer<DXGI_ADAPTER_DESC>?) throws(WindowsError) {
+        @discardableResult
+        package func getDesc(desc: UnsafeMutablePointer<DXGI_ADAPTER_DESC>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetDesc(pointer, desc)
             try check(status)
+            return status
         }
 
         /// Calls `CheckInterfaceSupport`.
-        package func checkInterfaceSupport(interfaceName: UnsafePointer<GUID>?, umdVersion: UnsafeMutablePointer<LARGE_INTEGER>?) throws(WindowsError) {
+        @discardableResult
+        package func checkInterfaceSupport(interfaceName: UnsafePointer<GUID>?, umdVersion: UnsafeMutablePointer<LARGE_INTEGER>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.CheckInterfaceSupport(pointer, interfaceName, umdVersion)
             try check(status)
+            return status
         }
 
         /// Calls `GetDesc1`.
-        package func getDesc1(desc: UnsafeMutablePointer<DXGI_ADAPTER_DESC1>?) throws(WindowsError) {
+        @discardableResult
+        package func getDesc1(desc: UnsafeMutablePointer<DXGI_ADAPTER_DESC1>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetDesc1(pointer, desc)
             try check(status)
+            return status
         }
 
         /// Calls `GetDesc2`.
-        package func getDesc2(desc: UnsafeMutablePointer<DXGI_ADAPTER_DESC2>?) throws(WindowsError) {
+        @discardableResult
+        package func getDesc2(desc: UnsafeMutablePointer<DXGI_ADAPTER_DESC2>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetDesc2(pointer, desc)
             try check(status)
+            return status
         }
 
         /// Calls `RegisterHardwareContentProtectionTeardownStatusEvent`.
-        package func registerHardwareContentProtectionTeardownStatusEvent(hEvent: HANDLE?, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) {
+        @discardableResult
+        package func registerHardwareContentProtectionTeardownStatusEvent(hEvent: HANDLE?, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.RegisterHardwareContentProtectionTeardownStatusEvent(pointer, hEvent, pdwCookie)
             try check(status)
+            return status
         }
 
         /// Calls `UnregisterHardwareContentProtectionTeardownStatus`.
@@ -5318,21 +5849,27 @@ extension DXGI {
         }
 
         /// Calls `QueryVideoMemoryInfo`.
-        package func queryVideoMemoryInfo(nodeIndex: UInt32, memorySegmentGroup: DXGI_MEMORY_SEGMENT_GROUP, videoMemoryInfo: UnsafeMutablePointer<DXGI_QUERY_VIDEO_MEMORY_INFO>?) throws(WindowsError) {
+        @discardableResult
+        package func queryVideoMemoryInfo(nodeIndex: UInt32, memorySegmentGroup: DXGI_MEMORY_SEGMENT_GROUP, videoMemoryInfo: UnsafeMutablePointer<DXGI_QUERY_VIDEO_MEMORY_INFO>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.QueryVideoMemoryInfo(pointer, nodeIndex, memorySegmentGroup, videoMemoryInfo)
             try check(status)
+            return status
         }
 
         /// Calls `SetVideoMemoryReservation`.
-        package func setVideoMemoryReservation(nodeIndex: UInt32, memorySegmentGroup: DXGI_MEMORY_SEGMENT_GROUP, reservation: UInt64) throws(WindowsError) {
+        @discardableResult
+        package func setVideoMemoryReservation(nodeIndex: UInt32, memorySegmentGroup: DXGI_MEMORY_SEGMENT_GROUP, reservation: UInt64) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetVideoMemoryReservation(pointer, nodeIndex, memorySegmentGroup, reservation)
             try check(status)
+            return status
         }
 
         /// Calls `RegisterVideoMemoryBudgetChangeNotificationEvent`.
-        package func registerVideoMemoryBudgetChangeNotificationEvent(hEvent: HANDLE?, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) {
+        @discardableResult
+        package func registerVideoMemoryBudgetChangeNotificationEvent(hEvent: HANDLE?, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.RegisterVideoMemoryBudgetChangeNotificationEvent(pointer, hEvent, pdwCookie)
             try check(status)
+            return status
         }
 
         /// Calls `UnregisterVideoMemoryBudgetChangeNotification`.
@@ -5363,21 +5900,27 @@ extension DXGI {
         package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
 
         /// Calls `SetPrivateData`.
-        package func setPrivateData(name: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateData(name: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateData(pointer, name, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateDataInterface`.
-        package func setPrivateDataInterface(name: UnsafePointer<GUID>?, unknown: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateDataInterface(name: UnsafePointer<GUID>?, unknown: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateDataInterface(pointer, name, unknown)
             try check(status)
+            return status
         }
 
         /// Calls `GetPrivateData`.
-        package func getPrivateData(name: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func getPrivateData(name: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetPrivateData(pointer, name, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `GetParent`.
@@ -5390,39 +5933,51 @@ extension DXGI {
         }
 
         /// Calls `EnumOutputs`.
-        package func enumOutputs(output: UInt32, ppOutput: UnsafeMutablePointer<UnsafeMutablePointer<IDXGIOutput>?>?) throws(WindowsError) {
+        @discardableResult
+        package func enumOutputs(output: UInt32, ppOutput: UnsafeMutablePointer<UnsafeMutablePointer<IDXGIOutput>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.EnumOutputs(pointer, output, ppOutput)
             try check(status)
+            return status
         }
 
         /// Calls `GetDesc`.
-        package func getDesc(desc: UnsafeMutablePointer<DXGI_ADAPTER_DESC>?) throws(WindowsError) {
+        @discardableResult
+        package func getDesc(desc: UnsafeMutablePointer<DXGI_ADAPTER_DESC>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetDesc(pointer, desc)
             try check(status)
+            return status
         }
 
         /// Calls `CheckInterfaceSupport`.
-        package func checkInterfaceSupport(interfaceName: UnsafePointer<GUID>?, umdVersion: UnsafeMutablePointer<LARGE_INTEGER>?) throws(WindowsError) {
+        @discardableResult
+        package func checkInterfaceSupport(interfaceName: UnsafePointer<GUID>?, umdVersion: UnsafeMutablePointer<LARGE_INTEGER>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.CheckInterfaceSupport(pointer, interfaceName, umdVersion)
             try check(status)
+            return status
         }
 
         /// Calls `GetDesc1`.
-        package func getDesc1(desc: UnsafeMutablePointer<DXGI_ADAPTER_DESC1>?) throws(WindowsError) {
+        @discardableResult
+        package func getDesc1(desc: UnsafeMutablePointer<DXGI_ADAPTER_DESC1>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetDesc1(pointer, desc)
             try check(status)
+            return status
         }
 
         /// Calls `GetDesc2`.
-        package func getDesc2(desc: UnsafeMutablePointer<DXGI_ADAPTER_DESC2>?) throws(WindowsError) {
+        @discardableResult
+        package func getDesc2(desc: UnsafeMutablePointer<DXGI_ADAPTER_DESC2>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetDesc2(pointer, desc)
             try check(status)
+            return status
         }
 
         /// Calls `RegisterHardwareContentProtectionTeardownStatusEvent`.
-        package func registerHardwareContentProtectionTeardownStatusEvent(hEvent: HANDLE?, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) {
+        @discardableResult
+        package func registerHardwareContentProtectionTeardownStatusEvent(hEvent: HANDLE?, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.RegisterHardwareContentProtectionTeardownStatusEvent(pointer, hEvent, pdwCookie)
             try check(status)
+            return status
         }
 
         /// Calls `UnregisterHardwareContentProtectionTeardownStatus`.
@@ -5431,21 +5986,27 @@ extension DXGI {
         }
 
         /// Calls `QueryVideoMemoryInfo`.
-        package func queryVideoMemoryInfo(nodeIndex: UInt32, memorySegmentGroup: DXGI_MEMORY_SEGMENT_GROUP, videoMemoryInfo: UnsafeMutablePointer<DXGI_QUERY_VIDEO_MEMORY_INFO>?) throws(WindowsError) {
+        @discardableResult
+        package func queryVideoMemoryInfo(nodeIndex: UInt32, memorySegmentGroup: DXGI_MEMORY_SEGMENT_GROUP, videoMemoryInfo: UnsafeMutablePointer<DXGI_QUERY_VIDEO_MEMORY_INFO>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.QueryVideoMemoryInfo(pointer, nodeIndex, memorySegmentGroup, videoMemoryInfo)
             try check(status)
+            return status
         }
 
         /// Calls `SetVideoMemoryReservation`.
-        package func setVideoMemoryReservation(nodeIndex: UInt32, memorySegmentGroup: DXGI_MEMORY_SEGMENT_GROUP, reservation: UInt64) throws(WindowsError) {
+        @discardableResult
+        package func setVideoMemoryReservation(nodeIndex: UInt32, memorySegmentGroup: DXGI_MEMORY_SEGMENT_GROUP, reservation: UInt64) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetVideoMemoryReservation(pointer, nodeIndex, memorySegmentGroup, reservation)
             try check(status)
+            return status
         }
 
         /// Calls `RegisterVideoMemoryBudgetChangeNotificationEvent`.
-        package func registerVideoMemoryBudgetChangeNotificationEvent(hEvent: HANDLE?, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) {
+        @discardableResult
+        package func registerVideoMemoryBudgetChangeNotificationEvent(hEvent: HANDLE?, pdwCookie: UnsafeMutablePointer<UInt32>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.RegisterVideoMemoryBudgetChangeNotificationEvent(pointer, hEvent, pdwCookie)
             try check(status)
+            return status
         }
 
         /// Calls `UnregisterVideoMemoryBudgetChangeNotification`.
@@ -5454,9 +6015,11 @@ extension DXGI {
         }
 
         /// Calls `GetDesc3`.
-        package func getDesc3(desc: UnsafeMutablePointer<DXGI_ADAPTER_DESC3>?) throws(WindowsError) {
+        @discardableResult
+        package func getDesc3(desc: UnsafeMutablePointer<DXGI_ADAPTER_DESC3>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetDesc3(pointer, desc)
             try check(status)
+            return status
         }
     }
 }
@@ -5482,21 +6045,27 @@ extension DXGI {
         package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
 
         /// Calls `SetPrivateData`.
-        package func setPrivateData(name: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateData(name: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateData(pointer, name, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateDataInterface`.
-        package func setPrivateDataInterface(name: UnsafePointer<GUID>?, unknown: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateDataInterface(name: UnsafePointer<GUID>?, unknown: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateDataInterface(pointer, name, unknown)
             try check(status)
+            return status
         }
 
         /// Calls `GetPrivateData`.
-        package func getPrivateData(name: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func getPrivateData(name: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetPrivateData(pointer, name, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `GetParent`.
@@ -5540,21 +6109,27 @@ extension DXGI {
         package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
 
         /// Calls `SetPrivateData`.
-        package func setPrivateData(name: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateData(name: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateData(pointer, name, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateDataInterface`.
-        package func setPrivateDataInterface(name: UnsafePointer<GUID>?, unknown: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateDataInterface(name: UnsafePointer<GUID>?, unknown: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateDataInterface(pointer, name, unknown)
             try check(status)
+            return status
         }
 
         /// Calls `GetPrivateData`.
-        package func getPrivateData(name: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func getPrivateData(name: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetPrivateData(pointer, name, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `GetParent`.
@@ -5576,9 +6151,11 @@ extension DXGI {
         }
 
         /// Calls `Present`.
-        package func present(syncInterval: UInt32, flags: UInt32) throws(WindowsError) {
+        @discardableResult
+        package func present(syncInterval: UInt32, flags: UInt32) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.Present(pointer, syncInterval, flags)
             try check(status)
+            return status
         }
 
         /// Calls `GetBuffer`.
@@ -5591,53 +6168,69 @@ extension DXGI {
         }
 
         /// Calls `SetFullscreenState`.
-        package func setFullscreenState(fullscreen: WindowsBool, target: UnsafeMutablePointer<IDXGIOutput>?) throws(WindowsError) {
+        @discardableResult
+        package func setFullscreenState(fullscreen: WindowsBool, target: UnsafeMutablePointer<IDXGIOutput>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetFullscreenState(pointer, fullscreen, target)
             try check(status)
+            return status
         }
 
         /// Calls `GetFullscreenState`.
-        package func getFullscreenState(fullscreen: UnsafeMutablePointer<WindowsBool>?, target: UnsafeMutablePointer<UnsafeMutablePointer<IDXGIOutput>?>?) throws(WindowsError) {
+        @discardableResult
+        package func getFullscreenState(fullscreen: UnsafeMutablePointer<WindowsBool>?, target: UnsafeMutablePointer<UnsafeMutablePointer<IDXGIOutput>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetFullscreenState(pointer, fullscreen, target)
             try check(status)
+            return status
         }
 
         /// Calls `GetDesc`.
-        package func getDesc(desc: UnsafeMutablePointer<DXGI_SWAP_CHAIN_DESC>?) throws(WindowsError) {
+        @discardableResult
+        package func getDesc(desc: UnsafeMutablePointer<DXGI_SWAP_CHAIN_DESC>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetDesc(pointer, desc)
             try check(status)
+            return status
         }
 
         /// Calls `ResizeBuffers`.
-        package func resizeBuffers(bufferCount: UInt32, width: UInt32, height: UInt32, newFormat: DXGI_FORMAT, swapChainFlags: UInt32) throws(WindowsError) {
+        @discardableResult
+        package func resizeBuffers(bufferCount: UInt32, width: UInt32, height: UInt32, newFormat: DXGI_FORMAT, swapChainFlags: UInt32) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.ResizeBuffers(pointer, bufferCount, width, height, newFormat, swapChainFlags)
             try check(status)
+            return status
         }
 
         /// Calls `ResizeTarget`.
-        package func resizeTarget(newTargetParameters: DXGI_MODE_DESC) throws(WindowsError) {
+        @discardableResult
+        package func resizeTarget(newTargetParameters: DXGI_MODE_DESC) throws(WindowsError) -> HRESULT {
             let status = withUnsafePointer(to: newTargetParameters) { newTargetParameters in
                 unsafe pointer.pointee.lpVtbl.pointee.ResizeTarget(pointer, newTargetParameters)
             }
             try check(status)
+            return status
         }
 
         /// Calls `GetContainingOutput`.
-        package func getContainingOutput(output: UnsafeMutablePointer<UnsafeMutablePointer<IDXGIOutput>?>?) throws(WindowsError) {
+        @discardableResult
+        package func getContainingOutput(output: UnsafeMutablePointer<UnsafeMutablePointer<IDXGIOutput>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetContainingOutput(pointer, output)
             try check(status)
+            return status
         }
 
         /// Calls `GetFrameStatistics`.
-        package func getFrameStatistics(stats: UnsafeMutablePointer<DXGI_FRAME_STATISTICS>?) throws(WindowsError) {
+        @discardableResult
+        package func getFrameStatistics(stats: UnsafeMutablePointer<DXGI_FRAME_STATISTICS>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetFrameStatistics(pointer, stats)
             try check(status)
+            return status
         }
 
         /// Calls `GetLastPresentCount`.
-        package func getLastPresentCount(lastPresentCount: UnsafeMutablePointer<UInt32>?) throws(WindowsError) {
+        @discardableResult
+        package func getLastPresentCount(lastPresentCount: UnsafeMutablePointer<UInt32>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetLastPresentCount(pointer, lastPresentCount)
             try check(status)
+            return status
         }
     }
 }
@@ -5663,21 +6256,27 @@ extension DXGI {
         package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
 
         /// Calls `SetPrivateData`.
-        package func setPrivateData(name: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateData(name: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateData(pointer, name, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateDataInterface`.
-        package func setPrivateDataInterface(name: UnsafePointer<GUID>?, unknown: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateDataInterface(name: UnsafePointer<GUID>?, unknown: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateDataInterface(pointer, name, unknown)
             try check(status)
+            return status
         }
 
         /// Calls `GetPrivateData`.
-        package func getPrivateData(name: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func getPrivateData(name: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetPrivateData(pointer, name, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `GetParent`.
@@ -5699,9 +6298,11 @@ extension DXGI {
         }
 
         /// Calls `Present`.
-        package func present(syncInterval: UInt32, flags: UInt32) throws(WindowsError) {
+        @discardableResult
+        package func present(syncInterval: UInt32, flags: UInt32) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.Present(pointer, syncInterval, flags)
             try check(status)
+            return status
         }
 
         /// Calls `GetBuffer`.
@@ -5714,71 +6315,93 @@ extension DXGI {
         }
 
         /// Calls `SetFullscreenState`.
-        package func setFullscreenState(fullscreen: WindowsBool, target: UnsafeMutablePointer<IDXGIOutput>?) throws(WindowsError) {
+        @discardableResult
+        package func setFullscreenState(fullscreen: WindowsBool, target: UnsafeMutablePointer<IDXGIOutput>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetFullscreenState(pointer, fullscreen, target)
             try check(status)
+            return status
         }
 
         /// Calls `GetFullscreenState`.
-        package func getFullscreenState(fullscreen: UnsafeMutablePointer<WindowsBool>?, target: UnsafeMutablePointer<UnsafeMutablePointer<IDXGIOutput>?>?) throws(WindowsError) {
+        @discardableResult
+        package func getFullscreenState(fullscreen: UnsafeMutablePointer<WindowsBool>?, target: UnsafeMutablePointer<UnsafeMutablePointer<IDXGIOutput>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetFullscreenState(pointer, fullscreen, target)
             try check(status)
+            return status
         }
 
         /// Calls `GetDesc`.
-        package func getDesc(desc: UnsafeMutablePointer<DXGI_SWAP_CHAIN_DESC>?) throws(WindowsError) {
+        @discardableResult
+        package func getDesc(desc: UnsafeMutablePointer<DXGI_SWAP_CHAIN_DESC>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetDesc(pointer, desc)
             try check(status)
+            return status
         }
 
         /// Calls `ResizeBuffers`.
-        package func resizeBuffers(bufferCount: UInt32, width: UInt32, height: UInt32, newFormat: DXGI_FORMAT, swapChainFlags: UInt32) throws(WindowsError) {
+        @discardableResult
+        package func resizeBuffers(bufferCount: UInt32, width: UInt32, height: UInt32, newFormat: DXGI_FORMAT, swapChainFlags: UInt32) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.ResizeBuffers(pointer, bufferCount, width, height, newFormat, swapChainFlags)
             try check(status)
+            return status
         }
 
         /// Calls `ResizeTarget`.
-        package func resizeTarget(newTargetParameters: DXGI_MODE_DESC) throws(WindowsError) {
+        @discardableResult
+        package func resizeTarget(newTargetParameters: DXGI_MODE_DESC) throws(WindowsError) -> HRESULT {
             let status = withUnsafePointer(to: newTargetParameters) { newTargetParameters in
                 unsafe pointer.pointee.lpVtbl.pointee.ResizeTarget(pointer, newTargetParameters)
             }
             try check(status)
+            return status
         }
 
         /// Calls `GetContainingOutput`.
-        package func getContainingOutput(output: UnsafeMutablePointer<UnsafeMutablePointer<IDXGIOutput>?>?) throws(WindowsError) {
+        @discardableResult
+        package func getContainingOutput(output: UnsafeMutablePointer<UnsafeMutablePointer<IDXGIOutput>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetContainingOutput(pointer, output)
             try check(status)
+            return status
         }
 
         /// Calls `GetFrameStatistics`.
-        package func getFrameStatistics(stats: UnsafeMutablePointer<DXGI_FRAME_STATISTICS>?) throws(WindowsError) {
+        @discardableResult
+        package func getFrameStatistics(stats: UnsafeMutablePointer<DXGI_FRAME_STATISTICS>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetFrameStatistics(pointer, stats)
             try check(status)
+            return status
         }
 
         /// Calls `GetLastPresentCount`.
-        package func getLastPresentCount(lastPresentCount: UnsafeMutablePointer<UInt32>?) throws(WindowsError) {
+        @discardableResult
+        package func getLastPresentCount(lastPresentCount: UnsafeMutablePointer<UInt32>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetLastPresentCount(pointer, lastPresentCount)
             try check(status)
+            return status
         }
 
         /// Calls `GetDesc1`.
-        package func getDesc1(desc: UnsafeMutablePointer<DXGI_SWAP_CHAIN_DESC1>?) throws(WindowsError) {
+        @discardableResult
+        package func getDesc1(desc: UnsafeMutablePointer<DXGI_SWAP_CHAIN_DESC1>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetDesc1(pointer, desc)
             try check(status)
+            return status
         }
 
         /// Calls `GetFullscreenDesc`.
-        package func getFullscreenDesc(desc: UnsafeMutablePointer<DXGI_SWAP_CHAIN_FULLSCREEN_DESC>?) throws(WindowsError) {
+        @discardableResult
+        package func getFullscreenDesc(desc: UnsafeMutablePointer<DXGI_SWAP_CHAIN_FULLSCREEN_DESC>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetFullscreenDesc(pointer, desc)
             try check(status)
+            return status
         }
 
         /// Calls `GetHwnd`.
-        package func getHwnd(hwnd: UnsafeMutablePointer<HWND?>?) throws(WindowsError) {
+        @discardableResult
+        package func getHwnd(hwnd: UnsafeMutablePointer<HWND?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetHwnd(pointer, hwnd)
             try check(status)
+            return status
         }
 
         /// Calls `GetCoreWindow`.
@@ -5791,11 +6414,13 @@ extension DXGI {
         }
 
         /// Calls `Present1`.
-        package func present1(syncInterval: UInt32, presentFlags: UInt32, presentParameters: DXGI_PRESENT_PARAMETERS) throws(WindowsError) {
+        @discardableResult
+        package func present1(syncInterval: UInt32, presentFlags: UInt32, presentParameters: DXGI_PRESENT_PARAMETERS) throws(WindowsError) -> HRESULT {
             let status = withUnsafePointer(to: presentParameters) { presentParameters in
                 unsafe pointer.pointee.lpVtbl.pointee.Present1(pointer, syncInterval, presentFlags, presentParameters)
             }
             try check(status)
+            return status
         }
 
         /// Calls `IsTemporaryMonoSupported`.
@@ -5804,35 +6429,45 @@ extension DXGI {
         }
 
         /// Calls `GetRestrictToOutput`.
-        package func getRestrictToOutput(restrictToOutput: UnsafeMutablePointer<UnsafeMutablePointer<IDXGIOutput>?>?) throws(WindowsError) {
+        @discardableResult
+        package func getRestrictToOutput(restrictToOutput: UnsafeMutablePointer<UnsafeMutablePointer<IDXGIOutput>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetRestrictToOutput(pointer, restrictToOutput)
             try check(status)
+            return status
         }
 
         /// Calls `SetBackgroundColor`.
-        package func setBackgroundColor(color: DXGI_RGBA) throws(WindowsError) {
+        @discardableResult
+        package func setBackgroundColor(color: DXGI_RGBA) throws(WindowsError) -> HRESULT {
             let status = withUnsafePointer(to: color) { color in
                 unsafe pointer.pointee.lpVtbl.pointee.SetBackgroundColor(pointer, color)
             }
             try check(status)
+            return status
         }
 
         /// Calls `GetBackgroundColor`.
-        package func getBackgroundColor(color: UnsafeMutablePointer<DXGI_RGBA>?) throws(WindowsError) {
+        @discardableResult
+        package func getBackgroundColor(color: UnsafeMutablePointer<DXGI_RGBA>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetBackgroundColor(pointer, color)
             try check(status)
+            return status
         }
 
         /// Calls `SetRotation`.
-        package func setRotation(rotation: DXGI_MODE_ROTATION) throws(WindowsError) {
+        @discardableResult
+        package func setRotation(rotation: DXGI_MODE_ROTATION) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetRotation(pointer, rotation)
             try check(status)
+            return status
         }
 
         /// Calls `GetRotation`.
-        package func getRotation(rotation: UnsafeMutablePointer<DXGI_MODE_ROTATION>?) throws(WindowsError) {
+        @discardableResult
+        package func getRotation(rotation: UnsafeMutablePointer<DXGI_MODE_ROTATION>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetRotation(pointer, rotation)
             try check(status)
+            return status
         }
     }
 }
@@ -5858,21 +6493,27 @@ extension DXGI {
         package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
 
         /// Calls `SetPrivateData`.
-        package func setPrivateData(name: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateData(name: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateData(pointer, name, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateDataInterface`.
-        package func setPrivateDataInterface(name: UnsafePointer<GUID>?, unknown: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateDataInterface(name: UnsafePointer<GUID>?, unknown: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateDataInterface(pointer, name, unknown)
             try check(status)
+            return status
         }
 
         /// Calls `GetPrivateData`.
-        package func getPrivateData(name: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func getPrivateData(name: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetPrivateData(pointer, name, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `GetParent`.
@@ -5894,9 +6535,11 @@ extension DXGI {
         }
 
         /// Calls `Present`.
-        package func present(syncInterval: UInt32, flags: UInt32) throws(WindowsError) {
+        @discardableResult
+        package func present(syncInterval: UInt32, flags: UInt32) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.Present(pointer, syncInterval, flags)
             try check(status)
+            return status
         }
 
         /// Calls `GetBuffer`.
@@ -5909,71 +6552,93 @@ extension DXGI {
         }
 
         /// Calls `SetFullscreenState`.
-        package func setFullscreenState(fullscreen: WindowsBool, target: UnsafeMutablePointer<IDXGIOutput>?) throws(WindowsError) {
+        @discardableResult
+        package func setFullscreenState(fullscreen: WindowsBool, target: UnsafeMutablePointer<IDXGIOutput>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetFullscreenState(pointer, fullscreen, target)
             try check(status)
+            return status
         }
 
         /// Calls `GetFullscreenState`.
-        package func getFullscreenState(fullscreen: UnsafeMutablePointer<WindowsBool>?, target: UnsafeMutablePointer<UnsafeMutablePointer<IDXGIOutput>?>?) throws(WindowsError) {
+        @discardableResult
+        package func getFullscreenState(fullscreen: UnsafeMutablePointer<WindowsBool>?, target: UnsafeMutablePointer<UnsafeMutablePointer<IDXGIOutput>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetFullscreenState(pointer, fullscreen, target)
             try check(status)
+            return status
         }
 
         /// Calls `GetDesc`.
-        package func getDesc(desc: UnsafeMutablePointer<DXGI_SWAP_CHAIN_DESC>?) throws(WindowsError) {
+        @discardableResult
+        package func getDesc(desc: UnsafeMutablePointer<DXGI_SWAP_CHAIN_DESC>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetDesc(pointer, desc)
             try check(status)
+            return status
         }
 
         /// Calls `ResizeBuffers`.
-        package func resizeBuffers(bufferCount: UInt32, width: UInt32, height: UInt32, newFormat: DXGI_FORMAT, swapChainFlags: UInt32) throws(WindowsError) {
+        @discardableResult
+        package func resizeBuffers(bufferCount: UInt32, width: UInt32, height: UInt32, newFormat: DXGI_FORMAT, swapChainFlags: UInt32) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.ResizeBuffers(pointer, bufferCount, width, height, newFormat, swapChainFlags)
             try check(status)
+            return status
         }
 
         /// Calls `ResizeTarget`.
-        package func resizeTarget(newTargetParameters: DXGI_MODE_DESC) throws(WindowsError) {
+        @discardableResult
+        package func resizeTarget(newTargetParameters: DXGI_MODE_DESC) throws(WindowsError) -> HRESULT {
             let status = withUnsafePointer(to: newTargetParameters) { newTargetParameters in
                 unsafe pointer.pointee.lpVtbl.pointee.ResizeTarget(pointer, newTargetParameters)
             }
             try check(status)
+            return status
         }
 
         /// Calls `GetContainingOutput`.
-        package func getContainingOutput(output: UnsafeMutablePointer<UnsafeMutablePointer<IDXGIOutput>?>?) throws(WindowsError) {
+        @discardableResult
+        package func getContainingOutput(output: UnsafeMutablePointer<UnsafeMutablePointer<IDXGIOutput>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetContainingOutput(pointer, output)
             try check(status)
+            return status
         }
 
         /// Calls `GetFrameStatistics`.
-        package func getFrameStatistics(stats: UnsafeMutablePointer<DXGI_FRAME_STATISTICS>?) throws(WindowsError) {
+        @discardableResult
+        package func getFrameStatistics(stats: UnsafeMutablePointer<DXGI_FRAME_STATISTICS>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetFrameStatistics(pointer, stats)
             try check(status)
+            return status
         }
 
         /// Calls `GetLastPresentCount`.
-        package func getLastPresentCount(lastPresentCount: UnsafeMutablePointer<UInt32>?) throws(WindowsError) {
+        @discardableResult
+        package func getLastPresentCount(lastPresentCount: UnsafeMutablePointer<UInt32>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetLastPresentCount(pointer, lastPresentCount)
             try check(status)
+            return status
         }
 
         /// Calls `GetDesc1`.
-        package func getDesc1(desc: UnsafeMutablePointer<DXGI_SWAP_CHAIN_DESC1>?) throws(WindowsError) {
+        @discardableResult
+        package func getDesc1(desc: UnsafeMutablePointer<DXGI_SWAP_CHAIN_DESC1>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetDesc1(pointer, desc)
             try check(status)
+            return status
         }
 
         /// Calls `GetFullscreenDesc`.
-        package func getFullscreenDesc(desc: UnsafeMutablePointer<DXGI_SWAP_CHAIN_FULLSCREEN_DESC>?) throws(WindowsError) {
+        @discardableResult
+        package func getFullscreenDesc(desc: UnsafeMutablePointer<DXGI_SWAP_CHAIN_FULLSCREEN_DESC>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetFullscreenDesc(pointer, desc)
             try check(status)
+            return status
         }
 
         /// Calls `GetHwnd`.
-        package func getHwnd(hwnd: UnsafeMutablePointer<HWND?>?) throws(WindowsError) {
+        @discardableResult
+        package func getHwnd(hwnd: UnsafeMutablePointer<HWND?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetHwnd(pointer, hwnd)
             try check(status)
+            return status
         }
 
         /// Calls `GetCoreWindow`.
@@ -5986,11 +6651,13 @@ extension DXGI {
         }
 
         /// Calls `Present1`.
-        package func present1(syncInterval: UInt32, presentFlags: UInt32, presentParameters: DXGI_PRESENT_PARAMETERS) throws(WindowsError) {
+        @discardableResult
+        package func present1(syncInterval: UInt32, presentFlags: UInt32, presentParameters: DXGI_PRESENT_PARAMETERS) throws(WindowsError) -> HRESULT {
             let status = withUnsafePointer(to: presentParameters) { presentParameters in
                 unsafe pointer.pointee.lpVtbl.pointee.Present1(pointer, syncInterval, presentFlags, presentParameters)
             }
             try check(status)
+            return status
         }
 
         /// Calls `IsTemporaryMonoSupported`.
@@ -5999,59 +6666,77 @@ extension DXGI {
         }
 
         /// Calls `GetRestrictToOutput`.
-        package func getRestrictToOutput(restrictToOutput: UnsafeMutablePointer<UnsafeMutablePointer<IDXGIOutput>?>?) throws(WindowsError) {
+        @discardableResult
+        package func getRestrictToOutput(restrictToOutput: UnsafeMutablePointer<UnsafeMutablePointer<IDXGIOutput>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetRestrictToOutput(pointer, restrictToOutput)
             try check(status)
+            return status
         }
 
         /// Calls `SetBackgroundColor`.
-        package func setBackgroundColor(color: DXGI_RGBA) throws(WindowsError) {
+        @discardableResult
+        package func setBackgroundColor(color: DXGI_RGBA) throws(WindowsError) -> HRESULT {
             let status = withUnsafePointer(to: color) { color in
                 unsafe pointer.pointee.lpVtbl.pointee.SetBackgroundColor(pointer, color)
             }
             try check(status)
+            return status
         }
 
         /// Calls `GetBackgroundColor`.
-        package func getBackgroundColor(color: UnsafeMutablePointer<DXGI_RGBA>?) throws(WindowsError) {
+        @discardableResult
+        package func getBackgroundColor(color: UnsafeMutablePointer<DXGI_RGBA>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetBackgroundColor(pointer, color)
             try check(status)
+            return status
         }
 
         /// Calls `SetRotation`.
-        package func setRotation(rotation: DXGI_MODE_ROTATION) throws(WindowsError) {
+        @discardableResult
+        package func setRotation(rotation: DXGI_MODE_ROTATION) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetRotation(pointer, rotation)
             try check(status)
+            return status
         }
 
         /// Calls `GetRotation`.
-        package func getRotation(rotation: UnsafeMutablePointer<DXGI_MODE_ROTATION>?) throws(WindowsError) {
+        @discardableResult
+        package func getRotation(rotation: UnsafeMutablePointer<DXGI_MODE_ROTATION>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetRotation(pointer, rotation)
             try check(status)
+            return status
         }
 
         /// Calls `SetSourceSize`.
-        package func setSourceSize(width: UInt32, height: UInt32) throws(WindowsError) {
+        @discardableResult
+        package func setSourceSize(width: UInt32, height: UInt32) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetSourceSize(pointer, width, height)
             try check(status)
+            return status
         }
 
         /// Calls `GetSourceSize`.
-        package func getSourceSize(width: UnsafeMutablePointer<UInt32>?, height: UnsafeMutablePointer<UInt32>?) throws(WindowsError) {
+        @discardableResult
+        package func getSourceSize(width: UnsafeMutablePointer<UInt32>?, height: UnsafeMutablePointer<UInt32>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetSourceSize(pointer, width, height)
             try check(status)
+            return status
         }
 
         /// Calls `SetMaximumFrameLatency`.
-        package func setMaximumFrameLatency(maxLatency: UInt32) throws(WindowsError) {
+        @discardableResult
+        package func setMaximumFrameLatency(maxLatency: UInt32) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetMaximumFrameLatency(pointer, maxLatency)
             try check(status)
+            return status
         }
 
         /// Calls `GetMaximumFrameLatency`.
-        package func getMaximumFrameLatency(maxLatency: UnsafeMutablePointer<UInt32>?) throws(WindowsError) {
+        @discardableResult
+        package func getMaximumFrameLatency(maxLatency: UnsafeMutablePointer<UInt32>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetMaximumFrameLatency(pointer, maxLatency)
             try check(status)
+            return status
         }
 
         /// Calls `GetFrameLatencyWaitableObject`.
@@ -6060,17 +6745,21 @@ extension DXGI {
         }
 
         /// Calls `SetMatrixTransform`.
-        package func setMatrixTransform(matrix: DXGI_MATRIX_3X2_F) throws(WindowsError) {
+        @discardableResult
+        package func setMatrixTransform(matrix: DXGI_MATRIX_3X2_F) throws(WindowsError) -> HRESULT {
             let status = withUnsafePointer(to: matrix) { matrix in
                 unsafe pointer.pointee.lpVtbl.pointee.SetMatrixTransform(pointer, matrix)
             }
             try check(status)
+            return status
         }
 
         /// Calls `GetMatrixTransform`.
-        package func getMatrixTransform(matrix: UnsafeMutablePointer<DXGI_MATRIX_3X2_F>?) throws(WindowsError) {
+        @discardableResult
+        package func getMatrixTransform(matrix: UnsafeMutablePointer<DXGI_MATRIX_3X2_F>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetMatrixTransform(pointer, matrix)
             try check(status)
+            return status
         }
     }
 }
@@ -6096,21 +6785,27 @@ extension DXGI {
         package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
 
         /// Calls `SetPrivateData`.
-        package func setPrivateData(name: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateData(name: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateData(pointer, name, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateDataInterface`.
-        package func setPrivateDataInterface(name: UnsafePointer<GUID>?, unknown: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateDataInterface(name: UnsafePointer<GUID>?, unknown: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateDataInterface(pointer, name, unknown)
             try check(status)
+            return status
         }
 
         /// Calls `GetPrivateData`.
-        package func getPrivateData(name: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func getPrivateData(name: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetPrivateData(pointer, name, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `GetParent`.
@@ -6132,9 +6827,11 @@ extension DXGI {
         }
 
         /// Calls `Present`.
-        package func present(syncInterval: UInt32, flags: UInt32) throws(WindowsError) {
+        @discardableResult
+        package func present(syncInterval: UInt32, flags: UInt32) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.Present(pointer, syncInterval, flags)
             try check(status)
+            return status
         }
 
         /// Calls `GetBuffer`.
@@ -6147,71 +6844,93 @@ extension DXGI {
         }
 
         /// Calls `SetFullscreenState`.
-        package func setFullscreenState(fullscreen: WindowsBool, target: UnsafeMutablePointer<IDXGIOutput>?) throws(WindowsError) {
+        @discardableResult
+        package func setFullscreenState(fullscreen: WindowsBool, target: UnsafeMutablePointer<IDXGIOutput>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetFullscreenState(pointer, fullscreen, target)
             try check(status)
+            return status
         }
 
         /// Calls `GetFullscreenState`.
-        package func getFullscreenState(fullscreen: UnsafeMutablePointer<WindowsBool>?, target: UnsafeMutablePointer<UnsafeMutablePointer<IDXGIOutput>?>?) throws(WindowsError) {
+        @discardableResult
+        package func getFullscreenState(fullscreen: UnsafeMutablePointer<WindowsBool>?, target: UnsafeMutablePointer<UnsafeMutablePointer<IDXGIOutput>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetFullscreenState(pointer, fullscreen, target)
             try check(status)
+            return status
         }
 
         /// Calls `GetDesc`.
-        package func getDesc(desc: UnsafeMutablePointer<DXGI_SWAP_CHAIN_DESC>?) throws(WindowsError) {
+        @discardableResult
+        package func getDesc(desc: UnsafeMutablePointer<DXGI_SWAP_CHAIN_DESC>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetDesc(pointer, desc)
             try check(status)
+            return status
         }
 
         /// Calls `ResizeBuffers`.
-        package func resizeBuffers(bufferCount: UInt32, width: UInt32, height: UInt32, newFormat: DXGI_FORMAT, swapChainFlags: UInt32) throws(WindowsError) {
+        @discardableResult
+        package func resizeBuffers(bufferCount: UInt32, width: UInt32, height: UInt32, newFormat: DXGI_FORMAT, swapChainFlags: UInt32) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.ResizeBuffers(pointer, bufferCount, width, height, newFormat, swapChainFlags)
             try check(status)
+            return status
         }
 
         /// Calls `ResizeTarget`.
-        package func resizeTarget(newTargetParameters: DXGI_MODE_DESC) throws(WindowsError) {
+        @discardableResult
+        package func resizeTarget(newTargetParameters: DXGI_MODE_DESC) throws(WindowsError) -> HRESULT {
             let status = withUnsafePointer(to: newTargetParameters) { newTargetParameters in
                 unsafe pointer.pointee.lpVtbl.pointee.ResizeTarget(pointer, newTargetParameters)
             }
             try check(status)
+            return status
         }
 
         /// Calls `GetContainingOutput`.
-        package func getContainingOutput(output: UnsafeMutablePointer<UnsafeMutablePointer<IDXGIOutput>?>?) throws(WindowsError) {
+        @discardableResult
+        package func getContainingOutput(output: UnsafeMutablePointer<UnsafeMutablePointer<IDXGIOutput>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetContainingOutput(pointer, output)
             try check(status)
+            return status
         }
 
         /// Calls `GetFrameStatistics`.
-        package func getFrameStatistics(stats: UnsafeMutablePointer<DXGI_FRAME_STATISTICS>?) throws(WindowsError) {
+        @discardableResult
+        package func getFrameStatistics(stats: UnsafeMutablePointer<DXGI_FRAME_STATISTICS>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetFrameStatistics(pointer, stats)
             try check(status)
+            return status
         }
 
         /// Calls `GetLastPresentCount`.
-        package func getLastPresentCount(lastPresentCount: UnsafeMutablePointer<UInt32>?) throws(WindowsError) {
+        @discardableResult
+        package func getLastPresentCount(lastPresentCount: UnsafeMutablePointer<UInt32>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetLastPresentCount(pointer, lastPresentCount)
             try check(status)
+            return status
         }
 
         /// Calls `GetDesc1`.
-        package func getDesc1(desc: UnsafeMutablePointer<DXGI_SWAP_CHAIN_DESC1>?) throws(WindowsError) {
+        @discardableResult
+        package func getDesc1(desc: UnsafeMutablePointer<DXGI_SWAP_CHAIN_DESC1>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetDesc1(pointer, desc)
             try check(status)
+            return status
         }
 
         /// Calls `GetFullscreenDesc`.
-        package func getFullscreenDesc(desc: UnsafeMutablePointer<DXGI_SWAP_CHAIN_FULLSCREEN_DESC>?) throws(WindowsError) {
+        @discardableResult
+        package func getFullscreenDesc(desc: UnsafeMutablePointer<DXGI_SWAP_CHAIN_FULLSCREEN_DESC>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetFullscreenDesc(pointer, desc)
             try check(status)
+            return status
         }
 
         /// Calls `GetHwnd`.
-        package func getHwnd(hwnd: UnsafeMutablePointer<HWND?>?) throws(WindowsError) {
+        @discardableResult
+        package func getHwnd(hwnd: UnsafeMutablePointer<HWND?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetHwnd(pointer, hwnd)
             try check(status)
+            return status
         }
 
         /// Calls `GetCoreWindow`.
@@ -6224,11 +6943,13 @@ extension DXGI {
         }
 
         /// Calls `Present1`.
-        package func present1(syncInterval: UInt32, presentFlags: UInt32, presentParameters: DXGI_PRESENT_PARAMETERS) throws(WindowsError) {
+        @discardableResult
+        package func present1(syncInterval: UInt32, presentFlags: UInt32, presentParameters: DXGI_PRESENT_PARAMETERS) throws(WindowsError) -> HRESULT {
             let status = withUnsafePointer(to: presentParameters) { presentParameters in
                 unsafe pointer.pointee.lpVtbl.pointee.Present1(pointer, syncInterval, presentFlags, presentParameters)
             }
             try check(status)
+            return status
         }
 
         /// Calls `IsTemporaryMonoSupported`.
@@ -6237,59 +6958,77 @@ extension DXGI {
         }
 
         /// Calls `GetRestrictToOutput`.
-        package func getRestrictToOutput(restrictToOutput: UnsafeMutablePointer<UnsafeMutablePointer<IDXGIOutput>?>?) throws(WindowsError) {
+        @discardableResult
+        package func getRestrictToOutput(restrictToOutput: UnsafeMutablePointer<UnsafeMutablePointer<IDXGIOutput>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetRestrictToOutput(pointer, restrictToOutput)
             try check(status)
+            return status
         }
 
         /// Calls `SetBackgroundColor`.
-        package func setBackgroundColor(color: DXGI_RGBA) throws(WindowsError) {
+        @discardableResult
+        package func setBackgroundColor(color: DXGI_RGBA) throws(WindowsError) -> HRESULT {
             let status = withUnsafePointer(to: color) { color in
                 unsafe pointer.pointee.lpVtbl.pointee.SetBackgroundColor(pointer, color)
             }
             try check(status)
+            return status
         }
 
         /// Calls `GetBackgroundColor`.
-        package func getBackgroundColor(color: UnsafeMutablePointer<DXGI_RGBA>?) throws(WindowsError) {
+        @discardableResult
+        package func getBackgroundColor(color: UnsafeMutablePointer<DXGI_RGBA>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetBackgroundColor(pointer, color)
             try check(status)
+            return status
         }
 
         /// Calls `SetRotation`.
-        package func setRotation(rotation: DXGI_MODE_ROTATION) throws(WindowsError) {
+        @discardableResult
+        package func setRotation(rotation: DXGI_MODE_ROTATION) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetRotation(pointer, rotation)
             try check(status)
+            return status
         }
 
         /// Calls `GetRotation`.
-        package func getRotation(rotation: UnsafeMutablePointer<DXGI_MODE_ROTATION>?) throws(WindowsError) {
+        @discardableResult
+        package func getRotation(rotation: UnsafeMutablePointer<DXGI_MODE_ROTATION>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetRotation(pointer, rotation)
             try check(status)
+            return status
         }
 
         /// Calls `SetSourceSize`.
-        package func setSourceSize(width: UInt32, height: UInt32) throws(WindowsError) {
+        @discardableResult
+        package func setSourceSize(width: UInt32, height: UInt32) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetSourceSize(pointer, width, height)
             try check(status)
+            return status
         }
 
         /// Calls `GetSourceSize`.
-        package func getSourceSize(width: UnsafeMutablePointer<UInt32>?, height: UnsafeMutablePointer<UInt32>?) throws(WindowsError) {
+        @discardableResult
+        package func getSourceSize(width: UnsafeMutablePointer<UInt32>?, height: UnsafeMutablePointer<UInt32>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetSourceSize(pointer, width, height)
             try check(status)
+            return status
         }
 
         /// Calls `SetMaximumFrameLatency`.
-        package func setMaximumFrameLatency(maxLatency: UInt32) throws(WindowsError) {
+        @discardableResult
+        package func setMaximumFrameLatency(maxLatency: UInt32) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetMaximumFrameLatency(pointer, maxLatency)
             try check(status)
+            return status
         }
 
         /// Calls `GetMaximumFrameLatency`.
-        package func getMaximumFrameLatency(maxLatency: UnsafeMutablePointer<UInt32>?) throws(WindowsError) {
+        @discardableResult
+        package func getMaximumFrameLatency(maxLatency: UnsafeMutablePointer<UInt32>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetMaximumFrameLatency(pointer, maxLatency)
             try check(status)
+            return status
         }
 
         /// Calls `GetFrameLatencyWaitableObject`.
@@ -6298,17 +7037,21 @@ extension DXGI {
         }
 
         /// Calls `SetMatrixTransform`.
-        package func setMatrixTransform(matrix: DXGI_MATRIX_3X2_F) throws(WindowsError) {
+        @discardableResult
+        package func setMatrixTransform(matrix: DXGI_MATRIX_3X2_F) throws(WindowsError) -> HRESULT {
             let status = withUnsafePointer(to: matrix) { matrix in
                 unsafe pointer.pointee.lpVtbl.pointee.SetMatrixTransform(pointer, matrix)
             }
             try check(status)
+            return status
         }
 
         /// Calls `GetMatrixTransform`.
-        package func getMatrixTransform(matrix: UnsafeMutablePointer<DXGI_MATRIX_3X2_F>?) throws(WindowsError) {
+        @discardableResult
+        package func getMatrixTransform(matrix: UnsafeMutablePointer<DXGI_MATRIX_3X2_F>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetMatrixTransform(pointer, matrix)
             try check(status)
+            return status
         }
 
         /// Calls `GetCurrentBackBufferIndex`.
@@ -6317,21 +7060,27 @@ extension DXGI {
         }
 
         /// Calls `CheckColorSpaceSupport`.
-        package func checkColorSpaceSupport(colorSpace: DXGI_COLOR_SPACE_TYPE, colorSpaceSupport: UnsafeMutablePointer<UInt32>?) throws(WindowsError) {
+        @discardableResult
+        package func checkColorSpaceSupport(colorSpace: DXGI_COLOR_SPACE_TYPE, colorSpaceSupport: UnsafeMutablePointer<UInt32>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.CheckColorSpaceSupport(pointer, colorSpace, colorSpaceSupport)
             try check(status)
+            return status
         }
 
         /// Calls `SetColorSpace1`.
-        package func setColorSpace1(colorSpace: DXGI_COLOR_SPACE_TYPE) throws(WindowsError) {
+        @discardableResult
+        package func setColorSpace1(colorSpace: DXGI_COLOR_SPACE_TYPE) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetColorSpace1(pointer, colorSpace)
             try check(status)
+            return status
         }
 
         /// Calls `ResizeBuffers1`.
-        package func resizeBuffers1(bufferCount: UInt32, width: UInt32, height: UInt32, format: DXGI_FORMAT, swapChainFlags: UInt32, creationNodeMask: UnsafePointer<UInt32>?, presentQueue: UnsafeMutablePointer<UnsafeMutablePointer<IUnknown>?>?) throws(WindowsError) {
+        @discardableResult
+        package func resizeBuffers1(bufferCount: UInt32, width: UInt32, height: UInt32, format: DXGI_FORMAT, swapChainFlags: UInt32, creationNodeMask: UnsafePointer<UInt32>?, presentQueue: UnsafeMutablePointer<UnsafeMutablePointer<IUnknown>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.ResizeBuffers1(pointer, bufferCount, width, height, format, swapChainFlags, creationNodeMask, presentQueue)
             try check(status)
+            return status
         }
     }
 }
@@ -6357,21 +7106,27 @@ extension DXGI {
         package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
 
         /// Calls `SetPrivateData`.
-        package func setPrivateData(name: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateData(name: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateData(pointer, name, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `SetPrivateDataInterface`.
-        package func setPrivateDataInterface(name: UnsafePointer<GUID>?, unknown: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) {
+        @discardableResult
+        package func setPrivateDataInterface(name: UnsafePointer<GUID>?, unknown: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateDataInterface(pointer, name, unknown)
             try check(status)
+            return status
         }
 
         /// Calls `GetPrivateData`.
-        package func getPrivateData(name: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func getPrivateData(name: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetPrivateData(pointer, name, dataSize, data)
             try check(status)
+            return status
         }
 
         /// Calls `GetParent`.
@@ -6393,9 +7148,11 @@ extension DXGI {
         }
 
         /// Calls `Present`.
-        package func present(syncInterval: UInt32, flags: UInt32) throws(WindowsError) {
+        @discardableResult
+        package func present(syncInterval: UInt32, flags: UInt32) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.Present(pointer, syncInterval, flags)
             try check(status)
+            return status
         }
 
         /// Calls `GetBuffer`.
@@ -6408,71 +7165,93 @@ extension DXGI {
         }
 
         /// Calls `SetFullscreenState`.
-        package func setFullscreenState(fullscreen: WindowsBool, target: UnsafeMutablePointer<IDXGIOutput>?) throws(WindowsError) {
+        @discardableResult
+        package func setFullscreenState(fullscreen: WindowsBool, target: UnsafeMutablePointer<IDXGIOutput>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetFullscreenState(pointer, fullscreen, target)
             try check(status)
+            return status
         }
 
         /// Calls `GetFullscreenState`.
-        package func getFullscreenState(fullscreen: UnsafeMutablePointer<WindowsBool>?, target: UnsafeMutablePointer<UnsafeMutablePointer<IDXGIOutput>?>?) throws(WindowsError) {
+        @discardableResult
+        package func getFullscreenState(fullscreen: UnsafeMutablePointer<WindowsBool>?, target: UnsafeMutablePointer<UnsafeMutablePointer<IDXGIOutput>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetFullscreenState(pointer, fullscreen, target)
             try check(status)
+            return status
         }
 
         /// Calls `GetDesc`.
-        package func getDesc(desc: UnsafeMutablePointer<DXGI_SWAP_CHAIN_DESC>?) throws(WindowsError) {
+        @discardableResult
+        package func getDesc(desc: UnsafeMutablePointer<DXGI_SWAP_CHAIN_DESC>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetDesc(pointer, desc)
             try check(status)
+            return status
         }
 
         /// Calls `ResizeBuffers`.
-        package func resizeBuffers(bufferCount: UInt32, width: UInt32, height: UInt32, newFormat: DXGI_FORMAT, swapChainFlags: UInt32) throws(WindowsError) {
+        @discardableResult
+        package func resizeBuffers(bufferCount: UInt32, width: UInt32, height: UInt32, newFormat: DXGI_FORMAT, swapChainFlags: UInt32) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.ResizeBuffers(pointer, bufferCount, width, height, newFormat, swapChainFlags)
             try check(status)
+            return status
         }
 
         /// Calls `ResizeTarget`.
-        package func resizeTarget(newTargetParameters: DXGI_MODE_DESC) throws(WindowsError) {
+        @discardableResult
+        package func resizeTarget(newTargetParameters: DXGI_MODE_DESC) throws(WindowsError) -> HRESULT {
             let status = withUnsafePointer(to: newTargetParameters) { newTargetParameters in
                 unsafe pointer.pointee.lpVtbl.pointee.ResizeTarget(pointer, newTargetParameters)
             }
             try check(status)
+            return status
         }
 
         /// Calls `GetContainingOutput`.
-        package func getContainingOutput(output: UnsafeMutablePointer<UnsafeMutablePointer<IDXGIOutput>?>?) throws(WindowsError) {
+        @discardableResult
+        package func getContainingOutput(output: UnsafeMutablePointer<UnsafeMutablePointer<IDXGIOutput>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetContainingOutput(pointer, output)
             try check(status)
+            return status
         }
 
         /// Calls `GetFrameStatistics`.
-        package func getFrameStatistics(stats: UnsafeMutablePointer<DXGI_FRAME_STATISTICS>?) throws(WindowsError) {
+        @discardableResult
+        package func getFrameStatistics(stats: UnsafeMutablePointer<DXGI_FRAME_STATISTICS>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetFrameStatistics(pointer, stats)
             try check(status)
+            return status
         }
 
         /// Calls `GetLastPresentCount`.
-        package func getLastPresentCount(lastPresentCount: UnsafeMutablePointer<UInt32>?) throws(WindowsError) {
+        @discardableResult
+        package func getLastPresentCount(lastPresentCount: UnsafeMutablePointer<UInt32>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetLastPresentCount(pointer, lastPresentCount)
             try check(status)
+            return status
         }
 
         /// Calls `GetDesc1`.
-        package func getDesc1(desc: UnsafeMutablePointer<DXGI_SWAP_CHAIN_DESC1>?) throws(WindowsError) {
+        @discardableResult
+        package func getDesc1(desc: UnsafeMutablePointer<DXGI_SWAP_CHAIN_DESC1>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetDesc1(pointer, desc)
             try check(status)
+            return status
         }
 
         /// Calls `GetFullscreenDesc`.
-        package func getFullscreenDesc(desc: UnsafeMutablePointer<DXGI_SWAP_CHAIN_FULLSCREEN_DESC>?) throws(WindowsError) {
+        @discardableResult
+        package func getFullscreenDesc(desc: UnsafeMutablePointer<DXGI_SWAP_CHAIN_FULLSCREEN_DESC>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetFullscreenDesc(pointer, desc)
             try check(status)
+            return status
         }
 
         /// Calls `GetHwnd`.
-        package func getHwnd(hwnd: UnsafeMutablePointer<HWND?>?) throws(WindowsError) {
+        @discardableResult
+        package func getHwnd(hwnd: UnsafeMutablePointer<HWND?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetHwnd(pointer, hwnd)
             try check(status)
+            return status
         }
 
         /// Calls `GetCoreWindow`.
@@ -6485,11 +7264,13 @@ extension DXGI {
         }
 
         /// Calls `Present1`.
-        package func present1(syncInterval: UInt32, presentFlags: UInt32, presentParameters: DXGI_PRESENT_PARAMETERS) throws(WindowsError) {
+        @discardableResult
+        package func present1(syncInterval: UInt32, presentFlags: UInt32, presentParameters: DXGI_PRESENT_PARAMETERS) throws(WindowsError) -> HRESULT {
             let status = withUnsafePointer(to: presentParameters) { presentParameters in
                 unsafe pointer.pointee.lpVtbl.pointee.Present1(pointer, syncInterval, presentFlags, presentParameters)
             }
             try check(status)
+            return status
         }
 
         /// Calls `IsTemporaryMonoSupported`.
@@ -6498,59 +7279,77 @@ extension DXGI {
         }
 
         /// Calls `GetRestrictToOutput`.
-        package func getRestrictToOutput(restrictToOutput: UnsafeMutablePointer<UnsafeMutablePointer<IDXGIOutput>?>?) throws(WindowsError) {
+        @discardableResult
+        package func getRestrictToOutput(restrictToOutput: UnsafeMutablePointer<UnsafeMutablePointer<IDXGIOutput>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetRestrictToOutput(pointer, restrictToOutput)
             try check(status)
+            return status
         }
 
         /// Calls `SetBackgroundColor`.
-        package func setBackgroundColor(color: DXGI_RGBA) throws(WindowsError) {
+        @discardableResult
+        package func setBackgroundColor(color: DXGI_RGBA) throws(WindowsError) -> HRESULT {
             let status = withUnsafePointer(to: color) { color in
                 unsafe pointer.pointee.lpVtbl.pointee.SetBackgroundColor(pointer, color)
             }
             try check(status)
+            return status
         }
 
         /// Calls `GetBackgroundColor`.
-        package func getBackgroundColor(color: UnsafeMutablePointer<DXGI_RGBA>?) throws(WindowsError) {
+        @discardableResult
+        package func getBackgroundColor(color: UnsafeMutablePointer<DXGI_RGBA>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetBackgroundColor(pointer, color)
             try check(status)
+            return status
         }
 
         /// Calls `SetRotation`.
-        package func setRotation(rotation: DXGI_MODE_ROTATION) throws(WindowsError) {
+        @discardableResult
+        package func setRotation(rotation: DXGI_MODE_ROTATION) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetRotation(pointer, rotation)
             try check(status)
+            return status
         }
 
         /// Calls `GetRotation`.
-        package func getRotation(rotation: UnsafeMutablePointer<DXGI_MODE_ROTATION>?) throws(WindowsError) {
+        @discardableResult
+        package func getRotation(rotation: UnsafeMutablePointer<DXGI_MODE_ROTATION>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetRotation(pointer, rotation)
             try check(status)
+            return status
         }
 
         /// Calls `SetSourceSize`.
-        package func setSourceSize(width: UInt32, height: UInt32) throws(WindowsError) {
+        @discardableResult
+        package func setSourceSize(width: UInt32, height: UInt32) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetSourceSize(pointer, width, height)
             try check(status)
+            return status
         }
 
         /// Calls `GetSourceSize`.
-        package func getSourceSize(width: UnsafeMutablePointer<UInt32>?, height: UnsafeMutablePointer<UInt32>?) throws(WindowsError) {
+        @discardableResult
+        package func getSourceSize(width: UnsafeMutablePointer<UInt32>?, height: UnsafeMutablePointer<UInt32>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetSourceSize(pointer, width, height)
             try check(status)
+            return status
         }
 
         /// Calls `SetMaximumFrameLatency`.
-        package func setMaximumFrameLatency(maxLatency: UInt32) throws(WindowsError) {
+        @discardableResult
+        package func setMaximumFrameLatency(maxLatency: UInt32) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetMaximumFrameLatency(pointer, maxLatency)
             try check(status)
+            return status
         }
 
         /// Calls `GetMaximumFrameLatency`.
-        package func getMaximumFrameLatency(maxLatency: UnsafeMutablePointer<UInt32>?) throws(WindowsError) {
+        @discardableResult
+        package func getMaximumFrameLatency(maxLatency: UnsafeMutablePointer<UInt32>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetMaximumFrameLatency(pointer, maxLatency)
             try check(status)
+            return status
         }
 
         /// Calls `GetFrameLatencyWaitableObject`.
@@ -6559,17 +7358,21 @@ extension DXGI {
         }
 
         /// Calls `SetMatrixTransform`.
-        package func setMatrixTransform(matrix: DXGI_MATRIX_3X2_F) throws(WindowsError) {
+        @discardableResult
+        package func setMatrixTransform(matrix: DXGI_MATRIX_3X2_F) throws(WindowsError) -> HRESULT {
             let status = withUnsafePointer(to: matrix) { matrix in
                 unsafe pointer.pointee.lpVtbl.pointee.SetMatrixTransform(pointer, matrix)
             }
             try check(status)
+            return status
         }
 
         /// Calls `GetMatrixTransform`.
-        package func getMatrixTransform(matrix: UnsafeMutablePointer<DXGI_MATRIX_3X2_F>?) throws(WindowsError) {
+        @discardableResult
+        package func getMatrixTransform(matrix: UnsafeMutablePointer<DXGI_MATRIX_3X2_F>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetMatrixTransform(pointer, matrix)
             try check(status)
+            return status
         }
 
         /// Calls `GetCurrentBackBufferIndex`.
@@ -6578,27 +7381,35 @@ extension DXGI {
         }
 
         /// Calls `CheckColorSpaceSupport`.
-        package func checkColorSpaceSupport(colorSpace: DXGI_COLOR_SPACE_TYPE, colorSpaceSupport: UnsafeMutablePointer<UInt32>?) throws(WindowsError) {
+        @discardableResult
+        package func checkColorSpaceSupport(colorSpace: DXGI_COLOR_SPACE_TYPE, colorSpaceSupport: UnsafeMutablePointer<UInt32>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.CheckColorSpaceSupport(pointer, colorSpace, colorSpaceSupport)
             try check(status)
+            return status
         }
 
         /// Calls `SetColorSpace1`.
-        package func setColorSpace1(colorSpace: DXGI_COLOR_SPACE_TYPE) throws(WindowsError) {
+        @discardableResult
+        package func setColorSpace1(colorSpace: DXGI_COLOR_SPACE_TYPE) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetColorSpace1(pointer, colorSpace)
             try check(status)
+            return status
         }
 
         /// Calls `ResizeBuffers1`.
-        package func resizeBuffers1(bufferCount: UInt32, width: UInt32, height: UInt32, format: DXGI_FORMAT, swapChainFlags: UInt32, creationNodeMask: UnsafePointer<UInt32>?, presentQueue: UnsafeMutablePointer<UnsafeMutablePointer<IUnknown>?>?) throws(WindowsError) {
+        @discardableResult
+        package func resizeBuffers1(bufferCount: UInt32, width: UInt32, height: UInt32, format: DXGI_FORMAT, swapChainFlags: UInt32, creationNodeMask: UnsafePointer<UInt32>?, presentQueue: UnsafeMutablePointer<UnsafeMutablePointer<IUnknown>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.ResizeBuffers1(pointer, bufferCount, width, height, format, swapChainFlags, creationNodeMask, presentQueue)
             try check(status)
+            return status
         }
 
         /// Calls `SetHDRMetaData`.
-        package func setHDRMetaData(type: DXGI_HDR_METADATA_TYPE, size: UInt32, metaData: UnsafeMutableRawPointer?) throws(WindowsError) {
+        @discardableResult
+        package func setHDRMetaData(type: DXGI_HDR_METADATA_TYPE, size: UInt32, metaData: UnsafeMutableRawPointer?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetHDRMetaData(pointer, type, size, metaData)
             try check(status)
+            return status
         }
     }
 }

@@ -357,13 +357,18 @@ func (e *Emitter) writeMethod(out *strings.Builder, method Method) error {
 	case createdOwner != "":
 		signature += " throws(WindowsError) -> " + createdOwner
 	case failing:
-		signature += " throws(WindowsError)"
+		// A call that succeeds may still say how: Present answers
+		// DXGI_STATUS_OCCLUDED when nothing of the window shows.
+		signature += " throws(WindowsError) -> HRESULT"
 	case structure:
 		signature += " -> " + method.Result.Name
 	case method.Result.Builtin != "Void":
 		signature += " -> " + spell(method.Result, false)
 	}
 	fmt.Fprintf(out, "\n        /// Calls `%s`.\n", method.Name)
+	if failing && generic == "" && createdOwner == "" {
+		out.WriteString("        @discardableResult\n")
+	}
 	fmt.Fprintf(out, "        package func %s {\n", signature)
 	call := []string{"pointer"}
 	for _, argument := range arguments {
@@ -420,6 +425,8 @@ func (e *Emitter) writeMethod(out *strings.Builder, method Method) error {
 		out.WriteString("            try check(status)\n")
 	}
 	switch {
+	case failing && generic == "" && createdOwner == "":
+		out.WriteString("            return status\n")
 	case generic != "":
 		out.WriteString("            return unsafe Result(owning: created!)\n")
 	case createdOwner != "" && optional:

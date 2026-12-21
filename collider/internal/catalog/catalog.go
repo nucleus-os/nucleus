@@ -132,10 +132,12 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 	}.Task())
 	// GPUD3D12 on the tests' GPU under Proton's VKD3D-Proton: the triangle
 	// scene's pixels match its geometry with its front face in front and
-	// then behind, invalid shaders and configurations fail with errors, and
-	// resources dropped under load are released once the GPU is done.
-	// GPUD3D12Tests runs the same checks, and device removal, on WARP on
-	// the Windows runner.
+	// then behind, invalid shaders and configurations fail with errors,
+	// resources dropped under load are released once the GPU is done, and
+	// the scene presents to a window through a DXGI swap chain as it
+	// resizes, hides, paces and is replaced. GPUD3D12Tests runs the same
+	// checks, and device removal, on WARP on the Windows runner with the
+	// debug layer.
 	local = append(local, testlane.ProtonLane{
 		Name: "test.d3d12.proton." + role.Linux, Build: Windows(graph),
 		Executable: "D3D12FixtureApp", Seconds: 60, Direct3D12: true,
@@ -144,6 +146,11 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 			{Name: "invalid-shaders", Args: []string{"--invalid-shaders"}},
 			{Name: "failed-initialization", Args: []string{"--failed-initialization"}},
 			{Name: "cleanup-under-load", Args: []string{"--cleanup-under-load"}},
+			{Name: "present", Args: []string{"--present"}},
+			{Name: "resize", Args: []string{"--resize"}},
+			{Name: "hidden", Args: []string{"--hidden"}},
+			{Name: "pacing", Args: []string{"--pacing"}},
+			{Name: "teardown", Args: []string{"--teardown"}},
 			// VKD3D-Proton's RemoveDevice is a stub that leaves the device
 			// running, so GPUD3D12Tests checks removal on WARP alone.
 		},

@@ -22,7 +22,10 @@ the Windows SDK headers.
   `UIA.Automation`. An owner holds one reference, releases it when it
   goes, and lends its interface pointer as `pointer` or `raw`.
   `init(owning:)` adopts a reference; `init(retaining:)` takes a new one.
-- A method that returns a failed `HRESULT` throws `WindowsError`.
+- A method that returns a failed `HRESULT` throws `WindowsError`. One
+  with no other result returns the success code, which callers may ignore:
+  `Present` answers `DXGI_STATUS_OCCLUDED` when nothing of the window
+  shows.
 - A method that makes an interface of the caller's choosing is generic
   over the owner it returns. One that makes a declared interface returns
   that owner.

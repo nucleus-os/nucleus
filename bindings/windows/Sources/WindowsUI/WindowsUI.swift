@@ -68,33 +68,43 @@ extension COM {
         package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
 
         /// Calls `GetData`.
-        package func getData(pformatetcIn: UnsafeMutablePointer<FORMATETC>?, pmedium: UnsafeMutablePointer<STGMEDIUM>?) throws(WindowsError) {
+        @discardableResult
+        package func getData(pformatetcIn: UnsafeMutablePointer<FORMATETC>?, pmedium: UnsafeMutablePointer<STGMEDIUM>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetData(pointer, pformatetcIn, pmedium)
             try check(status)
+            return status
         }
 
         /// Calls `GetDataHere`.
-        package func getDataHere(pformatetc: UnsafeMutablePointer<FORMATETC>?, pmedium: UnsafeMutablePointer<STGMEDIUM>?) throws(WindowsError) {
+        @discardableResult
+        package func getDataHere(pformatetc: UnsafeMutablePointer<FORMATETC>?, pmedium: UnsafeMutablePointer<STGMEDIUM>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetDataHere(pointer, pformatetc, pmedium)
             try check(status)
+            return status
         }
 
         /// Calls `QueryGetData`.
-        package func queryGetData(pformatetc: UnsafeMutablePointer<FORMATETC>?) throws(WindowsError) {
+        @discardableResult
+        package func queryGetData(pformatetc: UnsafeMutablePointer<FORMATETC>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.QueryGetData(pointer, pformatetc)
             try check(status)
+            return status
         }
 
         /// Calls `GetCanonicalFormatEtc`.
-        package func getCanonicalFormatEtc(pformatectIn: UnsafeMutablePointer<FORMATETC>?, pformatetcOut: UnsafeMutablePointer<FORMATETC>?) throws(WindowsError) {
+        @discardableResult
+        package func getCanonicalFormatEtc(pformatectIn: UnsafeMutablePointer<FORMATETC>?, pformatetcOut: UnsafeMutablePointer<FORMATETC>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetCanonicalFormatEtc(pointer, pformatectIn, pformatetcOut)
             try check(status)
+            return status
         }
 
         /// Calls `SetData`.
-        package func setData(pformatetc: UnsafeMutablePointer<FORMATETC>?, pmedium: UnsafeMutablePointer<STGMEDIUM>?, fRelease: WindowsBool) throws(WindowsError) {
+        @discardableResult
+        package func setData(pformatetc: UnsafeMutablePointer<FORMATETC>?, pmedium: UnsafeMutablePointer<STGMEDIUM>?, fRelease: WindowsBool) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetData(pointer, pformatetc, pmedium, fRelease)
             try check(status)
+            return status
         }
 
         /// Calls `EnumFormatEtc`.
@@ -107,21 +117,27 @@ extension COM {
         }
 
         /// Calls `DAdvise`.
-        package func dAdvise(pformatetc: UnsafeMutablePointer<FORMATETC>?, advf: UInt32, advSink: UnsafeMutablePointer<IAdviseSink>?, pdwConnection: UnsafeMutablePointer<UInt32>?) throws(WindowsError) {
+        @discardableResult
+        package func dAdvise(pformatetc: UnsafeMutablePointer<FORMATETC>?, advf: UInt32, advSink: UnsafeMutablePointer<IAdviseSink>?, pdwConnection: UnsafeMutablePointer<UInt32>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.DAdvise(pointer, pformatetc, advf, advSink, pdwConnection)
             try check(status)
+            return status
         }
 
         /// Calls `DUnadvise`.
-        package func dUnadvise(dwConnection: UInt32) throws(WindowsError) {
+        @discardableResult
+        package func dUnadvise(dwConnection: UInt32) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.DUnadvise(pointer, dwConnection)
             try check(status)
+            return status
         }
 
         /// Calls `EnumDAdvise`.
-        package func enumDAdvise(ppenumAdvise: UnsafeMutablePointer<UnsafeMutablePointer<IEnumSTATDATA>?>?) throws(WindowsError) {
+        @discardableResult
+        package func enumDAdvise(ppenumAdvise: UnsafeMutablePointer<UnsafeMutablePointer<IEnumSTATDATA>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.EnumDAdvise(pointer, ppenumAdvise)
             try check(status)
+            return status
         }
     }
 }
@@ -147,21 +163,27 @@ extension COM {
         package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
 
         /// Calls `Next`.
-        package func next(celt: UInt32, rgelt: UnsafeMutablePointer<FORMATETC>?, pceltFetched: UnsafeMutablePointer<UInt32>?) throws(WindowsError) {
+        @discardableResult
+        package func next(celt: UInt32, rgelt: UnsafeMutablePointer<FORMATETC>?, pceltFetched: UnsafeMutablePointer<UInt32>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.Next(pointer, celt, rgelt, pceltFetched)
             try check(status)
+            return status
         }
 
         /// Calls `Skip`.
-        package func skip(celt: UInt32) throws(WindowsError) {
+        @discardableResult
+        package func skip(celt: UInt32) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.Skip(pointer, celt)
             try check(status)
+            return status
         }
 
         /// Calls `Reset`.
-        package func reset() throws(WindowsError) {
+        @discardableResult
+        package func reset() throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.Reset(pointer)
             try check(status)
+            return status
         }
 
         /// Calls `Clone`.
@@ -196,15 +218,19 @@ extension UIA {
         package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
 
         /// Calls `CompareElements`.
-        package func compareElements(el1: borrowing UIA.AutomationElement, el2: borrowing UIA.AutomationElement, areSame: UnsafeMutablePointer<WindowsBool>?) throws(WindowsError) {
+        @discardableResult
+        package func compareElements(el1: borrowing UIA.AutomationElement, el2: borrowing UIA.AutomationElement, areSame: UnsafeMutablePointer<WindowsBool>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.CompareElements(pointer, el1.pointer, el2.pointer, areSame)
             try check(status)
+            return status
         }
 
         /// Calls `CompareRuntimeIds`.
-        package func compareRuntimeIds(runtimeId1: UnsafeMutablePointer<SAFEARRAY>?, runtimeId2: UnsafeMutablePointer<SAFEARRAY>?, areSame: UnsafeMutablePointer<WindowsBool>?) throws(WindowsError) {
+        @discardableResult
+        package func compareRuntimeIds(runtimeId1: UnsafeMutablePointer<SAFEARRAY>?, runtimeId2: UnsafeMutablePointer<SAFEARRAY>?, areSame: UnsafeMutablePointer<WindowsBool>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.CompareRuntimeIds(pointer, runtimeId1, runtimeId2, areSame)
             try check(status)
+            return status
         }
 
         /// Calls `GetRootElement`.
@@ -343,9 +369,11 @@ extension UIA {
         }
 
         /// Calls `CreateCacheRequest`.
-        package func createCacheRequest(cacheRequest: UnsafeMutablePointer<UnsafeMutablePointer<IUIAutomationCacheRequest>?>?) throws(WindowsError) {
+        @discardableResult
+        package func createCacheRequest(cacheRequest: UnsafeMutablePointer<UnsafeMutablePointer<IUIAutomationCacheRequest>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.CreateCacheRequest(pointer, cacheRequest)
             try check(status)
+            return status
         }
 
         /// Calls `CreateTrueCondition`.
@@ -448,147 +476,195 @@ extension UIA {
         }
 
         /// Calls `AddAutomationEventHandler`.
-        package func addAutomationEventHandler(eventId: Int32, element: borrowing UIA.AutomationElement, scope: TreeScope, cacheRequest: UnsafeMutablePointer<IUIAutomationCacheRequest>?, handler: UnsafeMutablePointer<IUIAutomationEventHandler>?) throws(WindowsError) {
+        @discardableResult
+        package func addAutomationEventHandler(eventId: Int32, element: borrowing UIA.AutomationElement, scope: TreeScope, cacheRequest: UnsafeMutablePointer<IUIAutomationCacheRequest>?, handler: UnsafeMutablePointer<IUIAutomationEventHandler>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.AddAutomationEventHandler(pointer, eventId, element.pointer, scope, cacheRequest, handler)
             try check(status)
+            return status
         }
 
         /// Calls `RemoveAutomationEventHandler`.
-        package func removeAutomationEventHandler(eventId: Int32, element: borrowing UIA.AutomationElement, handler: UnsafeMutablePointer<IUIAutomationEventHandler>?) throws(WindowsError) {
+        @discardableResult
+        package func removeAutomationEventHandler(eventId: Int32, element: borrowing UIA.AutomationElement, handler: UnsafeMutablePointer<IUIAutomationEventHandler>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.RemoveAutomationEventHandler(pointer, eventId, element.pointer, handler)
             try check(status)
+            return status
         }
 
         /// Calls `AddPropertyChangedEventHandlerNativeArray`.
-        package func addPropertyChangedEventHandlerNativeArray(element: borrowing UIA.AutomationElement, scope: TreeScope, cacheRequest: UnsafeMutablePointer<IUIAutomationCacheRequest>?, handler: UnsafeMutablePointer<IUIAutomationPropertyChangedEventHandler>?, propertyArray: UnsafeMutablePointer<Int32>?, propertyCount: Int32) throws(WindowsError) {
+        @discardableResult
+        package func addPropertyChangedEventHandlerNativeArray(element: borrowing UIA.AutomationElement, scope: TreeScope, cacheRequest: UnsafeMutablePointer<IUIAutomationCacheRequest>?, handler: UnsafeMutablePointer<IUIAutomationPropertyChangedEventHandler>?, propertyArray: UnsafeMutablePointer<Int32>?, propertyCount: Int32) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.AddPropertyChangedEventHandlerNativeArray(pointer, element.pointer, scope, cacheRequest, handler, propertyArray, propertyCount)
             try check(status)
+            return status
         }
 
         /// Calls `AddPropertyChangedEventHandler`.
-        package func addPropertyChangedEventHandler(element: borrowing UIA.AutomationElement, scope: TreeScope, cacheRequest: UnsafeMutablePointer<IUIAutomationCacheRequest>?, handler: UnsafeMutablePointer<IUIAutomationPropertyChangedEventHandler>?, propertyArray: UnsafeMutablePointer<SAFEARRAY>?) throws(WindowsError) {
+        @discardableResult
+        package func addPropertyChangedEventHandler(element: borrowing UIA.AutomationElement, scope: TreeScope, cacheRequest: UnsafeMutablePointer<IUIAutomationCacheRequest>?, handler: UnsafeMutablePointer<IUIAutomationPropertyChangedEventHandler>?, propertyArray: UnsafeMutablePointer<SAFEARRAY>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.AddPropertyChangedEventHandler(pointer, element.pointer, scope, cacheRequest, handler, propertyArray)
             try check(status)
+            return status
         }
 
         /// Calls `RemovePropertyChangedEventHandler`.
-        package func removePropertyChangedEventHandler(element: borrowing UIA.AutomationElement, handler: UnsafeMutablePointer<IUIAutomationPropertyChangedEventHandler>?) throws(WindowsError) {
+        @discardableResult
+        package func removePropertyChangedEventHandler(element: borrowing UIA.AutomationElement, handler: UnsafeMutablePointer<IUIAutomationPropertyChangedEventHandler>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.RemovePropertyChangedEventHandler(pointer, element.pointer, handler)
             try check(status)
+            return status
         }
 
         /// Calls `AddStructureChangedEventHandler`.
-        package func addStructureChangedEventHandler(element: borrowing UIA.AutomationElement, scope: TreeScope, cacheRequest: UnsafeMutablePointer<IUIAutomationCacheRequest>?, handler: UnsafeMutablePointer<IUIAutomationStructureChangedEventHandler>?) throws(WindowsError) {
+        @discardableResult
+        package func addStructureChangedEventHandler(element: borrowing UIA.AutomationElement, scope: TreeScope, cacheRequest: UnsafeMutablePointer<IUIAutomationCacheRequest>?, handler: UnsafeMutablePointer<IUIAutomationStructureChangedEventHandler>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.AddStructureChangedEventHandler(pointer, element.pointer, scope, cacheRequest, handler)
             try check(status)
+            return status
         }
 
         /// Calls `RemoveStructureChangedEventHandler`.
-        package func removeStructureChangedEventHandler(element: borrowing UIA.AutomationElement, handler: UnsafeMutablePointer<IUIAutomationStructureChangedEventHandler>?) throws(WindowsError) {
+        @discardableResult
+        package func removeStructureChangedEventHandler(element: borrowing UIA.AutomationElement, handler: UnsafeMutablePointer<IUIAutomationStructureChangedEventHandler>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.RemoveStructureChangedEventHandler(pointer, element.pointer, handler)
             try check(status)
+            return status
         }
 
         /// Calls `AddFocusChangedEventHandler`.
-        package func addFocusChangedEventHandler(cacheRequest: UnsafeMutablePointer<IUIAutomationCacheRequest>?, handler: UnsafeMutablePointer<IUIAutomationFocusChangedEventHandler>?) throws(WindowsError) {
+        @discardableResult
+        package func addFocusChangedEventHandler(cacheRequest: UnsafeMutablePointer<IUIAutomationCacheRequest>?, handler: UnsafeMutablePointer<IUIAutomationFocusChangedEventHandler>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.AddFocusChangedEventHandler(pointer, cacheRequest, handler)
             try check(status)
+            return status
         }
 
         /// Calls `RemoveFocusChangedEventHandler`.
-        package func removeFocusChangedEventHandler(handler: UnsafeMutablePointer<IUIAutomationFocusChangedEventHandler>?) throws(WindowsError) {
+        @discardableResult
+        package func removeFocusChangedEventHandler(handler: UnsafeMutablePointer<IUIAutomationFocusChangedEventHandler>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.RemoveFocusChangedEventHandler(pointer, handler)
             try check(status)
+            return status
         }
 
         /// Calls `RemoveAllEventHandlers`.
-        package func removeAllEventHandlers() throws(WindowsError) {
+        @discardableResult
+        package func removeAllEventHandlers() throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.RemoveAllEventHandlers(pointer)
             try check(status)
+            return status
         }
 
         /// Calls `IntNativeArrayToSafeArray`.
-        package func intNativeArrayToSafeArray(array: UnsafeMutablePointer<Int32>?, arrayCount: Int32, safeArray: UnsafeMutablePointer<UnsafeMutablePointer<SAFEARRAY>?>?) throws(WindowsError) {
+        @discardableResult
+        package func intNativeArrayToSafeArray(array: UnsafeMutablePointer<Int32>?, arrayCount: Int32, safeArray: UnsafeMutablePointer<UnsafeMutablePointer<SAFEARRAY>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.IntNativeArrayToSafeArray(pointer, array, arrayCount, safeArray)
             try check(status)
+            return status
         }
 
         /// Calls `IntSafeArrayToNativeArray`.
-        package func intSafeArrayToNativeArray(intArray: UnsafeMutablePointer<SAFEARRAY>?, array: UnsafeMutablePointer<UnsafeMutablePointer<Int32>?>?, arrayCount: UnsafeMutablePointer<Int32>?) throws(WindowsError) {
+        @discardableResult
+        package func intSafeArrayToNativeArray(intArray: UnsafeMutablePointer<SAFEARRAY>?, array: UnsafeMutablePointer<UnsafeMutablePointer<Int32>?>?, arrayCount: UnsafeMutablePointer<Int32>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.IntSafeArrayToNativeArray(pointer, intArray, array, arrayCount)
             try check(status)
+            return status
         }
 
         /// Calls `RectToVariant`.
-        package func rectToVariant(rc: RECT, `var`: UnsafeMutablePointer<VARIANT>?) throws(WindowsError) {
+        @discardableResult
+        package func rectToVariant(rc: RECT, `var`: UnsafeMutablePointer<VARIANT>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.RectToVariant(pointer, rc, `var`)
             try check(status)
+            return status
         }
 
         /// Calls `VariantToRect`.
-        package func variantToRect(`var`: VARIANT, rc: UnsafeMutablePointer<RECT>?) throws(WindowsError) {
+        @discardableResult
+        package func variantToRect(`var`: VARIANT, rc: UnsafeMutablePointer<RECT>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.VariantToRect(pointer, `var`, rc)
             try check(status)
+            return status
         }
 
         /// Calls `SafeArrayToRectNativeArray`.
-        package func safeArrayToRectNativeArray(rects: UnsafeMutablePointer<SAFEARRAY>?, rectArray: UnsafeMutablePointer<UnsafeMutablePointer<RECT>?>?, rectArrayCount: UnsafeMutablePointer<Int32>?) throws(WindowsError) {
+        @discardableResult
+        package func safeArrayToRectNativeArray(rects: UnsafeMutablePointer<SAFEARRAY>?, rectArray: UnsafeMutablePointer<UnsafeMutablePointer<RECT>?>?, rectArrayCount: UnsafeMutablePointer<Int32>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SafeArrayToRectNativeArray(pointer, rects, rectArray, rectArrayCount)
             try check(status)
+            return status
         }
 
         /// Calls `CreateProxyFactoryEntry`.
-        package func createProxyFactoryEntry(factory: UnsafeMutablePointer<IUIAutomationProxyFactory>?, factoryEntry: UnsafeMutablePointer<UnsafeMutablePointer<IUIAutomationProxyFactoryEntry>?>?) throws(WindowsError) {
+        @discardableResult
+        package func createProxyFactoryEntry(factory: UnsafeMutablePointer<IUIAutomationProxyFactory>?, factoryEntry: UnsafeMutablePointer<UnsafeMutablePointer<IUIAutomationProxyFactoryEntry>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.CreateProxyFactoryEntry(pointer, factory, factoryEntry)
             try check(status)
+            return status
         }
 
         /// Calls `get_ProxyFactoryMapping`.
-        package func get_ProxyFactoryMapping(factoryMapping: UnsafeMutablePointer<UnsafeMutablePointer<IUIAutomationProxyFactoryMapping>?>?) throws(WindowsError) {
+        @discardableResult
+        package func get_ProxyFactoryMapping(factoryMapping: UnsafeMutablePointer<UnsafeMutablePointer<IUIAutomationProxyFactoryMapping>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_ProxyFactoryMapping(pointer, factoryMapping)
             try check(status)
+            return status
         }
 
         /// Calls `GetPropertyProgrammaticName`.
-        package func getPropertyProgrammaticName(property: Int32, name: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) {
+        @discardableResult
+        package func getPropertyProgrammaticName(property: Int32, name: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetPropertyProgrammaticName(pointer, property, name)
             try check(status)
+            return status
         }
 
         /// Calls `GetPatternProgrammaticName`.
-        package func getPatternProgrammaticName(pattern: Int32, name: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) {
+        @discardableResult
+        package func getPatternProgrammaticName(pattern: Int32, name: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetPatternProgrammaticName(pointer, pattern, name)
             try check(status)
+            return status
         }
 
         /// Calls `PollForPotentialSupportedPatterns`.
-        package func pollForPotentialSupportedPatterns(element: borrowing UIA.AutomationElement, patternIds: UnsafeMutablePointer<UnsafeMutablePointer<SAFEARRAY>?>?, patternNames: UnsafeMutablePointer<UnsafeMutablePointer<SAFEARRAY>?>?) throws(WindowsError) {
+        @discardableResult
+        package func pollForPotentialSupportedPatterns(element: borrowing UIA.AutomationElement, patternIds: UnsafeMutablePointer<UnsafeMutablePointer<SAFEARRAY>?>?, patternNames: UnsafeMutablePointer<UnsafeMutablePointer<SAFEARRAY>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.PollForPotentialSupportedPatterns(pointer, element.pointer, patternIds, patternNames)
             try check(status)
+            return status
         }
 
         /// Calls `PollForPotentialSupportedProperties`.
-        package func pollForPotentialSupportedProperties(element: borrowing UIA.AutomationElement, propertyIds: UnsafeMutablePointer<UnsafeMutablePointer<SAFEARRAY>?>?, propertyNames: UnsafeMutablePointer<UnsafeMutablePointer<SAFEARRAY>?>?) throws(WindowsError) {
+        @discardableResult
+        package func pollForPotentialSupportedProperties(element: borrowing UIA.AutomationElement, propertyIds: UnsafeMutablePointer<UnsafeMutablePointer<SAFEARRAY>?>?, propertyNames: UnsafeMutablePointer<UnsafeMutablePointer<SAFEARRAY>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.PollForPotentialSupportedProperties(pointer, element.pointer, propertyIds, propertyNames)
             try check(status)
+            return status
         }
 
         /// Calls `CheckNotSupported`.
-        package func checkNotSupported(value: VARIANT, isNotSupported: UnsafeMutablePointer<WindowsBool>?) throws(WindowsError) {
+        @discardableResult
+        package func checkNotSupported(value: VARIANT, isNotSupported: UnsafeMutablePointer<WindowsBool>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.CheckNotSupported(pointer, value, isNotSupported)
             try check(status)
+            return status
         }
 
         /// Calls `get_ReservedNotSupportedValue`.
-        package func get_ReservedNotSupportedValue(notSupportedValue: UnsafeMutablePointer<UnsafeMutablePointer<IUnknown>?>?) throws(WindowsError) {
+        @discardableResult
+        package func get_ReservedNotSupportedValue(notSupportedValue: UnsafeMutablePointer<UnsafeMutablePointer<IUnknown>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_ReservedNotSupportedValue(pointer, notSupportedValue)
             try check(status)
+            return status
         }
 
         /// Calls `get_ReservedMixedAttributeValue`.
-        package func get_ReservedMixedAttributeValue(mixedAttributeValue: UnsafeMutablePointer<UnsafeMutablePointer<IUnknown>?>?) throws(WindowsError) {
+        @discardableResult
+        package func get_ReservedMixedAttributeValue(mixedAttributeValue: UnsafeMutablePointer<UnsafeMutablePointer<IUnknown>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_ReservedMixedAttributeValue(pointer, mixedAttributeValue)
             try check(status)
+            return status
         }
 
         /// Calls `ElementFromIAccessible`.
@@ -632,15 +708,19 @@ extension UIA {
         package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
 
         /// Calls `SetFocus`.
-        package func setFocus() throws(WindowsError) {
+        @discardableResult
+        package func setFocus() throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.SetFocus(pointer)
             try check(status)
+            return status
         }
 
         /// Calls `GetRuntimeId`.
-        package func getRuntimeId(runtimeId: UnsafeMutablePointer<UnsafeMutablePointer<SAFEARRAY>?>?) throws(WindowsError) {
+        @discardableResult
+        package func getRuntimeId(runtimeId: UnsafeMutablePointer<UnsafeMutablePointer<SAFEARRAY>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetRuntimeId(pointer, runtimeId)
             try check(status)
+            return status
         }
 
         /// Calls `FindFirst`.
@@ -653,9 +733,11 @@ extension UIA {
         }
 
         /// Calls `FindAll`.
-        package func findAll(scope: TreeScope, condition: borrowing UIA.AutomationCondition, found: UnsafeMutablePointer<UnsafeMutablePointer<IUIAutomationElementArray>?>?) throws(WindowsError) {
+        @discardableResult
+        package func findAll(scope: TreeScope, condition: borrowing UIA.AutomationCondition, found: UnsafeMutablePointer<UnsafeMutablePointer<IUIAutomationElementArray>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.FindAll(pointer, scope, condition.pointer, found)
             try check(status)
+            return status
         }
 
         /// Calls `FindFirstBuildCache`.
@@ -668,9 +750,11 @@ extension UIA {
         }
 
         /// Calls `FindAllBuildCache`.
-        package func findAllBuildCache(scope: TreeScope, condition: borrowing UIA.AutomationCondition, cacheRequest: UnsafeMutablePointer<IUIAutomationCacheRequest>?, found: UnsafeMutablePointer<UnsafeMutablePointer<IUIAutomationElementArray>?>?) throws(WindowsError) {
+        @discardableResult
+        package func findAllBuildCache(scope: TreeScope, condition: borrowing UIA.AutomationCondition, cacheRequest: UnsafeMutablePointer<IUIAutomationCacheRequest>?, found: UnsafeMutablePointer<UnsafeMutablePointer<IUIAutomationElementArray>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.FindAllBuildCache(pointer, scope, condition.pointer, cacheRequest, found)
             try check(status)
+            return status
         }
 
         /// Calls `BuildUpdatedCache`.
@@ -683,27 +767,35 @@ extension UIA {
         }
 
         /// Calls `GetCurrentPropertyValue`.
-        package func getCurrentPropertyValue(propertyId: Int32, retVal: UnsafeMutablePointer<VARIANT>?) throws(WindowsError) {
+        @discardableResult
+        package func getCurrentPropertyValue(propertyId: Int32, retVal: UnsafeMutablePointer<VARIANT>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetCurrentPropertyValue(pointer, propertyId, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `GetCurrentPropertyValueEx`.
-        package func getCurrentPropertyValueEx(propertyId: Int32, ignoreDefaultValue: WindowsBool, retVal: UnsafeMutablePointer<VARIANT>?) throws(WindowsError) {
+        @discardableResult
+        package func getCurrentPropertyValueEx(propertyId: Int32, ignoreDefaultValue: WindowsBool, retVal: UnsafeMutablePointer<VARIANT>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetCurrentPropertyValueEx(pointer, propertyId, ignoreDefaultValue, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `GetCachedPropertyValue`.
-        package func getCachedPropertyValue(propertyId: Int32, retVal: UnsafeMutablePointer<VARIANT>?) throws(WindowsError) {
+        @discardableResult
+        package func getCachedPropertyValue(propertyId: Int32, retVal: UnsafeMutablePointer<VARIANT>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetCachedPropertyValue(pointer, propertyId, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `GetCachedPropertyValueEx`.
-        package func getCachedPropertyValueEx(propertyId: Int32, ignoreDefaultValue: WindowsBool, retVal: UnsafeMutablePointer<VARIANT>?) throws(WindowsError) {
+        @discardableResult
+        package func getCachedPropertyValueEx(propertyId: Int32, ignoreDefaultValue: WindowsBool, retVal: UnsafeMutablePointer<VARIANT>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetCachedPropertyValueEx(pointer, propertyId, ignoreDefaultValue, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `GetCurrentPatternAs`.
@@ -725,15 +817,19 @@ extension UIA {
         }
 
         /// Calls `GetCurrentPattern`.
-        package func getCurrentPattern(patternId: Int32, patternObject: UnsafeMutablePointer<UnsafeMutablePointer<IUnknown>?>?) throws(WindowsError) {
+        @discardableResult
+        package func getCurrentPattern(patternId: Int32, patternObject: UnsafeMutablePointer<UnsafeMutablePointer<IUnknown>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetCurrentPattern(pointer, patternId, patternObject)
             try check(status)
+            return status
         }
 
         /// Calls `GetCachedPattern`.
-        package func getCachedPattern(patternId: Int32, patternObject: UnsafeMutablePointer<UnsafeMutablePointer<IUnknown>?>?) throws(WindowsError) {
+        @discardableResult
+        package func getCachedPattern(patternId: Int32, patternObject: UnsafeMutablePointer<UnsafeMutablePointer<IUnknown>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetCachedPattern(pointer, patternId, patternObject)
             try check(status)
+            return status
         }
 
         /// Calls `GetCachedParent`.
@@ -746,153 +842,203 @@ extension UIA {
         }
 
         /// Calls `GetCachedChildren`.
-        package func getCachedChildren(children: UnsafeMutablePointer<UnsafeMutablePointer<IUIAutomationElementArray>?>?) throws(WindowsError) {
+        @discardableResult
+        package func getCachedChildren(children: UnsafeMutablePointer<UnsafeMutablePointer<IUIAutomationElementArray>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetCachedChildren(pointer, children)
             try check(status)
+            return status
         }
 
         /// Calls `get_CurrentProcessId`.
-        package func get_CurrentProcessId(retVal: UnsafeMutablePointer<Int32>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CurrentProcessId(retVal: UnsafeMutablePointer<Int32>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CurrentProcessId(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CurrentControlType`.
-        package func get_CurrentControlType(retVal: UnsafeMutablePointer<Int32>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CurrentControlType(retVal: UnsafeMutablePointer<Int32>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CurrentControlType(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CurrentLocalizedControlType`.
-        package func get_CurrentLocalizedControlType(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CurrentLocalizedControlType(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CurrentLocalizedControlType(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CurrentName`.
-        package func get_CurrentName(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CurrentName(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CurrentName(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CurrentAcceleratorKey`.
-        package func get_CurrentAcceleratorKey(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CurrentAcceleratorKey(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CurrentAcceleratorKey(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CurrentAccessKey`.
-        package func get_CurrentAccessKey(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CurrentAccessKey(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CurrentAccessKey(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CurrentHasKeyboardFocus`.
-        package func get_CurrentHasKeyboardFocus(retVal: UnsafeMutablePointer<WindowsBool>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CurrentHasKeyboardFocus(retVal: UnsafeMutablePointer<WindowsBool>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CurrentHasKeyboardFocus(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CurrentIsKeyboardFocusable`.
-        package func get_CurrentIsKeyboardFocusable(retVal: UnsafeMutablePointer<WindowsBool>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CurrentIsKeyboardFocusable(retVal: UnsafeMutablePointer<WindowsBool>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CurrentIsKeyboardFocusable(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CurrentIsEnabled`.
-        package func get_CurrentIsEnabled(retVal: UnsafeMutablePointer<WindowsBool>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CurrentIsEnabled(retVal: UnsafeMutablePointer<WindowsBool>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CurrentIsEnabled(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CurrentAutomationId`.
-        package func get_CurrentAutomationId(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CurrentAutomationId(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CurrentAutomationId(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CurrentClassName`.
-        package func get_CurrentClassName(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CurrentClassName(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CurrentClassName(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CurrentHelpText`.
-        package func get_CurrentHelpText(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CurrentHelpText(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CurrentHelpText(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CurrentCulture`.
-        package func get_CurrentCulture(retVal: UnsafeMutablePointer<Int32>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CurrentCulture(retVal: UnsafeMutablePointer<Int32>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CurrentCulture(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CurrentIsControlElement`.
-        package func get_CurrentIsControlElement(retVal: UnsafeMutablePointer<WindowsBool>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CurrentIsControlElement(retVal: UnsafeMutablePointer<WindowsBool>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CurrentIsControlElement(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CurrentIsContentElement`.
-        package func get_CurrentIsContentElement(retVal: UnsafeMutablePointer<WindowsBool>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CurrentIsContentElement(retVal: UnsafeMutablePointer<WindowsBool>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CurrentIsContentElement(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CurrentIsPassword`.
-        package func get_CurrentIsPassword(retVal: UnsafeMutablePointer<WindowsBool>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CurrentIsPassword(retVal: UnsafeMutablePointer<WindowsBool>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CurrentIsPassword(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CurrentNativeWindowHandle`.
-        package func get_CurrentNativeWindowHandle(retVal: UnsafeMutablePointer<UIA_HWND?>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CurrentNativeWindowHandle(retVal: UnsafeMutablePointer<UIA_HWND?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CurrentNativeWindowHandle(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CurrentItemType`.
-        package func get_CurrentItemType(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CurrentItemType(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CurrentItemType(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CurrentIsOffscreen`.
-        package func get_CurrentIsOffscreen(retVal: UnsafeMutablePointer<WindowsBool>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CurrentIsOffscreen(retVal: UnsafeMutablePointer<WindowsBool>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CurrentIsOffscreen(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CurrentOrientation`.
-        package func get_CurrentOrientation(retVal: UnsafeMutablePointer<OrientationType>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CurrentOrientation(retVal: UnsafeMutablePointer<OrientationType>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CurrentOrientation(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CurrentFrameworkId`.
-        package func get_CurrentFrameworkId(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CurrentFrameworkId(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CurrentFrameworkId(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CurrentIsRequiredForForm`.
-        package func get_CurrentIsRequiredForForm(retVal: UnsafeMutablePointer<WindowsBool>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CurrentIsRequiredForForm(retVal: UnsafeMutablePointer<WindowsBool>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CurrentIsRequiredForForm(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CurrentItemStatus`.
-        package func get_CurrentItemStatus(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CurrentItemStatus(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CurrentItemStatus(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CurrentBoundingRectangle`.
-        package func get_CurrentBoundingRectangle(retVal: UnsafeMutablePointer<RECT>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CurrentBoundingRectangle(retVal: UnsafeMutablePointer<RECT>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CurrentBoundingRectangle(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CurrentLabeledBy`.
@@ -905,189 +1051,251 @@ extension UIA {
         }
 
         /// Calls `get_CurrentAriaRole`.
-        package func get_CurrentAriaRole(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CurrentAriaRole(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CurrentAriaRole(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CurrentAriaProperties`.
-        package func get_CurrentAriaProperties(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CurrentAriaProperties(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CurrentAriaProperties(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CurrentIsDataValidForForm`.
-        package func get_CurrentIsDataValidForForm(retVal: UnsafeMutablePointer<WindowsBool>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CurrentIsDataValidForForm(retVal: UnsafeMutablePointer<WindowsBool>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CurrentIsDataValidForForm(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CurrentControllerFor`.
-        package func get_CurrentControllerFor(retVal: UnsafeMutablePointer<UnsafeMutablePointer<IUIAutomationElementArray>?>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CurrentControllerFor(retVal: UnsafeMutablePointer<UnsafeMutablePointer<IUIAutomationElementArray>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CurrentControllerFor(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CurrentDescribedBy`.
-        package func get_CurrentDescribedBy(retVal: UnsafeMutablePointer<UnsafeMutablePointer<IUIAutomationElementArray>?>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CurrentDescribedBy(retVal: UnsafeMutablePointer<UnsafeMutablePointer<IUIAutomationElementArray>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CurrentDescribedBy(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CurrentFlowsTo`.
-        package func get_CurrentFlowsTo(retVal: UnsafeMutablePointer<UnsafeMutablePointer<IUIAutomationElementArray>?>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CurrentFlowsTo(retVal: UnsafeMutablePointer<UnsafeMutablePointer<IUIAutomationElementArray>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CurrentFlowsTo(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CurrentProviderDescription`.
-        package func get_CurrentProviderDescription(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CurrentProviderDescription(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CurrentProviderDescription(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CachedProcessId`.
-        package func get_CachedProcessId(retVal: UnsafeMutablePointer<Int32>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CachedProcessId(retVal: UnsafeMutablePointer<Int32>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CachedProcessId(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CachedControlType`.
-        package func get_CachedControlType(retVal: UnsafeMutablePointer<Int32>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CachedControlType(retVal: UnsafeMutablePointer<Int32>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CachedControlType(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CachedLocalizedControlType`.
-        package func get_CachedLocalizedControlType(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CachedLocalizedControlType(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CachedLocalizedControlType(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CachedName`.
-        package func get_CachedName(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CachedName(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CachedName(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CachedAcceleratorKey`.
-        package func get_CachedAcceleratorKey(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CachedAcceleratorKey(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CachedAcceleratorKey(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CachedAccessKey`.
-        package func get_CachedAccessKey(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CachedAccessKey(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CachedAccessKey(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CachedHasKeyboardFocus`.
-        package func get_CachedHasKeyboardFocus(retVal: UnsafeMutablePointer<WindowsBool>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CachedHasKeyboardFocus(retVal: UnsafeMutablePointer<WindowsBool>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CachedHasKeyboardFocus(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CachedIsKeyboardFocusable`.
-        package func get_CachedIsKeyboardFocusable(retVal: UnsafeMutablePointer<WindowsBool>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CachedIsKeyboardFocusable(retVal: UnsafeMutablePointer<WindowsBool>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CachedIsKeyboardFocusable(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CachedIsEnabled`.
-        package func get_CachedIsEnabled(retVal: UnsafeMutablePointer<WindowsBool>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CachedIsEnabled(retVal: UnsafeMutablePointer<WindowsBool>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CachedIsEnabled(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CachedAutomationId`.
-        package func get_CachedAutomationId(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CachedAutomationId(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CachedAutomationId(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CachedClassName`.
-        package func get_CachedClassName(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CachedClassName(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CachedClassName(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CachedHelpText`.
-        package func get_CachedHelpText(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CachedHelpText(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CachedHelpText(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CachedCulture`.
-        package func get_CachedCulture(retVal: UnsafeMutablePointer<Int32>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CachedCulture(retVal: UnsafeMutablePointer<Int32>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CachedCulture(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CachedIsControlElement`.
-        package func get_CachedIsControlElement(retVal: UnsafeMutablePointer<WindowsBool>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CachedIsControlElement(retVal: UnsafeMutablePointer<WindowsBool>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CachedIsControlElement(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CachedIsContentElement`.
-        package func get_CachedIsContentElement(retVal: UnsafeMutablePointer<WindowsBool>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CachedIsContentElement(retVal: UnsafeMutablePointer<WindowsBool>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CachedIsContentElement(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CachedIsPassword`.
-        package func get_CachedIsPassword(retVal: UnsafeMutablePointer<WindowsBool>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CachedIsPassword(retVal: UnsafeMutablePointer<WindowsBool>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CachedIsPassword(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CachedNativeWindowHandle`.
-        package func get_CachedNativeWindowHandle(retVal: UnsafeMutablePointer<UIA_HWND?>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CachedNativeWindowHandle(retVal: UnsafeMutablePointer<UIA_HWND?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CachedNativeWindowHandle(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CachedItemType`.
-        package func get_CachedItemType(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CachedItemType(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CachedItemType(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CachedIsOffscreen`.
-        package func get_CachedIsOffscreen(retVal: UnsafeMutablePointer<WindowsBool>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CachedIsOffscreen(retVal: UnsafeMutablePointer<WindowsBool>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CachedIsOffscreen(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CachedOrientation`.
-        package func get_CachedOrientation(retVal: UnsafeMutablePointer<OrientationType>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CachedOrientation(retVal: UnsafeMutablePointer<OrientationType>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CachedOrientation(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CachedFrameworkId`.
-        package func get_CachedFrameworkId(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CachedFrameworkId(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CachedFrameworkId(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CachedIsRequiredForForm`.
-        package func get_CachedIsRequiredForForm(retVal: UnsafeMutablePointer<WindowsBool>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CachedIsRequiredForForm(retVal: UnsafeMutablePointer<WindowsBool>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CachedIsRequiredForForm(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CachedItemStatus`.
-        package func get_CachedItemStatus(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CachedItemStatus(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CachedItemStatus(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CachedBoundingRectangle`.
-        package func get_CachedBoundingRectangle(retVal: UnsafeMutablePointer<RECT>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CachedBoundingRectangle(retVal: UnsafeMutablePointer<RECT>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CachedBoundingRectangle(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CachedLabeledBy`.
@@ -1100,51 +1308,67 @@ extension UIA {
         }
 
         /// Calls `get_CachedAriaRole`.
-        package func get_CachedAriaRole(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CachedAriaRole(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CachedAriaRole(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CachedAriaProperties`.
-        package func get_CachedAriaProperties(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CachedAriaProperties(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CachedAriaProperties(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CachedIsDataValidForForm`.
-        package func get_CachedIsDataValidForForm(retVal: UnsafeMutablePointer<WindowsBool>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CachedIsDataValidForForm(retVal: UnsafeMutablePointer<WindowsBool>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CachedIsDataValidForForm(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CachedControllerFor`.
-        package func get_CachedControllerFor(retVal: UnsafeMutablePointer<UnsafeMutablePointer<IUIAutomationElementArray>?>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CachedControllerFor(retVal: UnsafeMutablePointer<UnsafeMutablePointer<IUIAutomationElementArray>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CachedControllerFor(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CachedDescribedBy`.
-        package func get_CachedDescribedBy(retVal: UnsafeMutablePointer<UnsafeMutablePointer<IUIAutomationElementArray>?>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CachedDescribedBy(retVal: UnsafeMutablePointer<UnsafeMutablePointer<IUIAutomationElementArray>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CachedDescribedBy(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CachedFlowsTo`.
-        package func get_CachedFlowsTo(retVal: UnsafeMutablePointer<UnsafeMutablePointer<IUIAutomationElementArray>?>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CachedFlowsTo(retVal: UnsafeMutablePointer<UnsafeMutablePointer<IUIAutomationElementArray>?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CachedFlowsTo(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `get_CachedProviderDescription`.
-        package func get_CachedProviderDescription(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) {
+        @discardableResult
+        package func get_CachedProviderDescription(retVal: UnsafeMutablePointer<BSTR?>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.get_CachedProviderDescription(pointer, retVal)
             try check(status)
+            return status
         }
 
         /// Calls `GetClickablePoint`.
-        package func getClickablePoint(clickable: UnsafeMutablePointer<POINT>?, gotClickable: UnsafeMutablePointer<WindowsBool>?) throws(WindowsError) {
+        @discardableResult
+        package func getClickablePoint(clickable: UnsafeMutablePointer<POINT>?, gotClickable: UnsafeMutablePointer<WindowsBool>?) throws(WindowsError) -> HRESULT {
             let status = unsafe pointer.pointee.lpVtbl.pointee.GetClickablePoint(pointer, clickable, gotClickable)
             try check(status)
+            return status
         }
     }
 }

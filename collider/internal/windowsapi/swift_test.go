@@ -59,8 +59,10 @@ func TestSwiftFollowsTheHeadersCallingRules(t *testing.T) {
 		// A lent pointer gains a reference of the owner's own.
 		"package init(retaining raw: UnsafeMutableRawPointer) {",
 		"GetDesc(pointer, &result)",
-		// An inherited method, called through the derived table.
-		"package func setName(name: PCWSTR?) throws(WindowsError) {",
+		// An inherited method, called through the derived table, that
+		// returns how it succeeded.
+		"@discardableResult\n        package func setName(name: PCWSTR?) throws(WindowsError) -> HRESULT {",
+		"            return status\n",
 		// A label taken keeps the parameter's prefix, or gains a number
 		// when it has none; BOOL is WinSDK's own type; a #define group
 		// passes as UINT.

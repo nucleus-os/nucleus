@@ -82,6 +82,13 @@ var Graphics = Set{
 		"Windows.Win32.Graphics.Dxgi.IDXGIAdapter4",
 		"Windows.Win32.Graphics.Dxgi.IDXGISwapChain4",
 	},
+	Constants: []string{
+		"Windows.Win32.Foundation.Apis.DXGI_STATUS_OCCLUDED",
+		"Windows.Win32.Graphics.Dxgi.Apis.DXGI_ERROR_DEVICE_REMOVED",
+		"Windows.Win32.Graphics.Dxgi.Apis.DXGI_ERROR_DEVICE_RESET",
+		"Windows.Win32.Graphics.Dxgi.Apis.DXGI_ERROR_DEVICE_HUNG",
+		"Windows.Win32.Graphics.Dxgi.Apis.DXGI_ERROR_INVALID_CALL",
+	},
 }
 
 // UI owns what a window's services exchange with other applications: UI

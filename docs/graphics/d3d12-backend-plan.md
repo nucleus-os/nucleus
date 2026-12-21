@@ -1,6 +1,6 @@
 # D3D12 backend plan
 
-Status: active. Phase 1 is complete; Phase 2 is next.
+Status: active. Phase 1 is complete; Phase 2 is in progress.
 [Graphics Phase 2](graphics-backend-architecture-plan.md#phase-2--qualify-two-complete-paths-on-one-host)
 runs this plan, and the first [Windows SDK slice](../platforms/windows/windows-vulkan-app-host-plan.md#phase-5--ship-the-windows-sdk-slice)
 waits for it. The [Linux experiments](native-render-qualification.md#windows-graphics-experiments)
@@ -82,12 +82,42 @@ alive through completion.
 
 ## Phase 2 — Qualify Win32 presentation
 
+Status: in progress. Presentation passes under Proton; the hosted WARP run
+with the debug layer is outstanding.
+
 Bind a swapchain to a host window generation. Track output format,
 color space, scale, occlusion and zero size. Reacquire the current buffer,
 transition to present and distinguish submission, presentation status
 and measured visibility. Retire all references before resize or replacement.
 Prove pacing, loss, resize and teardown on Windows with validation enabled.
 Keep offscreen execution independent of Win32.
+
+### Progress
+
+- `D3D12Device.makeSurface` binds a DXGI flip-discard swap chain of three
+  BGRA8 buffers, drawn through sRGB views in the sRGB colour space, to a
+  window and the host's generation of it; a new generation replaces the
+  surface. `acquireSurface(generation:)` waits on DXGI's frame latency
+  object, two frames deep, and hands out the current buffer, or none for
+  another generation, a window with no pixels, an occluded window until
+  a test present finds it showing, or a lost surface. The frame moves the
+  buffer to the present state and presents it at one vertical blank.
+- `resizeSurface` and `releaseSurface` wait for the work that used the
+  buffers and require each to be the last reference before DXGI resizes
+  or releases the swap chain. `D3D12PresentationStatus` counts frames
+  submitted, accepted for a showing window, accepted while occluded, and
+  displayed as the swap chain's statistics measure them, and records the
+  loss that stopped presentation.
+- An opt-in debug layer validates every call; its errors fail the checks.
+- `test.d3d12.proton.linux-x86_64` presents the triangle scene to a popup
+  window on the RTX 4090 under VKD3D-Proton: the image DXGI was given
+  matches the geometry pixel for pixel; it follows three resizes; a window
+  with no pixels takes no image and presentation resumes after
+  minimizing; sixty frames each wait on the latency object and DXGI
+  accepts every one; a replaced generation gets no image, and released
+  surfaces free the window and device. `test.GPUD3D12Tests.windows-x86_64`
+  runs the same checks on WARP with the debug layer, and device removal
+  while presenting.
 
 ## Phase 3 — Decide the UI drawing path
 

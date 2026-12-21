@@ -35,27 +35,44 @@ public struct D3D12Device: RenderDevice, ~Copyable {
     var buffers: [BufferHandle: Buffer] = [:]
     var targets: [TextureHandle: Target] = [:]
     var pipelines: [RenderPipelineHandle: Pipeline] = [:]
+    var surface: Surface?
+    /// The debug layer's messages, when the device validates its calls.
+    let messages: D3D12.InfoQueue?
 
     /// Open `adapter`. Each uniform binding supplies its byte count. Storage
     /// buffers extend from the bound offset to the buffer end. Uniform
-    /// offsets are multiples of 256 bytes and storage offsets of 16.
+    /// offsets are multiples of 256 bytes and storage offsets of 16. With
+    /// `validation`, Direct3D 12's debug layer checks every call the device
+    /// makes, and opening fails where the layer is not installed.
     public init(
         adapter: D3D12Adapter = .highPerformance, shaders: [String: [UInt8]],
-        uniformBuffers: [Int: Int], storageBuffers: Set<Int>
+        uniformBuffers: [Int: Int], storageBuffers: Set<Int>, validation: Bool = false
     ) throws(GPUError) {
         let slots = storageBuffers.union(uniformBuffers.keys)
         guard storageBuffers.isDisjoint(with: uniformBuffers.keys),
             slots.allSatisfy({ (0..<ArgumentTable.bufferSlots).contains($0) }),
             uniformBuffers.values.allSatisfy({ (1...65536).contains($0) })
         else { throw .invalidResource }
+        if validation { try enableDebugLayer() }
         var name = ""
         let device = try open(adapter, name: &name)
+        let messages: D3D12.InfoQueue?
+        if validation {
+            do {
+                messages = try device.query()
+            } catch {
+                throw .deviceUnavailable("Direct3D 12 debug layer messages: \(error)")
+            }
+        } else {
+            messages = nil
+        }
         try requireShaderModel6(device)
         // Every step that can throw runs before a stored property is set.
         let context = try Context(device)
         let queue = try Queue(context)
         self.context = context
         self.queue = queue
+        self.messages = messages
         adapterName = name
         self.shaders = shaders
         uniforms = uniformBuffers
@@ -68,7 +85,7 @@ public struct D3D12Device: RenderDevice, ~Copyable {
         return next
     }
 
-    private mutating func register<K: GPUResourceKind>() -> GPUHandle<K> {
+    mutating func register<K: GPUResourceKind>() -> GPUHandle<K> {
         let next = nextIdentity()
         return GPUHandle(index: UInt32(truncatingIfNeeded: next), generation: next)
     }
@@ -170,7 +187,7 @@ public struct D3D12Device: RenderDevice, ~Copyable {
     }
 
     /// Submit the recorded work.
-    public mutating func endFrame() { queue.submit() }
+    public mutating func endFrame() { finishFrame() }
 
     /// Wait for outstanding submissions and reclaim retired resources.
     public mutating func waitIdle() {
@@ -205,6 +222,42 @@ public struct D3D12Device: RenderDevice, ~Copyable {
     /// or not.
     package var resourceCount: Int { buffers.count + targets.count + pipelines.count }
 
+    /// The errors the debug layer reported since the last call, oldest
+    /// first; empty without validation.
+    package func validationErrors() -> [String] {
+        switch messages {
+        case .some(let messages): validationErrors(messages)
+        case .none: []
+        }
+    }
+
+    private func validationErrors(_ messages: borrowing D3D12.InfoQueue) -> [String] {
+        var errors: [String] = []
+        for index in 0..<messages.getNumStoredMessages() {
+            var length: UInt64 = 0
+            guard
+                (try? unsafe messages.getMessage(
+                    messageIndex: index, message: nil, messageByteLength: &length)) != nil
+            else { continue }
+            let storage = unsafe UnsafeMutableRawPointer.allocate(
+                byteCount: Int(length), alignment: MemoryLayout<D3D12_MESSAGE>.alignment)
+            defer { unsafe storage.deallocate() }
+            let message = unsafe storage.bindMemory(to: D3D12_MESSAGE.self, capacity: 1)
+            guard
+                (try? unsafe messages.getMessage(
+                    messageIndex: index, message: message, messageByteLength: &length)) != nil
+            else { continue }
+            let severity = unsafe message.pointee.Severity
+            guard
+                severity == D3D12_MESSAGE_SEVERITY_ERROR
+                    || severity == D3D12_MESSAGE_SEVERITY_CORRUPTION
+            else { continue }
+            errors.append(unsafe String(cString: message.pointee.pDescription))
+        }
+        messages.clearStoredMessages()
+        return errors
+    }
+
     /// Copies a color target's pixels out once the work drawn to it has
     /// completed: rows top first, each `width` pixels of the target's
     /// format, tightly packed. Call it between frames.
@@ -213,12 +266,39 @@ public struct D3D12Device: RenderDevice, ~Copyable {
             throw .invalidResource
         }
         if let removal { throw removal }
-        let row = target.width * target.format.bytesPerPixel
-        // D3D12_TEXTURE_DATA_PITCH_ALIGNMENT
-        let pitch = (row + 255) & ~255
-        let readback: D3D12.Resource
+        queue.begin()
+        let readback: Readback
         do {
-            readback = unsafe try context.device.createCommittedResource(
+            readback = try Readback(target, queue: queue)
+        } catch {
+            queue.submit()
+            throw error
+        }
+        queue.submit()
+        queue.waitForSubmittedWork()
+        if let removal { throw removal }
+        return try readback.pixels()
+    }
+}
+
+/// A copy of a color target's pixels into memory the CPU reads, recorded
+/// into the frame open on `queue`. The pixels are there once that frame
+/// completes.
+final class Readback {
+    let buffer: D3D12.Resource
+    let width: Int
+    let height: Int
+    let row: Int
+    let pitch: Int
+
+    init(_ target: Target, queue: Queue) throws(GPUError) {
+        width = target.width
+        height = target.height
+        row = target.width * target.format.bytesPerPixel
+        // D3D12_TEXTURE_DATA_PITCH_ALIGNMENT
+        pitch = (row + 255) & ~255
+        do {
+            buffer = unsafe try queue.context.device.createCommittedResource(
                 heapProperties: D3D12_HEAP_PROPERTIES(D3D12_HEAP_TYPE_READBACK),
                 heapFlags: D3D12_HEAP_FLAG_NONE,
                 desc: .buffer(pitch * target.height, flags: D3D12_RESOURCE_FLAG_NONE),
@@ -226,17 +306,16 @@ public struct D3D12Device: RenderDevice, ~Copyable {
         } catch {
             throw .allocationFailed(label: "readback", bytes: pitch * target.height)
         }
-        queue.begin()
         queue.use(target)
         let restore = target.state
         queue.transition(target, to: D3D12_RESOURCE_STATE_COPY_SOURCE)
         var destination = unsafe D3D12_TEXTURE_COPY_LOCATION()
-        unsafe destination.pResource = readback.pointer
+        unsafe destination.pResource = buffer.pointer
         unsafe destination.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT
         unsafe destination.PlacedFootprint = D3D12_PLACED_SUBRESOURCE_FOOTPRINT(
             Offset: 0,
             Footprint: D3D12_SUBRESOURCE_FOOTPRINT(
-                Format: target.format.target, Width: UInt32(target.width),
+                Format: target.stored, Width: UInt32(target.width),
                 Height: UInt32(target.height),
                 Depth: 1, RowPitch: UInt32(pitch)))
         var source = unsafe D3D12_TEXTURE_COPY_LOCATION()
@@ -248,26 +327,41 @@ public struct D3D12Device: RenderDevice, ~Copyable {
                 dst: destination, dstX: 0, dstY: 0, dstZ: 0, src: source, srcBox: nil)
         }
         queue.transition(target, to: restore)
-        queue.submit()
-        queue.waitForSubmittedWork()
-        if let removal { throw removal }
+    }
+
+    /// The copied rows, top first and tightly packed. Call it once the
+    /// frame that recorded the copy has completed.
+    func pixels() throws(GPUError) -> [UInt8] {
         var mapped: UnsafeMutableRawPointer?
-        var range = D3D12_RANGE(Begin: 0, End: UInt64(pitch * target.height))
+        var range = D3D12_RANGE(Begin: 0, End: UInt64(pitch * height))
         do {
-            try unsafe readback.map(subresource: 0, readRange: &range, data: &mapped)
+            try unsafe buffer.map(subresource: 0, readRange: &range, data: &mapped)
         } catch {
             throw .deviceUnavailable("Map readback: \(error)")
         }
-        var pixels = [UInt8](repeating: 0, count: row * target.height)
+        var pixels = [UInt8](repeating: 0, count: row * height)
         pixels.withUnsafeMutableBytes { pixels in
-            for y in 0..<target.height {
+            for y in 0..<height {
                 unsafe (pixels.baseAddress! + y * row).copyMemory(
                     from: mapped! + y * pitch, byteCount: row)
             }
         }
         var written = D3D12_RANGE(Begin: 0, End: 0)
-        unsafe readback.unmap(subresource: 0, writtenRange: &written)
+        unsafe buffer.unmap(subresource: 0, writtenRange: &written)
         return pixels
+    }
+}
+
+/// Turns on Direct3D 12's debug layer for the devices the process opens next.
+private func enableDebugLayer() throws(GPUError) {
+    do {
+        var iid = D3D12.Debug.iid
+        var created: UnsafeMutableRawPointer? = nil
+        try check(unsafe D3D12GetDebugInterface(&iid, &created))
+        let debug = unsafe D3D12.Debug(owning: created!)
+        debug.enableDebugLayer()
+    } catch {
+        throw .deviceUnavailable("Direct3D 12 debug layer: \(error)")
     }
 }
 
