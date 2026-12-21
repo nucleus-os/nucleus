@@ -698,19 +698,30 @@ the Vulkan image, acquire wait and attachment release. The caller owns
 borrowed descriptors. The Vulkan import consumes one duplicate per
 distinct descriptor, including on failure. A Wayland buffer owns one
 identity for its immutable planes and layout and names the connection
-that made it. The Vulkan device keeps one import per live identity
-between attachments, starting with the import that proved the buffer at
-creation. Neither a descriptor number nor a surface or protocol ID
-identifies storage. Only imports past their last submission and copy,
-with no source left to admit another copy, can return to the idle set.
-A connection keeps at most sixteen idle imports and the device
-sixty-four; past either limit the least recently used one closes. The
-limits count imports, not bytes, because the protocol owner holds each
-live buffer's planes whether or not the device imported them. Once the
-client destroys a buffer and its last reader releases it, the protocol
-owner tells the renderer, which closes the idle import. Every attachment gets
-fresh Graphite content, acquire state and release ownership. Device
-teardown drops the idle set. Linux keeps its independent scanout reference
+that made it. Each device owner keeps what it made for a live identity:
+the Vulkan device one sampling import, starting with the import that
+proved the buffer at creation, and one capture import, and the DRM
+display one KMS framebuffer. Neither a descriptor number nor a surface
+or protocol ID identifies storage, and two buffer objects over one
+allocation each import it. Attachments of one buffer share its sampling
+import and the one Graphite image wrapped over it, because Graphite
+tracks the image's layout and queue family in that image. Each
+submission that samples a client image acquires it from the foreign
+queue family and returns it in `GENERAL`, so the client owns its pixels
+between submissions. Only imports past their last submission and copy,
+with no source left to admit another copy and no attachment holding
+them, return to the idle set. A connection keeps at most sixteen idle
+imports of each kind and the device sixty-four; past either limit the
+least recently used one closes. The limits count imports, not bytes,
+because the protocol owner holds each live buffer's planes whether or
+not the device imported them. Once the client destroys a buffer and its
+last reader releases it, the protocol owner tells the renderer, which
+closes its idle imports and framebuffer. A framebuffer the kernel
+refuses for the buffer's own layout (`EINVAL`, `ERANGE` or
+`EOPNOTSUPP`) stays refused for that identity; any other refusal is
+asked again at the next attachment. Every attachment gets a fresh
+content revision, acquire state and release ownership. Device teardown
+drops the idle sets. Linux keeps its independent scanout reference
 until plane replacement.
 Only a device with a client upload queue accepts CPU staging. Metal
 composes imported textures without either optional operation.
