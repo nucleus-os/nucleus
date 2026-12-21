@@ -45,8 +45,10 @@ without source-tree or host-toolchain reach-through.
 Run `collider test android-emulator.linux-x86_64` on Linux with KVM.
 The guest exercised the packaged arm64 app through startup, generated
 and handwritten JNI calls, surface presentation, touch, pause, resume
-and process recreation. Check the green center pixel in the guest and
-match the preferred timeline on both owners. Physical arm64 validation is deferred.
+and process recreation. Match the preferred timeline on both owners.
+Require a green center pixel at launch, blue after a tap on the same view,
+blue after pause and resume, then green again after replacing the view.
+Repeat after process restart. Physical arm64 validation is deferred.
 
 Require a key down and up during each independent hold, first after
 selection and then after registering the submission fence. The smoke
@@ -63,7 +65,7 @@ device, authorize ADB and set `NUCLEUS_TEST_ANDROID_SERIAL` to its serial.
 Run `collider test android-device.linux-x86_64` and confirm screen takeover.
 The lane requires `adb` on PATH, refuses an existing smoke package,
 injects touch and Home, and removes the package on exit. Inspect the
-green scene directly on the device. The physical lane takes no screenshots.
+scene changes directly on the device. The physical lane takes no screenshots.
 
 Boot a pinned headless Android 17 guest using KVM and a private ADB server.
 Check arm64 library loading and Vulkan before accepting any render result.

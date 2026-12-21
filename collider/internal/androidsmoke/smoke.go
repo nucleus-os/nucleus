@@ -3,7 +3,9 @@ package androidsmoke
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"image/color"
 	"image/png"
 	"os/exec"
 	"regexp"
@@ -13,6 +15,11 @@ import (
 )
 
 const app = "dev.nucleus.android.smoke"
+
+var (
+	initialScene  = color.RGBA{G: 255, A: 255}
+	selectedScene = color.RGBA{B: 255, A: 255}
+)
 
 func exercise(ctx context.Context, g guest, apk string) (result error) {
 	if _, err := g.run(ctx, "install", "--no-incremental", "-t", apk); err != nil {
@@ -31,14 +38,14 @@ func exercise(ctx context.Context, g guest, apk string) (result error) {
 		if err != nil {
 			return err
 		}
-		pid, err := g.run(ctx, "shell", "pidof", app)
-		if err != nil || pid == "" {
+		pid, err := g.awaitPID(ctx)
+		if err != nil {
 			return g.failure(ctx, fmt.Sprintf("application PID on launch %d (%s, pidof: %v)", pass+1, start, err))
 		}
 		if err := g.await(ctx, pid, "periodic .*keys=4,.*matched=true,posted=[1-9][0-9]*,failures=1,"); err != nil {
 			return err
 		}
-		if err := g.reference(ctx); err != nil {
+		if err := g.reference(ctx, initialScene); err != nil {
 			return err
 		}
 		window, err := g.run(ctx, "shell", "dumpsys", "window")
@@ -49,6 +56,9 @@ func exercise(ctx context.Context, g guest, apk string) (result error) {
 			return err
 		}
 		if err := g.await(ctx, pid, "touch .*touches=[1-9]"); err != nil {
+			return err
+		}
+		if err := g.reference(ctx, selectedScene); err != nil {
 			return err
 		}
 		if _, err := g.run(ctx, "shell", "input", "keyevent", "HOME"); err != nil {
@@ -63,7 +73,7 @@ func exercise(ctx context.Context, g guest, apk string) (result error) {
 		if err := g.awaitLog(ctx, pid, "fresh post after resume", resumed); err != nil {
 			return err
 		}
-		if err := g.reference(ctx); err != nil {
+		if err := g.reference(ctx, selectedScene); err != nil {
 			return err
 		}
 		if _, err := g.run(ctx, append(launch, "--activity-single-top", "--ez", "replace", "true")...); err != nil {
@@ -72,7 +82,7 @@ func exercise(ctx context.Context, g guest, apk string) (result error) {
 		if err := g.await(ctx, pid, "periodic replacements=1 .*keys=4,.*matched=true,posted=[1-9][0-9]*,failures=1,"); err != nil {
 			return err
 		}
-		if err := g.reference(ctx); err != nil {
+		if err := g.reference(ctx, initialScene); err != nil {
 			return err
 		}
 		if _, err := g.run(ctx, "shell", "am", "force-stop", app); err != nil {
@@ -80,6 +90,29 @@ func exercise(ctx context.Context, g guest, apk string) (result error) {
 		}
 	}
 	return nil
+}
+
+// A cold guest can report a successful am start -W before pidof sees
+// the process. Wait for that launch only. Once observed, the same PID
+// must serve every check until the explicit force-stop.
+func (g guest) awaitPID(ctx context.Context) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	for {
+		pid, err := g.run(ctx, "shell", "pidof", app)
+		if err == nil && pid != "" {
+			return pid, nil
+		}
+		var exit *exec.ExitError
+		if err != nil && (!errors.As(err, &exit) || exit.ExitCode() != 1) {
+			return "", err
+		}
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
 }
 
 func (g guest) await(ctx context.Context, pid, pattern string) error {
@@ -141,7 +174,7 @@ func resumed(logs string) bool {
 	return false
 }
 
-func (g guest) reference(ctx context.Context) error {
+func (g guest) reference(ctx context.Context, want color.RGBA) error {
 	if !strings.HasPrefix(g.serial, "emulator-") {
 		return nil // Never capture a physical device's screen.
 	}
@@ -158,13 +191,13 @@ func (g guest) reference(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		r, green, b, a := frame.At(frame.Bounds().Dx()/2, frame.Bounds().Dy()/2).RGBA()
-		if r == 0 && green == 65535 && b == 0 && a == 65535 {
+		got := color.RGBAModel.Convert(frame.At(frame.Bounds().Dx()/2, frame.Bounds().Dy()/2))
+		if got == want {
 			return nil
 		}
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("expected opaque green center, got %d %d %d %d", r, green, b, a)
+			return fmt.Errorf("expected center pixel %v, got %v", want, got)
 		case <-time.After(300 * time.Millisecond):
 		}
 	}

@@ -133,8 +133,10 @@ verification below.
    that never arrives without a loss report still needs a bound.
    The [application stages](graphics/render-concurrency-and-presentation-pipeline-plan.md#platform-clocks-and-application-connections)
    moved presentation off the UI thread on Linux, macOS and Android.
-   Include Windows in the combined owner checks. Physical Android
-   qualification is deferred.
+   The combined owner checks include Windows under Proton. Run
+   [native Swift Android hosting](platforms/android/android-render-stack-plan.md#phase-1--host-native-swift-applications)
+   through Phase 4 for changing scenes. Physical Android qualification
+   and NitroUI integration are deferred independently.
    Both tracks must pass the [Phase 3 gate](graphics/render-concurrency-and-presentation-pipeline-plan.md#phase-3-gate).
    The other
    controls in Phase 1 of [native render execution](graphics/native-render-execution-plan.md)
@@ -510,7 +512,10 @@ and the following work independent of each other.
 1. Complete [macOS Metal app host](platforms/macos/macos-metal-app-host-plan.md) Phase 8
    for application bundles.
 2. [Android Swift/Java end-to-end qualification](platforms/android/android-swift-java-qualification.md)
-3. [Android render stack](platforms/android/android-render-stack-plan.md)
+3. Complete [Android render stack](platforms/android/android-render-stack-plan.md)
+   Phases 1 through 4 with native Swift views, interactive emulator coverage,
+   lifecycle and changing-scene qualification. Keep Phase 5 device checks
+   deferred. NitroUI can reuse this host later.
 4. Complete Phases 8 and 9 of [render concurrency and presentation](graphics/render-concurrency-and-presentation-pipeline-plan.md).
    Open render Phase 8 with native render execution Phase 5.
    Qualify shared application draws on the expanded Android and desktop workloads

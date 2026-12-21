@@ -13,7 +13,7 @@ internal import RenderModel
     let window: UnsafeMutableRawPointer
     let width, height: Int32
     let cache: String?
-    let publication: ScenePublication
+    let wake = AndroidRenderWakeSink()
     let reference: Bool
 
     init(_ surface: SurfaceBinding, cache: String?, reference: Bool) {
@@ -23,23 +23,6 @@ internal import RenderModel
         height = surface.height
         self.cache = cache
         self.reference = reference
-        var tree = LayerTree()
-        if reference {
-            var transaction = Transaction(contextId: compositorContextId)
-            transaction.created = [
-                LayerCreated(
-                    nodeId: 1, kind: .container,
-                    anchorPoint: Point2D(x: 0, y: 0),
-                    bounds: Bounds(w: Float(width), h: Float(height)),
-                    visualStyle: VisualStyle(backgroundColor: .init(0, 1, 0, 1)))
-            ]
-            transaction.inserted = [LayerInserted(nodeId: 1, parentId: 0, index: 0)]
-            guard case .success = TransactionApplier.apply(transaction, to: &tree) else {
-                preconditionFailure("Invalid Android reference scene")
-            }
-        }
-        var source = RenderPublication()
-        publication = ScenePublication(scene: source.publish(&tree, revision: 1), elapsedNs: 0)
     }
 
     deinit { unsafe nucleus_android_window_release(window) }
@@ -50,6 +33,7 @@ private struct FrameRequest: Sendable {
     let generation: Int64
     let target: FrameTarget
     let lease: WindowLease
+    let publication: ScenePublication
     let probe: Bool
 }
 
@@ -71,6 +55,7 @@ package final class AndroidRenderChannel: Sendable {
     private struct State: Sendable {
         var generation: Int64 = 0
         var lease: WindowLease?
+        var publication: ScenePublication?
         var report = AndroidRenderReport()
         var reference = false
         var interruptFirstSubmission = false
@@ -140,31 +125,57 @@ package final class AndroidRenderChannel: Sendable {
         }
     }
 
-    func install(_ surface: SurfaceBinding, cache: String?) {
+    var usesReferenceScene: Bool { state.withLock { $0.reference } }
+
+    func install(
+        _ surface: SurfaceBinding, cache: String?, initial: (Bool) -> ScenePublication
+    ) {
+        precondition(nucleus_android_current_thread_id() == uiThread)
         guard unsafe surface.window != nil, surface.width > 0, surface.height > 0 else {
             revoke()
             state.withLock { $0.report.status = .no_surface }
             return
         }
-        let lease = WindowLease(surface, cache: cache, reference: state.withLock { $0.reference })
-        replace(lease)
+        let lease = WindowLease(surface, cache: cache, reference: usesReferenceScene)
+        replace(lease, initial(lease.reference))
     }
 
-    func delivered(_ target: FrameTarget) {
-        state.withLock { $0.report.uiTarget = target }
+    func delivered(_ target: FrameTarget) -> Int64 {
+        precondition(nucleus_android_current_thread_id() == uiThread)
+        return state.withLock {
+            $0.report.uiTarget = target
+            return $0.lease == nil ? 0 : $0.generation
+        }
     }
 
-    func revoke() { replace(nil) }
+    func publish(_ publication: ScenePublication, generation: Int64) {
+        precondition(nucleus_android_current_thread_id() == uiThread)
+        // Keep the displaced snapshot alive until the lock has been released.
+        let displaced = state.withLock { state -> (ScenePublication, AndroidRenderWakeSink)? in
+            guard state.generation == generation, let lease = state.lease,
+                let previous = state.publication,
+                previous.scene.revision < publication.scene.revision
+            else { return nil }
+            state.publication = publication
+            return (previous, lease.wake)
+        }
+        if let (previous, wake) = displaced {
+            withExtendedLifetime(previous) { wake.signalRenderWork() }
+        }
+    }
 
-    private func replace(_ lease: WindowLease?) {
+    func revoke() { replace(nil, nil) }
+
+    private func replace(_ lease: WindowLease?, _ publication: ScenePublication?) {
         precondition(nucleus_android_current_thread_id() == uiThread)
         let (previous, barrier) = state.withLock {
-            let old = $0.lease
+            let old = ($0.lease, $0.publication)
             let held = $0.barrier
             $0.barrier = nil
             $0.recordingChecked = false
             $0.generation += 1
             $0.lease = lease
+            $0.publication = publication
             if lease != nil { $0.report.status = .none }
             $0.report.target = nil
             $0.report.uiTarget = nil
@@ -174,12 +185,19 @@ package final class AndroidRenderChannel: Sendable {
         withExtendedLifetime(previous) {}
     }
 
+    fileprivate func wake(for generation: Int64) -> AndroidRenderWakeSink? {
+        state.withLock { $0.generation == generation ? $0.lease?.wake : nil }
+    }
+
     fileprivate func request(_ generation: Int64, target: FrameTarget) -> FrameRequest? {
         state.withLock {
-            guard generation == $0.generation, let lease = $0.lease else { return nil }
+            guard generation == $0.generation, let lease = $0.lease,
+                let publication = $0.publication
+            else { return nil }
             return FrameRequest(
                 id: $0.report.attempts + 1, generation: generation,
-                target: target, lease: lease, probe: $0.interruptFirstSubmission)
+                target: target, lease: lease, publication: publication,
+                probe: $0.interruptFirstSubmission)
         }
     }
 
@@ -212,7 +230,7 @@ package final class AndroidRenderOwner {
     private let thread = nucleus_android_current_thread_id()
     private let channel: AndroidRenderChannel
     private let generation: Int64
-    private let wake = AndroidRenderWakeSink()
+    private let wake: AndroidRenderWakeSink
     private let resources = SwiftResourceHost()
     private var engine: AndroidRenderEngine?
     private var retry = true
@@ -220,7 +238,8 @@ package final class AndroidRenderOwner {
 
     package init?(channel: AndroidRenderChannel, generation: Int64) {
         precondition(thread != channel.uiThread)
-        guard generation != 0, generation == channel.generation else { return nil }
+        guard let wake = channel.wake(for: generation) else { return nil }
+        self.wake = wake
         self.channel = channel
         self.generation = generation
     }
@@ -251,7 +270,7 @@ package final class AndroidRenderOwner {
             engine?.frame(
                 width: lease.width, height: lease.height,
                 generation: UInt64(generation), target: target.presentationNanoseconds,
-                publication: lease.publication,
+                publication: request.publication,
                 current: { [channel, generation] in channel.generation == generation },
                 acceptSubmission: { [channel, generation, probe = request.probe] in
                     if probe { channel.holdReferenceFrame(generation, submitted: true) }

@@ -155,10 +155,10 @@ one failure, device recreation and a visible green center pixel. This
 exercises the recovery path. A driver returning `VK_ERROR_DEVICE_LOST`
 still needs separate evidence. Require new posts on resume and a fresh
 view in the same process before restarting the process. Repeat with
-NitroUI when available. Verify the looper, preferred presentation and
+the interactive native Swift fixture when available. Verify the looper, preferred presentation and
 deadline, one callback registration per armed clock, and window retention
 across detach and replacement. Deliver an old callback after reattach.
-Check [Android lifecycle and input](../platforms/android/android-render-stack-plan.md#phase-2--close-lifecycle-and-input)
+Check [Android lifecycle and input](../platforms/android/android-render-stack-plan.md#phase-3--close-lifecycle-and-input)
 on device. Package verification alone cannot establish device behavior.
 
 ## Evidence
@@ -237,5 +237,7 @@ center pixel. A pause followed by resume increased the same view's post
 count. Both the Android and Windows fixtures passed with the Vulkan
 audit enabled. The synthetic replacement case held a new submission
 across retirement of the preceding device's presentation and released
-all handles. The smoke scene has a fixed revision. Repeat newest-content and
-animation checks with the Android content host when available.
+all handles. The Swift smoke scene now publishes a new revision after
+touch. The guest showed blue after the tap and resume, then green after
+view replacement. Repeat newest-content and retained animation checks
+with a native Swift view hierarchy.

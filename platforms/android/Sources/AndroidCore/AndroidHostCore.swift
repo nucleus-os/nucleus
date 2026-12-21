@@ -442,16 +442,17 @@ package final class AndroidHostCore {
         _ pressure: Float,
         _ eventTimeNanos: Int64
     ) -> Bool {
-        input.touch(
-            TouchEvent(
-                action: action,
-                pointer_id: pointerId,
-                pointer_count: pointerCount,
-                x: x,
-                y: y,
-                pressure: pressure,
-                event_time_nanos: eventTimeNanos
-            ))
+        let event = TouchEvent(
+            action: action,
+            pointer_id: pointerId,
+            pointer_count: pointerCount,
+            x: x,
+            y: y,
+            pressure: pressure,
+            event_time_nanos: eventTimeNanos
+        )
+        input.touch(event)
+        runtime.host.renderer.receiveTouch(event)
         events.push(
             AndroidEvent(
                 kind: .touch,

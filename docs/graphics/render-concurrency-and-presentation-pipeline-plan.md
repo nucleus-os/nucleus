@@ -19,7 +19,8 @@ cost the same, and a busy renderer no longer delays input.
 Phase 3 is complete. Recheck the [service budgets](../desktop/desktop-handoff-qualification.md#service-budgets)
 as each owner moves.
 Pause after Phase 3 for desktop input and cursor work. Resume through Phase 7
-before desktop qualification. Phases 8 and 9 follow the [Android render stack](../platforms/android/android-render-stack-plan.md).
+before desktop qualification. Phases 8 and 9 follow the native Swift
+[Android changing-scene checks](../platforms/android/android-render-stack-plan.md#phase-4--qualify-changing-scenes).
 
 ## Invariant
 
@@ -698,14 +699,14 @@ The [render looper](../../platforms/android/gradle/nucleus/src/main/kotlin/dev/n
 owns Choreographer, the wake descriptor and an independent JNI arena.
 The [device owner](../../platforms/android/Sources/AndroidCore/AndroidRenderOwner.swift)
 leases the window and publication together and handles typed render outcomes.
-The guest checked the deterministic green scene, matching preferred
+The guest checked touch-driven Swift scene replacement, matching preferred
 timelines, injected post-submit failure, pause, resume and process restart.
 Physical arm64 driver and display evidence is deferred.
 
 **Gate.** Verify the preferred timeline reaches rendering and any UI
 frame unchanged. Exercise attach, detach, replacement and device loss
 with callbacks and GPU work outstanding. Repeat with the
-[Android content host](../platforms/android/android-render-stack-plan.md#phase-1--complete-nitroui-content)
+[native Swift Android host](../platforms/android/android-render-stack-plan.md#phase-1--host-native-swift-applications)
 when available.
 
 #### 3G — Qualify application owners together
@@ -720,8 +721,9 @@ and recovered from a rejected submission.
 
 The Windows and Android fixtures reconciled swapchain acquisitions,
 submission fences and presentation fences by use through teardown.
-Repeat Android revision replacement once the
-content host publishes changing scenes. Physical Android remains deferred.
+The Android guest checked a touch-driven revision on the same window
+and retained selection across resume. Repeat under burst publication
+and retained animation with native Swift views. Physical Android remains deferred.
 Record unsupported cases and outstanding hardware evidence explicitly.
 Repeat the affected cases when a later host integration changes a route.
 

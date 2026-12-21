@@ -384,6 +384,6 @@ Hermes, folly, glog, fmt, double-conversion, and fast_float submodules, and
 SwiftNIO, NIO-SSL, and AsyncHTTPClient, which only React Native used, left
 the repository; Bun left hygiene and CI. The architecture documents and the
 agent guide no longer describe React Native, and the superseded React Native
-plans were deleted. The Android host's content becomes NitroUI content under
-the [Android render stack plan](../../platforms/android/android-render-stack-plan.md). Hermes returns
+plans were deleted. NitroUI can later use the
+[native Swift Android host](../../platforms/android/android-render-stack-plan.md#deferred-nitroui-integration). Hermes returns
 as a Collider product under the [Hermes runtime plan](hermes-runtime-plan.md).

@@ -1202,9 +1202,15 @@ The render mailbox keeps one command for the newest eligible generation
 and demand, and one replaceable UI target. Replacement revokes the target
 without posting a second UI message. Close cancels demand and prevents
 late callbacks from rearming the view. Delivery runs outside the mailbox lock.
-The [render owner](../../platforms/android/Sources/AndroidCore/AndroidRenderOwner.swift)
-takes an immutable publication and a retained native window for that
-generation. Revocation invalidates future acquisition and presentation.
+The [Swift scene](../../platforms/android/Sources/AndroidCore/AndroidScene.swift)
+owns content on the UI looper across surface replacement. For a dirty
+scene the UI publishes a complete snapshot at the delivered target.
+One replaceable publication belongs to the active generation. The
+channel accepts a newer revision and signals that generation's eventfd
+outside the lock. The [render owner](../../platforms/android/Sources/AndroidCore/AndroidRenderOwner.swift)
+takes the snapshot and retained native window together. A newer
+publication leaves the in-flight pair intact and needs no surface
+reconfiguration. Revocation invalidates future acquisition and presentation.
 A submission already in flight keeps its completion fence through discard.
 The render looper retires its device without joining from the UI.
 

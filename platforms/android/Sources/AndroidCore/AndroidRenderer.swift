@@ -64,6 +64,7 @@ struct AndroidRenderer {
     var drained_event_count: UInt64 = 0
     var last_event_hash: UInt32 = 2_166_136_261
     let channel = AndroidRenderChannel()
+    private let scene = AndroidScene()
     var render_attempt_count: UInt64 { channel.report.attempts }
     var render_post_count: UInt64 { channel.report.posts }
     var render_failure_count: UInt64 { channel.report.failures }
@@ -91,20 +92,36 @@ struct AndroidRenderer {
 
     mutating func updateSurface(_ surface: SurfaceBinding) {
         self.surface = surface
-        if started { channel.install(surface, cache: cacheDirectory) }
+        if started { installSurface() }
+    }
+
+    private func installSurface() {
+        channel.install(surface, cache: cacheDirectory) { reference in
+            scene.publish(width: surface.width, height: surface.height, reference: reference)
+        }
+    }
+
+    func receiveTouch(_ event: TouchEvent) {
+        guard started && channel.usesReferenceScene && channel.generation != 0 else { return }
+        scene.receiveTouch(event)
     }
 
     mutating func start() -> Bool {
         if !attached { return false }
         started = true
-        channel.install(surface, cache: cacheDirectory)
+        installSurface()
         start_count &+= 1
         return true
     }
 
     mutating func frame(_ target: FrameTarget, _ drainedEvents: DrainStats) -> Bool {
         if !started { return false }
-        channel.delivered(target)
+        let generation = channel.delivered(target)
+        if generation != 0 && scene.dirty {
+            let publication = scene.publish(
+                width: surface.width, height: surface.height, reference: true, target: target)
+            channel.publish(publication, generation: generation)
+        }
         let frameTimeNanos = Int64(clamping: target.presentationNanoseconds)
         last_frame_time_nanos = frameTimeNanos
         drained_event_count &+= UInt64(drainedEvents.count)
