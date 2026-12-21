@@ -131,8 +131,13 @@ extension CompositorRenderer {
     ) -> FrameCopyDestination<VulkanFrameTarget>? {
         switch destination {
         case .dmabuf(let buffer):
+            let zone = Trace.beginZone("renderer.capture_import")
             let before = clientImports
-            defer { traceClientImports(since: before) }
+            defer {
+                traceClientImports(since: before)
+                zone.end()
+            }
+            if Trace.enabled { Trace.plot("frame.buffer", buffer.traceID) }
             return withExtendedLifetime(buffer) {
                 let planes = buffer.borrowedPlanes
                 guard let first = planes.first else { return nil }

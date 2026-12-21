@@ -568,6 +568,12 @@ Keep physical pixel evidence open if only the compositor copy was checked.
    Open and close a popup briefly, then keep it open. Compare tranche
    updates, retiring pools and time to regain scanout. Remove device
    support and verify immediate withdrawal of the invalid layouts.
+   On a driver with qualified client scanout, count one
+   `display.client_framebuffer` span per buffer object while it lives.
+   Compare time to useful scanout when the framebuffer is made at the
+   buffer's first qualifying attachment and, as now, at its first offer.
+   `nvidia-drm` keeps client scanout off, so the RTX 4090 and RTX 4070 Ti
+   leave both open.
 2. **Idle clients.** Stop commits after displaying distinct SHM and
    DMA-BUF images. Replace the rendering context with an independent
    animation and capture pending. Uncover a hidden window afterward.

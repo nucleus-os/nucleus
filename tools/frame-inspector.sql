@@ -29,7 +29,7 @@ WITH stream AS (
   SELECT ts, upid, utid, id, name, dur, NULL AS value FROM nucleus_spans
   WHERE name IN ('desktop.accept','desktop.flip','desktop.discard','desktop.sample',
                  'desktop.surface_commit','desktop.apply','renderer.buffer_probe','renderer.buffer_import',
-                 'display.commit')
+                 'renderer.capture_import','display.commit')
   UNION ALL
   SELECT ts, upid, utid, NULL, name, NULL, value FROM nucleus_points WHERE name GLOB 'frame.*'
 ), marked AS (
@@ -346,9 +346,10 @@ WHERE t.name IN ('swift.runtime.loop.main_actor_resume_ns','Wayland ready delay 
 
 -- One row per attachment import, even if the surface never appeared.
 -- A global owns these storage labels. Drop ambiguous probes on restart.
--- created counts Vulkan images bound to imported memory, reused an idle
--- import of the same allocation, and duplicates the descriptors the
--- creation took. A probe creates an image and drops it.
+-- created counts Vulkan images bound to imported memory, reused an import
+-- the buffer object kept, idle or held by another attachment, wrapped the
+-- recorder images made over a new import, and duplicates the descriptors
+-- the creation took. A probe's import serves the buffer's first attachment.
 CREATE PERFETTO TABLE nucleus_imports AS
 WITH probes AS (
   SELECT upid,buffer_id,ts AS probe_ts,dur AS probe_ns,created AS probe_created
@@ -362,6 +363,12 @@ SELECT i.upid,i.buffer_id,i.use,i.ts,i.dur AS import_ns,i.imported,p.probe_ns,
 FROM nucleus_events i LEFT JOIN probes p
   ON p.upid=i.upid AND p.buffer_id=i.buffer_id AND p.probe_ts<i.ts
 WHERE i.name='renderer.buffer_import' AND i.buffer_id>0;
+
+-- One row per capture into a client's buffer: created counts a new import
+-- of the destination, reused the one its buffer object kept.
+CREATE PERFETTO VIEW nucleus_capture_imports AS
+SELECT upid,buffer_id,ts,dur AS import_ns,created,reused,duplicates
+FROM nucleus_events WHERE name='renderer.capture_import' AND buffer_id>0;
 
 -- Name only the first observed boundary beyond target. Later work may
 -- overlap. In particular, a late fence does not identify a slow shader.

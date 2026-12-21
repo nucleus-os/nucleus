@@ -114,6 +114,26 @@ struct DmabufImportTests {
         #expect(session.renderer.releasedDmabufs == [destroyed.traceID], "the other buffer lives")
     }
 
+    /// A client that exits takes its buffers with it. The renderer hears of
+    /// each once: at once for the buffer nothing reads, and for the one its
+    /// surface showed once the last reader finishes.
+    @Test func aDisconnectedClientsBuffersAreReleasedAfterTheirLastUse() throws {
+        let session = try ClientBufferSession()
+        let fence = try ClientBufferSession.fence()
+        _ = try session.timeline(holding: fence.rawValue)
+        try session.commit(ClientBufferSession.buffers[0], acquire: 5, release: 10)
+        try session.commit(ClientBufferSession.buffers[1], acquire: 6, release: 11)
+        let buffers = session.renderer.dmabufImports.map(\.request.buffer.traceID)
+        try #require(buffers.count == 2)
+        session.renderer.retireDmabuf()
+        #expect(session.renderer.releasedDmabufs.isEmpty, "the client still owns them")
+
+        try session.disconnect()
+        #expect(session.renderer.releasedDmabufs == [buffers[0]], "the shown one is read")
+        session.renderer.retireDmabuf()
+        #expect(session.renderer.releasedDmabufs == buffers)
+    }
+
     /// A client that recreates its swapchain destroys the old buffers at
     /// once, with commits that show them still waiting for their rendering.
     @Test func aBufferDestroyedWhileItsCommitWaitsIsStillShown() throws {

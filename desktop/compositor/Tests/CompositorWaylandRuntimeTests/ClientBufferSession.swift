@@ -180,6 +180,14 @@ final class ClientBufferSession {
         try settle(destroy)
     }
 
+    /// End the client's connection without destroying anything first, as a
+    /// client that exits does.
+    func disconnect() throws {
+        try #require(client.finishSending())
+        client.pump()
+        #expect(client.serverClosedConnection())
+    }
+
     /// A fence for the client's timeline, until its owner lets it go.
     static func fence() throws -> OwnedTestFD {
         let fence = OwnedTestFD(unsafe memfd_create("client-fence", UInt32(MFD_CLOEXEC)))

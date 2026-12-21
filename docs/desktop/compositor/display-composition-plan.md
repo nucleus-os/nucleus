@@ -3,8 +3,11 @@
 Status: active. Phase 1 is open. Output queries distinguish accepted and
 displayed paths. The trace counts the [import work](../../graphics/render-benchmarking.md#client-imports)
 behind each client attachment, and one timed run on the physical
-display recorded the client pool under background load. Phase 2 has
-started: each client buffer keeps its sampling import while it lives.
+display recorded the client pool under background load. In Phase 2 each
+client buffer keeps its imports, one recorder image and its KMS
+framebuffer while it lives, and allocation feedback follows lasting
+facts. Its timed comparison against Phase 1 on the physical display
+remains.
 Finish each [hardware control](compositor-hardware-qualification.md#presentation-failure-cases)
 before the phase here that changes its path.
 Complete Phases 2 and 3 here at the end of Phase 3 of [render concurrency](../../graphics/render-concurrency-and-presentation-pipeline-plan.md).
@@ -117,9 +120,9 @@ hardware cases open in [hardware qualification](compositor-hardware-qualificatio
 
 After the GPU and display owners separate, run the controls again.
 The [client pool](../../../platforms/linux/window-client/Sources/WindowClientRender/WaylandBufferPresenter.swift)
-reuses up to three buffers. Today the [Vulkan importer](../../../backends/vulkan/Sources/RendererVulkan/VulkanRenderGPU.swift)
-wraps a new image on attachment and the [scanout renderer](../../../desktop/compositor/Sources/CompositorRendererLinux/ScanoutRenderer.swift)
-replaces its scanout reference. Follow the per-buffer ownership in
+reuses up to three buffers. Before this phase the [Vulkan importer](../../../backends/vulkan/Sources/RendererVulkan/VulkanRenderGPU.swift)
+wrapped a new image on attachment and the [scanout renderer](../../../desktop/compositor/Sources/CompositorRendererLinux/ScanoutRenderer.swift)
+replaced its scanout reference. Follow the per-buffer ownership in
 wlroots `render/vulkan/texture.c` and `backend/drm/fb.c`. Separate three
 lifetimes.
 
@@ -146,22 +149,37 @@ Remember a proven incompatible import only for that allocation, usage
 and device generation. Retry resource pressure and atomic rejection
 independently of import compatibility.
 
-**Achieved so far.** The protocol owner's buffer object is the identity,
-and it names its connection. The Vulkan device keeps each live buffer's
-sampling import from its creation probe on. A connection keeps at most
-sixteen idle imports and the device sixty-four, so the count bounds the
+**Achieved.** The protocol owner's buffer object is the identity, and
+it names its connection. Two objects over one allocation import it
+separately. The Vulkan device keeps each live buffer's sampling import
+from its creation probe on. Attachments of one buffer share that import
+and the one Graphite image wrapped over it, even while an earlier
+attachment is still shown, so a client that commits the same buffer
+again imports nothing. Graphite tracks the image's layout and queue
+family in that image: each submission acquires it from the foreign
+queue family and returns it in `GENERAL`. A capture destination keeps
+its own import per buffer. A connection keeps at most sixteen idle
+imports of each kind and the device sixty-four, so the count bounds the
 descriptors and handles they hold. Bytes need no separate charge, since
-the protocol owner holds every live buffer's planes either way. Once the
-client destroys a buffer and its last reader releases it, the renderer
-closes the import. A [virtual run](../../graphics/render-benchmarking.md#client-imports)
-created no image for any attachment. Wrapping a Graphite image per
-attachment, KMS framebuffers, capture imports, remembered
-incompatibility, allocation feedback and the timed comparison remain.
+the protocol owner holds every live buffer's planes either way. The DRM
+display keeps one KMS framebuffer per buffer, made at its first offer,
+and remembers only a refusal the buffer's layout caused. Pressure and
+atomic rejection never mark a buffer. Once the client destroys a buffer
+or disconnects and the last reader releases it, the renderer closes its
+imports and framebuffer. Implicitly synchronized buffers are composed.
+
+The [runtime architecture](../../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
+and [direct scanout](direct-scanout.md#stage-2--client-buffer-retention-and-kms-import)
+own these rules. Comparing eager and first-use creation needs a driver
+that scans out client buffers, and stays open in
+[hardware qualification](compositor-hardware-qualification.md#display-composition-scenarios).
+A sampling view is the Graphite image itself and costs nothing to make
+at the first attachment.
 
 ### Stabilize allocation feedback
 
-Today the [candidate list](../../../desktop/compositor/Sources/CompositorWaylandRuntime/ScanoutFacts.swift)
-follows fullscreen roots. A popup can remove a candidate. The
+Before this phase the [candidate list](../../../desktop/compositor/Sources/CompositorWaylandRuntime/ScanoutFacts.swift)
+followed fullscreen roots, and a popup could remove a candidate. The
 [protocol owner](../../../desktop/compositor/Sources/CompositorWaylandRuntime/Dmabuf.swift)
 sends each changed scanout tranche immediately. The native pool's layout
 includes the scanout flag and ordered modifier list, so a temporary change
@@ -188,6 +206,17 @@ and withdraw invalid capabilities immediately on device or topology
 change. Keep a compatible pool when a preference change offers no gain.
 Drain held buffers through their original release points.
 
+**Achieved.** Feedback follows niri's stable preference. The topmost
+fullscreen window's root is offered its output's scanout layouts while
+it has no subsurface. A popup, a layer surface, a lock or motion blocks
+promotion for that frame and leaves the feedback alone. Promotion is
+still decided every frame. Each frame dispatch recomputes the
+candidates and resends only a tranche that changed, so a new output,
+changed planes or a lost device reach clients at the next dispatch, and
+no extra frame or wakeup advances the policy. The stable candidate
+changes only with lasting facts, so it has no transient for a debounce
+to absorb. Recheck that on hardware that promotes client buffers.
+
 **Gate.** Rotate three explicit-sync buffers with changing patterns, then
 alternate direct scanout, composition and capture. Warm each required use
 once. With a stable device and sufficient budget require zero further
@@ -198,6 +227,27 @@ and failed imports. Verify fresh pixels, bounded charges and exactly one
 terminal outcome per use. Require no pool replacement for a brief popup
 over a compatible configuration. Measure time to useful scanout after a
 lasting change, CPU cost and input tails against Phase 1.
+
+**Gate evidence.** The GPU lane on the RTX 4090, with Vulkan validation,
+plays the display in [`ScanoutRendererTests`](../../../desktop/compositor/Tests/CompositorRendererLinuxTests/ScanoutRendererTests.swift).
+Three fenced buffers, each repainted every round, went to the plane,
+were refused and composed, then composed and captured into a fourth
+buffer. After first use, nothing created a Vulkan image or framebuffer
+or duplicated a descriptor. Every frame and capture held the new colors,
+every attachment and copy ended once, and nothing stayed idle once the
+client was gone. Further cases there cover eviction and a fresh import
+afterward, two objects over one allocation, a reused surface name, a
+buffer moved between surfaces, and a buffer attached again while shown
+under a changed color space. [`DmabufImportTests`](../../../desktop/compositor/Tests/CompositorWaylandRuntimeTests/DmabufImportTests.swift)
+release a disconnected client's buffers after their last use and keep
+the right content when an import fails,
+[`DrmClientScanoutTests`](../../../desktop/compositor/Tests/CompositorRendererLinuxTests/DrmClientScanoutTests.swift)
+remember only layout refusals on a virtual display device,
+[`gpuDRM_stalledAndRejectedOutputsRecoverStableHandlePixels`](../../../desktop/compositor/Tests/CompositorRendererLinuxTests/ExternalImageDmaBufTests.swift)
+covers delayed readers on two outputs, and a popup over a fullscreen
+window [changes no feedback](../../../desktop/compositor/Tests/CompositorWaylandRuntimeTests/FrameCallbackVisibilityTests.swift).
+Time to useful scanout needs hardware that promotes client buffers. The
+CPU and input comparison against Phase 1 on the physical display remains.
 
 ## Phase 3 — Restore idle windows after renderer loss
 

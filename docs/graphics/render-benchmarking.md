@@ -1098,10 +1098,12 @@ compression and other reads can change actual traffic.
 #### Client imports
 
 The renderer counts the work behind each client DMA-BUF. Inside each
-`renderer.buffer_probe` and `renderer.buffer_import` span it plots
-`frame.created` for Vulkan images bound to imported memory, `frame.reused`
-for an idle import of the same allocation, `frame.wrapped` for Graphite
-images and `frame.duplicates` for descriptors duplicated for an import.
+`renderer.buffer_probe`, `renderer.buffer_import` and
+`renderer.capture_import` span it plots `frame.created` for Vulkan images bound to imported memory,
+`frame.reused` for an import the buffer object already had, idle or held
+by another attachment, `frame.wrapped` for Graphite images wrapped over
+a new import and `frame.duplicates` for descriptors duplicated for an
+import.
 After each request and release pass it plots what the device holds:
 `swift.renderer.import.held`, `idle`, `orphaned`, `bytes` and the running
 total of `evictions`. An orphaned import is idle after its buffer object
@@ -1109,7 +1111,8 @@ is gone, and it keeps the allocation alive until the release reaches the
 renderer. A `renderer.buffer_release` span marks each destroyed buffer's
 release, and a `display.client_framebuffer` span each KMS framebuffer added for a
 client buffer. `nucleus_imports` carries the counts per attachment and
-the probe's own creation as `probe_created`.
+the probe's own creation as `probe_created`, and
+`nucleus_capture_imports` the counts per capture into a client buffer.
 
 ```sh
 collider test session-seat.linux-x86_64 --trace --filter ClientImportTests
@@ -1156,6 +1159,11 @@ duplicated a descriptor. Each buffer's first attachment took the import
 its probe made, and each later one took the buffer's idle import. Ten
 windows evicted nothing and held at most 11 idle imports. No idle import
 outlived its buffer, and every session ended with none.
+
+Once attachments of a buffer shared one recorder image, a second virtual
+run counted 440 attachments of 40 buffers. Each buffer's first
+attachment wrapped its image and no later one did. Nothing created a
+Vulkan image, duplicated a descriptor or evicted an import.
 
 Trace 20261220T224424 UTC timed one run on the RTX 4090 at PCI
 `01:00.0`, which rendered for and drove HDMI-A-1 at 3840 × 2160 and

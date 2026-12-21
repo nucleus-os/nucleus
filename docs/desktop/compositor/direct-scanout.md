@@ -66,7 +66,10 @@ cannot hide a local sampling dependency. A candidate is worth what its
 request is: one for a replaced binding neither scans out nor changes
 variable refresh. Surface DMA-BUF feedback advertises an opportunity.
 Only a presentation outcome establishes which attachment reached the
-primary plane.
+primary plane. Feedback follows lasting facts alone: the root of the
+topmost fullscreen window is offered the scanout layouts while it has no
+subsurface. A popup or a layer surface blocks promotion but leaves the
+feedback, so covering a window briefly costs its client no pool.
 
 [Eligibility](../../../desktop/compositor/Sources/CompositorRendererLinux/drm/DrmScanout.swift)
 requires qualified storage, coverage at rest, no remapping or alpha modifier, an opaque
@@ -82,13 +85,21 @@ It logs eligibility changes separately from kernel acceptance.
 On attachment [CompositorRenderer](../../../desktop/compositor/Sources/CompositorRendererLinux/CompositorRenderer.swift)
 registers the image with Vulkan before the display decision. On the same
 device the [scanout renderer](../../../desktop/compositor/Sources/CompositorRendererLinux/ScanoutRenderer.swift)
-also retains a new scanout reference where storage qualifies, the format
-has an opaque equivalent and the attachment provides explicit synchronization.
-This duplicates descriptors even for windowed content.
+also gives the attachment a scanout reference where storage qualifies,
+the format has an opaque equivalent and the attachment provides explicit
+synchronization. An attachment its client synchronizes implicitly is
+composed.
 
-- `ClientScanoutBuffer` retains one duplicate per distinct source fd and
-  the explicit layout. `framebufferId()` imports GEM handles and creates
-  the KMS framebuffer on first use of that reference.
+- [`ClientFramebuffer`](../../../desktop/compositor/Sources/CompositorRendererLinux/drm/DrmClientScanout.swift)
+  belongs to the buffer object, made at its first qualifying attachment
+  and kept like its [imports](../../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
+  until the buffer is destroyed. It retains one duplicate per distinct
+  source fd and the explicit layout. `framebufferId()` imports GEM handles
+  and creates the KMS framebuffer on the first use by any attachment. A
+  refusal caused by the layout (`EINVAL`, `ERANGE`, `EOPNOTSUPP`) is
+  remembered for the buffer; any other is asked again.
+- `ClientScanoutBuffer` is one attachment's reference: the buffer's
+  framebuffer, the attachment's acquire fence and its release.
 - **`GemHandleTable`** (per-device, refcounted): `drmPrimeFDToHandle` returns the *same* GEM handle
   for the same underlying dmabuf, so a raw `drmCloseBufferHandle` per buffer would double-close a
   handle another buffer still uses. The table refcounts handles per device fd and closes only at
@@ -228,9 +239,13 @@ Headless unit tests cover the pure logic: `evaluateDirectScanout`/`scanoutBlockR
 candidate→eligibility mapping (`ScanoutCandidateTests`), front and pending
 ownership across outputs (`DrmOutputTests`), attachment lifetime and fd bookkeeping
 (`DrmClientScanoutTests`), cursor geometry/packing, the cursor SHM repack (`CursorShmRepackTests`),
-and `set_cursor` authorization (`CursorRequestSerialTests`). The GPU lane plays the display for
+and `set_cursor` authorization (`CursorRequestSerialTests`). On a virtual display device,
+`DrmClientScanoutTests` checks that a buffer's attachments share one framebuffer and that only a
+refusal its layout caused is remembered. The GPU lane plays the display for
 the offer itself (`ScanoutRendererTests`): a refused buffer, the composed frame that replaces it,
-an accepted buffer that outlives its client, and a cursor no plane shows.
+an accepted buffer that outlives its client, a cursor no plane shows, an implicitly synchronized
+buffer, and three buffers rotating through scanout, composition and capture without a further
+import or framebuffer.
 
 The KMS import, the plane substitution, the cursor plane programming, the deferred-release timing,
 and VRR are validated only on real hardware with a real fullscreen client — see the

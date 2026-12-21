@@ -50,11 +50,13 @@ extension VkRequirements.PresentationMode {
 package struct ClientImportCounts: Equatable, Sendable {
     /// Allocations imported to show them: an image bound to imported memory.
     package var imports: UInt64 = 0
-    /// Attachments that took an idle import of their allocation instead.
+    /// Attachments that took an import of their allocation instead: the one
+    /// an earlier attachment still holds or the one kept idle.
     package var reuses: UInt64 = 0
-    /// Allocations imported only to learn that they import, then dropped.
+    /// Allocations imported when created, to learn that they import. The
+    /// import stays for the first attachment.
     package var probes: UInt64 = 0
-    /// Images wrapped for the recorder, one per attachment shown.
+    /// Imports wrapped for the recorder, each once, by its first attachment.
     package var wraps: UInt64 = 0
     /// Allocations imported as capture destinations.
     package var captureImports: UInt64 = 0
@@ -135,6 +137,12 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         let client: UInt64
         /// The size of the allocation the image is bound to.
         let bytes: Int
+        /// The recorder's image of `image`, wrapped for the first attachment
+        /// and sampled by every later one. Graphite tracks the image's layout
+        /// and queue family in it, so attachments that share the import share
+        /// it too: two would each acquire the image from the client in one
+        /// submission. Each submission returns it to the client.
+        var sampled: nucleus.skia.Image?
 
         init(
             _ image: consuming VkOwned<VK.Image>, buffer: AnyObject?, client: UInt64, bytes: Int
@@ -200,8 +208,11 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
     /// The client imports the device holds now, counted on each call.
     package var clientImportResidency: ClientImportResidency {
         var residency = ClientImportResidency()
-        let held =
+        // Attachments of one buffer share its import.
+        var counted = Set<ObjectIdentifier>()
+        let attached =
             importedSurfaceImages.values.map(\.storage) + retiredSurfaceImages.map(\.image.storage)
+        let held = attached.filter { counted.insert(ObjectIdentifier($0)).inserted }
         let idle = idleImports.imports
         let idleTargets = idleCaptureTargets.imports
         residency.held = held.count
@@ -509,8 +520,12 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         ClientAcquireSemaphore(device: device, consumingSyncFd: fd)
     }
 
+    /// The import for `commit`: the one an earlier attachment of its buffer
+    /// still holds, the one kept idle for it, or a new one.
     private func storage(for commit: VulkanClientImage) -> ClientStorage? {
-        if let identity = commit.identity, let kept = idleImports.take(identity) {
+        if let identity = commit.identity,
+            let kept = heldStorage(of: identity) ?? idleImports.take(identity)
+        {
             clientImports.reuses &+= 1
             return kept
         }
@@ -536,6 +551,18 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         guard let imported = importDmaBufImage(device: device, descriptor: descriptor)
         else { return nil }
         return ClientStorage(imported, buffer: buffer, client: client, bytes: bytes)
+    }
+
+    /// The import an attachment shown or still retiring holds for `buffer`.
+    private func heldStorage(of buffer: AnyObject) -> ClientStorage? {
+        importedSurfaceImages.values.first { $0.storage.buffer === buffer }?.storage
+            ?? retiredSurfaceImages.first { $0.image.storage.buffer === buffer }?.image.storage
+    }
+
+    /// Whether an attachment shown or still retiring holds `storage`.
+    private func holds(_ storage: ClientStorage) -> Bool {
+        importedSurfaceImages.values.contains { $0.storage === storage }
+            || retiredSurfaceImages.contains { $0.image.storage === storage }
     }
 
     /// Keep `storage` for its buffer's next attachment.
@@ -568,27 +595,8 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
             logFailure("vulkan-import")
             return nil
         }
-
-        // The client lends its pixels for each submission that samples them:
-        // the recording acquires the image from the foreign queue family and
-        // its submission returns it in GENERAL, the layout the client's
-        // writer released it in. Reusing the import keeps no layout of ours.
-        let params = unsafe ScanoutImageParams(
-            image: storage.image.handle.raw, memory: nil, allocSize: 0,
-            width: Int32(image.width), height: Int32(image.height),
-            format: vulkanFormatForDrm(image.drmFormat),
-            tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
-            initialLayout: VK_IMAGE_LAYOUT_GENERAL,
-            usageFlags: DmaBufImageUse.sampled.usage, queueFamilyIndex: VK_QUEUE_FAMILY_FOREIGN_EXT,
-            hasAlpha: DrmFourcc.hasAlpha(image.drmFormat))
-        var sampling = unsafe ScanoutSurface.descriptor(params)
-        // A format without alpha leaves those bits to the client, so the
-        // image samples as opaque whatever they hold.
-        unsafe sampling.alphaUndefined = !DrmFourcc.hasAlpha(image.drmFormat)
-        let wrapped = unsafe recorder.wrapBackendImage(sampling)
-        clientImports.wraps &+= 1
-        // The imported VkImage drops here (VkOwned deinit) when the wrap failed.
-        guard unsafe wrapped.isValid() else {
+        guard let wrapped = unsafe sampledImage(of: storage, laidOut: image, recorder: recorder)
+        else {
             logFailure("graphite-wrap")
             return nil
         }
@@ -597,6 +605,37 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         importedSurfaceImages[clientSurfaceID] = ImportedImage(storage, client: commit)
         // The surface displays its import now, not a texture uploads filled.
         clientTransfers?.release(clientSurface: clientSurfaceID, at: previousRetirementSerial)
+        return unsafe wrapped
+    }
+
+    /// The recorder's image of `storage`, an import of `layout`, wrapped once
+    /// for its first attachment: a buffer object's allocation never changes.
+    /// The client lends its pixels for each submission that samples them:
+    /// the recording acquires the image from the foreign queue family and its
+    /// submission returns it in GENERAL, the layout the client's writer
+    /// released it in, so the image keeps no layout of ours between
+    /// attachments. Nil when the wrap failed.
+    private func sampledImage(
+        of storage: ClientStorage, laidOut layout: DmaBufImageDescriptor,
+        recorder: nucleus.skia.Recorder
+    ) -> nucleus.skia.Image? {
+        if let sampled = unsafe storage.sampled { return unsafe sampled }
+        let params = unsafe ScanoutImageParams(
+            image: storage.image.handle.raw, memory: nil, allocSize: 0,
+            width: Int32(layout.width), height: Int32(layout.height),
+            format: vulkanFormatForDrm(layout.drmFormat),
+            tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
+            initialLayout: VK_IMAGE_LAYOUT_GENERAL,
+            usageFlags: DmaBufImageUse.sampled.usage, queueFamilyIndex: VK_QUEUE_FAMILY_FOREIGN_EXT,
+            hasAlpha: DrmFourcc.hasAlpha(layout.drmFormat))
+        var sampling = unsafe ScanoutSurface.descriptor(params)
+        // A format without alpha leaves those bits to the client, so the
+        // image samples as opaque whatever they hold.
+        unsafe sampling.alphaUndefined = !DrmFourcc.hasAlpha(layout.drmFormat)
+        let wrapped = unsafe recorder.wrapBackendImage(sampling)
+        clientImports.wraps &+= 1
+        guard unsafe wrapped.isValid() else { return nil }
+        unsafe storage.sampled = unsafe wrapped
         return unsafe wrapped
     }
 
@@ -815,7 +854,10 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         }
         idleImports.dropReleased()
         idleCaptureTargets.dropReleased()
-        for retired in completed { keepIdle(retired.image.storage) }
+        // An import goes idle once no attachment of its buffer holds it.
+        for retired in completed where !holds(retired.image.storage) {
+            keepIdle(retired.image.storage)
+        }
         let releasedIDs = completed.map(\.releaseID)
         submittedBackings.removeAll { $0.serial <= completedSerial }
         retiredClientAcquireSemaphores.removeAll {

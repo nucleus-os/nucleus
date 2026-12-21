@@ -2,6 +2,7 @@
 import CompositorServer
 import CompositorServerTypes
 import CompositorWindowScene
+import Glibc
 import Layers
 import RenderModel
 import Renderer
@@ -128,24 +129,92 @@ private final class FrameCallbackScene {
     }
 
     private var wmBase: UInt32?
+    private var shm: UInt32?
 
-    /// Opens an xdg popup over `parent`, whose xdg surface it becomes, and
-    /// returns the popup's wire id.
-    func openPopup(over parent: UInt32) throws -> UInt32 {
+    /// The bound `xdg_wm_base`, bound by `request` the first time.
+    private func xdgWmBase(binding request: inout WireBuilder) throws -> UInt32 {
+        if let wmBase { return wmBase }
+        let base = allocateObject()
+        try bind(&request, "xdg_wm_base", base)
+        wmBase = base
+        return base
+    }
+
+    /// An xdg toplevel the client maps with a `width` by `height` buffer,
+    /// and the window the compositor made of it.
+    func mapToplevel(width: Int32 = 64, height: Int32 = 64) throws
+        -> (wire: UInt32, surface: WlSurface, role: UInt32, window: Window)
+    {
+        // libwayland takes new ids only in order, so the surface, which
+        // sends its own request, comes first.
+        let (wire, surface) = try makeSurface()
         var request = WireBuilder()
-        let base: UInt32
-        if let wmBase {
-            base = wmBase
-        } else {
-            base = allocateObject()
-            try bind(&request, "xdg_wm_base", base)
-            wmBase = base
-        }
-        let parentRole = allocateObject()
+        let base = try xdgWmBase(binding: &request)
+        let role = allocateObject()
         request.message(object: base, opcode: 2) {  // get_xdg_surface
-            $0.newId(parentRole)
-            $0.object(parent)
+            $0.newId(role)
+            $0.object(wire)
         }
+        request.message(object: role, opcode: 1) { $0.newId(allocateObject()) }  // get_toplevel
+        request.message(object: wire, opcode: 6) { _ in }
+        client.send(request)
+        client.pump()
+        let configure = try #require(
+            WireMessage.first(client.drainEvents(), object: role, opcode: 0))
+
+        var map = WireBuilder()
+        let pool: UInt32
+        if let shm {
+            pool = shm
+        } else {
+            pool = allocateObject()
+            try bind(&map, "wl_shm", pool)
+            shm = pool
+        }
+        let stride = width * 4
+        let fd = unsafe memfd_create("nucleus-frame-callback-toplevel", 0)
+        try #require(fd >= 0)
+        let memory = OwnedTestFD(fd)
+        try #require(ftruncate(fd, off_t(stride * height)) == 0)
+        let shmPool = allocateObject()
+        map.message(object: pool, opcode: 0) {  // create_pool, its fd alongside
+            $0.newId(shmPool)
+            $0.int(stride * height)
+        }
+        let buffer = allocateObject()
+        map.message(object: shmPool, opcode: 0) {  // create_buffer
+            $0.newId(buffer)
+            $0.int(0)
+            $0.int(width)
+            $0.int(height)
+            $0.int(stride)
+            $0.uint(0)
+        }
+        map.message(object: role, opcode: 4) { $0.uint(configure.u32(0)) }  // ack_configure
+        map.message(object: wire, opcode: 1) {  // attach
+            $0.object(buffer)
+            $0.int(0)
+            $0.int(0)
+        }
+        map.message(object: wire, opcode: 6) { _ in }
+        try client.send(map, fds: memory)
+        client.pump()
+        let error = WaylandProtocolConformanceTests.WireError.first(client.drainEvents())
+        #expect(error == nil, "the toplevel was refused: \(String(describing: error))")
+        // The scene driver publishes the extent once it uploads the buffer,
+        // which this scene does not.
+        surface.committedLogicalWidth = Double(width)
+        surface.committedLogicalHeight = Double(height)
+        let window = try #require(
+            server.windows.windows.first { $0.surfaceObjectId == surface.objectId })
+        return (wire, surface, role, window)
+    }
+
+    /// Opens an xdg popup over the mapped xdg surface `parentRole`, and
+    /// returns the popup's wire id.
+    func openPopup(over parentRole: UInt32) throws -> UInt32 {
+        var request = WireBuilder()
+        let base = try xdgWmBase(binding: &request)
         let positioner = allocateObject()
         request.message(object: base, opcode: 1) { $0.newId(positioner) }
         request.message(object: positioner, opcode: 1) {  // set_size
@@ -567,8 +636,7 @@ struct FrameCallbackVisibilityTests {
     @Test func aPopupLeavesAFullscreenWindowItsAllocationPreference() throws {
         let scene = try FrameCallbackScene()
         let output = FrameCallbackScene.leftOutput
-        let (wire, surface) = try scene.makeSurface()
-        let window = scene.mapWindow(surface, at: WindowRect(x: 0, y: 0, width: 640, height: 480))
+        let (wire, surface, role, window) = try scene.mapToplevel()
         window.specialOutputID = output
         window.currentOutputID = output
         window.activeFullscreen = true
@@ -581,7 +649,7 @@ struct FrameCallbackVisibilityTests {
         #expect(candidates().plane == surface.objectId)
         #expect(candidates().allocation == surface.objectId)
 
-        let popup = try scene.openPopup(over: wire)
+        let popup = try scene.openPopup(over: role)
         #expect(candidates().plane == nil, "the popup is drawn over the window")
         #expect(candidates().allocation == surface.objectId)
         scene.closePopup(popup)
