@@ -1,6 +1,6 @@
 # Android Swift/Java qualification plan
 
-Status: active.
+Status: active. Phase 3 passes the emulator baseline. Native qualification remains open.
 
 ## Invariant
 
@@ -40,7 +40,14 @@ without source-tree or host-toolchain reach-through.
 
 ## Phase 3 — Qualify on device
 
-Install the sample on a supported Android 17 device or emulator, create and
+Run `collider test android-emulator.linux-x86_64` on Linux with KVM.
+The guest exercised the packaged arm64 app through startup, generated
+and handwritten JNI calls, surface presentation, touch, pause, resume
+and process recreation. Physical arm64 validation remains open.
+
+Boot a pinned headless Android 17 guest using KVM and a private ADB server.
+Check arm64 library loading and Vulkan before accepting any render result.
+Install the smoke APK, create and
 resize the Nucleus view, exercise generated API calls, Surface replacement,
 AssetManager access, pause/resume, process recreation, and repeated teardown.
 

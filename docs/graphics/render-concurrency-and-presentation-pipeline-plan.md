@@ -6,7 +6,7 @@ active. [Application stage 3A](#3a--freeze-text-replay) is complete.
 [Stage 3B](#3b--move-linux-connection-ownership) is complete. [Stage 3C](#3c--order-surface-transactions-and-outcomes)
 is complete. [Stage 3D](#3d--move-linux-application-rendering) is complete.
 [Stage 3E](#3e--move-macos-presentation) is complete.
-[Stage 3F](#3f--move-android-presentation) is next. The
+[Stage 3F](#3f--move-android-presentation) is active. The
 [request and outcome contract](#frame-requests-and-replies) is
 in place, and the compositor's [renderer](#the-render-owner) and
 [display](#the-display-owner) each run on a thread of their own. The
@@ -687,6 +687,12 @@ targets, changes of screen parameters, resize, pause and teardown.
 Physical window migration and live-resize appearance remain manual checks.
 
 #### 3F — Move Android presentation
+
+First bring up a disposable Android 17 emulator through Collider and
+check the packaged ABI and guest Vulkan capabilities. Next exercise the
+signed smoke app so the clock move has a repeatable lifecycle check.
+Move the render owner and callback together, then repeat on a physical
+arm64 device for native driver and display evidence.
 
 Register [Choreographer callbacks](../../platforms/android/gradle/nucleus/src/main/kotlin/dev/nucleus/android/AndroidFrameLoop.kt)
 on the render looper. Remove the [JNI frame path's main-actor assumption](../../platforms/android/Sources/AndroidCore/AndroidRenderer.swift).

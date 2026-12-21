@@ -1,10 +1,13 @@
 # Android render stack plan
 
-Status: active.
+Status: active. The Android 17.2 emulator passed the pre-migration smoke test.
 
 ## Invariant
 
 Android uses the shared retained render core and Vulkan execution path.
+The Android swapchain contract requires Vulkan 1.3, timeline semaphores,
+sampler YCbCr conversion and swapchain maintenance. Preserve all extension,
+command and queue checks. Desktop and headless rendering require 1.4.
 The host owns lifecycle, input, `ANativeWindow` and Choreographer.
 The [Android integration](../../architecture/nucleus-runtime-architecture.md#platform-and-backend-independence)
 supplies surface requirements and handles replacement. The Vulkan
@@ -21,6 +24,11 @@ qualifies application operations in Phase 5 after this baseline.
 - `AndroidVulkanPresenter` adapts the shared `SwapchainPresenter` to the Android surface lifecycle.
 - `AndroidRenderEngine` drives the retained scene through the shared renderer.
 - The JNI host and Gradle packaging consume the Swift artifact; no software-framebuffer path remains.
+
+The [device qualification](android-swift-java-qualification.md#phase-3--qualify-on-device)
+first checks ABI loading and Vulkan in a disposable Android 17 guest.
+Use the smoke application for input and lifecycle evidence before moving
+the clock. Reserve native GPU and pacing evidence for a physical device.
 
 ## Phase 1 — Complete NitroUI content
 

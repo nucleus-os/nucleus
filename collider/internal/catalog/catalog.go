@@ -10,6 +10,7 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/android"
 	"github.com/nucleus-os/nucleus/collider/internal/androidjni"
+	"github.com/nucleus-os/nucleus/collider/internal/androidsmoke"
 	"github.com/nucleus-os/nucleus/collider/internal/applecontract"
 	"github.com/nucleus-os/nucleus/collider/internal/applemodule"
 	"github.com/nucleus-os/nucleus/collider/internal/applesdk"
@@ -212,6 +213,7 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 		androidjni.Bindings(graph.Module(androidjni.Module).Path, "android.bindings", "android.generator"),
 		android.Host(graph, "android.host", androidPrebuilt.Name, "android.bindings"),
 		android.Project("android.project", "android.host"),
+		androidsmoke.Emulator(),
 		cef.Distribution("cef.linux-x86_64", role.Linux),
 		cef.Distribution("cef.macos-arm64", role.MacOS),
 		vulkan.Generate("vulkan.generate"),

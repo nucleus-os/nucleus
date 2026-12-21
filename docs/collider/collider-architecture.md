@@ -825,6 +825,14 @@ the Android SDK, Gradle and the JDK are [environment trees](#linux-environment),
 so no Android task reads a host's installation. The [native framework architecture](../frameworks/native-framework-architecture.md)
 defines the public modules and the layer order.
 
+On Linux, `collider test android-emulator.linux-x86_64` uses the same
+Gradle verification with a disposable signing key. The [guest lane](../../collider/internal/androidsmoke/emulator.go)
+pins platform tools, emulator and Android 17.2 Google APIs image by digest.
+KVM runs the x86_64 guest. Its native bridge loads the arm64 APK.
+The lane owns a private AVD, ADB server and console ports, serializes
+across worktrees and publishes only the pass record. The headless guest
+checks correctness. Physical GPU and display behavior require a device.
+
 `collider bsp` serves the host role's release frameworks to SourceKit-LSP over
 the Build Server Protocol, started through the checkout's
 `.bsp/collider.json`. Each module is a target; preparing one resolves its
