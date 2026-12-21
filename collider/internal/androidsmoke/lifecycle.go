@@ -57,11 +57,11 @@ func noteCounterVisible(frame image.Image, centerY int) bool {
 // Only the disposable guest changes the display configuration. The caller
 // repeats this sequence in a new process on the restored portrait display.
 func (g guest) lifecycle(ctx context.Context, pid string) error {
-	if !strings.HasPrefix(g.serial, "emulator-") {
+	if !strings.HasPrefix(g.Serial, "emulator-") {
 		return fmt.Errorf("configuration changes require the disposable emulator")
 	}
 	shell := func(args ...string) error {
-		_, err := g.run(ctx, append([]string{"shell"}, args...)...)
+		_, err := g.Run(ctx, append([]string{"shell"}, args...)...)
 		return err
 	}
 	key := func(code string) error { return shell("input", "keyevent", "KEYCODE_"+code) }
@@ -103,7 +103,7 @@ func (g guest) lifecycle(ctx context.Context, pid string) error {
 			return err
 		}
 		if err := ready("", step.geometry); err != nil {
-			events, _ := g.run(ctx, "logcat", "-b", "events", "-d", "wm_relaunch_activity:I", "wm_relaunch_resume_activity:I", "*:S")
+			events, _ := g.Run(ctx, "logcat", "-b", "events", "-d", "wm_relaunch_activity:I", "wm_relaunch_resume_activity:I", "*:S")
 			return fmt.Errorf("%s: %w; activity relaunches: %s", step.command, err, events)
 		}
 		// In landscape the illustration occupies the left column.

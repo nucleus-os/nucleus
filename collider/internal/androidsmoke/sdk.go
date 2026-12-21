@@ -67,23 +67,25 @@ var surfaces = regexp.MustCompile(`surfaces (null|[1-9]\d*/[1-9]\d*) ([1-9]\d*/[
 
 func exerciseSDK(ctx context.Context, g guest, apk string) (result error) {
 	const pkg = probePackage
-	if _, err := g.run(ctx, "install", "--no-incremental", "-t", apk); err != nil {
+	if err := g.Install(ctx, apk, "--no-incremental", "-t"); err != nil {
 		return err
 	}
 	defer func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		if _, err := g.run(cleanup, "uninstall", pkg); err != nil {
+		if _, err := g.Run(cleanup, "uninstall", pkg); err != nil {
 			result = fmt.Errorf("remove probe: %w (qualification: %v)", err, result)
 		}
 	}()
 	var pid string
 	launch := func() error {
-		out, err := g.run(ctx, "shell", "am", "start", "-W", "-n", pkg+"/.ProbeActivity")
+		out, err := g.Launch(ctx, pkg+"/.ProbeActivity")
 		if err != nil {
 			return err
 		}
-		next, err := g.run(ctx, "shell", "pidof", pkg)
+		startup, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		next, err := g.AwaitPID(startup, pkg)
 		if err != nil || next == "" || next == pid {
 			return fmt.Errorf("expected a new probe process, got %q: %v (%s) %v", next, err, out, g.failure(ctx, "probe launch"))
 		}
@@ -94,10 +96,10 @@ func exerciseSDK(ctx context.Context, g guest, apk string) (result error) {
 		return err
 	}
 	input := func(args ...string) error {
-		if !g.focused(ctx, pkg) {
+		if !g.Focused(ctx, pkg) {
 			return fmt.Errorf("probe lost focus before input")
 		}
-		_, err := g.run(ctx, append([]string{"shell", "input"}, args...)...)
+		_, err := g.Run(ctx, append([]string{"shell", "input"}, args...)...)
 		return err
 	}
 	key := func(code string) error {
@@ -132,7 +134,7 @@ func exerciseSDK(ctx context.Context, g guest, apk string) (result error) {
 			if err := key("F5"); err != nil {
 				return err
 			}
-			logs, err := g.run(ctx, "logcat", "-d", "--pid="+pid, "Probe:I", "*:S")
+			logs, err := g.Logs(ctx, pid, "Probe:I")
 			if err != nil {
 				return err
 			}
@@ -207,7 +209,7 @@ func exerciseSDK(ctx context.Context, g guest, apk string) (result error) {
 		return err
 	}
 	restart := func() error {
-		if _, err := g.run(ctx, "shell", "am", "force-stop", pkg); err != nil {
+		if _, err := g.Run(ctx, "shell", "am", "force-stop", pkg); err != nil {
 			return err
 		}
 		left, right, reports = "", "", 0
@@ -220,7 +222,7 @@ func exerciseSDK(ctx context.Context, g guest, apk string) (result error) {
 		return err
 	}
 	read := func(file, want string) error {
-		got, err := g.run(ctx, "shell", "run-as", pkg, "cat", "files/"+file)
+		got, err := g.Run(ctx, "shell", "run-as", pkg, "cat", "files/"+file)
 		if err != nil || got != want {
 			return fmt.Errorf("%s: got %q, expected %q: %v", file, got, want, err)
 		}
@@ -236,7 +238,7 @@ func exerciseSDK(ctx context.Context, g guest, apk string) (result error) {
 		return err
 	}
 	for i := 0; i < 30; i++ {
-		logs, err := g.run(ctx, "logcat", "-d", "--pid="+pid, "Probe:I", "*:S")
+		logs, err := g.Logs(ctx, pid, "Probe:I")
 		if err != nil {
 			return err
 		}
@@ -250,7 +252,7 @@ func exerciseSDK(ctx context.Context, g guest, apk string) (result error) {
 		}
 	}
 	if err := read("note.txt", "Pier"); err != nil {
-		logs, _ := g.run(ctx, "logcat", "-d", "--pid="+pid, "Probe:I", "*:S")
+		logs, _ := g.Logs(ctx, pid, "Probe:I")
 		return fmt.Errorf("%w: %s", err, logs[max(0, len(logs)-400):])
 	}
 	if err := restart(); err != nil {
@@ -261,7 +263,7 @@ func exerciseSDK(ctx context.Context, g guest, apk string) (result error) {
 }
 
 func (g guest) probePixels(ctx context.Context, verify func(image.Image) error) error {
-	if strings.HasPrefix(g.serial, "emulator-") {
+	if strings.HasPrefix(g.Serial, "emulator-") {
 		return g.pixels(ctx, verify)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)

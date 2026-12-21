@@ -1,7 +1,8 @@
 # Nucleus command-line tool plan
 
-Status: active. Phase 1 defines first-frame reporting alongside
-[Android SDK delivery](android-sdk-and-samples-plan.md). The published
+Status: active. Phase 1 still needs first-frame reporting for arbitrary
+apps. [Android SDK delivery](android-sdk-and-samples-plan.md) extracted
+shared device operations for the CLI. The published
 Swift SDK already supports macOS and Linux. The commands below are planned.
 
 ## Invariant
@@ -68,7 +69,15 @@ caller with it so fixes reach both programs.
 | Android SDK and NDK setup, ADB discovery, emulator lifecycle, install, launch and log collection | Collider owns test lanes, fixture identities and fault injection. Nucleus owns project selection, signing, app data and developer sessions. |
 | Screenshot and Perfetto capture, trace parsing and device observations | Collider owns qualification thresholds and reference images. Nucleus reports the selected application's evidence and available capabilities. |
 
-Start with [acquisition](../../collider/internal/acquire/download.go),
+The [Android device package](../../collider/internal/androiddevice/)
+selects an exact ADB serial or a sole connected device, starts a private
+emulator, installs an APK with caller-selected flags, launches activities
+and collects process logs, screenshots and Perfetto traces. A missing or
+unauthorized selection fails without falling back to another device.
+The caller chooses whether to retain the package or remove it at teardown.
+The temporary SDK uses leased tools and a caller-supplied verified fetch.
+
+Reuse [acquisition](../../collider/internal/acquire/download.go),
 [cache storage](../../collider/internal/cache/cache.go) and
 [process execution](../../collider/internal/process/command.go). Let
 callers supply paths, tool versions, device identities and cancellation.

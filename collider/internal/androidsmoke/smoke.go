@@ -12,7 +12,6 @@ import (
 	"image/png"
 	"io"
 	"os"
-	"os/exec"
 	"regexp"
 	"strconv"
 	"strings"
@@ -28,13 +27,13 @@ var (
 )
 
 func exercise(ctx context.Context, g guest, apk string) (result error) {
-	if _, err := g.run(ctx, "install", "--no-incremental", "-t", apk); err != nil {
+	if err := g.Install(ctx, apk, "--no-incremental", "-t"); err != nil {
 		return err
 	}
 	defer func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		if _, err := g.run(cleanup, "uninstall", app); err != nil && result == nil {
+		if _, err := g.Run(cleanup, "uninstall", app); err != nil && result == nil {
 			result = err
 		}
 	}()
@@ -55,12 +54,14 @@ func exercise(ctx context.Context, g guest, apk string) (result error) {
 			consumer = "ColorSwitch"
 		}
 		token := rand.Text()
-		launch := []string{"shell", "am", "start", "-W", "-n", app + "/.SmokeActivity", "--es", "application", consumer, "--es", "launch", token}
-		start, err := g.run(ctx, launch...)
+		launch := []string{"--es", "application", consumer, "--es", "launch", token}
+		start, err := g.Launch(ctx, app+"/.SmokeActivity", launch...)
 		if err != nil {
 			return err
 		}
-		pid, err := g.awaitPID(ctx)
+		startup, cancel := context.WithTimeout(ctx, 30*time.Second)
+		pid, err := g.AwaitPID(startup, app)
+		cancel()
 		if err != nil {
 			return g.failure(ctx, fmt.Sprintf("application PID on launch %d (%s, pidof: %v)", pass+1, start, err))
 		}
@@ -69,7 +70,7 @@ func exercise(ctx context.Context, g guest, apk string) (result error) {
 			if err := g.switchLifecycle(ctx, session, launch); err != nil {
 				return err
 			}
-			if _, err := g.run(ctx, "shell", "am", "force-stop", app); err != nil {
+			if _, err := g.Run(ctx, "shell", "am", "force-stop", app); err != nil {
 				return err
 			}
 			continue
@@ -77,8 +78,7 @@ func exercise(ctx context.Context, g guest, apk string) (result error) {
 		if err := g.await(ctx, pid, "periodic .*keys=4,.*matched=true,posted=[1-9][0-9]*,failures=1,"); err != nil {
 			return err
 		}
-		window, err := g.run(ctx, "shell", "dumpsys", "window")
-		if err != nil || !regexp.MustCompile("mCurrentFocus=.*dev\\.nucleus\\.android\\.smoke/").MatchString(window) {
+		if !g.Focused(ctx, app) {
 			return fmt.Errorf("test activity does not have input focus")
 		}
 		if _, err := g.checkFrame(ctx, session, 0, "", initialScene); err != nil {
@@ -90,7 +90,7 @@ func exercise(ctx context.Context, g guest, apk string) (result error) {
 		if err := g.interact(ctx, pid, 0); err != nil {
 			return err
 		}
-		if strings.HasPrefix(g.serial, "emulator-") {
+		if strings.HasPrefix(g.Serial, "emulator-") {
 			// Pause with a selected request on one launch and both GPU
 			// slots full on the next. Only revocation can release the hold.
 			name, key, slots := "recording", "F7", uint64(0)
@@ -107,7 +107,7 @@ func exercise(ctx context.Context, g guest, apk string) (result error) {
 				return err
 			}
 		}
-		if _, err := g.run(ctx, "shell", "input", "keyevent", "HOME"); err != nil {
+		if _, err := g.Run(ctx, "shell", "input", "keyevent", "HOME"); err != nil {
 			return err
 		}
 		if err := g.await(ctx, pid, "touch .*touches=[1-9](?s:.*?)pause-after-stop .*runtime\\{attached=false"); err != nil {
@@ -118,7 +118,7 @@ func exercise(ctx context.Context, g guest, apk string) (result error) {
 				return err
 			}
 		}
-		if _, err := g.run(ctx, launch...); err != nil {
+		if _, err := g.Launch(ctx, app+"/.SmokeActivity", launch...); err != nil {
 			return err
 		}
 		if err := g.awaitLog(ctx, pid, "fresh post after resume", resumed); err != nil {
@@ -127,7 +127,7 @@ func exercise(ctx context.Context, g guest, apk string) (result error) {
 		if err := g.reference(ctx, selectedScene, true); err != nil {
 			return err
 		}
-		if _, err := g.run(ctx, append(launch, "--activity-single-top", "--ez", "replace", "true")...); err != nil {
+		if _, err := g.Launch(ctx, app+"/.SmokeActivity", append(launch, "--activity-single-top", "--ez", "replace", "true")...); err != nil {
 			return err
 		}
 		if err := g.await(ctx, pid, "periodic replacements=1 .*keys=4,.*matched=true,posted=[1-9][0-9]*,failures=1,"); err != nil {
@@ -136,7 +136,7 @@ func exercise(ctx context.Context, g guest, apk string) (result error) {
 		if _, err := g.checkFrame(ctx, session, 1, "", initialScene); err != nil {
 			return err
 		}
-		if strings.HasPrefix(g.serial, "emulator-") {
+		if strings.HasPrefix(g.Serial, "emulator-") {
 			if err := g.interact(ctx, pid, 1); err != nil {
 				return err
 			}
@@ -154,34 +154,11 @@ func exercise(ctx context.Context, g guest, apk string) (result error) {
 				return err
 			}
 		}
-		if _, err := g.run(ctx, "shell", "am", "force-stop", app); err != nil {
+		if _, err := g.Run(ctx, "shell", "am", "force-stop", app); err != nil {
 			return err
 		}
 	}
 	return pacing
-}
-
-// A cold guest can report a successful am start -W before pidof sees
-// the process. Wait for that launch only. Once observed, the same PID
-// must serve every check until the explicit force-stop.
-func (g guest) awaitPID(ctx context.Context) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	for {
-		pid, err := g.run(ctx, "shell", "pidof", app)
-		if err == nil && pid != "" {
-			return pid, nil
-		}
-		var exit *exec.ExitError
-		if err != nil && (!errors.As(err, &exit) || exit.ExitCode() != 1) {
-			return "", err
-		}
-		select {
-		case <-ctx.Done():
-			return "", ctx.Err()
-		case <-time.After(100 * time.Millisecond):
-		}
-	}
 }
 
 func (g guest) await(ctx context.Context, pid, pattern string) error {
@@ -191,14 +168,14 @@ func (g guest) await(ctx context.Context, pid, pattern string) error {
 func (g guest) awaitLog(ctx context.Context, pid, want string, ready func(string) bool) error {
 	until := time.Now().Add(30 * time.Second)
 	for time.Now().Before(until) {
-		logs, err := g.run(ctx, "logcat", "-d", "--pid="+pid, "NucleusSmoke:I", "*:S")
+		logs, err := g.Logs(ctx, pid, "NucleusSmoke:I")
 		if err != nil {
 			return err
 		}
 		if ready(logs) {
 			return nil
 		}
-		if active, _ := g.run(ctx, "shell", "pidof", app); active != pid {
+		if active, _ := g.Run(ctx, "shell", "pidof", app); active != pid {
 			break
 		}
 		select {
@@ -211,10 +188,10 @@ func (g guest) awaitLog(ctx context.Context, pid, want string, ready func(string
 }
 
 func (g guest) failure(ctx context.Context, want string) error {
-	if !strings.HasPrefix(g.serial, "emulator-") {
+	if !strings.HasPrefix(g.Serial, "emulator-") {
 		return fmt.Errorf("missing %s on physical device", want)
 	}
-	logs, _ := g.run(ctx, "logcat", "-d", "-t", "3000", "NucleusSmoke:I", "AndroidRuntime:E", "SwiftRuntime:F", "DEBUG:E", "libc:F", "*:S")
+	logs, _ := g.Run(ctx, "logcat", "-d", "-t", "3000", "NucleusSmoke:I", "AndroidRuntime:E", "SwiftRuntime:F", "DEBUG:E", "libc:F", "*:S")
 	// Keep the Swift failure and the top of the native stack ahead of memory dumps.
 	if start := strings.LastIndex(logs, "F SwiftRuntime"); start >= 0 {
 		logs = logs[start:]
@@ -261,7 +238,7 @@ func settledRevision(logs string, replacement int) uint64 {
 }
 
 func (g guest) interact(ctx context.Context, pid string, replacement int) error {
-	emulator := strings.HasPrefix(g.serial, "emulator-")
+	emulator := strings.HasPrefix(g.Serial, "emulator-")
 	var revision uint64
 	check := func(background color.RGBA, scrolled bool) error {
 		if err := g.reference(ctx, background, scrolled); err != nil {
@@ -299,7 +276,7 @@ func (g guest) interact(ctx context.Context, pid string, replacement int) error 
 		}
 	}
 	x, y := view.point(88, 287)
-	if _, err := g.run(ctx, "shell", "input", "tap", strconv.Itoa(x), strconv.Itoa(y)); err != nil {
+	if _, err := g.Run(ctx, "shell", "input", "tap", strconv.Itoa(x), strconv.Itoa(y)); err != nil {
 		return err
 	}
 	if err := g.await(ctx, pid, fmt.Sprintf("touch replacements=%d .*touches=[1-9]", replacement)); err != nil {
@@ -316,7 +293,7 @@ func (g guest) interact(ctx context.Context, pid string, replacement int) error 
 	if !emulator {
 		return g.observe(ctx, view, selectedScene)
 	}
-	if _, err := g.run(ctx, "shell", "input", "swipe", "480", "1110", "480", "760", "400"); err != nil {
+	if _, err := g.Run(ctx, "shell", "input", "swipe", "480", "1110", "480", "760", "400"); err != nil {
 		return err
 	}
 	return check(selectedScene, true)
@@ -374,16 +351,14 @@ func (g guest) reference(ctx context.Context, want color.RGBA, scrolled bool) er
 }
 
 func (g guest) pixels(ctx context.Context, verify func(image.Image) error) error {
-	if !strings.HasPrefix(g.serial, "emulator-") {
+	if !strings.HasPrefix(g.Serial, "emulator-") {
 		return nil // Never capture a physical device's screen.
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	var mismatch error
 	for {
-		c := exec.CommandContext(ctx, g.adb, "-s", g.serial, "exec-out", "screencap", "-p")
-		c.Env = g.env
-		data, err := c.Output()
+		data, err := g.Screenshot(ctx)
 		if err != nil {
 			if ctx.Err() != nil && mismatch != nil {
 				return mismatch

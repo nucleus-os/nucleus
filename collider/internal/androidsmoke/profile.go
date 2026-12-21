@@ -41,16 +41,10 @@ func (g guest) profile(ctx context.Context, pid string, pass int) error {
 	if err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(ctx, g.adb, "-s", g.serial, "shell", "-T", "perfetto", "--txt", "-c", "-", "-o", "-")
-	cmd.Env = g.env
-	cmd.Stdin = strings.NewReader(traceConfig)
-	cmd.Stdout = file
-	var diagnostics strings.Builder
-	cmd.Stderr = &diagnostics
-	err = cmd.Run()
+	err = g.Trace(ctx, traceConfig, file)
 	closeErr := file.Close()
 	if err != nil {
-		return fmt.Errorf("perfetto: %w: %s", err, diagnostics.String())
+		return err
 	}
 	if closeErr != nil {
 		return closeErr
@@ -76,7 +70,7 @@ func (g guest) profile(ctx context.Context, pid string, pass int) error {
 }
 
 func (g guest) profiling() bool {
-	return !g.validation && !strings.HasPrefix(g.serial, "emulator-") && os.Getenv("NUCLEUS_TEST_ANDROID_PERFETTO") == "1"
+	return !g.validation && !strings.HasPrefix(g.Serial, "emulator-") && os.Getenv("NUCLEUS_TEST_ANDROID_PERFETTO") == "1"
 }
 
 func checkFrames(data string) error {
@@ -160,7 +154,7 @@ FROM render`
 // Activity pause precedes the system's transition to a background process.
 // Only ask for background pressure after ActivityManager confirms it.
 func (g guest) trimBackground(ctx context.Context, pid string) error {
-	packages, err := g.run(ctx, "shell", "pm", "list", "packages", "-U", app)
+	packages, err := g.Run(ctx, "shell", "pm", "list", "packages", "-U", app)
 	if err != nil {
 		return err
 	}
@@ -171,7 +165,7 @@ func (g guest) trimBackground(ctx context.Context, pid string) error {
 	wait, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	for {
-		state, err := g.run(wait, "shell", "am", "get-uid-state", match[1])
+		state, err := g.Run(wait, "shell", "am", "get-uid-state", match[1])
 		if err != nil {
 			return err
 		}
@@ -184,14 +178,14 @@ func (g guest) trimBackground(ctx context.Context, pid string) error {
 		case <-time.After(200 * time.Millisecond):
 		}
 	}
-	if _, err := g.run(ctx, "shell", "am", "send-trim-memory", app, "BACKGROUND"); err != nil {
+	if _, err := g.Run(ctx, "shell", "am", "send-trim-memory", app, "BACKGROUND"); err != nil {
 		return err
 	}
 	return g.await(ctx, pid, "(?s)pause-after-stop .*trim level=40 resumed=false replacements=0")
 }
 
 func (g guest) checkStatic(ctx context.Context, pid string, launch []string) error {
-	if _, err := g.run(ctx, append(launch, "--activity-single-top", "--ez", "landscape", "true")...); err != nil {
+	if _, err := g.Launch(ctx, app+"/.SmokeActivity", append(launch, "--activity-single-top", "--ez", "landscape", "true")...); err != nil {
 		return err
 	}
 	if err := g.awaitLog(ctx, pid, "landscape buffer", func(logs string) bool {
@@ -200,7 +194,7 @@ func (g guest) checkStatic(ctx context.Context, pid string, launch []string) err
 	}); err != nil {
 		return err
 	}
-	if _, err := g.run(ctx, append(launch, "--activity-single-top", "--ez", "replace", "true", "--ez", "idle", "true")...); err != nil {
+	if _, err := g.Launch(ctx, app+"/.SmokeActivity", append(launch, "--activity-single-top", "--ez", "replace", "true", "--ez", "idle", "true")...); err != nil {
 		return err
 	}
 	return g.awaitLog(ctx, pid, "static surface to stop requesting frames", idleSurface)

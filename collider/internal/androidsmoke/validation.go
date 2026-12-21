@@ -47,7 +47,7 @@ func (g guest) checkValidation(ctx context.Context, pid string) error {
 			return err
 		}
 	}
-	logs, err := g.run(ctx, "logcat", "-d", "--pid="+pid, "NucleusSmoke:I", "NucleusVulkan:I", "*:S")
+	logs, err := g.Logs(ctx, pid, "NucleusSmoke:I", "NucleusVulkan:I")
 	if err != nil {
 		return err
 	}

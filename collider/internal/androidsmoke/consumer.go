@@ -44,7 +44,7 @@ func (g guest) checkFrame(ctx context.Context, s frameSession, view int, previou
 		return "", err
 	}
 	evidence := "submitted"
-	if strings.HasPrefix(g.serial, "emulator-") {
+	if strings.HasPrefix(g.Serial, "emulator-") {
 		if err := g.pixels(ctx, func(frame image.Image) error {
 			if want == initialScene {
 				return verifyScene(frame, want, false)
@@ -117,7 +117,7 @@ func (g guest) switchLifecycle(ctx context.Context, s frameSession, launch []str
 	}); err != nil {
 		return err
 	}
-	if _, err := g.run(ctx, "shell", "input", "tap", strconv.Itoa(size.width/2), strconv.Itoa(size.height/2)); err != nil {
+	if _, err := g.Run(ctx, "shell", "input", "tap", strconv.Itoa(size.width/2), strconv.Itoa(size.height/2)); err != nil {
 		return err
 	}
 	if err := g.awaitLog(ctx, s.pid, "swatch update after tap", func(logs string) bool {
@@ -128,19 +128,19 @@ func (g guest) switchLifecycle(ctx context.Context, s frameSession, launch []str
 	if _, err := g.checkFrame(ctx, s, 0, "", copper); err != nil {
 		return err
 	}
-	if _, err := g.run(ctx, "shell", "input", "keyevent", "HOME"); err != nil {
+	if _, err := g.Run(ctx, "shell", "input", "keyevent", "HOME"); err != nil {
 		return err
 	}
 	if err := g.await(ctx, s.pid, "pause-after-stop"); err != nil {
 		return err
 	}
-	if _, err := g.run(ctx, launch...); err != nil {
+	if _, err := g.Launch(ctx, app+"/.SmokeActivity", launch...); err != nil {
 		return err
 	}
 	if _, err := g.checkFrame(ctx, s, 0, first, copper); err != nil {
 		return err
 	}
-	if _, err := g.run(ctx, append(launch, "--activity-single-top", "--ez", "replace", "true")...); err != nil {
+	if _, err := g.Launch(ctx, app+"/.SmokeActivity", append(launch, "--activity-single-top", "--ez", "replace", "true")...); err != nil {
 		return err
 	}
 	_, err = g.checkFrame(ctx, s, 1, "", blue)

@@ -886,8 +886,11 @@ On Linux, `collider test android-emulator.linux-x86_64` uses the same
 Gradle verification with a disposable signing key. The [guest lane](../../collider/internal/androidsmoke/emulator.go)
 pins platform tools, emulator and Android 17.2 Google APIs image by digest.
 KVM runs the x86_64 guest. Its native bridge loads the arm64 APK.
-The lane owns a private AVD, ADB server and console ports, serializes
-across worktrees and publishes only the pass record. The headless guest
+The [device package](../../collider/internal/androiddevice/) leases
+the extracted tools, assembles a temporary SDK and runs a private AVD and
+ADB server. It tears down the guest before releasing the SDK leases.
+Collider supplies the port assignments and serializes the lanes across
+worktrees. The lane publishes only the pass record. The headless guest
 checks correctness. Physical GPU and display behavior require the
 [confirmed device lane](../platforms/android/android-swift-java-qualification.md#phase-3--qualify-on-device).
 The [Android validation lane](../platforms/android/android-swift-java-qualification.md#vulkan-validation-on-the-phone)

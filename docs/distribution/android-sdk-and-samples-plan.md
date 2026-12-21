@@ -1,7 +1,7 @@
 # Android SDK and samples plan
 
-Status: active. Phase 2 passed on the Android 17 emulator and Pixel 7 Pro.
-Phase 3 starts with shared Go operations for the standalone CLI. The
+Status: active. Phase 3 shares Android device operations with Collider.
+Standalone SDK resolution, building and launch remain open. The
 published Swift SDK serves macOS and Linux today.
 
 ## Invariant
@@ -197,17 +197,29 @@ scrcpy 5.1 and removed the disposable package.
 
 ## Phase 3 — Launch from a standalone checkout
 
-First extract the [shared Go operations](nucleus-command-line-tool-plan.md#shared-go-packages)
-from [Collider's Android lanes](../../collider/internal/androidsmoke/).
-Move the existing emulator, device and validation callers, including
-both SDK probe lanes, onto those packages. Verify guest isolation, device selection, cancellation and
-cleanup before adding public commands. Keep fixture-specific assertions
-and the task graph in Collider.
+[Collider's Android lanes](../../collider/internal/androidsmoke/) now use
+[shared Go operations](nucleus-command-line-tool-plan.md#shared-go-packages)
+for the disposable emulator, physical device and Vulkan validation runs,
+including both SDK probe lanes. The caller supplies tool pins, cache
+locations, deadlines and the selected device. Collider retains the task
+graph, takeover confirmation, package replacement guards and assertions.
+Subprocess tests cover busy ports, cancellation, launch and callback
+failures, temporary homes and cache lease release. Device selection tests
+cover missing, ambiguous, offline and unauthorized transports.
+
+**Shared operations verified.** Both Android 17 emulator lanes passed.
+The Pixel 7 Pro passed the app, Vulkan validation and isolated SDK lanes
+with focused scrcpy captures. Validation reported the known rotation
+advisory and no errors. Both disposable packages were absent afterward.
+The shared package imports only the standard library and the cache and
+file locking packages transitively. Keep the
+[device checks](../platforms/android/android-swift-java-qualification.md#phase-3--qualify-on-device)
+as the regression suite when adding the standalone caller.
 
 Implement the [Android commands](nucleus-command-line-tool-plan.md#android-application-workflow)
 over the verified build integration. Resolve the manifest and matching
-artifacts from the Swift package's selected SDK version. Keep a documented direct build
-path for consumers and CI. The CLI discovers tools, selects the target
+artifacts from the Swift package's selected SDK version. Keep a documented
+direct build path for consumers and CI. The CLI discovers tools, selects the target
 and drives the same build. Put required flags and platform defaults in
 the SDK. Allow an application to supply its identity, resources, manifest
 and signing configuration without maintaining a copy of the host.

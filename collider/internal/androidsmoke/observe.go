@@ -9,7 +9,6 @@ import (
 	"image/png"
 	"math"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -70,42 +69,11 @@ func (g guest) observe(ctx context.Context, view geometry, want color.RGBA) erro
 	return os.WriteFile(path, data, 0600)
 }
 
-func (g guest) focused(ctx context.Context, pkg string) bool {
-	window, err := g.run(ctx, "shell", "dumpsys", "window")
-	return err == nil && regexp.MustCompile("mCurrentFocus=Window\\{[^}\\n]*\\s"+regexp.QuoteMeta(pkg)+"/").MatchString(window)
-}
-
 func (g guest) capture(ctx context.Context, pkg string) ([]byte, error) {
 	if os.Getenv("NUCLEUS_TEST_ANDROID_CAPTURE") != "1" {
 		return nil, fmt.Errorf("capture requires explicit authorization")
 	}
-	if !g.focused(ctx, pkg) {
-		return nil, fmt.Errorf("capture requires test activity focus")
-	}
-	video, err := os.CreateTemp("", "nucleus-screen-*")
-	if err != nil {
-		return nil, err
-	}
-	defer video.Close()
-	if err := os.Remove(video.Name()); err != nil {
-		return nil, err
-	}
-	record := exec.CommandContext(ctx, "scrcpy", "-s", g.serial, "--no-window", "--no-control", "--no-audio",
-		"--time-limit=1", "--max-fps=5", "--record-format=mkv", "--record=/proc/self/fd/3")
-	record.ExtraFiles = []*os.File{video}
-	if out, err := record.CombinedOutput(); err != nil {
-		return nil, fmt.Errorf("scrcpy: %w: %s", err, out)
-	}
-	if !g.focused(ctx, pkg) {
-		return nil, fmt.Errorf("test activity lost focus during capture")
-	}
-	decode := exec.CommandContext(ctx, "ffmpeg", "-loglevel", "error", "-i", "pipe:0", "-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "pipe:1")
-	decode.Stdin = video
-	data, err := decode.Output()
-	if err != nil {
-		return nil, fmt.Errorf("decode scrcpy capture: %w", err)
-	}
-	return data, nil
+	return g.Capture(ctx, pkg, "scrcpy", "ffmpeg")
 }
 
 func (v geometry) verify(frame image.Image, want color.RGBA) error {

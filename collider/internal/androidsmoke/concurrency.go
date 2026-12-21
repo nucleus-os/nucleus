@@ -11,10 +11,10 @@ import (
 )
 
 func (g guest) stage(ctx context.Context, key string) error {
-	if !strings.HasPrefix(g.serial, "emulator-") {
+	if !strings.HasPrefix(g.Serial, "emulator-") {
 		return fmt.Errorf("owner qualification requires the disposable emulator")
 	}
-	_, err := g.run(ctx, "shell", "input", "keyevent", "KEYCODE_"+key)
+	_, err := g.Run(ctx, "shell", "input", "keyevent", "KEYCODE_"+key)
 	return err
 }
 
