@@ -20,6 +20,10 @@
 //   screen reader does, through UI Automation: it walks the tree to the
 //   text field by its control type and to the button by its name, and
 //   passes when the button's bounds are where the button shows on screen.
+// - `--drop-check` puts text on the clipboard and drags the clipboard's
+//   data object onto the fixture's drop zone with OLE, from another thread
+//   as another application would, and passes when the zone receives the
+//   text with LF line endings.
 // - `--clipboard-check` copies text through the scene's pasteboard and
 //   reads it as Windows applications do, then reads what Windows wrote.
 
@@ -114,6 +118,7 @@ final class SelfCheck {
         case clipboard = "--clipboard-check"
         case composition = "--composition-check"
         case accessibility = "--accessibility-check"
+        case drop = "--drop-check"
     }
 
     private enum Step {
@@ -132,6 +137,8 @@ final class SelfCheck {
         case restyled(until: Int)
         /// A UI Automation client works on another thread.
         case automating
+        /// Another thread drags the clipboard onto the window.
+        case dragging
         /// Frames follow a composition, then its commit.
         case composed(until: Int)
         case committed(until: Int)
@@ -176,6 +183,14 @@ final class SelfCheck {
         }
     }
 
+    func dropped(_ text: String) {
+        guard kind == .drop else { return }
+        guard text == "dropped from windows\nline two" else {
+            Self.fail("the drop zone received \(String(reflecting: text))")
+        }
+        finish()
+    }
+
     func buttonPressed(field: TextField) {
         switch kind {
         case .press: finish()
@@ -184,7 +199,8 @@ final class SelfCheck {
     }
 
     func frameArrived(
-        marker: View, time: FrameTime, size: Size, scale: Double, button: Rect, field: TextField
+        marker: View, time: FrameTime, size: Size, scale: Double, button: Rect, field: TextField,
+        dropZone: Rect
     ) {
         frames += 1
         switch (kind, step) {
@@ -293,6 +309,16 @@ final class SelfCheck {
                         + "\(Self.composed), marked: \(field.hasMarkedText)")
             }
             finish()
+        case (.drop, .settling) where frames == Self.settlingFrames:
+            Self.setClipboardText("dropped from windows\r\nline two")
+            let window = unsafe Self.window
+            var target = POINT(
+                x: Int32(((dropZone.x + dropZone.width / 2) * scale).rounded()),
+                y: Int32(((dropZone.y + dropZone.height / 2) * scale).rounded()))
+            _ = unsafe ClientToScreen(window, &target)
+            _ = SetCursorPos(target.x, target.y)
+            Thread.detachNewThread { Self.dragClipboard() }
+            step = .dragging
         case (.accessibility, .settling) where frames == Self.settlingFrames:
             let window = unsafe Self.window
             var origin = POINT(x: 0, y: 0)
@@ -506,6 +532,76 @@ final class SelfCheck {
         _ = unsafe walker.pointee.lpVtbl.pointee.Release(walker)
         _ = unsafe automation.pointee.lpVtbl.pointee.Release(automation)
     }
+
+    /// Drag the clipboard's data object to wherever the cursor is, with OLE,
+    /// as another application's thread would. The drop source drops after
+    /// OLE has polled it a few times.
+    private nonisolated static func dragClipboard() {
+        guard OleInitialize(nil) >= 0 else { fail("OLE did not start on the dragging thread") }
+        var data: UnsafeMutablePointer<IDataObject>?
+        guard unsafe OleGetClipboard(&data) >= 0, let data = unsafe data else {
+            fail("the clipboard offers no data object")
+        }
+        var effect = DWORD(0)
+        let source = unsafe UnsafeMutablePointer<IDropSource>(OpaquePointer(dropSource))
+        // DROPEFFECT_COPY.
+        let result = unsafe DoDragDrop(data, source, 1, &effect)
+        // DRAGDROP_S_DROP.
+        guard result == 0x0004_0100, effect == 1 else {
+            fail(
+                "the drag ended with \(String(UInt32(bitPattern: result), radix: 16)), effect \(effect)"
+            )
+        }
+        // IUnknown::Release, the vtable's third entry: Swift sees the data
+        // object only as a C++ class.
+        let object = UnsafeMutableRawPointer(data)
+        let release = unsafe object.load(as: UnsafeRawPointer.self)
+            .load(
+                fromByteOffset: 2 * MemoryLayout<UnsafeRawPointer>.stride, as: UnsafeRawPointer.self
+            )
+        _ = unsafe unsafeBitCast(
+            release, to: (@convention(c) (UnsafeMutableRawPointer?) -> ULONG).self)(object)
+    }
+
+    /// An `IDropSource` that drops once OLE has asked it a few times. It
+    /// is one static object, so it counts no references.
+    private nonisolated(unsafe) static let dropSource: UnsafeMutableRawPointer = {
+        typealias Unknown = @convention(c) (UnsafeMutableRawPointer?) -> ULONG
+        typealias Query =
+            @convention(c) (
+                UnsafeMutableRawPointer?, UnsafePointer<IID>?,
+                UnsafeMutablePointer<UnsafeMutableRawPointer?>?
+            ) -> HRESULT
+        typealias Continue = @convention(c) (UnsafeMutableRawPointer?, Int32, DWORD) -> HRESULT
+        typealias Feedback = @convention(c) (UnsafeMutableRawPointer?, DWORD) -> HRESULT
+        let query: Query = { this, _, out in
+            // OLE asks only for IUnknown and IDropSource.
+            unsafe out?.pointee = this
+            return S_OK
+        }
+        let reference: Unknown = { _ in 1 }
+        let proceed: Continue = { _, escape, _ in
+            guard escape == 0 else { return 0x0004_0101 }  // DRAGDROP_S_CANCEL
+            unsafe polls += 1
+            return unsafe polls < 6 ? S_OK : 0x0004_0100  // DRAGDROP_S_DROP
+        }
+        let feedback: Feedback = { _, _ in 0x0004_0102 }  // DRAGDROP_S_USEDEFAULTCURSORS
+        let vtable = UnsafeMutablePointer<UnsafeRawPointer>.allocate(capacity: 5)
+        unsafe vtable.initialize(
+            from: [
+                unsafeBitCast(query, to: UnsafeRawPointer.self),
+                unsafeBitCast(reference, to: UnsafeRawPointer.self),
+                unsafeBitCast(reference, to: UnsafeRawPointer.self),
+                unsafeBitCast(proceed, to: UnsafeRawPointer.self),
+                unsafeBitCast(feedback, to: UnsafeRawPointer.self),
+            ], count: 5)
+        let object = UnsafeMutablePointer<UnsafeRawPointer>.allocate(capacity: 1)
+        unsafe object.initialize(to: UnsafeRawPointer(vtable))
+        return UnsafeMutableRawPointer(object)
+    }()
+
+    /// Only the dragging thread counts.
+    private nonisolated(unsafe) static var polls = 0
 
     private nonisolated static func iid(
         _ data1: UInt32, _ data2: UInt16, _ data3: UInt16,

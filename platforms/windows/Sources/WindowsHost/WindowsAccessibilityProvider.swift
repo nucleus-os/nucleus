@@ -3,10 +3,8 @@
 // from the snapshot the window last published, held under a lock, and
 // sends actions to the main actor without waiting for them.
 //
-// Each provider is a Swift object behind COM interfaces: the object holds
-// one `NucleusComSlot` per interface, and an interface pointer is a slot's
-// address. AddRef and Release retain and release the object, so Swift
-// frees it, with its slots, once the last COM reference goes.
+// Each provider is a COM object as `WindowsCOM` describes: one slot per
+// interface it implements.
 
 #if os(Windows)
 import NucleusSynchronization
@@ -93,12 +91,8 @@ import WinSDK
     fileprivate init(tree: WindowsAccessibilityTree, id: AccessibilityID?) {
         self.tree = tree
         self.id = id
-        unsafe slots = .allocate(capacity: Interface.allCases.count)
-        let owner = unsafe Unmanaged.passUnretained(self).toOpaque()
-        for interface in Interface.allCases {
-            unsafe (slots + interface.rawValue).initialize(
-                to: NucleusComSlot(vtable: Self.vtables[interface.rawValue], owner: owner))
-        }
+        unsafe slots = WindowsCOM.slots(Self.vtables)
+        unsafe WindowsCOM.bind(slots, count: Self.vtables.count, to: self)
     }
 
     deinit {
@@ -107,14 +101,11 @@ import WinSDK
 
     /// An interface pointer that holds one reference.
     fileprivate func interface(_ interface: Interface) -> UnsafeMutableRawPointer {
-        _ = unsafe Unmanaged.passUnretained(self).retain()
-        return unsafe UnsafeMutableRawPointer(slots + interface.rawValue)
+        unsafe WindowsCOM.interface(slots + interface.rawValue, of: self)
     }
 
     fileprivate static func release(_ interface: UnsafeMutableRawPointer) {
-        unsafe Unmanaged<WindowsAccessibilityElement>.fromOpaque(
-            interface.assumingMemoryBound(to: NucleusComSlot.self).pointee.owner!
-        ).release()
+        _ = unsafe WindowsCOM.release(interface)
     }
 
     // MARK: Resolution
@@ -147,10 +138,6 @@ import WinSDK
         return S_OK
     }
 
-    // HRESULTs the SDK defines through casts, which Swift cannot import.
-    private static let E_POINTER = HRESULT(bitPattern: 0x8000_4003)
-    private static let E_NOINTERFACE = HRESULT(bitPattern: 0x8000_4002)
-    private static let E_OUTOFMEMORY = HRESULT(bitPattern: 0x8007_000E)
     private static let elementNotEnabled = HRESULT(bitPattern: 0x8004_0200)
     private static let elementNotAvailable = HRESULT(bitPattern: 0x8004_0201)
     private static let invalidOperation = HRESULT(bitPattern: 0x8013_1509)
@@ -163,21 +150,23 @@ import WinSDK
     )
         -> HRESULT
     {
-        guard let out = unsafe out else { return Self.E_POINTER }
+        guard let out = unsafe out else { return WindowsCOM.E_POINTER }
         unsafe out.pointee = nil
         let interface: Interface? =
             switch true {
-            case Self.same(wanted, Self.unknownID), Self.same(wanted, Self.simpleID): .simple
-            case Self.same(wanted, Self.fragmentID): .fragment
-            case Self.same(wanted, Self.fragmentRootID) where id == nil: .fragmentRoot
-            case Self.same(wanted, Self.invokeID): .invoke
-            case Self.same(wanted, Self.valueID): .value
-            case Self.same(wanted, Self.toggleID): .toggle
-            case Self.same(wanted, Self.rangeValueID): .rangeValue
-            case Self.same(wanted, Self.expandCollapseID): .expandCollapse
+            case WindowsCOM.same(wanted, WindowsCOM.unknownID),
+                WindowsCOM.same(wanted, Self.simpleID):
+                .simple
+            case WindowsCOM.same(wanted, Self.fragmentID): .fragment
+            case WindowsCOM.same(wanted, Self.fragmentRootID) where id == nil: .fragmentRoot
+            case WindowsCOM.same(wanted, Self.invokeID): .invoke
+            case WindowsCOM.same(wanted, Self.valueID): .value
+            case WindowsCOM.same(wanted, Self.toggleID): .toggle
+            case WindowsCOM.same(wanted, Self.rangeValueID): .rangeValue
+            case WindowsCOM.same(wanted, Self.expandCollapseID): .expandCollapse
             default: nil
             }
-        guard let interface else { return Self.E_NOINTERFACE }
+        guard let interface else { return WindowsCOM.E_NOINTERFACE }
         unsafe out.pointee = self.interface(interface)
         return S_OK
     }
@@ -189,7 +178,7 @@ import WinSDK
     )
         -> HRESULT
     {
-        guard let out = unsafe out else { return Self.E_POINTER }
+        guard let out = unsafe out else { return WindowsCOM.E_POINTER }
         unsafe out.pointee = nil
         guard id != nil, let (_, _, node) = resolve(),
             let pattern = WindowsAccessibilityPattern(rawValue: pattern),
@@ -209,7 +198,7 @@ import WinSDK
 
     private func propertyValue(_ property: Int32, _ out: UnsafeMutablePointer<VARIANT>?) -> HRESULT
     {
-        guard let out = unsafe out else { return Self.E_POINTER }
+        guard let out = unsafe out else { return WindowsCOM.E_POINTER }
         unsafe nucleus_variant_empty(out)
         guard let (_, _, node) = resolve(),
             let value = WindowsAccessibility.property(property, of: node)
@@ -221,7 +210,7 @@ import WinSDK
             let stored = value.withCString(encodedAs: UTF16.self) {
                 unsafe nucleus_variant_string(out, $0)
             }
-            if !stored { return Self.E_OUTOFMEMORY }
+            if !stored { return WindowsCOM.E_OUTOFMEMORY }
         }
         return S_OK
     }
@@ -231,7 +220,7 @@ import WinSDK
     )
         -> HRESULT
     {
-        guard let out = unsafe out else { return Self.E_POINTER }
+        guard let out = unsafe out else { return WindowsCOM.E_POINTER }
         unsafe out.pointee = nil
         // The fragment root's window supplies what UI Automation knows of
         // every window: its frame, title bar and process.
@@ -244,7 +233,7 @@ import WinSDK
     private func navigate(
         _ direction: Int32, _ out: UnsafeMutablePointer<UnsafeMutableRawPointer?>?
     ) -> HRESULT {
-        guard let out = unsafe out else { return Self.E_POINTER }
+        guard let out = unsafe out else { return WindowsCOM.E_POINTER }
         unsafe out.pointee = nil
         guard let direction = WindowsAccessibilityDirection(rawValue: direction),
             let (state, root, node) = resolve(),
@@ -258,20 +247,20 @@ import WinSDK
     private func runtimeID(_ out: UnsafeMutablePointer<UnsafeMutablePointer<SAFEARRAY>?>?)
         -> HRESULT
     {
-        guard let out = unsafe out else { return Self.E_POINTER }
+        guard let out = unsafe out else { return WindowsCOM.E_POINTER }
         unsafe out.pointee = nil
         // The fragment root takes its window's runtime ID.
         guard let id else { return S_OK }
         let values = WindowsAccessibility.runtimeID(id)
         guard let array = unsafe nucleus_int_array(values, Int32(values.count)) else {
-            return Self.E_OUTOFMEMORY
+            return WindowsCOM.E_OUTOFMEMORY
         }
         unsafe out.pointee = array
         return S_OK
     }
 
     private func boundingRectangle(_ out: UnsafeMutablePointer<UiaRect>?) -> HRESULT {
-        guard let out = unsafe out else { return Self.E_POINTER }
+        guard let out = unsafe out else { return WindowsCOM.E_POINTER }
         unsafe out.pointee = UiaRect(left: 0, top: 0, width: 0, height: 0)
         // The window supplies the fragment root's bounds.
         guard id != nil, let (state, _, node) = resolve() else { return S_OK }
@@ -284,7 +273,7 @@ import WinSDK
     }
 
     private func fragmentRoot(_ out: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> HRESULT {
-        guard let out = unsafe out else { return Self.E_POINTER }
+        guard let out = unsafe out else { return WindowsCOM.E_POINTER }
         unsafe out.pointee = WindowsAccessibilityElement(tree: tree, id: nil).interface(
             .fragmentRoot)
         return S_OK
@@ -297,7 +286,7 @@ import WinSDK
     )
         -> HRESULT
     {
-        guard let out = unsafe out else { return Self.E_POINTER }
+        guard let out = unsafe out else { return WindowsCOM.E_POINTER }
         unsafe out.pointee = nil
         guard let (state, root, _) = resolve() else { return S_OK }
         let point = WindowsAccessibility.scenePoint(
@@ -308,7 +297,7 @@ import WinSDK
     }
 
     private func focus(_ out: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> HRESULT {
-        guard let out = unsafe out else { return Self.E_POINTER }
+        guard let out = unsafe out else { return WindowsCOM.E_POINTER }
         unsafe out.pointee = nil
         guard let (state, root, _) = resolve(),
             let focused = WindowsAccessibility.focus(root: root, in: state.snapshot)
@@ -322,15 +311,15 @@ import WinSDK
     private func node() -> AccessibilityNodeSnapshot? { resolve()?.node }
 
     private func value(_ out: UnsafeMutablePointer<BSTR?>?) -> HRESULT {
-        guard let out = unsafe out else { return Self.E_POINTER }
+        guard let out = unsafe out else { return WindowsCOM.E_POINTER }
         guard let node = node() else { return Self.elementNotAvailable }
         let value = node.value ?? ""
         unsafe out.pointee = value.withCString(encodedAs: UTF16.self) { unsafe SysAllocString($0) }
-        return unsafe out.pointee == nil ? Self.E_OUTOFMEMORY : S_OK
+        return unsafe out.pointee == nil ? WindowsCOM.E_OUTOFMEMORY : S_OK
     }
 
     private func setValue(_ text: UnsafePointer<WCHAR>?) -> HRESULT {
-        guard let text = unsafe text else { return Self.E_POINTER }
+        guard let text = unsafe text else { return WindowsCOM.E_POINTER }
         return perform(.setText, text: unsafe String(decodingCString: text, as: UTF16.self))
     }
 
@@ -338,7 +327,7 @@ import WinSDK
     private func flag(_ out: UnsafeMutableRawPointer?, _ body: (AccessibilityNodeSnapshot) -> Bool)
         -> HRESULT
     {
-        guard let out = unsafe out else { return Self.E_POINTER }
+        guard let out = unsafe out else { return WindowsCOM.E_POINTER }
         guard let node = node() else { return Self.elementNotAvailable }
         unsafe out.storeBytes(of: Int32(body(node) ? 1 : 0), as: Int32.self)
         return S_OK
@@ -349,7 +338,7 @@ import WinSDK
     )
         -> HRESULT
     {
-        guard let out = unsafe out else { return Self.E_POINTER }
+        guard let out = unsafe out else { return WindowsCOM.E_POINTER }
         guard let range = node()?.rangeValue else { return Self.elementNotAvailable }
         unsafe out.pointee = body(range)
         return S_OK
@@ -360,7 +349,7 @@ import WinSDK
     )
         -> HRESULT
     {
-        guard let out = unsafe out else { return Self.E_POINTER }
+        guard let out = unsafe out else { return WindowsCOM.E_POINTER }
         guard let node = node() else { return Self.elementNotAvailable }
         unsafe out.pointee = body(node)
         return S_OK
@@ -368,58 +357,28 @@ import WinSDK
 
     // MARK: Interface IDs
 
-    private static func same(_ lhs: IID, _ rhs: IID) -> Bool {
-        guard lhs.Data1 == rhs.Data1, lhs.Data2 == rhs.Data2, lhs.Data3 == rhs.Data3 else {
-            return false
-        }
-        return withUnsafeBytes(of: lhs.Data4) { lhs in
-            withUnsafeBytes(of: rhs.Data4) { rhs in unsafe lhs.elementsEqual(rhs) }
-        }
-    }
-
-    private static func iid(
-        _ data1: UInt32, _ data2: UInt16, _ data3: UInt16,
-        _ d: (UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8)
-    ) -> IID {
-        IID(Data1: data1, Data2: data2, Data3: data3, Data4: d)
-    }
-
-    private static let unknownID = iid(0, 0, 0, (0xC0, 0, 0, 0, 0, 0, 0, 0x46))
-    private static let simpleID = iid(
+    private static let simpleID = WindowsCOM.iid(
         0xd6dd_68d1, 0x86fd, 0x4332, (0x86, 0x66, 0x9a, 0xbe, 0xde, 0xa2, 0xd2, 0x4c))
-    private static let fragmentID = iid(
+    private static let fragmentID = WindowsCOM.iid(
         0xf706_3da8, 0x8359, 0x439c, (0x92, 0x97, 0xbb, 0xc5, 0x29, 0x9a, 0x7d, 0x87))
-    private static let fragmentRootID = iid(
+    private static let fragmentRootID = WindowsCOM.iid(
         0x620c_e2a5, 0xab8f, 0x40a9, (0x86, 0xcb, 0xde, 0x3c, 0x75, 0x59, 0x9b, 0x58))
-    private static let invokeID = iid(
+    private static let invokeID = WindowsCOM.iid(
         0x54fc_b24b, 0xe18e, 0x47a2, (0xb4, 0xd3, 0xec, 0xcb, 0xe7, 0x75, 0x99, 0xa2))
-    private static let valueID = iid(
+    private static let valueID = WindowsCOM.iid(
         0xc793_5180, 0x6fb3, 0x4201, (0xb1, 0x74, 0x7d, 0xf7, 0x3a, 0xdb, 0xf6, 0x4a))
-    private static let toggleID = iid(
+    private static let toggleID = WindowsCOM.iid(
         0x56d0_0bd0, 0xc4f4, 0x433c, (0xa8, 0x36, 0x1a, 0x52, 0xa5, 0x7e, 0x08, 0x92))
-    private static let rangeValueID = iid(
+    private static let rangeValueID = WindowsCOM.iid(
         0x36dc_7aef, 0x33e6, 0x4691, (0xaf, 0xe1, 0x2b, 0xe7, 0x27, 0x4b, 0x3d, 0x33))
-    private static let expandCollapseID = iid(
+    private static let expandCollapseID = WindowsCOM.iid(
         0xd847_d3a5, 0xcab0, 0x4a98, (0x8c, 0x32, 0xec, 0xb4, 0x5c, 0x59, 0xad, 0x24))
 
     // MARK: Vtables
 
     /// The element behind an interface pointer COM passes back.
     private static func this(_ interface: UnsafeMutableRawPointer?) -> WindowsAccessibilityElement {
-        unsafe Unmanaged<WindowsAccessibilityElement>.fromOpaque(
-            interface!.assumingMemoryBound(to: NucleusComSlot.self).pointee.owner!
-        ).takeUnretainedValue()
-    }
-
-    private static func addRef(_ interface: UnsafeMutableRawPointer?) -> ULONG {
-        _ = unsafe Unmanaged.passUnretained(this(interface)).retain()
-        // COM's count is for diagnostics; Swift keeps the real one.
-        return 1
-    }
-
-    private static func release(_ interface: UnsafeMutableRawPointer?) -> ULONG {
-        unsafe release(interface!)
-        return 0
+        unsafe WindowsCOM.owner(interface, as: WindowsAccessibilityElement.self)
     }
 
     /// One vtable per interface, alive for the process.
@@ -429,18 +388,18 @@ import WinSDK
         unsafe Interface.allCases.map { interface in
             switch interface {
             case .simple:
-                unsafe WindowsAccessibilityElement.allocate(
+                unsafe WindowsCOM.vtable(
                     IRawElementProviderSimpleVtbl(
                         QueryInterface: {
                             unsafe WindowsAccessibilityElement.this($0).queryInterface($1, $2)
                         },
-                        AddRef: { unsafe WindowsAccessibilityElement.addRef($0) },
+                        AddRef: { unsafe WindowsCOM.addRef($0) },
                         Release: {
-                            unsafe WindowsAccessibilityElement.release(UnsafeMutableRawPointer($0))
+                            unsafe WindowsCOM.release(UnsafeMutableRawPointer($0))
                         },
                         get_ProviderOptions: { _, out in
                             guard let out = unsafe out else {
-                                return WindowsAccessibilityElement.E_POINTER
+                                return WindowsCOM.E_POINTER
                             }
                             unsafe out.pointee = ProviderOptions_ServerSideProvider
                             return S_OK
@@ -455,14 +414,14 @@ import WinSDK
                             unsafe WindowsAccessibilityElement.this($0).hostProvider($1)
                         }))
             case .fragment:
-                unsafe WindowsAccessibilityElement.allocate(
+                unsafe WindowsCOM.vtable(
                     IRawElementProviderFragmentVtbl(
                         QueryInterface: {
                             unsafe WindowsAccessibilityElement.this($0).queryInterface($1, $2)
                         },
-                        AddRef: { unsafe WindowsAccessibilityElement.addRef($0) },
+                        AddRef: { unsafe WindowsCOM.addRef($0) },
                         Release: {
-                            unsafe WindowsAccessibilityElement.release(UnsafeMutableRawPointer($0))
+                            unsafe WindowsCOM.release(UnsafeMutableRawPointer($0))
                         },
                         Navigate: { this, direction, out in
                             unsafe WindowsAccessibilityElement.this(this).navigate(
@@ -485,14 +444,14 @@ import WinSDK
                                     to: UnsafeMutableRawPointer?.self))
                         }))
             case .fragmentRoot:
-                unsafe WindowsAccessibilityElement.allocate(
+                unsafe WindowsCOM.vtable(
                     IRawElementProviderFragmentRootVtbl(
                         QueryInterface: {
                             unsafe WindowsAccessibilityElement.this($0).queryInterface($1, $2)
                         },
-                        AddRef: { unsafe WindowsAccessibilityElement.addRef($0) },
+                        AddRef: { unsafe WindowsCOM.addRef($0) },
                         Release: {
-                            unsafe WindowsAccessibilityElement.release(UnsafeMutableRawPointer($0))
+                            unsafe WindowsCOM.release(UnsafeMutableRawPointer($0))
                         },
                         ElementProviderFromPoint: { this, x, y, out in
                             unsafe WindowsAccessibilityElement.this(this).element(
@@ -506,25 +465,25 @@ import WinSDK
                                     to: UnsafeMutableRawPointer?.self))
                         }))
             case .invoke:
-                unsafe WindowsAccessibilityElement.allocate(
+                unsafe WindowsCOM.vtable(
                     IInvokeProviderVtbl(
                         QueryInterface: {
                             unsafe WindowsAccessibilityElement.this($0).queryInterface($1, $2)
                         },
-                        AddRef: { unsafe WindowsAccessibilityElement.addRef($0) },
+                        AddRef: { unsafe WindowsCOM.addRef($0) },
                         Release: {
-                            unsafe WindowsAccessibilityElement.release(UnsafeMutableRawPointer($0))
+                            unsafe WindowsCOM.release(UnsafeMutableRawPointer($0))
                         },
                         Invoke: { unsafe WindowsAccessibilityElement.this($0).perform(.press) }))
             case .value:
-                unsafe WindowsAccessibilityElement.allocate(
+                unsafe WindowsCOM.vtable(
                     IValueProviderVtbl(
                         QueryInterface: {
                             unsafe WindowsAccessibilityElement.this($0).queryInterface($1, $2)
                         },
-                        AddRef: { unsafe WindowsAccessibilityElement.addRef($0) },
+                        AddRef: { unsafe WindowsCOM.addRef($0) },
                         Release: {
-                            unsafe WindowsAccessibilityElement.release(UnsafeMutableRawPointer($0))
+                            unsafe WindowsCOM.release(UnsafeMutableRawPointer($0))
                         },
                         SetValue: { unsafe WindowsAccessibilityElement.this($0).setValue($1) },
                         get_Value: { unsafe WindowsAccessibilityElement.this($0).value($1) },
@@ -534,14 +493,14 @@ import WinSDK
                             ) { !$0.actions.contains(.setText) }
                         }))
             case .toggle:
-                unsafe WindowsAccessibilityElement.allocate(
+                unsafe WindowsCOM.vtable(
                     IToggleProviderVtbl(
                         QueryInterface: {
                             unsafe WindowsAccessibilityElement.this($0).queryInterface($1, $2)
                         },
-                        AddRef: { unsafe WindowsAccessibilityElement.addRef($0) },
+                        AddRef: { unsafe WindowsCOM.addRef($0) },
                         Release: {
-                            unsafe WindowsAccessibilityElement.release(UnsafeMutableRawPointer($0))
+                            unsafe WindowsCOM.release(UnsafeMutableRawPointer($0))
                         },
                         Toggle: { unsafe WindowsAccessibilityElement.this($0).perform(.press) },
                         get_ToggleState: { this, out in
@@ -550,14 +509,14 @@ import WinSDK
                             ) { $0.state.contains(.checked) ? 1 : 0 }
                         }))
             case .rangeValue:
-                unsafe WindowsAccessibilityElement.allocate(
+                unsafe WindowsCOM.vtable(
                     IRangeValueProviderVtbl(
                         QueryInterface: {
                             unsafe WindowsAccessibilityElement.this($0).queryInterface($1, $2)
                         },
-                        AddRef: { unsafe WindowsAccessibilityElement.addRef($0) },
+                        AddRef: { unsafe WindowsCOM.addRef($0) },
                         Release: {
-                            unsafe WindowsAccessibilityElement.release(UnsafeMutableRawPointer($0))
+                            unsafe WindowsCOM.release(UnsafeMutableRawPointer($0))
                         },
                         SetValue: {
                             unsafe WindowsAccessibilityElement.this($0).perform(
@@ -588,14 +547,14 @@ import WinSDK
                             }
                         }))
             case .expandCollapse:
-                unsafe WindowsAccessibilityElement.allocate(
+                unsafe WindowsCOM.vtable(
                     IExpandCollapseProviderVtbl(
                         QueryInterface: {
                             unsafe WindowsAccessibilityElement.this($0).queryInterface($1, $2)
                         },
-                        AddRef: { unsafe WindowsAccessibilityElement.addRef($0) },
+                        AddRef: { unsafe WindowsCOM.addRef($0) },
                         Release: {
-                            unsafe WindowsAccessibilityElement.release(UnsafeMutableRawPointer($0))
+                            unsafe WindowsCOM.release(UnsafeMutableRawPointer($0))
                         },
                         Expand: { unsafe WindowsAccessibilityElement.this($0).perform(.expand) },
                         Collapse: {
@@ -608,12 +567,6 @@ import WinSDK
                         }))
             }
         }
-    }
-
-    private static func allocate<Vtable>(_ vtable: Vtable) -> UnsafeRawPointer {
-        let storage = UnsafeMutablePointer<Vtable>.allocate(capacity: 1)
-        unsafe storage.initialize(to: vtable)
-        return UnsafeRawPointer(storage)
     }
 }
 #endif
