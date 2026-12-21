@@ -4,6 +4,7 @@ import ctypes
 import hashlib
 import json
 from pathlib import Path
+import shutil
 import struct
 import subprocess
 import sys
@@ -125,7 +126,10 @@ def materialize(scratch, root):
             if relative.parts[0] not in {"Platforms", "Toolchains", "Runtimes"}:
                 continue
             target.parent.mkdir(parents=True, exist_ok=True)
-            (contents / key).rename(target)
+            # A same-volume move preserves the private scratch ACL. Create
+            # a fresh file so Collider's per-tree AppContainer read grant
+            # can propagate through the destination directories.
+            shutil.copyfile(contents / key, target)
 
 
 def main(bundle, root):
