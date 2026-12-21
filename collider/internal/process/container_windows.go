@@ -437,8 +437,10 @@ func specific(mask windows.ACCESS_MASK) windows.ACCESS_MASK {
 // process, and two registrations at once can fail with ERROR_KEY_DELETED, so
 // a mutex the session's processes share admits one at a time.
 func profile() (*windows.SID, error) {
+	// A process that opens the mutex another created holds a handle to it
+	// and reads ERROR_ALREADY_EXISTS.
 	guard, err := windows.CreateMutex(nil, false, windows.StringToUTF16Ptr(`Local\nucleus-container-profile`))
-	if err != nil {
+	if guard == 0 {
 		return nil, fmt.Errorf("guard the container's registration: %w", err)
 	}
 	defer windows.CloseHandle(guard)
