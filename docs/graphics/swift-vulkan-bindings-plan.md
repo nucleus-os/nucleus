@@ -51,8 +51,9 @@ or promotion route, queue requirements, feature bits and commands. Derive
 the query, selection predicate, exact enable set and missing-capability
 diagnostic from it. Distinguish supported, requested and enabled. Check
 loader and device versions separately. Audit the requirements Graphite
-receives against the device actually created. Preserve the Vulkan 1.4
-floor and existing presentation contracts.
+receives against the device actually created. Require Vulkan 1.4 for desktop
+and headless rendering and 1.3 for Android swapchains. Check all required
+extensions, features, queues and commands independently of the version.
 
 **Gate.** For headless, Linux external images and Android swapchains,
 vary support and requirement independently. Prove an unused feature

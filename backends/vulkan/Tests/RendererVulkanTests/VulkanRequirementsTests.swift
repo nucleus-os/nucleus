@@ -158,6 +158,7 @@ struct VulkanRequirementsTests {
             VkRequirements.nativeSurface.allSatisfy(contract.instanceExtensions.contains)
                 == (swapchain || VkRequirements.nativeSurface.isEmpty))
         #expect(contract.deviceExtensions.contains("VK_KHR_swapchain") == swapchain)
+        #expect(contract.minimumApiVersion == VkVersion(major: 1, minor: 4))
         #expect(
             contract.deviceExtensions.contains("VK_EXT_external_memory_dma_buf")
                 == (mode == .dmaBuf))

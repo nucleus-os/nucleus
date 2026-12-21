@@ -123,6 +123,12 @@ member. The Android host linked the generated calls. There was no
 attached Android device. Repeat acquisition, timed and untimed present,
 and swapchain replacement with validation on a supported Android device.
 
+Android swapchains use a Vulkan 1.3 minimum. Loader and device checks
+apply separately. The Android 17.2 x86_64 guest exposed a 1.4 loader,
+a 1.3 Gfxstream device, the required extensions and all three feature
+bits. The arm64 smoke app submitted before and after pause and process
+recreation. Linux and headless device selection still reject 1.3.
+
 Use fake instance and device loaders that record the requested name,
 parent and call count. Supply distinct addresses for distinct devices.
 Vary API versions, enabled extensions, feature bits and missing symbols

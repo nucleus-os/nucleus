@@ -120,9 +120,14 @@ package enum VkRequirements {
         ]
         #endif
         let requiresWSI = mode == .swapchain
+        #if os(Android)
+        let floor = requiresWSI ? VkVersion(major: 1, minor: 3) : minimumApiVersion
+        #else
+        let floor = minimumApiVersion
+        #endif
         return Contract(
             presentation: mode,
-            minimumApiVersion: minimumApiVersion,
+            minimumApiVersion: floor,
             instanceExtensions: instanceExtensions(for: mode),
             deviceExtensions: deviceExtensions(for: mode),
             instanceCommands: commonInstanceEntryPoints
@@ -190,7 +195,7 @@ package enum VkRequirements {
         }
     }
 
-    /// The minimum core feature level the device must advertise.
+    /// Desktop and headless floor. Android swapchains require Vulkan 1.3 plus the full WSI contract.
     package static let minimumApiVersion = VkVersion(major: 1, minor: 4)
 
 }
