@@ -64,10 +64,29 @@ struct NucleusDesktopTextInputWireTests {
     @Test func disconnectDuringBootstrapRejectsConnection() async throws {
         var sockets: [Int32] = [-1, -1]
         try #require(unsafe socketpair(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0, &sockets) == 0)
-        close(sockets[0])
+        defer { close(sockets[0]) }
         let client = try #require(NucleusDesktopConnection(connectedFileDescriptor: sockets[1]))
-        let ready = await client.bootstrap { _, _ in Int16(POLLHUP) }
+        var disconnected = false
+        let deadline = ContinuousClock.now + .seconds(5)
+        let ready = await client.bootstrap { fd, events in
+            // The first sync is queued. Let the owner observe the peer
+            // disconnect and wake the UI through its real delivery fd.
+            if !disconnected {
+                disconnected = shutdown(sockets[0], Int32(SHUT_RDWR)) == 0
+                guard disconnected else { return nil }
+            }
+            var descriptor = pollfd(fd: fd, events: events, revents: 0)
+            while ContinuousClock.now < deadline {
+                let result = unsafe poll(&descriptor, 1, 0)
+                if result > 0 { return descriptor.revents }
+                if result < 0 && errno != EINTR { return nil }
+                try? await Task.sleep(for: .milliseconds(1))
+            }
+            return nil
+        }
+        #expect(disconnected)
         #expect(!ready)
+        #expect(client.isCompositorDisconnected)
     }
 
     @Test func compositorDisconnectInvalidatesNegotiatedCapabilities() throws {
