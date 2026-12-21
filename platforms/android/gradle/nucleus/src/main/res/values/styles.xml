@@ -1,0 +1,7 @@
+<resources>
+    <style name="NucleusTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">always</item>
+        <item name="android:windowSoftInputMode">adjustNothing</item>
+    </style>
+</resources>

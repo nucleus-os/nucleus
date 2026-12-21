@@ -26,9 +26,14 @@ object Nucleus {
     const val RENDER_STATUS_POSTED: Int = 1
     const val RENDER_STATUS_NO_SURFACE: Int = 2
     const val RENDER_STATUS_INVALID_SURFACE: Int = 3
-    const val RENDER_STATUS_LOCK_FAILED: Int = 4
-    const val RENDER_STATUS_POST_FAILED: Int = 5
-    const val RENDER_STATUS_UNSUPPORTED_FORMAT: Int = 6
+    /** The presentation surface was recreated. */
+    const val RENDER_STATUS_RECREATED: Int = 4
+    /** No swapchain image could be acquired. */
+    const val RENDER_STATUS_ACQUIRE_FAILED: Int = 5
+    /** Rendering the acquired image failed. */
+    const val RENDER_STATUS_RENDER_FAILED: Int = 6
+    /** Presenting the rendered image failed. */
+    const val RENDER_STATUS_PRESENT_FAILED: Int = 7
 
     const val DIAGNOSTIC_PLATFORM_CONFIGURED: Int = 1
     const val DIAGNOSTIC_HOST_STARTED: Int = 2
@@ -96,6 +101,7 @@ object Nucleus {
     const val DIAGNOSTIC_RENDER_LAST_LOCK_RESULT: Int = 64
     /** The UI and renderer consumed the same preferred frame timeline. */
     const val DIAGNOSTIC_TIMELINE_MATCHED: Int = 66
+    internal const val DIAGNOSTIC_REFERENCE_INPUT: Int = 68
     internal const val DIAGNOSTIC_SETTLED_REVISION: Int = 67
     const val DIAGNOSTIC_RENDER_LAST_POST_RESULT: Int = 65
 

@@ -7,6 +7,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 
@@ -31,6 +32,9 @@ class NucleusView @JvmOverloads constructor(
     init {
         holder.addCallback(this)
         isFocusable = true
+        // Nucleus paints focus on the active control. Android's default
+        // non-touch highlight would tint the entire surface on refocus.
+        setDefaultFocusHighlightEnabled(false)
         isFocusableInTouchMode = true
     }
 
@@ -109,6 +113,7 @@ class NucleusView @JvmOverloads constructor(
         }
         windowAttached = true
         host.windowAttached()
+        requestApplyInsets()
         if (hasWindowFocus()) host.windowFocusChanged(true)
         notifyConfiguration()
         updateFrameLoop()
@@ -131,9 +136,18 @@ class NucleusView @JvmOverloads constructor(
         }
     }
 
+    override fun onApplyWindowInsets(insets: WindowInsets): WindowInsets {
+        if (!closed) {
+            host.windowInsets(insets)
+            frameLoop.requestFrame()
+        }
+        return super.onApplyWindowInsets(insets)
+    }
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         if (!closed) {
+            requestApplyInsets()
             notifyConfiguration()
             updateFrameLoop()
         }

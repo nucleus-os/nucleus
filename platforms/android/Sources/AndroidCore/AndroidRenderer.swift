@@ -1,5 +1,6 @@
 internal import Android
 internal import AndroidC
+internal import NucleusUI
 internal import NucleusPresentation
 internal import NucleusRendering
 internal import RenderModel
@@ -47,6 +48,9 @@ final class AndroidRenderWakeSink: AsyncRenderWakeSink, Sendable {
 }
 
 struct AndroidRenderer {
+    typealias Pixels = (Int32, Int32, Int32, Int32)
+    private static let zero: Pixels = (0, 0, 0, 0)
+    var edges = (zero, zero, zero)
     private var scale = 1.0
     var attached: Bool = false
     var started: Bool = false
@@ -122,6 +126,18 @@ struct AndroidRenderer {
 
     private var active: Bool { started && channel.usesReferenceScene && channel.generation != 0 }
 
+    // Only report matches for the two qualification inputs. Never log user text.
+    var referenceInput: Int64 {
+        guard active else { return 0 }
+        return MainActor.assumeIsolated { [scene] in
+            switch scene.application?.focusedTextField?.stringValue {
+            case "trail": return 1
+            case "trailx": return 2
+            default: return 0
+            }
+        }
+    }
+
     var editorID: Int64 {
         guard active else { return 0 }
         return MainActor.assumeIsolated { [scene] in scene.application?.editorID ?? 0 }
@@ -163,12 +179,20 @@ struct AndroidRenderer {
         let generation = channel.delivered(target)
         if generation != 0 && channel.usesReferenceScene {
             let scale = self.scale
+            func points(_ p: Pixels) -> EdgeInsets {
+                EdgeInsets(
+                    top: Double(p.0) / scale, left: Double(p.1) / scale,
+                    bottom: Double(p.2) / scale, right: Double(p.3) / scale)
+            }
+            let insets = SceneInsets(
+                systemBars: points(edges.0), displayCutout: points(edges.1),
+                keyboard: points(edges.2))
             let width = surface.width
             let height = surface.height
             MainActor.assumeIsolated { [scene, channel] in
                 if let publication = scene.frame(
                     target, generation: generation, width: width,
-                    height: height, scale: scale, settled: channel.report.settled)
+                    height: height, scale: scale, insets: insets, settled: channel.report.settled)
                 {
                     channel.publish(publication, generation: generation)
                 }

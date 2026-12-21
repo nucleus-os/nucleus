@@ -4,7 +4,7 @@
         <activity
             android:name=".SmokeActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboardHidden"
-            android:windowSoftInputMode="adjustNothing"
+            android:theme="@style/NucleusTheme"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

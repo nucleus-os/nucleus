@@ -7,16 +7,61 @@ import (
 	"testing"
 )
 
+func TestRestoredCounterRequiresBothFlanksAboveKeyboard(t *testing.T) {
+	frame := image.NewRGBA(image.Rect(0, 0, 720, 1280))
+	fill := func(x int, c color.RGBA) {
+		draw.Draw(frame, image.Rect(x, 702, x+8, 714), image.NewUniform(c), image.Point{}, draw.Src)
+	}
+	fill(602, color.RGBA{120, 216, 191, 255})
+	if noteCounterVisible(frame, 708) {
+		t.Fatal("accepted partial counter")
+	}
+	fill(642, color.RGBA{120, 216, 191, 255})
+	if !noteCounterVisible(frame, 708) || noteCounterVisible(frame, 846) {
+		t.Fatal("incorrect keyboard avoidance")
+	}
+	fill(642, color.RGBA{136, 221, 199, 255})
+	if noteCounterVisible(frame, 708) {
+		t.Fatal("accepted host focus tint")
+	}
+	fill(642, color.RGBA{120, 216, 191, 255})
+	fill(602, color.RGBA{153, 175, 187, 255})
+	if noteCounterVisible(frame, 708) {
+		t.Fatal("accepted empty counter")
+	}
+}
+
+func TestDeviceGeometryUsesLatestMatchingView(t *testing.T) {
+	logs := "periodic replacements=0 config{view=720x1280,density=2.0,\n" +
+		"periodic replacements=0 config{view=1440x3120,density=3.5,\n" +
+		"periodic replacements=1 config{view=1x1,density=2.0,"
+	v := viewGeometry(logs, 0)
+	if x, y := v.point(88, 287); x != 308 || y != 1005 || viewGeometry(logs, 1).scale != 0 {
+		t.Fatal("wrong touch geometry", v)
+	}
+	frame := image.NewRGBA(image.Rect(0, 0, v.width, v.height))
+	frame.Set(504, 1005, selectedScene)
+	frame.Set(872, 350, color.RGBA{224, 250, 255, 255})
+	if err := v.verify(frame, selectedScene); err != nil {
+		t.Fatal(err)
+	}
+	frame.Set(504, 1005, initialScene)
+	if v.verify(frame, selectedScene) == nil {
+		t.Fatal("accepted stale sky switch")
+	}
+}
+
 func TestSceneRequiresTitleContrastAndBothImageRegions(t *testing.T) {
 	frame := image.NewRGBA(image.Rect(0, 0, 720, 1280))
 	fill := func(rect image.Rectangle, c color.Color) {
 		draw.Draw(frame, rect, image.NewUniform(c), image.Point{}, draw.Src)
 	}
 	fill(frame.Bounds(), selectedScene)
-	fill(image.Rect(40, 750, 680, 1110), color.RGBA{R: 255, B: 255, A: 255})
+	fill(image.Rect(58, 990, 62, 1200), laterStop)
 	fill(image.Rect(40, 120, 360, 230), color.Black)
-	fill(image.Rect(400, 110, 656, 174), color.RGBA{249, 180, 119, 255})
-	water := image.Rect(400, 174, 656, 238)
+	frame.Set(436, 200, color.RGBA{224, 250, 255, 255})
+	fill(image.Rect(524, 664, 680, 700), color.RGBA{249, 180, 119, 255})
+	water := image.Rect(524, 700, 680, 760)
 	fill(water, color.RGBA{20, 56, 86, 255})
 	if verifyScene(frame, selectedScene, true) == nil {
 		t.Fatal("accepted a blank title")

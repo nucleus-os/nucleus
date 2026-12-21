@@ -1213,6 +1213,13 @@ Linux delivers surface ticks directly to rendering. macOS runs a
 [Choreographer and the render wake descriptor](../../platforms/android/gradle/nucleus/src/main/kotlin/dev/nucleus/android/AndroidRenderLoop.kt)
 to each view's render looper. Its confined JNI arena owns the Vulkan
 renderer. The UI looper owns a separate arena for lifecycle and input.
+The Android window has no stock app bar. Its surface covers the window.
+The UI looper retains the latest visible system bar, cutout and keyboard
+edges in pixels. Before layout it converts them with the frame's density
+and updates `WindowScene.insets`. Changed edges invalidate root layout.
+Applications choose how much space to reserve. Overlapping edges combine
+by maximum and leave the surface and input origin unchanged.
+
 The render mailbox keeps one command for the newest eligible generation
 and demand, and one replaceable UI target. Replacement revokes the target
 without posting a second UI message. Close cancels demand and prevents

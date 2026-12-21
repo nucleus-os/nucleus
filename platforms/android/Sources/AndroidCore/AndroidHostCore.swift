@@ -85,6 +85,7 @@ enum Diagnostic {
     static let render_started: Int32 = 55
     static let render_attempt_count: Int32 = 56
     static let timeline_matched: Int32 = 66
+    static let reference_input: Int32 = 68
     static let settled_revision: Int32 = 67
     static let render_post_count: Int32 = 57
     static let render_failure_count: Int32 = 58
@@ -427,6 +428,14 @@ package final class AndroidHostCore {
         return true
     }
 
+    package func windowInsets(
+        _ bars: (Int32, Int32, Int32, Int32),
+        _ cutout: (Int32, Int32, Int32, Int32),
+        _ keyboard: (Int32, Int32, Int32, Int32)
+    ) {
+        runtime.host.renderer.edges = (bars, cutout, keyboard)
+    }
+
     package func configurationChanged(_ width: Int32, _ height: Int32, _ density: Float) -> Bool {
         input.configureView(width, height, density)
         platform.density = density
@@ -706,6 +715,7 @@ package final class AndroidHostCore {
         case Diagnostic.render_started: return boolValue(renderer.started)
         case Diagnostic.render_attempt_count: return u64Value(renderer.render_attempt_count)
         case Diagnostic.timeline_matched: return renderer.channel.report.matched ? 1 : 0
+        case Diagnostic.reference_input: return renderer.referenceInput
         case Diagnostic.settled_revision: return u64Value(renderer.channel.report.settled ?? 0)
         case Diagnostic.render_post_count: return u64Value(renderer.render_post_count)
         case Diagnostic.render_failure_count: return u64Value(renderer.render_failure_count)

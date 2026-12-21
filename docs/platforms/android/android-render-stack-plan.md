@@ -1,8 +1,9 @@
 # Android render stack plan
 
 Status: active. Phases 1 through 3 passed on the Android 17.2 emulator.
-Phase 4 covers changing scenes under stalls. Physical Android qualification and
-NitroUI integration are deferred.
+Phase 4 covers changing scenes under stalls. The physical lane covers
+startup, interaction and lifecycle smoke checks. Full physical qualification
+and NitroUI integration remain deferred.
 
 ## Invariant
 
@@ -42,22 +43,28 @@ Touch and Choreographer targets follow the
 [shared frame order](../../architecture/nucleus-runtime-architecture.md#presentation-clocks).
 
 **Gate passed.** The signed emulator app rendered a Swift window and view
-through the shared Vulkan renderer. A tap changed the center pixel from
-green to blue. Selection survived pause and resume and reset on view
-replacement. The guest repeated the checks after process restart.
+through the shared Vulkan renderer. A tap changed the selected scene.
+Selection survived pause and resume and reset on view replacement. The guest repeated the checks after process restart.
 
 ## Phase 2 — Exercise interactive content
 
-The Swift fixture displays a title, a coastal image, a button and three
-scrollable rows. The button starts a retained opacity animation. Only
-its completion callback changes the selection color.
+[Cape Solis](../../../platforms/android/Sources/AndroidCore/CapeGuide.swift)
+pairs a coastal illustration with a decoded thumbnail, a note editor
+and scrollable waypoints. A retained opacity animation blends sunset
+into moonlight. Its completion updates the sky switch.
 
 **Gate passed.** The [emulator lane](android-swift-java-qualification.md#phase-3--qualify-on-device)
 checked title contrast, image colors and the initial controls. The tap
-hid the marker and changed the background. A swipe exposed the next row.
+changed the sky and switch. A swipe exposed later waypoints.
 Each interaction advanced the settled revision. Selection and scroll
 position survived resume. The full sequence passed again on a replacement
 view and after process restart.
+
+On an Android 17 Pixel 7 Pro, scrcpy showed the full-window landscape,
+status indicators, route and itinerary. The density-scaled tap changed
+the sunset to moonlight and the switch to Sunset on both launches.
+The [device lane](android-swift-java-qualification.md#phase-3--qualify-on-device)
+keeps mirrored frame verification opt-in.
 
 ## Phase 3 — Close lifecycle and input
 

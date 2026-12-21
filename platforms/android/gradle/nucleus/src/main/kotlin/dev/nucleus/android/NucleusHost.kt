@@ -89,6 +89,18 @@ class NucleusHost() : AutoCloseable {
         )
     }
 
+    internal fun windowInsets(insets: android.view.WindowInsets) {
+        checkOpen()
+        val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars())
+        val cutout = insets.getInsets(android.view.WindowInsets.Type.displayCutout())
+        val ime = insets.getInsets(android.view.WindowInsets.Type.ime())
+        requireNative(host.windowInsets(
+            bars.top, bars.left, bars.bottom, bars.right,
+            cutout.top, cutout.left, cutout.bottom, cutout.right,
+            ime.top, ime.left, ime.bottom, ime.right,
+        ), "native window insets")
+    }
+
     fun configurationChanged(width: Int, height: Int, density: Float) {
         checkOpen()
         requireNative(host.configurationChanged(width, height, density), "native configuration change")
@@ -221,7 +233,7 @@ class NucleusHost() : AutoCloseable {
         onSurfaceLoss = revoke
     }
 
-    /** Select the green smoke scene and check UI delivery before recording and after submission. */
+    /** Select the coastal smoke scene and check UI delivery before recording and after submission. */
     fun selectReferenceScene() {
         checkOpen()
         val source = host.selectReferenceScene()
@@ -405,6 +417,7 @@ class NucleusHost() : AutoCloseable {
         @JvmField val timelineMatched = host.diagnosticBoolean(Nucleus.DIAGNOSTIC_TIMELINE_MATCHED)
         @JvmField val renderPostCount: Long = host.diagnosticValue(Nucleus.DIAGNOSTIC_RENDER_POST_COUNT)
         @JvmField val renderFailureCount: Long = host.diagnosticValue(Nucleus.DIAGNOSTIC_RENDER_FAILURE_COUNT)
+        private val referenceInput = host.diagnosticValue(Nucleus.DIAGNOSTIC_REFERENCE_INPUT)
         private val settledRevision = host.diagnosticValue(Nucleus.DIAGNOSTIC_SETTLED_REVISION)
         @JvmField val renderStatusCode: Int = host.diagnosticInt(Nucleus.DIAGNOSTIC_RENDER_STATUS_CODE)
         @JvmField val renderLastBufferWidth: Int = host.diagnosticInt(Nucleus.DIAGNOSTIC_RENDER_LAST_BUFFER_WIDTH)
@@ -460,6 +473,7 @@ class NucleusHost() : AutoCloseable {
                 ",matched=$timelineMatched,posted=$renderPostCount" +
                 ",failures=$renderFailureCount" +
                 ",revision=$settledRevision" +
+                ",referenceInput=$referenceInput" +
                 ",buffer=${renderLastBufferWidth}x$renderLastBufferHeight" +
                 "/$renderLastBufferStride" +
                 ",format=$renderLastBufferFormat" +

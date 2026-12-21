@@ -18,8 +18,9 @@ import (
 const app = "dev.nucleus.android.smoke"
 
 var (
-	initialScene  = color.RGBA{G: 255, A: 255}
-	selectedScene = color.RGBA{B: 255, A: 255}
+	initialScene  = color.RGBA{255, 188, 121, 255}
+	selectedScene = color.RGBA{141, 217, 237, 255}
+	laterStop     = color.RGBA{113, 190, 192, 255}
 )
 
 func exercise(ctx context.Context, g guest, apk string) (result error) {
@@ -206,24 +207,35 @@ func (g guest) interact(ctx context.Context, pid string, replacement int) error 
 			return true
 		})
 	}
-	if emulator {
-		if err := check(initialScene, false); err != nil {
+	if err := check(initialScene, false); err != nil {
+		return err
+	}
+	var view geometry
+	if err := g.awaitLog(ctx, pid, "active view dimensions", func(logs string) bool {
+		view = viewGeometry(logs, replacement)
+		return view.scale > 0
+	}); err != nil {
+		return err
+	}
+	if !emulator {
+		if err := g.observe(ctx, view, initialScene); err != nil {
 			return err
 		}
 	}
-	if _, err := g.run(ctx, "shell", "input", "tap", "240", "420"); err != nil {
+	x, y := view.point(88, 287)
+	if _, err := g.run(ctx, "shell", "input", "tap", strconv.Itoa(x), strconv.Itoa(y)); err != nil {
 		return err
 	}
 	if err := g.await(ctx, pid, fmt.Sprintf("touch replacements=%d .*touches=[1-9]", replacement)); err != nil {
 		return err
 	}
-	if !emulator {
-		return nil
-	}
 	if err := check(selectedScene, false); err != nil {
 		return err
 	}
-	if _, err := g.run(ctx, "shell", "input", "swipe", "480", "1080", "480", "770", "400"); err != nil {
+	if !emulator {
+		return g.observe(ctx, view, selectedScene)
+	}
+	if _, err := g.run(ctx, "shell", "input", "swipe", "480", "1110", "480", "760", "400"); err != nil {
 		return err
 	}
 	return check(selectedScene, true)
@@ -235,33 +247,32 @@ func verifyScene(frame image.Image, want color.RGBA, scrolled bool) error {
 	at := func(x, y int) color.RGBA {
 		return color.RGBAModel.Convert(frame.At(x, y)).(color.RGBA)
 	}
-	marker := color.RGBA{R: 255, G: 255, A: 255}
-	if want == selectedScene {
-		marker = want
-	}
-	row := color.RGBA{G: 255, B: 255, A: 255}
+	row := initialScene
 	if scrolled {
-		row = color.RGBA{R: 255, B: 255, A: 255}
+		row = laterStop
 	}
-	if at(360, 640) != want || at(560, 420) != marker || at(480, 860) != row {
-		return fmt.Errorf("center, marker, row: got %v %v %v, want %v %v %v",
-			at(360, 640), at(560, 420), at(480, 860), want, marker, row)
+	if at(288, 574) != want || at(60, 1080) != row {
+		return fmt.Errorf("sky switch, waypoint: got %v %v, want %v %v", at(288, 574), at(60, 1080), want, row)
+	}
+	if err := (geometry{720, 1280, 2}).verify(frame, want); err != nil {
+		return err
 	}
 	var ink, panel, sky, water int
 	var brightest uint8
-	for y := 110; y < 295; y++ {
-		for x := 40; x < 350; x++ {
+	for y := 130; y < 250; y++ {
+		for x := 40; x < 388; x++ {
 			p := at(x, y)
 			brightest = max(brightest, min(p.R, p.G, p.B))
-			// Guest compositing can leave glyph interiors below full white.
-			if max(p.R, p.G, p.B) < 32 {
+			if p.R < 210 && p.G < 160 {
 				panel++
 			}
-			if min(p.R, p.G, p.B) > 160 {
+			if min(p.R, p.G, p.B) > 190 {
 				ink++
 			}
 		}
-		for x := 400; x < 656; x++ {
+	}
+	for y := 664; y < 760; y++ {
+		for x := 524; x < 680; x++ {
 			p := at(x, y)
 			if p.R > 200 && p.G > 120 && p.B < 145 {
 				sky++

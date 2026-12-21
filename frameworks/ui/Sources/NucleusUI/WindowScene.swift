@@ -17,8 +17,48 @@ public enum SceneActivationState: Sendable, Equatable {
     case disconnected
 }
 
+/// Visible obstructions measured inward from the scene edges in logical points.
+/// The host leaves content edge-to-edge. Views choose which edges to avoid.
+public struct SceneInsets: Equatable, Sendable {
+    /// Visible status, caption and navigation bars.
+    public let systemBars: EdgeInsets
+    /// Space occupied by display cutouts.
+    public let displayCutout: EdgeInsets
+    /// Space occupied by an on-screen keyboard.
+    public let keyboard: EdgeInsets
+
+    package init(
+        systemBars: EdgeInsets = .zero, displayCutout: EdgeInsets = .zero,
+        keyboard: EdgeInsets = .zero
+    ) {
+        self.systemBars = systemBars
+        self.displayCutout = displayCutout
+        self.keyboard = keyboard
+    }
+
+    /// Edges clear of system bars and cutouts, including any overlap only once.
+    public var safeArea: EdgeInsets { union(systemBars, displayCutout) }
+
+    /// Edges clear of the safe area obstructions and the keyboard.
+    public var unobscured: EdgeInsets { union(safeArea, keyboard) }
+
+    private func union(_ a: EdgeInsets, _ b: EdgeInsets) -> EdgeInsets {
+        EdgeInsets(
+            top: max(a.top, b.top), left: max(a.left, b.left),
+            bottom: max(a.bottom, b.bottom), right: max(a.right, b.right))
+    }
+}
+
 @MainActor
 public final class WindowScene: ~Sendable {
+    /// Current host obstructions. Changes schedule root layout. Unreported edges are zero.
+    public package(set) var insets = SceneInsets() {
+        didSet {
+            guard oldValue != insets else { return }
+            for window in windows { window.root?.setNeedsLayout() }
+        }
+    }
+
     private let publisher: WindowLayerPublisher
     private struct PublicationRecord {
         var level: WindowLevel

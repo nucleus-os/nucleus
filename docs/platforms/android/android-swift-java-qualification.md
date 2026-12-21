@@ -47,10 +47,9 @@ The guest exercised the packaged arm64 app through startup, generated
 and handwritten JNI calls, surface presentation, touch, pause, resume
 and process recreation. Match the preferred timeline on both owners.
 On the pinned 720 × 1280 guest, require the title glyphs, both regions
-of the coastal image, a yellow marker, a green center and a cyan first
-row. Tap the button. Its retained opacity animation hides the marker,
-and the completion callback turns the background blue. Swipe the list
-and require the magenta row to replace the cyan one. Check that each
+of the coastal thumbnail, the sun and the first waypoint. Tap Nightfall.
+Require the moon and the switch color set by the animation completion.
+Swipe the itinerary and require the later waypoint rail. Check that each
 interaction advances the settled revision for that view and process.
 Require selection and scroll position to survive pause and resume.
 Repeat from the initial state after replacing the view and after process
@@ -70,20 +69,21 @@ The [lifecycle sequence](../../../collider/internal/androidsmoke/lifecycle.go)
 runs only on the disposable emulator. Keep the replacement view and
 process alive across portrait and landscape at 320 and 240 dpi. At each
 step require a new post with matching view and buffer dimensions, a
-settled revision, no dropped input and the row at its scaled position.
+settled revision, no dropped input and the artwork at its scaled position.
 Restore the display settings before the next launch.
 
 Check X down and up before activating the IME, which can consume
 printable keys. Focus the Swift field by touch. Exercise composition and commit through
 Android's input connection and reject a commit from a displaced connection.
-Check the field's red status patch after committing `trail` and its white
-patch after typing X into the active editor. This covers the connection
+Require the focused Swift field to contain `trail` after commit and
+`trailx` after typing X. Log only the fixture match code. This covers the connection
 contract. Keyboard-specific behavior needs separate device evidence.
 
 Revoke a real SurfaceView before recording, after submission and after
 presentation. At each hold remove the surface, require a stopped runtime,
-then restore it and require a new post with the same selection and scroll
-position. Close during another presentation hold. Require the render
+then restore it and require a new post. Check the restored note and
+its character counter above the keyboard. Dismiss the keyboard and
+verify the selection and scroll position. Close during another presentation hold. Require the render
 arena's retirement callback before stopping the process. The Vulkan
 audit checks each acquisition, submission and presentation separately.
 
@@ -92,7 +92,18 @@ device, authorize ADB and set `NUCLEUS_TEST_ANDROID_SERIAL` to its serial.
 Run `collider test android-device.linux-x86_64` and confirm screen takeover.
 The lane requires `adb` on PATH, refuses an existing smoke package,
 injects touch and Home, and removes the package on exit. Inspect the
-scene changes directly on the device. The physical lane takes no screenshots.
+scene changes directly on the device. By default the physical lane takes
+no screenshots. It scales the button tap using the current view density
+and requires a newer settled revision after touch.
+
+With permission to capture an unlocked test device, put scrcpy 5.1 and
+FFmpeg on PATH and set `NUCLEUS_TEST_ANDROID_CAPTURE=1` for that command.
+Use a full-screen portrait fixture and silence notifications first.
+The lane briefly records the whole display without audio or control before
+and after selection. It checks activity focus around each recording,
+checks fixture colors and screen dimensions, and saves matched PNGs under
+`.nucleus/android-screen-*`. Review the title, coastal artwork, system indicators
+and sky switch. Screen captures can contain notifications. Keep them local.
 
 Boot a pinned headless Android 17 guest using KVM and a private ADB server.
 Check arm64 library loading and Vulkan before accepting any render result.

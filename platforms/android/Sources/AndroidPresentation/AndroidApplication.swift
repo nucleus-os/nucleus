@@ -102,6 +102,10 @@ package final class AndroidApplication: PlatformAppHost {
     private weak var editor: (any TextInputClient)?
     private var session: Int64 = 0
 
+    package var focusedTextField: TextField? {
+        scene?.keyWindow?.textInputContext.activeClient as? TextField
+    }
+
     package var editorID: Int64 {
         let current = scene?.keyWindow?.textInputContext.activeClient
         if current !== editor {
@@ -174,12 +178,16 @@ package final class AndroidApplication: PlatformAppHost {
 
     package func frame(
         _ target: FrameTarget, generation: Int64, width: Int32, height: Int32,
-        scale: Double, settled: UInt64?
+        scale: Double, insets: SceneInsets, settled: UInt64?
     ) throws -> ScenePublication? {
         guard let scene, let window = scene.windows.first else { return nil }
         if settled == store.revision && store.presentDirty { store.markPresented() }
         let output = AndroidVulkanPresenter.outputID
-        if self.generation != generation {
+        if scene.insets != insets {
+            scene.insets = insets
+            dirty = true
+        }
+        if self.generation != generation || self.scale != scale {
             self.generation = generation
             self.scale = scale
             let bounds = Rect(

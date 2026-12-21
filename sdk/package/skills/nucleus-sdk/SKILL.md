@@ -171,6 +171,10 @@ final class RootView: View {
   clipped to sRGB. An HDR photo with a gain map (Ultra HDR, ISO 21496-1) shows brighter than
   standard white as far as the display's current headroom allows, and its SDR version on a
   standard display.
+- In root layout, read `window?.windowScene?.insets` in logical points.
+  Use `safeArea` for controls clear of bars and cutouts or `unobscured` to
+  include the keyboard. Backgrounds can fill the window. Android reports
+  these edges and hosts without inset reporting return zero.
 - A scene's backing store follows its content: 8-bit sRGB until something draws a color beyond
   sRGB, then half-float extended sRGB. `WindowScene.displayHeadroom` says how far above
   standard white (`1`) the display shows colors now (`current`) and at most (`potential`);

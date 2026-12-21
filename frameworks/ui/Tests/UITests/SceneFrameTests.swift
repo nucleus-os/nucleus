@@ -60,6 +60,26 @@ import Testing
         Event(type: .pointerMoved, location: Point(x: x, y: 10), timestampNanoseconds: timestamp)
     }
 
+    @Test func sceneInsetsInvalidateLayoutOnlyWhenChanged() throws {
+        let h = makeHarness()
+        _ = try h.scene.runFrame(frame(10))
+        #expect(h.scene.insets.unobscured == .zero)
+        h.view.log.removeAll()
+        let insets = SceneInsets(
+            systemBars: EdgeInsets(top: 24, bottom: 20),
+            displayCutout: EdgeInsets(top: 40, left: 8),
+            keyboard: EdgeInsets(bottom: 300))
+        h.scene.insets = insets
+        _ = try h.scene.runFrame(frame(20))
+        #expect(h.view.log == ["layout"])
+        #expect(
+            h.view.window?.windowScene?.insets.safeArea == EdgeInsets(top: 40, left: 8, bottom: 20))
+        #expect(insets.unobscured == EdgeInsets(top: 40, left: 8, bottom: 300))
+        h.scene.insets = insets
+        _ = try h.scene.runFrame(frame(30))
+        #expect(h.view.log == ["layout"])
+    }
+
     // MARK: - Order
 
     @Test func callbacksDistinguishAnUnknownDeadlineFromThePresentationTarget() throws {

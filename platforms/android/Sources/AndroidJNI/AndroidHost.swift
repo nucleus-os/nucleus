@@ -101,6 +101,22 @@ public final class AndroidHost {
         }
     }
 
+    /// Replace the visible system bar, display cutout and IME edges in surface pixels.
+    public func windowInsets(
+        _ barsTop: Int32, _ barsLeft: Int32, _ barsBottom: Int32, _ barsRight: Int32,
+        _ cutoutTop: Int32, _ cutoutLeft: Int32, _ cutoutBottom: Int32, _ cutoutRight: Int32,
+        _ imeTop: Int32, _ imeLeft: Int32, _ imeBottom: Int32, _ imeRight: Int32
+    ) -> Bool {
+        withActiveOwner(operation: "AndroidHost.windowInsets", neutral: false) {
+            core.windowInsets(
+                (barsTop, barsLeft, barsBottom, barsRight),
+                (cutoutTop, cutoutLeft, cutoutBottom, cutoutRight),
+                (imeTop, imeLeft, imeBottom, imeRight)
+            )
+            return true
+        }
+    }
+
     public func frame(_ frameTimeNanos: Int64) -> Bool {
         withActiveOwner(operation: "AndroidHost.frame", neutral: false) {
             core.frame(frameTimeNanos)
@@ -234,7 +250,7 @@ public final class AndroidHost {
         }
     }
 
-    /// Select the green qualification scene. Duplicate the returned eventfd
+    /// Select the coastal qualification scene. Duplicate the returned eventfd
     /// to service its input holds on the UI looper. Failure returns -1.
     public func selectReferenceScene() -> Int32 {
         withActiveOwner(operation: "AndroidHost.selectReferenceScene", neutral: -1) {

@@ -6,6 +6,12 @@ Collider builds `android.bindings` from the pinned swift-java packages, `platfor
 
 AGP owns Kotlin compilation, AAR/APK packaging, signing, alignment and device tasks. The AAR packages `libnucleus-android.so`, `libSwiftJava.so`, `libc++_shared.so`, the Java and Kotlin wrappers, manifest and host metadata.
 
+Use the AAR's `@style/NucleusTheme` for a full-window Nucleus activity.
+Set `window.setDecorFitsSystemWindows(false)` before installing the
+`NucleusView`. The theme removes the title and action bar and keeps the
+surface fixed when the keyboard opens. Place controls using the scene's
+insets. Keep diagnostic messages in logcat.
+
 Build and verify without launching a device:
 
 ```sh

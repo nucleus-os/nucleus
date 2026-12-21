@@ -8,6 +8,7 @@ import android.util.Log
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import dev.nucleus.android.Nucleus
@@ -30,6 +31,7 @@ class SmokeActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.setDecorFitsSystemWindows(false)
         Log.i(TAG, "onCreate savedState=${savedInstanceState != null}")
         runHeadlessSmoke()
         installView()
@@ -249,8 +251,8 @@ class SmokeActivity : Activity() {
 
         val diagnostics = currentView.diagnostics()
         val statusName = renderStatusName(diagnostics.renderStatusCode)
-        title = "Nucleus Smoke: $statusName"
-        Log.i(TAG, "$marker replacements=$replacements renderStatus=$statusName $diagnostics")
+        val keyboard = currentView.rootWindowInsets?.getInsets(WindowInsets.Type.ime())?.bottom ?: 0
+        Log.i(TAG, "$marker replacements=$replacements renderStatus=$statusName keyboard=$keyboard $diagnostics")
     }
 
     companion object {
@@ -261,9 +263,10 @@ class SmokeActivity : Activity() {
             Nucleus.RENDER_STATUS_POSTED -> "posted"
             Nucleus.RENDER_STATUS_NO_SURFACE -> "no-surface"
             Nucleus.RENDER_STATUS_INVALID_SURFACE -> "invalid-surface"
-            Nucleus.RENDER_STATUS_LOCK_FAILED -> "lock-failed"
-            Nucleus.RENDER_STATUS_POST_FAILED -> "post-failed"
-            Nucleus.RENDER_STATUS_UNSUPPORTED_FORMAT -> "unsupported-format"
+            Nucleus.RENDER_STATUS_RECREATED -> "recreated"
+            Nucleus.RENDER_STATUS_ACQUIRE_FAILED -> "acquire-failed"
+            Nucleus.RENDER_STATUS_RENDER_FAILED -> "render-failed"
+            Nucleus.RENDER_STATUS_PRESENT_FAILED -> "present-failed"
             else -> "unknown-$status"
         }
     }
