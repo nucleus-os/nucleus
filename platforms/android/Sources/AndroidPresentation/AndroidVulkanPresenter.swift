@@ -11,10 +11,9 @@ internal import VulkanC
 // `PresentationBackend` by forwarding to the shared presenter, and maps the shared
 // `SwapchainStatus` to the JNI-boundary `RenderStatus`.
 //
-// Runtime behaviour is device/emulator-gated (deferred hardware validation); this lands
-// build-verified (compiles, links, WSI + render-core symbols resolve).
-@MainActor
-final class AndroidVulkanPresenter: @MainActor PresentationBackend {
+final class AndroidVulkanPresenter: PresentationBackend {
+    var acceptSubmission: (() -> Bool)?
+    var current: (@Sendable () -> Bool)?
 
     // The single Android output id (one ANativeWindow surface).
     static let outputID: UInt64 = 1
@@ -33,9 +32,6 @@ final class AndroidVulkanPresenter: @MainActor PresentationBackend {
         }
         self.swapchain = swapchain
     }
-
-    /// The swapchain belongs to this actor, so its release runs there.
-    isolated deinit {}
 
     /// The presentation the next frame was rendered for; see
     /// `SwapchainPresenter.targetPresentationNanoseconds`.
@@ -63,9 +59,14 @@ final class AndroidVulkanPresenter: @MainActor PresentationBackend {
         swapchain.prepareTarget(outputID, contentRange: contentRange)
     }
     func acquireTarget(_ outputID: UInt64) -> VulkanFrameTarget? {
-        swapchain.acquireTarget(outputID)
+        guard current?() == true else { return nil }
+        return swapchain.acquireTarget(outputID)
     }
-    func didSubmitTarget(_ frame: RecordedFrame) -> Bool { swapchain.didSubmitTarget(frame) }
+    func didSubmitTarget(_ frame: RecordedFrame) -> Bool {
+        // Recording already submitted the acquire wait. Register its fence
+        // even on revocation so discard never consumes the semaphore twice.
+        swapchain.didSubmitTarget(frame) && acceptSubmission?() == true
+    }
     func present(_ frame: RecordedFrame) -> PresentationAnswer { swapchain.present(frame) }
     func discardAcquiredTarget(_ outputID: UInt64) { swapchain.discardAcquiredTarget(outputID) }
     func didPresentFrame() { swapchain.didPresentFrame() }

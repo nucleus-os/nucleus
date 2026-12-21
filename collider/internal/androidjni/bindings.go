@@ -75,6 +75,10 @@ func (chain toolchain) extract(ctx context.Context, env *task.Env, name, source,
 		return err
 	}
 	for _, file := range files {
+		// Raw JNI entry points already have C linkage. Extract only the Swift facades.
+		if filepath.Base(file.Path) == "AndroidJNI.swift" {
+			continue
+		}
 		relative, err := filepath.Rel(source, file.Path)
 		if err != nil {
 			return err

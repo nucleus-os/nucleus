@@ -107,7 +107,15 @@ duplicate and out-of-order completions across revocation. The viewport
 suite checked producer pixels and release ordering through the inbox. Inspect real
 window movement and live resize separately on a physical display.
 
-On Android exercise the deterministic Vulkan scene, then repeat with
+Run the [Android guest lane](../platforms/android/android-swift-java-qualification.md#phase-3--qualify-on-device).
+The [scheduler tests](../../platforms/android/gradle/nucleus/src/test/kotlin/dev/nucleus/android/AndroidFrameLoopTest.kt)
+withhold UI delivery for 1,000 offers, revoke a pending target and stop
+reentrantly. In the signed app, the green scene rejects its first
+submission after the swapchain registers its completion fence. Require
+one failure, device recreation and a visible green center pixel. This
+exercises the recovery path. A driver returning `VK_ERROR_DEVICE_LOST`
+still needs separate evidence. Require new posts on resume and a fresh
+view in the same process before restarting the process. Repeat with
 NitroUI when available. Verify the looper, preferred presentation and
 deadline, one callback registration per armed clock, and window retention
 across detach and replacement. Deliver an old callback after reattach.

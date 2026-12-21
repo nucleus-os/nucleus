@@ -194,7 +194,14 @@ public final class AndroidHost {
         }
     }
 
-    /// Render the frame a vsync callback targets. `presentationNanos` and
+    /// Identifies the currently eligible native window configuration.
+    public func renderGeneration() -> Int64 {
+        withActiveOwner(operation: "AndroidHost.renderGeneration", neutral: 0) {
+            core.renderChannel.generation
+        }
+    }
+
+    /// Advance UI bookkeeping at the same presentation as the renderer. `presentationNanos` and
     /// `deadlineNanos` are the callback's preferred frame timeline on the
     /// `CLOCK_MONOTONIC` base; `refreshIntervalNanos` is zero when unknown.
     public func runtimeFrame(
@@ -205,19 +212,10 @@ public final class AndroidHost {
         }
     }
 
-    /// Whether the runtime needs another frame; the host posts its next vsync
-    /// callback only while this holds.
-    public func runtimeNeedsFrame() -> Bool {
-        withActiveOwner(operation: "AndroidHost.runtimeNeedsFrame", neutral: false) {
-            core.runtimeNeedsFrame
-        }
-    }
-
-    /// The eventfd that becomes readable when render work finishes off the
-    /// main thread; the host's looper watches a duplicate of it.
-    public func runtimeWakeDescriptor() -> Int32 {
-        withActiveOwner(operation: "AndroidHost.runtimeWakeDescriptor", neutral: -1) {
-            core.runtimeWakeDescriptor
+    /// Select a green scene that exercises device recovery on its first submission.
+    public func selectReferenceScene() -> Bool {
+        withActiveOwner(operation: "AndroidHost.selectReferenceScene", neutral: false) {
+            core.renderChannel.selectReferenceScene()
         }
     }
 

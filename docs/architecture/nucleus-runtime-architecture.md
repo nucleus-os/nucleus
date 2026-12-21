@@ -1142,9 +1142,16 @@ Recheck these observations when the draw vocabulary or driver changes.
 ### Presentation clocks
 
 Linux delivers surface ticks directly to rendering. macOS runs a
-`CAMetalDisplayLink` per visible window on one [Metal thread](../../platforms/macos/Sources/MacPresentation/MacRenderExecutor.swift). Android enters main-actor rendering
-from its JNI frame callback. The [application handoffs](#application-frame-handoffs)
-below specify the contract as each host moves.
+`CAMetalDisplayLink` per visible window on one [Metal thread](../../platforms/macos/Sources/MacPresentation/MacRenderExecutor.swift). Android binds
+[Choreographer and the render wake descriptor](../../platforms/android/gradle/nucleus/src/main/kotlin/dev/nucleus/android/AndroidRenderLoop.kt)
+to each view's render looper. Its confined JNI arena owns the Vulkan
+renderer. The UI looper owns a separate arena for lifecycle and input.
+One pending command carries the newest eligible generation and demand.
+The [render owner](../../platforms/android/Sources/AndroidCore/AndroidRenderOwner.swift)
+takes an immutable publication and a retained native window for that
+generation. Revocation invalidates future acquisition and presentation.
+A submission already in flight keeps its completion fence through discard.
+The render looper retires its device without joining from the UI.
 
 AppKit changes the backing layer on the main actor. Screen, scale,
 size, range and visibility changes revoke the previous attachment before
@@ -1324,7 +1331,10 @@ everything in the frame is sampled at that presentation's time.
   macOS requests the screen's maximum cadence and uses
   `targetPresentationTimestamp` for presentation and `targetTimestamp`
   for the submission deadline. Wayland supplies no latch deadline. Android uses the expected presentation and
-  deadline of `Choreographer`'s vsync callback. No host timer or assumed
+  deadline of the preferred `Choreographer` timeline. One pending UI
+  message carries the newest target for the active generation, including
+  the same interval when known. Revocation clears an undelivered target.
+  No host timer or assumed
   refresh interval stands in for any of them.
 - **Animations are functions of presentation time.** A running animation's
   value depends only on its parameters, its begin time, and the target it is

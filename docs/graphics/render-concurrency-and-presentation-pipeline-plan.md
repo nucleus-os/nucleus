@@ -6,7 +6,7 @@ active. [Application stage 3A](#3a--freeze-text-replay) is complete.
 [Stage 3B](#3b--move-linux-connection-ownership) is complete. [Stage 3C](#3c--order-surface-transactions-and-outcomes)
 is complete. [Stage 3D](#3d--move-linux-application-rendering) is complete.
 [Stage 3E](#3e--move-macos-presentation) is complete.
-[Stage 3F](#3f--move-android-presentation) is active. The
+[Stage 3F](#3f--move-android-presentation) is active. Android now presents on its render looper. Physical qualification remains open. The
 [request and outcome contract](#frame-requests-and-replies) is
 in place, and the compositor's [renderer](#the-render-owner) and
 [display](#the-display-owner) each run on a thread of their own. The
@@ -688,17 +688,15 @@ Physical window migration and live-resize appearance remain manual checks.
 
 #### 3F — Move Android presentation
 
-First bring up a disposable Android 17 emulator through Collider and
-check the packaged ABI and guest Vulkan capabilities. Next exercise the
-signed smoke app so the clock move has a repeatable lifecycle check.
-Move the render owner and callback together, then repeat on a physical
-arm64 device for native driver and display evidence.
-
-Register [Choreographer callbacks](../../platforms/android/gradle/nucleus/src/main/kotlin/dev/nucleus/android/AndroidFrameLoop.kt)
-on the render looper. Remove the [JNI frame path's main-actor assumption](../../platforms/android/Sources/AndroidCore/AndroidRenderer.swift).
-Use the compositor's render-device ownership and typed request and outcome
-contract with Android's Vulkan presenter. Retain the native window through
-its last use. Use deterministic scenes before NitroUI content is available.
+The [disposable Android guest](../platforms/android/android-swift-java-qualification.md#phase-3--qualify-on-device)
+established a signed APK and Vulkan baseline before the clock moved.
+The [render looper](../../platforms/android/gradle/nucleus/src/main/kotlin/dev/nucleus/android/AndroidRenderLoop.kt)
+owns Choreographer, the wake descriptor and an independent JNI arena.
+The [device owner](../../platforms/android/Sources/AndroidCore/AndroidRenderOwner.swift)
+leases the window and publication together and handles typed render outcomes.
+The guest checked the deterministic green scene, matching preferred
+timelines, injected post-submit failure, pause, resume and process restart. Repeat on a physical arm64
+device for native driver and display evidence.
 
 **Gate.** Verify the preferred timeline reaches rendering and any UI
 frame unchanged. Exercise attach, detach, replacement and device loss

@@ -1,6 +1,7 @@
 package dev.nucleus.android.smoke
 
 import android.app.Activity
+import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
@@ -12,6 +13,7 @@ import dev.nucleus.android.NucleusView
 
 class SmokeActivity : Activity() {
     private var view: NucleusView? = null
+    private var replacements = 0
     private var resumed = false
     private val diagnosticsReporter = object : Runnable {
         override fun run() {
@@ -27,8 +29,27 @@ class SmokeActivity : Activity() {
         super.onCreate(savedInstanceState)
         Log.i(TAG, "onCreate savedState=${savedInstanceState != null}")
         runHeadlessSmoke()
+        installView()
+    }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (!intent.getBooleanExtra("replace", false)) return
+        view?.let {
+            it.removeCallbacks(diagnosticsReporter)
+            it.close()
+        }
+        replacements++
+        installView()
+        if (resumed) {
+            view?.start()
+            scheduleDiagnostics(250)
+        }
+    }
+
+    private fun installView() {
         val smokeView = NucleusView(this)
+        smokeView.host().selectReferenceScene()
         smokeView.setOnTouchListener { target, _ ->
             target.post { reportDiagnostics("touch") }
             false
@@ -154,7 +175,7 @@ class SmokeActivity : Activity() {
         val diagnostics = currentView.diagnostics()
         val statusName = renderStatusName(diagnostics.renderStatusCode)
         title = "Nucleus Smoke: $statusName"
-        Log.i(TAG, "$marker renderStatus=$statusName $diagnostics")
+        Log.i(TAG, "$marker replacements=$replacements renderStatus=$statusName $diagnostics")
     }
 
     companion object {

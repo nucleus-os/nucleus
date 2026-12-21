@@ -29,9 +29,48 @@ var tools = []struct{ path, sum, dir string }{
 // Emulator uses Project's offline Gradle invocation. Debug signing is
 // ephemeral, so only the test result becomes a reusable product.
 func Emulator() task.Task {
-	t := android.Project("test.android-emulator.linux-x86_64", "android.host")
+	return lane("android-emulator", boot)
+}
+
+// Device is a manually selected, confirmed run on a dedicated phone.
+func Device() task.Task {
+	t := lane("android-device", device)
+	t.Hardware = "an unlocked Android 17 arm64 test device with authorized adb"
+	t.Interrupts = "the nominated Android test device's screen and input"
+	return t
+}
+
+func device(ctx context.Context, _, apk string) error {
+	serial := os.Getenv("NUCLEUS_TEST_ANDROID_SERIAL")
+	if serial == "" || strings.HasPrefix(serial, "emulator-") {
+		return fmt.Errorf("set NUCLEUS_TEST_ANDROID_SERIAL to a physical test device")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
+	defer cancel()
+	g := guest{"adb", serial, os.Environ()}
+	for key, want := range map[string]string{"ro.kernel.qemu": "", "ro.product.cpu.abi": "arm64-v8a", "ro.build.version.sdk": "37"} {
+		value, err := g.run(ctx, "shell", "getprop", key)
+		if err != nil {
+			return err
+		}
+		if value != want && !(key == "ro.kernel.qemu" && value == "0") {
+			return fmt.Errorf("unsupported test device %s=%q", key, value)
+		}
+	}
+	packages, err := g.run(ctx, "shell", "pm", "list", "packages", "-u", app)
+	if err != nil {
+		return err
+	}
+	if packages != "" {
+		return fmt.Errorf("refusing to replace existing package: %s", packages)
+	}
+	return exercise(ctx, g, apk)
+}
+
+func lane(name string, run func(context.Context, string, string) error) task.Task {
+	t := android.Project("test."+name+".linux-x86_64", "android.host")
 	t.Hardware = "KVM and an Android 17 x86_64 virtual device"
-	t.Holds = "android-emulator"
+	t.Holds = name
 	t.Recipe = identity.Module + "/internal/androidsmoke"
 	t.Outputs = []string{"record"}
 	build := t.Run
@@ -40,7 +79,7 @@ func Emulator() task.Task {
 			return nil, err
 		}
 		apk := filepath.Join(dir, "gradle/projects/smoke-app/outputs/apk/debug/smoke-app-debug.apk")
-		if err := boot(ctx, dir, apk); err != nil {
+		if err := run(ctx, dir, apk); err != nil {
 			return nil, err
 		}
 		record := filepath.Join(dir, "passed")

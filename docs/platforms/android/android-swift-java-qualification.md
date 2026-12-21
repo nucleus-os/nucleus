@@ -10,7 +10,8 @@ the generated interface cannot represent directly. `AndroidJNI` imports
 `AndroidCore` through the selected swift-java and JNI-core commits; there
 is no separate C facade between those Swift targets.
 
-Generated `AndroidHost` calls carry ordinary values. Handwritten Surface and
+Generated `AndroidHost` and `AndroidRenderHost` calls carry ordinary values.
+Each looper closes its own confined Swift arena. Handwritten Surface and
 AssetManager entry points use the weak monotonic `AndroidHostRegistry`; the ID
 is never a native memory address, never reused, and never extends host lifetime.
 Kotlin owns the Android view and lifecycle integration while Swift owns retained
@@ -43,12 +44,20 @@ without source-tree or host-toolchain reach-through.
 Run `collider test android-emulator.linux-x86_64` on Linux with KVM.
 The guest exercised the packaged arm64 app through startup, generated
 and handwritten JNI calls, surface presentation, touch, pause, resume
-and process recreation. Physical arm64 validation remains open.
+and process recreation. Check the green center pixel in the guest and
+match the preferred timeline on both owners. Physical arm64 validation remains open.
+
+With explicit permission, connect a dedicated unlocked Android 17 arm64
+device, authorize ADB and set `NUCLEUS_TEST_ANDROID_SERIAL` to its serial.
+Run `collider test android-device.linux-x86_64` and confirm screen takeover.
+The lane requires `adb` on PATH, refuses an existing smoke package,
+injects touch and Home, and removes the package on exit. Inspect the
+green scene directly on the device. The physical lane takes no screenshots.
 
 Boot a pinned headless Android 17 guest using KVM and a private ADB server.
 Check arm64 library loading and Vulkan before accepting any render result.
-Install the smoke APK, create and
-resize the Nucleus view, exercise generated API calls, Surface replacement,
+Install the smoke APK, create and resize the Nucleus view, exercise
+generated API calls, Surface replacement,
 AssetManager access, pause/resume, process recreation, and repeated teardown.
 
 Gate: lifecycle and rendering behavior pass without stale registry entries,

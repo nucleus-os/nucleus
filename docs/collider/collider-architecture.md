@@ -831,7 +831,8 @@ pins platform tools, emulator and Android 17.2 Google APIs image by digest.
 KVM runs the x86_64 guest. Its native bridge loads the arm64 APK.
 The lane owns a private AVD, ADB server and console ports, serializes
 across worktrees and publishes only the pass record. The headless guest
-checks correctness. Physical GPU and display behavior require a device.
+checks correctness. Physical GPU and display behavior require the
+[confirmed device lane](../platforms/android/android-swift-java-qualification.md#phase-3--qualify-on-device).
 
 `collider bsp` serves the host role's release frameworks to SourceKit-LSP over
 the Build Server Protocol, started through the checkout's

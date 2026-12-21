@@ -7,24 +7,8 @@ internal import TextRenderingBridge
 internal import Vulkan
 internal import VulkanC
 
-// The Android render engine: the `@MainActor` owner of the shared render stack on
-// Android. It holds the `ScenePublisher` that publishes the retained NucleusUI
-// tree to the platform-agnostic `RenderCore` (Vulkan instance/device + Graphite
-// context) and the `AndroidVulkanPresenter` (the `PresentationBackend` over an
-// ANativeWindow swapchain on the core's device), and drives one frame: tick
-// animations, then `ScenePublisher.renderReady(backend:)` records the published
-// tree into the acquired swapchain image (Skia Vulkan Graphite) and presents it.
-// When the tree has no pending damage (e.g. before any content mounts) the render
-// core forces one initial Graphite frame so the surface is defined without a
-// second Vulkan submission pipeline.
-//
-// `AndroidRenderer` (a value type on the JNI thread) holds this by reference and
-// calls it through `MainActor.assumeIsolated` — the render path is main-actor
-// isolated like the compositor's (the retained store + layers commit sink are).
-// The thread the JNI frame callback runs on is treated as the main actor; that
-// binding is part of the deferred on-device validation.
-
-package enum RenderStatus: Int32 {
+// Only the render looper may create, use and release this device.
+package enum RenderStatus: Int32, Sendable {
     case none = 0
     case posted = 1
     case no_surface = 2
@@ -35,16 +19,15 @@ package enum RenderStatus: Int32 {
     case present_failed = 7
 }
 
-@MainActor
 package final class AndroidRenderEngine {
-    private let scene: ScenePublisher<VulkanRenderGPU>
+    private let core: RenderCore<VulkanRenderGPU>
     private let presenter: AndroidVulkanPresenter
     /// Surface generation the swapchain was last configured for; .max = unconfigured.
     private var configuredGeneration: UInt64 = .max
 
     package var lastExtentWidth: Int32 { presenter.lastExtentWidth }
     package var lastExtentHeight: Int32 { presenter.lastExtentHeight }
-    var lastStatus: RenderStatus { presenter.lastStatus }
+    package var lastStatus: RenderStatus { presenter.lastStatus }
 
     /// Bring up the render core (Vulkan instance/device + Graphite context) and the
     /// swapchain presenter over its device. Returns nil if the GPU stack is
@@ -52,7 +35,6 @@ package final class AndroidRenderEngine {
     package init?(
         window: UnsafeMutableRawPointer,
         cacheDirectory: String?,
-        store: RetainedTreeStore,
         resourceHost: SwiftResourceHost,
         asyncRenderWakeSink: any AsyncRenderWakeSink
     ) {
@@ -92,25 +74,26 @@ package final class AndroidRenderEngine {
         guard let presenter = AndroidVulkanPresenter(gpu: core.gpu, surface: surface) else {
             return nil
         }
-        self.scene = ScenePublisher(store: store, core: core, wake: asyncRenderWakeSink)
+        self.core = core
         self.presenter = presenter
     }
 
-    /// Render one frame to the ANativeWindow. (Re)configures the swapchain when the
-    /// surface generation changes, advances animations to `frameTimeNanos`, the
-    /// presentation the frame aims at, then records + presents the NucleusUI scene
-    /// for that presentation (or clears when there is no damage).
+    deinit { core.waitForGpuIdle() }
+
+    /// Record a leased publication into this generation's Vulkan surface.
     package func frame(
         width: Int32, height: Int32,
-        generation: UInt64, frameTimeNanos: Int64
-    ) -> RenderStatus {
+        generation: UInt64, target: UInt64, publication: ScenePublication,
+        current: @escaping @Sendable () -> Bool,
+        acceptSubmission: @escaping @Sendable () -> Bool
+    ) -> OutputRenderOutcome {
         if configuredGeneration != generation {
             guard presenter.configure(width: width, height: height) else {
-                return presenter.lastStatus
+                return .failed(.unavailable)
             }
             // Register the output geometry at the swapchain's actual drawable extent
             // (logical == pixels, scale 1 — the host owns no fractional scale yet).
-            scene.core.attachOutputGeometry(
+            core.attachOutputGeometry(
                 outputID: AndroidVulkanPresenter.outputID,
                 logicalX: 0, logicalY: 0,
                 logicalWidth: Double(presenter.lastExtentWidth),
@@ -121,12 +104,18 @@ package final class AndroidRenderEngine {
             configuredGeneration = generation
         }
 
-        let target = UInt64(max(0, frameTimeNanos))
-        scene.store.evaluateAnimations(atPresentationNs: target)
+        core.adopt(publication)
+        presenter.current = current
+        presenter.acceptSubmission = acceptSubmission
         presenter.targetPresentationNanoseconds = target
-        defer { presenter.targetPresentationNanoseconds = nil }
-        if scene.renderReady(backend: presenter) { return .posted }
-        return .none
+        defer {
+            presenter.current = nil
+            presenter.acceptSubmission = nil
+            presenter.targetPresentationNanoseconds = nil
+        }
+        var result = OutputRenderOutcome.failed(.unavailable)
+        _ = core.renderReady(backend: presenter, adopted: publication) { result = $0.outcome }
+        return result
     }
 }
 

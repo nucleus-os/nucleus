@@ -51,6 +51,7 @@ var scopes = map[string]task.Scope{
 	"android.host":                       forAndroid,
 	"android.project":                    forAndroid,
 	"test.android-emulator.linux-x86_64": forAndroid,
+	"test.android-device.linux-x86_64":   forAndroid,
 	// A generator's check compares the tree the checkout commits, which
 	// every target's builds read, on whichever role runs the generator.
 	"vulkan.generate":                   everyTarget,

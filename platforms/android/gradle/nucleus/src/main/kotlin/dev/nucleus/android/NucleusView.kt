@@ -3,11 +3,6 @@ package dev.nucleus.android
 import android.content.Context
 import android.content.res.Configuration
 import android.util.AttributeSet
-import android.os.Looper
-import android.os.MessageQueue
-import android.os.ParcelFileDescriptor
-import android.system.Os
-import android.view.Choreographer
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.SurfaceHolder
@@ -21,8 +16,7 @@ class NucleusView @JvmOverloads constructor(
     SurfaceHolder.Callback,
     AutoCloseable {
     private val host = NucleusHost(context)
-    private val frameLoop =
-        AndroidFrameLoop(ChoreographerFrameScheduler(Choreographer.getInstance()), ::doFrame)
+    private val frameLoop = AndroidRenderLoop(host.hostId, ::doFrame)
 
     private var closed = false
     private var started = false
@@ -30,8 +24,6 @@ class NucleusView @JvmOverloads constructor(
     private var surfaceAttached = false
     private var runtimeAttached = false
     private var runtimeStarted = false
-    private var runtimeWake: ParcelFileDescriptor? = null
-    private val wakeBuffer = ByteArray(8)
 
     init {
         holder.addCallback(this)
@@ -70,7 +62,7 @@ class NucleusView @JvmOverloads constructor(
         if (closed || !started) {
             return
         }
-        frameLoop.setEligible(false)
+        frameLoop.configure(0)
         stopRuntime()
         started = false
         host.stop()
@@ -85,7 +77,7 @@ class NucleusView @JvmOverloads constructor(
         if (closed) {
             return
         }
-        frameLoop.setEligible(false)
+        frameLoop.configure(0)
         stopRuntime()
         if (surfaceAttached) {
             surfaceAttached = false
@@ -101,6 +93,7 @@ class NucleusView @JvmOverloads constructor(
         }
         closed = true
         holder.removeCallback(this)
+        frameLoop.close()
         host.close()
     }
 
@@ -117,7 +110,7 @@ class NucleusView @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         if (!closed && windowAttached) {
-            frameLoop.setEligible(false)
+            frameLoop.configure(0)
             windowAttached = false
             host.windowDetached()
         }
@@ -148,7 +141,7 @@ class NucleusView @JvmOverloads constructor(
     override fun surfaceCreated(holder: SurfaceHolder) {
         checkOpen()
         if (surfaceAttached) {
-            frameLoop.setEligible(false)
+            frameLoop.configure(0)
             stopRuntime()
             host.surfaceDestroyed()
             surfaceAttached = false
@@ -164,6 +157,7 @@ class NucleusView @JvmOverloads constructor(
         if (surfaceAttached) {
             host.surfaceChanged(format, width, height)
             host.configurationChanged(width, height, resources.displayMetrics.density)
+            updateFrameLoop()
             frameLoop.requestFrame()
         }
     }
@@ -172,7 +166,7 @@ class NucleusView @JvmOverloads constructor(
         if (closed || !surfaceAttached) {
             return
         }
-        frameLoop.setEligible(false)
+        frameLoop.configure(0)
         stopRuntime()
         surfaceAttached = false
         host.surfaceDestroyed()
@@ -200,41 +194,15 @@ class NucleusView @JvmOverloads constructor(
         return true
     }
 
-    private fun doFrame(target: AndroidFrameTarget): Boolean {
-        if (closed || !started || !surfaceAttached) {
-            return false
-        }
+    private fun doFrame(target: AndroidFrameTarget) {
+        if (closed || !runtimeStarted) return
         host.frame(target.vsyncNanos)
-        return host.runtimeFrame(target.presentationNanos, target.deadlineNanos, target.refreshIntervalNanos)
-    }
-
-    /** Arm a frame whenever render work finishes off the main thread. */
-    private fun watchRuntimeWake() {
-        if (runtimeWake != null) {
-            return
-        }
-        val wake = host.runtimeWakeDescriptor()
-        runtimeWake = wake
-        Looper.getMainLooper().queue.addOnFileDescriptorEventListener(
-            wake.fileDescriptor,
-            MessageQueue.OnFileDescriptorEventListener.EVENT_INPUT,
-        ) { descriptor, _ ->
-            // Reading an eventfd resets its count.
-            Os.read(descriptor, wakeBuffer, 0, wakeBuffer.size)
-            frameLoop.requestFrame()
-            MessageQueue.OnFileDescriptorEventListener.EVENT_INPUT
-        }
-    }
-
-    private fun unwatchRuntimeWake() {
-        val wake = runtimeWake ?: return
-        runtimeWake = null
-        Looper.getMainLooper().queue.removeOnFileDescriptorEventListener(wake.fileDescriptor)
-        wake.close()
+        host.runtimeFrame(target.presentationNanos, target.deadlineNanos, target.refreshIntervalNanos)
     }
 
     private fun updateFrameLoop() {
-        frameLoop.setEligible(!closed && started && surfaceAttached && runtimeStarted)
+        val active = !closed && started && surfaceAttached && runtimeStarted && windowAttached
+        frameLoop.configure(if (active) host.renderGeneration() else 0L)
     }
 
     private fun maybeStartRuntime() {
@@ -247,12 +215,10 @@ class NucleusView @JvmOverloads constructor(
         }
         host.runtimeStart()
         runtimeStarted = true
-        watchRuntimeWake()
         updateFrameLoop()
     }
 
     private fun stopRuntime() {
-        unwatchRuntimeWake()
         if (runtimeStarted) {
             runtimeStarted = false
             host.runtimeStop()

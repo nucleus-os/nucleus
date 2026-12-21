@@ -6,19 +6,8 @@ internal import RenderModel
 internal import AndroidPresentation
 internal import NucleusSynchronization
 
-// The Android renderer: lifecycle bookkeeping over the shared render stack. Each
-// live-surface frame drives the `@MainActor` `AndroidRenderEngine` (the `RenderCore`
-// + the `AndroidVulkanPresenter` swapchain backend) through `MainActor.assumeIsolated`:
-// it records the retained NucleusUI scene into the acquired swapchain image (Skia
-// Vulkan Graphite) and presents it through the single authoritative frame path.
-// The engine is created lazily on the first frame with a live
-// surface and torn down on detach; the swapchain is (re)created whenever the surface
-// generation changes (resize / rotation / re-create). There is no CPU rendering path.
-
-/// Render work finished off the main thread: records the demand and signals
-/// an eventfd the main looper watches, which arms the next vsync callback.
-/// The frame that renders consumes the demand.
-private final class AndroidRenderWakeSink: AsyncRenderWakeSink, Sendable {
+/// Render-loop eventfd. A wake survives while the UI is busy.
+final class AndroidRenderWakeSink: AsyncRenderWakeSink, Sendable {
     private let pending = Lock(false)
     /// The eventfd the host's looper watches. It lives as long as the sink.
     let descriptor: Int32
@@ -74,28 +63,17 @@ struct AndroidRenderer {
     var last_frame_time_nanos: Int64 = 0
     var drained_event_count: UInt64 = 0
     var last_event_hash: UInt32 = 2_166_136_261
-    var render_attempt_count: UInt64 = 0
-    var render_post_count: UInt64 = 0
-    var render_failure_count: UInt64 = 0
-    var last_render_status: RenderStatus = .none
-    // Diagnostics, now sourced from the Vulkan presenter rather than the locked
-    // ANativeWindow buffer (last_lock/post_result are vestigial — kept for the
-    // stable diagnostic key set, always 0 on the Vulkan path).
-    var last_lock_result: Int32 = 0
-    var last_post_result: Int32 = 0
-    var last_buffer_width: Int32 = 0
-    var last_buffer_height: Int32 = 0
-    var last_buffer_stride: Int32 = 0
-    var last_buffer_format: Int32 = 0
-
-    // The shared render stack (RenderCore + swapchain presenter), main-actor owned.
-    // Reference type held by the value renderer; created on the first frame with a
-    // live surface, torn down on detach.
-    private var engine: AndroidRenderEngine? = nil
-    private var resourceHost: SwiftResourceHost? = nil
-    private var retainedStore: RetainedTreeStore? = nil
-    private var engineSurfaceGeneration: UInt64? = nil
-    private let asyncRenderWake = AndroidRenderWakeSink()
+    let channel = AndroidRenderChannel()
+    var render_attempt_count: UInt64 { channel.report.attempts }
+    var render_post_count: UInt64 { channel.report.posts }
+    var render_failure_count: UInt64 { channel.report.failures }
+    var last_render_status: RenderStatus { channel.report.status }
+    var last_buffer_width: Int32 { channel.report.width }
+    var last_buffer_height: Int32 { channel.report.height }
+    var last_buffer_stride: Int32 { last_buffer_width }
+    let last_buffer_format: Int32 = 0
+    let last_lock_result: Int32 = 0
+    let last_post_result: Int32 = 0
 
     @discardableResult
     mutating func attach(
@@ -113,45 +91,24 @@ struct AndroidRenderer {
 
     mutating func updateSurface(_ surface: SurfaceBinding) {
         self.surface = surface
+        if started { channel.install(surface, cache: cacheDirectory) }
     }
 
     mutating func start() -> Bool {
         if !attached { return false }
         started = true
+        channel.install(surface, cache: cacheDirectory)
         start_count &+= 1
         return true
     }
 
-    /// The eventfd that becomes readable when render work finishes off the
-    /// main thread.
-    var wakeDescriptor: Int32 { asyncRenderWake.descriptor }
-
-    /// Whether the surface needs another frame: none has rendered at its
-    /// current generation, the last one did not present, render work arrived,
-    /// or a layer animation runs.
-    var needsFrame: Bool {
-        guard started, unsafe surface.window != nil else { return false }
-        if engine == nil || engineSurfaceGeneration != surface.generation { return true }
-        if asyncRenderWake.isPending { return true }
-        if last_render_status != .posted && last_render_status != .none { return true }
-        guard let retainedStore else { return false }
-        return MainActor.assumeIsolated { retainedStore.hasActiveAnimations }
-    }
-
     mutating func frame(_ target: FrameTarget, _ drainedEvents: DrainStats) -> Bool {
         if !started { return false }
+        channel.delivered(target)
         let frameTimeNanos = Int64(clamping: target.presentationNanoseconds)
         last_frame_time_nanos = frameTimeNanos
         drained_event_count &+= UInt64(drainedEvents.count)
         last_event_hash = drainedEvents.hash
-        render_attempt_count &+= 1
-        let status = renderFrame()
-        last_render_status = status
-        if status == .posted || status == .recreated {
-            render_post_count &+= 1
-        } else {
-            render_failure_count &+= 1
-        }
         frame_count &+= 1
         return true
     }
@@ -159,6 +116,7 @@ struct AndroidRenderer {
     mutating func stop() -> Bool {
         if !attached { return false }
         started = false
+        channel.revoke()
         stop_count &+= 1
         return true
     }
@@ -169,12 +127,7 @@ struct AndroidRenderer {
         started = false
         attached = false
         surface = SurfaceBinding()
-        last_render_status = .none
-        engine = nil  // releases the swapchain presenter, the render core, and the device
-        retainedStore = nil
-        resourceHost?.invalidate()
-        resourceHost = nil
-        engineSurfaceGeneration = nil
+        channel.revoke()
         detach_count &+= 1
         return true
     }
@@ -202,68 +155,5 @@ struct AndroidRenderer {
         hash = nucMix(hash, UInt32(bitPattern: last_buffer_width))
         hash = nucMix(hash, UInt32(bitPattern: last_buffer_height))
         return Int32(hash & 0x7fff_ffff)
-    }
-
-    private mutating func renderFrame() -> RenderStatus {
-        guard let window = unsafe surface.window else { return .no_surface }
-        if surface.width <= 0 || surface.height <= 0 { return .invalid_surface }
-        let width = surface.width
-        let height = surface.height
-        let generation = surface.generation
-        let frameTime = last_frame_time_nanos
-        _ = asyncRenderWake.consume()
-        // The ANativeWindow pointer is not Sendable; pass it as a bit pattern across
-        // the main-actor closure boundary and reconstruct inside.
-        let windowBits = UInt(bitPattern: window)
-
-        // The render stack is main-actor isolated (the retained store + layers
-        // commit sink are). Drive it through assumeIsolated, seeding a local so the
-        // non-escaping closure does not capture `self` mutably.
-        var localEngine = engine
-        var localResourceHost = resourceHost
-        var localRetainedStore = retainedStore
-        let wakeSink = asyncRenderWake
-        let cacheDirectory = self.cacheDirectory
-        let previousGeneration = engineSurfaceGeneration
-        let result: (status: RenderStatus, width: Int32, height: Int32) =
-            MainActor.assumeIsolated {
-                guard
-                    let window = unsafe UnsafeMutableRawPointer(
-                        bitPattern: windowBits)
-                else {
-                    return (.no_surface, 0, 0)
-                }
-                if previousGeneration != generation {
-                    localEngine = nil
-                }
-                if localEngine == nil {
-                    let host = localResourceHost ?? SwiftResourceHost()
-                    let store =
-                        localRetainedStore
-                        ?? RetainedTreeStore(resourceHost: host)
-                    localResourceHost = host
-                    localRetainedStore = store
-                    localEngine = unsafe AndroidRenderEngine(
-                        window: window,
-                        cacheDirectory: cacheDirectory,
-                        store: store,
-                        resourceHost: host,
-                        asyncRenderWakeSink: wakeSink)
-                }
-                guard let engine = localEngine else { return (.invalid_surface, 0, 0) }
-                let status = engine.frame(
-                    width: width, height: height,
-                    generation: generation, frameTimeNanos: frameTime)
-                return (status, engine.lastExtentWidth, engine.lastExtentHeight)
-            }
-        engine = localEngine
-        resourceHost = localResourceHost
-        retainedStore = localRetainedStore
-        engineSurfaceGeneration = localEngine == nil ? nil : generation
-        last_buffer_width = result.width
-        last_buffer_height = result.height
-        last_buffer_stride = result.width
-        last_buffer_format = 0
-        return result.status
     }
 }

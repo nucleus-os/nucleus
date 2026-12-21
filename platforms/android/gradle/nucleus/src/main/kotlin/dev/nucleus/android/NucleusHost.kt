@@ -3,7 +3,6 @@ package dev.nucleus.android
 import android.content.Context
 import android.os.Build
 import android.os.Looper
-import android.os.ParcelFileDescriptor
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Surface
@@ -17,13 +16,13 @@ import org.swift.swiftkit.core.SwiftArena
  * The host itself is the swift-java-generated [AndroidHost]; its native memory is
  * owned by a confined [SwiftArena] tied to this object and freed in [close] (which
  * runs the Swift `deinit`). The NDK-handle entry points (Surface / AssetManager)
- * go through [NucleusNative] using a monotonic opaque host ID. All native calls are
- * confined to the Android main/Choreographer thread.
+ * go through [NucleusNative] using a monotonic opaque host ID. Only the ID crosses to
+ * the render looper, which owns a separate arena.
  */
 class NucleusHost() : AutoCloseable {
     private val arena: ClosableSwiftArena
     private val host: AndroidHost
-    private val hostId: Long
+    internal val hostId: Long
     private var closed = false
 
     init {
@@ -179,29 +178,24 @@ class NucleusHost() : AutoCloseable {
         requireNative(host.runtimeStart(), "native runtime start")
     }
 
-    /**
-     * Render the frame targeting [presentationNanos], with [deadlineNanos] to
-     * finish it; [refreshIntervalNanos] is zero when unknown. Returns whether
-     * the runtime needs another frame.
-     */
-    fun runtimeFrame(presentationNanos: Long, deadlineNanos: Long, refreshIntervalNanos: Long): Boolean {
+    /** Deliver the UI half of a preferred frame timeline. */
+    fun runtimeFrame(presentationNanos: Long, deadlineNanos: Long, refreshIntervalNanos: Long) {
         checkOpen()
         requireNative(
             host.runtimeFrame(presentationNanos, deadlineNanos, refreshIntervalNanos),
             "native runtime frame",
         )
-        return host.runtimeNeedsFrame()
     }
 
-    /**
-     * A duplicate of the eventfd that becomes readable when render work
-     * finishes off the main thread. The caller owns and closes it.
-     */
-    fun runtimeWakeDescriptor(): ParcelFileDescriptor {
+    internal fun renderGeneration(): Long {
         checkOpen()
-        val descriptor = host.runtimeWakeDescriptor()
-        check(descriptor >= 0) { "native runtime wake descriptor unavailable" }
-        return ParcelFileDescriptor.fromFd(descriptor)
+        return host.renderGeneration()
+    }
+
+    /** Select a green scene that exercises device recovery on its first submission. */
+    fun selectReferenceScene() {
+        checkOpen()
+        requireNative(host.selectReferenceScene(), "reference scene")
     }
 
     fun runtimeStop() {
@@ -350,6 +344,8 @@ class NucleusHost() : AutoCloseable {
         @JvmField val renderAttached: Boolean = host.diagnosticBoolean(Nucleus.DIAGNOSTIC_RENDER_ATTACHED)
         @JvmField val renderStarted: Boolean = host.diagnosticBoolean(Nucleus.DIAGNOSTIC_RENDER_STARTED)
         @JvmField val renderAttemptCount: Long = host.diagnosticValue(Nucleus.DIAGNOSTIC_RENDER_ATTEMPT_COUNT)
+        /** Both owners received identical presentation, deadline and interval values. */
+        @JvmField val timelineMatched = host.diagnosticBoolean(Nucleus.DIAGNOSTIC_TIMELINE_MATCHED)
         @JvmField val renderPostCount: Long = host.diagnosticValue(Nucleus.DIAGNOSTIC_RENDER_POST_COUNT)
         @JvmField val renderFailureCount: Long = host.diagnosticValue(Nucleus.DIAGNOSTIC_RENDER_FAILURE_COUNT)
         @JvmField val renderStatusCode: Int = host.diagnosticInt(Nucleus.DIAGNOSTIC_RENDER_STATUS_CODE)
@@ -403,7 +399,7 @@ class NucleusHost() : AutoCloseable {
                 ",started=$renderStarted" +
                 ",status=$renderStatusCode" +
                 ",attempts=$renderAttemptCount" +
-                ",posted=$renderPostCount" +
+                ",matched=$timelineMatched,posted=$renderPostCount" +
                 ",failures=$renderFailureCount" +
                 ",buffer=${renderLastBufferWidth}x$renderLastBufferHeight" +
                 "/$renderLastBufferStride" +

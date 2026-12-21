@@ -6,6 +6,53 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AndroidFrameLoopTest {
+    @Test
+    fun lateCallbackCannotStealReplacementAndReentrantStopCancelsDemand() {
+        val scheduler = RecordingFrameScheduler()
+        val delivered = mutableListOf<AndroidFrameTarget>()
+        lateinit var loop: AndroidFrameLoop
+        loop = AndroidFrameLoop(scheduler) {
+            delivered += it
+            loop.setEligible(false)
+            true
+        }
+        loop.setEligible(true)
+        val stale = scheduler.callbacks.single()
+        loop.setEligible(false)
+        loop.setEligible(true)
+        stale.doFrame(target(100))
+        assertTrue(delivered.isEmpty())
+        scheduler.fire(target(200))
+        assertEquals(listOf(target(200)), delivered)
+        assertTrue(scheduler.callbacks.isEmpty())
+    }
+
+    @Test
+    fun stalledUIReceivesOnlyNewestEligibleTimeline() {
+        val pending = PendingUIFrame()
+        val scheduler = RecordingFrameScheduler()
+        var messages = 0
+        var renders = 0
+        val loop = AndroidFrameLoop(scheduler) {
+            if (pending.offer(it)) messages++
+            renders++
+            true
+        }
+        loop.setEligible(true)
+        repeat(1000) { scheduler.fire(target(it.toLong())) }
+        assertEquals(1000, renders)
+        assertEquals(1, messages)
+        pending.revoke()
+        scheduler.fire(target(1001))
+        assertEquals(1, messages)
+        assertEquals(target(1001), pending.take())
+        scheduler.fire(target(1002))
+        assertEquals(2, messages)
+        loop.setEligible(false)
+        pending.revoke()
+        assertEquals(null, pending.take())
+    }
+
     private fun target(presentation: Long) =
         AndroidFrameTarget(
             vsyncNanos = presentation - 16_666_667L,

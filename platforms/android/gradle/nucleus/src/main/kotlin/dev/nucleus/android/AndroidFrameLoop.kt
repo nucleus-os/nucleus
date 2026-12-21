@@ -74,16 +74,15 @@ internal class ChoreographerFrameScheduler(
  * start. A callback is posted only while the surface is eligible and armed:
  * becoming eligible arms it, [requestFrame] arms it, and a delivered frame
  * re-arms it only when [deliver] reports more work. Repeated requests cannot
- * post duplicates. Losing eligibility removes the callback before native
- * runtime or surface teardown.
+ * post duplicates. The looper cancels the callback before it
+ * retires the device. The UI independently revokes the surface generation.
  */
 internal class AndroidFrameLoop(
     private val scheduler: AndroidFrameScheduler,
     private val deliver: (AndroidFrameTarget) -> Boolean,
 ) {
     private var eligible = false
-    private var posted = false
-    private val callback = AndroidFrameCallback(::onFrame)
+    private var pending: AndroidFrameCallback? = null
 
     fun setEligible(eligible: Boolean) {
         val becameEligible = eligible && !this.eligible
@@ -100,32 +99,45 @@ internal class AndroidFrameLoop(
         postIfNeeded()
     }
 
-    private fun onFrame(target: AndroidFrameTarget) {
-        if (!posted) {
-            return
-        }
-        posted = false
-        if (!eligible) {
-            return
-        }
-        if (deliver(target)) {
-            postIfNeeded()
-        }
-    }
-
     private fun postIfNeeded() {
-        if (!eligible || posted) {
-            return
+        if (!eligible || pending != null) return
+        val callback = object : AndroidFrameCallback {
+            override fun doFrame(target: AndroidFrameTarget) {
+                if (pending !== this) return
+                pending = null
+                if (eligible && deliver(target)) postIfNeeded()
+            }
         }
-        posted = true
+        pending = callback
         scheduler.post(callback)
     }
 
     private fun removeIfPosted() {
-        if (!posted) {
-            return
-        }
-        posted = false
+        val callback = pending ?: return
+        pending = null
         scheduler.remove(callback)
+    }
+}
+
+/** The caller serializes offers, revocation and delivery with its generation lock. */
+internal class PendingUIFrame {
+    private var latest: AndroidFrameTarget? = null
+    private var scheduled = false
+
+    /** Only the first offer needs to enqueue a message. */
+    fun offer(target: AndroidFrameTarget): Boolean {
+        latest = target
+        if (scheduled) return false
+        scheduled = true
+        return true
+    }
+
+    fun revoke() {
+        latest = null
+    }
+
+    fun take(): AndroidFrameTarget? {
+        scheduled = false
+        return latest.also { latest = null }
     }
 }

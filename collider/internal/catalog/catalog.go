@@ -214,6 +214,7 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 		android.Host(graph, "android.host", androidPrebuilt.Name, "android.bindings"),
 		android.Project("android.project", "android.host"),
 		androidsmoke.Emulator(),
+		androidsmoke.Device(),
 		cef.Distribution("cef.linux-x86_64", role.Linux),
 		cef.Distribution("cef.macos-arm64", role.MacOS),
 		vulkan.Generate("vulkan.generate"),

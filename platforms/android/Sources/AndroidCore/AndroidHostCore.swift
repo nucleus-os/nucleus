@@ -84,6 +84,7 @@ enum Diagnostic {
     static let render_attached: Int32 = 54
     static let render_started: Int32 = 55
     static let render_attempt_count: Int32 = 56
+    static let timeline_matched: Int32 = 66
     static let render_post_count: Int32 = 57
     static let render_failure_count: Int32 = 58
     static let render_status_code: Int32 = 59
@@ -269,7 +270,11 @@ package final class AndroidHostCore {
     var lifecycle = LifecycleStats()
     var last_error: AndroidErrorCode = .none
 
-    package init() {}
+    package let renderChannel: AndroidRenderChannel
+
+    package init() {
+        renderChannel = runtime.host.renderer.channel
+    }
 
     package func teardown() -> UnsafeMutableRawPointer? {
         let window = unsafe surface.detach()
@@ -583,14 +588,6 @@ package final class AndroidHostCore {
         return true
     }
 
-    /// Whether the runtime needs another frame. The host arms its vsync
-    /// callback only while this holds, so an idle surface costs no wakeups.
-    package var runtimeNeedsFrame: Bool { runtime.host.renderer.needsFrame }
-
-    /// The eventfd that becomes readable when render work finishes off the
-    /// main thread: the host's looper watches it and arms a frame.
-    package var runtimeWakeDescriptor: Int32 { runtime.host.renderer.wakeDescriptor }
-
     package func runtimeStop() -> Bool {
         if !runtime.host.stop() {
             last_error = .runtime_not_attached
@@ -695,6 +692,7 @@ package final class AndroidHostCore {
         case Diagnostic.render_attached: return boolValue(renderer.attached)
         case Diagnostic.render_started: return boolValue(renderer.started)
         case Diagnostic.render_attempt_count: return u64Value(renderer.render_attempt_count)
+        case Diagnostic.timeline_matched: return renderer.channel.report.matched ? 1 : 0
         case Diagnostic.render_post_count: return u64Value(renderer.render_post_count)
         case Diagnostic.render_failure_count: return u64Value(renderer.render_failure_count)
         case Diagnostic.render_status_code: return intValue(renderer.last_render_status.rawValue)
