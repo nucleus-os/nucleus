@@ -839,6 +839,9 @@ The lane owns a private AVD, ADB server and console ports, serializes
 across worktrees and publishes only the pass record. The headless guest
 checks correctness. Physical GPU and display behavior require the
 [confirmed device lane](../platforms/android/android-swift-java-qualification.md#phase-3--qualify-on-device).
+The [Android validation lane](../platforms/android/android-swift-java-qualification.md#vulkan-validation-on-the-phone)
+shares the device lock. Its host action stages the pinned Khronos library
+in the task's private smoke project before offline Gradle packaging.
 
 `collider bsp` serves the host role's release frameworks to SourceKit-LSP over
 the Build Server Protocol, started through the checkout's

@@ -8,6 +8,7 @@
 #include <android/asset_manager.h>
 #include <android/asset_manager_jni.h>
 #include <android/log.h>
+#include <android/trace.h>
 #include <sys/syscall.h>
 #include <unistd.h>
 #include <android/looper.h>
@@ -80,6 +81,24 @@ int32_t nucleus_android_window_get_format(void *window) {
 
 int64_t nucleus_android_current_thread_id(void) {
     return (int64_t)syscall(__NR_gettid);
+}
+
+int32_t nucleus_android_trace_enabled(void) {
+    return ATrace_isEnabled();
+}
+
+void nucleus_android_trace_gpu_ns(uint64_t elapsed) {
+    ATrace_setCounter("Nucleus.gpu_ns", (int64_t)elapsed);
+}
+
+void nucleus_android_validation_log(const char *message) {
+    __android_log_write(ANDROID_LOG_INFO, "NucleusVulkan", message);
+}
+
+void nucleus_android_validation_report(int64_t errors, int64_t warnings) {
+    __android_log_print(ANDROID_LOG_INFO, "NucleusSmoke",
+                        "validation errors=%lld warnings=%lld",
+                        (long long)errors, (long long)warnings);
 }
 
 void nucleus_android_log_thread_violation(const char *operation) {

@@ -80,6 +80,7 @@ package final class AndroidRenderChannel: Sendable {
         var publication: ScenePublication?
         var report = AndroidRenderReport()
         var reference = false
+        var validation = false
         var interruptFirstSubmission = false
         var notifyUI: AndroidRenderWakeSink?
         var barrier: AndroidRenderWakeSink?
@@ -101,11 +102,12 @@ package final class AndroidRenderChannel: Sendable {
     package var generation: Int64 { state.withLock { $0.lease == nil ? 0 : $0.generation } }
     var report: AndroidRenderReport { state.withLock { $0.report } }
 
-    package func selectReferenceScene() -> Int32 {
+    package func selectReferenceScene(validation: Bool) -> Int32 {
         let notify = AndroidRenderWakeSink()
         return state.withLock {
             guard $0.lease == nil, !$0.reference else { return -1 }
             $0.reference = true
+            $0.validation = validation
             $0.interruptFirstSubmission = true
             $0.notifyUI = notify
             return notify.descriptor
@@ -200,6 +202,7 @@ package final class AndroidRenderChannel: Sendable {
     }
 
     var usesReferenceScene: Bool { state.withLock { $0.reference } }
+    fileprivate var validates: Bool { state.withLock { $0.validation } }
 
     func install(
         _ surface: SurfaceBinding, scale: Double, cache: String?,
@@ -367,7 +370,7 @@ package final class AndroidRenderOwner {
 
     deinit {
         precondition(thread == nucleus_android_current_thread_id())
-        engine = nil
+        AndroidRenderEngine.retire(&engine)
     }
 
     package func tick(_ presentation: Int64, _ deadline: Int64, _ interval: Int64) -> Bool {
@@ -389,7 +392,7 @@ package final class AndroidRenderOwner {
         if engine == nil {
             engine = unsafe AndroidRenderEngine(
                 window: lease.window, cacheDirectory: lease.cache,
-                reference: lease.reference,
+                reference: lease.reference, validation: channel.validates,
                 resourceHost: channel.resources, asyncRenderWakeSink: wake)
         }
         if request.probe { channel.holdReferenceFrame(generation, at: .queued) }
@@ -418,7 +421,7 @@ package final class AndroidRenderOwner {
             retry = true
             return deliverSettlement || wake.isPending || engine?.sampling == true
         case .failed, .rejected, .offered:
-            engine = nil
+            AndroidRenderEngine.retire(&engine)
             defer { retry = false }
             return retry
         }

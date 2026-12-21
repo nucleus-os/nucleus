@@ -308,7 +308,12 @@ Linux applications and the compositor share DMA-BUF allocation, import
 and retirement. The Wayland presenter owns surface commits and release
 points. DRM owns plane assignment. Android lifecycle code hands a window
 generation to AndroidPresentation, which holds its own reference
-through swapchain teardown. Offscreen devices need neither integration.
+through swapchain teardown. Use only advertised composition modes.
+Prefer the monotonic presentation clock. A swapchain-local clock requires
+both it and the monotonic clock to support device calibration. Otherwise
+present when ready. The host draws in window coordinates. When the display
+rotates those images, keep the successfully presented suboptimal swapchain
+until resize or invalidation. Offscreen devices need neither integration.
 
 The Vulkan device owns its queue. Each command pool owns its primary
 command buffer. A swapchain owns its images and the presenter owns their

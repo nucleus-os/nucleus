@@ -274,7 +274,8 @@ under contention and on physical displays in the existing desktop stages.
 
 ## Phase 5 — Extend proven operations to application rendering
 
-Open render Phase 8 after [Android qualification](../platforms/android/android-render-stack-plan.md).
+Open render Phase 8 with this phase. The [Android application baseline](../platforms/android/android-render-stack-plan.md#phase-5--qualify-devices)
+uses the Pixel 7 Pro.
 Compare the remaining cost in shell, Swift and NitroUI workloads
 before adding recording workers. Test persistent geometry,
 property updates, image and glyph batches and reusable Skia coverage

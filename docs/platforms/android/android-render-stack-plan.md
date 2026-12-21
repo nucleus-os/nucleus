@@ -1,8 +1,8 @@
 # Android render stack plan
 
-Status: active. Phases 1 through 4 passed on the Android 17.2 emulator.
-Phase 5 is qualifying physical presentation at the device's active
-refresh rate. NitroUI integration remains deferred.
+Status: deferred. Phases 1 through 4 passed on the Android 17.2 emulator.
+Phase 5 passed on the Android 17 Pixel 7 Pro. NitroUI integration remains
+deferred until its dependencies are available.
 
 ## Invariant
 
@@ -101,7 +101,9 @@ extra renderer failure. This checks recovery only.
 
 ## Phase 5 — Qualify devices
 
-Run reference-frame, pacing, resize, device-loss, and memory-pressure checks on the supported arm64 device matrix. Record CPU/GPU frame timing and confirm the normal frame path contains no CPU framebuffer copy.
+The physical baseline covers the Pixel 7 Pro. Repeat reference-frame,
+pacing, resize, injected device recovery and background memory-trim checks
+on each additional arm64 device before extending the qualification.
 
 Keep the system's refresh policy. Compare continuous animation against
 the [observed display cadence](android-swift-java-qualification.md#physical-presentation).
@@ -110,13 +112,15 @@ An idle surface must stop requesting frames. Require validation layers
 to report no lifetime or synchronization errors in a separate run.
 
 The Android 17 Pixel 7 Pro passed at its selected 120 Hz. Two launches
-covered 1,168 display intervals without a missed refresh. Each recovered
+covered 1,170 display intervals without a missed refresh. Each recovered
 from the injected failure after GPU submission. Background trim, resume,
 landscape resize and idle checks passed. The normal host presents Vulkan
 swapchain images directly. No CPU framebuffer copy occurs in that path.
 The [measurement record](android-swift-java-qualification.md#physical-presentation)
-distinguishes fence readiness from hardware execution. Validation-layer
-coverage and evidence on other supported devices remain open.
+distinguishes fence readiness from Vulkan timestamp duration. Separate
+synchronization validation retired 12 devices without errors. The phone
+requires inherited alpha and presents when ready because it cannot
+calibrate the swapchain's local clock against the monotonic clock.
 
 ## Deferred NitroUI integration
 

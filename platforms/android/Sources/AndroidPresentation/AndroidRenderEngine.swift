@@ -1,4 +1,5 @@
 internal import AndroidC
+internal import NucleusDiagnostics
 package import NucleusRendering
 package import RenderModel
 internal import Renderer
@@ -20,10 +21,15 @@ package enum RenderStatus: Int32, Sendable {
 }
 
 package final class AndroidRenderEngine {
+    // Only the dedicated validation APK owns process-wide diagnostics.
+    private static let validationLog = NucleusLogging.install(maximumRecordBytes: 3900) { line in
+        line.withCString { unsafe nucleus_android_validation_log($0) }
+    }
     private let core: RenderCore<VulkanRenderGPU>
     private let presenter: AndroidVulkanPresenter
     /// Surface generation the swapchain was last configured for; .max = unconfigured.
     private var configuredGeneration: UInt64 = .max
+    private var pendingTimings: [UInt64] = []
 
     package var heldSubmissions: Int { presenter.audit?.heldSubmissions ?? 0 }
     package var sampling: Bool { presenter.sampling }
@@ -39,6 +45,7 @@ package final class AndroidRenderEngine {
         window: UnsafeMutableRawPointer,
         cacheDirectory: String?,
         reference: Bool,
+        validation: Bool,
         resourceHost: SwiftResourceHost,
         asyncRenderWakeSink: any AsyncRenderWakeSink
     ) {
@@ -49,12 +56,13 @@ package final class AndroidRenderEngine {
         else {
             return nil
         }
+        if validation { _ = Self.validationLog }
         guard
             let bootstrap = VulkanBootstrap.create(
                 applicationName: "Nucleus Android",
                 pipelineCache: cacheDirectory.map {
                     VulkanPipelineCache(directory: $0 + "/nucleus/pipelines")
-                }, presentation: .swapchain),
+                }, presentation: .swapchain, enableValidation: validation),
             let surface = unsafe bootstrap.createSurface(
                 over: AndroidNativeWindowReference(acquiring: window),
                 { instance, dispatch in
@@ -86,6 +94,15 @@ package final class AndroidRenderEngine {
     }
 
     deinit { core.waitForGpuIdle() }
+
+    /// Keep the report alive through destruction of the instance and its device.
+    package static func retire(_ engine: inout AndroidRenderEngine?) {
+        let report = engine?.core.gpu.device.instance.validation
+        engine = nil
+        if let report {
+            nucleus_android_validation_report(Int64(report.errorCount), Int64(report.warningCount))
+        }
+    }
 
     /// Record a leased publication into this generation's Vulkan surface.
     package func frame(
@@ -124,8 +141,28 @@ package final class AndroidRenderEngine {
             presenter.acceptSubmission = nil
             presenter.targetPresentationNanoseconds = nil
         }
+        let previous = presenter.presentedSerial
         var result = OutputRenderOutcome.failed(.unavailable)
         _ = core.renderReady(backend: presenter, adopted: frame) { result = $0.outcome }
+        if presenter.audit != nil && nucleus_android_trace_enabled() != 0 {
+            // Graphite timestamps describe completed work. Publish at observation
+            // without waiting on a fence or attributing it to the current tick.
+            let completed = core.pollCompletedSubmissionSerial()
+            pendingTimings.removeAll { serial in
+                guard serial <= completed else { return false }
+                if let elapsed = core.takeCompletedSubmissionGpuElapsedNs(serial) {
+                    nucleus_android_trace_gpu_ns(elapsed)
+                }
+                return true
+            }
+            if previous != presenter.presentedSerial {
+                // Bound diagnostics to the two in-flight swapchain slots.
+                if pendingTimings.count == 2 { pendingTimings.removeFirst() }
+                pendingTimings.append(presenter.presentedSerial)
+            }
+        } else if !pendingTimings.isEmpty {
+            pendingTimings.removeAll(keepingCapacity: true)
+        }
         // A free submission slot can precede a free SurfaceView image.
         // Keep the publication and retry on the next Choreographer tick.
         if case .failed(.acquisition) = result, presenter.acquisitionDeferred { return .blocked }

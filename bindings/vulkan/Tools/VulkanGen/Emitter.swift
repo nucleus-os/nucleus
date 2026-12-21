@@ -76,6 +76,10 @@ final class Emitter {
             ],
             ["VkGraphicsPipelineCreateInfo", "VkPipelineRenderingCreateInfo"],
             ["VkInstanceCreateInfo", "VkDebugUtilsMessengerCreateInfoEXT"],
+            [
+                "VkInstanceCreateInfo", "VkDebugUtilsMessengerCreateInfoEXT",
+                "VkValidationFeaturesEXT",
+            ],
         ]
         for path in paths {
             let root = path[0]

@@ -76,12 +76,12 @@ func (g guest) profile(ctx context.Context, pid string, pass int) error {
 }
 
 func (g guest) profiling() bool {
-	return !strings.HasPrefix(g.serial, "emulator-") && os.Getenv("NUCLEUS_TEST_ANDROID_PERFETTO") == "1"
+	return !g.validation && !strings.HasPrefix(g.serial, "emulator-") && os.Getenv("NUCLEUS_TEST_ANDROID_PERFETTO") == "1"
 }
 
 func checkFrames(data string) error {
 	rows, err := csv.NewReader(strings.NewReader(data)).ReadAll()
-	if err != nil || len(rows) != 2 || len(rows[1]) != 13 {
+	if err != nil || len(rows) != 2 || len(rows[1]) != 15 {
 		return fmt.Errorf("invalid frame report")
 	}
 	row := rows[1]
@@ -92,6 +92,10 @@ func checkFrames(data string) error {
 	}
 	if row[4] != "0" || row[0] != row[1] {
 		return fmt.Errorf("incomplete trace")
+	}
+	ticks, _ := strconv.Atoi(row[0])
+	if samples, err := strconv.Atoi(row[13]); err != nil || samples < ticks-2 || samples > ticks+2 {
+		return fmt.Errorf("GPU timestamp coverage %s for %d ticks", row[13], ticks)
 	}
 	period, err := strconv.ParseFloat(row[10], 64)
 	if err != nil || !(period > 0 && period < 100) {
@@ -104,7 +108,8 @@ func checkFrames(data string) error {
 }
 
 // Restrict all populations to the intersection of app and display coverage.
-// GPU slices measure queue to acquire fence, including any queue wait.
+// SurfaceFlinger's GPU slices measure queue to acquire fence, including
+// queue wait. Only Graphite's counter measures Vulkan timestamp intervals.
 const frameQuery = `WITH ticks AS (
  SELECT s.ts,s.dur,th.utid FROM slice s JOIN thread_track t ON s.track_id=t.id
  JOIN thread th USING(utid) JOIN process p USING(upid)
@@ -129,6 +134,10 @@ const frameQuery = `WITH ticks AS (
  WHERE t.name='VSYNC-sf' AND c.ts BETWEEN lo AND hi
 ), cadence AS (
  SELECT percentile(delta,50) AS period FROM vsync HAVING count(delta)>=120
+), timestamps AS (
+ SELECT c.value FROM counter c JOIN process_counter_track t ON t.id=c.track_id
+ JOIN process p USING(upid),bounds WHERE p.pid=%[1]d AND t.name='Nucleus.gpu_ns'
+ AND c.ts BETWEEN lo AND hi AND c.value>0
 ), phases AS (
  SELECT substr(name,1,3) AS kind,dur FROM frames,bounds WHERE ts>=lo AND ts+dur<=hi
 )
@@ -143,7 +152,9 @@ SELECT count(*) AS ticks,count(cpu) AS scheduled,
  (SELECT round(max(dur)/1e6,3) FROM phases WHERE kind='Dis') AS display_max_ms,
  (SELECT round(period/1e6,3) FROM cadence) AS vsync_ms,
  (SELECT count(*) FROM vsync,cadence WHERE delta>1.5*period) AS vsync_gaps,
- (SELECT count(*) FROM phases,cadence WHERE kind='Dis' AND dur>1.5*period) AS display_gaps
+ (SELECT count(*) FROM phases,cadence WHERE kind='Dis' AND dur>1.5*period) AS display_gaps,
+ (SELECT count(*) FROM timestamps) AS gpu_samples,
+ (SELECT round(percentile(value,95)/1e6,3) FROM timestamps) AS gpu_p95_ms
 FROM render`
 
 // Activity pause precedes the system's transition to a background process.

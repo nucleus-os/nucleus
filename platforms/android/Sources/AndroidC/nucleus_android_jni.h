@@ -33,6 +33,10 @@ int32_t nucleus_android_window_get_format(void *window);
 
 // Owner-thread identity and directed diagnostics for the Swift host boundary.
 int64_t nucleus_android_current_thread_id(void);
+int32_t nucleus_android_trace_enabled(void);
+void nucleus_android_trace_gpu_ns(uint64_t elapsed);
+void nucleus_android_validation_report(int64_t errors, int64_t warnings);
+void nucleus_android_validation_log(const char *message);
 void nucleus_android_log_thread_violation(const char *operation);
 
 // AAssetManager + AAsset.

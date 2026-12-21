@@ -7,6 +7,31 @@ import VulkanC
 
 @Suite("Vulkan requirements")
 struct VulkanRequirementsTests {
+    @Test func compositionUsesAnAdvertisedMode() {
+        let inherit = VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR
+        let opaque = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR
+        let premultiplied = VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR
+        let supported = VK.bits(opaque) | VK.bits(inherit) | VK.bits(premultiplied)
+        #expect(SwapchainPresenter.compositeAlpha(VK.bits(inherit), hasAlpha: false) == inherit)
+        #expect(SwapchainPresenter.compositeAlpha(supported, hasAlpha: false) == opaque)
+        #expect(SwapchainPresenter.compositeAlpha(supported, hasAlpha: true) == premultiplied)
+        #expect(SwapchainPresenter.compositeAlpha(0, hasAlpha: false) == nil)
+    }
+
+    @Test func calibrationRequiresBothClocksOnThePhysicalDevice() {
+        let local = VK_TIME_DOMAIN_PRESENT_STAGE_LOCAL_EXT
+        let swap = VK_TIME_DOMAIN_SWAPCHAIN_LOCAL_EXT
+        let clock = VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR
+        #expect(SwapchainPresenter.calibratedDomain(offered: [local], available: [clock]) == nil)
+        #expect(SwapchainPresenter.calibratedDomain(offered: [local], available: [local]) == nil)
+        #expect(
+            SwapchainPresenter.calibratedDomain(offered: [local, swap], available: [clock, swap])
+                == swap)
+        #expect(
+            SwapchainPresenter.calibratedDomain(
+                offered: [swap, local], available: [clock, swap, local]) == local)
+    }
+
     @Test func versionFloorExcludesOtherVariants() {
         let minimum = VkRequirements.minimumApiVersion.raw
         #expect(

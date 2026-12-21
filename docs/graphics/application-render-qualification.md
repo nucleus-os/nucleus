@@ -98,7 +98,7 @@ resources with the initial baseline.
 | Linux | Virtual DRM, both Wayland roles, input and sync during independent holds | Physical pacing |
 | macOS | Offscreen Metal layer, retained animation, generation and marker accounting | Live window movement and resize |
 | Windows | Headless Proton, retained scene and HWND lifetime during revocation | Native DPI, modal resize and pacing |
-| Android | Scheduler, render commands and signed emulator scene | Physical arm64 driver and display qualification deferred |
+| Android | Scheduler, render commands and signed emulator scene | Pixel 7 Pro at 120 Hz with separate synchronization validation |
 
 Windows retained checks and the Android reference scene attach a
 [swapchain audit](../../backends/vulkan/Sources/RendererVulkan/SwapchainPresenter.swift)
@@ -149,9 +149,9 @@ withhold UI delivery for 1,000 offers, revoke a pending target and stop
 reentrantly. Hold the render worker through 1,000 generation changes.
 Check one queued command and one UI delivery for the newest generation.
 In the signed app, require two native key events inside each independent
-hold. The green scene rejects its first
+hold. Cape Solis rejects its first
 submission after the swapchain registers its completion fence. Require
-one failure, device recreation and a visible green center pixel. This
+one failure, device recreation and the [coastal reference frame](../platforms/android/android-swift-java-qualification.md#phase-3--qualify-on-device). This
 exercises the recovery path. A driver returning `VK_ERROR_DEVICE_LOST`
 still needs separate evidence. Require new posts on resume and a fresh
 view in the same process before restarting the process. Verify the

@@ -168,8 +168,13 @@ extension VulkanInstanceLifetime {
                 })
         else { return nil }
         let layers = enableValidation ? ["VK_LAYER_KHRONOS_validation"] : []
-        let extensions =
-            contract.instanceExtensions + (enableValidation ? [VK.Ext.extDebugUtils] : [])
+        var extensions = contract.instanceExtensions
+        if enableValidation {
+            extensions.append(VK.Ext.extDebugUtils)
+            #if os(Android)
+            extensions.append(VK.Ext.extValidationFeatures)
+            #endif
+        }
         let validation =
             enableValidation
             ? VulkanValidationReport { severity, message in
@@ -207,9 +212,22 @@ extension VulkanInstanceLifetime {
 
                         let result: VkResult
                         if var messenger = unsafe messengerInfo {
+                            #if os(Android)
+                            var feature =
+                                VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
+                            result = withUnsafePointer(to: &feature) { pointer in
+                                var options = unsafe VkValidationFeaturesEXT()
+                                unsafe options.enabledValidationFeatureCount = 1
+                                unsafe options.pEnabledValidationFeatures = pointer
+                                return unsafe VK.withInput(&ci, &messenger, &options) {
+                                    unsafe createFn($0.pointer, nil, &created)
+                                }
+                            }
+                            #else
                             result = unsafe VK.withInput(&ci, &messenger) {
                                 unsafe createFn($0.pointer, nil, &created)
                             }
+                            #endif
                         } else {
                             result = unsafe createFn(&ci, nil, &created)
                         }

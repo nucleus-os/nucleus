@@ -137,8 +137,8 @@ verification below.
    moved presentation off the UI thread on Linux, macOS and Android.
    The combined owner checks include Windows under Proton.
    [Native Swift Android hosting](platforms/android/android-render-stack-plan.md#phase-4--qualify-changing-scenes)
-   passed the changing-scene checks. Physical Android qualification is
-   active. NitroUI integration is deferred.
+   passed the changing-scene checks and physical qualification on the
+   Pixel 7 Pro. NitroUI integration is deferred.
    Both tracks passed the [Phase 3 gate](graphics/render-concurrency-and-presentation-pipeline-plan.md#phase-3-gate).
    The other
    controls in Phase 1 of [native render execution](graphics/native-render-execution-plan.md)
@@ -516,9 +516,9 @@ and the following work independent of each other.
    for application bundles.
 2. [Android Swift/Java end-to-end qualification](platforms/android/android-swift-java-qualification.md)
 3. [Android render stack](platforms/android/android-render-stack-plan.md)
-   Phases 1 through 4 passed with native Swift views, interactive emulator coverage,
-   lifecycle and changing-scene qualification. Phase 5 checks presentation
-   at the active device refresh rate. NitroUI can reuse this host later.
+   Phases 1 through 5 passed with native Swift views, disposable emulator
+   coverage and Pixel 7 Pro presentation at 120 Hz. NitroUI integration
+   remains deferred.
 4. Complete Phases 8 and 9 of [render concurrency and presentation](graphics/render-concurrency-and-presentation-pipeline-plan.md).
    Open render Phase 8 with native render execution Phase 5.
    Qualify shared application draws on the expanded Android and desktop workloads

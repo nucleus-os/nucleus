@@ -11660,6 +11660,28 @@ package enum VK {
             }
         }
     }
+    package static func withInput<R>(
+        _ n0: inout VkInstanceCreateInfo,
+        _ n1: inout VkDebugUtilsMessengerCreateInfoEXT,
+        _ n2: inout VkValidationFeaturesEXT,
+        _ body: (borrowing VulkanBorrow<UnsafePointer<VkInstanceCreateInfo>>) throws -> R
+    ) rethrows -> R {
+        unsafe n0.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO
+        unsafe n1.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT
+        unsafe n2.sType = VK_STRUCTURE_TYPE_VALIDATION_FEATURES_EXT
+        unsafe n2.pNext = nil
+        return try withUnsafePointer(to: &n2) { p2 in
+            unsafe n1.pNext = UnsafeRawPointer(p2)
+            defer { unsafe n1.pNext = nil }
+            return try withUnsafePointer(to: &n1) { p1 in
+                unsafe n0.pNext = UnsafeRawPointer(p1)
+                defer { unsafe n0.pNext = nil }
+                return try withUnsafePointer(to: &n0) { p0 in
+                    return try unsafe body(VulkanBorrow(p0))
+                }
+            }
+        }
+    }
 }
 extension VkPhysicalDevicePresentId2FeaturesKHR: VulkanFeatureNode {
     package static var featureTag: VkStructureType {

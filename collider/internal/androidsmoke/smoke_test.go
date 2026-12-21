@@ -9,16 +9,40 @@ import (
 )
 
 func TestFrameEvidence(t *testing.T) {
-	const header = "ticks,scheduled,fences,intervals,losses,cpu,wall,fence,median,max,vsync,vsync_gaps,display_gaps\n"
-	const baseline = "578,578,554,579,0,5.076,5.151,3.618,8.333,8.466,8.333,0,0"
+	const header = "ticks,scheduled,fences,intervals,losses,cpu,wall,fence,median,max,vsync,vsync_gaps,display_gaps,gpu_samples,gpu_p95_ms\n"
+	const baseline = "578,578,554,579,0,5.076,5.151,3.618,8.333,8.466,8.333,0,0,577,2.1"
 	if err := checkFrames(header + baseline); err != nil {
 		t.Fatal(err)
 	}
-	for index, bad := range map[int]string{1: "577", 2: "0", 3: "0", 4: "1", 10: "NaN", 11: "1", 12: "1"} {
+	for index, bad := range map[int]string{1: "577", 2: "0", 3: "0", 4: "1", 10: "NaN", 11: "1", 12: "1", 13: "575"} {
 		fields := strings.Split(baseline, ",")
 		fields[index] = bad
 		if checkFrames(header+strings.Join(fields, ",")) == nil {
 			t.Errorf("accepted invalid column %d", index)
+		}
+	}
+}
+
+func TestValidationRequiresRetirementsAndChecksEveryFinding(t *testing.T) {
+	const clean = "validation errors=0 warnings=0\n"
+	const warning = "validation errors=0 warnings=1\n"
+	const rotation = "[warning][vulkan-validation] vkCreateSwapchainKHR(): pCreateInfo->preTransform (VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR) doesn't match the currentTransform (VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR)\n"
+	if err := validationResult(strings.Repeat(clean, 4)); err != nil {
+		t.Fatal(err)
+	}
+	if err := validationResult(strings.Repeat(clean, 3) + rotation + warning); err != nil {
+		t.Fatal(err)
+	}
+	for _, logs := range []string{
+		strings.Repeat(clean, 3),
+		"validation errors=1 warnings=0\n" + strings.Repeat(clean, 4),
+		strings.Repeat(clean, 4) + warning,
+		strings.Repeat(clean, 3) + warning + "[warning][vulkan-validation] synchronization hazard",
+		strings.Repeat(clean, 3) + strings.Repeat(rotation+warning, 2),
+		strings.Repeat(clean, 3) + rotation + "validation errors=1 warnings=1\n",
+	} {
+		if validationResult(logs) == nil {
+			t.Fatal("accepted missing or dirty device report")
 		}
 	}
 }

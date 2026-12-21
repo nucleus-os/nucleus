@@ -34,20 +34,27 @@ func Emulator() task.Task {
 
 // Device is a manually selected, confirmed run on a dedicated phone.
 func Device() task.Task {
-	t := lane("android-device", device)
+	return physicalLane("android-device", false)
+}
+
+func physicalLane(name string, validation bool) task.Task {
+	t := lane(name, func(ctx context.Context, _, apk string) error {
+		return device(ctx, apk, validation)
+	})
+	t.Holds = "android-device"
 	t.Hardware = "an unlocked Android 17 arm64 test device with authorized adb"
 	t.Interrupts = "the nominated Android test device's screen and input"
 	return t
 }
 
-func device(ctx context.Context, _, apk string) error {
+func device(ctx context.Context, apk string, validation bool) error {
 	serial := os.Getenv("NUCLEUS_TEST_ANDROID_SERIAL")
 	if serial == "" || strings.HasPrefix(serial, "emulator-") {
 		return fmt.Errorf("set NUCLEUS_TEST_ANDROID_SERIAL to a physical test device")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
 	defer cancel()
-	g := guest{"adb", serial, os.Environ()}
+	g := guest{adb: "adb", serial: serial, env: os.Environ(), validation: validation}
 	for key, want := range map[string]string{"ro.kernel.qemu": "", "ro.product.cpu.abi": "arm64-v8a", "ro.build.version.sdk": "37"} {
 		value, err := g.run(ctx, "shell", "getprop", key)
 		if err != nil {
@@ -91,6 +98,7 @@ func lane(name string, run func(context.Context, string, string) error) task.Tas
 type guest struct {
 	adb, serial string
 	env         []string
+	validation  bool
 }
 
 func (g guest) run(ctx context.Context, args ...string) (string, error) {
@@ -158,7 +166,7 @@ func boot(ctx context.Context, dir, apk string) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
 	defer cancel()
-	g := guest{filepath.Join(sdk, "platform-tools/adb"), "emulator-5678", []string{"HOME=" + home, "PATH=/usr/bin:/bin", "ANDROID_HOME=" + sdk, "ANDROID_AVD_HOME=" + filepath.Dir(avd), "ANDROID_ADB_SERVER_PORT=15037", "ADB_SERVER_SOCKET=tcp:localhost:15037", "XDG_RUNTIME_DIR=" + home, "TMPDIR=" + home}}
+	g := guest{adb: filepath.Join(sdk, "platform-tools/adb"), serial: "emulator-5678", env: []string{"HOME=" + home, "PATH=/usr/bin:/bin", "ANDROID_HOME=" + sdk, "ANDROID_AVD_HOME=" + filepath.Dir(avd), "ANDROID_ADB_SERVER_PORT=15037", "ADB_SERVER_SOCKET=tcp:localhost:15037", "XDG_RUNTIME_DIR=" + home, "TMPDIR=" + home}}
 	for _, port := range []string{"15037", "5678", "5679"} {
 		probe, err := net.Listen("tcp4", "127.0.0.1:"+port)
 		if err != nil {

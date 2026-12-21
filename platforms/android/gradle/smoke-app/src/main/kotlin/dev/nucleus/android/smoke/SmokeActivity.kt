@@ -148,7 +148,10 @@ class SmokeActivity : Activity() {
 
     private fun installView(idle: Boolean = false) {
         val smokeView = NucleusView(this)
-        if (!idle) smokeView.host().selectReferenceScene()
+        if (!idle) {
+            val layer = java.io.File(applicationInfo.nativeLibraryDir, "libVkLayer_khronos_validation.so")
+            smokeView.host().selectReferenceScene(layer.isFile)
+        }
         smokeView.setOnTouchListener { target, _ ->
             target.post { reportDiagnostics("touch") }
             false

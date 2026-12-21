@@ -252,9 +252,10 @@ public final class AndroidHost {
 
     /// Select the coastal qualification scene. Duplicate the returned eventfd
     /// to service its input holds on the UI looper. Failure returns -1.
-    public func selectReferenceScene() -> Int32 {
+    /// Request Vulkan synchronization validation only with the layer packaged.
+    public func selectReferenceScene(_ validation: Bool) -> Int32 {
         withActiveOwner(operation: "AndroidHost.selectReferenceScene", neutral: -1) {
-            core.renderChannel.selectReferenceScene()
+            core.renderChannel.selectReferenceScene(validation: validation)
         }
     }
 

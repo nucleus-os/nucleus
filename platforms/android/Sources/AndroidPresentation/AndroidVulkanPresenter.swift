@@ -74,7 +74,12 @@ final class AndroidVulkanPresenter: PresentationBackend {
         // even on revocation so discard never consumes the semaphore twice.
         swapchain.didSubmitTarget(frame) && acceptSubmission?() == true
     }
-    func present(_ frame: RecordedFrame) -> PresentationAnswer { swapchain.present(frame) }
+    private(set) var presentedSerial: UInt64 = 0
+    func present(_ frame: RecordedFrame) -> PresentationAnswer {
+        let answer = swapchain.present(frame)
+        if answer == .accepted { presentedSerial = frame.serial }
+        return answer
+    }
     func discardAcquiredTarget(_ outputID: UInt64) { swapchain.discardAcquiredTarget(outputID) }
     func didPresentFrame() { swapchain.didPresentFrame() }
 

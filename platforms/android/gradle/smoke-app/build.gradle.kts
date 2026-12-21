@@ -19,6 +19,9 @@ val targetSdkVersion = libs.versions.targetSdkApi
 
 extensions.configure<com.android.build.api.dsl.ApplicationExtension>("android") {
     namespace = "dev.nucleus.android.smoke"
+    // Only the physical validation lane stages a layer in its private build directory.
+    val validation = layout.buildDirectory.dir("validation").get().asFile
+    if (validation.isDirectory) sourceSets.getByName("debug").jniLibs.srcDir(validation)
     buildToolsVersion = libs.versions.buildTools.get()
     ndkVersion = libs.versions.ndk.get()
     // Collider holds the pinned NDK at a path of its own, not beneath the SDK.

@@ -1,7 +1,7 @@
 # Android Swift/Java qualification plan
 
-Status: active. Phase 3 passes the disposable guest checks. Agent iteration
-and native device qualification remain open.
+Status: active. Phase 3 passes the disposable guest and Pixel 7 Pro checks.
+Agent iteration and migration closure remain open.
 
 ## Invariant
 
@@ -53,7 +53,7 @@ Swipe the itinerary and require the later waypoint rail. Check that each
 interaction advances the settled revision for that view and process.
 Require selection and scroll position to survive pause and resume.
 Repeat from the initial state after replacing the view and after process
-restart. Physical arm64 validation is deferred.
+restart. Repeat the physical checks below on the Pixel 7 Pro.
 
 Require a key down and up during each independent hold, first after
 selection and then after registering the submission fence. The smoke
@@ -154,8 +154,12 @@ An interval above one
 and a half periods indicates a possible skipped refresh. Investigate
 changes of mode separately. Reject missing tracks and lost data.
 Scheduled CPU time is the intersection of the render callback with
-its thread's running intervals. Wall time includes waits. GPU track
-duration measures buffer queue to acquire fence, including waits.
+its thread's running intervals. Wall time includes waits. SurfaceFlinger's
+GPU track measures buffer queue to acquire fence, including waits.
+The reference presenter publishes Graphite's Vulkan timestamp duration
+as `Nucleus.gpu_ns` when the submission completes. The counter's timestamp
+records observation, so do not assign the value to the callback reading
+it. Allow the two in-flight slots at the ends of the trace window.
 These separate distributions cannot be added to infer latency.
 
 On the second launch, wait for ActivityManager to place the paused
@@ -174,11 +178,18 @@ off and thermal status 0. Normal background services and wireless ADB
 remained active. No recorder ran during the traces.
 
 One 16.667 ms display interval coincided with a late request for the
-next callback. After reserving the callback before continuous recording,
-each launch measured 584 intervals with a median of 8.333 ms. Neither
-trace lost data. The maxima were 8.453 and 8.451 ms. Render-thread CPU
-p95 was 5.124 and 5.147 ms. Queue-to-fence p95 was 3.654 and 3.694 ms.
-The trace did not expose hardware GPU execution durations. Recheck
+next callback. After reserving the callback before continuous recording
+and qualifying the swapchain clock, two launches yielded the following
+measurements. Neither trace lost data or showed a missed refresh.
+
+| Launch | Display intervals | Median / maximum (ms) | CPU p95 (ms) | GPU samples | GPU p95 (ms) | Queue to fence p95 (ms) |
+|---|---:|---:|---:|---:|---:|---:|
+| First | 583 | 8.333 / 8.519 | 5.395 | 583 | 4.047 | 3.737 |
+| Second | 587 | 8.332 / 9.150 | 5.136 | 588 | 3.965 | 3.786 |
+
+Complete display intervals and timestamp samples can differ at trace
+boundaries. GPU durations span the timestamp queries around Graphite's
+submitted work. They can overlap work on the CPU. Recheck
 cadence after changing callback scheduling or submission behavior.
 
 For device diagnosis, follow the app's SurfaceView layer separately
@@ -189,6 +200,25 @@ alone cannot establish latency or a missed frame. See the Android
 [BufferQueue guide](https://source.android.com/docs/core/graphics/arch-bq-gralloc)
 and the [FrameTimeline coverage notes](https://perfetto.dev/docs/data-sources/frametimeline).
 Keep emulator evidence limited to correctness.
+
+### Vulkan validation on the phone
+
+With the same unlocked test device and serial, run
+`collider test android-validation.linux-x86_64` and confirm screen takeover.
+Collider stages the digest-pinned arm64 Khronos layer in the debug smoke
+APK before signing. The application requests synchronization validation
+at instance creation. The layer stays out of the library, the ordinary
+smoke APK and device settings. Read the report after device teardown.
+Require zero errors after the interrupted submission and recovery on
+both animated views, including replacement, rotation and close. Inspect
+the smoke process's `NucleusVulkan` log on failure. Run profiling separately.
+
+Both launches retired six devices each without errors. Each launch
+reported one performance advisory when the presentation engine rotated
+window-space images into landscape. Reject any other warning or repeated
+advisory. Repeated creation on every suboptimal present used to trigger
+that warning on every frame. Keep the rotated generation until the host
+resizes it or Vulkan reports it out of date.
 
 ### Repeatable UI iteration
 

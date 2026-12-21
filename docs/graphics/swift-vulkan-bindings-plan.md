@@ -121,7 +121,8 @@ structures for a synchronous call. Links detach even on a thrown error.
 DMA-BUF import and export share modifier enumeration, check plane counts
 and keep parallel bindings together. Swapchain enumeration retries
 incomplete results. Acquisition treats timeout as a retry. Presentation
-arms the fence for a suboptimal image before requesting replacement.
+arms the fence for a suboptimal image. Retain a generation created for
+presentation-engine rotation until resize or invalidation.
 Unknown results retain their numeric code.
 
 **Evidence.** The [dispatch and borrowing matrix](swift-vulkan-qualification.md#dispatch-and-borrowing)

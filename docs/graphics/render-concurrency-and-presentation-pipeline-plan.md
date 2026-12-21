@@ -711,7 +711,8 @@ The [device owner](../../platforms/android/Sources/AndroidCore/AndroidRenderOwne
 leases the window and publication together and handles typed render outcomes.
 The guest checked touch-driven Swift scene replacement, matching preferred
 timelines, injected post-submit failure, pause, resume and process restart.
-Physical arm64 driver and display evidence is deferred.
+The [physical checks](../platforms/android/android-swift-java-qualification.md#physical-presentation)
+cover the Pixel 7 Pro at 120 Hz.
 
 **Gate.** Verify the preferred timeline reaches rendering and any UI
 frame unchanged. Exercise attach, detach, replacement and device loss
@@ -735,7 +736,8 @@ submission fences and presentation fences by use through teardown.
 The Android guest checked retained animation completion and scrolling
 in native Swift views across resume and replacement. A retained sample
 advanced during suspended UI delivery. Burst edits converged after
-recording and retirement holds. Full physical Android qualification remains deferred.
+recording and retirement holds. The Pixel repeated device recovery,
+resize and retirement under Vulkan synchronization validation.
 Record unsupported cases and outstanding hardware evidence explicitly.
 Repeat the affected cases when a later host integration changes a route.
 

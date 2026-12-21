@@ -254,10 +254,10 @@ class NucleusHost() : AutoCloseable {
         onSurfaceLoss = revoke
     }
 
-    /** Select the coastal smoke scene and check UI delivery before recording and after submission. */
-    fun selectReferenceScene() {
+    /** Select the coastal smoke scene, optionally requiring the packaged Vulkan validation layer. */
+    fun selectReferenceScene(validation: Boolean) {
         checkOpen()
-        val source = host.selectReferenceScene()
+        val source = host.selectReferenceScene(validation)
         check(source >= 0)
         val signal = ParcelFileDescriptor.fromFd(source)
         referenceSignal = signal

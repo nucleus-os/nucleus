@@ -119,9 +119,12 @@ DRM lanes, `sanitize.address.vulkan-borrows.linux-x86_64`,
 run `collider --go-tool test -count=1 -run '^TestVulkanBorrowDiagnostics$' ./internal/framework`.
 The valid client compiled. The compiler rejected mixed image and buffer
 kinds, an owner copy, an escaping borrow, a wrong root and a duplicate
-member. The Android host linked the generated calls. There was no
-attached Android device. Repeat acquisition, timed and untimed present,
-and swapchain replacement with validation on a supported Android device.
+member. The Android host linked the generated calls. The
+[physical validation lane](../platforms/android/android-swift-java-qualification.md#vulkan-validation-on-the-phone)
+checked acquisition, untimed present and replacement on a Pixel 7 Pro.
+The swapchain's presentation-stage clock was unavailable for physical
+device calibration. Repeat timed present on a device with a usable
+absolute presentation clock.
 
 Android swapchains use a Vulkan 1.3 minimum. Loader and device checks
 apply separately. The Android 17.2 x86_64 guest exposed a 1.4 loader,

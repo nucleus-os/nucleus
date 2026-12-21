@@ -109,8 +109,13 @@ func exercise(ctx context.Context, g guest, apk string) (result error) {
 				return err
 			}
 		}
-		if pass == 1 && g.profiling() {
+		if g.validation || (pass == 1 && g.profiling()) {
 			if err := g.checkStatic(ctx, pid, launch); err != nil {
+				return err
+			}
+		}
+		if g.validation {
+			if err := g.checkValidation(ctx, pid); err != nil {
 				return err
 			}
 		}

@@ -141,6 +141,7 @@ package final class SwapchainAudit {
         /// The time domain the swapchain takes absolute present times in;
         /// nil when it presents each image when ready.
         let presentTimeDomain: PresentTimeDomain?
+        let presentationRotates: Bool
 
         /// Adopts `swapchain`, created on `device` for `surface`, and creates
         /// one present semaphore and fence per image. Returns nil, destroying
@@ -148,13 +149,14 @@ package final class SwapchainAudit {
         init?(
             device: VulkanDeviceLifetime, commands: SwapchainCommands, surface: VulkanSurface,
             swapchain: VkSwapchainKHR,
-            presentTimeDomain: PresentTimeDomain?
+            presentTimeDomain: PresentTimeDomain?, presentationRotates: Bool
         ) {
             self.commands = commands
             self.device = device
             self.surface = surface
             unsafe self.swapchain = swapchain
             self.presentTimeDomain = presentTimeDomain
+            self.presentationRotates = presentationRotates
             var images: [VkImage?] = unsafe []
             do {
                 unsafe images = try VkEnumerate.array(
@@ -345,10 +347,11 @@ package final class SwapchainAudit {
             return false
         }
 
-        let wantPremultiplied =
-            hasAlpha
-            && (caps.supportedCompositeAlpha & VK.bits(VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR))
-                != 0
+        guard let alpha = Self.compositeAlpha(caps.supportedCompositeAlpha, hasAlpha: hasAlpha)
+        else {
+            lastStatus = .invalidSurface
+            return false
+        }
         var info = unsafe VkSwapchainCreateInfoKHR()
         unsafe info.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR
         unsafe info.surface = surface
@@ -360,9 +363,7 @@ package final class SwapchainAudit {
         unsafe info.imageUsage = requiredUsage
         unsafe info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE
         unsafe info.preTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR
-        unsafe info.compositeAlpha =
-            wantPremultiplied
-            ? VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR : VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR
+        unsafe info.compositeAlpha = alpha
         unsafe info.presentMode = VK_PRESENT_MODE_FIFO_KHR
         unsafe info.clipped = 1
         unsafe info.oldSwapchain = activeGeneration?.swapchain
@@ -384,7 +385,8 @@ package final class SwapchainAudit {
         guard
             let generation = unsafe Generation(
                 device: device, commands: commands, surface: self.surface, swapchain: handle,
-                presentTimeDomain: timed ? presentTimeDomain(of: handle) : nil)
+                presentTimeDomain: timed ? presentTimeDomain(of: handle) : nil,
+                presentationRotates: caps.currentTransform != VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR)
         else {
             lastStatus = .invalidSurface
             return false
@@ -397,7 +399,7 @@ package final class SwapchainAudit {
                     + (presentsAtTarget
                         ? "each frame at its target presentation"
                         : presentsAtAbsoluteTime
-                            ? "each frame when ready: its surface takes no absolute present time"
+                            ? "each frame when ready: no usable absolute presentation clock"
                             : "each frame when ready: the device has no present timing"))
         }
         if activeGeneration == nil || newFormat.format != surfaceFormat.format
@@ -450,6 +452,18 @@ package final class SwapchainAudit {
             && timing.presentAtAbsoluteTimeSupported != 0 && presentId2.presentId2Supported != 0
     }
 
+    // Android may leave alpha entirely to the native window. Never ask
+    // for opaque composition unless the surface actually advertises it.
+    static func compositeAlpha(_ supported: UInt32, hasAlpha: Bool) -> VkCompositeAlphaFlagBitsKHR?
+    {
+        let opaque = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR
+        let inherit = VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR
+        let premultiplied = VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR
+        let choices =
+            hasAlpha ? [premultiplied, inherit, opaque] : [opaque, inherit, premultiplied]
+        return choices.first { supported & VK.bits($0) != 0 }
+    }
+
     /// The time domain `swapchain` takes present times in: `CLOCK_MONOTONIC`,
     /// the one frame targets are on, when it offers it, and otherwise its
     /// first-pixel-out stage's or its own clock, which a present calibrates
@@ -467,15 +481,39 @@ package final class SwapchainAudit {
             NucleusLogger(subsystem: "vulkan-swapchain").error("\(error)")
             return nil
         }
-        for preferred in [
-            VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR, VK_TIME_DOMAIN_PRESENT_STAGE_LOCAL_EXT,
-            VK_TIME_DOMAIN_SWAPCHAIN_LOCAL_EXT,
-        ] {
-            if let pair = pairs.first(where: { $0.domain == preferred }) {
-                return PresentTimeDomain(domain: preferred, id: pair.id)
-            }
+        if let direct = pairs.first(where: { $0.domain == VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR }) {
+            return PresentTimeDomain(domain: direct.domain, id: direct.id)
         }
-        return nil
+        // The swapchain may accept a clock that the physical device
+        // cannot calibrate. In that case retain ordinary FIFO presentation.
+        let command = VK.InstanceDispatch.Command.vkGetPhysicalDeviceCalibrateableTimeDomainsKHR
+        let dispatch = unsafe VK.InstanceDispatch(
+            device.instance.handle, commands: [command],
+            loader: VK.loadBaseDispatch().vkGetInstanceProcAddr)
+        guard let query = unsafe dispatch.vkGetPhysicalDeviceCalibrateableTimeDomainsKHR else {
+            return nil
+        }
+        do {
+            let domains: [VkTimeDomainKHR] = try unsafe VkEnumerate.array(command.rawValue) {
+                unsafe query(device.physicalDevice, $0, $1)
+            }
+            guard
+                let local = Self.calibratedDomain(offered: pairs.map(\.domain), available: domains),
+                let pair = pairs.first(where: { $0.domain == local })
+            else { return nil }
+            return PresentTimeDomain(domain: local, id: pair.id)
+        } catch {
+            NucleusLogger(subsystem: "vulkan-swapchain").error("\(error)")
+            return nil
+        }
+    }
+
+    static func calibratedDomain(offered: [VkTimeDomainKHR], available: [VkTimeDomainKHR])
+        -> VkTimeDomainKHR?
+    {
+        guard available.contains(VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR) else { return nil }
+        return [VK_TIME_DOMAIN_PRESENT_STAGE_LOCAL_EXT, VK_TIME_DOMAIN_SWAPCHAIN_LOCAL_EXT]
+            .first { offered.contains($0) && available.contains($0) }
     }
 
     package func presentableOutputIDs() -> [UInt64] {
@@ -723,17 +761,23 @@ package final class SwapchainAudit {
         switch SwapchainPresentation(result) {
         case .posted:
             generation.images[index].arm(acquired.use)
-        case .suboptimal, .outOfDate:
-            if result == VK_SUBOPTIMAL_KHR {
-                generation.images[index].arm(acquired.use)
-            } else {
-                unsafe waitForFence(
-                    frameSlots[acquired.slotIndex].completionFence, on: device, commands: commands)
-                releaseImage(acquired)
+        case .suboptimal:
+            generation.images[index].arm(acquired.use)
+            // The presentation engine rotates our window-space images.
+            // Rebuilding with the same transform stays suboptimal forever.
+            // Resize and out-of-date notifications still replace the generation.
+            if !generation.presentationRotates {
+                _ = createSwapchain(width: lastExtentWidth, height: lastExtentHeight)
+                lastStatus = .recreated
+                return .accepted
             }
+        case .outOfDate:
+            unsafe waitForFence(
+                frameSlots[acquired.slotIndex].completionFence, on: device, commands: commands)
+            releaseImage(acquired)
             _ = createSwapchain(width: lastExtentWidth, height: lastExtentHeight)
             lastStatus = .recreated
-            return result == VK_SUBOPTIMAL_KHR ? .accepted : .refused
+            return .refused
         case .failed(let raw):
             NucleusLogger(subsystem: "vulkan-swapchain").error("vkQueuePresentKHR failed: \(raw)")
             unsafe waitForFence(
