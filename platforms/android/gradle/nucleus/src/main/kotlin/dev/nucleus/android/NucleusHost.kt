@@ -3,6 +3,9 @@ package dev.nucleus.android
 import android.content.Context
 import android.os.Build
 import android.os.Looper
+import android.os.MessageQueue
+import android.os.ParcelFileDescriptor
+import android.system.Os
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Surface
@@ -24,6 +27,7 @@ class NucleusHost() : AutoCloseable {
     private val host: AndroidHost
     internal val hostId: Long
     private var closed = false
+    private var referenceSignal: ParcelFileDescriptor? = null
 
     init {
         checkOwnerThread()
@@ -192,10 +196,26 @@ class NucleusHost() : AutoCloseable {
         return host.renderGeneration()
     }
 
-    /** Select a green scene that exercises device recovery on its first submission. */
+    /** Select the green smoke scene and check UI delivery before recording and after submission. */
     fun selectReferenceScene() {
         checkOpen()
-        requireNative(host.selectReferenceScene(), "reference scene")
+        val source = host.selectReferenceScene()
+        check(source >= 0)
+        val signal = ParcelFileDescriptor.fromFd(source)
+        referenceSignal = signal
+        val input = MessageQueue.OnFileDescriptorEventListener.EVENT_INPUT
+        Looper.getMainLooper().queue.addOnFileDescriptorEventListener(signal.fileDescriptor, input) { fd, events ->
+            if (closed || events and input == 0) return@addOnFileDescriptorEventListener 0
+            Os.read(fd, ByteArray(8), 0, 8)
+            if (host.referenceHeld()) {
+                val before = diagnostics().keyEventCount
+                keyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_A))
+                keyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_A))
+                check(diagnostics().keyEventCount == before + 2)
+                requireNative(host.releaseReferenceFrame(), "release reference frame")
+            }
+            input
+        }
     }
 
     fun runtimeStop() {
@@ -252,6 +272,11 @@ class NucleusHost() : AutoCloseable {
     override fun close() {
         checkOwnerThread()
         if (closed) return
+        referenceSignal?.let {
+            Looper.getMainLooper().queue.removeOnFileDescriptorEventListener(it.fileDescriptor)
+            it.close()
+        }
+        referenceSignal = null
         requireNative(host.close(), "native host close")
         closed = true
         // Native close detaches renderer/surface state and unregisters the opaque

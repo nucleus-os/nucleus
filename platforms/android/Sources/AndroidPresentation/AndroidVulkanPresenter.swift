@@ -23,10 +23,10 @@ final class AndroidVulkanPresenter: PresentationBackend {
     /// `VK_KHR_surface` + `VK_KHR_android_surface` and its device `VK_KHR_swapchain`
     /// + `VK_KHR_swapchain_maintenance1`
     /// (`VkRequirements` `#if os(Android)`).
-    init?(gpu: VulkanRenderGPU, surface: VulkanSurface) {
+    init?(gpu: VulkanRenderGPU, surface: VulkanSurface, audit: SwapchainAudit?) {
         guard
             let swapchain = SwapchainPresenter(
-                gpu: gpu, outputID: Self.outputID, surface: surface)
+                gpu: gpu, outputID: Self.outputID, surface: surface, audit: audit)
         else {
             return nil
         }

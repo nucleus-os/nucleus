@@ -27,14 +27,15 @@ func exercise(ctx context.Context, g guest, apk string) (result error) {
 	}()
 	launch := []string{"shell", "am", "start", "-W", "-n", app + "/.SmokeActivity"}
 	for pass := 0; pass < 2; pass++ {
-		if _, err := g.run(ctx, launch...); err != nil {
+		start, err := g.run(ctx, launch...)
+		if err != nil {
 			return err
 		}
-		pid, _ := g.run(ctx, "shell", "pidof", app)
-		if pid == "" {
-			return g.failure(ctx, "application exited at launch")
+		pid, err := g.run(ctx, "shell", "pidof", app)
+		if err != nil || pid == "" {
+			return g.failure(ctx, fmt.Sprintf("application PID on launch %d (%s, pidof: %v)", pass+1, start, err))
 		}
-		if err := g.await(ctx, pid, "periodic .*matched=true,posted=[1-9][0-9]*,failures=1,"); err != nil {
+		if err := g.await(ctx, pid, "periodic .*keys=4,.*matched=true,posted=[1-9][0-9]*,failures=1,"); err != nil {
 			return err
 		}
 		if err := g.reference(ctx); err != nil {
@@ -53,25 +54,14 @@ func exercise(ctx context.Context, g guest, apk string) (result error) {
 		if _, err := g.run(ctx, "shell", "input", "keyevent", "HOME"); err != nil {
 			return err
 		}
-		if err := g.await(ctx, pid, "pause-after-stop .*runtime\\{attached=false"); err != nil {
-			return err
-		}
-		before, err := g.posts(ctx, pid, "pause-after-stop")
-		if err != nil {
+		if err := g.await(ctx, pid, "touch .*touches=[1-9](?s:.*?)pause-after-stop .*runtime\\{attached=false"); err != nil {
 			return err
 		}
 		if _, err := g.run(ctx, launch...); err != nil {
 			return err
 		}
-		if err := g.await(ctx, pid, "periodic .*starts=2,.*matched=true,posted=[1-9][0-9]*,failures=1,"); err != nil {
+		if err := g.awaitLog(ctx, pid, "fresh post after resume", resumed); err != nil {
 			return err
-		}
-		after, err := g.posts(ctx, pid, "periodic .*starts=2,")
-		if err != nil {
-			return err
-		}
-		if after <= before {
-			return g.failure(ctx, "fresh post after resume")
 		}
 		if err := g.reference(ctx); err != nil {
 			return err
@@ -79,7 +69,7 @@ func exercise(ctx context.Context, g guest, apk string) (result error) {
 		if _, err := g.run(ctx, append(launch, "--activity-single-top", "--ez", "replace", "true")...); err != nil {
 			return err
 		}
-		if err := g.await(ctx, pid, "periodic replacements=1 .*matched=true,posted=[1-9][0-9]*,failures=1,"); err != nil {
+		if err := g.await(ctx, pid, "periodic replacements=1 .*keys=4,.*matched=true,posted=[1-9][0-9]*,failures=1,"); err != nil {
 			return err
 		}
 		if err := g.reference(ctx); err != nil {
@@ -93,14 +83,17 @@ func exercise(ctx context.Context, g guest, apk string) (result error) {
 }
 
 func (g guest) await(ctx context.Context, pid, pattern string) error {
-	re := regexp.MustCompile(pattern)
+	return g.awaitLog(ctx, pid, pattern, regexp.MustCompile(pattern).MatchString)
+}
+
+func (g guest) awaitLog(ctx context.Context, pid, want string, ready func(string) bool) error {
 	until := time.Now().Add(30 * time.Second)
 	for time.Now().Before(until) {
 		logs, err := g.run(ctx, "logcat", "-d", "--pid="+pid, "NucleusSmoke:I", "*:S")
 		if err != nil {
 			return err
 		}
-		if re.MatchString(logs) {
+		if ready(logs) {
 			return nil
 		}
 		if active, _ := g.run(ctx, "shell", "pidof", app); active != pid {
@@ -112,7 +105,7 @@ func (g guest) await(ctx context.Context, pid, pattern string) error {
 		case <-time.After(300 * time.Millisecond):
 		}
 	}
-	return g.failure(ctx, pattern)
+	return g.failure(ctx, want)
 }
 
 func (g guest) failure(ctx context.Context, want string) error {
@@ -123,16 +116,29 @@ func (g guest) failure(ctx context.Context, want string) error {
 	return fmt.Errorf("missing %s: %s", want, strings.TrimSpace(logs[max(0, len(logs)-6000):]))
 }
 
-func (g guest) posts(ctx context.Context, pid, marker string) (int, error) {
-	logs, err := g.run(ctx, "logcat", "-d", "--pid="+pid, "NucleusSmoke:I", "*:S")
+// Android can restart the activity before the first touch. Anchor recovery
+// to the actual pause and require a later post on that same view.
+func resumed(logs string) bool {
+	pause := strings.LastIndex(logs, "pause-after-stop replacements=0 ")
+	if pause < 0 {
+		return false
+	}
+	line, later, _ := strings.Cut(logs[pause:], "\n")
+	count := regexp.MustCompile(`posted=([0-9]+),`).FindStringSubmatch(line)
+	if count == nil {
+		return false
+	}
+	before, err := strconv.Atoi(count[1])
 	if err != nil {
-		return 0, err
+		return false
 	}
-	matches := regexp.MustCompile(marker+".*posted=([0-9]+)").FindAllStringSubmatch(logs, -1)
-	if len(matches) == 0 {
-		return 0, g.failure(ctx, marker)
+	post := regexp.MustCompile(`periodic replacements=0 .*matched=true,posted=([0-9]+),failures=1,`)
+	for _, match := range post.FindAllStringSubmatch(later, -1) {
+		if after, err := strconv.Atoi(match[1]); err == nil && after > before {
+			return true
+		}
 	}
-	return strconv.Atoi(matches[len(matches)-1][1])
+	return false
 }
 
 func (g guest) reference(ctx context.Context) error {

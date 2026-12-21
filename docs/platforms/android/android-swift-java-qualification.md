@@ -46,7 +46,17 @@ Run `collider test android-emulator.linux-x86_64` on Linux with KVM.
 The guest exercised the packaged arm64 app through startup, generated
 and handwritten JNI calls, surface presentation, touch, pause, resume
 and process recreation. Check the green center pixel in the guest and
-match the preferred timeline on both owners. Physical arm64 validation remains open.
+match the preferred timeline on both owners. Physical arm64 validation is deferred.
+
+Require a key down and up during each independent hold, first after
+selection and then after registering the submission fence. The smoke
+scene signals the UI looper over an eventfd. Check the native key count
+before releasing each hold. Revocation wakes a held owner even if the UI
+listener has gone away. The first successful post follows four key events
+and one injected failure. Require this again for the replacement view.
+Android can restart the activity during launch. Compare the new post
+count with the last stop after touch on the same view. A fixed activity
+start count can match an earlier report.
 
 With explicit permission, connect a dedicated unlocked Android 17 arm64
 device, authorize ADB and set `NUCLEUS_TEST_ANDROID_SERIAL` to its serial.

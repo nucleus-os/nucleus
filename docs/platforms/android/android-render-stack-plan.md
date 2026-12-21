@@ -1,6 +1,6 @@
 # Android render stack plan
 
-Status: active. The Android 17.2 emulator presents a deterministic scene from the render looper. Native validation remains open.
+Status: active. The Android 17.2 emulator presents a deterministic scene from the render looper. Physical Android qualification is deferred.
 
 ## Invariant
 

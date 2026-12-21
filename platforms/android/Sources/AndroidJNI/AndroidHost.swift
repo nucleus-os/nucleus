@@ -212,10 +212,26 @@ public final class AndroidHost {
         }
     }
 
-    /// Select a green scene that exercises device recovery on its first submission.
-    public func selectReferenceScene() -> Bool {
-        withActiveOwner(operation: "AndroidHost.selectReferenceScene", neutral: false) {
+    /// Select the green qualification scene. Duplicate the returned eventfd
+    /// to service its input holds on the UI looper. Failure returns -1.
+    public func selectReferenceScene() -> Int32 {
+        withActiveOwner(operation: "AndroidHost.selectReferenceScene", neutral: -1) {
             core.renderChannel.selectReferenceScene()
+        }
+    }
+
+    /// Whether the qualification scene is waiting for input on the UI looper.
+    public func referenceHeld() -> Bool {
+        withActiveOwner(operation: "AndroidHost.referenceHeld", neutral: false) {
+            core.renderChannel.referenceHeld
+        }
+    }
+
+    /// Resume the held qualification frame after checking input delivery.
+    public func releaseReferenceFrame() -> Bool {
+        withActiveOwner(operation: "AndroidHost.releaseReferenceFrame", neutral: false) {
+            core.renderChannel.releaseReferenceFrame()
+            return true
         }
     }
 

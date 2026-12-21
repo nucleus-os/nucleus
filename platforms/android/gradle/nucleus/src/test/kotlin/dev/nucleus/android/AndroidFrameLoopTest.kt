@@ -1,11 +1,65 @@
 package dev.nucleus.android
 
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AndroidFrameLoopTest {
+    @Test
+    fun replacementWhileRenderIsBusyRevokesOldDeliveryAndCloseWinsReentrantly() {
+        val ui = ArrayDeque<() -> Unit>()
+        val delivered = mutableListOf<AndroidFrameTarget>()
+        var wakes = 0
+        lateinit var mailbox: RenderMailbox
+        mailbox = RenderMailbox({ ui.addLast(it) }) {
+            delivered += it
+            mailbox.requestFrame()
+            mailbox.close()
+        }
+        mailbox.configure(1)
+        mailbox.bind { wakes++ }
+        val owner = Executors.newSingleThreadExecutor()
+        val entered = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        try {
+            val work = owner.submit {
+                val first = mailbox.take()
+                assertTrue(mailbox.publish(first.generation, target(1)))
+                entered.countDown()
+                assertTrue(resume.await(10, TimeUnit.SECONDS))
+                assertFalse(mailbox.publish(first.generation, target(2)))
+                val latest = mailbox.take()
+                assertEquals(RenderMailbox.Command(1001, true, false), latest)
+                assertTrue(mailbox.publish(latest.generation, target(1001)))
+            }
+            assertTrue(entered.await(10, TimeUnit.SECONDS))
+            repeat(1000) {
+                mailbox.configure(it.toLong() + 2)
+                mailbox.requestFrame()
+            }
+            assertEquals(2, wakes)
+            resume.countDown()
+            work.get(10, TimeUnit.SECONDS)
+            assertEquals(1, ui.size)
+            ui.removeFirst().invoke()
+            assertEquals(listOf(target(1001)), delivered)
+            assertEquals(3, wakes)
+            assertEquals(RenderMailbox.Command(0, false, true), mailbox.take())
+            mailbox.configure(1002)
+            mailbox.requestFrame()
+            assertFalse(mailbox.publish(1001, target(1002)))
+            assertTrue(ui.isEmpty())
+            assertEquals(3, wakes)
+        } finally {
+            resume.countDown()
+            owner.shutdownNow()
+        }
+    }
+
     @Test
     fun lateCallbackCannotStealReplacementAndReentrantStopCancelsDemand() {
         val scheduler = RecordingFrameScheduler()

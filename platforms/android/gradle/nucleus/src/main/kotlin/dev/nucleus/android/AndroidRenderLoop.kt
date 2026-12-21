@@ -10,11 +10,10 @@ import android.view.Choreographer
 import org.swift.swiftkit.core.SwiftArena
 
 /** One outstanding command and one preferred UI target per view. */
-internal class AndroidRenderLoop(
-    private val hostId: Long,
+internal class RenderMailbox(
+    private val postUI: (() -> Unit) -> Unit,
     private val deliver: (AndroidFrameTarget) -> Unit,
 ) : AutoCloseable {
-    private val main = Handler(Looper.getMainLooper())
     private val lock = Any()
     private var generation = 0L
     private var requested = false
@@ -23,10 +22,10 @@ internal class AndroidRenderLoop(
     private var queued = false
     private val pending = PendingUIFrame()
 
-    init {
-        object : HandlerThread("Nucleus Render") {
-            override fun onLooperPrepared() = prepare()
-        }.start()
+    fun bind(post: () -> Unit) = synchronized(lock) {
+        check(enqueue == null)
+        enqueue = post
+        schedule()
     }
 
     fun configure(value: Long) = synchronized(lock) {
@@ -48,6 +47,7 @@ internal class AndroidRenderLoop(
     override fun close() = synchronized(lock) {
         closed = true
         generation = 0L
+        requested = false
         pending.revoke()
         schedule()
     }
@@ -60,17 +60,43 @@ internal class AndroidRenderLoop(
         }
     }
 
-    private fun publish(bound: Long, target: AndroidFrameTarget): Boolean = synchronized(lock) {
-        if (bound != generation || closed) return false
+    fun publish(bound: Long, target: AndroidFrameTarget): Boolean = synchronized(lock) {
+        if (bound == 0L || bound != generation || closed) return false
         if (pending.offer(target)) {
-            main.post {
+            postUI {
                 synchronized(lock) { pending.take() }?.let(deliver)
             }
         }
         true
     }
 
-    private data class Command(val generation: Long, val request: Boolean, val close: Boolean)
+    data class Command(val generation: Long, val request: Boolean, val close: Boolean)
+
+    fun take(): Command = synchronized(lock) {
+        queued = false
+        if (closed) enqueue = null
+        Command(generation, requested, closed).also { requested = false }
+    }
+}
+
+internal class AndroidRenderLoop(
+    private val hostId: Long,
+    deliver: (AndroidFrameTarget) -> Unit,
+) : AutoCloseable {
+    private val main = Handler(Looper.getMainLooper())
+    private val mailbox = RenderMailbox({ task -> main.post { task() } }, deliver)
+
+    init {
+        object : HandlerThread("Nucleus Render") {
+            override fun onLooperPrepared() = prepare()
+        }.start()
+    }
+
+    fun configure(value: Long) = mailbox.configure(value)
+
+    fun requestFrame() = mailbox.requestFrame()
+
+    override fun close() = mailbox.close()
 
     private fun prepare() {
         val looper = checkNotNull(Looper.myLooper())
@@ -81,16 +107,12 @@ internal class AndroidRenderLoop(
         var bound = 0L
         var wake: ParcelFileDescriptor? = null
         val frames = AndroidFrameLoop(ChoreographerFrameScheduler(Choreographer.getInstance())) { target ->
-            publish(bound, target) &&
+            mailbox.publish(bound, target) &&
                 owner.tick(target.presentationNanos, target.deadlineNanos, target.refreshIntervalNanos)
         }
 
         fun applyCommand() {
-            val command = synchronized(lock) {
-                queued = false
-                if (closed) enqueue = null
-                Command(generation, requested, closed).also { requested = false }
-            }
+            val command = mailbox.take()
             if (command.generation != bound) {
                 frames.setEligible(false)
                 wake?.let {
@@ -125,9 +147,6 @@ internal class AndroidRenderLoop(
             }
         }
 
-        synchronized(lock) {
-            enqueue = { handler.post { applyCommand() } }
-            schedule()
-        }
+        mailbox.bind { handler.post { applyCommand() } }
     }
 }

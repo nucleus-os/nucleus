@@ -1191,7 +1191,10 @@ Linux delivers surface ticks directly to rendering. macOS runs a
 [Choreographer and the render wake descriptor](../../platforms/android/gradle/nucleus/src/main/kotlin/dev/nucleus/android/AndroidRenderLoop.kt)
 to each view's render looper. Its confined JNI arena owns the Vulkan
 renderer. The UI looper owns a separate arena for lifecycle and input.
-One pending command carries the newest eligible generation and demand.
+The render mailbox keeps one command for the newest eligible generation
+and demand, and one replaceable UI target. Replacement revokes the target
+without posting a second UI message. Close cancels demand and prevents
+late callbacks from rearming the view. Delivery runs outside the mailbox lock.
 The [render owner](../../platforms/android/Sources/AndroidCore/AndroidRenderOwner.swift)
 takes an immutable publication and a retained native window for that
 generation. Revocation invalidates future acquisition and presentation.

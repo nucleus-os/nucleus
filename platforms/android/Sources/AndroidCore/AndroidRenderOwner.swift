@@ -1,3 +1,4 @@
+internal import Android
 internal import AndroidC
 internal import AndroidPresentation
 internal import NucleusPresentation
@@ -13,6 +14,7 @@ internal import RenderModel
     let width, height: Int32
     let cache: String?
     let publication: ScenePublication
+    let reference: Bool
 
     init(_ surface: SurfaceBinding, cache: String?, reference: Bool) {
         unsafe window = surface.window!
@@ -20,6 +22,7 @@ internal import RenderModel
         width = surface.width
         height = surface.height
         self.cache = cache
+        self.reference = reference
         var tree = LayerTree()
         if reference {
             var transaction = Transaction(contextId: compositorContextId)
@@ -47,6 +50,7 @@ private struct FrameRequest: Sendable {
     let generation: Int64
     let target: FrameTarget
     let lease: WindowLease
+    let probe: Bool
 }
 
 struct AndroidRenderReport: Sendable {
@@ -70,19 +74,57 @@ package final class AndroidRenderChannel: Sendable {
         var report = AndroidRenderReport()
         var reference = false
         var interruptFirstSubmission = false
+        var notifyUI: AndroidRenderWakeSink?
+        var barrier: AndroidRenderWakeSink?
+        var recordingChecked = false
     }
     private let state = Lock(State())
     fileprivate let uiThread = nucleus_android_current_thread_id()
     package var generation: Int64 { state.withLock { $0.lease == nil ? 0 : $0.generation } }
     var report: AndroidRenderReport { state.withLock { $0.report } }
 
-    package func selectReferenceScene() -> Bool {
-        state.withLock {
-            guard $0.lease == nil else { return false }
+    package func selectReferenceScene() -> Int32 {
+        let notify = AndroidRenderWakeSink()
+        return state.withLock {
+            guard $0.lease == nil, !$0.reference else { return -1 }
             $0.reference = true
             $0.interruptFirstSubmission = true
-            return true
+            $0.notifyUI = notify
+            return notify.descriptor
         }
+    }
+
+    // Only the smoke scene installs these holds. The UI never waits. Give
+    // each hold its own descriptor so a late signal cannot release the next.
+    fileprivate func holdReferenceFrame(_ generation: Int64, submitted: Bool) {
+        let barrier = AndroidRenderWakeSink()
+        let notify = state.withLock { state -> AndroidRenderWakeSink? in
+            guard state.generation == generation, state.interruptFirstSubmission,
+                submitted || !state.recordingChecked
+            else { return nil }
+            state.barrier = barrier
+            state.recordingChecked = true
+            return state.notifyUI
+        }
+        guard let notify else { return }
+        notify.signalRenderWork()
+        var descriptor = pollfd(fd: barrier.descriptor, events: Int16(POLLIN), revents: 0)
+        var result: Int32
+        repeat {
+            result = unsafe poll(&descriptor, 1, 10_000)
+        } while result < 0 && errno == EINTR
+        precondition(result == 1 && barrier.isPending, "reference frame missed UI input")
+    }
+
+    package var referenceHeld: Bool { state.withLock { $0.barrier != nil } }
+
+    package func releaseReferenceFrame() {
+        precondition(nucleus_android_current_thread_id() == uiThread)
+        let barrier = state.withLock { state in
+            defer { state.barrier = nil }
+            return state.barrier
+        }
+        barrier?.signalRenderWork()
     }
 
     // The qualification scene loses its first device after real GPU
@@ -116,15 +158,19 @@ package final class AndroidRenderChannel: Sendable {
 
     private func replace(_ lease: WindowLease?) {
         precondition(nucleus_android_current_thread_id() == uiThread)
-        let previous = state.withLock {
+        let (previous, barrier) = state.withLock {
             let old = $0.lease
+            let held = $0.barrier
+            $0.barrier = nil
+            $0.recordingChecked = false
             $0.generation += 1
             $0.lease = lease
             if lease != nil { $0.report.status = .none }
             $0.report.target = nil
             $0.report.uiTarget = nil
-            return old
+            return (old, held)
         }
+        barrier?.signalRenderWork()
         withExtendedLifetime(previous) {}
     }
 
@@ -133,7 +179,7 @@ package final class AndroidRenderChannel: Sendable {
             guard generation == $0.generation, let lease = $0.lease else { return nil }
             return FrameRequest(
                 id: $0.report.attempts + 1, generation: generation,
-                target: target, lease: lease)
+                target: target, lease: lease, probe: $0.interruptFirstSubmission)
         }
     }
 
@@ -197,15 +243,20 @@ package final class AndroidRenderOwner {
         if engine == nil {
             engine = unsafe AndroidRenderEngine(
                 window: lease.window, cacheDirectory: lease.cache,
+                reference: lease.reference,
                 resourceHost: resources, asyncRenderWakeSink: wake)
         }
+        if request.probe { channel.holdReferenceFrame(generation, submitted: false) }
         let result =
             engine?.frame(
                 width: lease.width, height: lease.height,
                 generation: UInt64(generation), target: target.presentationNanoseconds,
                 publication: lease.publication,
                 current: { [channel, generation] in channel.generation == generation },
-                acceptSubmission: { [channel, generation] in channel.acceptSubmission(generation) })
+                acceptSubmission: { [channel, generation, probe = request.probe] in
+                    if probe { channel.holdReferenceFrame(generation, submitted: true) }
+                    return channel.acceptSubmission(generation)
+                })
             ?? .failed(.unavailable)
         channel.finish(
             request, result, width: engine?.lastExtentWidth ?? 0,

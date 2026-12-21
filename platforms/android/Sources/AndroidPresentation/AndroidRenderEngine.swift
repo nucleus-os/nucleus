@@ -35,6 +35,7 @@ package final class AndroidRenderEngine {
     package init?(
         window: UnsafeMutableRawPointer,
         cacheDirectory: String?,
+        reference: Bool,
         resourceHost: SwiftResourceHost,
         asyncRenderWakeSink: any AsyncRenderWakeSink
     ) {
@@ -71,7 +72,10 @@ package final class AndroidRenderEngine {
                 resourceHost: resourceHost,
                 asyncRenderWakeSink: asyncRenderWakeSink)
         else { return nil }
-        guard let presenter = AndroidVulkanPresenter(gpu: core.gpu, surface: surface) else {
+        guard
+            let presenter = AndroidVulkanPresenter(
+                gpu: core.gpu, surface: surface, audit: reference ? SwapchainAudit() : nil)
+        else {
             return nil
         }
         self.core = core
