@@ -1,6 +1,7 @@
 # Android SDK and samples plan
 
-Status: active. Phase 1 passed with two linked consumers. Phase 2 is next. The
+Status: active. Phase 1 passed with two linked consumers. Phase 2 has a proposed
+native boundary. Its first open check is shared runtime loading. The
 published Swift SDK serves macOS and Linux today. Standalone Android
 builds and the commands below are planned.
 
@@ -71,16 +72,122 @@ Produce three coordinated artifacts from one revision.
 | Artifact | Responsibility |
 |---|---|
 | Native SDK | Prebuilt arm64 Nucleus and Skia code, public Swift modules, required C and C++ headers, module maps and link inputs |
-| Host AAR | Activity and view integration, Swift/Java bindings, lifecycle and input adapters, theme, manifest and runtime dependencies |
+| Host AAR | Activity and view integration, generated Java bindings, lifecycle and input adapters, theme, manifest and Java dependencies |
 | Build integration | Resolve the matching artifacts, compile consumer Swift, connect registration, package resources and assemble and sign the APK through Gradle |
 
-Start from the [current host packaging](../../platforms/android/gradle/README.md).
-It already places a complete native host in the AAR. Establish one
-native link boundary for application code and the prebuilt host. Verify
-one copy of the Swift runtime, Nucleus type metadata and JNI entry points
-in the loaded application. Inspect the final libraries and dependencies.
-Keep smoke artwork, fault injection, test keys and validation layers out
-of the consumer closure.
+### Native link boundary
+
+Link one app-owned `libnucleus-android.so` from the consumer objects and
+one optimized, position-independent `libNucleus.a`. The native SDK owns
+that archive, the public Swift interfaces and the link inputs. Gradle
+packages the final library in the application. The reusable AAR contains
+no application library or native runtime. Editing Swift application code
+must leave the archive, bindings and AAR reusable.
+
+The [current host](../../collider/internal/android/host.go) compiles
+everything in one SwiftPM package. The [Gradle library](../../platforms/android/gradle/nucleus/build.gradle.kts)
+copies that result, SwiftJava and libc++ into its AAR. A second Swift
+package cannot call the generated package-visible factory in the first.
+A separate app shared library would also need an exported Swift host ABI
+and rules for distributing type metadata across libraries. Keep that
+boundary at the final static link.
+
+**Runtime finding.** Both the host and the [SwiftJava build](../../collider/internal/androidjni/runtime.go)
+select a static Swift standard library. Inspection of both unstripped
+arm64 ELF files found local definitions of `swift_retain` and
+`swift_task_create` in each. The [host validator](../../collider/internal/android/validate.go)
+currently requires a static runtime and inspects only one library.
+Each library also exports its own `JNI_OnLoad`. SwiftJava uses its loader
+to adopt the VM. The generated Java bindings load SwiftJava by name.
+Keep the two loader responsibilities separate. Folding SwiftJava into
+the application would require changing both its loader and generated
+Java contract.
+
+### Prove one runtime first
+
+Change the existing two-consumer APK before extracting the archive.
+Build SwiftJava, the host and both consumers in the same dynamic Swift
+runtime mode. Remove both static link selections and the static resource
+directory. Keep the pinned Swift 6.4.4 Android SDK, Linux x86_64 build host,
+`aarch64-unknown-linux-android33` target, `arm64-v8a` packaging and
+16 KiB alignment. The pinned SDK supplies arm64 shared Swift libraries.
+Its concurrency library also needs dispatch and other Swift libraries.
+
+1. Have the application packaging task collect the runtime closure from
+   both shared objects. Follow `DT_NEEDED` transitively against the pinned
+   SDK and NDK, with an explicit list of platform libraries for API 33.
+   Include SwiftJava and one matching `libc++_shared.so`. Reject unresolved
+   edges, conflicting SONAMEs, host paths and additional ABI slices.
+   Record each file's provider, digest and redistribution notices.
+2. Replace the static-runtime assertion in the same change. Check unstripped
+   definitions and the linker map before stripping. Require Swift core
+   and concurrency symbols to resolve to their respective shared providers.
+   Check both JNI loaders by owning library, every generated and handwritten
+   native method, ELF machine, load-segment alignment and final APK contents.
+   Inspect loaded mappings in a debug process and exercise calls through
+   both arenas. Count distinct loaded files, since one file has several
+   mapped segments.
+3. Run the [Android qualification](../platforms/android/android-swift-java-qualification.md#phase-3--qualify-on-device)
+   on the emulator and Pixel. Remove a transitive runtime and introduce
+   a conflicting provider in negative fixtures. Require a packaging error
+   naming the library and dependency chain. Stop here if the pinned runtime
+   cannot meet the loader, alignment or lifecycle checks.
+
+### Compile the SDK and register the app
+
+1. Derive the implementation closure from `Nucleus`, the production Android
+   host and JNI roots. Include the generated Swift thunks, platform bridges,
+   renderer, Skia and required native objects once. Keep SwiftJava as the
+   shared dependency proved above. Separate qualification entry points,
+   probes, injected failures and assets at their source. Build the internal
+   test assembly against the same production host. Exclude the current
+   [two-app deployment](../../platforms/android/Sources/AndroidDeployment/AndroidDeployment.swift),
+   test keys and validation layers from the distributed inputs.
+2. Use [the SDK archive rules](../../collider/internal/sdkarchive/collect.go)
+   for object ownership and public interface placement. Generate the
+   application import surface from the Android `Nucleus` product. The
+   current `collider graph Nucleus --platform android` has 12 public
+   modules. The deployment graph has 15. Host reachability alone grants
+   no consumer import. Enable library evolution where required to emit
+   and verify textual interfaces. Rebuild their import closure with an
+   empty module cache and only the staged headers and module maps.
+   Reject private Swift imports, absolute checkout paths and reliance on
+   compiler plugins from the producer. Prove the Android SwiftPM search
+   paths with the pinned compiler before selecting a binary container.
+3. Replace package-to-package registration with one generated link symbol.
+   Compile a small Swift file **in the consumer module** so it can name
+   the internal `@main` type. Its no-argument C entry calls the existing
+   [App.main()](../../sdk/Sources/Nucleus/Nucleus.swift) on the UI actor.
+   The native host references that symbol directly. Require exactly one
+   entry and diagnose zero or multiple candidates before linking. Keep
+   Swift type metadata, closures, host pointers and JNI handles out of
+   this call. Generate no application source edits or public registration API.
+4. Scope the returning launch to one host. Prepare the host on the UI
+   looper, enter the generated function synchronously and route
+   `App.main()` to [the throwing start path](../../frameworks/application/Sources/NucleusApp/PlatformAppHost.swift).
+   Consume the pending host before constructing the app, clear it on
+   every exit and propagate errors to the initiating host. Reject reentry
+   and missing launch. Test two live hosts, replacement and close during
+   delivery. Keep application construction out of `JNI_OnLoad`.
+5. Drive the final shared link with the pinned Swift driver and LLD.
+   Supply the archive, Swift autolink inputs, C++ and system dependencies
+   and explicit roots for JNI methods reached only by name. Keep the app
+   entry local to the linked image. Verify the final export set and one
+   owner for Nucleus metadata. Test section garbage collection in release
+   and debug builds. No downstream build runs jextract or recompiles Skia.
+
+### Isolate the consumer build
+
+Stage the archive, interfaces, import support, runtime files and link
+description alongside a matching AAR and build integration. The application
+task alone assembles `jniLibs/arm64-v8a`. Use an independent fixture with
+the public SwiftPM dependency. Build in two unrelated directories with
+fresh module caches. Check the resolved keys and executed tasks after a
+Swift edit, a resource edit and an SDK change. A Swift edit recompiles
+the affected consumer and relinks. A resource edit repackages without
+relinking when generated Swift inputs are unchanged. An SDK change
+invalidates the affected imports and final link. Compare artifact digests
+and record which producer tasks the isolated build cannot invoke.
 
 Publish machine-readable compatibility and integrity information for the
 Swift compiler and Android Swift SDK, target ABI, API floor, NDK, JDK,
