@@ -36,7 +36,7 @@ func checkImports(ctx context.Context, env *task.Env, g framework.Graph, b andro
 			return "", fmt.Errorf("%s: missing Android compiler source list %s", name, list)
 		}
 		args := []string{"-emit-imported-modules", "-module-name", name, "-target", triple, "-swift-version", "6", "-O", "-DSWIFT_PACKAGE",
-			"-sdk", filepath.Join(b.sdk, "ndk-sysroot"), "-resource-dir", filepath.Join(b.sdk, "swift-resources", "usr", "lib", "swift_static-aarch64")}
+			"-sdk", filepath.Join(b.sdk, "ndk-sysroot"), "-resource-dir", filepath.Join(b.sdk, "swift-resources", "usr", "lib", "swift-aarch64")}
 		for _, f := range m.Upcoming {
 			args = append(args, "-enable-upcoming-feature", f)
 		}

@@ -2,8 +2,9 @@ package android
 
 import (
 	"debug/elf"
-	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -11,11 +12,8 @@ import (
 
 var externalFunction = regexp.MustCompile(`external\s+fun\s+([A-Za-z0-9_]+)`)
 
-// validate requires the host library to be an AArch64 shared object that
-// needs Android's and swift-java's libraries but no shared Swift runtime,
-// carries that runtime statically, and exports JNI_OnLoad, every external
-// function contract declares, and swift-java's AndroidHost thunks.
-func validate(library string, contract []byte) error {
+// Check both handwritten Kotlin declarations and the exact overloads emitted by jextract.
+func validate(library string, contract []byte, bindings string) error {
 	file, err := elf.Open(library)
 	if err != nil {
 		return fmt.Errorf("read the Android host library: %w", err)
@@ -29,14 +27,12 @@ func validate(library string, contract []byte) error {
 	if err != nil {
 		return err
 	}
-	for _, dependency := range []string{"libandroid.so", "libvulkan.so", "libSwiftJava.so"} {
+	for _, dependency := range []string{"libandroid.so", "libvulkan.so", "libSwiftJava.so", "libswiftCore.so", "libswift_Concurrency.so"} {
 		if !slices.Contains(needed, dependency) {
 			failures = append(failures, "needs no "+dependency)
 		}
 	}
-	if slices.Contains(needed, "libswiftCore.so") {
-		failures = append(failures, "needs the shared libswiftCore.so")
-	}
+
 	exported, err := file.DynamicSymbols()
 	if err != nil {
 		return err
@@ -66,15 +62,26 @@ func validate(library string, contract []byte) error {
 	if thunks < minimumThunks {
 		failures = append(failures, fmt.Sprintf("exports %d swift-java AndroidHost thunks, fewer than %d", thunks, minimumThunks))
 	}
-	// A static Swift runtime leaves swift_retain defined in the library.
-	local, err := file.Symbols()
-	if err != nil && !errors.Is(err, elf.ErrNoSymbols) {
+	files, err := filepath.Glob(filepath.Join(bindings, "swift", "*.swift"))
+	if err != nil {
 		return err
 	}
-	if !slices.ContainsFunc(append(local, exported...), func(symbol elf.Symbol) bool {
-		return symbol.Name == "swift_retain" && symbol.Section != elf.SHN_UNDEF
-	}) {
-		failures = append(failures, "carries no static Swift runtime")
+	generated := regexp.MustCompile(`@_cdecl\("(Java_[A-Za-z0-9_]+)"\)`)
+	declarations := 0
+	for _, path := range files {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for _, match := range generated.FindAllSubmatch(data, -1) {
+			declarations++
+			if name := string(match[1]); !exports[name] {
+				failures = append(failures, "missing generated JNI export "+name)
+			}
+		}
+	}
+	if declarations < minimumThunks {
+		failures = append(failures, "missing generated JNI declarations")
 	}
 	if len(failures) > 0 {
 		return fmt.Errorf("the Android host library %s:\n  %s", library, strings.Join(failures, "\n  "))

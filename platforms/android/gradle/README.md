@@ -4,7 +4,13 @@ This directory contains the Gradle packaging scaffold for the Swift Android appl
 
 Collider builds `android.bindings` from the pinned swift-java packages, `platforms/android/Package.resolved` and the JNI sources. It supplies the generated Swift and Java, Android modules and runtime to `android.host`. SwiftPM cross-compiles the host from Collider's framework declarations. Changes outside the JNI inputs reuse the bindings.
 
-AGP owns Kotlin compilation, AAR/APK packaging, signing, alignment and device tasks. The AAR packages `libnucleus-android.so`, `libSwiftJava.so`, `libc++_shared.so`, the Java and Kotlin wrappers, manifest and host metadata.
+AGP owns Kotlin compilation, AAR/APK packaging, signing, alignment and device tasks. The AAR packages the Java and Kotlin wrappers, manifest and host metadata.
+The application takes its native libraries and runtime assets from
+Collider's `nucleus.nativeLibraries` and `nucleus.runtimeAssets` directories.
+The two JNI libraries share the Swift SDK runtime and the NDK's libc++.
+`assets/nucleus-runtime.json` describes the inputs before AGP strips
+debug symbols. Each record names its notices under `assets/notices/`.
+The debug app checks distinct mapped library paths on every cold start.
 
 Use the AAR's `@style/NucleusTheme` for a full-window Nucleus activity.
 Set `window.setDecorFitsSystemWindows(false)` before installing the

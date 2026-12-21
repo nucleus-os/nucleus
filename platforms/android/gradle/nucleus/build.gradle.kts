@@ -1,12 +1,8 @@
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.DirectoryProperty
-import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Input
-import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.OutputDirectory
-import org.gradle.api.tasks.PathSensitive
-import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
 import java.util.zip.ZipFile
 
@@ -19,55 +15,13 @@ dependencies {
 }
 
 val repositoryRoot = layout.projectDirectory.dir("../../../..")
-val nucleusNativeLibrary = providers.gradleProperty("nucleus.nativeLibrary")
-val swiftJavaNativeLibrary = providers.gradleProperty("nucleus.swiftJavaLibrary")
 val nucleusGeneratedJava = providers.gradleProperty("nucleus.generatedJava")
-val nucleusCxxRuntime = providers.gradleProperty("nucleus.cxxRuntime")
 val nucleusAndroidNdk = providers.gradleProperty("nucleus.androidNdk")
 val nucleusMinSdkVersion = libs.versions.minSdk
 val nucleusTargetSdkVersion = libs.versions.targetSdkApi
 
 fun String.capitalizedTaskName(): String =
     replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
-
-abstract class CopyNucleusJniLibs : DefaultTask() {
-    @get:InputFile
-    @get:PathSensitive(PathSensitivity.RELATIVE)
-    abstract val nucleusLibrary: RegularFileProperty
-
-    // The swift-java runtime support library — a NEEDED dependency of
-    // libnucleus-android.so, built alongside it in the SwiftPM product directory.
-    @get:InputFile
-    @get:PathSensitive(PathSensitivity.RELATIVE)
-    abstract val swiftJavaLibrary: RegularFileProperty
-
-    @get:InputFile
-    @get:PathSensitive(PathSensitivity.NONE)
-    abstract val cxxRuntime: RegularFileProperty
-
-    @get:OutputDirectory
-    abstract val outputDirectory: DirectoryProperty
-
-    @TaskAction
-    fun copyLibraries() {
-        val output = outputDirectory.get().asFile
-        output.deleteRecursively()
-        val abiDirectory = output.resolve("arm64-v8a")
-        abiDirectory.mkdirs()
-        nucleusLibrary.get().asFile.copyTo(
-            abiDirectory.resolve("libnucleus-android.so"),
-            overwrite = true,
-        )
-        swiftJavaLibrary.get().asFile.copyTo(
-            abiDirectory.resolve("libSwiftJava.so"),
-            overwrite = true,
-        )
-        cxxRuntime.get().asFile.copyTo(
-            abiDirectory.resolve("libc++_shared.so"),
-            overwrite = true,
-        )
-    }
-}
 
 abstract class WriteNucleusAndroidMetadata : DefaultTask() {
     @get:Input
@@ -162,22 +116,12 @@ tasks.withType<JavaCompile>().configureEach {
 extensions.configure<com.android.build.api.variant.LibraryAndroidComponentsExtension>("androidComponents") {
     onVariants { variant ->
         val variantTaskName = variant.name.capitalizedTaskName()
-        val copyJniLibs = tasks.register<CopyNucleusJniLibs>("copy${variantTaskName}JniLibs") {
-            nucleusLibrary.set(layout.file(nucleusNativeLibrary.map { file(it) }))
-            swiftJavaLibrary.set(layout.file(swiftJavaNativeLibrary.map { file(it) }))
-            cxxRuntime.set(layout.file(nucleusCxxRuntime.map { file(it) }))
-            outputDirectory.set(layout.buildDirectory.dir("generated/jniLibs/${variant.name}"))
-        }
         val writeMetadata = tasks.register<WriteNucleusAndroidMetadata>("write${variantTaskName}Metadata") {
             variantName.set(variant.name)
             minSdkVersion.set(nucleusMinSdkVersion)
             targetSdkVersion.set(nucleusTargetSdkVersion)
             outputDirectory.set(layout.buildDirectory.dir("generated/assets/${variant.name}"))
         }
-        variant.sources.jniLibs?.addGeneratedSourceDirectory(
-            copyJniLibs,
-            CopyNucleusJniLibs::outputDirectory,
-        )
         variant.sources.assets?.addGeneratedSourceDirectory(
             writeMetadata,
             WriteNucleusAndroidMetadata::outputDirectory,
@@ -187,7 +131,7 @@ extensions.configure<com.android.build.api.variant.LibraryAndroidComponentsExten
 
 tasks.register("verifyDebugAar") {
     group = "verification"
-    description = "Verify the debug AAR contains classes, metadata, and native libraries."
+    description = "Verify the debug AAR contains classes and metadata without native libraries."
     dependsOn("assembleDebug")
     val aar = layout.buildDirectory.file("outputs/aar/nucleus-debug.aar")
     inputs.file(aar)
@@ -206,12 +150,7 @@ tasks.register("verifyDebugAar") {
             require("assets/nucleus-smoke.txt" in entries) {
                 "nucleus-smoke.txt missing from AAR assets"
             }
-            require("jni/arm64-v8a/libnucleus-android.so" in entries) {
-                "libnucleus-android.so missing from AAR"
-            }
-            require("jni/arm64-v8a/libc++_shared.so" in entries) {
-                "libc++_shared.so missing from AAR"
-            }
+            require(entries.none { it.startsWith("jni/") }) { "Native libraries belong to the application" }
 
             val classesEntry = archive.getEntry("classes.jar") ?: error("classes.jar missing from AAR")
             val classesJar = temporaryDir.resolve("classes.jar")

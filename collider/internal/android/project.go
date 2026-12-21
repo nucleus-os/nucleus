@@ -118,7 +118,7 @@ func Project(name, host string) task.Task {
 			if err := os.WriteFile(filepath.Join(directory, filepath.Base(script)), []byte(repositories), 0644); err != nil {
 				return nil, err
 			}
-			libraries := filepath.Join(tree, "lib", "arm64-v8a")
+			libraries := filepath.Join(tree, "lib")
 			if err := env.Execute(ctx, []task.Action{{
 				Name: name + ".verify",
 				Command: process.Command{
@@ -139,9 +139,8 @@ func Project(name, host string) task.Task {
 						"-Pkotlin.project.persistent.dir=" + filepath.Join(build, "kotlin"),
 						"-Pnucleus.buildRoot=" + filepath.Join(build, "projects"),
 						"-Pnucleus.androidNdk=" + linuxroot.NDKRoot,
-						"-Pnucleus.nativeLibrary=" + filepath.Join(libraries, "lib"+product+".so"),
-						"-Pnucleus.swiftJavaLibrary=" + filepath.Join(libraries, "libSwiftJava.so"),
-						"-Pnucleus.cxxRuntime=" + filepath.Join(libraries, "libc++_shared.so"),
+						"-Pnucleus.nativeLibraries=" + libraries,
+						"-Pnucleus.runtimeAssets=" + filepath.Join(tree, "assets"),
 						"-Pnucleus.generatedJava=" + filepath.Join(tree, "java"),
 					},
 				},
@@ -151,6 +150,10 @@ func Project(name, host string) task.Task {
 			aar := filepath.Join(directory, "gradle", "projects", "nucleus", "outputs", "aar", "nucleus-debug.aar")
 			if _, err := os.Stat(aar); err != nil {
 				return nil, fmt.Errorf("verifyDebug left no AAR: %w", err)
+			}
+			apk := filepath.Join(directory, "gradle/projects/smoke-app/outputs/apk/debug/smoke-app-debug.apk")
+			if err := checkPackage(apk); err != nil {
+				return nil, err
 			}
 			return map[string]string{"aar": aar}, nil
 		},

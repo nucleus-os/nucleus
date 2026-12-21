@@ -33,12 +33,20 @@ libraries, and late calls through a retired registry ID fail safely.
 
 ## Phase 2 — Qualify Gradle packaging
 
-Build the Android library and sample application from clean Gradle and Swift
-derived state. Inspect every packaged architecture, loader path, Swift runtime,
-native dependency, and libc++ dependency.
+Run `collider build android.project`. The AAR must contain classes and
+metadata with no native libraries. The APK must contain exactly the staged
+arm64 libraries and notices, with the extra Vulkan layer only in the
+validation lane. Verify signatures and alignment. Check the ELF dependency
+list, loader paths, symbol ownership and 16 KiB load segments before and
+after packaging. Check both link maps for static Swift runtime inputs.
+The [resolver tests](../../../collider/internal/android/runtime_test.go)
+exercise a missing transitive library and conflicting providers.
 
-Gate: the APK/AAR contains only the declared architecture closure and loads
-without source-tree or host-toolchain reach-through.
+On launch, compare the [smoke activity](../../../platforms/android/gradle/smoke-app/src/main/kotlin/dev/nucleus/android/smoke/SmokeActivity.kt)'s
+process mappings with the runtime manifest. Count each file once across
+all mapped segments. Require one Swift core and one concurrency provider,
+one SwiftJava library, one application image and the packaged NDK libc++.
+Exercise both JNI arenas through the lifecycle checks below.
 
 ## Phase 3 — Qualify on device
 

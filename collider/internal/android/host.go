@@ -37,8 +37,8 @@ const (
 
 // Host cross-compiles the Android host library with the Android Swift SDK
 // against Skia's Android prebuilt, and requires it to export the Kotlin
-// contract's JNI functions and the swift-java thunks and to carry the Swift
-// runtime statically. Its tree holds the libraries Gradle packages, with the
+// contract's JNI functions and the swift-java thunks and to share one Swift
+// runtime with SwiftJava. Its tree holds the libraries Gradle packages, with the
 // NDK's C++ runtime, and the Java sources swift-java generated.
 //
 // SwiftPM builds only the destination source graph. The separately
@@ -109,7 +109,9 @@ func Host(graph framework.Graph, name, prebuilt, bindings string) task.Task {
 				"--swift-sdks-path", androidjni.SDKs, "--swift-sdk", triple,
 			}
 			interop := filepath.Join(chain.SDKRoot, "swift-resources", "usr", "lib", "swift-aarch64", "android")
-			build := append(slices.Clone(common), "--disable-automatic-resolution", "--product", product, "--static-swift-stdlib")
+			build := append(slices.Clone(common), "--disable-automatic-resolution", "--product", product)
+			linkMap := filepath.Join(scratch, "nucleus.map")
+			build = append(build, "-Xlinker", "-Map="+linkMap)
 			build = append(build, chain.Flags...)
 			build = append(build, skiainclude.Flags(skiaTree)...)
 			build = append(build,
@@ -145,20 +147,15 @@ func Host(graph framework.Graph, name, prebuilt, bindings string) task.Task {
 				return nil, err
 			}
 			library := filepath.Join(products, "lib"+product+".so")
-			if err := validate(library, contract); err != nil {
+			if err := androidjni.CheckLinkMap(linkMap); err != nil {
+				return nil, err
+			}
+			if err := validate(library, contract, bindingTree); err != nil {
 				return nil, err
 			}
 			stage := filepath.Join(directory, "stage")
-			abi := filepath.Join(stage, "lib", "arm64-v8a")
-			runtime := filepath.Join(chain.NDKTree, "toolchains", "llvm", "prebuilt", "linux-x86_64", "sysroot", "usr", "lib", "aarch64-linux-android", "libc++_shared.so")
-			for from, to := range map[string]string{
-				library: filepath.Join(abi, "lib"+product+".so"),
-				filepath.Join(bindingTree, "libSwiftJava.so"): filepath.Join(abi, "libSwiftJava.so"),
-				runtime: filepath.Join(abi, "libc++_shared.so"),
-			} {
-				if err := swiftpmstage.CopyFile(from, to, 0644); err != nil {
-					return nil, err
-				}
+			if err := stageRuntime(stage, env.Workspace, library, bindingTree, chain.SwiftUSR(), chain.NDKTree); err != nil {
+				return nil, err
 			}
 			if err := swiftpmstage.CopyTree(filepath.Join(bindingTree, "java"), filepath.Join(stage, "java")); err != nil {
 				return nil, err
@@ -187,7 +184,7 @@ func hostSources(ctx context.Context, env *task.Env, graph framework.Graph) (hos
 	if err != nil {
 		return hostPackage{}, nil, err
 	}
-	others, err := identity.GitSources(ctx, env.Workspace, []string{kotlinContract})
+	others, err := identity.GitSources(ctx, env.Workspace, []string{kotlinContract, "LICENSE", "third-party/swift-java", "third-party/swift-java-jni-core"})
 	if err != nil {
 		return hostPackage{}, nil, err
 	}

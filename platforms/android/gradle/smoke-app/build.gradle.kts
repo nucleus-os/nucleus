@@ -14,13 +14,19 @@ val buildTools = androidSdkRoot.map {
 }
 val adbPath = providers.gradleProperty("nucleus.adb")
     .orElse(androidSdkRoot.map { "$it/platform-tools/adb" })
+val nativeLibraries = file(providers.gradleProperty("nucleus.nativeLibraries").get())
+val runtimeAssets = file(providers.gradleProperty("nucleus.runtimeAssets").get())
+val validation = layout.buildDirectory.dir("validation").get().asFile
 val minSdkVersion = libs.versions.minSdk
 val targetSdkVersion = libs.versions.targetSdkApi
 
 extensions.configure<com.android.build.api.dsl.ApplicationExtension>("android") {
     namespace = "dev.nucleus.android.smoke"
+    sourceSets.getByName("main").apply {
+        jniLibs.srcDir(nativeLibraries)
+        assets.srcDir(runtimeAssets)
+    }
     // Only the physical validation lane stages a layer in its private build directory.
-    val validation = layout.buildDirectory.dir("validation").get().asFile
     if (validation.isDirectory) sourceSets.getByName("debug").jniLibs.srcDir(validation)
     buildToolsVersion = libs.versions.buildTools.get()
     ndkVersion = libs.versions.ndk.get()
@@ -83,6 +89,18 @@ tasks.register("verifyDebugPackage") {
             }
             require("lib/arm64-v8a/libc++_shared.so" in entries) {
                 "libc++_shared.so missing from smoke APK"
+            }
+            val expected = nativeLibraries.walkTopDown().filter { it.isFile }
+                .map { "lib/" + it.relativeTo(nativeLibraries).invariantSeparatorsPath }.toMutableSet()
+            val layer = "arm64-v8a/libVkLayer_khronos_validation.so"
+            if (validation.resolve(layer).isFile) expected.add("lib/$layer")
+            val actual = entries.filter { it.startsWith("lib/") }.toSet()
+            require(actual == expected) {
+                "APK native closure mismatch, missing ${expected - actual}, unexpected ${actual - expected}"
+            }
+            for (asset in runtimeAssets.walkTopDown().filter { it.isFile }) {
+                val name = "assets/" + asset.relativeTo(runtimeAssets).invariantSeparatorsPath
+                require(name in entries) { "Missing native runtime asset $name" }
             }
             require("assets/nucleus-smoke.txt" in entries) {
                 "nucleus-smoke.txt missing from smoke APK assets"

@@ -821,8 +821,13 @@ executable to cross-compile the SwiftJava modules and runtime with the
 Android Swift SDK. Only Android artifacts and generated sources enter
 the bindings tree. `android.host` consumes that tree and Android Skia,
 then builds the destination package with SwiftPM and checks its imports
-and JNI exports: `JNI_OnLoad`, every external function the Kotlin contract
-declares, swift-java's thunks and a statically linked Swift runtime.
+and JNI exports against the handwritten Kotlin and generated Swift
+declarations. Both SwiftJava and the host link the same shared Swift
+runtime. [Runtime staging](../../collider/internal/android/runtime.go)
+walks the arm64 ELF dependencies, resolves every non-platform library
+from the pinned inputs and records its provider, unstripped input digest
+and notices. The application packages the native files. The AAR owns
+Java and Kotlin integration and contains no native libraries.
 Local staging preserves unchanged files. A fresh runner
 can reuse the verified bindings tree across renderer and host edits.
 `android.project` verifies and packages the result with Gradle's

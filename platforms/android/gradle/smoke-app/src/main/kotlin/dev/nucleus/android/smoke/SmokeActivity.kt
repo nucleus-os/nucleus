@@ -37,6 +37,7 @@ class SmokeActivity : Activity() {
         window.setDecorFitsSystemWindows(false)
         Log.i(TAG, "onCreate savedState=${savedInstanceState != null}")
         runHeadlessSmoke()
+        verifyRuntime()
         installView()
     }
 
@@ -208,6 +209,29 @@ class SmokeActivity : Activity() {
         }
         currentView.removeCallbacks(diagnosticsReporter)
         currentView.postDelayed(diagnosticsReporter, delayMillis)
+    }
+
+    // Multiple ELF segments of the same file are normal. A second provider is not.
+    private fun verifyRuntime() {
+        val manifest = assets.open("nucleus-runtime.json").bufferedReader().use {
+            org.json.JSONObject(it.readText())
+        }
+        val loaded = java.io.File("/proc/self/maps").useLines { lines ->
+            lines.mapNotNull { line ->
+                val start = line.indexOf('/')
+                if (start < 0) null else line.substring(start)
+            }.filter { it.endsWith(".so") }.distinct().groupBy { it.substringAfterLast('/') }
+        }
+        val names = manifest.keys().asSequence().toSet()
+        for (name in names) {
+            val paths = loaded[name].orEmpty()
+            // Android itself may use a system libc++. Inspect the app's NDK copy.
+            val providers = if (name == "libc++_shared.so") {
+                paths.filter { it.startsWith(applicationInfo.nativeLibraryDir + "/") }
+            } else paths
+            check(providers.size == 1) { "Expected one loaded provider for $name, found $paths" }
+        }
+        Log.i(TAG, "Verified loaded native libraries: ${names.sorted()}")
     }
 
     private fun runHeadlessSmoke() {

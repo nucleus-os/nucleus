@@ -48,6 +48,11 @@ func ReadSwiftSDK(workspace string) (swiftSDK, error) {
 
 func (sdk swiftSDK) bundle() string { return sdk.Snapshot + "_android.artifactbundle" }
 
+// SwiftUSR returns the host path to the pinned Android Swift resources.
+func (c toolchain) SwiftUSR() string {
+	return filepath.Join(c.Installed.Path, filepath.Base(filepath.Dir(c.SDKRoot)), "swift-android", "swift-resources", "usr")
+}
+
 // SDKs is where a root mounts the directory SwiftPM searches for the
 // Android Swift SDK.
 const SDKs = "/opt/swift-sdks"

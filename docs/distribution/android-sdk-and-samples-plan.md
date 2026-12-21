@@ -1,7 +1,7 @@
 # Android SDK and samples plan
 
-Status: active. Phase 1 passed with two linked consumers. Phase 2 has a proposed
-native boundary. Its first open check is shared runtime loading. The
+Status: active. Phase 1 passed with two linked consumers. Phase 2 verified
+shared runtime loading. Extracting the native archive is next. The
 published Swift SDK serves macOS and Linux today. Standalone Android
 builds and the commands below are planned.
 
@@ -84,54 +84,38 @@ packages the final library in the application. The reusable AAR contains
 no application library or native runtime. Editing Swift application code
 must leave the archive, bindings and AAR reusable.
 
-The [current host](../../collider/internal/android/host.go) compiles
-everything in one SwiftPM package. The [Gradle library](../../platforms/android/gradle/nucleus/build.gradle.kts)
-copies that result, SwiftJava and libc++ into its AAR. A second Swift
-package cannot call the generated package-visible factory in the first.
-A separate app shared library would also need an exported Swift host ABI
+The [current host](../../collider/internal/android/host.go) still compiles
+both applications in one SwiftPM package. A second Swift package cannot
+call the generated package-visible factory in the first. A separate
+application shared library would also need an exported Swift host ABI
 and rules for distributing type metadata across libraries. Keep that
 boundary at the final static link.
 
-**Runtime finding.** Both the host and the [SwiftJava build](../../collider/internal/androidjni/runtime.go)
-select a static Swift standard library. Inspection of both unstripped
-arm64 ELF files found local definitions of `swift_retain` and
-`swift_task_create` in each. The [host validator](../../collider/internal/android/validate.go)
-currently requires a static runtime and inspects only one library.
-Each library also exports its own `JNI_OnLoad`. SwiftJava uses its loader
-to adopt the VM. The generated Java bindings load SwiftJava by name.
-Keep the two loader responsibilities separate. Folding SwiftJava into
-the application would require changing both its loader and generated
-Java contract.
-
 ### Prove one runtime first
 
-Change the existing two-consumer APK before extracting the archive.
-Build SwiftJava, the host and both consumers in the same dynamic Swift
-runtime mode. Remove both static link selections and the static resource
-directory. Keep the pinned Swift 6.4.4 Android SDK, Linux x86_64 build host,
-`aarch64-unknown-linux-android33` target, `arm64-v8a` packaging and
-16 KiB alignment. The pinned SDK supplies arm64 shared Swift libraries.
-Its concurrency library also needs dispatch and other Swift libraries.
+The original two-library APK embedded separate Swift runtimes. Each
+unstripped library defined both `swift_retain` and `swift_task_create`.
+The [SwiftJava build](../../collider/internal/androidjni/runtime.go)
+and host now link the same shared Swift runtime from the pinned Android
+SDK. Keep SwiftJava's own JNI loader to adopt the VM. Generated Java
+bindings load it by name. The application owns the other JNI loader.
 
-1. Have the application packaging task collect the runtime closure from
-   both shared objects. Follow `DT_NEEDED` transitively against the pinned
-   SDK and NDK, with an explicit list of platform libraries for API 33.
-   Include SwiftJava and one matching `libc++_shared.so`. Reject unresolved
-   edges, conflicting SONAMEs, host paths and additional ABI slices.
-   Record each file's provider, digest and redistribution notices.
-2. Replace the static-runtime assertion in the same change. Check unstripped
-   definitions and the linker map before stripping. Require Swift core
-   and concurrency symbols to resolve to their respective shared providers.
-   Check both JNI loaders by owning library, every generated and handwritten
-   native method, ELF machine, load-segment alignment and final APK contents.
-   Inspect loaded mappings in a debug process and exercise calls through
-   both arenas. Count distinct loaded files, since one file has several
-   mapped segments.
-3. Run the [Android qualification](../platforms/android/android-swift-java-qualification.md#phase-3--qualify-on-device)
-   on the emulator and Pixel. Remove a transitive runtime and introduce
-   a conflicting provider in negative fixtures. Require a packaging error
-   naming the library and dependency chain. Stop here if the pinned runtime
-   cannot meet the loader, alignment or lifecycle checks.
+[Runtime staging](../../collider/internal/android/runtime.go) follows
+the arm64 `DT_NEEDED` closure from the application through SwiftJava,
+dispatch and Swift libraries. The [application build](../../platforms/android/gradle/smoke-app/build.gradle.kts)
+owns native packaging and notices. Keep the current Linux x86_64 host,
+Swift 6.4.4, `aarch64-unknown-linux-android33` target, `arm64-v8a` ABI
+and 16 KiB ELF alignment. The [packaging checks](../platforms/android/android-swift-java-qualification.md#phase-2--qualify-gradle-packaging)
+cover the link inputs, final APK and live mappings. The qualification
+AAR still contains fixture assets and test controls. Remove those before
+external distribution.
+
+**Runtime check passed.** Both consumers completed two cold launches,
+input, pause, resume and host replacement on the Android 17 emulator
+and Pixel 7 Pro. Each process mapped the 19 staged arm64 libraries,
+including one Swift core and one concurrency provider. Screen checks
+verified the displayed states. Resolver tests rejected missing and
+conflicting transitive providers. This checks the in-tree build only.
 
 ### Compile the SDK and register the app
 

@@ -1,6 +1,7 @@
 package androidjni
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io/fs"
@@ -25,9 +26,9 @@ func (c toolchain) buildRuntime(ctx context.Context, env *task.Env, name, direct
 		return err
 	}
 	swiftc := filepath.Join(c.Usr, "bin", "swiftc")
-	swiftResources := filepath.Join(c.SDKRoot, "swift-resources", "usr", "lib", "swift_static-aarch64")
+	swiftResources := filepath.Join(c.SDKRoot, "swift-resources", "usr", "lib", "swift-aarch64")
 	targetFlags := []string{"-target", Triple, "-sdk", filepath.Join(c.SDKRoot, "ndk-sysroot"),
-		"-resource-dir", swiftResources, "-static-stdlib"}
+		"-resource-dir", swiftResources}
 	compile := append(slices.Clone(targetFlags), "-O", "-g", "-wmo", "-parse-as-library", "-DSWIFT_PACKAGE", "-disable-cmo",
 		"-Xfrontend", "-disable-incremental-llvm-codegen", "-Xfrontend", "-no-clang-module-breadcrumbs",
 		"-Xfrontend", "-no-serialize-debugging-options", "-avoid-emit-module-source-info",
@@ -79,7 +80,8 @@ func (c toolchain) buildRuntime(ctx context.Context, env *task.Env, name, direct
 	if err != nil || len(resources) != 1 {
 		return fmt.Errorf("expected one Clang resource directory under the NDK's %s/lib/clang, found %v", prebuilt, resources)
 	}
-	link := []string{"-target", Triple, "-emit-library", "-static-stdlib",
+	linkMap := filepath.Join(directory, "SwiftJava.map")
+	link := []string{"-Xlinker", "-Map=" + linkMap, "-target", Triple, "-emit-library",
 		"-sysroot", filepath.Join(llvm, "sysroot"), "-resource-dir", swiftResources,
 		"-Xclang-linker", "-resource-dir", "-Xclang-linker", filepath.Join(llvm, "lib", "clang", filepath.Base(resources[0])),
 		"-use-ld=lld", "-ld-path=" + filepath.Join(llvm, "bin", "ld.lld"),
@@ -90,11 +92,26 @@ func (c toolchain) buildRuntime(ctx context.Context, env *task.Env, name, direct
 	if err := env.Execute(ctx, actions); err != nil {
 		return err
 	}
+	if err := CheckLinkMap(linkMap); err != nil {
+		return err
+	}
 	for _, module := range names {
 		file := module + ".swiftmodule"
 		if err := swiftpmstage.CopyFile(filepath.Join(modules, file), filepath.Join(stage, "modules", file), 0644); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// CheckLinkMap rejects static Swift runtime members before debug symbols are stripped.
+func CheckLinkMap(path string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	if len(data) == 0 || bytes.Contains(data, []byte("libswiftCore.a(")) || bytes.Contains(data, []byte("libswift_Concurrency.a(")) {
+		return fmt.Errorf("expected shared Swift runtime in %s", path)
 	}
 	return nil
 }

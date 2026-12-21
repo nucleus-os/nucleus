@@ -121,7 +121,7 @@ object Nucleus {
     /**
      * Force this object's static initializer to run, which loads `libc++_shared.so`
      * then `libnucleus-android.so` (whose libSwiftJava dependency the dynamic linker
-     * resolves from the same jniLibs directory; the Swift runtime is embedded). Call
+     * resolves alongside the shared Swift libraries in the app). Call
      * this before the first [AndroidHost] is constructed so `libc++_shared` is loaded first; `const`
      * references do not trigger the initializer, so an explicit call is needed.
      */
