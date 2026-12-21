@@ -180,8 +180,9 @@ public struct D3D12PresentationStatus: Sendable {
     func showing(queue: Queue) -> Bool {
         guard hidden else { return true }
         do {
-            hidden = try swapchain.present(syncInterval: 0, flags: UInt32(DXGI_PRESENT_TEST))
-                == DXGI_STATUS_OCCLUDED
+            let answer = try swapchain.present(
+                syncInterval: 0, flags: UInt32(DXGI_PRESENT_TEST))
+            hidden = answer == DXGI_STATUS_OCCLUDED
         } catch {
             lose(error, queue: queue)
             return false
@@ -206,7 +207,8 @@ extension D3D12Device {
         if let removal { throw removal }
         let reserved: TextureHandle = register()
         surface = unsafe try Surface(
-            context, queue: queue, window: window.assumingMemoryBound(to: HWND__.self), width: width, height: height,
+            context, queue: queue, window: window.assumingMemoryBound(to: HWND__.self),
+            width: width, height: height,
             scale: scale, generation: generation, handle: reserved)
     }
 

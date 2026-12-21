@@ -257,13 +257,19 @@ private struct Scene: ~Copyable {
             return ["no \(width)×\(height) image was captured"]
         }
         guard found == width, pixels.count == width * height * 4 else {
-            return ["the presented image is \(found) wide and \(pixels.count / 4) pixels, not \(width)×\(height)"]
+            return [
+                "the presented image is \(found) wide and \(pixels.count / 4) pixels,"
+                    + " not \(width)×\(height)"
+            ]
         }
         let expected = TriangleScene.bytes(red)
         let wrong = stride(from: 0, to: pixels.count, by: 4).filter {
             Array(pixels[$0..<$0 + 4]) != expected
         }
-        return wrong.isEmpty ? [] : ["\(wrong.count) pixels of the \(width)×\(height) image are not red"]
+        guard wrong.isEmpty else {
+            return ["\(wrong.count) pixels of the \(width)×\(height) image are not red"]
+        }
+        return []
     }
 
     /// Every frame drawn to the surface reached DXGI, which accepted it.
