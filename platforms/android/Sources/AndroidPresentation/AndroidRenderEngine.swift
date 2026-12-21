@@ -86,7 +86,7 @@ package final class AndroidRenderEngine {
 
     /// Record a leased publication into this generation's Vulkan surface.
     package func frame(
-        width: Int32, height: Int32,
+        width: Int32, height: Int32, scale: Double,
         generation: UInt64, target: UInt64, publication: ScenePublication,
         current: @escaping @Sendable () -> Bool,
         acceptSubmission: @escaping @Sendable () -> Bool
@@ -96,15 +96,15 @@ package final class AndroidRenderEngine {
                 return .failed(.unavailable)
             }
             // Register the output geometry at the swapchain's actual drawable extent
-            // (logical == pixels, scale 1 — the host owns no fractional scale yet).
+            // using the same pixels per point as UI layout and input.
             core.attachOutputGeometry(
                 outputID: AndroidVulkanPresenter.outputID,
                 logicalX: 0, logicalY: 0,
-                logicalWidth: Double(presenter.lastExtentWidth),
-                logicalHeight: Double(presenter.lastExtentHeight),
+                logicalWidth: Double(presenter.lastExtentWidth) / scale,
+                logicalHeight: Double(presenter.lastExtentHeight) / scale,
                 pixelWidth: UInt32(max(0, presenter.lastExtentWidth)),
                 pixelHeight: UInt32(max(0, presenter.lastExtentHeight)),
-                fractionalScale: 1)
+                fractionalScale: scale)
             configuredGeneration = generation
         }
 

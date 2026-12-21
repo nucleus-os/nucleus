@@ -240,5 +240,9 @@ across retirement of the preceding device's presentation and released
 all handles. The Swift smoke app launched its window from a main-actor
 job on the UI looper. The guest checked a retained fade through its
 completion callback and scrolled the list. Both changes survived resume
-and repeated from the initial state after view replacement. Burst
-publication and animation during a UI stall remain open.
+and repeated from the initial state after view replacement. The
+[lifecycle sequence](../platforms/android/android-swift-java-qualification.md#phase-3--qualify-on-device)
+then rotated the same window, changed density, composed text and
+recreated the surface at three points in a frame. Close during the
+final hold reported retirement on the UI looper. Burst publication
+and animation during a UI stall remain open.

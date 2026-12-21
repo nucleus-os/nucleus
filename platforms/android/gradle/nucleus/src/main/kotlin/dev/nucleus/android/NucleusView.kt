@@ -7,6 +7,8 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 
 class NucleusView @JvmOverloads constructor(
     context: Context,
@@ -18,6 +20,7 @@ class NucleusView @JvmOverloads constructor(
     private val host = NucleusHost(context)
     private val frameLoop = AndroidRenderLoop(host.hostId, ::doFrame)
 
+    private val editor = AndroidEditor(this, frameLoop::requestFrame)
     private var closed = false
     private var started = false
     private var windowAttached = false
@@ -68,12 +71,14 @@ class NucleusView @JvmOverloads constructor(
         host.stop()
     }
 
-    fun setImeActive(active: Boolean) {
-        checkOpen()
-        host.imeStateChanged(active)
-    }
+    override fun onCheckIsTextEditor(): Boolean = editor.active
 
-    override fun close() {
+    override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? = editor.connect(outAttrs)
+
+    override fun close() = close {}
+
+    /** Close once and notify the UI looper after the render arena retires its last device. */
+    fun close(onRetired: () -> Unit) {
         if (closed) {
             return
         }
@@ -93,7 +98,7 @@ class NucleusView @JvmOverloads constructor(
         }
         closed = true
         holder.removeCallback(this)
-        frameLoop.close()
+        frameLoop.close(onRetired)
         host.close()
     }
 
@@ -104,6 +109,7 @@ class NucleusView @JvmOverloads constructor(
         }
         windowAttached = true
         host.windowAttached()
+        if (hasWindowFocus()) host.windowFocusChanged(true)
         notifyConfiguration()
         updateFrameLoop()
     }
@@ -112,6 +118,7 @@ class NucleusView @JvmOverloads constructor(
         if (!closed && windowAttached) {
             frameLoop.configure(0)
             windowAttached = false
+            editor.detach()
             host.windowDetached()
         }
         super.onDetachedFromWindow()
@@ -128,6 +135,7 @@ class NucleusView @JvmOverloads constructor(
         super.onConfigurationChanged(newConfig)
         if (!closed) {
             notifyConfiguration()
+            updateFrameLoop()
         }
     }
 
@@ -139,7 +147,7 @@ class NucleusView @JvmOverloads constructor(
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {
-        checkOpen()
+        if (closed) return
         if (surfaceAttached) {
             frameLoop.configure(0)
             stopRuntime()
@@ -153,7 +161,7 @@ class NucleusView @JvmOverloads constructor(
     }
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-        checkOpen()
+        if (closed) return
         if (surfaceAttached) {
             host.surfaceChanged(format, width, height)
             host.configurationChanged(width, height, resources.displayMetrics.density)
@@ -173,22 +181,23 @@ class NucleusView @JvmOverloads constructor(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        checkOpen()
+        if (closed || !runtimeStarted) return false
         requestFocus()
         host.touchEvent(event)
+        editor.refresh()
         frameLoop.requestFrame()
         return true
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        checkOpen()
+        if (closed || !runtimeStarted) return false
         host.keyEvent(event)
         frameLoop.requestFrame()
         return true
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
-        checkOpen()
+        if (closed || !runtimeStarted) return false
         host.keyEvent(event)
         frameLoop.requestFrame()
         return true
@@ -198,6 +207,7 @@ class NucleusView @JvmOverloads constructor(
         if (closed || !runtimeStarted) return
         host.frame(target.vsyncNanos)
         host.runtimeFrame(target.presentationNanos, target.deadlineNanos, target.refreshIntervalNanos)
+        editor.refresh()
     }
 
     private fun updateFrameLoop() {
@@ -221,6 +231,7 @@ class NucleusView @JvmOverloads constructor(
     private fun stopRuntime() {
         if (runtimeStarted) {
             runtimeStarted = false
+            editor.detach()
             host.runtimeStop()
         }
         if (runtimeAttached) {

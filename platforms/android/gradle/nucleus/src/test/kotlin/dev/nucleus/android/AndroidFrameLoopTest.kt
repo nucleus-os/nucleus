@@ -10,6 +10,27 @@ import org.junit.Test
 
 class AndroidFrameLoopTest {
     @Test
+    fun closeBeforeBindingCarriesOneCompletionAndDropsPendingInput() {
+        var completions = 0
+        var wakes = 0
+        val ui = ArrayDeque<() -> Unit>()
+        val mailbox = RenderMailbox({ ui.addLast(it) }) { error("late target") }
+        mailbox.configure(1)
+        assertTrue(mailbox.publish(1, target(1)))
+        mailbox.close { completions++ }
+        mailbox.close { error("replaced completion") }
+        mailbox.bind { wakes++ }
+        assertEquals(1, wakes)
+        ui.removeFirst().invoke()
+        val command = mailbox.take()
+        assertTrue(command.close)
+        assertEquals(0, completions)
+        checkNotNull(command.onRetired).invoke()
+        assertEquals(1, completions)
+        assertTrue(mailbox.take().onRetired == null)
+    }
+
+    @Test
     fun replacementWhileRenderIsBusyRevokesOldDeliveryAndCloseWinsReentrantly() {
         val ui = ArrayDeque<() -> Unit>()
         val delivered = mutableListOf<AndroidFrameTarget>()

@@ -7,6 +7,9 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import dev.nucleus.android.Nucleus
 import dev.nucleus.android.NucleusHost
 import dev.nucleus.android.NucleusView
@@ -32,12 +35,83 @@ class SmokeActivity : Activity() {
         installView()
     }
 
+    // Function keys exercise the live, focused activity without a new
+    // intent pausing it and revoking the very surface under test.
+    private fun handleStageKey(event: KeyEvent): Boolean {
+        val stage = when (event.keyCode) {
+            KeyEvent.KEYCODE_F1 -> "ime"
+            KeyEvent.KEYCODE_F2 -> "queued"
+            KeyEvent.KEYCODE_F3 -> "submitted"
+            KeyEvent.KEYCODE_F4 -> "presented"
+            KeyEvent.KEYCODE_F5 -> "close"
+            else -> return false
+        }
+        if (event.action == KeyEvent.ACTION_UP) exercise(stage)
+        return true
+    }
+
+    private fun exercise(stage: String) {
+        val target = view ?: return
+        when (stage) {
+            "ime" -> {
+                check(target.onCheckIsTextEditor())
+                val stale = checkNotNull(target.onCreateInputConnection(EditorInfo()))
+                val connection = checkNotNull(target.onCreateInputConnection(EditorInfo()))
+                check(!stale.commitText("stale", 1))
+                check(connection.setComposingText("tr", 1))
+                check(connection.setComposingText("trai", 1))
+                check(connection.commitText("trail", 1))
+                check(connection.finishComposingText())
+                // The qualification connections displaced Android's own
+                // connection. Rebind it before injecting the next key.
+                connection.closeConnection()
+                target.post {
+                    if (target !== view) return@post
+                    val input = checkNotNull(getSystemService(InputMethodManager::class.java))
+                    input.restartInput(target)
+                    input.hideSoftInputFromWindow(target.windowToken, 0)
+                    reportDiagnostics("committed")
+                }
+                return
+            }
+            "queued", "submitted", "presented", "close" -> {
+                val hold = when (stage) {
+                    "queued" -> NucleusHost.ReferenceHold.QUEUED
+                    "submitted" -> NucleusHost.ReferenceHold.SUBMITTED
+                    else -> NucleusHost.ReferenceHold.PRESENTED
+                }
+                target.host().armSurfaceLoss(hold) {
+                    check(target === view)
+                    reportDiagnostics("held-$stage")
+                    if (stage == "close") {
+                        target.removeCallbacks(diagnosticsReporter)
+                        target.close { Log.i(TAG, "retired replacements=$replacements") }
+                        target.close()
+                        target.visibility = View.GONE
+                        view = null
+                    } else {
+                        target.visibility = View.INVISIBLE
+                        target.post {
+                            check(!target.isSurfaceAttached() && !target.isRuntimeStarted())
+                            reportDiagnostics("revoked-$stage")
+                            target.visibility = View.VISIBLE
+                            check(target.requestFocus())
+                        }
+                    }
+                }
+                reportDiagnostics("armed-$stage")
+                return
+            }
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (!intent.getBooleanExtra("replace", false)) return
         view?.let {
             it.removeCallbacks(diagnosticsReporter)
-            it.close()
+            val prior = replacements
+            it.close { Log.i(TAG, "retired replacements=$prior") }
         }
         replacements++
         installView()
@@ -54,7 +128,8 @@ class SmokeActivity : Activity() {
             target.post { reportDiagnostics("touch") }
             false
         }
-        smokeView.setOnKeyListener { target, _, _ ->
+        smokeView.setOnKeyListener { target, _, event ->
+            if (handleStageKey(event)) return@setOnKeyListener true
             target.post { reportDiagnostics("key") }
             false
         }

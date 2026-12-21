@@ -66,6 +66,27 @@ Android can restart the activity during launch. Compare the new post
 count with the last stop after touch on the same view. A fixed activity
 start count can match an earlier report.
 
+The [lifecycle sequence](../../../collider/internal/androidsmoke/lifecycle.go)
+runs only on the disposable emulator. Keep the replacement view and
+process alive across portrait and landscape at 320 and 240 dpi. At each
+step require a new post with matching view and buffer dimensions, a
+settled revision, no dropped input and the row at its scaled position.
+Restore the display settings before the next launch.
+
+Check X down and up before activating the IME, which can consume
+printable keys. Focus the Swift field by touch. Exercise composition and commit through
+Android's input connection and reject a commit from a displaced connection.
+Check the field's red status patch after committing `trail` and its white
+patch after typing X into the active editor. This covers the connection
+contract. Keyboard-specific behavior needs separate device evidence.
+
+Revoke a real SurfaceView before recording, after submission and after
+presentation. At each hold remove the surface, require a stopped runtime,
+then restore it and require a new post with the same selection and scroll
+position. Close during another presentation hold. Require the render
+arena's retirement callback before stopping the process. The Vulkan
+audit checks each acquisition, submission and presentation separately.
+
 With explicit permission, connect a dedicated unlocked Android 17 arm64
 device, authorize ADB and set `NUCLEUS_TEST_ANDROID_SERIAL` to its serial.
 Run `collider test android-device.linux-x86_64` and confirm screen takeover.

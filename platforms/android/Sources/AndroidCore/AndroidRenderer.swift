@@ -47,6 +47,7 @@ final class AndroidRenderWakeSink: AsyncRenderWakeSink, Sendable {
 }
 
 struct AndroidRenderer {
+    private var scale = 1.0
     var attached: Bool = false
     var started: Bool = false
     var surface_available_at_attach: Bool = false
@@ -95,8 +96,14 @@ struct AndroidRenderer {
         if started { installSurface() }
     }
 
+    mutating func configureDensity(_ density: Float) {
+        guard density.isFinite, density > 0, scale != Double(density) else { return }
+        scale = Double(density)
+        if started { installSurface() }
+    }
+
     private func installSurface() {
-        channel.install(surface, cache: cacheDirectory) { reference in
+        channel.install(surface, scale: scale, cache: cacheDirectory) { reference in
             if reference {
                 MainActor.assumeIsolated { [scene, channel] in scene.start(channel) }
                 return nil
@@ -111,6 +118,30 @@ struct AndroidRenderer {
     func receiveTouch(_ event: TouchEvent) {
         guard started && channel.usesReferenceScene && channel.generation != 0 else { return }
         MainActor.assumeIsolated { [scene] in scene.receiveTouch(event) }
+    }
+
+    private var active: Bool { started && channel.usesReferenceScene && channel.generation != 0 }
+
+    var editorID: Int64 {
+        guard active else { return 0 }
+        return MainActor.assumeIsolated { [scene] in scene.application?.editorID ?? 0 }
+    }
+
+    func editText(_ editor: Int64, _ text: String, _ composing: Bool) -> Bool {
+        guard active else { return false }
+        return MainActor.assumeIsolated { [scene] in
+            scene.application?.editText(editor, text, composing) ?? false
+        }
+    }
+
+    func key(
+        _ action: Int32, _ code: Int32, _ repeats: Int32, _ meta: Int32, _ unicode: Int32,
+        _ time: Int64
+    ) {
+        guard active else { return }
+        MainActor.assumeIsolated { [scene] in
+            scene.application?.key(action, code, repeats, meta, unicode, time)
+        }
     }
 
     func close() {
@@ -131,12 +162,13 @@ struct AndroidRenderer {
         if !started { return false }
         let generation = channel.delivered(target)
         if generation != 0 && channel.usesReferenceScene {
+            let scale = self.scale
             let width = surface.width
             let height = surface.height
             MainActor.assumeIsolated { [scene, channel] in
                 if let publication = scene.frame(
                     target, generation: generation, width: width,
-                    height: height, settled: channel.report.settled)
+                    height: height, scale: scale, settled: channel.report.settled)
                 {
                     channel.publish(publication, generation: generation)
                 }

@@ -98,9 +98,66 @@ package final class AndroidApplication: PlatformAppHost {
         hostBundle.layersHost.presentationCompletions.invalidate()
     }
 
+    private var scale = 1.0
+    private weak var editor: (any TextInputClient)?
+    private var session: Int64 = 0
+
+    package var editorID: Int64 {
+        let current = scene?.keyWindow?.textInputContext.activeClient
+        if current !== editor {
+            editor = current
+            session += 1
+        }
+        return current == nil ? 0 : session
+    }
+
+    package func editText(_ id: Int64, _ text: String, _ composing: Bool) -> Bool {
+        guard id != 0, editorID == id, let editor else { return false }
+        if composing {
+            editor.setMarkedText(text, selectedRange: nil)
+        } else {
+            editor.insertText(text)
+        }
+        return true
+    }
+
+    package func key(
+        _ action: Int32, _ code: Int32, _ repeats: Int32, _ meta: Int32,
+        _ unicode: Int32, _ time: Int64
+    ) {
+        guard let scene, action == 0 || action == 1 else { return }
+        var flags: EventModifierFlags = []
+        if meta & 1 != 0 { flags.insert(.shift) }
+        if meta & 2 != 0 { flags.insert(.option) }
+        if meta & 0x1000 != 0 { flags.insert(.control) }
+        if meta & 0x10000 != 0 { flags.insert(.command) }
+        let key: PhysicalKey
+        switch code {
+        case 19: key = .upArrow
+        case 20: key = .downArrow
+        case 21: key = .leftArrow
+        case 22: key = .rightArrow
+        case 29...54: key = PhysicalKey(rawValue: PhysicalKey.letterA.rawValue + UInt32(code - 29))
+        case 61: key = .tab
+        case 62: key = .space
+        case 66: key = .return
+        case 67: key = .delete
+        case 111: key = .escape
+        case 112: key = .forwardDelete
+        default: key = .unknown
+        }
+        let characters = unicode >= 32 ? Unicode.Scalar(UInt32(unicode)).map { String($0) } : nil
+        scene.receiveInput(
+            Event(
+                type: action == 0 ? .keyDown : .keyUp, modifierFlags: flags,
+                timestampNanoseconds: UInt64(clamping: time), keyCode: key, characters: characters,
+                isARepeat: repeats > 0))
+    }
+
     package func touch(action: Int32, x: Float, y: Float, time: Int64) {
         guard let scene, let window = scene.windows.first else { return }
-        let location = scene.scenePoint(Point(x: Double(x), y: Double(y)), in: window)
+        let location = scene.scenePoint(
+            Point(x: Double(x) / scale, y: Double(y) / scale), in: window)
         let type: EventType
         switch action {
         case 0: type = .pointerDown
@@ -117,19 +174,22 @@ package final class AndroidApplication: PlatformAppHost {
 
     package func frame(
         _ target: FrameTarget, generation: Int64, width: Int32, height: Int32,
-        settled: UInt64?
+        scale: Double, settled: UInt64?
     ) throws -> ScenePublication? {
         guard let scene, let window = scene.windows.first else { return nil }
         if settled == store.revision && store.presentDirty { store.markPresented() }
         let output = AndroidVulkanPresenter.outputID
         if self.generation != generation {
             self.generation = generation
-            let bounds = Rect(x: 0, y: 0, width: Double(width), height: Double(height))
+            self.scale = scale
+            let bounds = Rect(
+                x: 0, y: 0, width: Double(width) / scale, height: Double(height) / scale)
             window.setFrame(bounds)
             window.setSurfaceAssociation(
                 WindowSurfaceAssociation(
                     surfaceID: PresentationSurfaceID(rawValue: output),
-                    transform: WindowSurfaceTransform(backingScaleFactor: BackingScaleFactor(1.0))))
+                    transform: WindowSurfaceTransform(backingScaleFactor: BackingScaleFactor(scale))
+                ))
             scene.displayBounds = bounds
             dirty = true
         }

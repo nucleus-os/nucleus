@@ -34,6 +34,27 @@ func TestSceneRequiresTitleContrastAndBothImageRegions(t *testing.T) {
 	}
 }
 
+func TestLifecycleRequiresFreshSettledPostAtRequestedDensity(t *testing.T) {
+	const geometry = "view=720x1280,density=2.0,"
+	const prefix = "periodic replacements=1 " + geometry
+	const ready = "dropped=0} matched=true,posted=7,failures=1,revision=3,buffer=720x1280/720\n"
+	if lifecyclePost(prefix+ready, geometry, 6) != 7 {
+		t.Fatal("missed settled frame")
+	}
+	for _, stale := range []string{
+		"periodic replacements=0 " + geometry + ready,
+		prefix + ready + "periodic replacements=1 view=720x1280,density=1.5," + ready,
+		prefix + "dropped=0} matched=true,posted=8,failures=1,revision=3,buffer=1280x720/1280\n",
+		prefix + "dropped=1} matched=true,posted=8,failures=1,revision=3,buffer=720x1280/720\n",
+		prefix + "dropped=0} matched=true,posted=8,failures=1,revision=0,buffer=720x1280/720\n",
+		prefix + "dropped=0} matched=true,posted=6,failures=1,revision=3,buffer=720x1280/720\n",
+	} {
+		if lifecyclePost(stale, geometry, 6) != 0 {
+			t.Fatalf("accepted stale or incomplete report %q", stale)
+		}
+	}
+}
+
 func TestSettledRevisionBelongsToCurrentView(t *testing.T) {
 	const logs = "periodic replacements=0 matched=true,posted=19,failures=1,revision=48,\n" +
 		"periodic replacements=1 matched=true,posted=1,failures=1,revision=2,\n" +

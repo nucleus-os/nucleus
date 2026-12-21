@@ -78,6 +78,9 @@ func exercise(ctx context.Context, g guest, apk string) (result error) {
 			if err := g.interact(ctx, pid, 1); err != nil {
 				return err
 			}
+			if err := g.lifecycle(ctx, pid); err != nil {
+				return err
+			}
 		}
 		if _, err := g.run(ctx, "shell", "am", "force-stop", app); err != nil {
 			return err
@@ -275,29 +278,37 @@ func verifyScene(frame image.Image, want color.RGBA, scrolled bool) error {
 }
 
 func (g guest) reference(ctx context.Context, want color.RGBA, scrolled bool) error {
+	return g.pixels(ctx, func(frame image.Image) error { return verifyScene(frame, want, scrolled) })
+}
+
+func (g guest) pixels(ctx context.Context, verify func(image.Image) error) error {
 	if !strings.HasPrefix(g.serial, "emulator-") {
 		return nil // Never capture a physical device's screen.
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
+	var mismatch error
 	for {
 		c := exec.CommandContext(ctx, g.adb, "-s", g.serial, "exec-out", "screencap", "-p")
 		c.Env = g.env
 		data, err := c.Output()
 		if err != nil {
+			if ctx.Err() != nil && mismatch != nil {
+				return mismatch
+			}
 			return err
 		}
 		frame, err := png.Decode(bytes.NewReader(data))
 		if err != nil {
 			return err
 		}
-		err = verifyScene(frame, want, scrolled)
-		if err == nil {
+		mismatch = verify(frame)
+		if mismatch == nil {
 			return nil
 		}
 		select {
 		case <-ctx.Done():
-			return err
+			return mismatch
 		case <-time.After(300 * time.Millisecond):
 		}
 	}

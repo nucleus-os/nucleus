@@ -143,11 +143,17 @@ class NucleusHost() : AutoCloseable {
                 event.keyCode,
                 event.repeatCount,
                 event.metaState,
+                event.unicodeChar,
                 event.eventTime * 1_000_000L,
             ),
             "native key event",
         )
     }
+
+    internal fun editorID(): Long = if (closed) 0 else host.editorID()
+
+    internal fun editText(editor: Long, text: String, composing: Boolean): Boolean =
+        !closed && host.editText(editor, text, composing)
 
     fun imeStateChanged(active: Boolean) {
         checkOpen()
@@ -196,6 +202,25 @@ class NucleusHost() : AutoCloseable {
         return host.renderGeneration()
     }
 
+    private var onSurfaceLoss: (() -> Unit)? = null
+
+    /** Stages of the reference frame that can be interrupted by surface loss. */
+    enum class ReferenceHold(internal val code: Int) {
+        /** The owner has taken the immutable frame request. */
+        QUEUED(0),
+        /** The acquire wait and submission fence are registered. */
+        SUBMITTED(1),
+        /** The presentation has been offered and the device still owns its retirement. */
+        PRESENTED(2),
+    }
+
+    /** Revoke the reference surface while its render owner holds the next draw. */
+    fun armSurfaceLoss(stage: ReferenceHold, revoke: () -> Unit) {
+        checkOpen()
+        check(onSurfaceLoss == null && host.armSurfaceLoss(stage.code))
+        onSurfaceLoss = revoke
+    }
+
     /** Select the green smoke scene and check UI delivery before recording and after submission. */
     fun selectReferenceScene() {
         checkOpen()
@@ -208,6 +233,12 @@ class NucleusHost() : AutoCloseable {
             if (closed || events and input == 0) return@addOnFileDescriptorEventListener 0
             Os.read(fd, ByteArray(8), 0, 8)
             if (host.referenceHeld()) {
+                val revoke = onSurfaceLoss
+                if (revoke != null) {
+                    onSurfaceLoss = null
+                    revoke()
+                    return@addOnFileDescriptorEventListener if (closed) 0 else input
+                }
                 val before = diagnostics().keyEventCount
                 keyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_A))
                 keyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_A))
@@ -277,6 +308,7 @@ class NucleusHost() : AutoCloseable {
             it.close()
         }
         referenceSignal = null
+        onSurfaceLoss = null
         requireNative(host.close(), "native host close")
         closed = true
         // Native close detaches renderer/surface state and unregisters the opaque

@@ -314,7 +314,11 @@ package final class SwapchainAudit {
         var imageCount = caps.minImageCount == .max ? caps.minImageCount : caps.minImageCount + 1
         if caps.maxImageCount > 0 { imageCount = min(imageCount, caps.maxImageCount) }
         let requiredUsage = Self.requiredImageUsage.rawValue
-        guard caps.supportedUsageFlags & requiredUsage == requiredUsage else {
+        // Both hosts draw in window coordinates. The presentation engine
+        // rotates to the display's native orientation on a rotated surface.
+        guard caps.supportedUsageFlags & requiredUsage == requiredUsage,
+            caps.supportedTransforms & VK.bits(VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR) != 0
+        else {
             lastStatus = .invalidSurface
             return false
         }
@@ -333,7 +337,7 @@ package final class SwapchainAudit {
         unsafe info.imageArrayLayers = 1
         unsafe info.imageUsage = requiredUsage
         unsafe info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE
-        unsafe info.preTransform = caps.currentTransform
+        unsafe info.preTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR
         unsafe info.compositeAlpha =
             wantPremultiplied
             ? VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR : VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR

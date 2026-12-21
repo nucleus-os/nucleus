@@ -18,6 +18,7 @@ internal class RenderMailbox(
     private var generation = 0L
     private var requested = false
     private var closed = false
+    private var retired: (() -> Unit)? = null
     private var enqueue: (() -> Unit)? = null
     private var queued = false
     private val pending = PendingUIFrame()
@@ -44,8 +45,12 @@ internal class RenderMailbox(
         }
     }
 
-    override fun close() = synchronized(lock) {
+    override fun close() = close(null)
+
+    fun close(onRetired: (() -> Unit)?) = synchronized(lock) {
+        if (closed) return@synchronized
         closed = true
+        retired = onRetired
         generation = 0L
         requested = false
         pending.revoke()
@@ -70,19 +75,27 @@ internal class RenderMailbox(
         true
     }
 
-    data class Command(val generation: Long, val request: Boolean, val close: Boolean)
+    data class Command(
+        val generation: Long,
+        val request: Boolean,
+        val close: Boolean,
+        val onRetired: (() -> Unit)? = null,
+    )
 
     fun take(): Command = synchronized(lock) {
         queued = false
         if (closed) enqueue = null
-        Command(generation, requested, closed).also { requested = false }
+        Command(generation, requested, closed, retired).also {
+            requested = false
+            retired = null
+        }
     }
 }
 
 internal class AndroidRenderLoop(
     private val hostId: Long,
     deliver: (AndroidFrameTarget) -> Unit,
-) : AutoCloseable {
+) {
     private val main = Handler(Looper.getMainLooper())
     private val mailbox = RenderMailbox({ task -> main.post { task() } }, deliver)
 
@@ -96,7 +109,7 @@ internal class AndroidRenderLoop(
 
     fun requestFrame() = mailbox.requestFrame()
 
-    override fun close() = mailbox.close()
+    fun close(onRetired: () -> Unit) = mailbox.close(onRetired)
 
     private fun prepare() {
         val looper = checkNotNull(Looper.myLooper())
@@ -141,6 +154,7 @@ internal class AndroidRenderLoop(
             }
             if (command.close) {
                 arena.close()
+                command.onRetired?.let { callback -> main.post { callback() } }
                 looper.quitSafely()
             } else if (command.request) {
                 frames.requestFrame()

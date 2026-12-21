@@ -128,11 +128,13 @@ public final class AndroidHost {
         }
     }
 
+    /// Deliver a physical key and the Unicode scalar resolved by Android's keyboard layout.
     public func keyEvent(
         _ action: Int32,
         _ keyCode: Int32,
         _ repeatCount: Int32,
         _ metaState: Int32,
+        _ unicode: Int32,
         _ eventTimeNanos: Int64
     ) -> Bool {
         withActiveOwner(operation: "AndroidHost.keyEvent", neutral: false) {
@@ -141,7 +143,27 @@ public final class AndroidHost {
                 keyCode,
                 repeatCount,
                 metaState,
+                unicode,
                 eventTimeNanos)
+        }
+    }
+
+    /// The active Swift editor identity, or zero when there is no text client.
+    public func editorID() -> Int64 {
+        withActiveOwner(operation: "AndroidHost.editorID", neutral: 0) { core.editorID }
+    }
+
+    /// Update provisional text or replace the focused client's composition with final text.
+    public func editText(_ editor: Int64, _ text: String, _ composing: Bool) -> Bool {
+        withActiveOwner(operation: "AndroidHost.editText", neutral: false) {
+            core.editText(editor, text, composing)
+        }
+    }
+
+    /// Hold a reference draw until revocation at queue (0), submission (1) or presentation (2).
+    public func armSurfaceLoss(_ stage: Int32) -> Bool {
+        withActiveOwner(operation: "AndroidHost.armSurfaceLoss", neutral: false) {
+            core.renderChannel.armSurfaceLoss(stage)
         }
     }
 

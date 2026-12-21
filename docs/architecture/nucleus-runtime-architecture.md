@@ -1221,8 +1221,16 @@ The [Swift scene](../../platforms/android/Sources/AndroidCore/AndroidScene.swift
 owns content on the UI looper across surface replacement. The process
 registers libdispatch's main queue descriptor with that looper once.
 Dispatch drains its own descriptor. An enqueued main-actor job verifies
-the UI thread before launching the embedded application. Touch reaches
-`WindowScene.receiveInput`. Scene demand signals the render looper, which
+the UI thread before launching the embedded application. Each native
+window lease carries its density. Layout and touch divide pixels by that
+scale and Vulkan attaches the corresponding logical and pixel extents.
+A density change replaces the lease even if the pixel extent stays fixed.
+Touch and keyboard events reach `WindowScene.receiveInput`. The
+[Android editor](../../platforms/android/gradle/nucleus/src/main/kotlin/dev/nucleus/android/AndroidEditor.kt)
+checks both the current input connection and the Swift text client before
+updating marked text or committing it. Stopping the runtime disconnects
+the editor before the surface and JNI arena go away.
+Scene demand signals the render looper, which
 returns the preferred Choreographer target for `WindowScene.runFrame`.
 The [application host](../../platforms/android/Sources/AndroidPresentation/AndroidApplication.swift)
 publishes the visible roots and visual context at that target. The channel
@@ -1235,7 +1243,8 @@ takes the snapshot and retained native window together. A newer
 publication leaves the in-flight pair intact and needs no surface
 reconfiguration. Revocation invalidates future acquisition and presentation.
 A submission already in flight keeps its completion fence through discard.
-The render looper retires its device without joining from the UI.
+The render looper retires its device without joining from the UI. A close
+completion runs on the UI looper after the render arena has closed.
 
 On Windows the [render thread](../../platforms/windows/Sources/WindowsPresentation/WindowsRenderOwner.swift)
 owns the Vulkan device, swapchains and a high-resolution waitable timer.

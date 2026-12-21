@@ -165,6 +165,12 @@ applicable.
 Repeat owner movement and shutdown under thread sanitization.
 
 For Android and Windows run the [application owner checks](application-render-qualification.md#platform-adapters).
+Both hosts render in window coordinates. Require identity pre-transform
+support so the presentation engine applies the display rotation. A surface
+reporting a rotated current transform still receives upright content.
+On Android check the position of a known row after rotating and changing
+density. Matching swapchain and window extents alone can hide a sideways
+image.
 Keep acquisition, submission and presentation records separate. In
 `replacementKeepsOldPresentEvidenceSeparate` retire the old submission
 while its presentation remains pending. Complete that presentation while

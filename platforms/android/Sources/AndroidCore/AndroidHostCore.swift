@@ -430,6 +430,7 @@ package final class AndroidHostCore {
     package func configurationChanged(_ width: Int32, _ height: Int32, _ density: Float) -> Bool {
         input.configureView(width, height, density)
         platform.density = density
+        runtime.host.renderer.configureDensity(density)
         events.push(AndroidEvent(kind: .configuration, i0: width, i1: height, f0: density))
         last_error = .none
         return true
@@ -475,8 +476,10 @@ package final class AndroidHostCore {
         _ keyCode: Int32,
         _ repeatCount: Int32,
         _ metaState: Int32,
+        _ unicode: Int32,
         _ eventTimeNanos: Int64
     ) -> Bool {
+        runtime.host.renderer.key(action, keyCode, repeatCount, metaState, unicode, eventTimeNanos)
         input.key(
             KeyEvent(
                 action: action,
@@ -496,6 +499,12 @@ package final class AndroidHostCore {
             ))
         last_error = .none
         return true
+    }
+
+    package var editorID: Int64 { runtime.host.renderer.editorID }
+
+    package func editText(_ editor: Int64, _ text: String, _ composing: Bool) -> Bool {
+        runtime.host.renderer.editText(editor, text, composing)
     }
 
     package func imeStateChanged(_ active: Bool) -> Bool {
@@ -534,6 +543,7 @@ package final class AndroidHostCore {
     }
 
     package func runtimeAttach() -> Bool {
+        runtime.host.renderer.configureDensity(platform.density)
         let attached = unsafe runtime.host.attach(
             AttachSnapshot(
                 platform_configured: platform.configured,

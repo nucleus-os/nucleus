@@ -1,7 +1,7 @@
 # Android render stack plan
 
-Status: active. Phases 1 and 2 passed on the Android 17.2 emulator.
-Phase 3 covers lifecycle and input. Physical Android qualification and
+Status: active. Phases 1 through 3 passed on the Android 17.2 emulator.
+Phase 4 covers changing scenes under stalls. Physical Android qualification and
 NitroUI integration are deferred.
 
 ## Invariant
@@ -61,15 +61,18 @@ view and after process restart.
 
 ## Phase 3 — Close lifecycle and input
 
-Prove background/foreground, surface loss and recreation, rotation, density change, IME, touch, keys, and host teardown. Cancel callbacks before destroying runtime or swapchain state.
+The UI looper revokes pending targets and the active editor before
+detaching. The render looper keeps the native window through the last
+surface use. Close completion follows render arena teardown.
 
-Gate: repeated lifecycle transitions produce no duplicate frame source,
-stale surface access, lost input or leaked GPU object. Recreate the surface
-while work is queued, submitted and awaiting retirement. Reject old targets
-and accept old completion records only for their original retirement.
-Repeat the [Vulkan retirement checks](../../graphics/swift-vulkan-qualification.md#ownership-and-retirement)
-on device with the Android surface dispatch and the native window held
-through its last surface use.
+**Gate passed on the emulator.** The signed [lifecycle sequence](android-swift-java-qualification.md#phase-3--qualify-on-device)
+kept the same view across rotation and density changes, checked touch,
+keys, composition and commit, then recreated the surface before recording,
+after submission and after presentation. The [Vulkan audit](../../graphics/swift-vulkan-qualification.md#ownership-and-retirement)
+covered discard and retirement. The guest observed close completion
+during a final presentation hold and repeated the sequence in a new
+process. Scheduler tests covered stale targets and a single frame source.
+Physical driver and keyboard qualification remain in Phase 5.
 
 ## Phase 4 — Qualify changing scenes
 
