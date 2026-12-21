@@ -251,6 +251,9 @@ Collider builds, runs, and tests on Windows:
 - **Setup.** `collider setup` reports what differs from the role, and
   `--install` runs the pinned Swift installer after verifying it. The Visual
   Studio installer adds the other two trees, under the host's license.
+  [Relocation qualification](../../collider/collider-build-qualification.md#independence-fixtures)
+  checks whether an independently extracted Swift root preserves the
+  same role and products without running the installer.
 - **Fixture.** `test.fixture.windows-x86_64` builds
   `integration-tests/windows-toolchain` and runs its Swift Testing tests, each
   step in the container: C++ over the standard library, Swift and C++ calling

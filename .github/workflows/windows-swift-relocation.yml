@@ -1,0 +1,59 @@
+name: Qualify a relocated Windows Swift toolchain
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  relocate:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/go-cache
+      - name: Prepare a clean checkout on the system drive
+        shell: bash
+        run: |
+          git worktree add --quiet --detach C:/nucleus-relocation HEAD
+          git -C C:/nucleus-relocation submodule update --init -- third-party/tracy \
+            third-party/swift-java third-party/swift-java-jni-core
+      - name: Extract the pinned distribution without installing Swift
+        shell: pwsh
+        run: |
+          if ((Test-Path "$env:LOCALAPPDATA\Programs\Swift") -or (Get-Command swiftc -ErrorAction SilentlyContinue)) {
+            throw "Relocation requires a runner without Swift"
+          }
+          $pin = (Get-Content -Raw collider/toolchain/toolchain-inputs.json | ConvertFrom-Json).windowsToolchain
+          $bundle = Join-Path $env:RUNNER_TEMP 'swift.exe'
+          curl.exe --fail --location --silent --show-error --retry 2 --output $bundle $pin.url
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $local = 'C:\Relocated Swift'
+          python -I tools/extract-windows-swift.py $bundle "$local\Programs\Swift"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # Keep the restored Go objects, but give Collider a fresh account
+          # cache with no tree digest records and a different Swift root.
+          "GOCACHE=$env:LOCALAPPDATA\go-build" >> $env:GITHUB_ENV
+          "LOCALAPPDATA=$local" >> $env:GITHUB_ENV
+      - name: Require the installed role's exact file and content digests
+        shell: bash
+        working-directory: C:/nucleus-relocation
+        run: |
+          tools/collider --go-tool test -count=1 -v ./internal/winroot -run '^TestTheHostHoldsWhatTheRoleDeclares$'
+          tools/collider setup
+      - name: Compile, link and run Swift and C++ twice in AppContainers
+        shell: bash
+        working-directory: C:/nucleus-relocation
+        run: tools/collider --go-tool test -count=1 -v ./internal/winroot -run '^TestAnActionBuildsTheSameBytesWhereverItRuns$'
+      - name: Reproduce native frameworks, public interfaces and Windows tests
+        shell: bash
+        working-directory: C:/nucleus-relocation
+        env:
+          COLLIDER_REGISTRY_USER: ${{ github.actor }}
+          COLLIDER_REGISTRY_TOKEN: ${{ github.token }}
+        run: |
+          tools/collider build --reproduce 'framework.*.release.windows-x86_64' 'test.*.windows-x86_64'

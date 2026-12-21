@@ -83,6 +83,21 @@ requires each task's key and its run to read one description on both roles.
 
 ### Independence fixtures
 
+Use the manual [Windows Swift relocation workflow](../../.github/workflows/windows-swift-relocation.yml)
+on a fresh standard Windows runner without Swift. The
+[extractor](../../tools/extract-windows-swift.py) verifies the pinned
+bundle, reads MSI tables without invoking installer actions and restores
+the three declared trees under a different local application directory.
+Review the cabinet offsets, member IDs and runtime directory properties
+when the release changes. Keep the original SDK, compiler and runtime
+digest as the gate before running any extracted program.
+
+Run the AppContainer Swift and C++ fixture from two build directories.
+Require equal objects and executables, then reproduce the native Windows
+frameworks, public interface loads and tests against stored products.
+Keep all extracted files on the runner. This probe publishes nothing
+and leaves normal Windows setup unchanged.
+
 When the [Windows development checks](../platforms/windows/windows-vulkan-app-host-plan.md#linux-development-checks)
 land, change Proton alone and require unchanged executable and DLL keys.
 Change the Linux cross-toolchain alone and retain the native Windows
