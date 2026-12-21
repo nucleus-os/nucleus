@@ -71,7 +71,23 @@ final class SwapchainImage {
     let image: VkBorrowed<VK.Image>
     let ready: VkOwned<VK.Semaphore>
     let completion: VkOwned<VK.Fence>
-    var armed = false
+    private(set) var armed = false
+    private var presentation: SwapchainAudit.Use?
+
+    func arm(_ use: SwapchainAudit.Use?) {
+        precondition(!armed)
+        use?.finish(.image)
+        use?.begin(.presentation)
+        presentation = use
+        armed = true
+    }
+
+    func retirePresentation() {
+        precondition(armed)
+        presentation?.finish(.presentation)
+        presentation = nil
+        armed = false
+    }
 
     var presentationComplete: Bool {
         guard armed else { return true }

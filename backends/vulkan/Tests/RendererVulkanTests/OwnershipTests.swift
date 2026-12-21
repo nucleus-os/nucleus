@@ -191,7 +191,15 @@ private final class Driver {
         do {
             let old = try acquire(on: device)
             let current = try acquire(on: replacement)
-            old.armed = true
+            let audit = SwapchainAudit()
+            let first = audit.acquire()
+            first.begin(.submission)
+            old.arm(first)
+            first.finish(.submission)
+            let second = audit.acquire()
+            second.begin(.submission)
+            #expect(audit.live[.presentation] == [first.id])
+            #expect(audit.live[.image] == [second.id])
             #expect(!old.presentationComplete)
             #expect(current.presentationComplete)
             func frame(_ signal: SwapchainImage) -> VulkanFrameTarget {
@@ -206,6 +214,12 @@ private final class Driver {
             #expect(!frame(old).belongs(to: replacement))
             driver.status = VK_SUCCESS
             #expect(old.presentationComplete)
+            old.retirePresentation()
+            #expect(audit.live[.presentation]?.isEmpty == true)
+            #expect(audit.live[.submission] == [second.id])
+            second.finish(.submission)
+            second.finish(.image)
+            audit.verifyDrained()
         }
         #expect(driver.live.isEmpty)
     }

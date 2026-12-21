@@ -164,6 +164,13 @@ copy into a virtual display and Android swapchain replacement where
 applicable.
 Repeat owner movement and shutdown under thread sanitization.
 
+For Android and Windows run the [application owner checks](application-render-qualification.md#platform-adapters).
+Keep acquisition, submission and presentation records separate. In
+`replacementKeepsOldPresentEvidenceSeparate` retire the old submission
+while its presentation remains pending. Complete that presentation while
+the replacement owns its own acquisition and submission. Require the
+replacement's obligations to survive and both devices to drain.
+
 Run the [borrow checks](#dispatch-and-borrowing) and add
 `sanitize.thread.vulkan-ownership.linux-x86_64`,
 `test.CompositorRendererLinuxTests.linux-x86_64`,

@@ -11,7 +11,43 @@ package enum SwapchainStatus: Sendable {
         posted
 }
 
-/// The Vulkan WSI backend Android presents through. It presents sRGB.
+/// Owner-local qualification ledger. A slot can be reused before its image
+/// returns, and the image may return before the slot is polled again.
+package final class SwapchainAudit {
+    enum Obligation: Hashable { case image, submission, presentation }
+    struct Use {
+        let audit: SwapchainAudit
+        let id: UInt64
+
+        func begin(_ obligation: Obligation) {
+            let inserted = audit.live[obligation, default: []].insert(id).inserted
+            precondition(inserted, "duplicate swapchain obligation")
+        }
+
+        func finish(_ obligation: Obligation) {
+            let removed = audit.live[obligation]?.remove(id)
+            precondition(removed == id, "unknown or duplicate swapchain retirement")
+        }
+    }
+
+    private var serial: UInt64 = 0
+    private(set) var live: [Obligation: Set<UInt64>] = [:]
+
+    package init() {}
+
+    func acquire() -> Use {
+        serial += 1
+        let use = Use(audit: self, id: serial)
+        use.begin(.image)
+        return use
+    }
+
+    func verifyDrained() {
+        precondition(live.values.allSatisfy(\.isEmpty), "unretired swapchain uses: \(live)")
+    }
+}
+
+/// The Vulkan WSI backend Android and Windows present through. It presents sRGB.
 ///
 /// Synchronization ownership is deliberately split:
 /// - two frame slots own acquire semaphores and submission-completion fences;
@@ -47,6 +83,12 @@ package enum SwapchainStatus: Sendable {
         // discard leaves a signaled acquire semaphore that cannot be reused.
         enum State { case available, submitted, failed }
         var state = State.available
+        var submission: SwapchainAudit.Use?
+        func submitted(_ use: SwapchainAudit.Use?) {
+            state = .submitted
+            use?.begin(.submission)
+            submission = use
+        }
         var acquireBorrow: VkBorrowed<VK.Semaphore> { acquire.borrowed }
 
         init?(device: VulkanDeviceLifetime, commands: SwapchainCommands) {
@@ -61,6 +103,7 @@ package enum SwapchainStatus: Sendable {
         deinit {
             if state == .submitted {
                 unsafe waitForFence(completionFence, on: completion.device, commands: commands)
+                submission?.finish(.submission)
             }
         }
     }
@@ -114,6 +157,7 @@ package enum SwapchainStatus: Sendable {
         deinit {
             for image in images where image.armed {
                 unsafe waitForFence(image.completion.handle.raw, on: device, commands: commands)
+                image.retirePresentation()
             }
             unsafe commands.vkDestroySwapchainKHR(device.handle, swapchain, nil)
         }
@@ -131,6 +175,7 @@ package enum SwapchainStatus: Sendable {
     }
 
     private struct Acquired {
+        let use: SwapchainAudit.Use?
         let generation: Generation
         let imageIndex: UInt32
         let slotIndex: Int
@@ -151,6 +196,7 @@ package enum SwapchainStatus: Sendable {
     private var frameSlots: [FrameSlot] = []
     private var nextFrameSlot = 0
     private var acquired: Acquired?
+    private let audit: SwapchainAudit?
 
     private var extent = VkExtent2D(width: 0, height: 0)
     private var surfaceFormat = VkSurfaceFormatKHR()
@@ -168,8 +214,9 @@ package enum SwapchainStatus: Sendable {
 
     package init?(
         gpu: VulkanRenderGPU, outputID: UInt64 = 1,
-        surface: VulkanSurface
+        surface: VulkanSurface, audit: SwapchainAudit? = nil
     ) {
+        self.audit = audit
         self.outputID = outputID
         self.device = gpu.device
         guard let commands = SwapchainCommands(gpu.device.dispatch) else { return nil }
@@ -197,6 +244,7 @@ package enum SwapchainStatus: Sendable {
         frameSlots.removeAll()
         activeGeneration = nil
         retiredGenerations.removeAll()
+        audit?.verifyDrained()
     }
 
     @discardableResult
@@ -439,6 +487,9 @@ package enum SwapchainStatus: Sendable {
 
         let slotIndex = nextFrameSlot
         let slot = frameSlots[slotIndex]
+        // isReadyToPresent observed the previous submission fence.
+        slot.submission?.finish(.submission)
+        slot.submission = nil
         slot.state = .available
         var completionFence: VkFence? = unsafe slot.completionFence
         guard
@@ -476,6 +527,7 @@ package enum SwapchainStatus: Sendable {
         }
 
         acquired = Acquired(
+            use: audit?.acquire(),
             generation: generation, imageIndex: imageIndex,
             slotIndex: slotIndex, rendererSubmitted: false, completionEnqueued: false)
         nextFrameSlot = (slotIndex + 1) % frameSlots.count
@@ -505,7 +557,7 @@ package enum SwapchainStatus: Sendable {
             lastStatus = .renderFailed
             return false
         }
-        slot.state = .submitted
+        slot.submitted(acquired.use)
         acquired.completionEnqueued = true
         self.acquired = acquired
         return true
@@ -599,7 +651,7 @@ package enum SwapchainStatus: Sendable {
             // acquire call returns. Wait here, after CPU recording overlapped that
             // completion, before resetting the presentation-owned fence.
             unsafe waitForFence(presentFence, on: device, commands: commands)
-            generation.images[index].armed = false
+            generation.images[index].retirePresentation()
         }
         var presentFenceOptional: VkFence? = unsafe presentFence
         guard
@@ -611,7 +663,7 @@ package enum SwapchainStatus: Sendable {
         else {
             unsafe waitForFence(
                 frameSlots[acquired.slotIndex].completionFence, on: device, commands: commands)
-            releaseImage(generation: generation, imageIndex: acquired.imageIndex)
+            releaseImage(acquired)
             lastStatus = .presentFailed
             return .refused
         }
@@ -641,14 +693,14 @@ package enum SwapchainStatus: Sendable {
 
         switch SwapchainPresentation(result) {
         case .posted:
-            generation.images[index].armed = true
+            generation.images[index].arm(acquired.use)
         case .suboptimal, .outOfDate:
             if result == VK_SUBOPTIMAL_KHR {
-                generation.images[index].armed = true
+                generation.images[index].arm(acquired.use)
             } else {
                 unsafe waitForFence(
                     frameSlots[acquired.slotIndex].completionFence, on: device, commands: commands)
-                releaseImage(generation: generation, imageIndex: acquired.imageIndex)
+                releaseImage(acquired)
             }
             _ = createSwapchain(width: lastExtentWidth, height: lastExtentHeight)
             lastStatus = .recreated
@@ -657,7 +709,7 @@ package enum SwapchainStatus: Sendable {
             NucleusLogger(subsystem: "vulkan-swapchain").error("vkQueuePresentKHR failed: \(raw)")
             unsafe waitForFence(
                 frameSlots[acquired.slotIndex].completionFence, on: device, commands: commands)
-            releaseImage(generation: generation, imageIndex: acquired.imageIndex)
+            releaseImage(acquired)
             lastStatus = .presentFailed
             return .refused
         }
@@ -694,22 +746,23 @@ package enum SwapchainStatus: Sendable {
             }
             guard submitted else {
                 slot.state = .failed
-                releaseImage(generation: acquired.generation, imageIndex: acquired.imageIndex)
+                releaseImage(acquired)
                 lastStatus = .renderFailed
                 return
             }
-            slot.state = .submitted
+            slot.submitted(acquired.use)
         }
         if slot.state == .submitted {
             unsafe waitForFence(slot.completionFence, on: device, commands: commands)
         }
-        releaseImage(generation: acquired.generation, imageIndex: acquired.imageIndex)
+        releaseImage(acquired)
     }
 
     package func didPresentFrame() { collectRetiredGenerations() }
 
-    private func releaseImage(generation: Generation, imageIndex: UInt32) {
-        var index = imageIndex
+    private func releaseImage(_ acquired: Acquired) {
+        let generation = acquired.generation
+        var index = acquired.imageIndex
         withUnsafePointer(to: &index) { pointer in
             var info = unsafe VkReleaseSwapchainImagesInfoKHR()
             unsafe info.sType = VK_STRUCTURE_TYPE_RELEASE_SWAPCHAIN_IMAGES_INFO_KHR
@@ -718,6 +771,8 @@ package enum SwapchainStatus: Sendable {
             unsafe info.pImageIndices = pointer
             if unsafe commands.vkReleaseSwapchainImagesKHR(device.handle, &info) != VK_SUCCESS {
                 lastStatus = .renderFailed
+            } else {
+                acquired.use?.finish(.image)
             }
         }
     }
