@@ -5,7 +5,7 @@ public import GPUMath
 /// Where a buffer lives and who touches it. On unified memory (Apple silicon) every kind is
 /// CPU-visible and zero-copy; on a discrete GPU, `gpuOnly` is device-local (uploaded through
 /// staging), `upload` host-visible and `readback` host-cached.
-public enum MemoryUsage: UInt8, BitwiseCopyable, Sendable {
+@frozen public enum MemoryUsage: UInt8, BitwiseCopyable, Sendable {
     /// Written by the GPU (or once at creation), never read by the CPU.
     case gpuOnly
     /// Written by the CPU (per frame or at load), read by the GPU.
@@ -90,10 +90,10 @@ public struct TextureDescriptor: Sendable {
     }
 }
 
-public enum Filter: UInt8, BitwiseCopyable, Sendable { case nearest, linear }
-public enum AddressMode: UInt8, BitwiseCopyable, Sendable { case clampToEdge, `repeat` }
+@frozen public enum Filter: UInt8, BitwiseCopyable, Sendable { case nearest, linear }
+@frozen public enum AddressMode: UInt8, BitwiseCopyable, Sendable { case clampToEdge, `repeat` }
 
-public struct SamplerDescriptor: BitwiseCopyable, Sendable {
+@frozen public struct SamplerDescriptor: BitwiseCopyable, Sendable {
     public var filter: Filter
     public var address: AddressMode
     public init(filter: Filter, address: AddressMode) {

@@ -34,7 +34,7 @@ public protocol GPUResourceKind: Sendable {
 }
 
 public enum BufferResource: GPUResourceKind {
-    public struct Info: Sendable, BitwiseCopyable {
+    @frozen public struct Info: Sendable, BitwiseCopyable {
         public let size: Int
         public let usage: MemoryUsage
         public init(size: Int, usage: MemoryUsage) {
@@ -51,7 +51,7 @@ public enum TextureResource: GPUResourceKind {
 }
 
 public enum TextureTableResource: GPUResourceKind {
-    public struct Info: Sendable, BitwiseCopyable {
+    @frozen public struct Info: Sendable, BitwiseCopyable {
         public let capacity: Int
         public init(capacity: Int) { self.capacity = capacity }
     }
@@ -64,7 +64,7 @@ public enum SamplerResource: GPUResourceKind {
 }
 
 public enum ComputePipelineResource: GPUResourceKind {
-    public struct Info: Sendable, BitwiseCopyable {
+    @frozen public struct Info: Sendable, BitwiseCopyable {
         /// The most threads one threadgroup of this kernel may hold (register use lowers it
         /// below the device's 1024).
         public let maxThreadsPerThreadgroup: Int
@@ -76,7 +76,7 @@ public enum ComputePipelineResource: GPUResourceKind {
 }
 
 public enum RenderPipelineResource: GPUResourceKind {
-    public struct Info: Sendable, BitwiseCopyable {
+    @frozen public struct Info: Sendable, BitwiseCopyable {
         public let isMeshPipeline: Bool
         public init(isMeshPipeline: Bool) { self.isMeshPipeline = isMeshPipeline }
     }
@@ -84,7 +84,7 @@ public enum RenderPipelineResource: GPUResourceKind {
 }
 
 public enum UpscalerResource: GPUResourceKind {
-    public struct Info: Sendable, BitwiseCopyable {
+    @frozen public struct Info: Sendable, BitwiseCopyable {
         public let denoises: Bool
         public init(denoises: Bool) { self.denoises = denoises }
     }
@@ -92,7 +92,7 @@ public enum UpscalerResource: GPUResourceKind {
 }
 
 public enum InterpolatorResource: GPUResourceKind {
-    public struct Info: Sendable, BitwiseCopyable { public init() {} }
+    @frozen public struct Info: Sendable, BitwiseCopyable { public init() {} }
     public static var kind: ResourceKind { .interpolator }
 }
 

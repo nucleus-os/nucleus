@@ -1,6 +1,6 @@
 // Texture formats and their memory layout.
 
-public enum TextureFormat: UInt8, BitwiseCopyable, Sendable, CaseIterable {
+@frozen public enum TextureFormat: UInt8, BitwiseCopyable, Sendable, CaseIterable {
     case r8Unorm, r8Uint, rgba8Unorm, rgba8UnormSrgb, bgra8Unorm, bgra8UnormSrgb
     case r16Float, rg16Float, rg16Unorm, rgba16Float, rgba16Uint
     case r32Float, rg32Float, rgba32Float, r32Uint, rg32Uint
@@ -50,7 +50,7 @@ public enum TextureFormat: UInt8, BitwiseCopyable, Sendable, CaseIterable {
     }
 }
 
-public enum TextureDimension: UInt8, BitwiseCopyable, Sendable {
+@frozen public enum TextureDimension: UInt8, BitwiseCopyable, Sendable {
     case d2, d3
     /// One cube map of `width` × `width` texels a face. Slice = face, in +X, −X, +Y, −Y, +Z, −Z
     /// order.
@@ -60,7 +60,7 @@ public enum TextureDimension: UInt8, BitwiseCopyable, Sendable {
     case cubeArray
 }
 
-public struct TextureUsage: OptionSet, BitwiseCopyable, Sendable {
+@frozen public struct TextureUsage: OptionSet, BitwiseCopyable, Sendable {
     public let rawValue: UInt8
     public init(rawValue: UInt8) { self.rawValue = rawValue }
     public static var sampled: Self { Self(rawValue: 1) }
@@ -70,7 +70,7 @@ public struct TextureUsage: OptionSet, BitwiseCopyable, Sendable {
 }
 
 /// What a texture owner records about its texture.
-public struct TextureInfo: BitwiseCopyable, Sendable {
+@frozen public struct TextureInfo: BitwiseCopyable, Sendable {
     public let dimension: TextureDimension
     public let format: TextureFormat
     public let width: Int
