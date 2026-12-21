@@ -110,6 +110,10 @@ package struct WindowsInputState {
                 .wheel(vertical: vertical ? delta : 0, horizontal: vertical ? 0 : delta),
                 at: location)
         case WM_KEYDOWN, WM_SYSKEYDOWN:
+            // VK_PROCESSKEY: the input method consumed the key, as the Enter
+            // that confirms a composition, which must not also reach the
+            // client.
+            if wParam == 0xE5 { return nil }
             let (scanCode, extended) = Self.scanCode(lParam)
             return make(
                 .keyDown(

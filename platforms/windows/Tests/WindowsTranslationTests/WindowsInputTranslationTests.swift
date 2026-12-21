@@ -188,6 +188,12 @@ struct WindowsInputTests {
         #expect(WindowsInputTranslation.physicalKey(scanCode: 0x7F, extended: false) == .unknown)
     }
 
+    @Test("A key the input method consumed reaches no client")
+    mutating func processKey() {
+        // VK_PROCESSKEY, as the Enter that confirms a composition arrives.
+        #expect(record(WM_KEYDOWN, wParam: 0xE5, lParam: Self.key(0x1C)) == nil)
+    }
+
     @Test("Messages that carry no input leave the state alone")
     mutating func otherMessages() {
         #expect(record(WM_PAINT) == nil)

@@ -2,7 +2,8 @@
 
 Status: active. Phase 1 is in progress. Phase 3 render ownership passes the
 Linux cross-build and headless Proton checks. Phase 4 is in progress: the
-cursor, the system appearance and the clipboard pass their Proton checks. No part of the host, its build role or the
+cursor, the system appearance, the clipboard and IMM32 composition pass
+their Proton checks, and touch and pen their translation tests. No part of the host, its build role or the
 static SDK needs the downstream engine core. Linux already cross-compiles
 and runs the [development experiments](../../graphics/native-render-qualification.md#windows-graphics-experiments)
 under Proton. The [native role](#builder) builds every Windows product.
@@ -171,6 +172,9 @@ passes, and the lane passes only on exit 0 within its bound:
   requires another application to read it with CRLF line endings, then
   copies text as another application does and requires the pasteboard to
   read it with LF;
+- `--composition-check` focuses the fixture's text field, composes text
+  through the window's input context as an input method does, and requires
+  the field to show it as marked text and then hold it once committed;
 - `--appearance-check` starts in a prefix whose user chose dark
   applications and an orange accent, requires the scene to show both, then
   sets the user's choice to light, sends `WM_SETTINGCHANGE` as Windows does,
@@ -444,7 +448,9 @@ Extend the same `NucleusWindowsHost` with desktop services.
 - **Text input.** An IMM32 adapter over the platform-neutral editor maps
   composition to preedit and the result string to commit, with the same
   semantics as the text-input-v3 adapter, and places the candidate window
-  at the caret.
+  at the caret. The window holds an input context only while a text client
+  is focused, keeps the input method's own composition window hidden, and
+  passes no key the input method consumed (`VK_PROCESSKEY`) to the client.
 - **Accessibility.** A UI Automation fragment-provider projection consumes
   `AccessibilityTreeSnapshot` and `AccessibilityTreeUpdate`. Secure content is
   redacted before projection.

@@ -13,6 +13,9 @@
 // - `--appearance-check` starts in a prefix whose user chose dark
 //   applications and an orange accent, passes when the scene shows both,
 //   and when it shows light after the user's choice changes.
+// - `--composition-check` focuses the text field, composes text through
+//   the input method as typing would, and passes when the field shows the
+//   composition as marked text and then holds it once committed.
 // - `--clipboard-check` copies text through the scene's pasteboard and
 //   reads it as Windows applications do, then reads what Windows wrote.
 
@@ -104,6 +107,7 @@ final class SelfCheck {
         case presentation = "--presentation-check"
         case appearance = "--appearance-check"
         case clipboard = "--clipboard-check"
+        case composition = "--composition-check"
     }
 
     private enum Step {
@@ -120,6 +124,9 @@ final class SelfCheck {
         case resumed(UInt64)
         /// Frames follow a change of the user's settings.
         case restyled(until: Int)
+        /// Frames follow a composition, then its commit.
+        case composed(until: Int)
+        case committed(until: Int)
         case finished
     }
 
@@ -165,7 +172,9 @@ final class SelfCheck {
         if kind == .press { finish() }
     }
 
-    func frameArrived(marker: View, time: FrameTime, size: Size, scale: Double, button: Rect) {
+    func frameArrived(
+        marker: View, time: FrameTime, size: Size, scale: Double, button: Rect, field: TextField
+    ) {
         frames += 1
         switch (kind, step) {
         case (.retained, .settling) where frames == Self.settlingFrames:
@@ -247,6 +256,32 @@ final class SelfCheck {
                     Self.fail("the pasteboard failed: \(error)")
                 }
             }
+        case (.composition, .settling) where frames == Self.settlingFrames:
+            _ = unsafe SetForegroundWindow(Self.window)
+            _ = unsafe SetFocus(Self.window)
+            guard field.window?.makeFirstResponder(field) == true else {
+                Self.fail("the text field took no focus")
+            }
+            Self.composition(set: Self.composed)
+            step = .composed(until: frames + Self.followingFrames)
+        case (.composition, .composed(let until)) where frames >= until:
+            guard field.hasMarkedText, field.markedRange == 0..<Self.composed.utf16.count,
+                field.stringValue == Self.composed
+            else {
+                Self.fail(
+                    "the field holds \(String(reflecting: field.stringValue)), marked "
+                        + "\(String(describing: field.markedRange)), while composing \(Self.composed)"
+                )
+            }
+            Self.composition(set: nil)
+            step = .committed(until: frames + Self.followingFrames)
+        case (.composition, .committed(let until)) where frames >= until:
+            guard !field.hasMarkedText, field.stringValue == Self.composed else {
+                Self.fail(
+                    "the field holds \(String(reflecting: field.stringValue)) after committing "
+                        + "\(Self.composed), marked: \(field.hasMarkedText)")
+            }
+            finish()
         case (.press, .settling) where frames == Self.settlingFrames:
             click(button, scale: scale)
             step = .finished
@@ -340,6 +375,28 @@ final class SelfCheck {
         }
         let sent = unsafe SendInput(UINT(inputs.count), &inputs, Int32(MemoryLayout<INPUT>.size))
         guard sent == inputs.count else { Self.fail("SendInput failed: \(GetLastError())") }
+    }
+
+    /// Text the composition check composes.
+    private static let composed = "かな"
+
+    /// Compose `text` through the window's input method, as typing it with
+    /// an input method does; nil commits the composition.
+    private static func composition(set text: String?) {
+        guard let context = unsafe ImmGetContext(window) else {
+            fail("the window has no input context")
+        }
+        defer { _ = unsafe ImmReleaseContext(window, context) }
+        guard let text else {
+            guard unsafe ImmNotifyIME(context, DWORD(NI_COMPOSITIONSTR), DWORD(CPS_COMPLETE), 0)
+            else { fail("the input method committed nothing") }
+            return
+        }
+        var units = Array(text.utf16)
+        guard
+            unsafe ImmSetCompositionStringW(
+                context, DWORD(SCS_SETSTR), &units, DWORD(units.count * 2), nil, 0)
+        else { fail("the input method composed nothing") }
     }
 
     /// The clipboard's text, as another Windows application reads it.
