@@ -458,6 +458,10 @@ final class CompositorRuntime {
                 timeout = earliestDeadlineNanoseconds()
             }
             timeout = min(timeout ?? .max, ownerWatchDelay())
+            // Input left over from the last turn, or queued in libinput
+            // without making its descriptor readable, is served at once,
+            // until the session exits and serves no more.
+            if !exitRequested && desktop.wayland.inputWaits { timeout = 0 }
             let waitZone = Trace.beginZone("runtime.ioring_wait", color: Trace.Color.blue)
             let batch: LinuxReactorBatch
             do {
@@ -500,6 +504,13 @@ final class CompositorRuntime {
                 case .stalled, .deviceLost, nil:
                     break
                 }
+            }
+            // Seat input goes before the clients' requests, a bounded number
+            // of records a turn, so a burst of motion delays neither.
+            if !exitRequested {
+                let inputZone = Trace.beginZone("runtime.input", color: Trace.Color.green)
+                _ = desktop.wayland.serveInput()
+                inputZone.end()
             }
             let interactionEnd = interactionDeadline()
             if clientsReady && !exitRequested {
@@ -652,7 +663,7 @@ final class CompositorRuntime {
             }
         case .input:
             if result.isReadable {
-                desktop.wayland.drainLibinput()
+                desktop.wayland.readInput()
             } else if result.isTerminal {
                 descriptorFailure(kind: kind, result: event.result)
             }

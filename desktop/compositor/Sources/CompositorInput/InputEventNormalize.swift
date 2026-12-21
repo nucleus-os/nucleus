@@ -1,11 +1,11 @@
-// InputEventNormalize — translate libinput events into the compositor's wire
-// `WireEventRecord` stream. It produces the Quartz-shaped records
-// (kind + flags + absolute location + packed `data0..3`) the Swift `EventServer`
-// already consumes, so the dispatch path is unchanged below this point.
+// InputEventNormalize — read libinput's keyboard, pointer and touch events
+// into owned records, and interpret a record into the compositor's wire
+// `WireEventRecord` stream: the Quartz-shaped records (kind + flags + absolute
+// location + packed `data0..3`) the Swift `EventServer` consumes.
 //
-// Pure translation — it never advances stream state. The caller threads the
-// current cursor/flags/button snapshot in and applies the accepted state after the
-// future tap/filter points run (mirroring the central dispatcher's contract).
+// Both halves are pure: neither advances stream state. Interpretation reads
+// the current cursor/flags/button snapshot the seat threads in, at the moment
+// the seat takes the record, never when the source read it.
 
 import CompositorInputC
 package import CompositorServerTypes
@@ -62,150 +62,195 @@ package struct TouchCoordinateSpace {
 }
 
 enum InputEventNormalize {
-    private static func timestampNs(msec: UInt32) -> UInt64 { UInt64(msec) &* 1_000_000 }
+    /// Read a keyboard, pointer or touch event and when it happened, in
+    /// microseconds on `CLOCK_MONOTONIC`; nil for another kind of event.
+    /// A touch position is a fraction of the device's extent.
+    @unsafe static func acquire(
+        _ event: OpaquePointer
+    ) -> (event: AcquiredInputEvent, timeUsec: UInt64)? {
+        let type = unsafe libinput_event_get_type(event)
+        switch type {
+        case LIBINPUT_EVENT_KEYBOARD_KEY:
+            guard let kb = unsafe libinput_event_get_keyboard_event(event) else { return nil }
+            let pressed =
+                unsafe libinput_event_keyboard_get_key_state(kb) == LIBINPUT_KEY_STATE_PRESSED
+            return unsafe (
+                .key(code: libinput_event_keyboard_get_key(kb), pressed: pressed),
+                libinput_event_keyboard_get_time_usec(kb)
+            )
+
+        case LIBINPUT_EVENT_POINTER_MOTION:
+            guard let ptr = unsafe libinput_event_get_pointer_event(event) else { return nil }
+            return unsafe (
+                .motion(
+                    dx: libinput_event_pointer_get_dx(ptr),
+                    dy: libinput_event_pointer_get_dy(ptr),
+                    unacceleratedDx: libinput_event_pointer_get_dx_unaccelerated(ptr),
+                    unacceleratedDy: libinput_event_pointer_get_dy_unaccelerated(ptr)),
+                libinput_event_pointer_get_time_usec(ptr)
+            )
+
+        case LIBINPUT_EVENT_POINTER_BUTTON:
+            guard let ptr = unsafe libinput_event_get_pointer_event(event) else { return nil }
+            let pressed =
+                unsafe libinput_event_pointer_get_button_state(ptr) == LIBINPUT_BUTTON_STATE_PRESSED
+            return unsafe (
+                .button(code: libinput_event_pointer_get_button(ptr), pressed: pressed),
+                libinput_event_pointer_get_time_usec(ptr)
+            )
+
+        case LIBINPUT_EVENT_POINTER_SCROLL_WHEEL,
+            LIBINPUT_EVENT_POINTER_SCROLL_FINGER,
+            LIBINPUT_EVENT_POINTER_SCROLL_CONTINUOUS:
+            guard let ptr = unsafe libinput_event_get_pointer_event(event) else { return nil }
+            let isWheel = type == LIBINPUT_EVENT_POINTER_SCROLL_WHEEL
+            func axis(_ axis: libinput_pointer_axis) -> ScrollAxisSample? {
+                guard unsafe libinput_event_pointer_has_axis(ptr, axis) != 0 else { return nil }
+                return unsafe ScrollAxisSample(
+                    value: libinput_event_pointer_get_scroll_value(ptr, axis),
+                    value120: isWheel
+                        ? Int32(libinput_event_pointer_get_scroll_value_v120(ptr, axis).rounded())
+                        : 0)
+            }
+            let sample = ScrollSample(
+                source: isWheel
+                    ? .wheel : type == LIBINPUT_EVENT_POINTER_SCROLL_FINGER ? .finger : .continuous,
+                vertical: axis(LIBINPUT_POINTER_AXIS_SCROLL_VERTICAL),
+                horizontal: axis(LIBINPUT_POINTER_AXIS_SCROLL_HORIZONTAL))
+            return unsafe (.scroll(sample), libinput_event_pointer_get_time_usec(ptr))
+
+        case LIBINPUT_EVENT_TOUCH_DOWN, LIBINPUT_EVENT_TOUCH_MOTION,
+            LIBINPUT_EVENT_TOUCH_UP, LIBINPUT_EVENT_TOUCH_CANCEL, LIBINPUT_EVENT_TOUCH_FRAME:
+            guard let touch = unsafe libinput_event_get_touch_event(event) else { return nil }
+            let time = unsafe libinput_event_touch_get_time_usec(touch)
+            switch type {
+            case LIBINPUT_EVENT_TOUCH_DOWN, LIBINPUT_EVENT_TOUCH_MOTION:
+                // The transform is linear in the extent it maps to, so a unit
+                // extent gives the fraction any output's extent scales.
+                let slot = unsafe libinput_event_touch_get_seat_slot(touch)
+                let x = unsafe libinput_event_touch_get_x_transformed(touch, 1)
+                let y = unsafe libinput_event_touch_get_y_transformed(touch, 1)
+                return (
+                    type == LIBINPUT_EVENT_TOUCH_DOWN
+                        ? .touchDown(slot: slot, x: x, y: y) : .touchMotion(slot: slot, x: x, y: y),
+                    time
+                )
+            case LIBINPUT_EVENT_TOUCH_UP:
+                return unsafe (.touchUp(slot: libinput_event_touch_get_seat_slot(touch)), time)
+            case LIBINPUT_EVENT_TOUCH_CANCEL:
+                return (.touchCancel, time)
+            default:
+                return (.touchFrame, time)
+            }
+
+        default:
+            return nil
+        }
+    }
 
     private static func record(
         kind: WireEventKind, snapshot: InputStreamSnapshot,
-        timeMsec: UInt32, x: Double, y: Double
+        timestampNs: UInt64, x: Double, y: Double
     ) -> WireEventRecord {
         var r = WireEventRecord()
         r.kind = kind
         r.flags = snapshot.flags
-        r.timestampNs = timestampNs(msec: timeMsec)
+        r.timestampNs = timestampNs
         r.x = x
         r.y = y
         return r
     }
 
-    @unsafe static func translate(
-        _ event: OpaquePointer, snapshot: InputStreamSnapshot,
+    /// Interpret a keyboard, pointer or touch record against the pointer, the
+    /// output's `scale` under it and the extent touches map to. Other
+    /// records interpret to nothing.
+    static func interpret(
+        _ input: AcquiredInput, snapshot: InputStreamSnapshot,
         scale: Double, touchSpace: TouchCoordinateSpace? = nil
     ) -> NormalizedEventBatch {
-        let type = unsafe libinput_event_get_type(event)
         let s = scale > 0 ? scale : 1.0
+        let time = input.timestampNs
         var batch = NormalizedEventBatch()
 
-        switch type {
-        case LIBINPUT_EVENT_KEYBOARD_KEY:
-            guard let kb = unsafe libinput_event_get_keyboard_event(event) else { return batch }
-            let pressed =
-                unsafe libinput_event_keyboard_get_key_state(kb) == LIBINPUT_KEY_STATE_PRESSED
-            let keycode = unsafe libinput_event_keyboard_get_key(kb)
-            let seatCount = unsafe libinput_event_keyboard_get_seat_key_count(kb)
+        switch input.event {
+        case .key(let code, let pressed):
             var r = record(
-                kind: pressed ? .keyDown : .keyUp, snapshot: snapshot,
-                timeMsec: unsafe libinput_event_keyboard_get_time(kb),
+                kind: pressed ? .keyDown : .keyUp, snapshot: snapshot, timestampNs: time,
                 x: snapshot.cursorX, y: snapshot.cursorY)
-            r.data0 = UInt64(keycode)
+            r.data0 = UInt64(code)
             r.data1 = 0  // not a repeat
-            r.data2 = UInt64(seatCount)
             batch.records.append(r)
 
-        case LIBINPUT_EVENT_POINTER_MOTION:
-            guard let ptr = unsafe libinput_event_get_pointer_event(event) else { return batch }
-            let dx = unsafe libinput_event_pointer_get_dx(ptr) / s
-            let dy = unsafe libinput_event_pointer_get_dy(ptr) / s
+        case .motion(let dx, let dy, let unacceleratedDx, let unacceleratedDy):
             // Unaccelerated deltas are pre-acceleration; the output scale is
             // acceleration-independent, so the same divisor applies to both pairs.
-            let dxU = unsafe libinput_event_pointer_get_dx_unaccelerated(ptr) / s
-            let dyU = unsafe libinput_event_pointer_get_dy_unaccelerated(ptr) / s
+            let dx = dx / s
+            let dy = dy / s
             var r = record(
-                kind: snapshot.dragKind, snapshot: snapshot,
-                timeMsec: unsafe libinput_event_pointer_get_time(ptr),
+                kind: snapshot.dragKind, snapshot: snapshot, timestampNs: time,
                 x: snapshot.cursorX + dx, y: snapshot.cursorY + dy)
             r.data0 = dx.bitPattern
             r.data1 = dy.bitPattern
-            r.data2 = dxU.bitPattern
-            r.data3 = dyU.bitPattern
+            r.data2 = (unacceleratedDx / s).bitPattern
+            r.data3 = (unacceleratedDy / s).bitPattern
             batch.records.append(r)
             batch.needsPointerFrame = true
 
-        case LIBINPUT_EVENT_POINTER_BUTTON:
-            guard let ptr = unsafe libinput_event_get_pointer_event(event) else { return batch }
-            let pressed =
-                unsafe libinput_event_pointer_get_button_state(ptr) == LIBINPUT_BUTTON_STATE_PRESSED
-            let button = unsafe libinput_event_pointer_get_button(ptr)
+        case .button(let code, let pressed):
             var r = record(
-                kind: buttonKind(button: button, pressed: pressed), snapshot: snapshot,
-                timeMsec: unsafe libinput_event_pointer_get_time(ptr),
-                x: snapshot.cursorX, y: snapshot.cursorY)
-            r.data0 = UInt64(button)
+                kind: buttonKind(button: code, pressed: pressed), snapshot: snapshot,
+                timestampNs: time, x: snapshot.cursorX, y: snapshot.cursorY)
+            r.data0 = UInt64(code)
             r.data1 = 1  // click_state
             batch.records.append(r)
             batch.needsPointerFrame = true
 
-        case LIBINPUT_EVENT_POINTER_SCROLL_WHEEL,
-            LIBINPUT_EVENT_POINTER_SCROLL_FINGER,
-            LIBINPUT_EVENT_POINTER_SCROLL_CONTINUOUS:
-            guard let ptr = unsafe libinput_event_get_pointer_event(event) else { return batch }
-            let isWheel = type == LIBINPUT_EVENT_POINTER_SCROLL_WHEEL
-            let source: UInt64 =
-                isWheel ? 0 : (type == LIBINPUT_EVENT_POINTER_SCROLL_FINGER ? 1 : 2)
-            let timeMsec = unsafe libinput_event_pointer_get_time(ptr)
-            for axis in [
-                LIBINPUT_POINTER_AXIS_SCROLL_VERTICAL, LIBINPUT_POINTER_AXIS_SCROLL_HORIZONTAL,
-            ] {
-                guard unsafe libinput_event_pointer_has_axis(ptr, axis) != 0 else { continue }
-                let delta = unsafe libinput_event_pointer_get_scroll_value(ptr, axis)
-                var value120: Int32 = 0
-                if isWheel {
-                    let v120 = unsafe libinput_event_pointer_get_scroll_value_v120(ptr, axis)
-                    value120 = Int32(v120.rounded())
-                    // Wheel zero-delta + zero-v120 is not a real notch.
-                    if delta == 0.0 && value120 == 0 { continue }
-                }
-                // Finger/continuous zero-delta is meaningful (emits axis_stop).
-                let orientation: UInt64 = axis == LIBINPUT_POINTER_AXIS_SCROLL_VERTICAL ? 0 : 1
+        case .scroll(let sample):
+            for (orientation, axis) in [(UInt64(0), sample.vertical), (1, sample.horizontal)] {
+                guard let axis else { continue }
+                // Wheel zero-delta + zero-v120 is not a real notch. Finger and
+                // continuous zero-delta is meaningful (emits axis_stop).
+                if sample.source == .wheel && axis.value == 0 && axis.value120 == 0 { continue }
                 var r = record(
-                    kind: .scrollWheel, snapshot: snapshot, timeMsec: timeMsec,
+                    kind: .scrollWheel, snapshot: snapshot, timestampNs: time,
                     x: snapshot.cursorX, y: snapshot.cursorY)
-                r.data0 = delta.bitPattern
-                r.data1 = UInt64(UInt32(bitPattern: value120))
+                r.data0 = axis.value.bitPattern
+                r.data1 = UInt64(UInt32(bitPattern: axis.value120))
                 r.data2 = orientation
-                r.data3 = source
+                r.data3 = sample.source.rawValue
                 batch.records.append(r)
             }
             batch.needsPointerFrame = !batch.records.isEmpty
 
-        case LIBINPUT_EVENT_TOUCH_DOWN, LIBINPUT_EVENT_TOUCH_MOTION:
-            guard let touch = unsafe libinput_event_get_touch_event(event), let space = touchSpace,
-                space.width > 0, space.height > 0
-            else { return batch }
-            let x =
-                unsafe space.x
-                + libinput_event_touch_get_x_transformed(touch, space.width)
-            let y =
-                unsafe space.y
-                + libinput_event_touch_get_y_transformed(touch, space.height)
+        case .touchDown(let slot, let x, let y), .touchMotion(let slot, let x, let y):
+            guard let space = touchSpace, space.width > 0, space.height > 0 else { return batch }
+            let isDown = if case .touchDown = input.event { true } else { false }
             var r = record(
-                kind: type == LIBINPUT_EVENT_TOUCH_DOWN ? .touchDown : .touchMotion,
-                snapshot: snapshot, timeMsec: unsafe libinput_event_touch_get_time(touch), x: x,
-                y: y)
-            r.data0 = UInt64(UInt32(bitPattern: unsafe libinput_event_touch_get_seat_slot(touch)))
+                kind: isDown ? .touchDown : .touchMotion, snapshot: snapshot, timestampNs: time,
+                x: space.x + x * Double(space.width), y: space.y + y * Double(space.height))
+            r.data0 = UInt64(UInt32(bitPattern: slot))
             batch.records.append(r)
 
-        case LIBINPUT_EVENT_TOUCH_UP:
-            guard let touch = unsafe libinput_event_get_touch_event(event) else { return batch }
+        case .touchUp(let slot):
             var r = record(
-                kind: .touchUp, snapshot: snapshot,
-                timeMsec: unsafe libinput_event_touch_get_time(touch),
+                kind: .touchUp, snapshot: snapshot, timestampNs: time,
                 x: snapshot.cursorX, y: snapshot.cursorY)
-            r.data0 = UInt64(UInt32(bitPattern: unsafe libinput_event_touch_get_seat_slot(touch)))
+            r.data0 = UInt64(UInt32(bitPattern: slot))
             batch.records.append(r)
 
-        case LIBINPUT_EVENT_TOUCH_CANCEL:
+        case .touchCancel:
             batch.records.append(
                 record(
-                    kind: .touchCancel, snapshot: snapshot,
-                    timeMsec: 0, x: snapshot.cursorX, y: snapshot.cursorY))
+                    kind: .touchCancel, snapshot: snapshot, timestampNs: time,
+                    x: snapshot.cursorX, y: snapshot.cursorY))
 
-        case LIBINPUT_EVENT_TOUCH_FRAME:
+        case .touchFrame:
             batch.records.append(
                 record(
-                    kind: .touchFrame, snapshot: snapshot,
-                    timeMsec: 0, x: snapshot.cursorX, y: snapshot.cursorY))
+                    kind: .touchFrame, snapshot: snapshot, timestampNs: time,
+                    x: snapshot.cursorX, y: snapshot.cursorY))
 
-        default:
+        case .added, .removed, .gesture, .tablet:
             break
         }
         return batch

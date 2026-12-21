@@ -163,9 +163,9 @@ verification below.
    Every display on the seat lights, each GPU renders its own displays,
    and a GPU without one sleeps. Keep physical cases open where the
    hardware is unavailable.
-9. Complete desktop concurrency Phases 4 and 5. Bound input acquisition,
-   qualify the cursor plane independently of frame recording and repeat
-   the software fallback checks.
+9. Complete desktop concurrency Phase 5. Phase 4 bounds input
+   acquisition. Qualify the cursor plane independently of frame recording
+   and repeat the software fallback checks.
 10. Complete render concurrency Phases 4 through 7 in order.
     - Open Phase 4 with Swift Vulkan Phase 5 on the copy into a display
       without a GPU.

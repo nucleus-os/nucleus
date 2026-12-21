@@ -39,8 +39,9 @@ import WaylandServerDispatch
     // queued job, and reads the manager's input then.
     private let manager: VirtualKeyboardManager
     private var hasKeymap = false
-    private var pressedKeys: Set<UInt32> = []
-    private var retired = false
+    /// The keyboard as a device of the seat, which keeps the keys it holds;
+    /// nil once it retires, or while the seat has no input.
+    private var device: InputDeviceID?
 
     init(
         resource: WaylandResourceHandle<ZwpVirtualKeyboardV1Server>,
@@ -48,6 +49,7 @@ import WaylandServerDispatch
     ) {
         self.resource = resource
         self.manager = manager
+        device = manager.input?.inputBoundary.addVirtual()
     }
 
     isolated deinit { retire() }
@@ -73,7 +75,8 @@ import WaylandServerDispatch
                 fd, reserving: Int(size) + PreparedKeymap.maximumSize,
                 work: { PreparedKeymap.read(descriptor: $0, size: size) },
                 finish: { [weak self, weak input] handle, map, storage in
-                    guard let self, !self.retired, let input, self.manager.input === input else {
+                    guard let self, self.device != nil, let input, self.manager.input === input
+                    else {
                         return
                     }
                     guard input.model.sessionLockGate.generation == generation else {
@@ -100,16 +103,16 @@ import WaylandServerDispatch
         state: UInt32
     ) {
         guard requireKeymap(request) else { return }
-        switch state {
-        case 0:
-            pressedKeys.remove(key)
-            dispatchKey(key, pressed: false, time: time)
-        case 1:
-            pressedKeys.insert(key)
-            dispatchKey(key, pressed: true, time: time)
-        default:
+        guard state <= 1 else {
             request.postError(code: 0, message: "invalid virtual-keyboard key state")
+            return
         }
+        // Only the seat's own transitions reach clients: a key another
+        // keyboard already holds is not pressed again.
+        guard let device, let input = manager.input,
+            input.inputBoundary.key(key, pressed: state == 1, from: device)
+        else { return }
+        dispatchKey(key, pressed: state == 1, time: time)
     }
 
     func modifiers(
@@ -151,18 +154,18 @@ import WaylandServerDispatch
             x: dispatch.cursorX,
             y: dispatch.cursorY)
         event.data0 = UInt64(key)
-        event.data2 = UInt64.max
         _ = dispatch.dispatch(event, location: .annotatedSession)
     }
 
+    /// Release the keys only this keyboard held, and leave the seat.
     private func retire() {
-        guard !retired else { return }
-        retired = true
+        guard let device else { return }
+        self.device = nil
+        guard let release = manager.input?.inputBoundary.remove(device) else { return }
         let now = UInt32(truncatingIfNeeded: InputDispatch.monotonicNowNs() / 1_000_000)
-        for key in pressedKeys.sorted() {
+        for key in release.keys {
             dispatchKey(key, pressed: false, time: now)
         }
-        pressedKeys.removeAll(keepingCapacity: false)
     }
 }
 
@@ -227,9 +230,10 @@ import WaylandServerDispatch
     // queued job, and reads the manager's input then.
     private let manager: VirtualPointerManager
     private weak var output: WlOutput?
-    private var pressedButtons: Set<UInt32> = []
     private var currentAxisSource: UInt32 = 0
-    private var retired = false
+    /// The pointer as a device of the seat, which keeps the buttons it
+    /// holds; nil once it retires, or while the seat has no input.
+    private var device: InputDeviceID?
 
     init(
         resource: WaylandResourceHandle<ZwlrVirtualPointerV1Server>,
@@ -239,6 +243,7 @@ import WaylandServerDispatch
         self.resource = resource
         self.manager = manager
         self.output = output
+        device = manager.input?.inputBoundary.addVirtual()
     }
 
     isolated deinit { retire() }
@@ -302,17 +307,13 @@ import WaylandServerDispatch
         button: UInt32,
         state: WlPointerButtonState
     ) {
-        let pressed: Bool
-        switch state.rawValue {
-        case 0:
-            pressed = false
-            pressedButtons.remove(button)
-        case 1:
-            pressed = true
-            pressedButtons.insert(button)
-        default:
-            return
-        }
+        guard state.rawValue <= 1 else { return }
+        let pressed = state.rawValue == 1
+        // Only the seat's own transitions reach clients: a button another
+        // pointer already holds is not pressed again.
+        guard let device, let input = manager.input,
+            input.inputBoundary.button(button, pressed: pressed, from: device)
+        else { return }
         dispatchButton(button, pressed: pressed, time: time)
     }
 
@@ -436,13 +437,14 @@ import WaylandServerDispatch
             maxY: Double(rect.y + max(1, rect.height) - 1))
     }
 
+    /// Release the buttons only this pointer held, and leave the seat.
     private func retire() {
-        guard !retired else { return }
-        retired = true
+        guard let device else { return }
+        self.device = nil
+        guard let release = manager.input?.inputBoundary.remove(device) else { return }
         let now = UInt32(truncatingIfNeeded: InputDispatch.monotonicNowNs() / 1_000_000)
-        for button in pressedButtons.sorted() {
+        for button in release.buttons {
             dispatchButton(button, pressed: false, time: now)
         }
-        pressedButtons.removeAll(keepingCapacity: false)
     }
 }

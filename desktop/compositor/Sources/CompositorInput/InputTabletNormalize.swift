@@ -1,6 +1,6 @@
 import CompositorInputC
 
-package struct TabletDeviceID: Hashable, Comparable {
+package struct TabletDeviceID: Hashable, Comparable, Sendable {
     package let rawValue: UInt64
 
     package init(rawValue: UInt64) {
@@ -13,7 +13,7 @@ package struct TabletDeviceID: Hashable, Comparable {
     }
 }
 
-package struct TabletToolID: Hashable, Comparable {
+package struct TabletToolID: Hashable, Comparable, Sendable {
     package let rawValue: UInt64
 
     package init(rawValue: UInt64) {
@@ -26,7 +26,7 @@ package struct TabletToolID: Hashable, Comparable {
     }
 }
 
-package struct TabletDeviceDescriptor: Equatable {
+package struct TabletDeviceDescriptor: Equatable, Sendable {
     package let id: TabletDeviceID
     package let groupID: UInt64
     package let name: String
@@ -47,7 +47,7 @@ package struct TabletDeviceDescriptor: Equatable {
     }
 }
 
-package enum TabletToolKind: Equatable {
+package enum TabletToolKind: Equatable, Sendable {
     case pen
     case eraser
     case brush
@@ -58,7 +58,7 @@ package enum TabletToolKind: Equatable {
     case lens
 }
 
-package struct TabletToolCapabilities: OptionSet, Equatable {
+package struct TabletToolCapabilities: OptionSet, Equatable, Sendable {
     package let rawValue: UInt8
 
     package init(rawValue: UInt8) {
@@ -73,7 +73,7 @@ package struct TabletToolCapabilities: OptionSet, Equatable {
     package static let wheel = Self(rawValue: 1 << 5)
 }
 
-package struct TabletToolDescriptor: Equatable {
+package struct TabletToolDescriptor: Equatable, Sendable {
     package let id: TabletToolID
     package let kind: TabletToolKind
     package let serial: UInt64
@@ -92,7 +92,7 @@ package struct TabletToolDescriptor: Equatable {
     }
 }
 
-package struct TabletAxes: Equatable {
+package struct TabletAxes: Equatable, Sendable {
     package var x: Double?
     package var y: Double?
     package var pressure: Double?
@@ -128,7 +128,7 @@ package struct TabletAxes: Equatable {
     }
 }
 
-package struct TabletPadGroupDescriptor: Equatable {
+package struct TabletPadGroupDescriptor: Equatable, Sendable {
     package let index: UInt32
     package let modeCount: UInt32
     package let buttons: [UInt32]
@@ -137,7 +137,7 @@ package struct TabletPadGroupDescriptor: Equatable {
     package let dials: [UInt32]
 }
 
-package struct TabletPadDescriptor: Equatable {
+package struct TabletPadDescriptor: Equatable, Sendable {
     package let device: TabletDeviceDescriptor
     package let buttonCount: UInt32
     package let ringCount: UInt32
@@ -146,12 +146,14 @@ package struct TabletPadDescriptor: Equatable {
     package let groups: [TabletPadGroupDescriptor]
 }
 
-package enum TabletPadControlSource: Equatable {
+package enum TabletPadControlSource: Equatable, Sendable {
     case finger
     case unknown
 }
 
-enum TabletInputSample: Equatable {
+/// A tablet tool or pad event as its device reports it. A tool's position
+/// is a fraction of the tablet's extent until the seat maps it.
+package enum TabletInputSample: Equatable, Sendable {
     case proximity(
         deviceID: TabletDeviceID,
         tool: TabletToolDescriptor,
@@ -206,6 +208,16 @@ enum TabletInputSample: Equatable {
         deltaV120: Int32,
         group: UInt32,
         mode: UInt32)
+
+    var timestampNs: UInt64 {
+        switch self {
+        case .proximity(_, _, let timestampNs, _, _), .axes(_, _, let timestampNs, _),
+            .tip(_, _, let timestampNs, _, _), .toolButton(_, _, let timestampNs, _, _, _),
+            .padButton(_, let timestampNs, _, _, _, _), .padRing(_, let timestampNs, _, _, _, _, _),
+            .padStrip(_, let timestampNs, _, _, _, _, _), .padDial(_, let timestampNs, _, _, _, _):
+            return timestampNs
+        }
+    }
 }
 
 package enum NormalizedTabletEvent: Equatable {
@@ -280,6 +292,37 @@ package struct TabletCoordinateSpace {
     let y: Double
     let width: UInt32
     let height: UInt32
+
+    /// The event with its tool's position, a fraction of the tablet's
+    /// extent, placed in `space`; without a position when there is no space.
+    static func place(
+        _ event: NormalizedTabletEvent, in space: TabletCoordinateSpace?
+    ) -> NormalizedTabletEvent {
+        func placed(_ axes: TabletAxes) -> TabletAxes {
+            var axes = axes
+            axes.x = space.flatMap { space in axes.x.map { space.x + $0 * Double(space.width) } }
+            axes.y = space.flatMap { space in axes.y.map { space.y + $0 * Double(space.height) } }
+            return axes
+        }
+        switch event {
+        case .proximityIn(let deviceID, let tool, let timestampNs, let axes):
+            return .proximityIn(
+                deviceID: deviceID, tool: tool, timestampNs: timestampNs, axes: placed(axes))
+        case .axes(let deviceID, let toolID, let timestampNs, let axes):
+            return .axes(
+                deviceID: deviceID, toolID: toolID, timestampNs: timestampNs, axes: placed(axes))
+        case .tip(let deviceID, let toolID, let timestampNs, let down, let axes):
+            return .tip(
+                deviceID: deviceID, toolID: toolID, timestampNs: timestampNs, down: down,
+                axes: placed(axes))
+        case .toolButton(let deviceID, let toolID, let timestampNs, let button, let down, let axes):
+            return .toolButton(
+                deviceID: deviceID, toolID: toolID, timestampNs: timestampNs, button: button,
+                down: down, axes: placed(axes))
+        case .proximityOut, .padButton, .padRing, .padStrip, .padDial:
+            return event
+        }
+    }
 }
 
 struct TabletSequenceNormalizer {
@@ -431,15 +474,14 @@ struct TabletSequenceNormalizer {
 }
 
 enum InputTabletNormalize {
+    /// Describe a tablet the source numbers `id`, in the group it numbers
+    /// `groupID`.
     @unsafe static func deviceDescriptor(
-        _ device: OpaquePointer
+        _ device: OpaquePointer, id: TabletDeviceID, groupID: UInt64
     ) -> TabletDeviceDescriptor {
-        let id = unsafe pointerIdentity(device)
-        let group = unsafe libinput_device_get_device_group(device)
-        let groupID = unsafe pointerIdentity(group) ?? id
         let sysname = unsafe String(cString: libinput_device_get_sysname(device))
         return TabletDeviceDescriptor(
-            id: TabletDeviceID(rawValue: id),
+            id: id,
             groupID: groupID,
             name: unsafe String(cString: libinput_device_get_name(device)),
             vendorID: unsafe libinput_device_get_id_vendor(device),
@@ -447,8 +489,9 @@ enum InputTabletNormalize {
             path: "/dev/input/\(sysname)")
     }
 
-    @unsafe static func padDescriptor(_ device: OpaquePointer) -> TabletPadDescriptor {
-        let descriptor = unsafe deviceDescriptor(device)
+    @unsafe static func padDescriptor(
+        _ device: OpaquePointer, descriptor: TabletDeviceDescriptor
+    ) -> TabletPadDescriptor {
         let buttonCount = UInt32(max(0, unsafe libinput_device_tablet_pad_get_num_buttons(device)))
         let ringCount = UInt32(max(0, unsafe libinput_device_tablet_pad_get_num_rings(device)))
         let stripCount = UInt32(max(0, unsafe libinput_device_tablet_pad_get_num_strips(device)))
@@ -480,13 +523,16 @@ enum InputTabletNormalize {
             stripCount: stripCount, dialCount: dialCount, groups: groups)
     }
 
+    /// Read a tablet event of `deviceID`, the source's number for its
+    /// device, naming its tool by the number `toolID` gives it; nil for
+    /// another kind of event. A tool's position is a fraction of the
+    /// tablet's extent.
     @unsafe static func translate(
         _ event: OpaquePointer,
-        coordinateSpace: TabletCoordinateSpace?
+        deviceID: TabletDeviceID,
+        toolID: (OpaquePointer) -> TabletToolID
     ) -> TabletInputSample? {
         let type = unsafe libinput_event_get_type(event)
-        guard let device = unsafe libinput_event_get_device(event) else { return nil }
-        let deviceID = unsafe deviceDescriptor(device).id
 
         switch type {
         case LIBINPUT_EVENT_TABLET_TOOL_AXIS,
@@ -496,9 +542,9 @@ enum InputTabletNormalize {
             guard let toolEvent = unsafe libinput_event_get_tablet_tool_event(event),
                 let tool = unsafe libinput_event_tablet_tool_get_tool(toolEvent)
             else { return nil }
-            let toolID = TabletToolID(rawValue: unsafe pointerIdentity(tool))
+            let toolID = unsafe toolID(tool)
             let time = unsafe libinput_event_tablet_tool_get_time_usec(toolEvent) &* 1_000
-            let axes = unsafe axes(toolEvent, coordinateSpace: coordinateSpace)
+            let axes = unsafe axes(toolEvent)
             switch type {
             case LIBINPUT_EVENT_TABLET_TOOL_PROXIMITY:
                 return unsafe .proximity(
@@ -586,24 +632,15 @@ enum InputTabletNormalize {
             capabilities: capabilities)
     }
 
-    @unsafe private static func axes(
-        _ event: OpaquePointer,
-        coordinateSpace: TabletCoordinateSpace?
-    ) -> TabletAxes {
+    @unsafe private static func axes(_ event: OpaquePointer) -> TabletAxes {
         var result = TabletAxes()
-        if unsafe libinput_event_tablet_tool_x_has_changed(event) != 0,
-            let coordinateSpace
-        {
-            result.x =
-                unsafe coordinateSpace.x
-                + libinput_event_tablet_tool_get_x_transformed(event, coordinateSpace.width)
+        // The transform is linear in the extent it maps to, so a unit extent
+        // gives the fraction any layout's extent scales.
+        if unsafe libinput_event_tablet_tool_x_has_changed(event) != 0 {
+            result.x = unsafe libinput_event_tablet_tool_get_x_transformed(event, 1)
         }
-        if unsafe libinput_event_tablet_tool_y_has_changed(event) != 0,
-            let coordinateSpace
-        {
-            result.y =
-                unsafe coordinateSpace.y
-                + libinput_event_tablet_tool_get_y_transformed(event, coordinateSpace.height)
+        if unsafe libinput_event_tablet_tool_y_has_changed(event) != 0 {
+            result.y = unsafe libinput_event_tablet_tool_get_y_transformed(event, 1)
         }
         if unsafe libinput_event_tablet_tool_pressure_has_changed(event) != 0 {
             result.pressure = unsafe libinput_event_tablet_tool_get_pressure(event)
@@ -629,15 +666,6 @@ enum InputTabletNormalize {
                 libinput_event_tablet_tool_get_wheel_delta_discrete(event))
         }
         return result
-    }
-
-    @unsafe private static func pointerIdentity(_ pointer: OpaquePointer) -> UInt64 {
-        unsafe UInt64(UInt(bitPattern: UnsafeRawPointer(pointer)))
-    }
-
-    @unsafe private static func pointerIdentity(_ pointer: OpaquePointer?) -> UInt64? {
-        guard let pointer = unsafe pointer else { return nil }
-        return unsafe pointerIdentity(pointer)
     }
 
     @unsafe private static func modeGroupIndex(

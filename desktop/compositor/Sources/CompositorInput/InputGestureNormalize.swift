@@ -1,7 +1,8 @@
 import CompositorInputC
-import CompositorServerTypes
+package import CompositorServerTypes
 
-enum GestureInputSample: Equatable {
+/// A gesture event as its device reports it.
+package enum GestureInputSample: Equatable, Sendable {
     case began(
         deviceID: NormalizedGestureDeviceID,
         kind: NormalizedGestureKind,
@@ -174,15 +175,16 @@ struct GestureSequenceNormalizer {
 }
 
 enum InputGestureNormalize {
-    @unsafe static func translate(_ event: OpaquePointer) -> GestureInputSample? {
+    /// Read a gesture event of `deviceID`, the source's number for its
+    /// device; nil for another kind of event.
+    @unsafe static func translate(
+        _ event: OpaquePointer, deviceID: NormalizedGestureDeviceID
+    ) -> GestureInputSample? {
         let type = unsafe libinput_event_get_type(event)
         guard isGesture(type),
-            let gesture = unsafe libinput_event_get_gesture_event(event),
-            let device = unsafe libinput_event_get_device(event)
+            let gesture = unsafe libinput_event_get_gesture_event(event)
         else { return nil }
 
-        let deviceID = unsafe NormalizedGestureDeviceID(
-            rawValue: UInt64(UInt(bitPattern: UnsafeRawPointer(device))))
         let timestampNs = unsafe libinput_event_gesture_get_time_usec(gesture) &* 1_000
 
         switch type {

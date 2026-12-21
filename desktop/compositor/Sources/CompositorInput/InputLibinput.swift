@@ -135,6 +135,12 @@ import CompositorInputC
         unsafe libinput_suspend(handle)
     }
 
+    /// The type of the event `nextEvent` returns next, without taking it.
+    var nextEventType: libinput_event_type {
+        guard let handle = unsafe handle else { return LIBINPUT_EVENT_NONE }
+        return unsafe libinput_next_event_type(handle)
+    }
+
     /// Pop the next pending libinput event (caller must `libinput_event_destroy` it
     /// after extraction), or nil when the queue is empty.
     @unsafe func nextEvent() -> OpaquePointer? {

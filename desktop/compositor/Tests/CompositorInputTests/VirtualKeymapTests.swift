@@ -59,7 +59,7 @@ struct VirtualKeymapTests {
             #expect(PreparedKeymap.read(descriptor: raw, size: UInt32.max) == nil)
             return try #require(PreparedKeymap.read(descriptor: raw, size: size))
         }
-        keyboard.updateKey(evdevKeycode: 42, pressed: true, seatKeyCount: nil)
+        keyboard.updateKey(evdevKeycode: 42, pressed: true)
         #expect(!keyboard.pressedEvdevKeys().isEmpty)
         #expect(keyboard.installKeymap(map))
         #expect(keyboard.pressedEvdevKeys().isEmpty)

@@ -216,14 +216,10 @@ private func withOptionalCString<R>(
 
     // MARK: - state advancement
 
-    /// Apply a physical key transition. `seatKeyCount` (libinput's per-seat count
-    /// after the event) gates xkb updates to genuine first-press/last-release
-    /// transitions so a key held on two devices does not double-toggle.
-    package func updateKey(evdevKeycode: UInt32, pressed: Bool, seatKeyCount: UInt32?) {
-        if let count = seatKeyCount {
-            if pressed && count != 1 { return }
-            if !pressed && count != 0 { return }
-        }
+    /// Apply a seat key transition: the seat's input boundary passes only a
+    /// key's first press and last release among its devices, so a key held on
+    /// two devices does not toggle twice.
+    package func updateKey(evdevKeycode: UInt32, pressed: Bool) {
         if evdevKeycode < 128 {
             let mask: UInt128 = 1 << UInt128(evdevKeycode)
             if pressed { pressedKeysLow |= mask } else { pressedKeysLow &= ~mask }

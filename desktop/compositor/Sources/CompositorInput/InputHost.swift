@@ -1,9 +1,10 @@
 // InputHost — the Swift owner of the compositor's input devices: the libseat
-// session and the libinput context. It feeds every device event to the router's
-// InputDispatch, which owns the keymap and routing without needing a seat.
-// It is the input analog of XwaylandHost: the bring-up + reactor loop drive it
-// through ordinary Swift calls, and the reactor loop borrows its seat for
-// DRM-primary opens.
+// session and the libinput context. Its source acquires each device event as
+// an owned record, and its seat input interprets the records, a bounded
+// number each turn, into the router's InputDispatch, which owns the keymap and
+// routing without needing a seat. It is the input analog of XwaylandHost: the
+// bring-up + reactor loop drive it through ordinary Swift calls, and the
+// reactor loop borrows its seat for DRM-primary opens.
 //
 // Single-threaded on the compositor main actor; the loop handlers run on that
 // thread, so callback thunks assume isolation. The libinput restricted opens go
@@ -20,6 +21,9 @@ package import NucleusConfig
 /// transitions cross into the interaction router.
 @MainActor
 package protocol InputRouting: AnyObject {
+    /// The seat's account of what each of its devices holds, which its
+    /// physical and virtual input share.
+    var inputBoundary: SeatInputBoundary { get }
     func resumeSession() -> Bool
     func pauseSession() -> Bool
     func invalidateSerials()
@@ -45,49 +49,16 @@ package protocol InputRouting: AnyObject {
 
 @MainActor
 package final class InputHost {
-    private struct DeviceCapabilities: Equatable {
-        var pointer = false
-        var keyboard = false
-        var touch = false
-        var tabletTool = false
-        var tabletPad = false
-
-        static func | (lhs: Self, rhs: Self) -> Self {
-            Self(
-                pointer: lhs.pointer || rhs.pointer,
-                keyboard: lhs.keyboard || rhs.keyboard,
-                touch: lhs.touch || rhs.touch,
-                tabletTool: lhs.tabletTool || rhs.tabletTool,
-                tabletPad: lhs.tabletPad || rhs.tabletPad)
-        }
-    }
-
-    /// One live device: its capabilities, and a retained handle so a
-    /// configuration reload can re-apply settings to hardware that is already
-    /// connected. libinput hands out no device enumeration, so the only way to
-    /// revisit a device later is to have held a reference to it.
-    /// `@safe` because the record's whole job is to make the handle's lifetime
-    /// an invariant of `InputHost`: it is reffed on the way in, unreffed on
-    /// removal and on teardown, and never escapes. Individual uses of the
-    /// handle are still marked `unsafe` at their call sites.
-    @safe private struct DeviceRecord {
-        var capabilities: DeviceCapabilities
-        /// Retained with `libinput_device_ref`; released on removal.
-        var device: OpaquePointer
-    }
-
     let seat: SeatSession
     /// The udev seat whose input devices libinput takes.
     let seatName: String
     let dispatch: any InputRouting
-    private var libinput: LibinputBackend?
+    /// The seat's libinput events, as owned records.
+    private var source: InputSource?
+    private let seatInput: SeatInput
     /// DRM connector-hotplug monitor over libinput's udev context. Released before
-    /// the backend that owns that context (udev refcounting makes the order safe).
+    /// the source that owns that context (udev refcounting makes the order safe).
     private var drmHotplug: UdevMonitor?
-    private var devices: [NormalizedGestureDeviceID: DeviceRecord] = [:]
-    private var gestureNormalizer = GestureSequenceNormalizer()
-    private var tabletNormalizer = TabletSequenceNormalizer()
-    private var advertisedCapabilities = DeviceCapabilities()
     package private(set) var active = false
     /// Settings applied to every device on arrival and on reload. Defaults hold
     /// until the composition root loads a configuration file.
@@ -99,12 +70,14 @@ package final class InputHost {
         seat: SeatSession,
         seatName: String,
         dispatch: any InputRouting,
-        configuration: InputConfig
+        configuration: InputConfig,
+        limits: InputServiceLimits
     ) {
         self.seat = seat
         self.seatName = seatName
         self.dispatch = dispatch
         self.inputConfiguration = configuration
+        seatInput = SeatInput(routing: dispatch, limits: limits)
     }
 
     /// Open the libseat session feeding `dispatch`, for the udev seat
@@ -112,11 +85,13 @@ package final class InputHost {
     /// `waitForActivation` pumps the FD until it does. Returns nil if no
     /// libseat backend is available.
     package static func open(
-        seatName: String, dispatch: any InputRouting, configuration: InputConfig = .defaults
+        seatName: String, dispatch: any InputRouting, configuration: InputConfig = .defaults,
+        limits: InputServiceLimits = .standard
     ) -> InputHost? {
         guard let seat = SeatSession.open() else { return nil }
         let inputHost = InputHost(
-            seat: seat, seatName: seatName, dispatch: dispatch, configuration: configuration)
+            seat: seat, seatName: seatName, dispatch: dispatch, configuration: configuration,
+            limits: limits)
         seat.onEnable = { [weak inputHost] in inputHost?.handleSeatEnable() }
         seat.onDisable = { [weak inputHost] in inputHost?.handleSeatDisable() ?? true }
         return inputHost
@@ -143,26 +118,23 @@ package final class InputHost {
         }
         // Modifier keys, focus, or implicit grabs may have changed on the other VT.
         dispatch.invalidateSerials()
-        cancelGestureSequences()
-        cancelTabletSequences()
+        seatInput.forgetDevices()
         dispatch.resetSessionState()
         dispatch.sessionActivated()
-        // Resuming re-adds every device into libinput's queue. Nothing makes
-        // its descriptor readable for events already queued, so drain them
-        // now; otherwise the devices arrive with the next input event.
-        libinput?.resume()
-        drainLibinput()
+        // Resuming adds every device again into libinput's queue, which
+        // `inputWaits` reports: nothing makes the descriptor readable for
+        // events already queued.
+        source?.resume()
     }
 
     private func handleSeatDisable() -> Bool {
         active = false
         dispatch.invalidateSerials()
-        cancelGestureSequences()
-        cancelTabletSequences()
+        seatInput.forgetDevices()
         dispatch.resetSessionState()
         dispatch.sessionDeactivated()
         let canAcknowledge = dispatch.pauseSession()
-        libinput?.suspend()
+        source?.suspend()
         return canAcknowledge
     }
 
@@ -174,7 +146,7 @@ package final class InputHost {
     /// publish the keymap to the router seat. Returns false on libinput failure.
     package func startLibinput() -> Bool {
         guard let li = LibinputBackend.create(seat: seat, seatName: seatName) else { return false }
-        libinput = li
+        source = InputSource(backend: li, configuration: inputConfiguration)
         // The DRM connector-hotplug monitor shares libinput's udev context (one
         // netlink monitor filtered to the "drm" subsystem). Swift owns it now; the
         // reactor borrows its fd and drives `drainDrmHotplug` on readiness.
@@ -196,10 +168,7 @@ package final class InputHost {
     /// middle of a settings reload.
     package func updateInputConfiguration(_ configuration: InputConfig) {
         inputConfiguration = configuration
-        for record in devices.values {
-            unsafe InputDeviceConfiguration.apply(
-                configuration, to: record.device)
-        }
+        source?.configure(configuration)
         dispatch.updateKeyboardRepeat(configuration.keyboard)
     }
 
@@ -217,16 +186,8 @@ package final class InputHost {
             options: xkb.options)
     }
 
-    isolated deinit {
-        // libinput devices are retained so a reload can revisit them; release
-        // them with the host that holds them.
-        for record in devices.values {
-            _ = unsafe libinput_device_unref(record.device)
-        }
-    }
-
     package var seatFd: Int32 { seat.fd }
-    package var libinputFd: Int32 { libinput?.fd ?? -1 }
+    package var libinputFd: Int32 { source?.fileDescriptor ?? -1 }
     package var drmHotplugFd: Int32 { drmHotplug?.fd ?? -1 }
 
     package func dispatchSeat() { seat.dispatch() }
@@ -244,127 +205,21 @@ package final class InputHost {
         return sawDrm
     }
 
-    /// Drain the libinput event queue: translate each event to a wire record and run
-    /// it through the dispatch, applying any exit / VT-switch the dispatch returns.
-    package func drainLibinput() {
-        guard let li = libinput else { return }
-        li.dispatch()
-        while let event = unsafe li.nextEvent() {
-            if unsafe consumeDeviceLifecycle(event) {
-                unsafe libinput_event_destroy(event)
-                continue
-            }
-            if let sample = unsafe InputGestureNormalize.translate(event) {
-                let events = gestureNormalizer.normalize(sample)
-                unsafe libinput_event_destroy(event)
-                events.forEach { dispatch.dispatch($0) }
-                continue
-            }
-            if let sample = unsafe InputTabletNormalize.translate(
-                event, coordinateSpace: dispatch.tabletCoordinateSpace())
-            {
-                let events = tabletNormalizer.normalize(sample)
-                unsafe libinput_event_destroy(event)
-                events.forEach { dispatch.handle($0) }
-                continue
-            }
-            let snapshot = dispatch.currentSnapshot()
-            let scale = dispatch.scale(at: snapshot)
-            let touchSpace = dispatch.touchSpace()
-            let batch = unsafe InputEventNormalize.translate(
-                event, snapshot: snapshot, scale: scale, touchSpace: touchSpace)
-            unsafe libinput_event_destroy(event)
-            for record in batch.records {
-                guard dispatch.dispatchHID(record) else { return }
-            }
-            if batch.needsPointerFrame { dispatch.deliverPointerFrame() }
-        }
+    /// Read what the devices reported, when libinput's descriptor is readable.
+    package func readInput() { source?.read() }
+
+    /// Interpret up to a turn's input, applying any exit or VT switch it
+    /// asks for. Returns whether input still waits for another turn.
+    package func serveInput() -> Bool {
+        guard let source else { return false }
+        return seatInput.serve(source)
     }
 
-    /// Consume libinput's device inventory events before normal event
-    /// translation. Capabilities are an aggregate of live physical devices, not a
-    /// hard-coded promise made by the Wayland seat.
-    @unsafe private func consumeDeviceLifecycle(_ event: OpaquePointer) -> Bool {
-        let type = unsafe libinput_event_get_type(event)
-        guard type == LIBINPUT_EVENT_DEVICE_ADDED || type == LIBINPUT_EVENT_DEVICE_REMOVED,
-            let device = unsafe libinput_event_get_device(event)
-        else { return false }
-
-        let key = unsafe NormalizedGestureDeviceID(
-            rawValue: UInt64(UInt(bitPattern: UnsafeRawPointer(device))))
-        if type == LIBINPUT_EVENT_DEVICE_ADDED {
-            // Configure before the device is announced, so its first event is
-            // already produced under the user's settings.
-            unsafe InputDeviceConfiguration.apply(
-                inputConfiguration, to: device)
-            _ = unsafe libinput_device_ref(device)
-            unsafe devices[key] = DeviceRecord(
-                capabilities: DeviceCapabilities(
-                    pointer: unsafe libinput_device_has_capability(
-                        device, LIBINPUT_DEVICE_CAP_POINTER) != 0,
-                    keyboard: unsafe libinput_device_has_capability(
-                        device, LIBINPUT_DEVICE_CAP_KEYBOARD) != 0,
-                    touch: unsafe libinput_device_has_capability(
-                        device, LIBINPUT_DEVICE_CAP_TOUCH) != 0,
-                    tabletTool: unsafe libinput_device_has_capability(
-                        device, LIBINPUT_DEVICE_CAP_TABLET_TOOL) != 0,
-                    tabletPad: unsafe libinput_device_has_capability(
-                        device, LIBINPUT_DEVICE_CAP_TABLET_PAD) != 0),
-                device: device)
-            if let record = devices[key] {
-                NucleusLogger(subsystem: "input").info(
-                    "added \(unsafe String(cString: libinput_device_get_name(device))) "
-                        + "keyboard=\(record.capabilities.keyboard) "
-                        + "pointer=\(record.capabilities.pointer) touch=\(record.capabilities.touch)"
-                )
-            }
-            let tabletDescriptor = unsafe InputTabletNormalize.deviceDescriptor(device)
-            if devices[key]?.capabilities.tabletTool == true {
-                dispatch.addTablet(tabletDescriptor)
-            }
-            if devices[key]?.capabilities.tabletPad == true {
-                dispatch.addPad(
-                    unsafe InputTabletNormalize.padDescriptor(device))
-            }
-        } else {
-            if let cancellation = gestureNormalizer.deviceRemoved(key) {
-                dispatch.dispatch(cancellation)
-            }
-            let tabletID = TabletDeviceID(rawValue: key.rawValue)
-            tabletNormalizer.deviceRemoved(tabletID).forEach {
-                dispatch.handle($0)
-            }
-            dispatch.removeDevice(tabletID)
-            if let record = devices.removeValue(forKey: key) {
-                _ = unsafe libinput_device_unref(record.device)
-            }
-        }
-
-        let next = devices.values.reduce(DeviceCapabilities()) {
-            $0 | $1.capabilities
-        }
-        guard next != advertisedCapabilities else { return true }
-        if (advertisedCapabilities.pointer && !next.pointer)
-            || (advertisedCapabilities.keyboard && !next.keyboard)
-            || (advertisedCapabilities.touch && !next.touch)
-        {
-            // Clear focus, implicit grabs, pressed keys, and active touches before
-            // withdrawing the corresponding capability.
-            dispatch.resetSessionState()
-        }
-        advertisedCapabilities = next
-        dispatch.updateCapabilities(
-            pointer: next.pointer, keyboard: next.keyboard, touch: next.touch)
-        return true
-    }
-
-    fileprivate func cancelGestureSequences() {
-        gestureNormalizer.cancelAll().forEach { dispatch.dispatch($0) }
-    }
-
-    fileprivate func cancelTabletSequences() {
-        tabletNormalizer.cancelAll().forEach { dispatch.handle($0) }
-        dispatch.cancelTablets()
+    /// Whether input waits that the next turn should serve without waiting
+    /// for the descriptor: records left over, or events libinput read or
+    /// added itself, as it adds every device when the session resumes.
+    package var inputWaits: Bool {
+        seatInput.holdsRecords || source?.holdsEvents == true
     }
 
     // Seat-mediated device opens for the DRM backend.

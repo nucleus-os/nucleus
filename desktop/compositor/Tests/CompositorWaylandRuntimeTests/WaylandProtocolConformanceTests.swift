@@ -247,7 +247,7 @@ struct WaylandProtocolConformanceTests {
         }
         let fd = source.withBorrowedDescriptor { dup($0.rawValue) }
         try #require(fd >= 0)
-        keyboard.updateKey(evdevKeycode: 42, pressed: true, seatKeyCount: nil)
+        keyboard.updateKey(evdevKeycode: 42, pressed: true)
         var request = WireBuilder()
         request.message(object: 5, opcode: 0) {
             $0.uint(1)
@@ -275,6 +275,80 @@ struct WaylandProtocolConformanceTests {
             #expect(error.objectID == 5)
             #expect(error.code == ZwpVirtualKeyboardV1Error.noKeymap.rawValue)
         }
+    }
+
+    /// Two virtual keyboards are two devices of one seat: a key both hold is
+    /// pressed once, and is released only when the last lets go, here by
+    /// going away.
+    @Test func aKeyHeldOnTwoVirtualKeyboardsIsReleasedByTheLast() async throws {
+        let author = WindowSceneAuthor(commitSinkFactory: { InMemoryCommitSink() })
+        let graph = WaylandTestGraph()
+        let runtime = try #require(graph.routerRuntime(author: author))
+        let keyboard = try #require(XkbKeyboard())
+        graph.host.attach(input: InputDispatch(xkb: keyboard, graph: runtime))
+        let trusted = try #require(
+            WaylandTestClient(
+                display: runtime.router.display,
+                adoptServerEndpoint: { (endpoint: consuming WaylandOwnedFileDescriptor) in
+                    graph.host.installTrustedSyntheticInputClient(fileDescriptor: endpoint.take())
+                }))
+        let globals = trusted.globals()
+        var setup = WireBuilder()
+        try bind(&setup, "wl_seat", 3, globals)
+        try bind(&setup, "zwp_virtual_keyboard_manager_v1", 4, globals)
+        for id: UInt32 in [5, 6] {
+            setup.message(object: 4, opcode: 0) {
+                $0.object(3)
+                $0.newId(id)
+            }
+        }
+        try #require(trusted.send(setup))
+        trusted.pump()
+        for id: UInt32 in [5, 6] {
+            guard let source = keyboard.duplicateKeymapDescriptor() else {
+                Issue.record("missing keymap")
+                return
+            }
+            let fd = source.withBorrowedDescriptor { dup($0.rawValue) }
+            try #require(fd >= 0)
+            var keymap = WireBuilder()
+            keymap.message(object: id, opcode: 0) {
+                $0.uint(1)
+                $0.uint(keyboard.keymapSize)
+            }
+            try trusted.send(keymap, fds: OwnedTestFD(fd))
+            trusted.pump(1)
+            try await trusted.settleStorage()
+            trusted.pump()
+        }
+
+        let keyA: UInt32 = 30
+        func send(_ build: (inout WireBuilder) -> Void) throws {
+            var request = WireBuilder()
+            build(&request)
+            try #require(trusted.send(request))
+            trusted.pump()
+        }
+        func press(_ id: UInt32, _ pressed: Bool) throws {
+            try send {
+                $0.message(object: id, opcode: 1) {
+                    $0.uint(0)
+                    $0.uint(keyA)
+                    $0.uint(pressed ? 1 : 0)
+                }
+            }
+        }
+        try press(5, true)
+        try press(6, true)
+        #expect(keyboard.pressedEvdevKeys() == [keyA])
+        try press(5, false)
+        #expect(keyboard.pressedEvdevKeys() == [keyA])
+        try press(5, true)
+        try send { $0.message(object: 5, opcode: 3) { _ in } }
+        #expect(keyboard.pressedEvdevKeys() == [keyA])
+        try send { $0.message(object: 6, opcode: 3) { _ in } }
+        #expect(keyboard.pressedEvdevKeys().isEmpty)
+        #expect(WireError.first(trusted.drainEvents()) == nil)
     }
 
     @Test func syntheticInputGlobalsAreVisibleOnlyOnTheSupervisorCapability() throws {

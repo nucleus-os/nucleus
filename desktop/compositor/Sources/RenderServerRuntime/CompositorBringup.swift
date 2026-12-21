@@ -124,15 +124,17 @@ extension CompositorRuntime {
                 + "\(desktop.server.layout.displays.count) output(s)")
         desktop.wayland.publishKeymap()
 
-        // Build and drain the initial libinput inventory before publishing the
+        // Build and serve the initial libinput inventory before publishing the
         // Wayland socket. Otherwise an autostart client can bind wl_seat while it
         // still advertises zero capabilities and trigger missing_capability before
-        // the first reactor turn processes DEVICE_ADDED.
+        // the first reactor turn processes DEVICE_ADDED. Nothing reads the
+        // devices again meanwhile, so the turns end.
         guard desktop.wayland.startLibinput() else {
             logRuntime("session: failed to start Swift-owned libinput")
             return false
         }
-        desktop.wayland.drainLibinput()
+        desktop.wayland.readInput()
+        while desktop.wayland.serveInput() {}
 
         guard desktop.wayland.addSocket() else {
             logRuntime("router add_socket failed; no Wayland socket available")

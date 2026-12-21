@@ -457,8 +457,14 @@ Transactions match the window and its configure serial or X11 content size.
 Destroying a window cancels its waiting transaction.
 
 - `CompositorInput` owns libseat, libinput, device settings and XKB.
-  It drains native events in order and passes normalized values to the
-  router. Seat transitions invalidate input serials, cancel gestures and
+  Its input source acquires each libinput event as an owned record with a
+  sequence, a monotonic timestamp and a device number it never reuses,
+  into a bounded queue. The main actor serves a bounded number of records
+  each reactor turn, before client requests, and interprets each against
+  the pointer, the output scale and the layout as they are then. The
+  seat's input boundary records what each physical and virtual device
+  holds, so only a key's or button's first press and last release reach
+  clients. Seat transitions invalidate input serials, cancel gestures and
   reset focus before subsequent device events.
 - `CompositorXwayland` owns the X server process, XCB, X11
   properties, selection transfers and the X window manager. The Wayland

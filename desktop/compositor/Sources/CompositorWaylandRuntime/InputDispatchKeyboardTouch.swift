@@ -221,9 +221,7 @@ extension InputDispatch {
         guard isKey(event.kind) else { return }
         let keycode = UInt32(truncatingIfNeeded: event.data0)
         let pressed = event.kind == .keyDown
-        let seatKeyCount: UInt32? =
-            event.data2 == UInt64.max ? nil : UInt32(truncatingIfNeeded: event.data2)
-        xkb.updateKey(evdevKeycode: keycode, pressed: pressed, seatKeyCount: seatKeyCount)
+        xkb.updateKey(evdevKeycode: keycode, pressed: pressed)
         event.flags = xkb.flagsRaw()
         streamFlags = event.flags
     }

@@ -62,11 +62,16 @@ extension WaylandRuntime {
     /// keymap is built exactly once, before any client can bind a keyboard.
     /// Open the udev seat `seatName` and wait until it is active: libinput
     /// takes that seat's input devices, and display devices open through it.
-    package func openSeat(_ seatName: String, configuration: InputConfig = .defaults) -> Bool {
+    /// `limits` bound the input queue and what each turn of the loop serves.
+    package func openSeat(
+        _ seatName: String, configuration: InputConfig = .defaults,
+        limits: InputServiceLimits = .standard
+    ) -> Bool {
         guard host.input != nil || configureInput(configuration),
             let dispatch = host.input,
             let inputHost = InputHost.open(
-                seatName: seatName, dispatch: dispatch, configuration: configuration)
+                seatName: seatName, dispatch: dispatch, configuration: configuration,
+                limits: limits)
         else { return false }
         host.attach(inputHost: inputHost)
         inputHost.waitForActivation()
@@ -126,7 +131,13 @@ extension WaylandRuntime {
     package func dispatchSeat() { host.inputHost?.dispatchSeat() }
     package var drmHotplugFileDescriptor: Int32 { host.inputHost?.drmHotplugFd ?? -1 }
     package func drainDrmHotplug() -> Bool { host.inputHost?.drainDrmHotplug() ?? false }
-    package func drainLibinput() { host.inputHost?.drainLibinput() }
+    /// Read what the input devices reported, when their descriptor is readable.
+    package func readInput() { host.inputHost?.readInput() }
+    /// Interpret up to a turn's input. Returns whether input still waits.
+    package func serveInput() -> Bool { host.inputHost?.serveInput() ?? false }
+    /// Whether input waits that the next turn serves without waiting for the
+    /// input descriptor.
+    package var inputWaits: Bool { host.inputHost?.inputWaits ?? false }
 
     /// The seat's device operations, for a DRM node opened through it. Nil
     /// until the seat opens.

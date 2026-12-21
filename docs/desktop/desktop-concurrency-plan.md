@@ -1,9 +1,8 @@
 # Desktop concurrency and scheduling
 
 Status: active. The [ownership audit](../architecture/system-architecture-qualification.md#post-split-sdk-audit) is complete.
-Phases 1 through 3 and [client isolation](../graphics/render-benchmarking.md#client-isolation-and-frame-timing)
-are complete. [Render concurrency Phase 3](../graphics/render-concurrency-and-presentation-pipeline-plan.md#phase-3-gate),
-which Phase 4 waited on, is complete. Preserve the [baseline](desktop-handoff-qualification.md)
+Phases 1 through 4 and [client isolation](../graphics/render-benchmarking.md#client-isolation-and-frame-timing)
+are complete. Phase 5 is next. Preserve the [baseline](desktop-handoff-qualification.md)
 and extend the handoff checks with each migration.
 The [execution order](../README.md#compositor-responsiveness-and-display-correctness)
 interleaves this plan with rendering. Complete
@@ -214,7 +213,7 @@ Keep normalization that depends on layout, pointer position or focus with
 the interaction owner. Reconcile physical, virtual and tablet input at
 one ordered seat boundary. Never forward raw libinput pointers.
 
-Replace the current drain-to-empty loop with bounded turns. If libinput
+Replace the drain-to-empty loop with bounded turns. If libinput
 already holds events at the turn boundary, arrange another turn without
 waiting for new kernel readiness. Start with acquisition on the compositor
 reactor. Move the source to its own reactor only if acquisition still misses
@@ -241,6 +240,29 @@ the ordered client observations against an uncoalesced reference. Exercise
 overflow and recovery with tiny queues. Verify no stuck input, lost relative
 movement in admitted batches, duplicate activation or input to a revoked
 surface. Record the acquisition placement decision and its measured cost.
+
+**Complete.** The input source owns the libinput context, its dispatch
+and every native event. It acquires owned records with a sequence, a
+monotonic timestamp and a device number it never reuses, into a bounded
+queue that holds places for transitions, and stops when the next event does
+not fit, leaving it to libinput. The main actor serves a bounded number of
+records each reactor turn, before client requests, and takes the next turn
+at once while input waits. Interpretation reads the pointer, output scale
+and touch and tablet extents when it serves a record. The seat's input
+boundary, which virtual keyboards and pointers share, passes only a key's or
+button's first press and last release, releases what a removed device
+alone held and forgets libinput's devices when the session pauses. Nothing
+is coalesced. Acquisition stays on the compositor reactor.
+
+**Gate evidence.** A uinput pointer on the test seat sent 120 motions with
+a click inside through a queue of four records served two a turn. The client
+received every motion a pixel apart and the click where the motion left the
+pointer. Unit tests cover the reserve, seat transitions across physical and
+virtual devices, release on removal and stale records across a pause.
+[Input acquisition](desktop-handoff-qualification.md#input-acquisition)
+records the checks, the placement decision and the open evidence: a VT
+switch, a uinput tablet stroke and removal on the test seat, and the cost
+on the physical display.
 
 ## Phase 5 — Keep the cursor responsive during rendering
 

@@ -10,7 +10,7 @@ and [responsiveness procedure](../graphics/render-benchmarking.md#desktop-respon
 
 | Route | Owner and current synchronous work | Outstanding work and migration |
 |---|---|---|
-| Pointer and key | LinuxHostReactor owns the compositor's polls and timer. InputHost dispatches libinput, seat policy chooses focus and the Wayland server queues the event on the main actor. The application connection dispatches input before drawing. | External I/O can delay acquisition. Rendering and display commits each run on their own thread. Bound input in desktop Phase 4 and cursor service in Phase 5. |
+| Pointer and key | LinuxHostReactor owns the compositor's polls and timer. The input source reads libinput when its descriptor is readable and acquires owned records into a queue of 256, 32 of them reserved for transitions. The main actor serves up to 64 records a turn before client requests, seat policy chooses focus and the Wayland server queues the event. A turn that leaves input waiting takes the next at once. The application connection dispatches input before drawing. | Acquisition shares the reactor with external I/O; [input acquisition](#input-acquisition) records the placement. Rendering and display commits each run on their own thread. Bound cursor service in desktop Phase 5. |
 | Surface commit | WaylandScheduler owns one epoll registration per token and one ready entry per source. Service is ordered per connection. A round gives a source one turn, up to 32 requests, 16 KiB each way, 32 rights and 256 operations. A 500 µs turn and the shared dispatch deadline are cooperative checks between operations. | Blocking file work and XCB calls run on separate workers. A runnable tail self-signals. Input, write capacity, storage and acquire waits depend on actual readiness. |
 | Render demand | A decode worker publishes under its condition, unlocks, then sets one pending bit. No bytes or rights travel with the bit. The main actor claims it on an explicit reactor wake. A frame drains up to 16 completions and uploads up to four, allowing one oversized upload to progress. | Remaining ready or deferred work requests a turn. Running jobs alone do not. The queue limits generations and bytes through recording submission. Render ownership must still account for decoder scratch, retained source descriptions and shutdown joins. |
 | Output change | The reactor delivers hotplug to the actor. OutputTopology applies one change at a time and awaits the renderer's buffers and the display's modeset between turns. DRM retains accepted work through the flip or device close. | The renderer allocates buffers and submits GPU work on its own thread, and the display applies modesets on another. Connector enumeration and its driver waits still share the actor. |
@@ -212,6 +212,43 @@ Layers, AppHostBundle, Renderer or the compositor. Strict diagnostics
 checked their Swift callers. A successful mapping does not guarantee system
 memory under exhaustion. Retain the [failure checks](desktop-memory-safety-plan.md#phase-3--qualify-the-integrated-desktop)
 for process-wide limits and prolonged stalls.
+
+## Input acquisition
+
+The input source owns the libinput context, its dispatch and the
+destruction of every native event. It retains each device, tablet tool and
+device group while it lives and names them by numbers it never reuses, so
+no native pointer reaches the seat and a record from a device removed, or
+forgotten when the session pauses, is stale. Before taking an event it
+peeks at its type and stops when the queue cannot admit it: libinput holds
+the rest, and nothing is dropped. Motion, scroll and axis updates leave the
+last 32 places to transitions. Nothing is coalesced, so motion never merges
+across a focus, constraint, layout, scale, grab or lock change.
+
+Acquisition runs on the compositor reactor. Move it to a reactor of its
+own only if a trace shows it missing the [interaction budget](#service-budgets)
+while isolated draining would meet it.
+
+| Check | Result |
+|---|---|
+| CompositorInputTests: queue order and transition reserve, seat transitions across physical and virtual devices, release on removal, stale records after a pause, bounded turns, interpretation against scale, touch and tablet extents | `20261221T082109.451Z-593183205` passed 43 tests. |
+| CompositorWaylandRuntimeTests `aKeyHeldOnTwoVirtualKeyboardsIsReleasedByTheLast` | The same run passed all 308 tests. Under the replaced per-keyboard tracking the first keyboard's release cleared a key the second still held. |
+| GPU DRM `gpuDRM_aMotionBurstReachesTheClientWholeThroughATinyQueue`: a uinput pointer on the test seat sends 120 motions with a click inside through a queue of four records, two a turn | `20261221T082117.571Z-4256580837` passed with the whole lane, 46 compositor renderer and 49 Linux host tests. The client received every motion a pixel apart, the press and release where the motion before each left the pointer, in exactly 61 turns. |
+| Virtual KMS, including the uinput chord, click focus, typing and titlebar drag | `20261221T082324.444Z-3962191270` passed 96 tests. |
+| ASan Wayland lifetime, release, DRM lifecycle and seat open failure; UBSan core, layout and Wayland release; thread harnesses and compositor owner thread | `20261221T083004.083Z-4011441263` passed. |
+
+Open evidence:
+
+- A VT switch with held keys needs the machine's own seat. Unit tests
+  cover the pause: libinput devices are forgotten and their later records
+  dropped, while virtual devices stay without what they held.
+- A tablet stroke from a uinput tablet on the test seat needs a tablet
+  device in `TestSeatInputDevice`. The tablet normalizer's tests and the
+  layout mapping's cover the path after acquisition.
+- Device removal on the test seat: its sandbox receives no udev removal.
+  The seat's release of what a removed device held is unit-tested.
+- The acquisition cost under a motion burst on the physical display is
+  unmeasured.
 
 ## Virtual KMS measurements
 

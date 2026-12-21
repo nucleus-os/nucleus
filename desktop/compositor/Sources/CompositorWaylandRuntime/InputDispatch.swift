@@ -65,6 +65,10 @@ final class InputDispatch {
     }
 
     let xkb: XkbKeyboard
+    /// What each of the seat's devices holds, physical or virtual; only a
+    /// key's or button's first press and last release among them reach
+    /// clients.
+    let inputBoundary = SeatInputBoundary()
     /// The router graph input is delivered through.
     let graph: WaylandRouterRuntime
     var model: RouterModel { graph.model }
