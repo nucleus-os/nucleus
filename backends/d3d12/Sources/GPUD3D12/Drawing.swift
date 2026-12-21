@@ -28,8 +28,10 @@ extension D3D12Device {
         var clear = (rgba.x, rgba.y, rgba.z, rgba.w)
         withUnsafePointer(to: &clear) { clear in
             unsafe clear.withMemoryRebound(to: Float.self, capacity: 4) { components in
-                unsafe queue.list.clearRenderTargetView(
-                    renderTargetView: color, colorRGBA: components, numRects: 0, rects: nil)
+                queue.record { list in
+                    unsafe list.clearRenderTargetView(
+                        renderTargetView: color, colorRGBA: components, numRects: 0, rects: nil)
+                }
             }
         }
         var depthView: D3D12_CPU_DESCRIPTOR_HANDLE?
@@ -43,20 +45,26 @@ extension D3D12Device {
             queue.depthAttachment = z
             queue.storeDepth = attachment.store && z.sampled
             queue.transition(z, to: D3D12_RESOURCE_STATE_DEPTH_WRITE)
-            unsafe queue.list.clearDepthStencilView(
-                depthStencilView: z.target, clearFlags: D3D12_CLEAR_FLAG_DEPTH,
-                depth: attachment.clear!,
-                stencil: 0, numRects: 0, rects: nil)
+            queue.record { list in
+                unsafe list.clearDepthStencilView(
+                    depthStencilView: z.target, clearFlags: D3D12_CLEAR_FLAG_DEPTH,
+                    depth: attachment.clear!,
+                    stencil: 0, numRects: 0, rects: nil)
+            }
             depthView = z.target
         }
         if var depth = depthView {
-            unsafe queue.list.omSetRenderTargets(
-                numRenderTargetDescriptors: 1, renderTargetDescriptors: &color,
-                rTsSingleHandleToDescriptorRange: false, depthStencilDescriptor: &depth)
+            queue.record { list in
+                unsafe list.omSetRenderTargets(
+                    numRenderTargetDescriptors: 1, renderTargetDescriptors: &color,
+                    rTsSingleHandleToDescriptorRange: false, depthStencilDescriptor: &depth)
+            }
         } else {
-            unsafe queue.list.omSetRenderTargets(
-                numRenderTargetDescriptors: 1, renderTargetDescriptors: &color,
-                rTsSingleHandleToDescriptorRange: false, depthStencilDescriptor: nil)
+            queue.record { list in
+                unsafe list.omSetRenderTargets(
+                    numRenderTargetDescriptors: 1, renderTargetDescriptors: &color,
+                    rTsSingleHandleToDescriptorRange: false, depthStencilDescriptor: nil)
+            }
         }
         setViewport(x: 0, y: 0, width: d.width, height: d.height, pass: pass)
         setFrontFace(.counterClockwise, pass: pass)
@@ -94,7 +102,9 @@ extension D3D12Device {
                 && state.usesDepth == (queue.depthAttachment != nil)
                 && geometry.textureMask == 0 && fragment.textureMask == state.textureMask
                 && geometry.samplerMask | fragment.samplerMask == 0)
-        unsafe queue.list.setGraphicsRootSignature(rootSignature: state.signature.pointer)
+        queue.record { list in
+            unsafe list.setGraphicsRootSignature(rootSignature: state.signature.pointer)
+        }
         queue.pipeline = state
         applyState()
         var views: [D3D12_CPU_DESCRIPTOR_HANDLE] = []
@@ -111,8 +121,10 @@ extension D3D12Device {
             views.append(context.shaderResources.handle(view))
         }
         if !views.isEmpty {
-            queue.list.setGraphicsRootDescriptorTable(
-                rootParameterIndex: state.tableParameter, baseDescriptor: queue.table(views))
+            queue.record { list in
+                list.setGraphicsRootDescriptorTable(
+                    rootParameterIndex: state.tableParameter, baseDescriptor: queue.table(views))
+            }
         }
         let mask = geometry.bufferMask | fragment.bufferMask
         precondition(mask.nonzeroBitCount == storage.count + uniforms.count)
@@ -138,11 +150,15 @@ extension D3D12Device {
             precondition(uniform.map { $0 <= buffer.length - offset } ?? true)
             let address = buffer.address + UInt64(offset)
             if uniform != nil {
-                queue.list.setGraphicsRootConstantBufferView(
-                    rootParameterIndex: UInt32(parameter), bufferLocation: address)
+                queue.record { list in
+                    list.setGraphicsRootConstantBufferView(
+                        rootParameterIndex: UInt32(parameter), bufferLocation: address)
+                }
             } else {
-                queue.list.setGraphicsRootUnorderedAccessView(
-                    rootParameterIndex: UInt32(parameter), bufferLocation: address)
+                queue.record { list in
+                    list.setGraphicsRootUnorderedAccessView(
+                        rootParameterIndex: UInt32(parameter), bufferLocation: address)
+                }
             }
         }
     }
@@ -151,9 +167,9 @@ extension D3D12Device {
     private func applyState() {
         guard let state = queue.pipeline else { return }
         if queue.winding == .clockwise {
-            queue.list.setPipelineState(pipelineState: state.clockwise)
+            queue.record { list in list.setPipelineState(pipelineState: state.clockwise) }
         } else {
-            queue.list.setPipelineState(pipelineState: state.counterClockwise)
+            queue.record { list in list.setPipelineState(pipelineState: state.counterClockwise) }
         }
     }
 
@@ -164,7 +180,7 @@ extension D3D12Device {
         var viewport = D3D12_VIEWPORT(
             TopLeftX: Float(x), TopLeftY: Float(y), Width: Float(width), Height: Float(height),
             MinDepth: 0, MaxDepth: 1)
-        unsafe queue.list.rsSetViewports(numViewports: 1, viewports: &viewport)
+        queue.record { list in unsafe list.rsSetViewports(numViewports: 1, viewports: &viewport) }
         setScissor(x: x, y: y, width: width, height: height, pass: pass)
     }
 
@@ -173,7 +189,7 @@ extension D3D12Device {
         precondition(queue.activePass == pass)
         var rect = RECT(
             left: Int32(x), top: Int32(y), right: Int32(x + width), bottom: Int32(y + height))
-        unsafe queue.list.rsSetScissorRects(numRects: 1, rects: &rect)
+        queue.record { list in unsafe list.rsSetScissorRects(numRects: 1, rects: &rect) }
     }
 
     /// Select the front-facing winding.
@@ -186,9 +202,11 @@ extension D3D12Device {
 
     private func topology(_ primitive: PrimitiveType) {
         precondition(primitive == .triangle || primitive == .triangleStrip)
-        queue.list.iaSetPrimitiveTopology(
-            primitiveTopology: primitive == .triangle
-                ? D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST : D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP)
+        queue.record { list in
+            list.iaSetPrimitiveTopology(
+                primitiveTopology: primitive == .triangle
+                    ? D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST : D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP)
+        }
     }
 
     /// Draw triangles using vertex IDs.
@@ -197,9 +215,11 @@ extension D3D12Device {
     ) {
         precondition(queue.activePass == pass && queue.pipeline != nil)
         topology(primitive)
-        queue.list.drawInstanced(
-            vertexCountPerInstance: UInt32(vertexCount), instanceCount: UInt32(instanceCount),
-            startVertexLocation: 0, startInstanceLocation: 0)
+        queue.record { list in
+            list.drawInstanced(
+                vertexCountPerInstance: UInt32(vertexCount), instanceCount: UInt32(instanceCount),
+                startVertexLocation: 0, startInstanceLocation: 0)
+        }
     }
 
     /// Draw indexed triangles using a 16-bit or 32-bit index stream.
@@ -220,11 +240,13 @@ extension D3D12Device {
         var view = D3D12_INDEX_BUFFER_VIEW(
             BufferLocation: buffer.address, SizeInBytes: UInt32(buffer.length),
             Format: indexType == .uint32 ? DXGI_FORMAT_R32_UINT : DXGI_FORMAT_R16_UINT)
-        unsafe queue.list.iaSetIndexBuffer(view: &view)
-        queue.list.drawIndexedInstanced(
-            indexCountPerInstance: UInt32(indexCount), instanceCount: UInt32(instanceCount),
-            startIndexLocation: UInt32(firstIndex), baseVertexLocation: Int32(baseVertex),
-            startInstanceLocation: 0)
+        queue.record { list in unsafe list.iaSetIndexBuffer(view: &view) }
+        queue.record { list in
+            list.drawIndexedInstanced(
+                indexCountPerInstance: UInt32(indexCount), instanceCount: UInt32(instanceCount),
+                startIndexLocation: UInt32(firstIndex), baseVertexLocation: Int32(baseVertex),
+                startInstanceLocation: 0)
+        }
     }
 }
 #endif

@@ -1,9 +1,8 @@
 # D3D12 backend plan
 
-Status: active. Phase 1 is in progress: `GPUD3D12` draws known geometry
-under Proton on the development GPU; WARP on the hosted runner, invalid
-shaders, failed initialization, device removal and cleanup under load
-remain.
+Status: active. Phase 1's checks pass under Proton on the development
+GPU; it completes once `GPUD3D12Tests` passes on WARP on the hosted
+runner, which alone checks device removal.
 [Graphics Phase 2](graphics-backend-architecture-plan.md#phase-2--qualify-two-complete-paths-on-one-host)
 runs this plan, and the first [Windows SDK slice](../platforms/windows/windows-vulkan-app-host-plan.md#phase-5--ship-the-windows-sdk-slice)
 waits for it. The [Linux experiments](native-render-qualification.md#windows-graphics-experiments)
@@ -60,6 +59,19 @@ alive through completion.
   the triangle's diagonal matches the coverage its corners imply, with its
   front face in front and culled behind. `test.GPUD3D12Tests.windows-x86_64`
   draws the same scene on WARP on the hosted runner.
+- Invalid shaders fail pipeline creation: an absent entry point and a
+  damaged container with `GPUError.pipeline`, bytes that are no DXIL
+  container with `GPUError.shaderLibrary`. The device then draws correctly.
+- Configurations and descriptors the backend cannot honour throw
+  `GPUError.invalidResource` before reaching the GPU.
+- Under load, 1,200 frames each make, draw to and drop a target and a
+  buffer, more targets than the device has render target descriptors, and
+  a pipeline is replaced every hundred. Once idle, the device holds only
+  the live pipeline and the next frame draws correctly.
+- A removed device reports `removal`, completes frames without blocking or
+  recording, refuses readback and releases what it held.
+  `ID3D12Device5::RemoveDevice` triggers it in the check; VKD3D-Proton
+  implements that call as a stub, so WARP alone checks removal.
 
 ## Phase 2 — Qualify Win32 presentation
 

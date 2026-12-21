@@ -612,6 +612,2031 @@ extension D3D12 {
 }
 
 extension D3D12 {
+    /// Owns one reference to an `ID3D12Device1`.
+    @safe package struct Device1: ComInterface, ~Copyable {
+        package static let iid = IID(Data1: 0x77acce80, Data2: 0x638e, Data3: 0x4e65, Data4: (0x88, 0x95, 0xc1, 0xf2, 0x33, 0x86, 0x86, 0x3e))
+        package let pointer: UnsafeMutablePointer<ID3D12Device1>
+
+        package init(owning raw: UnsafeMutableRawPointer) {
+            unsafe pointer = raw.assumingMemoryBound(to: ID3D12Device1.self)
+        }
+
+        deinit { _ = unsafe pointer.pointee.lpVtbl.pointee.Release(pointer) }
+
+        package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
+
+        /// Calls `GetPrivateData`.
+        package func getPrivateData(guid: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.GetPrivateData(pointer, guid, dataSize, data)
+            try check(status)
+        }
+
+        /// Calls `SetPrivateData`.
+        package func setPrivateData(guid: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateData(pointer, guid, dataSize, data)
+            try check(status)
+        }
+
+        /// Calls `SetPrivateDataInterface`.
+        package func setPrivateDataInterface(guid: UnsafePointer<GUID>?, data: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateDataInterface(pointer, guid, data)
+            try check(status)
+        }
+
+        /// Calls `SetName`.
+        package func setName(name: PCWSTR?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.SetName(pointer, name)
+            try check(status)
+        }
+
+        /// Calls `GetNodeCount`.
+        package func getNodeCount() -> UInt32 {
+            return unsafe pointer.pointee.lpVtbl.pointee.GetNodeCount(pointer)
+        }
+
+        /// Calls `CreateCommandQueue`.
+        package func createCommandQueue<Result: ComInterface & ~Copyable>(desc: D3D12_COMMAND_QUEUE_DESC) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateCommandQueue(pointer, desc, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateCommandAllocator`.
+        package func createCommandAllocator<Result: ComInterface & ~Copyable>(type: D3D12_COMMAND_LIST_TYPE) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = unsafe pointer.pointee.lpVtbl.pointee.CreateCommandAllocator(pointer, type, &iid, &created)
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateGraphicsPipelineState`.
+        package func createGraphicsPipelineState<Result: ComInterface & ~Copyable>(desc: D3D12_GRAPHICS_PIPELINE_STATE_DESC) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateGraphicsPipelineState(pointer, desc, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateComputePipelineState`.
+        package func createComputePipelineState<Result: ComInterface & ~Copyable>(desc: D3D12_COMPUTE_PIPELINE_STATE_DESC) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateComputePipelineState(pointer, desc, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateCommandList`.
+        package func createCommandList<Result: ComInterface & ~Copyable>(nodeMask: UInt32, type: D3D12_COMMAND_LIST_TYPE, commandAllocator: borrowing D3D12.CommandAllocator, initialState: UnsafeMutablePointer<ID3D12PipelineState>?) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = unsafe pointer.pointee.lpVtbl.pointee.CreateCommandList(pointer, nodeMask, type, commandAllocator.pointer, initialState, &iid, &created)
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CheckFeatureSupport`.
+        package func checkFeatureSupport(feature: D3D12_FEATURE, featureSupportData: UnsafeMutableRawPointer?, featureSupportDataSize: UInt32) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.CheckFeatureSupport(pointer, feature, featureSupportData, featureSupportDataSize)
+            try check(status)
+        }
+
+        /// Calls `CreateDescriptorHeap`.
+        package func createDescriptorHeap<Result: ComInterface & ~Copyable>(descriptorHeapDesc: D3D12_DESCRIPTOR_HEAP_DESC) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: descriptorHeapDesc) { descriptorHeapDesc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateDescriptorHeap(pointer, descriptorHeapDesc, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `GetDescriptorHandleIncrementSize`.
+        package func getDescriptorHandleIncrementSize(descriptorHeapType: D3D12_DESCRIPTOR_HEAP_TYPE) -> UInt32 {
+            return unsafe pointer.pointee.lpVtbl.pointee.GetDescriptorHandleIncrementSize(pointer, descriptorHeapType)
+        }
+
+        /// Calls `CreateRootSignature`.
+        package func createRootSignature<Result: ComInterface & ~Copyable>(nodeMask: UInt32, blobWithRootSignature: UnsafeRawPointer?, blobLengthInBytes: UInt64) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = unsafe pointer.pointee.lpVtbl.pointee.CreateRootSignature(pointer, nodeMask, blobWithRootSignature, blobLengthInBytes, &iid, &created)
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateConstantBufferView`.
+        package func createConstantBufferView(desc: UnsafePointer<D3D12_CONSTANT_BUFFER_VIEW_DESC>?, destDescriptor: D3D12_CPU_DESCRIPTOR_HANDLE) {
+            unsafe pointer.pointee.lpVtbl.pointee.CreateConstantBufferView(pointer, desc, destDescriptor)
+        }
+
+        /// Calls `CreateShaderResourceView`.
+        package func createShaderResourceView(resource: UnsafeMutablePointer<ID3D12Resource>?, desc: UnsafePointer<D3D12_SHADER_RESOURCE_VIEW_DESC>?, destDescriptor: D3D12_CPU_DESCRIPTOR_HANDLE) {
+            unsafe pointer.pointee.lpVtbl.pointee.CreateShaderResourceView(pointer, resource, desc, destDescriptor)
+        }
+
+        /// Calls `CreateUnorderedAccessView`.
+        package func createUnorderedAccessView(resource: UnsafeMutablePointer<ID3D12Resource>?, counterResource: UnsafeMutablePointer<ID3D12Resource>?, desc: UnsafePointer<D3D12_UNORDERED_ACCESS_VIEW_DESC>?, destDescriptor: D3D12_CPU_DESCRIPTOR_HANDLE) {
+            unsafe pointer.pointee.lpVtbl.pointee.CreateUnorderedAccessView(pointer, resource, counterResource, desc, destDescriptor)
+        }
+
+        /// Calls `CreateRenderTargetView`.
+        package func createRenderTargetView(resource: UnsafeMutablePointer<ID3D12Resource>?, desc: UnsafePointer<D3D12_RENDER_TARGET_VIEW_DESC>?, destDescriptor: D3D12_CPU_DESCRIPTOR_HANDLE) {
+            unsafe pointer.pointee.lpVtbl.pointee.CreateRenderTargetView(pointer, resource, desc, destDescriptor)
+        }
+
+        /// Calls `CreateDepthStencilView`.
+        package func createDepthStencilView(resource: UnsafeMutablePointer<ID3D12Resource>?, desc: UnsafePointer<D3D12_DEPTH_STENCIL_VIEW_DESC>?, destDescriptor: D3D12_CPU_DESCRIPTOR_HANDLE) {
+            unsafe pointer.pointee.lpVtbl.pointee.CreateDepthStencilView(pointer, resource, desc, destDescriptor)
+        }
+
+        /// Calls `CreateSampler`.
+        package func createSampler(desc: D3D12_SAMPLER_DESC, destDescriptor: D3D12_CPU_DESCRIPTOR_HANDLE) {
+            withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateSampler(pointer, desc, destDescriptor)
+            }
+        }
+
+        /// Calls `CopyDescriptors`.
+        package func copyDescriptors(numDestDescriptorRanges: UInt32, destDescriptorRangeStarts: UnsafePointer<D3D12_CPU_DESCRIPTOR_HANDLE>?, destDescriptorRangeSizes: UnsafePointer<UInt32>?, numSrcDescriptorRanges: UInt32, srcDescriptorRangeStarts: UnsafePointer<D3D12_CPU_DESCRIPTOR_HANDLE>?, srcDescriptorRangeSizes: UnsafePointer<UInt32>?, descriptorHeapsType: D3D12_DESCRIPTOR_HEAP_TYPE) {
+            unsafe pointer.pointee.lpVtbl.pointee.CopyDescriptors(pointer, numDestDescriptorRanges, destDescriptorRangeStarts, destDescriptorRangeSizes, numSrcDescriptorRanges, srcDescriptorRangeStarts, srcDescriptorRangeSizes, descriptorHeapsType)
+        }
+
+        /// Calls `CopyDescriptorsSimple`.
+        package func copyDescriptorsSimple(numDescriptors: UInt32, destDescriptorRangeStart: D3D12_CPU_DESCRIPTOR_HANDLE, srcDescriptorRangeStart: D3D12_CPU_DESCRIPTOR_HANDLE, descriptorHeapsType: D3D12_DESCRIPTOR_HEAP_TYPE) {
+            unsafe pointer.pointee.lpVtbl.pointee.CopyDescriptorsSimple(pointer, numDescriptors, destDescriptorRangeStart, srcDescriptorRangeStart, descriptorHeapsType)
+        }
+
+        /// Calls `GetResourceAllocationInfo`.
+        package func getResourceAllocationInfo(visibleMask: UInt32, numResourceDescs: UInt32, resourceDescs: UnsafePointer<D3D12_RESOURCE_DESC>?) -> D3D12_RESOURCE_ALLOCATION_INFO {
+            var result = D3D12_RESOURCE_ALLOCATION_INFO()
+            _ = unsafe pointer.pointee.lpVtbl.pointee.GetResourceAllocationInfo(pointer, &result, visibleMask, numResourceDescs, resourceDescs)
+            return result
+        }
+
+        /// Calls `GetCustomHeapProperties`.
+        package func getCustomHeapProperties(nodeMask: UInt32, heapType: D3D12_HEAP_TYPE) -> D3D12_HEAP_PROPERTIES {
+            var result = D3D12_HEAP_PROPERTIES()
+            _ = unsafe pointer.pointee.lpVtbl.pointee.GetCustomHeapProperties(pointer, &result, nodeMask, heapType)
+            return result
+        }
+
+        /// Calls `CreateCommittedResource`.
+        package func createCommittedResource<Result: ComInterface & ~Copyable>(heapProperties: D3D12_HEAP_PROPERTIES, heapFlags: D3D12_HEAP_FLAGS, desc: D3D12_RESOURCE_DESC, initialResourceState: D3D12_RESOURCE_STATES, optimizedClearValue: UnsafePointer<D3D12_CLEAR_VALUE>?) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: heapProperties) { heapProperties in
+                withUnsafePointer(to: desc) { desc in
+                    unsafe pointer.pointee.lpVtbl.pointee.CreateCommittedResource(pointer, heapProperties, heapFlags, desc, initialResourceState, optimizedClearValue, &iid, &created)
+                }
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateHeap`.
+        package func createHeap<Result: ComInterface & ~Copyable>(desc: D3D12_HEAP_DESC) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateHeap(pointer, desc, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreatePlacedResource`.
+        package func createPlacedResource<Result: ComInterface & ~Copyable>(heap: UnsafeMutablePointer<ID3D12Heap>?, heapOffset: UInt64, desc: D3D12_RESOURCE_DESC, initialState: D3D12_RESOURCE_STATES, optimizedClearValue: UnsafePointer<D3D12_CLEAR_VALUE>?) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreatePlacedResource(pointer, heap, heapOffset, desc, initialState, optimizedClearValue, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateReservedResource`.
+        package func createReservedResource<Result: ComInterface & ~Copyable>(desc: D3D12_RESOURCE_DESC, initialState: D3D12_RESOURCE_STATES, optimizedClearValue: UnsafePointer<D3D12_CLEAR_VALUE>?) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateReservedResource(pointer, desc, initialState, optimizedClearValue, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateSharedHandle`.
+        package func createSharedHandle(object: borrowing D3D12.DeviceChild, attributes: UnsafePointer<SECURITY_ATTRIBUTES>?, access: UInt32, name: PCWSTR?, handle: UnsafeMutablePointer<HANDLE?>?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.CreateSharedHandle(pointer, object.pointer, attributes, access, name, handle)
+            try check(status)
+        }
+
+        /// Calls `OpenSharedHandle`.
+        package func openSharedHandle<Result: ComInterface & ~Copyable>(ntHandle: HANDLE?) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = unsafe pointer.pointee.lpVtbl.pointee.OpenSharedHandle(pointer, ntHandle, &iid, &created)
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `OpenSharedHandleByName`.
+        package func openSharedHandleByName(name: PCWSTR?, access: UInt32, ntHandle: UnsafeMutablePointer<HANDLE?>?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.OpenSharedHandleByName(pointer, name, access, ntHandle)
+            try check(status)
+        }
+
+        /// Calls `MakeResident`.
+        package func makeResident(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.MakeResident(pointer, numObjects, objects)
+            try check(status)
+        }
+
+        /// Calls `Evict`.
+        package func evict(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.Evict(pointer, numObjects, objects)
+            try check(status)
+        }
+
+        /// Calls `CreateFence`.
+        package func createFence<Result: ComInterface & ~Copyable>(initialValue: UInt64, flags: D3D12_FENCE_FLAGS) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = unsafe pointer.pointee.lpVtbl.pointee.CreateFence(pointer, initialValue, flags, &iid, &created)
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `GetDeviceRemovedReason`.
+        package func getDeviceRemovedReason() throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.GetDeviceRemovedReason(pointer)
+            try check(status)
+        }
+
+        /// Calls `GetCopyableFootprints`.
+        package func getCopyableFootprints(resourceDesc: D3D12_RESOURCE_DESC, firstSubresource: UInt32, numSubresources: UInt32, baseOffset: UInt64, layouts: UnsafeMutablePointer<D3D12_PLACED_SUBRESOURCE_FOOTPRINT>?, numRows: UnsafeMutablePointer<UInt32>?, rowSizeInBytes: UnsafeMutablePointer<UInt64>?, totalBytes: UnsafeMutablePointer<UInt64>?) {
+            withUnsafePointer(to: resourceDesc) { resourceDesc in
+                unsafe pointer.pointee.lpVtbl.pointee.GetCopyableFootprints(pointer, resourceDesc, firstSubresource, numSubresources, baseOffset, layouts, numRows, rowSizeInBytes, totalBytes)
+            }
+        }
+
+        /// Calls `CreateQueryHeap`.
+        package func createQueryHeap<Result: ComInterface & ~Copyable>(desc: D3D12_QUERY_HEAP_DESC) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateQueryHeap(pointer, desc, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `SetStablePowerState`.
+        package func setStablePowerState(enable: WindowsBool) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.SetStablePowerState(pointer, enable)
+            try check(status)
+        }
+
+        /// Calls `CreateCommandSignature`.
+        package func createCommandSignature<Result: ComInterface & ~Copyable>(desc: D3D12_COMMAND_SIGNATURE_DESC, rootSignature: UnsafeMutablePointer<ID3D12RootSignature>?) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateCommandSignature(pointer, desc, rootSignature, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `GetResourceTiling`.
+        package func getResourceTiling(tiledResource: borrowing D3D12.Resource, numTilesForEntireResource: UnsafeMutablePointer<UInt32>?, packedMipDesc: UnsafeMutablePointer<D3D12_PACKED_MIP_INFO>?, standardTileShapeForNonPackedMips: UnsafeMutablePointer<D3D12_TILE_SHAPE>?, numSubresourceTilings: UnsafeMutablePointer<UInt32>?, firstSubresourceTilingToGet: UInt32, subresourceTilingsForNonPackedMips: UnsafeMutablePointer<D3D12_SUBRESOURCE_TILING>?) {
+            unsafe pointer.pointee.lpVtbl.pointee.GetResourceTiling(pointer, tiledResource.pointer, numTilesForEntireResource, packedMipDesc, standardTileShapeForNonPackedMips, numSubresourceTilings, firstSubresourceTilingToGet, subresourceTilingsForNonPackedMips)
+        }
+
+        /// Calls `GetAdapterLuid`.
+        package func getAdapterLuid() -> LUID {
+            var result = LUID()
+            _ = unsafe pointer.pointee.lpVtbl.pointee.GetAdapterLuid(pointer, &result)
+            return result
+        }
+
+        /// Calls `CreatePipelineLibrary`.
+        package func createPipelineLibrary<Result: ComInterface & ~Copyable>(libraryBlob: UnsafeRawPointer?, blobLength: UInt64) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = unsafe pointer.pointee.lpVtbl.pointee.CreatePipelineLibrary(pointer, libraryBlob, blobLength, &iid, &created)
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `SetEventOnMultipleFenceCompletion`.
+        package func setEventOnMultipleFenceCompletion(fences: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Fence>?>?, fenceValues: UnsafePointer<UInt64>?, numFences: UInt32, flags: D3D12_MULTIPLE_FENCE_WAIT_FLAGS, hEvent: HANDLE?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.SetEventOnMultipleFenceCompletion(pointer, fences, fenceValues, numFences, flags, hEvent)
+            try check(status)
+        }
+
+        /// Calls `SetResidencyPriority`.
+        package func setResidencyPriority(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?, priorities: UnsafePointer<D3D12_RESIDENCY_PRIORITY>?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.SetResidencyPriority(pointer, numObjects, objects, priorities)
+            try check(status)
+        }
+    }
+}
+
+extension D3D12 {
+    /// Owns one reference to an `ID3D12Device2`.
+    @safe package struct Device2: ComInterface, ~Copyable {
+        package static let iid = IID(Data1: 0x30baa41e, Data2: 0xb15b, Data3: 0x475c, Data4: (0xa0, 0xbb, 0x1a, 0xf5, 0xc5, 0xb6, 0x43, 0x28))
+        package let pointer: UnsafeMutablePointer<ID3D12Device2>
+
+        package init(owning raw: UnsafeMutableRawPointer) {
+            unsafe pointer = raw.assumingMemoryBound(to: ID3D12Device2.self)
+        }
+
+        deinit { _ = unsafe pointer.pointee.lpVtbl.pointee.Release(pointer) }
+
+        package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
+
+        /// Calls `GetPrivateData`.
+        package func getPrivateData(guid: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.GetPrivateData(pointer, guid, dataSize, data)
+            try check(status)
+        }
+
+        /// Calls `SetPrivateData`.
+        package func setPrivateData(guid: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateData(pointer, guid, dataSize, data)
+            try check(status)
+        }
+
+        /// Calls `SetPrivateDataInterface`.
+        package func setPrivateDataInterface(guid: UnsafePointer<GUID>?, data: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateDataInterface(pointer, guid, data)
+            try check(status)
+        }
+
+        /// Calls `SetName`.
+        package func setName(name: PCWSTR?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.SetName(pointer, name)
+            try check(status)
+        }
+
+        /// Calls `GetNodeCount`.
+        package func getNodeCount() -> UInt32 {
+            return unsafe pointer.pointee.lpVtbl.pointee.GetNodeCount(pointer)
+        }
+
+        /// Calls `CreateCommandQueue`.
+        package func createCommandQueue<Result: ComInterface & ~Copyable>(desc: D3D12_COMMAND_QUEUE_DESC) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateCommandQueue(pointer, desc, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateCommandAllocator`.
+        package func createCommandAllocator<Result: ComInterface & ~Copyable>(type: D3D12_COMMAND_LIST_TYPE) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = unsafe pointer.pointee.lpVtbl.pointee.CreateCommandAllocator(pointer, type, &iid, &created)
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateGraphicsPipelineState`.
+        package func createGraphicsPipelineState<Result: ComInterface & ~Copyable>(desc: D3D12_GRAPHICS_PIPELINE_STATE_DESC) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateGraphicsPipelineState(pointer, desc, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateComputePipelineState`.
+        package func createComputePipelineState<Result: ComInterface & ~Copyable>(desc: D3D12_COMPUTE_PIPELINE_STATE_DESC) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateComputePipelineState(pointer, desc, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateCommandList`.
+        package func createCommandList<Result: ComInterface & ~Copyable>(nodeMask: UInt32, type: D3D12_COMMAND_LIST_TYPE, commandAllocator: borrowing D3D12.CommandAllocator, initialState: UnsafeMutablePointer<ID3D12PipelineState>?) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = unsafe pointer.pointee.lpVtbl.pointee.CreateCommandList(pointer, nodeMask, type, commandAllocator.pointer, initialState, &iid, &created)
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CheckFeatureSupport`.
+        package func checkFeatureSupport(feature: D3D12_FEATURE, featureSupportData: UnsafeMutableRawPointer?, featureSupportDataSize: UInt32) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.CheckFeatureSupport(pointer, feature, featureSupportData, featureSupportDataSize)
+            try check(status)
+        }
+
+        /// Calls `CreateDescriptorHeap`.
+        package func createDescriptorHeap<Result: ComInterface & ~Copyable>(descriptorHeapDesc: D3D12_DESCRIPTOR_HEAP_DESC) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: descriptorHeapDesc) { descriptorHeapDesc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateDescriptorHeap(pointer, descriptorHeapDesc, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `GetDescriptorHandleIncrementSize`.
+        package func getDescriptorHandleIncrementSize(descriptorHeapType: D3D12_DESCRIPTOR_HEAP_TYPE) -> UInt32 {
+            return unsafe pointer.pointee.lpVtbl.pointee.GetDescriptorHandleIncrementSize(pointer, descriptorHeapType)
+        }
+
+        /// Calls `CreateRootSignature`.
+        package func createRootSignature<Result: ComInterface & ~Copyable>(nodeMask: UInt32, blobWithRootSignature: UnsafeRawPointer?, blobLengthInBytes: UInt64) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = unsafe pointer.pointee.lpVtbl.pointee.CreateRootSignature(pointer, nodeMask, blobWithRootSignature, blobLengthInBytes, &iid, &created)
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateConstantBufferView`.
+        package func createConstantBufferView(desc: UnsafePointer<D3D12_CONSTANT_BUFFER_VIEW_DESC>?, destDescriptor: D3D12_CPU_DESCRIPTOR_HANDLE) {
+            unsafe pointer.pointee.lpVtbl.pointee.CreateConstantBufferView(pointer, desc, destDescriptor)
+        }
+
+        /// Calls `CreateShaderResourceView`.
+        package func createShaderResourceView(resource: UnsafeMutablePointer<ID3D12Resource>?, desc: UnsafePointer<D3D12_SHADER_RESOURCE_VIEW_DESC>?, destDescriptor: D3D12_CPU_DESCRIPTOR_HANDLE) {
+            unsafe pointer.pointee.lpVtbl.pointee.CreateShaderResourceView(pointer, resource, desc, destDescriptor)
+        }
+
+        /// Calls `CreateUnorderedAccessView`.
+        package func createUnorderedAccessView(resource: UnsafeMutablePointer<ID3D12Resource>?, counterResource: UnsafeMutablePointer<ID3D12Resource>?, desc: UnsafePointer<D3D12_UNORDERED_ACCESS_VIEW_DESC>?, destDescriptor: D3D12_CPU_DESCRIPTOR_HANDLE) {
+            unsafe pointer.pointee.lpVtbl.pointee.CreateUnorderedAccessView(pointer, resource, counterResource, desc, destDescriptor)
+        }
+
+        /// Calls `CreateRenderTargetView`.
+        package func createRenderTargetView(resource: UnsafeMutablePointer<ID3D12Resource>?, desc: UnsafePointer<D3D12_RENDER_TARGET_VIEW_DESC>?, destDescriptor: D3D12_CPU_DESCRIPTOR_HANDLE) {
+            unsafe pointer.pointee.lpVtbl.pointee.CreateRenderTargetView(pointer, resource, desc, destDescriptor)
+        }
+
+        /// Calls `CreateDepthStencilView`.
+        package func createDepthStencilView(resource: UnsafeMutablePointer<ID3D12Resource>?, desc: UnsafePointer<D3D12_DEPTH_STENCIL_VIEW_DESC>?, destDescriptor: D3D12_CPU_DESCRIPTOR_HANDLE) {
+            unsafe pointer.pointee.lpVtbl.pointee.CreateDepthStencilView(pointer, resource, desc, destDescriptor)
+        }
+
+        /// Calls `CreateSampler`.
+        package func createSampler(desc: D3D12_SAMPLER_DESC, destDescriptor: D3D12_CPU_DESCRIPTOR_HANDLE) {
+            withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateSampler(pointer, desc, destDescriptor)
+            }
+        }
+
+        /// Calls `CopyDescriptors`.
+        package func copyDescriptors(numDestDescriptorRanges: UInt32, destDescriptorRangeStarts: UnsafePointer<D3D12_CPU_DESCRIPTOR_HANDLE>?, destDescriptorRangeSizes: UnsafePointer<UInt32>?, numSrcDescriptorRanges: UInt32, srcDescriptorRangeStarts: UnsafePointer<D3D12_CPU_DESCRIPTOR_HANDLE>?, srcDescriptorRangeSizes: UnsafePointer<UInt32>?, descriptorHeapsType: D3D12_DESCRIPTOR_HEAP_TYPE) {
+            unsafe pointer.pointee.lpVtbl.pointee.CopyDescriptors(pointer, numDestDescriptorRanges, destDescriptorRangeStarts, destDescriptorRangeSizes, numSrcDescriptorRanges, srcDescriptorRangeStarts, srcDescriptorRangeSizes, descriptorHeapsType)
+        }
+
+        /// Calls `CopyDescriptorsSimple`.
+        package func copyDescriptorsSimple(numDescriptors: UInt32, destDescriptorRangeStart: D3D12_CPU_DESCRIPTOR_HANDLE, srcDescriptorRangeStart: D3D12_CPU_DESCRIPTOR_HANDLE, descriptorHeapsType: D3D12_DESCRIPTOR_HEAP_TYPE) {
+            unsafe pointer.pointee.lpVtbl.pointee.CopyDescriptorsSimple(pointer, numDescriptors, destDescriptorRangeStart, srcDescriptorRangeStart, descriptorHeapsType)
+        }
+
+        /// Calls `GetResourceAllocationInfo`.
+        package func getResourceAllocationInfo(visibleMask: UInt32, numResourceDescs: UInt32, resourceDescs: UnsafePointer<D3D12_RESOURCE_DESC>?) -> D3D12_RESOURCE_ALLOCATION_INFO {
+            var result = D3D12_RESOURCE_ALLOCATION_INFO()
+            _ = unsafe pointer.pointee.lpVtbl.pointee.GetResourceAllocationInfo(pointer, &result, visibleMask, numResourceDescs, resourceDescs)
+            return result
+        }
+
+        /// Calls `GetCustomHeapProperties`.
+        package func getCustomHeapProperties(nodeMask: UInt32, heapType: D3D12_HEAP_TYPE) -> D3D12_HEAP_PROPERTIES {
+            var result = D3D12_HEAP_PROPERTIES()
+            _ = unsafe pointer.pointee.lpVtbl.pointee.GetCustomHeapProperties(pointer, &result, nodeMask, heapType)
+            return result
+        }
+
+        /// Calls `CreateCommittedResource`.
+        package func createCommittedResource<Result: ComInterface & ~Copyable>(heapProperties: D3D12_HEAP_PROPERTIES, heapFlags: D3D12_HEAP_FLAGS, desc: D3D12_RESOURCE_DESC, initialResourceState: D3D12_RESOURCE_STATES, optimizedClearValue: UnsafePointer<D3D12_CLEAR_VALUE>?) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: heapProperties) { heapProperties in
+                withUnsafePointer(to: desc) { desc in
+                    unsafe pointer.pointee.lpVtbl.pointee.CreateCommittedResource(pointer, heapProperties, heapFlags, desc, initialResourceState, optimizedClearValue, &iid, &created)
+                }
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateHeap`.
+        package func createHeap<Result: ComInterface & ~Copyable>(desc: D3D12_HEAP_DESC) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateHeap(pointer, desc, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreatePlacedResource`.
+        package func createPlacedResource<Result: ComInterface & ~Copyable>(heap: UnsafeMutablePointer<ID3D12Heap>?, heapOffset: UInt64, desc: D3D12_RESOURCE_DESC, initialState: D3D12_RESOURCE_STATES, optimizedClearValue: UnsafePointer<D3D12_CLEAR_VALUE>?) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreatePlacedResource(pointer, heap, heapOffset, desc, initialState, optimizedClearValue, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateReservedResource`.
+        package func createReservedResource<Result: ComInterface & ~Copyable>(desc: D3D12_RESOURCE_DESC, initialState: D3D12_RESOURCE_STATES, optimizedClearValue: UnsafePointer<D3D12_CLEAR_VALUE>?) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateReservedResource(pointer, desc, initialState, optimizedClearValue, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateSharedHandle`.
+        package func createSharedHandle(object: borrowing D3D12.DeviceChild, attributes: UnsafePointer<SECURITY_ATTRIBUTES>?, access: UInt32, name: PCWSTR?, handle: UnsafeMutablePointer<HANDLE?>?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.CreateSharedHandle(pointer, object.pointer, attributes, access, name, handle)
+            try check(status)
+        }
+
+        /// Calls `OpenSharedHandle`.
+        package func openSharedHandle<Result: ComInterface & ~Copyable>(ntHandle: HANDLE?) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = unsafe pointer.pointee.lpVtbl.pointee.OpenSharedHandle(pointer, ntHandle, &iid, &created)
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `OpenSharedHandleByName`.
+        package func openSharedHandleByName(name: PCWSTR?, access: UInt32, ntHandle: UnsafeMutablePointer<HANDLE?>?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.OpenSharedHandleByName(pointer, name, access, ntHandle)
+            try check(status)
+        }
+
+        /// Calls `MakeResident`.
+        package func makeResident(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.MakeResident(pointer, numObjects, objects)
+            try check(status)
+        }
+
+        /// Calls `Evict`.
+        package func evict(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.Evict(pointer, numObjects, objects)
+            try check(status)
+        }
+
+        /// Calls `CreateFence`.
+        package func createFence<Result: ComInterface & ~Copyable>(initialValue: UInt64, flags: D3D12_FENCE_FLAGS) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = unsafe pointer.pointee.lpVtbl.pointee.CreateFence(pointer, initialValue, flags, &iid, &created)
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `GetDeviceRemovedReason`.
+        package func getDeviceRemovedReason() throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.GetDeviceRemovedReason(pointer)
+            try check(status)
+        }
+
+        /// Calls `GetCopyableFootprints`.
+        package func getCopyableFootprints(resourceDesc: D3D12_RESOURCE_DESC, firstSubresource: UInt32, numSubresources: UInt32, baseOffset: UInt64, layouts: UnsafeMutablePointer<D3D12_PLACED_SUBRESOURCE_FOOTPRINT>?, numRows: UnsafeMutablePointer<UInt32>?, rowSizeInBytes: UnsafeMutablePointer<UInt64>?, totalBytes: UnsafeMutablePointer<UInt64>?) {
+            withUnsafePointer(to: resourceDesc) { resourceDesc in
+                unsafe pointer.pointee.lpVtbl.pointee.GetCopyableFootprints(pointer, resourceDesc, firstSubresource, numSubresources, baseOffset, layouts, numRows, rowSizeInBytes, totalBytes)
+            }
+        }
+
+        /// Calls `CreateQueryHeap`.
+        package func createQueryHeap<Result: ComInterface & ~Copyable>(desc: D3D12_QUERY_HEAP_DESC) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateQueryHeap(pointer, desc, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `SetStablePowerState`.
+        package func setStablePowerState(enable: WindowsBool) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.SetStablePowerState(pointer, enable)
+            try check(status)
+        }
+
+        /// Calls `CreateCommandSignature`.
+        package func createCommandSignature<Result: ComInterface & ~Copyable>(desc: D3D12_COMMAND_SIGNATURE_DESC, rootSignature: UnsafeMutablePointer<ID3D12RootSignature>?) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateCommandSignature(pointer, desc, rootSignature, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `GetResourceTiling`.
+        package func getResourceTiling(tiledResource: borrowing D3D12.Resource, numTilesForEntireResource: UnsafeMutablePointer<UInt32>?, packedMipDesc: UnsafeMutablePointer<D3D12_PACKED_MIP_INFO>?, standardTileShapeForNonPackedMips: UnsafeMutablePointer<D3D12_TILE_SHAPE>?, numSubresourceTilings: UnsafeMutablePointer<UInt32>?, firstSubresourceTilingToGet: UInt32, subresourceTilingsForNonPackedMips: UnsafeMutablePointer<D3D12_SUBRESOURCE_TILING>?) {
+            unsafe pointer.pointee.lpVtbl.pointee.GetResourceTiling(pointer, tiledResource.pointer, numTilesForEntireResource, packedMipDesc, standardTileShapeForNonPackedMips, numSubresourceTilings, firstSubresourceTilingToGet, subresourceTilingsForNonPackedMips)
+        }
+
+        /// Calls `GetAdapterLuid`.
+        package func getAdapterLuid() -> LUID {
+            var result = LUID()
+            _ = unsafe pointer.pointee.lpVtbl.pointee.GetAdapterLuid(pointer, &result)
+            return result
+        }
+
+        /// Calls `CreatePipelineLibrary`.
+        package func createPipelineLibrary<Result: ComInterface & ~Copyable>(libraryBlob: UnsafeRawPointer?, blobLength: UInt64) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = unsafe pointer.pointee.lpVtbl.pointee.CreatePipelineLibrary(pointer, libraryBlob, blobLength, &iid, &created)
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `SetEventOnMultipleFenceCompletion`.
+        package func setEventOnMultipleFenceCompletion(fences: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Fence>?>?, fenceValues: UnsafePointer<UInt64>?, numFences: UInt32, flags: D3D12_MULTIPLE_FENCE_WAIT_FLAGS, hEvent: HANDLE?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.SetEventOnMultipleFenceCompletion(pointer, fences, fenceValues, numFences, flags, hEvent)
+            try check(status)
+        }
+
+        /// Calls `SetResidencyPriority`.
+        package func setResidencyPriority(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?, priorities: UnsafePointer<D3D12_RESIDENCY_PRIORITY>?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.SetResidencyPriority(pointer, numObjects, objects, priorities)
+            try check(status)
+        }
+
+        /// Calls `CreatePipelineState`.
+        package func createPipelineState<Result: ComInterface & ~Copyable>(desc: D3D12_PIPELINE_STATE_STREAM_DESC) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreatePipelineState(pointer, desc, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+    }
+}
+
+extension D3D12 {
+    /// Owns one reference to an `ID3D12Device3`.
+    @safe package struct Device3: ComInterface, ~Copyable {
+        package static let iid = IID(Data1: 0x81dadc15, Data2: 0x2bad, Data3: 0x4392, Data4: (0x93, 0xc5, 0x10, 0x13, 0x45, 0xc4, 0xaa, 0x98))
+        package let pointer: UnsafeMutablePointer<ID3D12Device3>
+
+        package init(owning raw: UnsafeMutableRawPointer) {
+            unsafe pointer = raw.assumingMemoryBound(to: ID3D12Device3.self)
+        }
+
+        deinit { _ = unsafe pointer.pointee.lpVtbl.pointee.Release(pointer) }
+
+        package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
+
+        /// Calls `GetPrivateData`.
+        package func getPrivateData(guid: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.GetPrivateData(pointer, guid, dataSize, data)
+            try check(status)
+        }
+
+        /// Calls `SetPrivateData`.
+        package func setPrivateData(guid: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateData(pointer, guid, dataSize, data)
+            try check(status)
+        }
+
+        /// Calls `SetPrivateDataInterface`.
+        package func setPrivateDataInterface(guid: UnsafePointer<GUID>?, data: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateDataInterface(pointer, guid, data)
+            try check(status)
+        }
+
+        /// Calls `SetName`.
+        package func setName(name: PCWSTR?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.SetName(pointer, name)
+            try check(status)
+        }
+
+        /// Calls `GetNodeCount`.
+        package func getNodeCount() -> UInt32 {
+            return unsafe pointer.pointee.lpVtbl.pointee.GetNodeCount(pointer)
+        }
+
+        /// Calls `CreateCommandQueue`.
+        package func createCommandQueue<Result: ComInterface & ~Copyable>(desc: D3D12_COMMAND_QUEUE_DESC) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateCommandQueue(pointer, desc, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateCommandAllocator`.
+        package func createCommandAllocator<Result: ComInterface & ~Copyable>(type: D3D12_COMMAND_LIST_TYPE) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = unsafe pointer.pointee.lpVtbl.pointee.CreateCommandAllocator(pointer, type, &iid, &created)
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateGraphicsPipelineState`.
+        package func createGraphicsPipelineState<Result: ComInterface & ~Copyable>(desc: D3D12_GRAPHICS_PIPELINE_STATE_DESC) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateGraphicsPipelineState(pointer, desc, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateComputePipelineState`.
+        package func createComputePipelineState<Result: ComInterface & ~Copyable>(desc: D3D12_COMPUTE_PIPELINE_STATE_DESC) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateComputePipelineState(pointer, desc, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateCommandList`.
+        package func createCommandList<Result: ComInterface & ~Copyable>(nodeMask: UInt32, type: D3D12_COMMAND_LIST_TYPE, commandAllocator: borrowing D3D12.CommandAllocator, initialState: UnsafeMutablePointer<ID3D12PipelineState>?) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = unsafe pointer.pointee.lpVtbl.pointee.CreateCommandList(pointer, nodeMask, type, commandAllocator.pointer, initialState, &iid, &created)
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CheckFeatureSupport`.
+        package func checkFeatureSupport(feature: D3D12_FEATURE, featureSupportData: UnsafeMutableRawPointer?, featureSupportDataSize: UInt32) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.CheckFeatureSupport(pointer, feature, featureSupportData, featureSupportDataSize)
+            try check(status)
+        }
+
+        /// Calls `CreateDescriptorHeap`.
+        package func createDescriptorHeap<Result: ComInterface & ~Copyable>(descriptorHeapDesc: D3D12_DESCRIPTOR_HEAP_DESC) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: descriptorHeapDesc) { descriptorHeapDesc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateDescriptorHeap(pointer, descriptorHeapDesc, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `GetDescriptorHandleIncrementSize`.
+        package func getDescriptorHandleIncrementSize(descriptorHeapType: D3D12_DESCRIPTOR_HEAP_TYPE) -> UInt32 {
+            return unsafe pointer.pointee.lpVtbl.pointee.GetDescriptorHandleIncrementSize(pointer, descriptorHeapType)
+        }
+
+        /// Calls `CreateRootSignature`.
+        package func createRootSignature<Result: ComInterface & ~Copyable>(nodeMask: UInt32, blobWithRootSignature: UnsafeRawPointer?, blobLengthInBytes: UInt64) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = unsafe pointer.pointee.lpVtbl.pointee.CreateRootSignature(pointer, nodeMask, blobWithRootSignature, blobLengthInBytes, &iid, &created)
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateConstantBufferView`.
+        package func createConstantBufferView(desc: UnsafePointer<D3D12_CONSTANT_BUFFER_VIEW_DESC>?, destDescriptor: D3D12_CPU_DESCRIPTOR_HANDLE) {
+            unsafe pointer.pointee.lpVtbl.pointee.CreateConstantBufferView(pointer, desc, destDescriptor)
+        }
+
+        /// Calls `CreateShaderResourceView`.
+        package func createShaderResourceView(resource: UnsafeMutablePointer<ID3D12Resource>?, desc: UnsafePointer<D3D12_SHADER_RESOURCE_VIEW_DESC>?, destDescriptor: D3D12_CPU_DESCRIPTOR_HANDLE) {
+            unsafe pointer.pointee.lpVtbl.pointee.CreateShaderResourceView(pointer, resource, desc, destDescriptor)
+        }
+
+        /// Calls `CreateUnorderedAccessView`.
+        package func createUnorderedAccessView(resource: UnsafeMutablePointer<ID3D12Resource>?, counterResource: UnsafeMutablePointer<ID3D12Resource>?, desc: UnsafePointer<D3D12_UNORDERED_ACCESS_VIEW_DESC>?, destDescriptor: D3D12_CPU_DESCRIPTOR_HANDLE) {
+            unsafe pointer.pointee.lpVtbl.pointee.CreateUnorderedAccessView(pointer, resource, counterResource, desc, destDescriptor)
+        }
+
+        /// Calls `CreateRenderTargetView`.
+        package func createRenderTargetView(resource: UnsafeMutablePointer<ID3D12Resource>?, desc: UnsafePointer<D3D12_RENDER_TARGET_VIEW_DESC>?, destDescriptor: D3D12_CPU_DESCRIPTOR_HANDLE) {
+            unsafe pointer.pointee.lpVtbl.pointee.CreateRenderTargetView(pointer, resource, desc, destDescriptor)
+        }
+
+        /// Calls `CreateDepthStencilView`.
+        package func createDepthStencilView(resource: UnsafeMutablePointer<ID3D12Resource>?, desc: UnsafePointer<D3D12_DEPTH_STENCIL_VIEW_DESC>?, destDescriptor: D3D12_CPU_DESCRIPTOR_HANDLE) {
+            unsafe pointer.pointee.lpVtbl.pointee.CreateDepthStencilView(pointer, resource, desc, destDescriptor)
+        }
+
+        /// Calls `CreateSampler`.
+        package func createSampler(desc: D3D12_SAMPLER_DESC, destDescriptor: D3D12_CPU_DESCRIPTOR_HANDLE) {
+            withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateSampler(pointer, desc, destDescriptor)
+            }
+        }
+
+        /// Calls `CopyDescriptors`.
+        package func copyDescriptors(numDestDescriptorRanges: UInt32, destDescriptorRangeStarts: UnsafePointer<D3D12_CPU_DESCRIPTOR_HANDLE>?, destDescriptorRangeSizes: UnsafePointer<UInt32>?, numSrcDescriptorRanges: UInt32, srcDescriptorRangeStarts: UnsafePointer<D3D12_CPU_DESCRIPTOR_HANDLE>?, srcDescriptorRangeSizes: UnsafePointer<UInt32>?, descriptorHeapsType: D3D12_DESCRIPTOR_HEAP_TYPE) {
+            unsafe pointer.pointee.lpVtbl.pointee.CopyDescriptors(pointer, numDestDescriptorRanges, destDescriptorRangeStarts, destDescriptorRangeSizes, numSrcDescriptorRanges, srcDescriptorRangeStarts, srcDescriptorRangeSizes, descriptorHeapsType)
+        }
+
+        /// Calls `CopyDescriptorsSimple`.
+        package func copyDescriptorsSimple(numDescriptors: UInt32, destDescriptorRangeStart: D3D12_CPU_DESCRIPTOR_HANDLE, srcDescriptorRangeStart: D3D12_CPU_DESCRIPTOR_HANDLE, descriptorHeapsType: D3D12_DESCRIPTOR_HEAP_TYPE) {
+            unsafe pointer.pointee.lpVtbl.pointee.CopyDescriptorsSimple(pointer, numDescriptors, destDescriptorRangeStart, srcDescriptorRangeStart, descriptorHeapsType)
+        }
+
+        /// Calls `GetResourceAllocationInfo`.
+        package func getResourceAllocationInfo(visibleMask: UInt32, numResourceDescs: UInt32, resourceDescs: UnsafePointer<D3D12_RESOURCE_DESC>?) -> D3D12_RESOURCE_ALLOCATION_INFO {
+            var result = D3D12_RESOURCE_ALLOCATION_INFO()
+            _ = unsafe pointer.pointee.lpVtbl.pointee.GetResourceAllocationInfo(pointer, &result, visibleMask, numResourceDescs, resourceDescs)
+            return result
+        }
+
+        /// Calls `GetCustomHeapProperties`.
+        package func getCustomHeapProperties(nodeMask: UInt32, heapType: D3D12_HEAP_TYPE) -> D3D12_HEAP_PROPERTIES {
+            var result = D3D12_HEAP_PROPERTIES()
+            _ = unsafe pointer.pointee.lpVtbl.pointee.GetCustomHeapProperties(pointer, &result, nodeMask, heapType)
+            return result
+        }
+
+        /// Calls `CreateCommittedResource`.
+        package func createCommittedResource<Result: ComInterface & ~Copyable>(heapProperties: D3D12_HEAP_PROPERTIES, heapFlags: D3D12_HEAP_FLAGS, desc: D3D12_RESOURCE_DESC, initialResourceState: D3D12_RESOURCE_STATES, optimizedClearValue: UnsafePointer<D3D12_CLEAR_VALUE>?) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: heapProperties) { heapProperties in
+                withUnsafePointer(to: desc) { desc in
+                    unsafe pointer.pointee.lpVtbl.pointee.CreateCommittedResource(pointer, heapProperties, heapFlags, desc, initialResourceState, optimizedClearValue, &iid, &created)
+                }
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateHeap`.
+        package func createHeap<Result: ComInterface & ~Copyable>(desc: D3D12_HEAP_DESC) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateHeap(pointer, desc, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreatePlacedResource`.
+        package func createPlacedResource<Result: ComInterface & ~Copyable>(heap: UnsafeMutablePointer<ID3D12Heap>?, heapOffset: UInt64, desc: D3D12_RESOURCE_DESC, initialState: D3D12_RESOURCE_STATES, optimizedClearValue: UnsafePointer<D3D12_CLEAR_VALUE>?) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreatePlacedResource(pointer, heap, heapOffset, desc, initialState, optimizedClearValue, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateReservedResource`.
+        package func createReservedResource<Result: ComInterface & ~Copyable>(desc: D3D12_RESOURCE_DESC, initialState: D3D12_RESOURCE_STATES, optimizedClearValue: UnsafePointer<D3D12_CLEAR_VALUE>?) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateReservedResource(pointer, desc, initialState, optimizedClearValue, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateSharedHandle`.
+        package func createSharedHandle(object: borrowing D3D12.DeviceChild, attributes: UnsafePointer<SECURITY_ATTRIBUTES>?, access: UInt32, name: PCWSTR?, handle: UnsafeMutablePointer<HANDLE?>?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.CreateSharedHandle(pointer, object.pointer, attributes, access, name, handle)
+            try check(status)
+        }
+
+        /// Calls `OpenSharedHandle`.
+        package func openSharedHandle<Result: ComInterface & ~Copyable>(ntHandle: HANDLE?) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = unsafe pointer.pointee.lpVtbl.pointee.OpenSharedHandle(pointer, ntHandle, &iid, &created)
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `OpenSharedHandleByName`.
+        package func openSharedHandleByName(name: PCWSTR?, access: UInt32, ntHandle: UnsafeMutablePointer<HANDLE?>?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.OpenSharedHandleByName(pointer, name, access, ntHandle)
+            try check(status)
+        }
+
+        /// Calls `MakeResident`.
+        package func makeResident(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.MakeResident(pointer, numObjects, objects)
+            try check(status)
+        }
+
+        /// Calls `Evict`.
+        package func evict(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.Evict(pointer, numObjects, objects)
+            try check(status)
+        }
+
+        /// Calls `CreateFence`.
+        package func createFence<Result: ComInterface & ~Copyable>(initialValue: UInt64, flags: D3D12_FENCE_FLAGS) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = unsafe pointer.pointee.lpVtbl.pointee.CreateFence(pointer, initialValue, flags, &iid, &created)
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `GetDeviceRemovedReason`.
+        package func getDeviceRemovedReason() throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.GetDeviceRemovedReason(pointer)
+            try check(status)
+        }
+
+        /// Calls `GetCopyableFootprints`.
+        package func getCopyableFootprints(resourceDesc: D3D12_RESOURCE_DESC, firstSubresource: UInt32, numSubresources: UInt32, baseOffset: UInt64, layouts: UnsafeMutablePointer<D3D12_PLACED_SUBRESOURCE_FOOTPRINT>?, numRows: UnsafeMutablePointer<UInt32>?, rowSizeInBytes: UnsafeMutablePointer<UInt64>?, totalBytes: UnsafeMutablePointer<UInt64>?) {
+            withUnsafePointer(to: resourceDesc) { resourceDesc in
+                unsafe pointer.pointee.lpVtbl.pointee.GetCopyableFootprints(pointer, resourceDesc, firstSubresource, numSubresources, baseOffset, layouts, numRows, rowSizeInBytes, totalBytes)
+            }
+        }
+
+        /// Calls `CreateQueryHeap`.
+        package func createQueryHeap<Result: ComInterface & ~Copyable>(desc: D3D12_QUERY_HEAP_DESC) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateQueryHeap(pointer, desc, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `SetStablePowerState`.
+        package func setStablePowerState(enable: WindowsBool) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.SetStablePowerState(pointer, enable)
+            try check(status)
+        }
+
+        /// Calls `CreateCommandSignature`.
+        package func createCommandSignature<Result: ComInterface & ~Copyable>(desc: D3D12_COMMAND_SIGNATURE_DESC, rootSignature: UnsafeMutablePointer<ID3D12RootSignature>?) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateCommandSignature(pointer, desc, rootSignature, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `GetResourceTiling`.
+        package func getResourceTiling(tiledResource: borrowing D3D12.Resource, numTilesForEntireResource: UnsafeMutablePointer<UInt32>?, packedMipDesc: UnsafeMutablePointer<D3D12_PACKED_MIP_INFO>?, standardTileShapeForNonPackedMips: UnsafeMutablePointer<D3D12_TILE_SHAPE>?, numSubresourceTilings: UnsafeMutablePointer<UInt32>?, firstSubresourceTilingToGet: UInt32, subresourceTilingsForNonPackedMips: UnsafeMutablePointer<D3D12_SUBRESOURCE_TILING>?) {
+            unsafe pointer.pointee.lpVtbl.pointee.GetResourceTiling(pointer, tiledResource.pointer, numTilesForEntireResource, packedMipDesc, standardTileShapeForNonPackedMips, numSubresourceTilings, firstSubresourceTilingToGet, subresourceTilingsForNonPackedMips)
+        }
+
+        /// Calls `GetAdapterLuid`.
+        package func getAdapterLuid() -> LUID {
+            var result = LUID()
+            _ = unsafe pointer.pointee.lpVtbl.pointee.GetAdapterLuid(pointer, &result)
+            return result
+        }
+
+        /// Calls `CreatePipelineLibrary`.
+        package func createPipelineLibrary<Result: ComInterface & ~Copyable>(libraryBlob: UnsafeRawPointer?, blobLength: UInt64) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = unsafe pointer.pointee.lpVtbl.pointee.CreatePipelineLibrary(pointer, libraryBlob, blobLength, &iid, &created)
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `SetEventOnMultipleFenceCompletion`.
+        package func setEventOnMultipleFenceCompletion(fences: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Fence>?>?, fenceValues: UnsafePointer<UInt64>?, numFences: UInt32, flags: D3D12_MULTIPLE_FENCE_WAIT_FLAGS, hEvent: HANDLE?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.SetEventOnMultipleFenceCompletion(pointer, fences, fenceValues, numFences, flags, hEvent)
+            try check(status)
+        }
+
+        /// Calls `SetResidencyPriority`.
+        package func setResidencyPriority(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?, priorities: UnsafePointer<D3D12_RESIDENCY_PRIORITY>?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.SetResidencyPriority(pointer, numObjects, objects, priorities)
+            try check(status)
+        }
+
+        /// Calls `CreatePipelineState`.
+        package func createPipelineState<Result: ComInterface & ~Copyable>(desc: D3D12_PIPELINE_STATE_STREAM_DESC) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreatePipelineState(pointer, desc, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `OpenExistingHeapFromAddress`.
+        package func openExistingHeapFromAddress<Result: ComInterface & ~Copyable>(address: UnsafeRawPointer?) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = unsafe pointer.pointee.lpVtbl.pointee.OpenExistingHeapFromAddress(pointer, address, &iid, &created)
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `OpenExistingHeapFromFileMapping`.
+        package func openExistingHeapFromFileMapping<Result: ComInterface & ~Copyable>(hFileMapping: HANDLE?) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = unsafe pointer.pointee.lpVtbl.pointee.OpenExistingHeapFromFileMapping(pointer, hFileMapping, &iid, &created)
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `EnqueueMakeResident`.
+        package func enqueueMakeResident(flags: D3D12_RESIDENCY_FLAGS, numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?, fenceToSignal: borrowing D3D12.Fence, fenceValueToSignal: UInt64) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.EnqueueMakeResident(pointer, flags, numObjects, objects, fenceToSignal.pointer, fenceValueToSignal)
+            try check(status)
+        }
+    }
+}
+
+extension D3D12 {
+    /// Owns one reference to an `ID3D12Device4`.
+    @safe package struct Device4: ComInterface, ~Copyable {
+        package static let iid = IID(Data1: 0xe865df17, Data2: 0xa9ee, Data3: 0x46f9, Data4: (0xa4, 0x63, 0x30, 0x98, 0x31, 0x5a, 0xa2, 0xe5))
+        package let pointer: UnsafeMutablePointer<ID3D12Device4>
+
+        package init(owning raw: UnsafeMutableRawPointer) {
+            unsafe pointer = raw.assumingMemoryBound(to: ID3D12Device4.self)
+        }
+
+        deinit { _ = unsafe pointer.pointee.lpVtbl.pointee.Release(pointer) }
+
+        package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
+
+        /// Calls `GetPrivateData`.
+        package func getPrivateData(guid: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.GetPrivateData(pointer, guid, dataSize, data)
+            try check(status)
+        }
+
+        /// Calls `SetPrivateData`.
+        package func setPrivateData(guid: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateData(pointer, guid, dataSize, data)
+            try check(status)
+        }
+
+        /// Calls `SetPrivateDataInterface`.
+        package func setPrivateDataInterface(guid: UnsafePointer<GUID>?, data: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateDataInterface(pointer, guid, data)
+            try check(status)
+        }
+
+        /// Calls `SetName`.
+        package func setName(name: PCWSTR?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.SetName(pointer, name)
+            try check(status)
+        }
+
+        /// Calls `GetNodeCount`.
+        package func getNodeCount() -> UInt32 {
+            return unsafe pointer.pointee.lpVtbl.pointee.GetNodeCount(pointer)
+        }
+
+        /// Calls `CreateCommandQueue`.
+        package func createCommandQueue<Result: ComInterface & ~Copyable>(desc: D3D12_COMMAND_QUEUE_DESC) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateCommandQueue(pointer, desc, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateCommandAllocator`.
+        package func createCommandAllocator<Result: ComInterface & ~Copyable>(type: D3D12_COMMAND_LIST_TYPE) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = unsafe pointer.pointee.lpVtbl.pointee.CreateCommandAllocator(pointer, type, &iid, &created)
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateGraphicsPipelineState`.
+        package func createGraphicsPipelineState<Result: ComInterface & ~Copyable>(desc: D3D12_GRAPHICS_PIPELINE_STATE_DESC) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateGraphicsPipelineState(pointer, desc, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateComputePipelineState`.
+        package func createComputePipelineState<Result: ComInterface & ~Copyable>(desc: D3D12_COMPUTE_PIPELINE_STATE_DESC) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateComputePipelineState(pointer, desc, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateCommandList`.
+        package func createCommandList<Result: ComInterface & ~Copyable>(nodeMask: UInt32, type: D3D12_COMMAND_LIST_TYPE, commandAllocator: borrowing D3D12.CommandAllocator, initialState: UnsafeMutablePointer<ID3D12PipelineState>?) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = unsafe pointer.pointee.lpVtbl.pointee.CreateCommandList(pointer, nodeMask, type, commandAllocator.pointer, initialState, &iid, &created)
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CheckFeatureSupport`.
+        package func checkFeatureSupport(feature: D3D12_FEATURE, featureSupportData: UnsafeMutableRawPointer?, featureSupportDataSize: UInt32) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.CheckFeatureSupport(pointer, feature, featureSupportData, featureSupportDataSize)
+            try check(status)
+        }
+
+        /// Calls `CreateDescriptorHeap`.
+        package func createDescriptorHeap<Result: ComInterface & ~Copyable>(descriptorHeapDesc: D3D12_DESCRIPTOR_HEAP_DESC) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: descriptorHeapDesc) { descriptorHeapDesc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateDescriptorHeap(pointer, descriptorHeapDesc, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `GetDescriptorHandleIncrementSize`.
+        package func getDescriptorHandleIncrementSize(descriptorHeapType: D3D12_DESCRIPTOR_HEAP_TYPE) -> UInt32 {
+            return unsafe pointer.pointee.lpVtbl.pointee.GetDescriptorHandleIncrementSize(pointer, descriptorHeapType)
+        }
+
+        /// Calls `CreateRootSignature`.
+        package func createRootSignature<Result: ComInterface & ~Copyable>(nodeMask: UInt32, blobWithRootSignature: UnsafeRawPointer?, blobLengthInBytes: UInt64) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = unsafe pointer.pointee.lpVtbl.pointee.CreateRootSignature(pointer, nodeMask, blobWithRootSignature, blobLengthInBytes, &iid, &created)
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateConstantBufferView`.
+        package func createConstantBufferView(desc: UnsafePointer<D3D12_CONSTANT_BUFFER_VIEW_DESC>?, destDescriptor: D3D12_CPU_DESCRIPTOR_HANDLE) {
+            unsafe pointer.pointee.lpVtbl.pointee.CreateConstantBufferView(pointer, desc, destDescriptor)
+        }
+
+        /// Calls `CreateShaderResourceView`.
+        package func createShaderResourceView(resource: UnsafeMutablePointer<ID3D12Resource>?, desc: UnsafePointer<D3D12_SHADER_RESOURCE_VIEW_DESC>?, destDescriptor: D3D12_CPU_DESCRIPTOR_HANDLE) {
+            unsafe pointer.pointee.lpVtbl.pointee.CreateShaderResourceView(pointer, resource, desc, destDescriptor)
+        }
+
+        /// Calls `CreateUnorderedAccessView`.
+        package func createUnorderedAccessView(resource: UnsafeMutablePointer<ID3D12Resource>?, counterResource: UnsafeMutablePointer<ID3D12Resource>?, desc: UnsafePointer<D3D12_UNORDERED_ACCESS_VIEW_DESC>?, destDescriptor: D3D12_CPU_DESCRIPTOR_HANDLE) {
+            unsafe pointer.pointee.lpVtbl.pointee.CreateUnorderedAccessView(pointer, resource, counterResource, desc, destDescriptor)
+        }
+
+        /// Calls `CreateRenderTargetView`.
+        package func createRenderTargetView(resource: UnsafeMutablePointer<ID3D12Resource>?, desc: UnsafePointer<D3D12_RENDER_TARGET_VIEW_DESC>?, destDescriptor: D3D12_CPU_DESCRIPTOR_HANDLE) {
+            unsafe pointer.pointee.lpVtbl.pointee.CreateRenderTargetView(pointer, resource, desc, destDescriptor)
+        }
+
+        /// Calls `CreateDepthStencilView`.
+        package func createDepthStencilView(resource: UnsafeMutablePointer<ID3D12Resource>?, desc: UnsafePointer<D3D12_DEPTH_STENCIL_VIEW_DESC>?, destDescriptor: D3D12_CPU_DESCRIPTOR_HANDLE) {
+            unsafe pointer.pointee.lpVtbl.pointee.CreateDepthStencilView(pointer, resource, desc, destDescriptor)
+        }
+
+        /// Calls `CreateSampler`.
+        package func createSampler(desc: D3D12_SAMPLER_DESC, destDescriptor: D3D12_CPU_DESCRIPTOR_HANDLE) {
+            withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateSampler(pointer, desc, destDescriptor)
+            }
+        }
+
+        /// Calls `CopyDescriptors`.
+        package func copyDescriptors(numDestDescriptorRanges: UInt32, destDescriptorRangeStarts: UnsafePointer<D3D12_CPU_DESCRIPTOR_HANDLE>?, destDescriptorRangeSizes: UnsafePointer<UInt32>?, numSrcDescriptorRanges: UInt32, srcDescriptorRangeStarts: UnsafePointer<D3D12_CPU_DESCRIPTOR_HANDLE>?, srcDescriptorRangeSizes: UnsafePointer<UInt32>?, descriptorHeapsType: D3D12_DESCRIPTOR_HEAP_TYPE) {
+            unsafe pointer.pointee.lpVtbl.pointee.CopyDescriptors(pointer, numDestDescriptorRanges, destDescriptorRangeStarts, destDescriptorRangeSizes, numSrcDescriptorRanges, srcDescriptorRangeStarts, srcDescriptorRangeSizes, descriptorHeapsType)
+        }
+
+        /// Calls `CopyDescriptorsSimple`.
+        package func copyDescriptorsSimple(numDescriptors: UInt32, destDescriptorRangeStart: D3D12_CPU_DESCRIPTOR_HANDLE, srcDescriptorRangeStart: D3D12_CPU_DESCRIPTOR_HANDLE, descriptorHeapsType: D3D12_DESCRIPTOR_HEAP_TYPE) {
+            unsafe pointer.pointee.lpVtbl.pointee.CopyDescriptorsSimple(pointer, numDescriptors, destDescriptorRangeStart, srcDescriptorRangeStart, descriptorHeapsType)
+        }
+
+        /// Calls `GetResourceAllocationInfo`.
+        package func getResourceAllocationInfo(visibleMask: UInt32, numResourceDescs: UInt32, resourceDescs: UnsafePointer<D3D12_RESOURCE_DESC>?) -> D3D12_RESOURCE_ALLOCATION_INFO {
+            var result = D3D12_RESOURCE_ALLOCATION_INFO()
+            _ = unsafe pointer.pointee.lpVtbl.pointee.GetResourceAllocationInfo(pointer, &result, visibleMask, numResourceDescs, resourceDescs)
+            return result
+        }
+
+        /// Calls `GetCustomHeapProperties`.
+        package func getCustomHeapProperties(nodeMask: UInt32, heapType: D3D12_HEAP_TYPE) -> D3D12_HEAP_PROPERTIES {
+            var result = D3D12_HEAP_PROPERTIES()
+            _ = unsafe pointer.pointee.lpVtbl.pointee.GetCustomHeapProperties(pointer, &result, nodeMask, heapType)
+            return result
+        }
+
+        /// Calls `CreateCommittedResource`.
+        package func createCommittedResource<Result: ComInterface & ~Copyable>(heapProperties: D3D12_HEAP_PROPERTIES, heapFlags: D3D12_HEAP_FLAGS, desc: D3D12_RESOURCE_DESC, initialResourceState: D3D12_RESOURCE_STATES, optimizedClearValue: UnsafePointer<D3D12_CLEAR_VALUE>?) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: heapProperties) { heapProperties in
+                withUnsafePointer(to: desc) { desc in
+                    unsafe pointer.pointee.lpVtbl.pointee.CreateCommittedResource(pointer, heapProperties, heapFlags, desc, initialResourceState, optimizedClearValue, &iid, &created)
+                }
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateHeap`.
+        package func createHeap<Result: ComInterface & ~Copyable>(desc: D3D12_HEAP_DESC) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateHeap(pointer, desc, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreatePlacedResource`.
+        package func createPlacedResource<Result: ComInterface & ~Copyable>(heap: UnsafeMutablePointer<ID3D12Heap>?, heapOffset: UInt64, desc: D3D12_RESOURCE_DESC, initialState: D3D12_RESOURCE_STATES, optimizedClearValue: UnsafePointer<D3D12_CLEAR_VALUE>?) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreatePlacedResource(pointer, heap, heapOffset, desc, initialState, optimizedClearValue, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateReservedResource`.
+        package func createReservedResource<Result: ComInterface & ~Copyable>(desc: D3D12_RESOURCE_DESC, initialState: D3D12_RESOURCE_STATES, optimizedClearValue: UnsafePointer<D3D12_CLEAR_VALUE>?) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateReservedResource(pointer, desc, initialState, optimizedClearValue, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateSharedHandle`.
+        package func createSharedHandle(object: borrowing D3D12.DeviceChild, attributes: UnsafePointer<SECURITY_ATTRIBUTES>?, access: UInt32, name: PCWSTR?, handle: UnsafeMutablePointer<HANDLE?>?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.CreateSharedHandle(pointer, object.pointer, attributes, access, name, handle)
+            try check(status)
+        }
+
+        /// Calls `OpenSharedHandle`.
+        package func openSharedHandle<Result: ComInterface & ~Copyable>(ntHandle: HANDLE?) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = unsafe pointer.pointee.lpVtbl.pointee.OpenSharedHandle(pointer, ntHandle, &iid, &created)
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `OpenSharedHandleByName`.
+        package func openSharedHandleByName(name: PCWSTR?, access: UInt32, ntHandle: UnsafeMutablePointer<HANDLE?>?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.OpenSharedHandleByName(pointer, name, access, ntHandle)
+            try check(status)
+        }
+
+        /// Calls `MakeResident`.
+        package func makeResident(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.MakeResident(pointer, numObjects, objects)
+            try check(status)
+        }
+
+        /// Calls `Evict`.
+        package func evict(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.Evict(pointer, numObjects, objects)
+            try check(status)
+        }
+
+        /// Calls `CreateFence`.
+        package func createFence<Result: ComInterface & ~Copyable>(initialValue: UInt64, flags: D3D12_FENCE_FLAGS) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = unsafe pointer.pointee.lpVtbl.pointee.CreateFence(pointer, initialValue, flags, &iid, &created)
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `GetDeviceRemovedReason`.
+        package func getDeviceRemovedReason() throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.GetDeviceRemovedReason(pointer)
+            try check(status)
+        }
+
+        /// Calls `GetCopyableFootprints`.
+        package func getCopyableFootprints(resourceDesc: D3D12_RESOURCE_DESC, firstSubresource: UInt32, numSubresources: UInt32, baseOffset: UInt64, layouts: UnsafeMutablePointer<D3D12_PLACED_SUBRESOURCE_FOOTPRINT>?, numRows: UnsafeMutablePointer<UInt32>?, rowSizeInBytes: UnsafeMutablePointer<UInt64>?, totalBytes: UnsafeMutablePointer<UInt64>?) {
+            withUnsafePointer(to: resourceDesc) { resourceDesc in
+                unsafe pointer.pointee.lpVtbl.pointee.GetCopyableFootprints(pointer, resourceDesc, firstSubresource, numSubresources, baseOffset, layouts, numRows, rowSizeInBytes, totalBytes)
+            }
+        }
+
+        /// Calls `CreateQueryHeap`.
+        package func createQueryHeap<Result: ComInterface & ~Copyable>(desc: D3D12_QUERY_HEAP_DESC) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateQueryHeap(pointer, desc, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `SetStablePowerState`.
+        package func setStablePowerState(enable: WindowsBool) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.SetStablePowerState(pointer, enable)
+            try check(status)
+        }
+
+        /// Calls `CreateCommandSignature`.
+        package func createCommandSignature<Result: ComInterface & ~Copyable>(desc: D3D12_COMMAND_SIGNATURE_DESC, rootSignature: UnsafeMutablePointer<ID3D12RootSignature>?) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateCommandSignature(pointer, desc, rootSignature, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `GetResourceTiling`.
+        package func getResourceTiling(tiledResource: borrowing D3D12.Resource, numTilesForEntireResource: UnsafeMutablePointer<UInt32>?, packedMipDesc: UnsafeMutablePointer<D3D12_PACKED_MIP_INFO>?, standardTileShapeForNonPackedMips: UnsafeMutablePointer<D3D12_TILE_SHAPE>?, numSubresourceTilings: UnsafeMutablePointer<UInt32>?, firstSubresourceTilingToGet: UInt32, subresourceTilingsForNonPackedMips: UnsafeMutablePointer<D3D12_SUBRESOURCE_TILING>?) {
+            unsafe pointer.pointee.lpVtbl.pointee.GetResourceTiling(pointer, tiledResource.pointer, numTilesForEntireResource, packedMipDesc, standardTileShapeForNonPackedMips, numSubresourceTilings, firstSubresourceTilingToGet, subresourceTilingsForNonPackedMips)
+        }
+
+        /// Calls `GetAdapterLuid`.
+        package func getAdapterLuid() -> LUID {
+            var result = LUID()
+            _ = unsafe pointer.pointee.lpVtbl.pointee.GetAdapterLuid(pointer, &result)
+            return result
+        }
+
+        /// Calls `CreatePipelineLibrary`.
+        package func createPipelineLibrary<Result: ComInterface & ~Copyable>(libraryBlob: UnsafeRawPointer?, blobLength: UInt64) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = unsafe pointer.pointee.lpVtbl.pointee.CreatePipelineLibrary(pointer, libraryBlob, blobLength, &iid, &created)
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `SetEventOnMultipleFenceCompletion`.
+        package func setEventOnMultipleFenceCompletion(fences: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Fence>?>?, fenceValues: UnsafePointer<UInt64>?, numFences: UInt32, flags: D3D12_MULTIPLE_FENCE_WAIT_FLAGS, hEvent: HANDLE?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.SetEventOnMultipleFenceCompletion(pointer, fences, fenceValues, numFences, flags, hEvent)
+            try check(status)
+        }
+
+        /// Calls `SetResidencyPriority`.
+        package func setResidencyPriority(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?, priorities: UnsafePointer<D3D12_RESIDENCY_PRIORITY>?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.SetResidencyPriority(pointer, numObjects, objects, priorities)
+            try check(status)
+        }
+
+        /// Calls `CreatePipelineState`.
+        package func createPipelineState<Result: ComInterface & ~Copyable>(desc: D3D12_PIPELINE_STATE_STREAM_DESC) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreatePipelineState(pointer, desc, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `OpenExistingHeapFromAddress`.
+        package func openExistingHeapFromAddress<Result: ComInterface & ~Copyable>(address: UnsafeRawPointer?) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = unsafe pointer.pointee.lpVtbl.pointee.OpenExistingHeapFromAddress(pointer, address, &iid, &created)
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `OpenExistingHeapFromFileMapping`.
+        package func openExistingHeapFromFileMapping<Result: ComInterface & ~Copyable>(hFileMapping: HANDLE?) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = unsafe pointer.pointee.lpVtbl.pointee.OpenExistingHeapFromFileMapping(pointer, hFileMapping, &iid, &created)
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `EnqueueMakeResident`.
+        package func enqueueMakeResident(flags: D3D12_RESIDENCY_FLAGS, numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?, fenceToSignal: borrowing D3D12.Fence, fenceValueToSignal: UInt64) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.EnqueueMakeResident(pointer, flags, numObjects, objects, fenceToSignal.pointer, fenceValueToSignal)
+            try check(status)
+        }
+
+        /// Calls `CreateCommandList1`.
+        package func createCommandList1<Result: ComInterface & ~Copyable>(nodeMask: UInt32, type: D3D12_COMMAND_LIST_TYPE, flags: D3D12_COMMAND_LIST_FLAGS) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = unsafe pointer.pointee.lpVtbl.pointee.CreateCommandList1(pointer, nodeMask, type, flags, &iid, &created)
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateProtectedResourceSession`.
+        package func createProtectedResourceSession<Result: ComInterface & ~Copyable>(desc: D3D12_PROTECTED_RESOURCE_SESSION_DESC) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateProtectedResourceSession(pointer, desc, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateCommittedResource1`.
+        package func createCommittedResource1<Result: ComInterface & ~Copyable>(heapProperties: D3D12_HEAP_PROPERTIES, heapFlags: D3D12_HEAP_FLAGS, desc: D3D12_RESOURCE_DESC, initialResourceState: D3D12_RESOURCE_STATES, optimizedClearValue: UnsafePointer<D3D12_CLEAR_VALUE>?, protectedSession: UnsafeMutablePointer<ID3D12ProtectedResourceSession>?) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: heapProperties) { heapProperties in
+                withUnsafePointer(to: desc) { desc in
+                    unsafe pointer.pointee.lpVtbl.pointee.CreateCommittedResource1(pointer, heapProperties, heapFlags, desc, initialResourceState, optimizedClearValue, protectedSession, &iid, &created)
+                }
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateHeap1`.
+        package func createHeap1<Result: ComInterface & ~Copyable>(desc: D3D12_HEAP_DESC, protectedSession: UnsafeMutablePointer<ID3D12ProtectedResourceSession>?) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateHeap1(pointer, desc, protectedSession, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateReservedResource1`.
+        package func createReservedResource1<Result: ComInterface & ~Copyable>(desc: D3D12_RESOURCE_DESC, initialState: D3D12_RESOURCE_STATES, optimizedClearValue: UnsafePointer<D3D12_CLEAR_VALUE>?, protectedSession: UnsafeMutablePointer<ID3D12ProtectedResourceSession>?) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateReservedResource1(pointer, desc, initialState, optimizedClearValue, protectedSession, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `GetResourceAllocationInfo1`.
+        package func getResourceAllocationInfo1(visibleMask: UInt32, numResourceDescs: UInt32, resourceDescs: UnsafePointer<D3D12_RESOURCE_DESC>?, resourceAllocationInfo1: UnsafeMutablePointer<D3D12_RESOURCE_ALLOCATION_INFO1>?) -> D3D12_RESOURCE_ALLOCATION_INFO {
+            var result = D3D12_RESOURCE_ALLOCATION_INFO()
+            _ = unsafe pointer.pointee.lpVtbl.pointee.GetResourceAllocationInfo1(pointer, &result, visibleMask, numResourceDescs, resourceDescs, resourceAllocationInfo1)
+            return result
+        }
+    }
+}
+
+extension D3D12 {
+    /// Owns one reference to an `ID3D12Device5`.
+    @safe package struct Device5: ComInterface, ~Copyable {
+        package static let iid = IID(Data1: 0x8b4f173b, Data2: 0x2fea, Data3: 0x4b80, Data4: (0x8f, 0x58, 0x43, 0x07, 0x19, 0x1a, 0xb9, 0x5d))
+        package let pointer: UnsafeMutablePointer<ID3D12Device5>
+
+        package init(owning raw: UnsafeMutableRawPointer) {
+            unsafe pointer = raw.assumingMemoryBound(to: ID3D12Device5.self)
+        }
+
+        deinit { _ = unsafe pointer.pointee.lpVtbl.pointee.Release(pointer) }
+
+        package var raw: UnsafeMutableRawPointer { unsafe UnsafeMutableRawPointer(pointer) }
+
+        /// Calls `GetPrivateData`.
+        package func getPrivateData(guid: UnsafePointer<GUID>?, dataSize: UnsafeMutablePointer<UInt32>?, data: UnsafeMutableRawPointer?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.GetPrivateData(pointer, guid, dataSize, data)
+            try check(status)
+        }
+
+        /// Calls `SetPrivateData`.
+        package func setPrivateData(guid: UnsafePointer<GUID>?, dataSize: UInt32, data: UnsafeRawPointer?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateData(pointer, guid, dataSize, data)
+            try check(status)
+        }
+
+        /// Calls `SetPrivateDataInterface`.
+        package func setPrivateDataInterface(guid: UnsafePointer<GUID>?, data: UnsafeMutablePointer<IUnknown>?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.SetPrivateDataInterface(pointer, guid, data)
+            try check(status)
+        }
+
+        /// Calls `SetName`.
+        package func setName(name: PCWSTR?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.SetName(pointer, name)
+            try check(status)
+        }
+
+        /// Calls `GetNodeCount`.
+        package func getNodeCount() -> UInt32 {
+            return unsafe pointer.pointee.lpVtbl.pointee.GetNodeCount(pointer)
+        }
+
+        /// Calls `CreateCommandQueue`.
+        package func createCommandQueue<Result: ComInterface & ~Copyable>(desc: D3D12_COMMAND_QUEUE_DESC) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateCommandQueue(pointer, desc, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateCommandAllocator`.
+        package func createCommandAllocator<Result: ComInterface & ~Copyable>(type: D3D12_COMMAND_LIST_TYPE) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = unsafe pointer.pointee.lpVtbl.pointee.CreateCommandAllocator(pointer, type, &iid, &created)
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateGraphicsPipelineState`.
+        package func createGraphicsPipelineState<Result: ComInterface & ~Copyable>(desc: D3D12_GRAPHICS_PIPELINE_STATE_DESC) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateGraphicsPipelineState(pointer, desc, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateComputePipelineState`.
+        package func createComputePipelineState<Result: ComInterface & ~Copyable>(desc: D3D12_COMPUTE_PIPELINE_STATE_DESC) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateComputePipelineState(pointer, desc, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateCommandList`.
+        package func createCommandList<Result: ComInterface & ~Copyable>(nodeMask: UInt32, type: D3D12_COMMAND_LIST_TYPE, commandAllocator: borrowing D3D12.CommandAllocator, initialState: UnsafeMutablePointer<ID3D12PipelineState>?) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = unsafe pointer.pointee.lpVtbl.pointee.CreateCommandList(pointer, nodeMask, type, commandAllocator.pointer, initialState, &iid, &created)
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CheckFeatureSupport`.
+        package func checkFeatureSupport(feature: D3D12_FEATURE, featureSupportData: UnsafeMutableRawPointer?, featureSupportDataSize: UInt32) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.CheckFeatureSupport(pointer, feature, featureSupportData, featureSupportDataSize)
+            try check(status)
+        }
+
+        /// Calls `CreateDescriptorHeap`.
+        package func createDescriptorHeap<Result: ComInterface & ~Copyable>(descriptorHeapDesc: D3D12_DESCRIPTOR_HEAP_DESC) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: descriptorHeapDesc) { descriptorHeapDesc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateDescriptorHeap(pointer, descriptorHeapDesc, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `GetDescriptorHandleIncrementSize`.
+        package func getDescriptorHandleIncrementSize(descriptorHeapType: D3D12_DESCRIPTOR_HEAP_TYPE) -> UInt32 {
+            return unsafe pointer.pointee.lpVtbl.pointee.GetDescriptorHandleIncrementSize(pointer, descriptorHeapType)
+        }
+
+        /// Calls `CreateRootSignature`.
+        package func createRootSignature<Result: ComInterface & ~Copyable>(nodeMask: UInt32, blobWithRootSignature: UnsafeRawPointer?, blobLengthInBytes: UInt64) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = unsafe pointer.pointee.lpVtbl.pointee.CreateRootSignature(pointer, nodeMask, blobWithRootSignature, blobLengthInBytes, &iid, &created)
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateConstantBufferView`.
+        package func createConstantBufferView(desc: UnsafePointer<D3D12_CONSTANT_BUFFER_VIEW_DESC>?, destDescriptor: D3D12_CPU_DESCRIPTOR_HANDLE) {
+            unsafe pointer.pointee.lpVtbl.pointee.CreateConstantBufferView(pointer, desc, destDescriptor)
+        }
+
+        /// Calls `CreateShaderResourceView`.
+        package func createShaderResourceView(resource: UnsafeMutablePointer<ID3D12Resource>?, desc: UnsafePointer<D3D12_SHADER_RESOURCE_VIEW_DESC>?, destDescriptor: D3D12_CPU_DESCRIPTOR_HANDLE) {
+            unsafe pointer.pointee.lpVtbl.pointee.CreateShaderResourceView(pointer, resource, desc, destDescriptor)
+        }
+
+        /// Calls `CreateUnorderedAccessView`.
+        package func createUnorderedAccessView(resource: UnsafeMutablePointer<ID3D12Resource>?, counterResource: UnsafeMutablePointer<ID3D12Resource>?, desc: UnsafePointer<D3D12_UNORDERED_ACCESS_VIEW_DESC>?, destDescriptor: D3D12_CPU_DESCRIPTOR_HANDLE) {
+            unsafe pointer.pointee.lpVtbl.pointee.CreateUnorderedAccessView(pointer, resource, counterResource, desc, destDescriptor)
+        }
+
+        /// Calls `CreateRenderTargetView`.
+        package func createRenderTargetView(resource: UnsafeMutablePointer<ID3D12Resource>?, desc: UnsafePointer<D3D12_RENDER_TARGET_VIEW_DESC>?, destDescriptor: D3D12_CPU_DESCRIPTOR_HANDLE) {
+            unsafe pointer.pointee.lpVtbl.pointee.CreateRenderTargetView(pointer, resource, desc, destDescriptor)
+        }
+
+        /// Calls `CreateDepthStencilView`.
+        package func createDepthStencilView(resource: UnsafeMutablePointer<ID3D12Resource>?, desc: UnsafePointer<D3D12_DEPTH_STENCIL_VIEW_DESC>?, destDescriptor: D3D12_CPU_DESCRIPTOR_HANDLE) {
+            unsafe pointer.pointee.lpVtbl.pointee.CreateDepthStencilView(pointer, resource, desc, destDescriptor)
+        }
+
+        /// Calls `CreateSampler`.
+        package func createSampler(desc: D3D12_SAMPLER_DESC, destDescriptor: D3D12_CPU_DESCRIPTOR_HANDLE) {
+            withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateSampler(pointer, desc, destDescriptor)
+            }
+        }
+
+        /// Calls `CopyDescriptors`.
+        package func copyDescriptors(numDestDescriptorRanges: UInt32, destDescriptorRangeStarts: UnsafePointer<D3D12_CPU_DESCRIPTOR_HANDLE>?, destDescriptorRangeSizes: UnsafePointer<UInt32>?, numSrcDescriptorRanges: UInt32, srcDescriptorRangeStarts: UnsafePointer<D3D12_CPU_DESCRIPTOR_HANDLE>?, srcDescriptorRangeSizes: UnsafePointer<UInt32>?, descriptorHeapsType: D3D12_DESCRIPTOR_HEAP_TYPE) {
+            unsafe pointer.pointee.lpVtbl.pointee.CopyDescriptors(pointer, numDestDescriptorRanges, destDescriptorRangeStarts, destDescriptorRangeSizes, numSrcDescriptorRanges, srcDescriptorRangeStarts, srcDescriptorRangeSizes, descriptorHeapsType)
+        }
+
+        /// Calls `CopyDescriptorsSimple`.
+        package func copyDescriptorsSimple(numDescriptors: UInt32, destDescriptorRangeStart: D3D12_CPU_DESCRIPTOR_HANDLE, srcDescriptorRangeStart: D3D12_CPU_DESCRIPTOR_HANDLE, descriptorHeapsType: D3D12_DESCRIPTOR_HEAP_TYPE) {
+            unsafe pointer.pointee.lpVtbl.pointee.CopyDescriptorsSimple(pointer, numDescriptors, destDescriptorRangeStart, srcDescriptorRangeStart, descriptorHeapsType)
+        }
+
+        /// Calls `GetResourceAllocationInfo`.
+        package func getResourceAllocationInfo(visibleMask: UInt32, numResourceDescs: UInt32, resourceDescs: UnsafePointer<D3D12_RESOURCE_DESC>?) -> D3D12_RESOURCE_ALLOCATION_INFO {
+            var result = D3D12_RESOURCE_ALLOCATION_INFO()
+            _ = unsafe pointer.pointee.lpVtbl.pointee.GetResourceAllocationInfo(pointer, &result, visibleMask, numResourceDescs, resourceDescs)
+            return result
+        }
+
+        /// Calls `GetCustomHeapProperties`.
+        package func getCustomHeapProperties(nodeMask: UInt32, heapType: D3D12_HEAP_TYPE) -> D3D12_HEAP_PROPERTIES {
+            var result = D3D12_HEAP_PROPERTIES()
+            _ = unsafe pointer.pointee.lpVtbl.pointee.GetCustomHeapProperties(pointer, &result, nodeMask, heapType)
+            return result
+        }
+
+        /// Calls `CreateCommittedResource`.
+        package func createCommittedResource<Result: ComInterface & ~Copyable>(heapProperties: D3D12_HEAP_PROPERTIES, heapFlags: D3D12_HEAP_FLAGS, desc: D3D12_RESOURCE_DESC, initialResourceState: D3D12_RESOURCE_STATES, optimizedClearValue: UnsafePointer<D3D12_CLEAR_VALUE>?) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: heapProperties) { heapProperties in
+                withUnsafePointer(to: desc) { desc in
+                    unsafe pointer.pointee.lpVtbl.pointee.CreateCommittedResource(pointer, heapProperties, heapFlags, desc, initialResourceState, optimizedClearValue, &iid, &created)
+                }
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateHeap`.
+        package func createHeap<Result: ComInterface & ~Copyable>(desc: D3D12_HEAP_DESC) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateHeap(pointer, desc, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreatePlacedResource`.
+        package func createPlacedResource<Result: ComInterface & ~Copyable>(heap: UnsafeMutablePointer<ID3D12Heap>?, heapOffset: UInt64, desc: D3D12_RESOURCE_DESC, initialState: D3D12_RESOURCE_STATES, optimizedClearValue: UnsafePointer<D3D12_CLEAR_VALUE>?) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreatePlacedResource(pointer, heap, heapOffset, desc, initialState, optimizedClearValue, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateReservedResource`.
+        package func createReservedResource<Result: ComInterface & ~Copyable>(desc: D3D12_RESOURCE_DESC, initialState: D3D12_RESOURCE_STATES, optimizedClearValue: UnsafePointer<D3D12_CLEAR_VALUE>?) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateReservedResource(pointer, desc, initialState, optimizedClearValue, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateSharedHandle`.
+        package func createSharedHandle(object: borrowing D3D12.DeviceChild, attributes: UnsafePointer<SECURITY_ATTRIBUTES>?, access: UInt32, name: PCWSTR?, handle: UnsafeMutablePointer<HANDLE?>?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.CreateSharedHandle(pointer, object.pointer, attributes, access, name, handle)
+            try check(status)
+        }
+
+        /// Calls `OpenSharedHandle`.
+        package func openSharedHandle<Result: ComInterface & ~Copyable>(ntHandle: HANDLE?) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = unsafe pointer.pointee.lpVtbl.pointee.OpenSharedHandle(pointer, ntHandle, &iid, &created)
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `OpenSharedHandleByName`.
+        package func openSharedHandleByName(name: PCWSTR?, access: UInt32, ntHandle: UnsafeMutablePointer<HANDLE?>?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.OpenSharedHandleByName(pointer, name, access, ntHandle)
+            try check(status)
+        }
+
+        /// Calls `MakeResident`.
+        package func makeResident(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.MakeResident(pointer, numObjects, objects)
+            try check(status)
+        }
+
+        /// Calls `Evict`.
+        package func evict(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.Evict(pointer, numObjects, objects)
+            try check(status)
+        }
+
+        /// Calls `CreateFence`.
+        package func createFence<Result: ComInterface & ~Copyable>(initialValue: UInt64, flags: D3D12_FENCE_FLAGS) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = unsafe pointer.pointee.lpVtbl.pointee.CreateFence(pointer, initialValue, flags, &iid, &created)
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `GetDeviceRemovedReason`.
+        package func getDeviceRemovedReason() throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.GetDeviceRemovedReason(pointer)
+            try check(status)
+        }
+
+        /// Calls `GetCopyableFootprints`.
+        package func getCopyableFootprints(resourceDesc: D3D12_RESOURCE_DESC, firstSubresource: UInt32, numSubresources: UInt32, baseOffset: UInt64, layouts: UnsafeMutablePointer<D3D12_PLACED_SUBRESOURCE_FOOTPRINT>?, numRows: UnsafeMutablePointer<UInt32>?, rowSizeInBytes: UnsafeMutablePointer<UInt64>?, totalBytes: UnsafeMutablePointer<UInt64>?) {
+            withUnsafePointer(to: resourceDesc) { resourceDesc in
+                unsafe pointer.pointee.lpVtbl.pointee.GetCopyableFootprints(pointer, resourceDesc, firstSubresource, numSubresources, baseOffset, layouts, numRows, rowSizeInBytes, totalBytes)
+            }
+        }
+
+        /// Calls `CreateQueryHeap`.
+        package func createQueryHeap<Result: ComInterface & ~Copyable>(desc: D3D12_QUERY_HEAP_DESC) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateQueryHeap(pointer, desc, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `SetStablePowerState`.
+        package func setStablePowerState(enable: WindowsBool) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.SetStablePowerState(pointer, enable)
+            try check(status)
+        }
+
+        /// Calls `CreateCommandSignature`.
+        package func createCommandSignature<Result: ComInterface & ~Copyable>(desc: D3D12_COMMAND_SIGNATURE_DESC, rootSignature: UnsafeMutablePointer<ID3D12RootSignature>?) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateCommandSignature(pointer, desc, rootSignature, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `GetResourceTiling`.
+        package func getResourceTiling(tiledResource: borrowing D3D12.Resource, numTilesForEntireResource: UnsafeMutablePointer<UInt32>?, packedMipDesc: UnsafeMutablePointer<D3D12_PACKED_MIP_INFO>?, standardTileShapeForNonPackedMips: UnsafeMutablePointer<D3D12_TILE_SHAPE>?, numSubresourceTilings: UnsafeMutablePointer<UInt32>?, firstSubresourceTilingToGet: UInt32, subresourceTilingsForNonPackedMips: UnsafeMutablePointer<D3D12_SUBRESOURCE_TILING>?) {
+            unsafe pointer.pointee.lpVtbl.pointee.GetResourceTiling(pointer, tiledResource.pointer, numTilesForEntireResource, packedMipDesc, standardTileShapeForNonPackedMips, numSubresourceTilings, firstSubresourceTilingToGet, subresourceTilingsForNonPackedMips)
+        }
+
+        /// Calls `GetAdapterLuid`.
+        package func getAdapterLuid() -> LUID {
+            var result = LUID()
+            _ = unsafe pointer.pointee.lpVtbl.pointee.GetAdapterLuid(pointer, &result)
+            return result
+        }
+
+        /// Calls `CreatePipelineLibrary`.
+        package func createPipelineLibrary<Result: ComInterface & ~Copyable>(libraryBlob: UnsafeRawPointer?, blobLength: UInt64) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = unsafe pointer.pointee.lpVtbl.pointee.CreatePipelineLibrary(pointer, libraryBlob, blobLength, &iid, &created)
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `SetEventOnMultipleFenceCompletion`.
+        package func setEventOnMultipleFenceCompletion(fences: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Fence>?>?, fenceValues: UnsafePointer<UInt64>?, numFences: UInt32, flags: D3D12_MULTIPLE_FENCE_WAIT_FLAGS, hEvent: HANDLE?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.SetEventOnMultipleFenceCompletion(pointer, fences, fenceValues, numFences, flags, hEvent)
+            try check(status)
+        }
+
+        /// Calls `SetResidencyPriority`.
+        package func setResidencyPriority(numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?, priorities: UnsafePointer<D3D12_RESIDENCY_PRIORITY>?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.SetResidencyPriority(pointer, numObjects, objects, priorities)
+            try check(status)
+        }
+
+        /// Calls `CreatePipelineState`.
+        package func createPipelineState<Result: ComInterface & ~Copyable>(desc: D3D12_PIPELINE_STATE_STREAM_DESC) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreatePipelineState(pointer, desc, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `OpenExistingHeapFromAddress`.
+        package func openExistingHeapFromAddress<Result: ComInterface & ~Copyable>(address: UnsafeRawPointer?) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = unsafe pointer.pointee.lpVtbl.pointee.OpenExistingHeapFromAddress(pointer, address, &iid, &created)
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `OpenExistingHeapFromFileMapping`.
+        package func openExistingHeapFromFileMapping<Result: ComInterface & ~Copyable>(hFileMapping: HANDLE?) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = unsafe pointer.pointee.lpVtbl.pointee.OpenExistingHeapFromFileMapping(pointer, hFileMapping, &iid, &created)
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `EnqueueMakeResident`.
+        package func enqueueMakeResident(flags: D3D12_RESIDENCY_FLAGS, numObjects: UInt32, objects: UnsafeMutablePointer<UnsafeMutablePointer<ID3D12Pageable>?>?, fenceToSignal: borrowing D3D12.Fence, fenceValueToSignal: UInt64) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.EnqueueMakeResident(pointer, flags, numObjects, objects, fenceToSignal.pointer, fenceValueToSignal)
+            try check(status)
+        }
+
+        /// Calls `CreateCommandList1`.
+        package func createCommandList1<Result: ComInterface & ~Copyable>(nodeMask: UInt32, type: D3D12_COMMAND_LIST_TYPE, flags: D3D12_COMMAND_LIST_FLAGS) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = unsafe pointer.pointee.lpVtbl.pointee.CreateCommandList1(pointer, nodeMask, type, flags, &iid, &created)
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateProtectedResourceSession`.
+        package func createProtectedResourceSession<Result: ComInterface & ~Copyable>(desc: D3D12_PROTECTED_RESOURCE_SESSION_DESC) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateProtectedResourceSession(pointer, desc, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateCommittedResource1`.
+        package func createCommittedResource1<Result: ComInterface & ~Copyable>(heapProperties: D3D12_HEAP_PROPERTIES, heapFlags: D3D12_HEAP_FLAGS, desc: D3D12_RESOURCE_DESC, initialResourceState: D3D12_RESOURCE_STATES, optimizedClearValue: UnsafePointer<D3D12_CLEAR_VALUE>?, protectedSession: UnsafeMutablePointer<ID3D12ProtectedResourceSession>?) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: heapProperties) { heapProperties in
+                withUnsafePointer(to: desc) { desc in
+                    unsafe pointer.pointee.lpVtbl.pointee.CreateCommittedResource1(pointer, heapProperties, heapFlags, desc, initialResourceState, optimizedClearValue, protectedSession, &iid, &created)
+                }
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateHeap1`.
+        package func createHeap1<Result: ComInterface & ~Copyable>(desc: D3D12_HEAP_DESC, protectedSession: UnsafeMutablePointer<ID3D12ProtectedResourceSession>?) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateHeap1(pointer, desc, protectedSession, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateReservedResource1`.
+        package func createReservedResource1<Result: ComInterface & ~Copyable>(desc: D3D12_RESOURCE_DESC, initialState: D3D12_RESOURCE_STATES, optimizedClearValue: UnsafePointer<D3D12_CLEAR_VALUE>?, protectedSession: UnsafeMutablePointer<ID3D12ProtectedResourceSession>?) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateReservedResource1(pointer, desc, initialState, optimizedClearValue, protectedSession, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `GetResourceAllocationInfo1`.
+        package func getResourceAllocationInfo1(visibleMask: UInt32, numResourceDescs: UInt32, resourceDescs: UnsafePointer<D3D12_RESOURCE_DESC>?, resourceAllocationInfo1: UnsafeMutablePointer<D3D12_RESOURCE_ALLOCATION_INFO1>?) -> D3D12_RESOURCE_ALLOCATION_INFO {
+            var result = D3D12_RESOURCE_ALLOCATION_INFO()
+            _ = unsafe pointer.pointee.lpVtbl.pointee.GetResourceAllocationInfo1(pointer, &result, visibleMask, numResourceDescs, resourceDescs, resourceAllocationInfo1)
+            return result
+        }
+
+        /// Calls `CreateLifetimeTracker`.
+        package func createLifetimeTracker<Result: ComInterface & ~Copyable>(owner: UnsafeMutablePointer<ID3D12LifetimeOwner>?) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = unsafe pointer.pointee.lpVtbl.pointee.CreateLifetimeTracker(pointer, owner, &iid, &created)
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `RemoveDevice`.
+        package func removeDevice() {
+            unsafe pointer.pointee.lpVtbl.pointee.RemoveDevice(pointer)
+        }
+
+        /// Calls `EnumerateMetaCommands`.
+        package func enumerateMetaCommands(numMetaCommands: UnsafeMutablePointer<UInt32>?, descs: UnsafeMutablePointer<D3D12_META_COMMAND_DESC>?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.EnumerateMetaCommands(pointer, numMetaCommands, descs)
+            try check(status)
+        }
+
+        /// Calls `EnumerateMetaCommandParameters`.
+        package func enumerateMetaCommandParameters(commandId: UnsafePointer<GUID>?, stage: D3D12_META_COMMAND_PARAMETER_STAGE, totalStructureSizeInBytes: UnsafeMutablePointer<UInt32>?, parameterCount: UnsafeMutablePointer<UInt32>?, parameterDescs: UnsafeMutablePointer<D3D12_META_COMMAND_PARAMETER_DESC>?) throws(WindowsError) {
+            let status = unsafe pointer.pointee.lpVtbl.pointee.EnumerateMetaCommandParameters(pointer, commandId, stage, totalStructureSizeInBytes, parameterCount, parameterDescs)
+            try check(status)
+        }
+
+        /// Calls `CreateMetaCommand`.
+        package func createMetaCommand<Result: ComInterface & ~Copyable>(commandId: UnsafePointer<GUID>?, nodeMask: UInt32, creationParametersData: UnsafeRawPointer?, creationParametersDataSizeInBytes: UInt64) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = unsafe pointer.pointee.lpVtbl.pointee.CreateMetaCommand(pointer, commandId, nodeMask, creationParametersData, creationParametersDataSizeInBytes, &iid, &created)
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `CreateStateObject`.
+        package func createStateObject<Result: ComInterface & ~Copyable>(desc: D3D12_STATE_OBJECT_DESC) throws(WindowsError) -> Result {
+            var iid = Result.iid
+            var created: UnsafeMutableRawPointer? = nil
+            let status = withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.CreateStateObject(pointer, desc, &iid, &created)
+            }
+            try check(status)
+            return unsafe Result(owning: created!)
+        }
+
+        /// Calls `GetRaytracingAccelerationStructurePrebuildInfo`.
+        package func getRaytracingAccelerationStructurePrebuildInfo(desc: D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS, info: UnsafeMutablePointer<D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO>?) {
+            withUnsafePointer(to: desc) { desc in
+                unsafe pointer.pointee.lpVtbl.pointee.GetRaytracingAccelerationStructurePrebuildInfo(pointer, desc, info)
+            }
+        }
+
+        /// Calls `CheckDriverMatchingIdentifier`.
+        package func checkDriverMatchingIdentifier(serializedDataType: D3D12_SERIALIZED_DATA_TYPE, identifierToCheck: D3D12_SERIALIZED_DATA_DRIVER_MATCHING_IDENTIFIER) -> D3D12_DRIVER_MATCHING_IDENTIFIER_STATUS {
+            return withUnsafePointer(to: identifierToCheck) { identifierToCheck in
+                unsafe pointer.pointee.lpVtbl.pointee.CheckDriverMatchingIdentifier(pointer, serializedDataType, identifierToCheck)
+            }
+        }
+    }
+}
+
+extension D3D12 {
     /// Owns one reference to an `ID3D12DeviceChild`.
     @safe package struct DeviceChild: ComInterface, ~Copyable {
         package static let iid = IID(Data1: 0x905db94b, Data2: 0xa00c, Data3: 0x4140, Data4: (0x9d, 0xf5, 0x2b, 0x64, 0xca, 0x9e, 0xa3, 0x57))

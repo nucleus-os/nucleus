@@ -208,7 +208,15 @@ extension TextureFormat {
                 label: descriptor.label, bytes: width * height * format.bytesPerPixel)
         }
         let pool = depth ? context.depthTargets : context.renderTargets
-        view = try pool.allocate()
+        // A failed initializer runs no deinit, so a descriptor taken before
+        // a later allocation fails goes back here.
+        let shaderIndex = sampled ? try context.shaderResources.allocate() : nil
+        do {
+            view = try pool.allocate()
+        } catch {
+            if let shaderIndex { context.shaderResources.release(shaderIndex) }
+            throw error
+        }
         if depth {
             var desc = D3D12_DEPTH_STENCIL_VIEW_DESC()
             desc.Format = format.target
@@ -219,8 +227,7 @@ extension TextureFormat {
             unsafe context.device.createRenderTargetView(
                 resource: resource.pointer, desc: nil, destDescriptor: pool.handle(view))
         }
-        if sampled {
-            let index = try context.shaderResources.allocate()
+        if let index = shaderIndex {
             var desc = D3D12_SHADER_RESOURCE_VIEW_DESC()
             desc.Format = format.shader
             desc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D

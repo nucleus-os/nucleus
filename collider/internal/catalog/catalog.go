@@ -131,12 +131,21 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 	}.Task())
 	// GPUD3D12 on the tests' GPU under Proton's VKD3D-Proton: the triangle
 	// scene's pixels match its geometry with its front face in front and
-	// then behind. GPUD3D12Tests draws the same scene on WARP on the
-	// Windows runner.
+	// then behind, invalid shaders and configurations fail with errors, and
+	// resources dropped under load are released once the GPU is done.
+	// GPUD3D12Tests runs the same checks, and device removal, on WARP on
+	// the Windows runner.
 	local = append(local, testlane.ProtonLane{
 		Name: "test.d3d12.proton." + role.Linux, Build: Windows(graph),
 		Executable: "D3D12FixtureApp", Seconds: 60, Direct3D12: true,
-		Runs: []testlane.ProtonRun{{Name: "triangle"}},
+		Runs: []testlane.ProtonRun{
+			{Name: "triangle"},
+			{Name: "invalid-shaders", Args: []string{"--invalid-shaders"}},
+			{Name: "failed-initialization", Args: []string{"--failed-initialization"}},
+			{Name: "cleanup-under-load", Args: []string{"--cleanup-under-load"}},
+			// VKD3D-Proton's RemoveDevice is a stub that leaves the device
+			// running, so GPUD3D12Tests checks removal on WARP alone.
+		},
 	}.Task())
 	if test.Name == framework.Release.Name {
 		applemodule.Attach(tasks, framework.Build{Graph: graph, Role: role.MacOS, Configuration: test})

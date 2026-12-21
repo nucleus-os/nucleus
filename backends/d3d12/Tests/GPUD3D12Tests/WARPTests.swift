@@ -1,0 +1,32 @@
+import D3D12Scenes
+import GPUD3D12
+import Testing
+
+/// GPUD3D12 on WARP, the software rasterizer every Windows installation
+/// carries, so the checks run where no GPU is.
+@Suite struct WARPTests {
+    /// A back-culling pipeline draws the counter-clockwise triangle with
+    /// counter-clockwise faces in front and culls it with clockwise ones,
+    /// and each pixel matches the geometry.
+    @Test func trianglePixelsMatchTheirGeometry() throws {
+        let outcome = try TriangleScene.run(adapter: .software)
+        #expect(outcome.front.isEmpty, "front: \(outcome.front.prefix(8))")
+        #expect(outcome.back.isEmpty, "back: \(outcome.back.prefix(8))")
+    }
+
+    @Test func invalidShadersFailPipelineCreation() throws {
+        #expect(try FailureChecks.invalidShaders(.software) == [])
+    }
+
+    @Test func unsupportedConfigurationsFailBeforeTheGPU() throws {
+        #expect(try FailureChecks.failedInitialization(.software) == [])
+    }
+
+    @Test func resourcesDroppedUnderLoadAreReleased() throws {
+        #expect(try FailureChecks.cleanupUnderLoad(.software) == [])
+    }
+
+    @Test func aRemovedDeviceReportsAndStopsWithoutBlocking() throws {
+        #expect(try FailureChecks.removal(.software) == [])
+    }
+}

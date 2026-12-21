@@ -177,6 +177,30 @@ public struct D3D12Device: RenderDevice, ~Copyable {
         collect()
     }
 
+    /// Why Direct3D 12 removed the device, once it did: a driver update, a
+    /// GPU reset or a hang removes it. A removed device runs no more work,
+    /// and frames on it complete at once and draw nothing. Open a new
+    /// device to draw again.
+    public var removal: GPUError? {
+        guard queue.noteRemoval(), let reason = queue.removal else { return nil }
+        return .deviceUnavailable("Direct3D 12 removed the device: \(WindowsError(reason))")
+    }
+
+    /// Removes the device as a driver reset would, so a caller can exercise
+    /// its recovery.
+    package func remove() throws(GPUError) {
+        do {
+            let device: D3D12.Device5 = try context.device.query()
+            device.removeDevice()
+        } catch {
+            throw .deviceUnavailable("ID3D12Device5: \(error)")
+        }
+    }
+
+    /// The buffers, targets and pipelines the device still holds, released
+    /// or not.
+    package var resourceCount: Int { buffers.count + targets.count + pipelines.count }
+
     /// Copies a color target's pixels out once the work drawn to it has
     /// completed: rows top first, each `width` pixels of the target's
     /// format, tightly packed. Call it between frames.
@@ -184,6 +208,7 @@ public struct D3D12Device: RenderDevice, ~Copyable {
         guard let target = targets[texture.handle], !target.format.isDepth else {
             throw .invalidResource
         }
+        if let removal { throw removal }
         let row = target.width * target.format.bytesPerPixel
         // D3D12_TEXTURE_DATA_PITCH_ALIGNMENT
         let pitch = (row + 255) & ~255
@@ -214,11 +239,14 @@ public struct D3D12Device: RenderDevice, ~Copyable {
         unsafe source.pResource = target.resource.pointer
         unsafe source.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX
         unsafe source.SubresourceIndex = 0
-        unsafe queue.list.copyTextureRegion(
-            dst: destination, dstX: 0, dstY: 0, dstZ: 0, src: source, srcBox: nil)
+        queue.record { list in
+            unsafe list.copyTextureRegion(
+                dst: destination, dstX: 0, dstY: 0, dstZ: 0, src: source, srcBox: nil)
+        }
         queue.transition(target, to: restore)
         queue.submit()
         queue.waitForSubmittedWork()
+        if let removal { throw removal }
         var mapped: UnsafeMutableRawPointer?
         var range = D3D12_RANGE(Begin: 0, End: UInt64(pitch * target.height))
         do {

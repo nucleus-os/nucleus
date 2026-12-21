@@ -40,6 +40,8 @@ var Interfaces = []string{
 	"Windows.Win32.Graphics.Direct3D12.ID3D12Debug",
 	"Windows.Win32.Graphics.Direct3D12.ID3D12InfoQueue",
 	"Windows.Win32.Graphics.Direct3D12.ID3D12Device",
+	// RemoveDevice, which removes a device as a driver reset would.
+	"Windows.Win32.Graphics.Direct3D12.ID3D12Device5",
 	"Windows.Win32.Graphics.Direct3D12.ID3D12CommandQueue",
 	"Windows.Win32.Graphics.Direct3D12.ID3D12CommandAllocator",
 	"Windows.Win32.Graphics.Direct3D12.ID3D12GraphicsCommandList",

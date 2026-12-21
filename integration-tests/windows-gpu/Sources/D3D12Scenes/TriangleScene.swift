@@ -44,55 +44,94 @@ package enum TriangleScene {
         [color.z, color.y, color.x, color.w].map { UInt8($0 * 255) }
     }
 
-    package static func run(adapter: D3D12Adapter) throws -> Outcome {
-        var device = try D3D12Device(
+    /// The pixels of a BGRA8 target that differ from the triangle, drawn or
+    /// culled.
+    static func compare(_ pixels: [UInt8], drawn: Bool) -> [Mismatch] {
+        var mismatches: [Mismatch] = []
+        for y in 0..<size {
+            for x in 0..<size {
+                guard let inside = covers(x: x, y: y) else { continue }
+                let expected = bytes(inside && drawn ? fill : clear)
+                let found = Array(pixels[(y * size + x) * 4..<(y * size + x) * 4 + 4])
+                if found != expected {
+                    mismatches.append(Mismatch(x: x, y: y, found: found, expected: expected))
+                }
+            }
+        }
+        return mismatches
+    }
+
+    static func device(_ adapter: D3D12Adapter) throws -> D3D12Device {
+        try D3D12Device(
             adapter: adapter, shaders: SceneShaders.dxil, uniformBuffers: [0: 16],
             storageBuffers: [])
-        let target = try device.makeTexture(
+    }
+
+    static func target(_ device: inout D3D12Device) throws -> GPUTexture {
+        try device.makeTexture(
             TextureDescriptor(
                 "scene", width: size, height: size, format: .bgra8UnormSrgb, usage: [.renderTarget])
         )
-        let pipeline = try device.makeRenderPipeline(
+    }
+
+    static func pipeline(_ device: inout D3D12Device) throws -> RenderPipeline {
+        try device.makeRenderPipeline(
             RenderPipelineDescriptor(
                 "triangle", vertexEntry: "vertexMain", fragmentEntry: "fragmentMain",
                 colorFormats: [.bgra8UnormSrgb], cullBack: true))
+    }
+
+    /// A buffer holding the fill colour.
+    static func color(_ device: inout D3D12Device) throws -> GPUBuffer {
         let color = try device.makeBuffer(BufferDescriptor("color", size: 256))
         let values = [fill]
         device.write(values.span, to: color, offset: 0)
+        return color
+    }
+
+    /// The arguments that bind `color` to the shaders' constant buffer.
+    static func arguments(_ color: borrowing GPUBuffer) -> ArgumentTable {
         var arguments = ArgumentTable()
         arguments.setBuffer(color.handle, at: 0)
+        return arguments
+    }
 
-        func draw(_ winding: Winding, into device: inout D3D12Device) throws -> [Mismatch] {
-            device.frame { frame in
-                frame.render(
-                    "triangle",
-                    RenderPassDescriptor(
-                        width: size, height: size,
-                        colors: [ColorAttachment(target.handle, load: .clear(clear))])
-                ) { pass in
-                    pass.setFrontFace(winding)
-                    pass.draw(
-                        pipeline.handle, geometry: arguments, fragment: arguments, vertexCount: 3)
-                }
+    /// Records one frame that clears `target` and draws the triangle with
+    /// `winding` in front.
+    static func draw(
+        _ device: inout D3D12Device, into target: borrowing GPUTexture,
+        pipeline: borrowing RenderPipeline, arguments: ArgumentTable,
+        winding: Winding = .counterClockwise
+    ) {
+        device.frame { frame in
+            frame.render(
+                "triangle",
+                RenderPassDescriptor(
+                    width: size, height: size,
+                    colors: [ColorAttachment(target.handle, load: .clear(clear))])
+            ) { pass in
+                pass.setFrontFace(winding)
+                pass.draw(
+                    pipeline.handle, geometry: arguments, fragment: arguments, vertexCount: 3)
             }
-            device.waitIdle()
-            let pixels = try device.readPixels(target)
-            var mismatches: [Mismatch] = []
-            for y in 0..<size {
-                for x in 0..<size {
-                    guard let inside = covers(x: x, y: y) else { continue }
-                    let expected = bytes(inside && winding == .counterClockwise ? fill : clear)
-                    let found = Array(pixels[(y * size + x) * 4..<(y * size + x) * 4 + 4])
-                    if found != expected {
-                        mismatches.append(Mismatch(x: x, y: y, found: found, expected: expected))
-                    }
-                }
-            }
-            return mismatches
         }
-        let front = try draw(.counterClockwise, into: &device)
-        let back = try draw(.clockwise, into: &device)
-        return Outcome(adapterName: device.adapterName, front: front, back: back)
+    }
+
+    package static func run(adapter: D3D12Adapter) throws -> Outcome {
+        var device = try device(adapter)
+        let target = try target(&device)
+        let pipeline = try pipeline(&device)
+        let color = try color(&device)
+        let arguments = arguments(color)
+        var outcomes: [[Mismatch]] = []
+        for winding in [Winding.counterClockwise, .clockwise] {
+            draw(&device, into: target, pipeline: pipeline, arguments: arguments, winding: winding)
+            device.waitIdle()
+            outcomes.append(
+                compare(try device.readPixels(target), drawn: winding == .counterClockwise))
+        }
+        _ = consume color
+        return Outcome(adapterName: device.adapterName, front: outcomes[0], back: outcomes[1])
     }
 }
 #endif

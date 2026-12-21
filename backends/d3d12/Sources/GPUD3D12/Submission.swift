@@ -51,6 +51,10 @@ internal import WindowsGraphics
     var depthAttachment: Target?
     var storeDepth = false
     var pipeline: Pipeline?
+    /// Why the device was removed, once it was. A removed device runs no
+    /// more work: its fence reads its largest value, so no wait blocks, and
+    /// every resource it held is released at once.
+    private(set) var removal: HRESULT?
     var winding = Winding.counterClockwise
 
     init(_ context: Context) throws(GPUError) {
@@ -109,7 +113,13 @@ internal import WindowsGraphics
     }
 
     var current: Submission { slots[Int((serial - 1) % UInt64(slots.count))] }
-    var list: D3D12.GraphicsCommandList { _read { yield current.list } }
+
+    /// Records into the current frame's list. A removed device records
+    /// nothing: its lists may have failed to reset, and none of them runs.
+    func record(_ body: (borrowing D3D12.GraphicsCommandList) -> Void) {
+        guard removal == nil else { return }
+        body(current.list)
+    }
     var completed: UInt64 { fence.getCompletedValue() }
 
     /// A recording has no signal yet. Only accepted submissions participate
@@ -119,13 +129,35 @@ internal import WindowsGraphics
     }
 
     private func wait(through submitted: UInt64) {
-        guard submitted != 0, submitted > completed else { return }
+        guard submitted != 0, removal == nil, submitted > completed else { return }
         do {
             try unsafe fence.setEventOnCompletion(value: submitted, hEvent: event)
         } catch {
-            preconditionFailure("SetEventOnCompletion failed: \(error)")
+            failed("SetEventOnCompletion", error)
+            return
         }
         precondition(unsafe WaitForSingleObject(event, INFINITE) == WAIT_OBJECT_0)
+        // A removed device's fence signals every value.
+        if completed == .max { noteRemoval() }
+    }
+
+    /// Records why the device was removed, when it was.
+    @discardableResult
+    func noteRemoval() -> Bool {
+        if removal != nil { return true }
+        do {
+            try context.device.getDeviceRemovedReason()
+            return false
+        } catch {
+            removal = error.result
+            return true
+        }
+    }
+
+    /// A call failed: the device was removed, or the backend broke its own
+    /// contract.
+    private func failed(_ call: StaticString, _ error: WindowsError) {
+        guard noteRemoval() else { preconditionFailure("\(call) failed: \(error)") }
     }
 
     func begin() {
@@ -140,10 +172,14 @@ internal import WindowsGraphics
             try slot.allocator.reset()
             unsafe try slot.list.reset(allocator: slot.allocator, initialState: nil)
         } catch {
-            preconditionFailure("Command list reset failed: \(error)")
+            // A removed device records nothing; the frame's calls fall on
+            // a list that runs nowhere.
+            failed("Command list reset", error)
         }
         var heap: UnsafeMutablePointer<ID3D12DescriptorHeap>? = unsafe tables.pointer
-        unsafe slot.list.setDescriptorHeaps(numDescriptorHeaps: 1, descriptorHeaps: &heap)
+        record { list in
+            unsafe list.setDescriptorHeaps(numDescriptorHeaps: 1, descriptorHeaps: &heap)
+        }
         recording = true
         pipeline = nil
         winding = .counterClockwise
@@ -152,6 +188,11 @@ internal import WindowsGraphics
     func submit() {
         precondition(recording && activePass == nil)
         let slot = current
+        guard removal == nil else {
+            recording = false
+            slot.serial = serial
+            return
+        }
         do {
             try slot.list.close()
             var list: UnsafeMutablePointer<ID3D12CommandList>? = unsafe slot.list.raw
@@ -159,8 +200,9 @@ internal import WindowsGraphics
             unsafe commands.executeCommandLists(numCommandLists: 1, commandLists: &list)
             try commands.signal(fence: fence, value: serial)
         } catch {
-            preconditionFailure("Submission failed: \(error)")
+            failed("Submission", error)
         }
+        if completed == .max { noteRemoval() }
         recording = false
         slot.serial = serial
     }
@@ -193,7 +235,7 @@ internal import WindowsGraphics
             pResource: target.resource.pointer,
             Subresource: D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
             StateBefore: target.state, StateAfter: state)
-        unsafe list.resourceBarrier(numBarriers: 1, barriers: &barrier)
+        record { list in unsafe list.resourceBarrier(numBarriers: 1, barriers: &barrier) }
         target.state = state
     }
 }
