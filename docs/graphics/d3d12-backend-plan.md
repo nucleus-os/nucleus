@@ -1,6 +1,8 @@
 # D3D12 backend plan
 
-Status: active. Phase 1 is next: [graphics Phase 2](graphics-backend-architecture-plan.md#phase-2--qualify-two-complete-paths-on-one-host)
+Status: active. Phase 1 is in progress: the generated bindings reach a
+device, a queue and a fence under Proton; shaders and the backend follow.
+[Graphics Phase 2](graphics-backend-architecture-plan.md#phase-2--qualify-two-complete-paths-on-one-host)
 runs this plan, and the first [Windows SDK slice](../platforms/windows/windows-vulkan-app-host-plan.md#phase-5--ship-the-windows-sdk-slice)
 waits for it. The [Linux experiments](native-render-qualification.md#windows-graphics-experiments)
 supply feasibility evidence. No production D3D12 path is qualified.
@@ -16,17 +18,36 @@ implementation that renders Nucleus UI.
 
 ## Phase 1 — Establish direct execution
 
-Build a Windows x64 fixture through Collider. Compile HLSL with a pinned
-host DXC and validate the resulting DXIL. Track include closure, entry
-point, profile, options and compiler identity. Keep shader tools out of
-the application. Check supported feature levels, formats, adapter identity,
-shader model and resource limits before pipeline creation. Preserve native
-capabilities without imposing them on portable scene preparation.
+`GPUD3D12` implements GPUCore's `RenderDevice` in Swift, as `GPUVulkan`
+does over Vulkan's C API. It calls Direct3D 12 and DXGI through
+[`WindowsGraphics`](../../bindings/windows/README.md): owners generated
+from Microsoft's Win32 metadata that hold one reference each, release it
+when they go and throw a failed `HRESULT`. No C++ sits between Swift and
+the COM interfaces.
 
-Gate on a Swift caller, a bounded C++ ownership boundary, known geometry,
-independent pixel comparison and Windows execution. Test invalid
-shaders, failed initialization, device removal and cleanup under load.
-Keep queue work and referenced resources alive through completion.
+Shaders stay in Slang. A pinned Slang and host DXC compile the backend's
+shaders to DXIL and validate it, tracking include closure, entry point,
+profile, options and compiler identity, and the DXIL is committed with a
+check that it matches. Keep shader tools out of the application. Check
+supported feature levels, formats, adapter identity, shader model and
+resource limits before pipeline creation. Preserve native capabilities
+without imposing them on portable scene preparation.
+
+Gate on known geometry, independent pixel comparison, and execution under
+Proton's VKD3D-Proton on the development GPU and on WARP on the hosted
+Windows runner. Test invalid shaders, failed initialization, device
+removal and cleanup under load. Keep queue work and referenced resources
+alive through completion.
+
+### Achieved
+
+- `collider generate windows` writes `WindowsGraphics` from the pinned
+  metadata package; `windows.generated-check` proves the committed file
+  matches. The bindings compile against the Windows SDK's headers under
+  strict memory safety.
+- `test.d3d12.proton.linux-x86_64` runs `D3D12FixtureApp` under Proton
+  on the development GPU: it finds the hardware adapter, makes a device and
+  a direct queue, and waits for the queue to pass a fence.
 
 ## Phase 2 — Qualify Win32 presentation
 

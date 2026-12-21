@@ -53,6 +53,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/webskia"
 	"github.com/nucleus-os/nucleus/collider/internal/webthreads"
 	"github.com/nucleus-os/nucleus/collider/internal/windispatch"
+	"github.com/nucleus-os/nucleus/collider/internal/windowsapi"
 	"github.com/nucleus-os/nucleus/collider/internal/winfixture"
 	"github.com/nucleus-os/nucleus/collider/internal/winproton"
 )
@@ -62,6 +63,7 @@ var Generators = []generated.Generator{
 	{Name: "vulkan", Producer: "vulkan.generate", Role: role.MacOS, Roots: []string{vulkan.Bindings}},
 	{Name: "wayland", Producer: "wayland.generate", Role: role.Linux, Roots: wayland.Roots},
 	{Name: "swift-cxx-interop", Producer: "swift-cxx-interop.generate", Roots: []string{cxxinterop.Root}},
+	{Name: "windows", Producer: "windows.generate", Role: role.Linux, Roots: []string{windowsapi.Bindings}},
 }
 
 // Graph is the graph of the checkout's declarations. They are constants,
@@ -124,6 +126,14 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 			}},
 			{Name: "retained", Args: []string{"--retained-check"}},
 		},
+	}.Task())
+	// Direct3D 12 through the generated bindings, on the tests' GPU under
+	// Proton's VKD3D-Proton: a device on a hardware adapter, whose direct
+	// queue passes a fence.
+	local = append(local, testlane.ProtonLane{
+		Name: "test.d3d12.proton." + role.Linux, Build: Windows(graph),
+		Executable: "D3D12FixtureApp", Seconds: 60, Direct3D12: true,
+		Runs: []testlane.ProtonRun{{Name: "queue"}},
 	}.Task())
 	if test.Name == framework.Release.Name {
 		applemodule.Attach(tasks, framework.Build{Graph: graph, Role: role.MacOS, Configuration: test})
@@ -246,6 +256,8 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 		winfixture.Task(),
 		cxxinterop.Generate("swift-cxx-interop.generate"),
 		Generators[2].Check(),
+		windowsapi.Generate("windows.generate"),
+		Generators[3].Check(),
 	}
 	lanes := Lanes(graph, test, linuxPrebuilt.Name, macOSPrebuilt.Name)
 	// The builds the lanes run, then the default development runtime, so a

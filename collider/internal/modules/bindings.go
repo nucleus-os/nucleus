@@ -5,6 +5,7 @@ import . "github.com/nucleus-os/nucleus/collider/internal/framework"
 var bindingsModules = []Module{
 	{Name: "TracyBridge", Domain: "instrumentation", Kind: CLibrary, Path: "bindings/tracy/Sources/TracyBridge", Checkout: Checkout{Submodule: "third-party/tracy", Directory: "public"}, Link: []Setting{When([]Platform{Linux}, "-lpthread"), When([]Platform{Linux, MacOS, Android}, "-ldl"), When([]Platform{Windows}, "-lws2_32", "-ldbghelp", "-ladvapi32", "-luser32")}},
 	{Name: "Tracy", Domain: "instrumentation", Kind: Library, Path: "bindings/tracy/Sources/Tracy", Imports: Imports("TracyBridge")},
+	{Name: "WindowsGraphics", Domain: "windows-binding", Kind: Library, Path: "bindings/windows/Sources/WindowsGraphics", Targets: []Platform{Windows}},
 	{Name: "VulkanC", Domain: "vulkan-binding", Kind: SystemLibrary, Path: "bindings/vulkan/Sources/VulkanC", Targets: []Platform{Linux, Android, Windows}},
 	{Name: "Vulkan", Domain: "vulkan-binding", Kind: Library, Path: "bindings/vulkan/Sources/Vulkan", Imports: Imports("VulkanC"), Experimental: []string{"Lifetimes"}, Targets: []Platform{Linux, Android, Windows}},
 	{Name: "TracyTests", Domain: "validation", Kind: TestSuite, Path: "bindings/tracy/Tests/TracyTests", Imports: Imports("Tracy"), Platforms: []Platform{Linux}},

@@ -597,11 +597,11 @@ func protonCommand(t *testing.T, ctx context.Context, proton, exe, runtime, capt
 		}
 		cmd.Args = append(cmd.Args, gpu...)
 	}
+	var direct3D12 []string
 	if filepath.Base(exe) == "d3d12.exe" {
-		for dll, provider := range map[string]string{"d3d12": "vkd3d-proton", "d3d12core": "vkd3d-proton", "dxgi": "dxvk"} {
-			lib := filepath.Join(proton, "files/lib/wine", provider, "x86_64-windows", dll+".dll")
-			cmd.Args = append(cmd.Args, "--ro-bind", lib, "/tmp/app/"+dll+".dll")
-		}
+		var bindings []string
+		bindings, direct3D12 = winproton.Direct3D12(proton)
+		cmd.Args = append(cmd.Args, bindings...)
 	}
 	for _, dll := range dlls {
 		cmd.Args = append(cmd.Args, "--ro-bind", dll, "/tmp/app/"+filepath.Base(dll))
@@ -654,7 +654,7 @@ func protonCommand(t *testing.T, ctx context.Context, proton, exe, runtime, capt
 	cmd.Args = append(cmd.Args, args...)
 	cmd.Env = winproton.Environment(os.Getenv("NUCLEUS_WINEDEBUG"))
 	if filepath.Base(exe) == "d3d12.exe" {
-		cmd.Env = append(cmd.Env, "VKD3D_DEBUG=info", "WINEDLLOVERRIDES=d3d12,d3d12core,dxgi=n")
+		cmd.Env = append(append(cmd.Env, "VKD3D_DEBUG=info"), direct3D12...)
 		if os.Getenv("NUCLEUS_WINDOWS_WATCH") == "1" {
 			cmd.Env = append(cmd.Env, "NUCLEUS_WINDOWS_WATCH=1")
 		}

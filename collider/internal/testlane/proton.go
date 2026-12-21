@@ -29,6 +29,8 @@ type ProtonLane struct {
 	Runs       []ProtonRun
 	// Seconds bounds each run: a program that hangs fails the lane.
 	Seconds int
+	// Direct3D12 runs the program over the runner's VKD3D-Proton and DXVK.
+	Direct3D12 bool `json:",omitempty"`
 }
 
 // ProtonRun is one run of a ProtonLane's program, in a prefix of its own.
@@ -49,7 +51,8 @@ func (lane ProtonLane) Task() task.Task {
 			Lane, Executable, Proton string
 			Runs                     []ProtonRun
 			Seconds                  int
-		}{lane.Name, lane.Executable, winproton.Tree, lane.Runs, lane.Seconds})
+			Direct3D12               bool `json:",omitempty"`
+		}{lane.Name, lane.Executable, winproton.Tree, lane.Runs, lane.Seconds, lane.Direct3D12})
 		return []string{string(described)}, err
 	}
 	return task.Task{
@@ -100,13 +103,18 @@ func (lane ProtonLane) Task() task.Task {
 				// The program's directory holds what it loads beside it.
 				args := append([]string{"--kill-after=10", strconv.Itoa(lane.Seconds), bwrap},
 					winproton.Sandbox(lease.Path, filepath.Join(tree, "bin"))...)
+				env := append(winproton.Environment("-all"), chosen.deviceFilter())
+				if lane.Direct3D12 {
+					bindings, overrides := winproton.Direct3D12(lease.Path)
+					args, env = append(args, bindings...), append(env, overrides...)
+				}
 				args = append(append(args, gpu...), winproton.Run(lane.Executable+".exe", true, run.Settings)...)
 				name := lane.Name + "." + run.Name
 				actions = append(actions, task.Action{
 					Name: name, After: previous, Class: task.Test,
 					Command: process.Command{
 						Path: "/usr/bin/timeout", Args: append(args, run.Args...), Dir: directory,
-						Env: append(winproton.Environment("-all"), chosen.deviceFilter()),
+						Env: env,
 					},
 				})
 				previous, names = []string{name}, append(names, run.Name)
