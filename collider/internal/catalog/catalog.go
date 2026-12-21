@@ -18,6 +18,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/cxxinterop"
 	"github.com/nucleus-os/nucleus/collider/internal/devruntime"
 	"github.com/nucleus-os/nucleus/collider/internal/docc"
+	"github.com/nucleus-os/nucleus/collider/internal/dxil"
 	"github.com/nucleus-os/nucleus/collider/internal/fixture"
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/generated"
@@ -64,6 +65,7 @@ var Generators = []generated.Generator{
 	{Name: "wayland", Producer: "wayland.generate", Role: role.Linux, Roots: wayland.Roots},
 	{Name: "swift-cxx-interop", Producer: "swift-cxx-interop.generate", Roots: []string{cxxinterop.Root}},
 	{Name: "windows", Producer: "windows.generate", Role: role.Linux, Roots: []string{windowsapi.Bindings}},
+	{Name: "d3d12-shaders", Producer: "d3d12-shaders.generate", Role: role.Linux, Roots: []string{dxil.Scenes.Output}},
 }
 
 // Graph is the graph of the checkout's declarations. They are constants,
@@ -127,13 +129,14 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 			{Name: "retained", Args: []string{"--retained-check"}},
 		},
 	}.Task())
-	// Direct3D 12 through the generated bindings, on the tests' GPU under
-	// Proton's VKD3D-Proton: a device on a hardware adapter, whose direct
-	// queue passes a fence.
+	// GPUD3D12 on the tests' GPU under Proton's VKD3D-Proton: the triangle
+	// scene's pixels match its geometry with its front face in front and
+	// then behind. GPUD3D12Tests draws the same scene on WARP on the
+	// Windows runner.
 	local = append(local, testlane.ProtonLane{
 		Name: "test.d3d12.proton." + role.Linux, Build: Windows(graph),
 		Executable: "D3D12FixtureApp", Seconds: 60, Direct3D12: true,
-		Runs: []testlane.ProtonRun{{Name: "queue"}},
+		Runs: []testlane.ProtonRun{{Name: "triangle"}},
 	}.Task())
 	if test.Name == framework.Release.Name {
 		applemodule.Attach(tasks, framework.Build{Graph: graph, Role: role.MacOS, Configuration: test})
@@ -260,6 +263,8 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 		Generators[2].Check(),
 		windowsapi.Generate("windows.generate"),
 		Generators[3].Check(),
+		dxil.Generate("d3d12-shaders.generate", dxil.Scenes),
+		Generators[4].Check(),
 	}
 	lanes := Lanes(graph, test, linuxPrebuilt.Name, macOSPrebuilt.Name)
 	// The builds the lanes run, then the default development runtime, so a

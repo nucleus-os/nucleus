@@ -1,0 +1,300 @@
+#if os(Windows)
+public import GPUCore
+internal import WinSDK
+internal import WinSDK.DirectX.Direct3D12
+internal import WinSDK.DirectX._DXGI
+internal import WindowsGraphics
+internal import Synchronization
+
+// Allocation identity must remain unique across simultaneous devices.
+private let allocationID = Atomic<UInt64>(1)
+
+/// The adapter a ``D3D12Device`` opens.
+public enum D3D12Adapter: Sendable {
+    /// The highest-performance hardware adapter.
+    case highPerformance
+    /// WARP, the software rasterizer every Windows installation carries.
+    case software
+}
+
+/// Direct3D 12 rendering to private targets at feature level 12.0 and
+/// shader model 6.0. Shaders are signed DXIL containers keyed by entry
+/// point. Buffer slot `n` reads register `b<n>` when it is a uniform buffer
+/// and `u<n>` when it is a storage buffer; sampled texture slot `n` reads
+/// `t<n>`.
+public struct D3D12Device: RenderDevice, ~Copyable {
+    /// Driver-reported adapter name.
+    public let adapterName: String
+    let context: Context
+    let queue: Queue
+    let shaders: [String: [UInt8]]
+    let uniforms: [Int: Int]
+    let storage: Set<Int>
+    private let retirement = Retirement()
+    var buffers: [BufferHandle: Buffer] = [:]
+    var targets: [TextureHandle: Target] = [:]
+    var pipelines: [RenderPipelineHandle: Pipeline] = [:]
+
+    /// Open `adapter`. Each uniform binding supplies its byte count. Storage
+    /// buffers extend from the bound offset to the buffer end. Uniform
+    /// offsets are multiples of 256 bytes and storage offsets of 16.
+    public init(
+        adapter: D3D12Adapter = .highPerformance, shaders: [String: [UInt8]],
+        uniformBuffers: [Int: Int], storageBuffers: Set<Int>
+    ) throws(GPUError) {
+        let slots = storageBuffers.union(uniformBuffers.keys)
+        guard storageBuffers.isDisjoint(with: uniformBuffers.keys),
+            slots.allSatisfy({ (0..<ArgumentTable.bufferSlots).contains($0) }),
+            uniformBuffers.values.allSatisfy({ (1...65536).contains($0) })
+        else { throw .invalidResource }
+        var name = ""
+        let device = try open(adapter, name: &name)
+        try requireShaderModel6(device)
+        // Every step that can throw runs before a stored property is set.
+        let context = try Context(device)
+        let queue = try Queue(context)
+        self.context = context
+        self.queue = queue
+        adapterName = name
+        self.shaders = shaders
+        uniforms = uniformBuffers
+        storage = storageBuffers
+    }
+
+    func nextIdentity() -> UInt64 {
+        let next = allocationID.wrappingAdd(1, ordering: .relaxed).oldValue
+        precondition(next != 0, "Direct3D 12 allocation identity exhausted")
+        return next
+    }
+
+    private mutating func register<K: GPUResourceKind>() -> GPUHandle<K> {
+        let next = nextIdentity()
+        return GPUHandle(index: UInt32(truncatingIfNeeded: next), generation: next)
+    }
+
+    /// Allocate a persistently mapped buffer the CPU and GPU share.
+    public mutating func makeBuffer(_ descriptor: BufferDescriptor) throws(GPUError) -> GPUBuffer {
+        let h: BufferHandle = register()
+        buffers[h] = try Buffer(context, size: descriptor.size)
+        return GPUBuffer(
+            handle: h, info: .init(size: descriptor.size, usage: descriptor.usage),
+            retirement: retirement)
+    }
+
+    /// Write a range whose previous GPU uses have completed.
+    public mutating func write<T: BitwiseCopyable>(
+        _ values: Span<T>, to buffer: borrowing GPUBuffer, offset: Int
+    ) {
+        let entry = buffers[buffer.handle]!
+        let bytes = unsafe values.bytes
+        precondition(offset >= 0 && bytes.byteCount <= entry.length - offset)
+        bytes.withUnsafeBytes { source in
+            if let base = source.baseAddress {
+                unsafe (entry.contents + offset).copyMemory(from: base, byteCount: source.count)
+            }
+        }
+    }
+
+    /// Read storage after its writing frame has completed.
+    public func read<T: BitwiseCopyable>(
+        _ buffer: borrowing GPUBuffer, offset: Int, into destination: inout MutableSpan<T>
+    ) {
+        let entry = buffers[buffer.handle]!
+        destination.withUnsafeMutableBytes { target in
+            precondition(offset >= 0 && target.count <= entry.length - offset)
+            if let base = target.baseAddress {
+                unsafe base.copyMemory(from: entry.contents + offset, byteCount: target.count)
+            }
+        }
+    }
+
+    /// Allocate a BGRA8 sRGB or RGBA16F color target or a D32 depth target.
+    /// Include `.sampled` on targets a later fragment shader reads.
+    public mutating func makeTexture(_ d: TextureDescriptor) throws(GPUError) -> GPUTexture {
+        // D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION
+        guard d.depth == 1, d.width <= 16384, d.height <= 16384 else { throw .invalidResource }
+        let h: TextureHandle = register()
+        targets[h] = try Target(context, d)
+        return GPUTexture(
+            handle: h,
+            info: TextureInfo(
+                dimension: .d2, format: d.format,
+                width: d.width, height: d.height, depth: 1, mipLevels: 1), retirement: retirement)
+    }
+
+    /// Compile a vertex and fragment pipeline without texture inputs.
+    public mutating func makeRenderPipeline(_ d: RenderPipelineDescriptor) throws(GPUError)
+        -> RenderPipeline
+    {
+        try makeRenderPipeline(d, sampledTextures: [])
+    }
+
+    /// Compile a pipeline whose fragment stage reads sampled textures.
+    /// Bind every declared texture slot with a stored sampled attachment
+    /// from an earlier pass. Use integer texel loads without a sampler.
+    public mutating func makeRenderPipeline(
+        _ d: RenderPipelineDescriptor, sampledTextures: Set<Int>
+    ) throws(GPUError) -> RenderPipeline {
+        guard sampledTextures.allSatisfy({ (0..<ArgumentTable.textureSlots).contains($0) }) else {
+            throw .invalidResource
+        }
+        let h: RenderPipelineHandle = register()
+        pipelines[h] = try Pipeline(
+            context, descriptor: d, shaders: shaders, uniforms: uniforms, storage: storage,
+            sampled: sampledTextures)
+        return RenderPipeline(handle: h, info: .init(isMeshPipeline: false), retirement: retirement)
+    }
+
+    /// Open a frame and retire completed resources.
+    public mutating func beginFrame() {
+        queue.begin()
+        retirement.beginFrame(queue.serial)
+        collect()
+    }
+
+    private mutating func collect() {
+        let completed = queue.completed
+        queue.releaseUses(through: completed)
+        retirement.drain(completed: completed) { item in
+            switch item.kind {
+            case .buffer:
+                buffers.removeValue(forKey: .init(index: item.index, generation: item.generation))
+            case .texture:
+                targets.removeValue(forKey: .init(index: item.index, generation: item.generation))
+            case .renderPipeline:
+                pipelines.removeValue(forKey: .init(index: item.index, generation: item.generation))
+            default: preconditionFailure("Unknown Direct3D 12 resource")
+            }
+        }
+    }
+
+    /// Submit the recorded work.
+    public mutating func endFrame() { queue.submit() }
+
+    /// Wait for outstanding submissions and reclaim retired resources.
+    public mutating func waitIdle() {
+        queue.waitForSubmittedWork()
+        collect()
+    }
+
+    /// Copies a color target's pixels out once the work drawn to it has
+    /// completed: rows top first, each `width` pixels of the target's
+    /// format, tightly packed. Call it between frames.
+    public mutating func readPixels(_ texture: borrowing GPUTexture) throws(GPUError) -> [UInt8] {
+        guard let target = targets[texture.handle], !target.format.isDepth else {
+            throw .invalidResource
+        }
+        let row = target.width * target.format.bytesPerPixel
+        // D3D12_TEXTURE_DATA_PITCH_ALIGNMENT
+        let pitch = (row + 255) & ~255
+        let readback: D3D12.Resource
+        do {
+            readback = unsafe try context.device.createCommittedResource(
+                heapProperties: D3D12_HEAP_PROPERTIES(D3D12_HEAP_TYPE_READBACK),
+                heapFlags: D3D12_HEAP_FLAG_NONE,
+                desc: .buffer(pitch * target.height, flags: D3D12_RESOURCE_FLAG_NONE),
+                initialResourceState: D3D12_RESOURCE_STATE_COPY_DEST, optimizedClearValue: nil)
+        } catch {
+            throw .allocationFailed(label: "readback", bytes: pitch * target.height)
+        }
+        queue.begin()
+        queue.use(target)
+        let restore = target.state
+        queue.transition(target, to: D3D12_RESOURCE_STATE_COPY_SOURCE)
+        var destination = unsafe D3D12_TEXTURE_COPY_LOCATION()
+        unsafe destination.pResource = readback.pointer
+        unsafe destination.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT
+        unsafe destination.PlacedFootprint = D3D12_PLACED_SUBRESOURCE_FOOTPRINT(
+            Offset: 0,
+            Footprint: D3D12_SUBRESOURCE_FOOTPRINT(
+                Format: target.format.target, Width: UInt32(target.width),
+                Height: UInt32(target.height),
+                Depth: 1, RowPitch: UInt32(pitch)))
+        var source = unsafe D3D12_TEXTURE_COPY_LOCATION()
+        unsafe source.pResource = target.resource.pointer
+        unsafe source.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX
+        unsafe source.SubresourceIndex = 0
+        unsafe queue.list.copyTextureRegion(
+            dst: destination, dstX: 0, dstY: 0, dstZ: 0, src: source, srcBox: nil)
+        queue.transition(target, to: restore)
+        queue.submit()
+        queue.waitForSubmittedWork()
+        var mapped: UnsafeMutableRawPointer?
+        var range = D3D12_RANGE(Begin: 0, End: UInt64(pitch * target.height))
+        do {
+            try unsafe readback.map(subresource: 0, readRange: &range, data: &mapped)
+        } catch {
+            throw .deviceUnavailable("Map readback: \(error)")
+        }
+        var pixels = [UInt8](repeating: 0, count: row * target.height)
+        pixels.withUnsafeMutableBytes { pixels in
+            for y in 0..<target.height {
+                unsafe (pixels.baseAddress! + y * row).copyMemory(
+                    from: mapped! + y * pitch, byteCount: row)
+            }
+        }
+        var written = D3D12_RANGE(Begin: 0, End: 0)
+        unsafe readback.unmap(subresource: 0, writtenRange: &written)
+        return pixels
+    }
+}
+
+/// Opens a device on the adapter `choice` names, and names the adapter.
+private func open(_ choice: D3D12Adapter, name: inout String) throws(GPUError) -> D3D12.Device {
+    do {
+        var iid = DXGI.Factory6.iid
+        var created: UnsafeMutableRawPointer? = nil
+        try check(unsafe CreateDXGIFactory2(0, &iid, &created))
+        let factory = unsafe DXGI.Factory6(owning: created!)
+        let adapter: DXGI.Adapter4
+        switch choice {
+        case .software:
+            adapter = try factory.enumWarpAdapter()
+        case .highPerformance:
+            adapter = try hardwareAdapter(factory)
+        }
+        var description = DXGI_ADAPTER_DESC3()
+        try unsafe adapter.getDesc3(desc: &description)
+        name = withUnsafeBytes(of: description.Description) { bytes in
+            let units = unsafe bytes.bindMemory(to: UInt16.self)
+            return unsafe String(decoding: units.prefix { $0 != 0 }, as: UTF16.self)
+        }
+        iid = D3D12.Device.iid
+        var device: UnsafeMutableRawPointer? = nil
+        let unknown = unsafe adapter.raw.assumingMemoryBound(to: IUnknown.self)
+        try check(unsafe D3D12CreateDevice(unknown, D3D_FEATURE_LEVEL_12_0, &iid, &device))
+        return unsafe D3D12.Device(owning: device!)
+    } catch {
+        throw .deviceUnavailable("Direct3D 12 at feature level 12.0: \(error)")
+    }
+}
+
+/// The first adapter by performance that is no software rasterizer.
+private func hardwareAdapter(_ factory: borrowing DXGI.Factory6) throws(WindowsError)
+    -> DXGI.Adapter4
+{
+    var index: UInt32 = 0
+    while true {
+        let adapter: DXGI.Adapter4 = try factory.enumAdapterByGpuPreference(
+            adapter: index, gpuPreference: DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE)
+        var description = DXGI_ADAPTER_DESC3()
+        try unsafe adapter.getDesc3(desc: &description)
+        if description.Flags.rawValue & DXGI_ADAPTER_FLAG3_SOFTWARE.rawValue == 0 { return adapter }
+        index += 1
+    }
+}
+
+private func requireShaderModel6(_ device: borrowing D3D12.Device) throws(GPUError) {
+    var model = D3D12_FEATURE_DATA_SHADER_MODEL(HighestShaderModel: D3D_SHADER_MODEL_6_0)
+    do {
+        try unsafe device.checkFeatureSupport(
+            feature: D3D12_FEATURE_SHADER_MODEL, featureSupportData: &model,
+            featureSupportDataSize: UInt32(MemoryLayout<D3D12_FEATURE_DATA_SHADER_MODEL>.size))
+    } catch {
+        throw .deviceUnavailable("Shader model 6.0: \(error)")
+    }
+    guard model.HighestShaderModel.rawValue >= D3D_SHADER_MODEL_6_0.rawValue else {
+        throw .deviceUnavailable("Shader model 6.0")
+    }
+}
+#endif

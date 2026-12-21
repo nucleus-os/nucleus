@@ -1,0 +1,200 @@
+#if os(Windows)
+internal import GPUCore
+internal import WinSDK
+internal import WinSDK.DirectX.Direct3D12
+internal import WindowsGraphics
+
+// A slot owns its allocator and command list until the fence passes its
+// submission, and a range of the shader-visible heap its draws' texture
+// tables are copied into.
+@safe final class Submission {
+    let allocator: D3D12.CommandAllocator
+    let list: D3D12.GraphicsCommandList
+    var serial: UInt64 = 0
+    // Resource handles may leave the device registry while the GPU still
+    // reads their storage. Keep one strong reference per distinct use.
+    var uses: [AnyObject] = []
+    let tables: Range<Int>
+    var cursor: Int
+
+    init(_ device: borrowing D3D12.Device, tables: Range<Int>) throws(GPUError) {
+        do {
+            allocator = try device.createCommandAllocator(type: D3D12_COMMAND_LIST_TYPE_DIRECT)
+            list = unsafe try device.createCommandList(
+                nodeMask: 0, type: D3D12_COMMAND_LIST_TYPE_DIRECT, commandAllocator: allocator,
+                initialState: nil)
+            // A list starts open; each frame resets it.
+            try list.close()
+        } catch {
+            throw .deviceUnavailable("Command allocator and list: \(error)")
+        }
+        self.tables = tables
+        cursor = tables.lowerBound
+    }
+}
+
+@safe final class Queue {
+    static let slotCount = 3
+    static let tablesPerSlot = 1024
+    let context: Context
+    let commands: D3D12.CommandQueue
+    let fence: D3D12.Fence
+    let event: HANDLE
+    let slots: [Submission]
+    let tables: D3D12.DescriptorHeap
+    let tableStart: (cpu: D3D12_CPU_DESCRIPTOR_HANDLE, gpu: D3D12_GPU_DESCRIPTOR_HANDLE)
+    let tableStride: UInt64
+    private(set) var serial: UInt64 = 0
+    private(set) var recording = false
+    var activePass: UInt64?
+    var colorAttachment: Target?
+    var depthAttachment: Target?
+    var storeDepth = false
+    var pipeline: Pipeline?
+    var winding = Winding.counterClockwise
+
+    init(_ context: Context) throws(GPUError) {
+        self.context = context
+        do {
+            commands = try context.device.createCommandQueue(
+                desc: D3D12_COMMAND_QUEUE_DESC(
+                    Type: D3D12_COMMAND_LIST_TYPE_DIRECT, Priority: 0,
+                    Flags: D3D12_COMMAND_QUEUE_FLAG_NONE,
+                    NodeMask: 0))
+            fence = try context.device.createFence(initialValue: 0, flags: D3D12_FENCE_FLAG_NONE)
+            tables = try context.device.createDescriptorHeap(
+                descriptorHeapDesc: D3D12_DESCRIPTOR_HEAP_DESC(
+                    Type: D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
+                    NumDescriptors: UInt32(Self.slotCount * Self.tablesPerSlot),
+                    Flags: D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE, NodeMask: 0))
+        } catch {
+            throw .deviceUnavailable("Queue, fence and descriptor tables: \(error)")
+        }
+        guard let event = unsafe CreateEventW(nil, false, false, nil) else {
+            throw .deviceUnavailable("Fence event")
+        }
+        unsafe self.event = event
+        tableStart = (
+            tables.getCPUDescriptorHandleForHeapStart(), tables.getGPUDescriptorHandleForHeapStart()
+        )
+        tableStride = UInt64(
+            context.device.getDescriptorHandleIncrementSize(
+                descriptorHeapType: D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV))
+        var slots: [Submission] = []
+        for index in 0..<Self.slotCount {
+            let start = index * Self.tablesPerSlot
+            slots.append(try Submission(context.device, tables: start..<start + Self.tablesPerSlot))
+        }
+        self.slots = slots
+    }
+
+    deinit {
+        waitForSubmittedWork()
+        unsafe _ = CloseHandle(event)
+    }
+
+    func use(_ resource: some SubmissionResource) {
+        precondition(
+            recording && resource.context === context,
+            "Resource belongs to a different device or frame")
+        guard resource.lastUse != serial else { return }
+        current.uses.append(resource)
+        resource.lastUse = serial
+    }
+
+    func releaseUses(through completed: UInt64) {
+        for slot in slots where slot.serial != 0 && slot.serial <= completed {
+            slot.uses.removeAll(keepingCapacity: true)
+        }
+    }
+
+    var current: Submission { slots[Int((serial - 1) % UInt64(slots.count))] }
+    var list: D3D12.GraphicsCommandList { _read { yield current.list } }
+    var completed: UInt64 { fence.getCompletedValue() }
+
+    /// A recording has no signal yet. Only accepted submissions participate
+    /// in an explicit drain or a slot reuse wait.
+    func waitForSubmittedWork() {
+        wait(through: recording ? serial - 1 : serial)
+    }
+
+    private func wait(through submitted: UInt64) {
+        guard submitted != 0, submitted > completed else { return }
+        do {
+            try unsafe fence.setEventOnCompletion(value: submitted, hEvent: event)
+        } catch {
+            preconditionFailure("SetEventOnCompletion failed: \(error)")
+        }
+        precondition(unsafe WaitForSingleObject(event, INFINITE) == WAIT_OBJECT_0)
+    }
+
+    func begin() {
+        precondition(!recording)
+        serial += 1
+        let slot = current
+        wait(through: slot.serial)
+        slot.uses.removeAll(keepingCapacity: true)
+        slot.serial = 0
+        slot.cursor = slot.tables.lowerBound
+        do {
+            try slot.allocator.reset()
+            unsafe try slot.list.reset(allocator: slot.allocator, initialState: nil)
+        } catch {
+            preconditionFailure("Command list reset failed: \(error)")
+        }
+        var heap: UnsafeMutablePointer<ID3D12DescriptorHeap>? = unsafe tables.pointer
+        unsafe slot.list.setDescriptorHeaps(numDescriptorHeaps: 1, descriptorHeaps: &heap)
+        recording = true
+        pipeline = nil
+        winding = .counterClockwise
+    }
+
+    func submit() {
+        precondition(recording && activePass == nil)
+        let slot = current
+        do {
+            try slot.list.close()
+            var list: UnsafeMutablePointer<ID3D12CommandList>? = unsafe slot.list.raw
+                .assumingMemoryBound(to: ID3D12CommandList.self)
+            unsafe commands.executeCommandLists(numCommandLists: 1, commandLists: &list)
+            try commands.signal(fence: fence, value: serial)
+        } catch {
+            preconditionFailure("Submission failed: \(error)")
+        }
+        recording = false
+        slot.serial = serial
+    }
+
+    /// Copies `count` shader views into the current slot's range of the
+    /// shader-visible heap and returns where the table starts.
+    func table(_ views: [D3D12_CPU_DESCRIPTOR_HANDLE]) -> D3D12_GPU_DESCRIPTOR_HANDLE {
+        let slot = current
+        precondition(
+            slot.cursor + views.count <= slot.tables.upperBound, "Descriptor tables exhausted")
+        let first = UInt64(slot.cursor)
+        for (offset, view) in views.enumerated() {
+            let destination = D3D12_CPU_DESCRIPTOR_HANDLE(
+                ptr: tableStart.cpu.ptr + (first + UInt64(offset)) * tableStride)
+            context.device.copyDescriptorsSimple(
+                numDescriptors: 1, destDescriptorRangeStart: destination,
+                srcDescriptorRangeStart: view,
+                descriptorHeapsType: D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV)
+        }
+        slot.cursor += views.count
+        return D3D12_GPU_DESCRIPTOR_HANDLE(ptr: tableStart.gpu.ptr + first * tableStride)
+    }
+
+    /// Moves `target` to `state`, recording the barrier when it changes.
+    func transition(_ target: Target, to state: D3D12_RESOURCE_STATES) {
+        guard target.state != state else { return }
+        var barrier = unsafe D3D12_RESOURCE_BARRIER()
+        unsafe barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION
+        unsafe barrier.Transition = D3D12_RESOURCE_TRANSITION_BARRIER(
+            pResource: target.resource.pointer,
+            Subresource: D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
+            StateBefore: target.state, StateAfter: state)
+        unsafe list.resourceBarrier(numBarriers: 1, barriers: &barrier)
+        target.state = state
+    }
+}
+#endif

@@ -1,7 +1,9 @@
 # D3D12 backend plan
 
-Status: active. Phase 1 is in progress: the generated bindings reach a
-device, a queue and a fence under Proton; shaders and the backend follow.
+Status: active. Phase 1 is in progress: `GPUD3D12` draws known geometry
+under Proton on the development GPU; WARP on the hosted runner, invalid
+shaders, failed initialization, device removal and cleanup under load
+remain.
 [Graphics Phase 2](graphics-backend-architecture-plan.md#phase-2--qualify-two-complete-paths-on-one-host)
 runs this plan, and the first [Windows SDK slice](../platforms/windows/windows-vulkan-app-host-plan.md#phase-5--ship-the-windows-sdk-slice)
 waits for it. The [Linux experiments](native-render-qualification.md#windows-graphics-experiments)
@@ -45,9 +47,19 @@ alive through completion.
   metadata package; `windows.generated-check` proves the committed file
   matches. The bindings compile against the Windows SDK's headers under
   strict memory safety.
-- `test.d3d12.proton.linux-x86_64` runs `D3D12FixtureApp` under Proton
-  on the development GPU: it finds the hardware adapter, makes a device and
-  a direct queue, and waits for the queue to pass a fence.
+- `collider generate d3d12-shaders` compiles the test scene's Slang to
+  signed DXIL at shader model 6.0 with the pinned Slang and DXC 1.10.2611
+  on the Linux role; `d3d12-shaders.generated-check` proves the embedded
+  containers match.
+- `GPUD3D12` implements `RenderDevice` at feature level 12.0: shared
+  mapped buffers bound as root views, BGRA8 sRGB, RGBA16F and D32 targets
+  with tracked states, a pipeline state per winding, three frame slots on
+  one fence, and pixel readback.
+- `test.d3d12.proton.linux-x86_64` draws the triangle scene with
+  `D3D12FixtureApp` on the RTX 4090 under VKD3D-Proton. Every pixel off
+  the triangle's diagonal matches the coverage its corners imply, with its
+  front face in front and culled behind. `test.GPUD3D12Tests.windows-x86_64`
+  draws the same scene on WARP on the hosted runner.
 
 ## Phase 2 — Qualify Win32 presentation
 

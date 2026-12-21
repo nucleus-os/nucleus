@@ -65,6 +65,8 @@ var scopes = map[string]task.Scope{
 	"swift-cxx-interop.generated-check": everyTarget,
 	"windows.generate":                  everyTarget,
 	"windows.generated-check":           everyTarget,
+	"d3d12-shaders.generate":            everyTarget,
+	"d3d12-shaders.generated-check":     everyTarget,
 	// The packages every target's frameworks compile.
 	"package.swift-argument-parser": everyTarget,
 	"package.swift-binary-parsing":  everyTarget,

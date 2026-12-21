@@ -291,7 +291,7 @@ Flags:
 
 ## `collider generate`
 
-Resolve each named generator's task as build does, then make the committed files under its roots exactly what it generates: changed files are rewritten, files it no longer generates are removed, and untracked files are left alone. Its generated-source check then accepts the checkout. Generators: vulkan, wayland, swift-cxx-interop, windows, collider-skill.
+Resolve each named generator's task as build does, then make the committed files under its roots exactly what it generates: changed files are rewritten, files it no longer generates are removed, and untracked files are left alone. Its generated-source check then accepts the checkout. Generators: vulkan, wayland, swift-cxx-interop, windows, d3d12-shaders, collider-skill.
 
 Usage: `collider generate NAME... [flags]`
 
