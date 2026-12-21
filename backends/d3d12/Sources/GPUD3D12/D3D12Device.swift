@@ -59,7 +59,16 @@ public struct D3D12Device: RenderDevice, ~Copyable {
         let messages: D3D12.InfoQueue?
         if validation {
             do {
-                messages = try device.query()
+                let queue: D3D12.InfoQueue = try device.query()
+                // The layer stores what it finds for validationErrors;
+                // breaking would end a process no debugger watches.
+                for severity in [
+                    D3D12_MESSAGE_SEVERITY_CORRUPTION, D3D12_MESSAGE_SEVERITY_ERROR,
+                    D3D12_MESSAGE_SEVERITY_WARNING,
+                ] {
+                    try queue.setBreakOnSeverity(severity: severity, bEnable: false)
+                }
+                messages = .some(queue)
             } catch {
                 throw .deviceUnavailable("Direct3D 12 debug layer messages: \(error)")
             }
