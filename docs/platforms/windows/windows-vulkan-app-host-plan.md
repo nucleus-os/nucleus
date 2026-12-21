@@ -4,8 +4,8 @@ Status: active. Phase 1 is in progress. Phase 3 render ownership passes the
 Linux cross-build and headless Proton checks. Phase 4 is in progress: the
 cursor, the system appearance, the clipboard, IMM32 composition, the
 UI Automation tree and drops from other applications pass their Proton
-checks, and touch and pen their
-translation tests. No part of the host, its build role or the
+checks, and touch and pen their translation tests; DirectManipulation
+touchpad gestures and the native menu bar are deferred. No part of the host, its build role or the
 static SDK needs the downstream engine core. Linux already cross-compiles
 and runs the [development experiments](../../graphics/native-render-qualification.md#windows-graphics-experiments)
 under Proton. The [native role](#builder) builds every Windows product.
@@ -454,9 +454,13 @@ Extend the same `NucleusWindowsHost` with desktop services.
   eraser tool. The mouse keeps its own messages: taking it through
   `WM_POINTER` needs `EnableMouseInPointer`, which Wine does not honor, and
   one path serves both. Wine implements no touch injection, so the
-  translation tests on the hosted runner judge touch and pen. Precision
-  touchpad scrolling runs through DirectManipulation, so inertia comes from
-  Windows.
+  translation tests on the hosted runner judge touch and pen. A precision
+  touchpad scrolls through the wheel messages its driver sends, in
+  fractions of a detent with the driver's own inertia. DirectManipulation,
+  which would add gesture phases, momentum and pinch, is deferred until a
+  check can run it: Wine implements DirectManipulation as a stub and the
+  hosted runner has no touchpad, and a fault there would take away the
+  scrolling the wheel messages give.
 - **Text input.** An IMM32 adapter over the platform-neutral editor maps
   composition to preedit and the result string to commit, with the same
   semantics as the text-input-v3 adapter, and places the candidate window
