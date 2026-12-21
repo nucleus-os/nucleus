@@ -113,6 +113,7 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 			{Name: "presentation", Args: []string{"--presentation-check"}},
 			{Name: "presentation-144dpi", Args: []string{"--presentation-check"}, Settings: []winproton.Setting{winproton.DPI(144)}},
 			{Name: "clipboard", Args: []string{"--clipboard-check"}},
+			{Name: "composition", Args: []string{"--composition-check"}},
 			{Name: "appearance", Args: []string{"--appearance-check"}, Settings: []winproton.Setting{
 				{Key: `Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`, Name: "AppsUseLightTheme", Value: 0},
 				// Settings' orange, #FF8C00, as Windows stores it.

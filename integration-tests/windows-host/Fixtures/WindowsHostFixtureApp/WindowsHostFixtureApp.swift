@@ -45,6 +45,7 @@ final class FixtureRootView: View {
     private let marker = View()
     private let title = Label(windowTitle)
     private let button = Button(title: "Press")
+    private let field = TextField()
     private let check = SelfCheck.requested()
     private var frames = 0
     private var presses = 0
@@ -64,6 +65,7 @@ final class FixtureRootView: View {
         addSubview(marker)
         addSubview(title)
         addSubview(button)
+        addSubview(field)
         requestFrames { [weak self] time in
             self?.frameDidArrive(at: time)
         }
@@ -77,6 +79,7 @@ final class FixtureRootView: View {
         marker.frame = Rect(x: 16 + Double(offset), y: 96, width: 64, height: 64)
         title.frame = Rect(x: 16, y: 16, width: max(0, bounds.size.width - 32), height: 40)
         button.frame = Rect(x: 16, y: 176, width: 120, height: 36)
+        field.frame = Rect(x: 16, y: 228, width: 240, height: 28)
     }
 
     private func frameDidArrive(at time: FrameTime) {
@@ -90,7 +93,8 @@ final class FixtureRootView: View {
             "frame \(frames) size \(Int(size.width))x\(Int(size.height)) scale \(scale) thread \(thread)"
         )
         check?.frameArrived(
-            marker: marker, time: time, size: size, scale: scale, button: button.frame)
+            marker: marker, time: time, size: size, scale: scale, button: button.frame,
+            field: field)
     }
 }
 

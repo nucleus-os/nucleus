@@ -21,6 +21,7 @@ import WinSDK
     private let handle: HWND
     private let instance: HINSTANCE
     private var input = WindowsInputState()
+    private let textInput: WindowsTextInput
     private var isClosed = false
 
     init(
@@ -55,6 +56,8 @@ import WinSDK
         self.window = window
         self.outputID = outputID
         unsafe self.handle = created
+        unsafe textInput = WindowsTextInput(window: created)
+        window.installTextInputAdapter(textInput)
         _ = unsafe SetWindowLongPtrW(
             created, GWLP_USERDATA,
             LONG_PTR(Int(bitPattern: Unmanaged.passUnretained(self).toOpaque())))
@@ -214,6 +217,19 @@ import WinSDK
             guard Int32(truncatingIfNeeded: lParam & 0xFFFF) == HTCLIENT else { return nil }
             setCursor()
             return 1
+        case WM_IME_SETCONTEXT:
+            // The composition shows inside the text client, so the input
+            // method's own composition window stays hidden.
+            let shown = wParam != 0 ? lParam & ~LPARAM(Int(bitPattern: 0x8000_0000)) : lParam
+            return unsafe DefWindowProcW(handle, message, wParam, shown)
+        case WM_IME_STARTCOMPOSITION where textInput.isActive:
+            return 0
+        case WM_IME_COMPOSITION where textInput.isActive:
+            textInput.compose(UInt32(truncatingIfNeeded: lParam))
+            return 0
+        case WM_IME_ENDCOMPOSITION where textInput.isActive:
+            textInput.endComposition()
+            return 0
         case WM_SETTINGCHANGE, WM_THEMECHANGED, WM_SYSCOLORCHANGE:
             host.systemSettingsDidChange()
             return nil
@@ -283,6 +299,7 @@ import WinSDK
         }
         scene.uiContext.imageRequests.shutdown()
         scene.uiContext.services.pasteboard.shutdown()
+        window.installTextInputAdapter(nil)
         host.sceneDidClose(self)
     }
 
