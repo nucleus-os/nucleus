@@ -55,9 +55,14 @@ struct WindowsBatch: Sendable {
     let delivery: HANDLE
     let uiThread = GetCurrentThreadId()
 
+    let beforeRecording: (@Sendable () -> Void)?
     let observe: (@Sendable (UInt64, UInt64, Bool) -> Void)?
 
-    init?(observe: (@Sendable (UInt64, UInt64, Bool) -> Void)?) {
+    init?(
+        beforeRecording: (@Sendable () -> Void)?,
+        observe: (@Sendable (UInt64, UInt64, Bool) -> Void)?
+    ) {
+        self.beforeRecording = beforeRecording
         self.observe = observe
         guard let wake = unsafe CreateEventW(nil, false, false, nil) else { return nil }
         guard let delivery = unsafe CreateEventW(nil, false, false, nil) else {

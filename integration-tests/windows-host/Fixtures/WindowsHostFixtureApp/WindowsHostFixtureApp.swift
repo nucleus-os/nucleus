@@ -20,7 +20,10 @@ let windowTitle = "Nucleus on Windows"
 enum FixtureEntry {
     @MainActor static func main() {
         if CommandLine.arguments.contains("--retained-check") {
-            guard let host = WindowsApplicationAssembly.makeHost(observing: SubmissionCheck.record)
+            guard
+                let host = WindowsApplicationAssembly.makeHost(
+                    beforeRecording: SubmissionCheck.beforeRecording,
+                    observing: SubmissionCheck.record)
             else { exit(1) }
             NucleusAppRuntime.installHost(host)
         }

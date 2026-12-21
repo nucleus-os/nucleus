@@ -20,6 +20,7 @@ import WinSDK
 /// UI response. The render owner calls this after Vulkan accepts the frame.
 enum SubmissionCheck {
     private struct State: Sendable {
+        var onRecording: (@MainActor @Sendable () -> Void)?
         var onSubmission: (@MainActor @Sendable () -> Void)?
         var uiThread: DWORD = 0
         var revision: UInt64?
@@ -28,14 +29,16 @@ enum SubmissionCheck {
     }
     private static let state = Lock(State())
 
-    static func record(_ revision: UInt64, _ target: UInt64, _ sampled: Bool) {
-        let action = state.withLock { state in
-            defer { state.onSubmission = nil }
-            return state.onSubmission
-        }
+    static func beforeRecording() {
+        hold(
+            state.withLock { state in
+                defer { state.onRecording = nil }
+                return state.onRecording
+            })
+    }
+
+    private static func hold(_ action: (@MainActor @Sendable () -> Void)?) {
         if let action {
-            // Test-only stall after submission, before retirement. The UI
-            // must still process the closure and revoke the output.
             let released = DispatchSemaphore(value: 0)
             DispatchQueue.main.async {
                 action()
@@ -43,6 +46,14 @@ enum SubmissionCheck {
             }
             precondition(released.wait(timeout: .now() + 15) == .success)
         }
+    }
+
+    static func record(_ revision: UInt64, _ target: UInt64, _ sampled: Bool) {
+        hold(
+            state.withLock { state in
+                defer { state.onSubmission = nil }
+                return state.onSubmission
+            })
         state.withLock {
             guard $0.uiThread != 0, sampled else { return }
             precondition(GetCurrentThreadId() != $0.uiThread)
@@ -52,6 +63,10 @@ enum SubmissionCheck {
             $0.last = target
             $0.count += 1
         }
+    }
+
+    static func onRecording(_ action: @escaping @MainActor @Sendable () -> Void) {
+        state.withLock { $0.onRecording = action }
     }
 
     static func onSubmission(_ action: @escaping @MainActor @Sendable () -> Void) {
@@ -154,14 +169,26 @@ final class SelfCheck {
                 Self.fail("a stale target survived the UI stall")
             }
             step = .finished
-            SubmissionCheck.onSubmission {
+            SubmissionCheck.onRecording {
                 let handle = unsafe Self.window
+                var before = RECT()
+                var after = RECT()
+                _ = unsafe GetClientRect(handle, &before)
                 self.grow(by: Self.resizeStep)
-                _ = unsafe SendMessageW(handle, UINT(WM_CLOSE), 0, 0)
-                _ = unsafe SendMessageW(handle, UINT(WM_CLOSE), 0, 0)
-                guard unsafe IsWindow(handle) else { Self.fail("destroyed HWND before retirement") }
-                Self.outstanding = false
-                report("--retained-check: passed")
+                _ = unsafe GetClientRect(handle, &after)
+                guard after.right > before.right else {
+                    Self.fail("resize stalled during recording")
+                }
+                SubmissionCheck.onSubmission {
+                    let window = unsafe Self.window
+                    _ = unsafe SendMessageW(window, UINT(WM_CLOSE), 0, 0)
+                    _ = unsafe SendMessageW(window, UINT(WM_CLOSE), 0, 0)
+                    guard unsafe IsWindow(window) else {
+                        Self.fail("destroyed HWND before retirement")
+                    }
+                    Self.outstanding = false
+                    report("--retained-check: passed")
+                }
             }
         case (.press, .settling) where frames == Self.settlingFrames:
             click(button, scale: scale)

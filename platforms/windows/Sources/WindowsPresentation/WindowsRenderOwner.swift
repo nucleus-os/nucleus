@@ -173,6 +173,7 @@ import WinSDK
         output.swapchain.targetPresentationNanoseconds = target.presentationNanoseconds
         defer { output.swapchain.targetPresentationNanoseconds = nil }
         var outcome = OutputRenderOutcome.failed(.unavailable)
+        bridge.beforeRecording?()
         core.renderReady(backend: output, adopted: frame) { outcome = $0.outcome }
         if outcome == .submitted {
             output.lastSubmission = target.presentationNanoseconds

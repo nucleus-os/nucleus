@@ -22,8 +22,11 @@ package final class WindowsApplicationServices {
     private var roots: [UInt64: [UInt64]] = [:]
     private var frames: [UInt64: WindowsTick] = [:]
 
-    package init?(observe: (@Sendable (UInt64, UInt64, Bool) -> Void)?) {
-        guard let bridge = WindowsRenderBridge(observe: observe),
+    package init?(
+        beforeRecording: (@Sendable () -> Void)?,
+        observe: (@Sendable (UInt64, UInt64, Bool) -> Void)?
+    ) {
+        guard let bridge = WindowsRenderBridge(beforeRecording: beforeRecording, observe: observe),
             SkiaTextLayoutBackend.install(in: textSystem)
         else { return nil }
         self.bridge = bridge

@@ -19,7 +19,10 @@ final class WindowsSwapchainOutput: PresentationBackend {
     var next: UInt64 = 0
 
     init?(gpu: VulkanRenderGPU, id: UInt64, surface: VulkanSurface, bridge: WindowsRenderBridge) {
-        guard let swapchain = SwapchainPresenter(gpu: gpu, outputID: id, surface: surface)
+        let audit = bridge.observe == nil ? nil : SwapchainAudit()
+        guard
+            let swapchain = SwapchainPresenter(
+                gpu: gpu, outputID: id, surface: surface, audit: audit)
         else { return nil }
         self.swapchain = swapchain
         self.id = id

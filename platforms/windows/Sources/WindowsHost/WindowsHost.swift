@@ -125,15 +125,19 @@ package enum WindowsApplicationAssembly {
         makeHost(observing: nil)
     }
 
-    /// Observe the submitted revision, presentation target and whether it
-    /// samples retained motion. The callback runs on the device thread.
+    /// Observe frame selection and the submitted revision, presentation target
+    /// and retained sampling decision. Both callbacks run on the device thread.
     package static func makeHost(
+        beforeRecording: (@Sendable () -> Void)? = nil,
         observing: (@Sendable (UInt64, UInt64, Bool) -> Void)?
     ) -> (any PlatformAppHost)? {
         // Windows reports sizes in each monitor's own pixels, and the host
         // scales its content by the monitor's DPI.
         _ = unsafe SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT(bitPattern: -4))
-        guard let services = WindowsApplicationServices(observe: observing) else { return nil }
+        guard
+            let services = WindowsApplicationServices(
+                beforeRecording: beforeRecording, observe: observing)
+        else { return nil }
         return NucleusWindowsHost(services: services)
     }
 }
