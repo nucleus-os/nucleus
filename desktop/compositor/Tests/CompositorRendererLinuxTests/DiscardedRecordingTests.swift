@@ -79,10 +79,8 @@ import Testing
         let result = unsafe driver.renderFrame(
             planned, scanout: surface, resolver: resolver, cursor: cursor
         ) { recording, _ in
-            submits
-                ? unsafe context.submitAsync(recording, serial)
-                : unsafe context.submitAsyncSimulatingInsertStatus(
-                    recording, serial, .invalidRecording)
+            if !submits { unsafe context.failNextInsertion(.invalidRecording) }
+            return unsafe context.submitAsync(recording, serial)
         }
         guard submits else {
             #expect(result?.submitted != true, "frame \(serial) was to be refused")

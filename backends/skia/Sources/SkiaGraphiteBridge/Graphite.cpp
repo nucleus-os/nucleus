@@ -509,6 +509,10 @@ struct GraphiteContext::Impl {
     std::unique_ptr<skgpu::graphite::Context> context;
     std::shared_ptr<SubmissionCompletionState> submissionCompletion =
         std::make_shared<SubmissionCompletionState>();
+    // The status the next insertion fails with, armed by a fault fixture;
+    // `notAttempted` while none is.
+    std::atomic<int32_t> failingInsertion{
+        static_cast<int32_t>(RecordingInsertStatus::notAttempted)};
 #if !defined(__APPLE__)
     // Images the foreign queue family lends, each returned by every
     // submission whose recording acquired it. Only the thread that records
@@ -538,6 +542,31 @@ void returnLentImages(GraphiteContext::Impl &impl) {
 #endif
 
 namespace {
+
+/// Insert `info`'s recording, unless a fault fixture armed this insertion to
+/// fail: Skia's simulated status then fails it on its real path. Skia does
+/// not simulate an out-of-order recording, so that failure happens here and
+/// finishes the attached completion once, as Skia would.
+SubmissionResult insert(
+    GraphiteContext::Impl &impl, skgpu::graphite::InsertRecordingInfo &info) {
+    const auto armed = static_cast<RecordingInsertStatus>(impl.failingInsertion.exchange(
+        static_cast<int32_t>(RecordingInsertStatus::notAttempted), std::memory_order_relaxed));
+    if (armed == RecordingInsertStatus::outOfOrderRecording) {
+        if (info.fFinishedWithStatsProc != nullptr) {
+            info.fFinishedWithStatsProc(
+                info.fFinishedContext, skgpu::CallbackResult::kFailed, skgpu::GpuStats{});
+        } else if (info.fFinishedProc != nullptr) {
+            info.fFinishedProc(info.fFinishedContext, skgpu::CallbackResult::kFailed);
+        }
+        return insertionResult(skgpu::graphite::InsertStatus(
+            skgpu::graphite::InsertStatus::kOutOfOrderRecording,
+            "Simulating out-of-order recording failure"));
+    }
+    if (armed != RecordingInsertStatus::notAttempted) {
+        info.fSimulatedStatus = graphiteInsertStatus(armed);
+    }
+    return insertionResult(impl.context->insertRecording(info));
+}
 
 /// Set while a warm-up recorder snaps on this thread: its compiles warm the
 /// cache rather than hold up a frame.
@@ -1633,7 +1662,7 @@ SubmissionResult GraphiteContext::submitAsync(
     info.fRecording = rec->recording.get();
     attachSubmissionCompletion(
         info, impl_->submissionCompletion, submissionSerial, false);
-    auto result = insertionResult(impl_->context->insertRecording(info));
+    auto result = insert(*impl_, info);
     if (!result.isOk()) return result;
 #if !defined(__APPLE__)
     returnLentImages(*impl_);
@@ -1647,56 +1676,9 @@ SubmissionResult GraphiteContext::submitAsync(
     });
 }
 
-SubmissionResult GraphiteContext::submitAsyncSimulatingInsertStatus(
-    const Recording &recording, uint64_t submissionSerial,
-    RecordingInsertStatus simulatedStatus) const noexcept {
-    return interopOr(SubmissionResult{
-        .status = Status::submitFailed,
-        .contextUsable = false,
-    }, [&] {
-    if (!isValid() || submissionSerial == 0
-        || simulatedStatus == RecordingInsertStatus::notAttempted) {
-        return invalidSubmission(
-            Status::invalidArgument,
-            "simulated submission requires a valid context, serial, and insert status");
-    }
-    Recording::Impl *rec = GraphiteInternalAccess::get(recording);
-    if (!rec || !rec->recording) {
-        return invalidSubmission(
-            Status::invalidArgument,
-            "simulated submission requires one valid recording");
-    }
-    if (simulatedStatus == RecordingInsertStatus::outOfOrderRecording) {
-        finishSubmission(
-            std::make_unique<SubmissionCompletionToken>(
-                SubmissionCompletionToken{
-                    impl_->submissionCompletion,
-                    submissionSerial,
-                    false,
-                }),
-            skgpu::CallbackResult::kFailed,
-            0);
-        return insertionResult(skgpu::graphite::InsertStatus(
-            skgpu::graphite::InsertStatus::kOutOfOrderRecording,
-            "Simulating out-of-order recording failure"));
-    }
-    skgpu::graphite::InsertRecordingInfo info;
-    info.fRecording = rec->recording.get();
-    info.fSimulatedStatus = graphiteInsertStatus(simulatedStatus);
-    attachSubmissionCompletion(
-        info, impl_->submissionCompletion, submissionSerial, false);
-    auto result = insertionResult(impl_->context->insertRecording(info));
-    if (!result.isOk()) return result;
-#if !defined(__APPLE__)
-    returnLentImages(*impl_);
-#endif
-    if (!impl_->context->submit(skgpu::graphite::SyncToCpu::kNo)) {
-        return invalidSubmission(
-            Status::submitFailed,
-            "Graphite rejected the simulated asynchronous submission");
-    }
-    return result;
-    });
+void GraphiteContext::failNextInsertion(RecordingInsertStatus status) const noexcept {
+    if (!isValid()) return;
+    impl_->failingInsertion.store(static_cast<int32_t>(status), std::memory_order_relaxed);
 }
 
 #if defined(__APPLE__)
@@ -1733,7 +1715,7 @@ SubmissionResult GraphiteContext::submitWaitingOnEvents(
     info.fWaitSemaphores = semaphores.data();
     attachSubmissionCompletion(
         info, impl_->submissionCompletion, submissionSerial, false);
-    auto result = insertionResult(impl_->context->insertRecording(info));
+    auto result = insert(*impl_, info);
     if (!result.isOk()) return result;
     if (!impl_->context->submit(skgpu::graphite::SyncToCpu::kNo)) {
         return invalidSubmission(
@@ -1787,7 +1769,7 @@ SubmissionResult GraphiteContext::submitWithSemaphores(
     }
     attachSubmissionCompletion(
         info, impl_->submissionCompletion, submissionSerial, requestGpuTiming);
-    auto result = insertionResult(impl_->context->insertRecording(info));
+    auto result = insert(*impl_, info);
     if (!result.isOk()) return result;
     returnLentImages(*impl_);
     if (!impl_->context->submit(skgpu::graphite::SyncToCpu::kNo)) {
@@ -1858,7 +1840,7 @@ SubmissionResult GraphiteContext::submitTransitioningTarget(
     attachSubmissionCompletion(
         info, impl_->submissionCompletion, submissionSerial, requestGpuTiming);
 
-    auto result = insertionResult(impl_->context->insertRecording(info));
+    auto result = insert(*impl_, info);
     if (!result.isOk()) return result;
     returnLentImages(*impl_);
     // Async: do NOT sync to CPU — the image's consumer orders against the

@@ -8,6 +8,8 @@ complete: each client buffer keeps its imports, one recorder image and
 its KMS framebuffer while it lives, and allocation feedback follows
 lasting facts. Its checks on a driver that scans out client buffers
 stay open in [hardware qualification](compositor-hardware-qualification.md#display-composition-scenarios).
+Phase 3 has started: a fixture records what a failed Graphite context
+leaves on screen.
 Finish each [hardware control](compositor-hardware-qualification.md#presentation-failure-cases)
 before the phase here that changes its path.
 Complete Phase 3 here at the end of Phase 3 of [render concurrency](../../graphics/render-concurrency-and-presentation-pipeline-plan.md).
@@ -263,6 +265,18 @@ compositor process survives. Keep Wayland connections, transactions,
 layout, focus, input and lock authority with their existing owners.
 Keep independent displays presenting and unrelated clients responsive.
 A compositor process exit still follows [session supervision](../../architecture/nucleus-runtime-architecture.md#session-processes).
+
+**Before this phase.** [`RendererRecoveryTests`](../../../desktop/compositor/Tests/CompositorRendererLinuxTests/RendererRecoveryTests.swift)
+shows an idle SHM window, an idle window whose client holds its DMA-BUF
+and an animated window on the RTX 4090, then fails one frame's
+insertion through the Graphite context's fault. The render core
+replaces its context and drops every client texture and import with it.
+The failed frame is not offered, and the copy it carried fails. In the
+three frames that follow, both idle windows show black until their
+clients commit again, while the animated window shows each new image.
+The held attachment ends once, when its client lets go. A failed queue
+submission reports the context usable, and nothing asks Skia whether
+the device is lost, so a lost device keeps its renderer.
 
 1. Stop admission to the failed generation. Cancel unsubmitted work,
    invalidate dependent offers and quarantine accepted uses. Fail pending

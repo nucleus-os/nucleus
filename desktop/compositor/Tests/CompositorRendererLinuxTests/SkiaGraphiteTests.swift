@@ -226,8 +226,8 @@ import VulkanC
                 color.a = 1
                 unsafe surface.getCanvas().clear(color)
                 let recording = unsafe recorder.snapRecording()
-                let result = unsafe context.submitAsyncSimulatingInsertStatus(
-                    recording, 1, simulated)
+                if simulated != .success { unsafe context.failNextInsertion(simulated) }
+                let result = unsafe context.submitAsync(recording, 1)
                 if simulated == .success {
                     let submissionCompleted = unsafe waitForGraphiteSerial(
                         context: context,

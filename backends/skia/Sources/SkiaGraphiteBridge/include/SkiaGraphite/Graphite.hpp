@@ -933,10 +933,10 @@ public:
     /// `pollCompletedSubmissionSerial`.
     SubmissionResult submitAsync(
         const Recording &recording, uint64_t submissionSerial) const noexcept;
-    /// Test-only insertion control using Skia's real simulated-status path.
-    SubmissionResult submitAsyncSimulatingInsertStatus(
-        const Recording &recording, uint64_t submissionSerial,
-        RecordingInsertStatus simulatedStatus) const noexcept;
+    /// Make the next insertion of any submission fail with `status` instead of
+    /// inserting its recording, through Skia's own simulated-status path, as a
+    /// failing context would. A fault fixture arms it; nothing else does.
+    void failNextInsertion(RecordingInsertStatus status) const noexcept;
     /// Start a nonblocking readback. The context owner calls
     /// `pollCompletedSubmissionSerial` until the returned readback completes.
     SurfaceReadback beginSurfaceReadbackRGBA(const Surface &surface) const noexcept;
