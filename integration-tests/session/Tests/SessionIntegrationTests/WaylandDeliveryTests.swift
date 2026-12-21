@@ -49,6 +49,9 @@ final class DeliveryClient {
     private var feedbackId: UInt32 { imageId + 1 }
     private var copyId: UInt32 { imageId + 2 }
     private var frameNumber = 0
+    /// GPU images the compositor gave back before the commit that replaces
+    /// them, which ``pendingEvents()`` heard and the commit does not wait for.
+    private var releasedEarly: Set<UInt32> = []
     /// The frame that last repainted the whole image, and the rows the
     /// newest frame repainted when it repainted fewer.
     private var wholeFrameNumber = 0
@@ -357,7 +360,7 @@ final class DeliveryClient {
         let feedback = try event(feedbackId, 1)
         let sec = UInt64(feedback.u32(0)) << 32 | UInt64(feedback.u32(4))
         let presented = sec * 1_000_000_000 + UInt64(feedback.u32(8))
-        if let released { _ = try event(released, 0) }
+        if let released, releasedEarly.remove(released) == nil { _ = try event(released, 0) }
         try deleted(feedbackId)
         inbox.removeAll()
         try #require(presented >= start)
@@ -432,6 +435,11 @@ final class DeliveryClient {
         try send(sync)
         try deleted(feedbackId)
         defer { inbox.removeAll() }
+        if gpuImages != nil {
+            for event in inbox where event.opcode == 0 && imageId - 1...imageId ~= event.objectId {
+                releasedEarly.insert(event.objectId)
+            }
+        }
         return inbox.filter { $0.objectId != 1 && $0.objectId != feedbackId }
     }
 

@@ -520,7 +520,7 @@ func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOS
 		// test seat takes the GPU's frames over PRIME.
 		testlane.Lane{
 			Name: "test.gpu-drm." + role.Linux, Build: linux(test),
-			Suites:    []string{"CompositorRendererLinuxTests", "LinuxHostIntegrationTests"},
+			Suites:    []string{"CompositorRendererLinuxTests", "GPUVulkanTests", "LinuxHostIntegrationTests"},
 			Selection: task.TestSelection{Filters: []string{"gpuDRM_"}}, RenderNode: true, VirtualDisplay: 2,
 			Hardware: "a GPU's DRM render node and the test seat's virtual displays",
 			// kitty is the real client window motion runs against.

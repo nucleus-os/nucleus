@@ -42,6 +42,9 @@ typedef struct {
     PFN_vkWaitSemaphores waitSemaphoresKHR;
     PFN_vkGetSemaphoreCounterValue getSemaphoreCounterValue;
     PFN_vkGetSemaphoreCounterValue getSemaphoreCounterValueKHR;
+    PFN_vkCreateImage createImage;
+    PFN_vkDestroyImage destroyImage;
+    PFN_vkAllocateMemory allocateMemory;
     atomic_bool lost;
 } Device;
 
@@ -107,6 +110,116 @@ static bool lost(Device *device, VkQueue queue) {
     fprintf(stderr, "%s: %s lost a device as asked\n", VULKAN_DEVICE_LOSS_LAYER_NAME,
             program_invocation_short_name);
     return true;
+}
+
+// MARK: - Imports the test refuses
+
+static pthread_once_t refusal_once = PTHREAD_ONCE_INIT;
+static char refusal[PATH_MAX];
+
+static void find_refusal(void) {
+    const char *directory = getenv(VULKAN_DEVICE_LOSS_DIRECTORY_VARIABLE);
+    if (directory == NULL || directory[0] == '\0') return;
+    int length = snprintf(refusal, sizeof refusal, "%s/%s%s", directory,
+                          program_invocation_short_name, VULKAN_DEVICE_LOSS_REFUSAL_SUFFIX);
+    if (length < 0 || (size_t)length >= sizeof refusal) refusal[0] = '\0';
+}
+
+// Whether the test refuses to let the program import the DMA-BUF of the
+// image `info` describes: while its request names the image's width and
+// height, as "640x480".
+static bool refuses(const VkImageCreateInfo *info) {
+    bool dmabuf = false;
+    for (const VkBaseInStructure *next = info->pNext; next != NULL; next = next->pNext) {
+        if (next->sType != VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO) continue;
+        VkExternalMemoryHandleTypeFlags types =
+            ((const VkExternalMemoryImageCreateInfo *)next)->handleTypes;
+        dmabuf = (types & VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT) != 0;
+    }
+    if (!dmabuf) return false;
+    pthread_once(&refusal_once, find_refusal);
+    if (refusal[0] == '\0') return false;
+    FILE *request = fopen(refusal, "re");
+    if (request == NULL) return false;
+    unsigned width = 0, height = 0;
+    bool named = fscanf(request, "%ux%u", &width, &height) == 2;
+    fclose(request);
+    return named && width == info->extent.width && height == info->extent.height;
+}
+
+// The images the layer refuses memory to, each of the device it names.
+typedef struct {
+    void *device;
+    VkImage image;
+} RefusedImage;
+
+static RefusedImage refused[capacity];
+
+static VKAPI_ATTR VkResult VKAPI_CALL layer_CreateImage(
+    VkDevice handle, const VkImageCreateInfo *info, const VkAllocationCallbacks *allocator,
+    VkImage *image) {
+    Device *device = device_of(handle);
+    VkResult result = device->createImage(handle, info, allocator, image);
+    if (result != VK_SUCCESS || !refuses(info)) return result;
+    bool recorded = false;
+    pthread_mutex_lock(&lock);
+    for (int index = 0; index < capacity && !recorded; index++) {
+        if (refused[index].device != NULL) continue;
+        refused[index] = (RefusedImage){.device = key(handle), .image = *image};
+        recorded = true;
+    }
+    pthread_mutex_unlock(&lock);
+    if (!recorded) {
+        device->destroyImage(handle, *image, allocator);
+        *image = VK_NULL_HANDLE;
+        return VK_ERROR_OUT_OF_HOST_MEMORY;
+    }
+    return VK_SUCCESS;
+}
+
+// Whether `image` of the device `handle` keys is one the layer refuses,
+// forgetting it when `forget` is set.
+static bool is_refused(VkDevice handle, VkImage image, bool forget) {
+    bool found = false;
+    pthread_mutex_lock(&lock);
+    for (int index = 0; index < capacity && !found; index++) {
+        if (refused[index].device != key(handle) || refused[index].image != image) continue;
+        found = true;
+        if (forget) refused[index] = (RefusedImage){0};
+    }
+    pthread_mutex_unlock(&lock);
+    return found;
+}
+
+static VKAPI_ATTR void VKAPI_CALL layer_DestroyImage(
+    VkDevice handle, VkImage image, const VkAllocationCallbacks *allocator) {
+    Device *device = device_of(handle);
+    if (image != VK_NULL_HANDLE) is_refused(handle, image, true);
+    device->destroyImage(handle, image, allocator);
+}
+
+// The import of a refused image's DMA-BUF fails as a driver's does that
+// cannot take the buffer, and leaves the descriptor with the program.
+static VKAPI_ATTR VkResult VKAPI_CALL layer_AllocateMemory(
+    VkDevice handle, const VkMemoryAllocateInfo *info, const VkAllocationCallbacks *allocator,
+    VkDeviceMemory *memory) {
+    Device *device = device_of(handle);
+    bool imports = false;
+    VkImage image = VK_NULL_HANDLE;
+    for (const VkBaseInStructure *next = info->pNext; next != NULL; next = next->pNext) {
+        if (next->sType == VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR) {
+            imports = ((const VkImportMemoryFdInfoKHR *)next)->handleType ==
+                      VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT;
+        } else if (next->sType == VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO) {
+            image = ((const VkMemoryDedicatedAllocateInfo *)next)->image;
+        }
+    }
+    if (imports && image != VK_NULL_HANDLE && is_refused(handle, image, false)) {
+        fprintf(stderr, "%s: %s refused an import as asked\n", VULKAN_DEVICE_LOSS_LAYER_NAME,
+                program_invocation_short_name);
+        return VK_ERROR_INVALID_EXTERNAL_HANDLE;
+    }
+    return device->allocateMemory(handle, info, allocator, memory);
 }
 
 // MARK: - Submissions and waits
@@ -230,6 +343,9 @@ static PFN_vkVoidFunction own_device_function(const char *name) {
         {"vkWaitSemaphoresKHR", (PFN_vkVoidFunction)layer_WaitSemaphoresKHR},
         {"vkGetSemaphoreCounterValue", (PFN_vkVoidFunction)layer_GetSemaphoreCounterValue},
         {"vkGetSemaphoreCounterValueKHR", (PFN_vkVoidFunction)layer_GetSemaphoreCounterValueKHR},
+        {"vkCreateImage", (PFN_vkVoidFunction)layer_CreateImage},
+        {"vkDestroyImage", (PFN_vkVoidFunction)layer_DestroyImage},
+        {"vkAllocateMemory", (PFN_vkVoidFunction)layer_AllocateMemory},
     };
     for (size_t index = 0; index < sizeof functions / sizeof functions[0]; index++) {
         if (strcmp(name, functions[index].name) == 0) return functions[index].function;
@@ -283,6 +399,9 @@ static VKAPI_ATTR VkResult VKAPI_CALL layer_CreateDevice(
         (PFN_vkGetSemaphoreCounterValue)next(*handle, "vkGetSemaphoreCounterValue");
     device.getSemaphoreCounterValueKHR =
         (PFN_vkGetSemaphoreCounterValue)next(*handle, "vkGetSemaphoreCounterValueKHR");
+    device.createImage = (PFN_vkCreateImage)next(*handle, "vkCreateImage");
+    device.destroyImage = (PFN_vkDestroyImage)next(*handle, "vkDestroyImage");
+    device.allocateMemory = (PFN_vkAllocateMemory)next(*handle, "vkAllocateMemory");
     bool recorded = false;
     pthread_mutex_lock(&lock);
     for (int index = 0; index < capacity && !recorded; index++) {

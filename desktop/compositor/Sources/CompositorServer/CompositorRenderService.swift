@@ -246,7 +246,9 @@ package protocol CompositorRenderService: AnyObject {
     /// reads it reports with its contribution.
     func importShm(_ id: UInt32, upload: ClientUpload, content: UInt64)
     /// Show `request`'s buffer from the next frame. `refused` reports that the
-    /// renderer cannot. `retired` reports once, refused or not, when nothing
+    /// renderer cannot, at once or after the buffer showed, when a device
+    /// that replaced a lost one cannot import it again; the content has
+    /// then left the screen. `retired` reports once, refused or not, when nothing
     /// reads this attachment any more, which a refused one's may be at once:
     /// one surface can have several outstanding.
     func importDmabuf(

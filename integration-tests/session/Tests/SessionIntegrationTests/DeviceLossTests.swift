@@ -285,5 +285,182 @@ extension SessionTests {
                 _ = try session.capture(back.id)
             }
         }
+
+        /// A held image the replacement device cannot import leaves the
+        /// screen, its client gets the image back once and the idle client
+        /// hears nothing. The other windows keep their content, and the
+        /// client's next image shows where the held one did.
+        @Test func aHeldImageTheNewDeviceCannotImportLeavesUntilItsClientCommits()
+            async throws
+        {
+            try await TestSession.run(deviceLoss: true) { session in
+                let output = try #require(try session.outputs().first(where: \.enabled)?.id)
+                let idle = try DeliveryClient(
+                    session, width: 560, height: 400, verifyPixels: false, fill: Self.idleColor)
+                let held = try DeliveryClient(
+                    session, width: 400, height: 280, verifyPixels: false, fill: Self.heldColor,
+                    gpu: true)
+                let animated = try DeliveryClient(
+                    session, width: 240, height: 160, verifyPixels: false,
+                    fill: Self.animatedColor(0))
+                let compositor = try #require(session.processID(of: "NucleusCompositor"))
+                try await session.awaitQuiet(output)
+                let first = try session.capture(output)
+                let regions = [
+                    Self.region(of: Self.idleColor, in: first),
+                    Self.region(of: Self.heldColor, in: first),
+                    Self.region(of: Self.animatedColor(0), in: first),
+                ]
+                guard case let .some(idleRegion) = regions[0],
+                    case let .some(heldRegion) = regions[1],
+                    case let .some(animatedRegion) = regions[2]
+                else {
+                    Issue.record(
+                        """
+                        the windows are not all shown: \
+                        \(first.keep(named: "device-loss-refused-first"))
+                        """)
+                    return
+                }
+                let heldBuffer = held.attachedBuffer
+                _ = try idle.pendingEvents()
+                _ = try held.pendingEvents()
+
+                try await session.refusingImports(width: 400, height: 280) {
+                    try await session.losingRenderDevice {
+                        _ = try animated.present(fill: Self.animatedColor(1))
+                    }
+                    try await session.awaitQuiet(output)
+                }
+                var capture = try session.capture(output)
+                let leaving = ContinuousClock.now.advanced(by: .seconds(5))
+                while Self.region(of: Self.heldColor, in: capture) != nil,
+                    ContinuousClock.now < leaving
+                {
+                    try await Task.sleep(for: .milliseconds(50))
+                    try await session.awaitQuiet(output)
+                    capture = try session.capture(output)
+                }
+                #expect(
+                    Self.region(of: Self.heldColor, in: capture) == nil,
+                    """
+                    the image the device could not import still shows: \
+                    \(capture.keep(named: "device-loss-refused"))
+                    """)
+                let idleShown = Self.region(of: Self.idleColor, in: capture)
+                #expect(
+                    idleShown.map { [$0.minX, $0.minY, $0.maxX, $0.maxY] }
+                        == [idleRegion.minX, idleRegion.minY, idleRegion.maxX, idleRegion.maxY],
+                    "the idle window showed \(String(describing: idleShown)), not \(idleRegion)")
+                let animatedShown = Self.region(of: Self.animatedColor(1), in: capture)
+                #expect(
+                    animatedShown == animatedRegion,
+                    "the animated window showed \(String(describing: animatedShown))")
+                let released = try held.pendingEvents().filter {
+                    $0.objectId == heldBuffer && $0.opcode == 0
+                }
+                #expect(released.count == 1, "the held image was released \(released.count) times")
+                let idleEvents = try idle.pendingEvents()
+                #expect(idleEvents.isEmpty, "the idle client heard \(idleEvents.count) events")
+                #expect(
+                    session.processID(of: "NucleusCompositor") == compositor,
+                    "the compositor process did not survive")
+                let replaced =
+                    session.log.components(separatedBy: "render device replaced").count - 1
+                #expect(replaced == 1, "the compositor replaced its device \(replaced) times")
+
+                // The client's next image imports and shows where the held
+                // one did.
+                _ = try held.present(fill: Self.heldColor)
+                try await session.awaitQuiet(output)
+                let fresh = try session.capture(output)
+                #expect(
+                    Self.region(of: Self.heldColor, in: fresh) == heldRegion,
+                    """
+                    the client's next image showed \
+                    \(String(describing: Self.region(of: Self.heldColor, in: fresh))), \
+                    not \(heldRegion): \(fresh.keep(named: "device-loss-refused-fresh"))
+                    """)
+            }
+        }
+
+        /// Whether `capture` shows the idle window or the held one.
+        static func showsWindows(_ capture: TestCapture) -> Bool {
+            region(of: idleColor, in: capture) != nil || region(of: heldColor, in: capture) != nil
+        }
+
+        /// A session that locks once it has gone four seconds without input.
+        static let locking = """
+            {"config_version": 1, "shell": {"idle_timeout_seconds": 4}}
+            """
+
+        /// A locked session stays locked when the device is lost: the
+        /// display shows the lock screen again once the device is replaced,
+        /// and never a window, and no client draws anything new.
+        @Test func aLockedSessionStaysLockedWhenTheDeviceIsLost() async throws {
+            try await TestSession.run(configuration: Self.locking, deviceLoss: true) {
+                session in
+                let output = try #require(try session.outputs().first(where: \.enabled)?.id)
+                let idle = try DeliveryClient(
+                    session, width: 560, height: 400, verifyPixels: false, fill: Self.idleColor)
+                let held = try DeliveryClient(
+                    session, width: 400, height: 280, verifyPixels: false, fill: Self.heldColor,
+                    gpu: true)
+                let compositor = try #require(session.processID(of: "NucleusCompositor"))
+                try await session.awaitQuiet(output)
+                let open = try session.capture(output)
+                try #require(
+                    Self.region(of: Self.idleColor, in: open) != nil
+                        && Self.region(of: Self.heldColor, in: open) != nil,
+                    "the windows are not shown: \(open.keep(named: "device-loss-lock-open"))")
+                // Without input the session locks, and the lock screen
+                // covers the windows.
+                let locking = ContinuousClock.now.advanced(by: .seconds(20))
+                var locked = open
+                while Self.showsWindows(locked), ContinuousClock.now < locking {
+                    try await Task.sleep(for: .milliseconds(250))
+                    try await session.awaitQuiet(output)
+                    locked = try session.capture(output)
+                }
+                try #require(
+                    !Self.showsWindows(locked),
+                    "the session did not lock: \(locked.keep(named: "device-loss-lock-locked"))")
+                _ = try idle.pendingEvents()
+                _ = try held.pendingEvents()
+
+                // A copy of the output makes the compositor draw the frame
+                // that loses the device.
+                let lost = try await session.losingRenderDevice {
+                    Result { try session.capture(output, source: .composited) }
+                }
+                guard case .failure = lost else {
+                    Issue.record("the copy of the frame that lost the device succeeded")
+                    return
+                }
+                try await session.awaitQuiet(output)
+                let recovered = try session.capture(output)
+                #expect(
+                    !Self.showsWindows(recovered),
+                    """
+                    a window showed through the lock: \
+                    \(recovered.keep(named: "device-loss-lock"))
+                    """)
+                #expect(
+                    recovered.color(x: 0, y: 0) == locked.color(x: 0, y: 0),
+                    """
+                    the lock screen did not show again: its corner was \
+                    \(locked.color(x: 0, y: 0)) and is \(recovered.color(x: 0, y: 0)): \
+                    \(recovered.keep(named: "device-loss-lock"))
+                    """)
+                let events = try idle.pendingEvents() + held.pendingEvents()
+                #expect(events.isEmpty, "the windows' clients heard \(events.count) events")
+                #expect(
+                    session.processID(of: "NucleusCompositor") == compositor,
+                    "the compositor process did not survive")
+                let replaced =
+                    session.log.components(separatedBy: "render device replaced").count - 1
+                #expect(replaced == 1, "the compositor replaced its device \(replaced) times")
+            }
+        }
     }
 }

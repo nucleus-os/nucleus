@@ -769,6 +769,29 @@ package final class TestSession {
         return value
     }
 
+    /// Have the compositor's devices fail to import the DMA-BUF of every
+    /// image `width` by `height` they create while `body` runs, as a driver
+    /// fails that cannot take the buffer. A session started with
+    /// `deviceLoss` only.
+    package func refusingImports<Value>(
+        width: Int, height: Int, _ body: () async throws -> Value
+    ) async throws -> Value {
+        guard let deviceLossRequests else {
+            throw TestSessionFailure("the session was started without the device-loss layer")
+        }
+        let request = deviceLossRequests.appendingPathComponent(
+            "NucleusCompositor" + VULKAN_DEVICE_LOSS_REFUSAL_SUFFIX
+        ).path
+        guard
+            FileManager.default.createFile(
+                atPath: request, contents: Data("\(width)x\(height)".utf8))
+        else {
+            throw TestSessionFailure("could not refuse imports at \(request)")
+        }
+        defer { try? FileManager.default.removeItem(atPath: request) }
+        return try await body()
+    }
+
     /// Capture `output` from `source`.
     package func capture(
         _ output: OutputID, source: ControlCaptureSource = .writeback

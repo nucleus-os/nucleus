@@ -48,11 +48,22 @@ protocol RendererPresenter: AnyObject {
 /// delivery cannot manufacture a completion. The renderer and a display can
 /// each be the last reader, so `retired` runs on either's thread.
 package final class ClientAttachment: Sendable {
+    private let refused: @Sendable () -> Void
     private let retired: @Sendable () -> Void
 
-    package init(retired: @escaping @Sendable () -> Void) {
+    /// `refused` runs when the renderer cannot show the commit's buffer: it
+    /// could not import it, or could not import it again on a device that
+    /// replaced a lost one. It runs on the renderer's thread, before
+    /// `retired`.
+    package init(
+        refused: @escaping @Sendable () -> Void = {}, retired: @escaping @Sendable () -> Void
+    ) {
+        self.refused = refused
         self.retired = retired
     }
+
+    /// Report that the renderer cannot show the buffer.
+    func refuse() { refused() }
 
     deinit { retired() }
 }
@@ -303,6 +314,7 @@ package struct RenderDeviceIdentity: Sendable {
             else {
                 rendererDrmLog.error(
                     "surface \(clientSurfaceID): its buffer could not be shown again")
+                attachment.refuse()
                 releaseSurfaceTexture(clientSurfaceID: clientSurfaceID)
                 return
             }
@@ -322,15 +334,18 @@ package struct RenderDeviceIdentity: Sendable {
 
     /// Show `buffer` from the next frame, once `acquireFence` signals when its
     /// client synchronizes explicitly. The caller keeps the fence. Returns
-    /// false for a buffer the renderer cannot import, which leaves the surface
-    /// without content.
+    /// false for a buffer the renderer cannot import, which the attachment
+    /// refuses and which leaves the surface without content.
     package func registerSurfaceDmabuf(
         _ buffer: ImportedClientBuffer, attachment: ClientAttachment, acquireFence: Int32?
     ) -> Bool {
         let imported = importSurfaceDmabuf(
             buffer, attachment: attachment, acquireFence: acquireFence)
         if Trace.enabled { Trace.plot("frame.imported", UInt64(imported ? 1 : 0)) }
-        if !imported { releaseSurfaceTexture(clientSurfaceID: buffer.clientSurfaceID) }
+        if !imported {
+            attachment.refuse()
+            releaseSurfaceTexture(clientSurfaceID: buffer.clientSurfaceID)
+        }
         return imported
     }
 

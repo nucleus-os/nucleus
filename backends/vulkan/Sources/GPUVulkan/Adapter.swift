@@ -35,9 +35,63 @@ func checked(_ result: VkResult, _ operation: String) throws(GPUError) {
 
 private let minimumVersion: UInt32 = (1 << 22) | (4 << 12)
 
+/// The process's one Vulkan instance, which every device opens on and which
+/// lives as long as the process. Destroying a process's last instance unloads
+/// its drivers, and glibc never returns the static TLS a driver such as
+/// NVIDIA's takes each time it loads again: a process that opened and dropped
+/// about ten devices, each on an instance of its own, could load no driver.
+private let processInstance = Result { () throws(GPUError) in try makeInstance() }
+
 func openAdapter(renderDevice: UInt64) throws(GPUError) -> (
     VulkanDeviceLifetime, VkPhysicalDeviceProperties
 ) {
+    let instance = try processInstance.get()
+    let api = instance.dispatch
+    guard let vkEnumeratePhysicalDevices = unsafe api.vkEnumeratePhysicalDevices,
+        let vkGetPhysicalDeviceProperties2 = unsafe api.vkGetPhysicalDeviceProperties2
+    else { throw .deviceUnavailable("Incomplete Vulkan dispatch") }
+    let devices: [VkPhysicalDevice?]
+    do {
+        unsafe devices = try VkEnumerate.array(
+            VK.InstanceDispatch.Command.vkEnumeratePhysicalDevices.rawValue
+        ) { count, out in
+            unsafe vkEnumeratePhysicalDevices(instance.handle, count, out)
+        }
+    } catch {
+        throw .deviceUnavailable("\(error)")
+    }
+    var seen: [String] = []
+    for i in unsafe devices.indices {
+        guard let physical = unsafe devices[i] else { continue }
+        var drm = unsafe VkPhysicalDeviceDrmPropertiesEXT()
+        var props = unsafe VkPhysicalDeviceProperties2()
+        unsafe VK.withOutput(&props, &drm) {
+            unsafe vkGetPhysicalDeviceProperties2(physical, $0.pointer)
+        }
+        seen.append(unsafe describe(props.properties, drm))
+        guard unsafe drm.hasRender != 0 else { continue }
+        let major = unsafe UInt64(drm.renderMajor)
+        let minor = unsafe UInt64(drm.renderMinor)
+        let number = (major << 8) | (minor & 255) | ((minor & ~255) << 12)
+        let primary =
+            unsafe drm.hasPrimary != 0
+            && UInt64(drm.primaryMajor) << 8 | UInt64(drm.primaryMinor) == renderDevice
+        guard primary || number == renderDevice else { continue }
+        guard unsafe VK.supportsVersion(props.properties.apiVersion, minimum: minimumVersion) else {
+            throw .deviceUnavailable("The selected DRM node requires Vulkan 1.4")
+        }
+        return (try unsafe createDevice(instance, physical), unsafe props.properties)
+    }
+    throw .deviceUnavailable(
+        """
+        No Vulkan adapter for DRM render device \(renderDevice >> 8 & 0xfff):\
+        \(renderDevice & 0xff | renderDevice >> 12 & ~0xff) among \(seen.count) devices\
+        \(seen.isEmpty ? "" : ": " + seen.joined(separator: "; "))
+        """)
+}
+
+/// Create a Vulkan 1.4 instance with the entry points devices need.
+private func makeInstance() throws(GPUError) -> VulkanInstanceLifetime {
     let base = VK.loadBaseDispatch()
     if let missing = base.firstMissing {
         throw .deviceUnavailable("Missing \(missing.rawValue)")
@@ -81,42 +135,25 @@ func openAdapter(renderDevice: UInt64) throws(GPUError) -> (
         unsafe vkDestroyInstance(handle, nil)
         throw .deviceUnavailable("Missing vkDestroyInstance")
     }
-    let instance = unsafe VulkanInstanceLifetime(
-        adopting: handle, dispatch: api, destroy: destroyInstance)
-    guard let vkEnumeratePhysicalDevices = unsafe api.vkEnumeratePhysicalDevices,
-        let vkGetPhysicalDeviceProperties2 = unsafe api.vkGetPhysicalDeviceProperties2
-    else { throw .deviceUnavailable("Incomplete Vulkan dispatch") }
-    let devices: [VkPhysicalDevice?]
-    do {
-        unsafe devices = try VkEnumerate.array(
-            VK.InstanceDispatch.Command.vkEnumeratePhysicalDevices.rawValue
-        ) { count, out in
-            unsafe vkEnumeratePhysicalDevices(instance.handle, count, out)
-        }
-    } catch {
-        throw .deviceUnavailable("\(error)")
+    return unsafe VulkanInstanceLifetime(adopting: handle, dispatch: api, destroy: destroyInstance)
+}
+
+/// A device's name and its DRM nodes as major:minor, for an error that names
+/// the devices Vulkan listed.
+private func describe(
+    _ properties: VkPhysicalDeviceProperties, _ drm: VkPhysicalDeviceDrmPropertiesEXT
+) -> String {
+    let name = withUnsafeBytes(of: properties.deviceName) { bytes in
+        unsafe String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
     }
-    for i in unsafe devices.indices {
-        guard let physical = unsafe devices[i] else { continue }
-        var drm = unsafe VkPhysicalDeviceDrmPropertiesEXT()
-        var props = unsafe VkPhysicalDeviceProperties2()
-        unsafe VK.withOutput(&props, &drm) {
-            unsafe vkGetPhysicalDeviceProperties2(physical, $0.pointer)
-        }
-        guard unsafe drm.hasRender != 0 else { continue }
-        let major = unsafe UInt64(drm.renderMajor)
-        let minor = unsafe UInt64(drm.renderMinor)
-        let number = (major << 8) | (minor & 255) | ((minor & ~255) << 12)
-        let primary =
-            unsafe drm.hasPrimary != 0
-            && UInt64(drm.primaryMajor) << 8 | UInt64(drm.primaryMinor) == renderDevice
-        guard primary || number == renderDevice else { continue }
-        guard unsafe VK.supportsVersion(props.properties.apiVersion, minimum: minimumVersion) else {
-            throw .deviceUnavailable("The selected DRM node requires Vulkan 1.4")
-        }
-        return (try unsafe createDevice(instance, physical), unsafe props.properties)
+    var nodes = ""
+    if unsafe drm.hasPrimary != 0 {
+        unsafe nodes += " primary \(drm.primaryMajor):\(drm.primaryMinor)"
     }
-    throw .deviceUnavailable("No Vulkan adapter for DRM render device \(renderDevice)")
+    if unsafe drm.hasRender != 0 {
+        unsafe nodes += " render \(drm.renderMajor):\(drm.renderMinor)"
+    }
+    return name + nodes
 }
 
 /// Keep requested bits separate from the device's writable query results.

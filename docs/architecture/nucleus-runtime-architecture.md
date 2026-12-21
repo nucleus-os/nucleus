@@ -383,7 +383,14 @@ owns duplication and close. A failed duplication creates no owner.
 - **Parents are lifetime objects.** A child retains its parent's lifetime type
   and releases itself in its own deinit:
   - every Vulkan device child and Graphite object retains
-    `VulkanDeviceLifetime`, which retains `VulkanInstanceLifetime`;
+    `VulkanDeviceLifetime`, which retains `VulkanInstanceLifetime`. A
+    process never lets its last instance go while it may open another
+    device: destroying the last one unloads the drivers, and glibc never
+    returns the static TLS a driver such as NVIDIA's takes each time it
+    loads again, so the driver stops loading after about ten cycles.
+    `GPUVulkan` opens every device on one instance that lives as long as
+    the process, and the compositor brings up a replacement device's
+    instance before it drops the lost one's;
   - GBM buffers, DRM framebuffers, GEM handles, and syncobj timelines retain
     `GbmDeviceLifetime` or `DrmDeviceLifetime`, which owns the descriptor and
     closes it through the seat for the primary node;

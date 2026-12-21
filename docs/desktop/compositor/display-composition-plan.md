@@ -332,8 +332,31 @@ clients sent them, with neither client hearing an event. A display
 unplugged just before the frame that loses the device goes while the
 device is replaced, the other display keeps every window as before, the
 held image is not released, and the display that went shows again once
-plugged in. The lock and capture rules and the locked and
-unavailable-storage variants remain.
+plugged in. A session the shell locked stays locked through a loss: the
+first frame on the replacement device shows the lock screen as before,
+no window shows through it, and neither window's client hears an event.
+The test sessions' Vulkan instances also showed that a process must keep
+one instance while it may open another device: each time its last one
+goes the drivers unload, and NVIDIA's driver stops loading after about
+ten cycles, so `GPUVulkan` opens every device on one instance for the
+process's life. The layer also refuses, on request, to import the
+DMA-BUF of images of one size, as a driver does that cannot take a
+buffer. A held image the replacement device cannot import leaves the
+screen: the renderer refuses it through its attachment, the protocol
+owner drops the surface's content and gives the image back once, the
+other windows keep theirs, the idle client hears nothing, and the
+client's next image shows where the held one did. Shared memory cannot
+become unavailable, since its snapshot outlives the device. The lock
+holds through recovery by construction: while the session is locked the
+scene holds only lock surfaces, so no frame on either device composes a
+window, and the [lock gate](../../../desktop/compositor/Sources/CompositorWaylandRuntime/SessionLockGate.swift)
+acknowledges the lock only once a frame composed under it has presented
+on every output, so a frame lost during the transition acknowledges
+nothing. Captures copy the composited frame, so a copy during recovery
+fails or shows what the replacement device composed, the lock screen
+while locked. A completion that never arrives without a loss report
+still has no bound: nothing yet escalates a render owner that waits on
+it forever.
 
 1. Stop admission to the failed generation. Cancel unsubmitted work,
    invalidate dependent offers and quarantine accepted uses. Fail pending

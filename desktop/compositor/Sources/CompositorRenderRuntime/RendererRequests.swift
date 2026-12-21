@@ -27,7 +27,8 @@ extension RenderDmabuf {
 }
 
 extension CompositorRenderer {
-    func importDmabuf(_ request: RenderDmabufImport, attachment: ClientAttachment) -> Bool {
+    /// Show `request`'s buffer, or refuse it through `attachment`.
+    func importDmabuf(_ request: RenderDmabufImport, attachment: ClientAttachment) {
         let zone = Trace.beginZone("renderer.buffer_import")
         defer { zone.end() }
         let buffer = request.buffer
@@ -36,9 +37,9 @@ extension CompositorRenderer {
             Trace.plot("frame.buffer", buffer.traceID)
             Trace.plot("frame.use", request.traceUse)
         }
-        let imported = withExtendedLifetime(request) {
+        withExtendedLifetime(request) {
             let planes = buffer.borrowedPlanes
-            return registerSurfaceDmabuf(
+            _ = registerSurfaceDmabuf(
                 ImportedClientBuffer(
                     identity: buffer, client: buffer.client,
                     clientSurfaceID: UInt64(request.clientSurfaceID),
@@ -49,7 +50,6 @@ extension CompositorRenderer {
                 acquireFence: request.acquireFence?.rawValue)
         }
         traceClientImports(since: before)
-        return imported
     }
 
     /// Whether the renderer can show `buffer`.

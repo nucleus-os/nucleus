@@ -133,7 +133,11 @@ owns the release point and callbacks for one attachment. The renderer
 receives its finish operation on import. A [ClientAttachment](../../../desktop/compositor/Sources/CompositorRendererLinux/CompositorRenderer.swift)
 shares that operation between the imported image and the plane reference.
 The last reader releases it once. A stable surface ID can have several
-generations in use and they may finish in either order.
+generations in use and they may finish in either order. The attachment
+also carries the refusal: the renderer refuses a buffer it cannot import,
+and one it showed that the device replacing a lost one cannot import
+again. The protocol owner then drops the surface's content, gives the
+buffer back at once and accepts the client's next commit.
 
 - Each `DrmOutput` holds its pending primary buffer at acceptance and
   advances the front on the matching flip. A replacing flip or confirmed

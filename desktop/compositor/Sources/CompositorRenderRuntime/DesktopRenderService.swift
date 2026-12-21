@@ -99,11 +99,13 @@ extension DesktopRenderService: CompositorRenderService {
         retired: @escaping @MainActor () -> Void
     ) {
         // The renderer can hold the buffer for longer than this service lives,
-        // or end before it reads it. Its client gets it back either way.
-        let attachment = ClientAttachment { [answers] in answers.add(retired) }
-        requests.post { [answers] renderer in
-            if !renderer.importDmabuf(request, attachment: attachment) { answers.add(refused) }
-        }
+        // or end before it reads it. Its client gets it back either way. The
+        // renderer refuses the buffer when it cannot import it, now or on a
+        // device that replaces a lost one.
+        let attachment = ClientAttachment(
+            refused: { [answers] in answers.add(refused) },
+            retired: { [answers] in answers.add(retired) })
+        requests.post { renderer in renderer.importDmabuf(request, attachment: attachment) }
     }
 
     package func releaseClientSurface(_ id: UInt32) {
