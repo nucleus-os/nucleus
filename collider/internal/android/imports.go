@@ -90,7 +90,7 @@ func checkImports(ctx context.Context, env *task.Env, g framework.Graph, b andro
 			}
 		}
 		args = append(args, "@"+list, "-o", filepath.Join(search, "imports"))
-		actions = append(actions, task.Action{Name: "android.imports." + name, Command: b.command(b.compiler, b.staged, args...)})
+		actions = append(actions, task.Action{Name: b.product + ".imports." + name, Command: b.command(b.compiler, b.staged, args...)})
 		expected[name] = nil
 		for _, edge := range m.Imports {
 			if edge.Use == "" && (len(edge.Platforms) == 0 || slices.Contains(edge.Platforms, framework.Android)) {
@@ -105,8 +105,7 @@ func checkImports(ctx context.Context, env *task.Env, g framework.Graph, b andro
 		return "", err
 	}
 	observations := map[string][]string{}
-	for _, action := range actions {
-		name := strings.TrimPrefix(action.Name, "android.imports.")
+	for name := range expected {
 		data, err := os.ReadFile(filepath.Join(b.directory, name, "imports"))
 		if err != nil {
 			return "", err
