@@ -48,6 +48,12 @@ belong to NucleusUI. Move placement to arranged views and implement
 solver entry points have been removed. This change breaks source and binary
 compatibility.
 
+Session clients that set `SessionConfiguration.displayDevicePath` pass the
+list `displayDevicePaths` instead. An empty list drives every display
+device of the seat. `renderDevicePath` names only the GPU that renders for
+display devices without a GPU of their own, and a session with none of
+those refuses it. This change breaks source and binary compatibility.
+
 Swift 6.4.4 is the one supported version, on both platforms. Build with
 `swift build`. An application compiles none of Nucleus. A target needs `.interoperabilityMode(.Cxx)` only for C++
 of its own.

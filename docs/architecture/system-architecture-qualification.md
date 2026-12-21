@@ -355,6 +355,18 @@ clients. Both hosts' descriptors record this change, and their NucleusUI
 declarations match. On 2026-12-19 the macOS release check, package and
 staged consumer passed against them.
 
+[Multi-GPU sessions Phase 1](../desktop/compositor/multi-gpu-session-plan.md#phase-1--describe-every-display-device-the-seat-offers)
+replaces `SessionConfiguration.displayDevicePath` with the list
+`displayDevicePaths`, in the property and the initializer's label. Only
+the Linux descriptors change, since `NucleusSessionProtocol` is Linux's
+alone. Rebuild session clients. The refreshed Linux reports also take in
+the additions that reached `main` since their last refresh: `SceneInsets`,
+`WindowScene.insets` and `NucleusDesktopHost.runMainLoop`. They also take in
+a new mangled name for the existing `NucleusDesktopHost.init`. Both
+descriptors match the regenerated exports byte for byte. The Linux release
+check passed against them in `20261221T094111.439Z-317919523`, and the
+release package's compatibility tests and the catalog fixture passed.
+
 The Vulkan SDK update moves direct drawing requirements from `GPUDevice`
 to its parent `RenderDevice`. Rebuild existing device conformances and
 clients together. Linux adds the `GPUVulkan` re-export through `NucleusGPU`.
