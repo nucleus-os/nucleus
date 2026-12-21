@@ -357,6 +357,7 @@ Usage: `collider proton EXECUTABLE [-- ARGUMENTS...] [flags]`
 
 Flags:
 
+- `--dpi` `<int>`: Display DPI the program sees: 96 is a scale of 1, 144 of 1.5 (default: Wine's 96)
 - `--render-node` `<string>`: DRM render node of the GPU to render on (default: the GPU driving the console)
 - `--repository` `<string>`: Product repository (default `ghcr.io/nucleus-os/products`)
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)

@@ -148,12 +148,21 @@ Collider's `winproton` package owns that runner: the pinned tree in
 `.nucleus/windows-proton`, imported once from a Steam depot and never
 removed by a run that only uses it, and the sandbox, with a private prefix,
 no network and one NVIDIA GPU. `test.windows-host.proton.linux-x86_64` runs
-the Linux-built `WindowsHostFixtureApp --press-check` there on an X server
-of its own. The fixture clicks its button through `SendInput`, closes its
-window when the press arrives, and the lane passes only on exit 0 within
-its bound. `collider proton EXECUTABLE [-- ARGUMENTS...]` builds any Windows
+the Linux-built `WindowsHostFixtureApp` there, each run in a prefix and on
+an X server of its own. The fixture checks itself through the Win32 calls a
+person's actions reach the window by, closes its window once its check
+passes, and the lane passes only on exit 0 within its bound:
+
+- `--press-check` clicks the button through `SendInput`;
+- `--presentation-check` grows the window a step a frame, minimizes it for a
+  second and restores it, and requires every frame's size to match the
+  client area at the window's scale, the restored size to match, and no more
+  than two frames while minimized. The lane runs it at 96 and at 144 DPI,
+  which it sets in the prefix.
+
+`collider proton EXECUTABLE [-- ARGUMENTS...]` builds any Windows
 executable the checkout declares and runs it in the same sandbox on the
-developer's own X display.
+developer's own X display, at `--dpi` when given.
 
 Key compilation by the actual builder tools, target triple, SDK and
 imported inputs. Key execution separately by artifact and runner inputs.
@@ -359,6 +368,16 @@ Keep Android surface, DMA-BUF, DRM syncobj and GBM implementations out
 of the Windows build. A Win32 presenter edit must leave
 the Linux and Android products reusable. Under Proton the Swift sample
 resizes live, changes DPI, minimizes, restores and tears down.
+
+On the Linux-built fixture the [Proton lane](#linux-development-checks)
+already shows a resize a frame, minimize, restore and teardown at a scale
+of 1 and 1.5, and a minimized window renders nothing. Three checks remain
+unavailable under Proton: a DPI change while running, since Wine gives
+every monitor the prefix's one DPI; rendering inside the modal size-move
+loop of a drag, which Wine without a window manager never enters; and
+compositor-clock pacing, which the host replaces with a waitable timer at
+the monitor's refresh until `DCompositionWaitForCompositorClock` replaces
+it.
 
 For the Linux loop, first open, resize and destroy an `HWND` through
 Proton without a GPU. Then enumerate Win32 surface and device support,

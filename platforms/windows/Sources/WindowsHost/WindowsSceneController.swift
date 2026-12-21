@@ -171,7 +171,12 @@ import WinSDK
         guard !isClosed else { return nil }
         switch Int32(message) {
         case WM_SIZE:
-            if wParam == WPARAM(SIZE_MINIMIZED) { return 0 }
+            // A minimized window presents nothing until it is restored,
+            // which sizes it again.
+            if wParam == WPARAM(SIZE_MINIMIZED) {
+                output?.suspend()
+                return 0
+            }
             geometryDidChange()
             return 0
         case WM_DPICHANGED:

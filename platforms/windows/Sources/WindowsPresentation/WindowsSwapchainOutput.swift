@@ -52,6 +52,11 @@ package final class WindowsSwapchainOutput {
         return true
     }
 
+    /// Stop presenting until the next resize: the window is minimized.
+    package func suspend() {
+        isVisible = false
+    }
+
     package func publish(contextID: UInt32, root: UInt64?) {
         scene.setOutputRoots(
             outputID: outputID, contextID: contextID, rootLayerIDs: root.map { [$0] } ?? [])

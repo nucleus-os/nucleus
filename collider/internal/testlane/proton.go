@@ -17,18 +17,26 @@ import (
 )
 
 // ProtonLane runs a Windows program the Linux host built under Proton, on
-// the tests' GPU and an X server of the run's own, and passes when the
-// program exits 0. The program judges itself: the lane reads nothing it
-// prints. It needs the checkout's Proton tree and an NVIDIA GPU, so it runs
-// only on a host that holds both.
+// the tests' GPU and an X server of each run's own, and passes when every
+// run exits 0. The program judges itself: the lane reads nothing it prints.
+// It needs the checkout's Proton tree and an NVIDIA GPU, so it runs only on
+// a host that holds both.
 type ProtonLane struct {
 	Name string
 	// Build is the Windows build that links Executable.
 	Build      framework.Build
 	Executable string
-	Args       []string
-	// Seconds bounds the run: a program that hangs fails the lane.
+	Runs       []ProtonRun
+	// Seconds bounds each run: a program that hangs fails the lane.
 	Seconds int
+}
+
+// ProtonRun is one run of a ProtonLane's program, in a prefix of its own.
+type ProtonRun struct {
+	Name string
+	Args []string
+	// DPI is the prefix's display DPI; 0 keeps Wine's 96.
+	DPI int `json:",omitempty"`
 }
 
 // Task runs the program once. Its key reads the program's tree, the runner
@@ -39,9 +47,9 @@ func (lane ProtonLane) Task() task.Task {
 	arguments := func() ([]string, error) {
 		described, err := json.Marshal(struct {
 			Lane, Executable, Proton string
-			Args                     []string
+			Runs                     []ProtonRun
 			Seconds                  int
-		}{lane.Name, lane.Executable, winproton.Tree, lane.Args, lane.Seconds})
+		}{lane.Name, lane.Executable, winproton.Tree, lane.Runs, lane.Seconds})
 		return []string{string(described)}, err
 	}
 	return task.Task{
@@ -85,18 +93,28 @@ func (lane ProtonLane) Task() task.Task {
 			if err != nil {
 				return nil, err
 			}
-			// The program's directory holds what it loads beside it.
-			args := append([]string{"--kill-after=10", strconv.Itoa(lane.Seconds), bwrap},
-				winproton.Sandbox(lease.Path, filepath.Join(tree, "bin"))...)
-			args = append(append(append(args, gpu...), winproton.Run(lane.Executable+".exe", true)...), lane.Args...)
-			command := process.Command{
-				Path: "/usr/bin/timeout", Args: args, Dir: directory,
-				Env: append(winproton.Environment("-all"), chosen.deviceFilter()),
+			// Runs share the GPU, so they run one after another.
+			var actions []task.Action
+			var previous, names []string
+			for _, run := range lane.Runs {
+				// The program's directory holds what it loads beside it.
+				args := append([]string{"--kill-after=10", strconv.Itoa(lane.Seconds), bwrap},
+					winproton.Sandbox(lease.Path, filepath.Join(tree, "bin"))...)
+				args = append(append(args, gpu...), winproton.Run(lane.Executable+".exe", true, run.DPI)...)
+				name := lane.Name + "." + run.Name
+				actions = append(actions, task.Action{
+					Name: name, After: previous, Class: task.Test,
+					Command: process.Command{
+						Path: "/usr/bin/timeout", Args: append(args, run.Args...), Dir: directory,
+						Env: append(winproton.Environment("-all"), chosen.deviceFilter()),
+					},
+				})
+				previous, names = []string{name}, append(names, run.Name)
 			}
-			if err := env.Execute(ctx, []task.Action{{Name: lane.Name + "." + lane.Executable, Class: task.Test, Command: command}}); err != nil {
+			if err := env.Execute(ctx, actions); err != nil {
 				return nil, err
 			}
-			data, err := json.Marshal(Record{Runs: []string{lane.Executable}})
+			data, err := json.Marshal(Record{Runs: names})
 			if err != nil {
 				return nil, err
 			}

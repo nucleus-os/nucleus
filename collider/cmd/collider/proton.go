@@ -22,6 +22,7 @@ import (
 func protonCommand() *cobra.Command {
 	var options plan.Options
 	var repositoryName, trustedRoot, renderNode string
+	var dpi int
 	command := &cobra.Command{
 		Use:   "proton EXECUTABLE [-- ARGUMENTS...]",
 		Short: "Build a Windows executable on this Linux host and run it under Proton on this display",
@@ -81,7 +82,7 @@ func protonCommand() *cobra.Command {
 			defer lease.Release()
 			sandbox := winproton.Sandbox(lease.Path, filepath.Join(tree, "bin"))
 			sandbox = append(append(sandbox, gpu...), winproton.HostDisplay(display, os.Getenv("XAUTHORITY"))...)
-			sandbox = append(append(sandbox, winproton.Run(executable+".exe", false)...), arguments...)
+			sandbox = append(append(sandbox, winproton.Run(executable+".exe", false, dpi)...), arguments...)
 			run := exec.CommandContext(cmd.Context(), "bwrap", sandbox...)
 			// Wine's own reports stay quiet unless WINEDEBUG asks for them.
 			winedebug, set := os.LookupEnv("WINEDEBUG")
@@ -101,6 +102,7 @@ func protonCommand() *cobra.Command {
 	}
 	flags := command.Flags()
 	flags.StringVar(&renderNode, "render-node", os.Getenv("NUCLEUS_TEST_DRM_RENDER_NODE"), "DRM render node of the GPU to render on (default: the GPU driving the console)")
+	flags.IntVar(&dpi, "dpi", 0, "Display DPI the program sees: 96 is a scale of 1, 144 of 1.5 (default: Wine's 96)")
 	flags.StringVar(&repositoryName, "repository", "ghcr.io/nucleus-os/products", "Product repository")
 	flags.StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
 	return command

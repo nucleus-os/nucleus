@@ -214,8 +214,14 @@ func HostDisplay(display, authority string) []string {
 // Run is the shell command that runs program, in AppMount, with the
 // arguments that follow it, and exits as it exits. headless starts the X
 // server it draws to; otherwise it draws to the display HostDisplay shows.
-func Run(program string, headless bool) []string {
+// A dpi other than 0 is the prefix's display DPI, which Wine reports as
+// every monitor's: 96 is a scale of 1, 144 of 1.5.
+func Run(program string, headless bool, dpi int) []string {
 	script := "exec " + Mount + "/proton runinprefix " + AppMount + "/" + program + ` "$@"`
+	if dpi != 0 {
+		script = fmt.Sprintf(`%s/proton runinprefix reg add 'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD /d %d /f >/dev/null
+%s`, Mount, dpi, script)
+	}
 	if headless {
 		script = HeadlessDisplay + "\n" + script
 	}
