@@ -26,7 +26,7 @@ final class AndroidScene {
 
     nonisolated init() {}
 
-    func start(_ channel: AndroidRenderChannel) -> Bool {
+    func start(_ channel: AndroidRenderChannel, filesDirectory: String?) -> Bool {
         guard !closed else { return false }
         guard !launched else { return application != nil }
         guard let registration = channel.registration else { return false }
@@ -34,7 +34,8 @@ final class AndroidScene {
         guard Self.mainQueue == 1 else { return false }
         do {
             let host = try AndroidApplication(
-                entry: registration.entry, resources: channel.resources
+                entry: registration.entry, resources: channel.resources,
+                filesDirectory: filesDirectory
             ) {
                 [weak channel] in channel?.requestFrame()
             }

@@ -1,9 +1,8 @@
 # Android SDK and samples plan
 
-Status: active. Phase 1 passed with two linked consumers. Phase 2 built
-and ran an isolated APK with the release AAR on the Android 17 emulator.
-Artifact compatibility, application services and physical qualification
-remain open. The published Swift SDK serves macOS and Linux today.
+Status: active. Phase 2 passed on the Android 17 emulator and Pixel 7 Pro.
+Phase 3 starts with shared Go operations for the standalone CLI. The
+published Swift SDK serves macOS and Linux today.
 
 ## Invariant
 
@@ -53,8 +52,8 @@ Android owns process startup. The [scene](../../platforms/android/Sources/Androi
 starts the selected type through the returning Swift runtime on the UI
 looper once per host. Surface replacement preserves the app. Closing
 the host retires it. The application supplies no JNI or Android entry code.
-The shared qualification APK still contains both consumers. Phase 2
-must link just the chosen application against separately built artifacts.
+The shared qualification APK contains both consumers. The isolated APK
+links one application against separately built artifacts.
 
 **Gate passed.** The [Android checks](../platforms/android/android-swift-java-qualification.md#phase-3--qualify-on-device)
 verified each app's initial pixels on the emulator and Pixel 7 Pro, touch
@@ -67,7 +66,7 @@ still needs presentation evidence independent of fixture content.
 
 ## Phase 2 — Prove an isolated Android SDK build
 
-Produce three coordinated artifacts from one revision.
+The candidate coordinates three artifacts from one revision.
 
 | Artifact | Responsibility |
 |---|---|
@@ -108,9 +107,8 @@ dispatch and Swift libraries. The [application build](../../platforms/android/gr
 owns native packaging and notices. Keep the current Linux x86_64 host,
 Swift 6.4.4, `aarch64-unknown-linux-android33` target, `arm64-v8a` ABI
 and 16 KiB ELF alignment. The [packaging checks](../platforms/android/android-swift-java-qualification.md#phase-2--qualify-gradle-packaging)
-cover the link inputs, final APK and live mappings. The qualification
-AAR still contains fixture assets and test controls. Remove those before
-external distribution.
+cover the link inputs, final APK and live mappings. The release AAR excludes
+fixture assets and test controls. Only the qualification build uses them.
 
 **Runtime check passed.** Both consumers completed two cold launches,
 input, pause, resume and host replacement on the Android 17 emulator
@@ -167,43 +165,48 @@ closing and replacing that host retired its render owner and reset only
 its own state. The fixture still uses explicit toolchain and link inputs
 from Collider. A published package and standalone CLI remain open.
 
-Stage the archive, interfaces, import support, runtime files and link
-description alongside a matching AAR and build integration. The application
-task alone assembles `jniLibs/arm64-v8a`. Use an independent fixture with
-the public SwiftPM dependency. Build in two unrelated directories with
-fresh module caches. Check the resolved keys and executed tasks after a
-Swift edit, a resource edit and an SDK change. A Swift edit recompiles
-the affected consumer and relinks. A resource edit repackages without
-relinking when generated Swift inputs are unchanged. An SDK change
-invalidates the affected imports and final link. Compare artifact digests
-and record which producer tasks the isolated build cannot invoke.
+**Candidate checks passed.** `android.candidate` binds the native tree
+and release AAR from the same graph in `android-sdk.json`. The manifest
+records SHA-256 for the compiler, Android Swift SDK and each staged file,
+plus Swift 6.4.4, the target, ABI, API floor, NDK, JDK, Gradle and Android
+plugin. The [consumer](../../collider/internal/android/consumer.go)
+verifies the set before starting SwiftPM. Its
+[negative tests](../../collider/internal/android/candidate_test.go)
+reject a missing ABI, a mismatched compiler or NDK, a swapped AAR and a
+damaged or missing archive.
 
-Publish machine-readable compatibility and integrity information for the
-Swift compiler and Android Swift SDK, target ABI, API floor, NDK, JDK,
-Gradle and Android plugin. Start with Swift 6.4.4. Resolve a matching set
-from the package's selected SDK version. Reject mixed versions or damaged
-artifacts before linking. Keep signing keys outside the project.
+Debug and release builds use distinct roots and fresh module caches.
+An application edit reran both compiler and linker configurations with
+the same SDK and AAR digests. A trail asset edit changed the APK
+task key and reran only Gradle. Adding the Android files directory to
+the public interface changed the SDK and manifest digests and reran the
+consumer. The bindings and AAR stayed reusable. The isolated commands
+cannot run the binding generator, native SDK producer or Skia build.
 
-**Gate.** Stage a candidate, then build an independent SwiftPM consumer
-in a clean environment where the source checkout, Collider, workspace
-caches and internal artifact store are inaccessible. Acquire declared
-dependencies first and repeat the build offline. Verify the signed APK
-on an emulator and the Pixel. Load a bundled resource, edit text, persist
-state and reopen it. Change only the consumer and prove the native SDK
-is reused. Repeat with a missing ABI, mismatched compiler and corrupted
-archive and check the diagnostic for each failure.
+**Gate passed.** After dependency acquisition, the independent SwiftPM
+and Gradle builds ran offline without the source checkout, Collider,
+workspace caches or artifact store mounted. The signed probe passed on
+the Android 17 emulator and Pixel 7 Pro using the same linked runtime.
+Both loaded the bundled Harbor Trail asset, displayed the Swift field,
+composed and committed “Pier” through Android's input connection and
+wrote the note to the app's private files directory. After a force-stop,
+a new process restored the note in both views. The
+[device checks](../platforms/android/android-swift-java-qualification.md#phase-2--qualify-gradle-packaging)
+also confirmed host isolation and replacement. The physical lane used
+scrcpy 5.1 and removed the disposable package.
 
 ## Phase 3 — Launch from a standalone checkout
 
 First extract the [shared Go operations](nucleus-command-line-tool-plan.md#shared-go-packages)
 from [Collider's Android lanes](../../collider/internal/androidsmoke/).
-Move the existing emulator, device and validation callers onto those
-packages. Verify guest isolation, device selection, cancellation and
+Move the existing emulator, device and validation callers, including
+both SDK probe lanes, onto those packages. Verify guest isolation, device selection, cancellation and
 cleanup before adding public commands. Keep fixture-specific assertions
 and the task graph in Collider.
 
 Implement the [Android commands](nucleus-command-line-tool-plan.md#android-application-workflow)
-over the verified build integration. Keep a documented direct build
+over the verified build integration. Resolve the manifest and matching
+artifacts from the Swift package's selected SDK version. Keep a documented direct build
 path for consumers and CI. The CLI discovers tools, selects the target
 and drives the same build. Put required flags and platform defaults in
 the SDK. Allow an application to supply its identity, resources, manifest

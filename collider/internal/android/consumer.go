@@ -21,29 +21,47 @@ import (
 )
 
 // SDKConsumer cross-links a clean SwiftPM package without mounting the checkout.
-func SDKConsumer(producer string) task.Task {
+func SDKConsumer() task.Task {
+	const producer = "android.sdk"
 	const name = "test.android-sdk.linux-x86_64"
 	const fixture = "collider/internal/android/testdata/consumer"
 	return androidjni.Environment.Reads(task.Task{
-		Name: name, Role: role.Linux, Recipe: recipe, Needs: []string{producer}, Outputs: []string{"tree"},
+		Name: name, Role: role.Linux, Recipe: recipe, Needs: []string{producer, "android.aar", "android.candidate"}, Outputs: []string{"tree"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			files, err := identity.GitSources(ctx, env.Workspace, []string{fixture, "LICENSE", javapackage.Source + "/LICENSE.txt", javapackage.Core + "/LICENSE.txt"})
 			if err != nil {
 				return identity.Inputs{}, err
 			}
-			tree, err := env.Digest(producer, "tree")
+			inputs, err := candidateInputs(ctx, env)
 			if err != nil {
 				return identity.Inputs{}, err
 			}
-			sdk, err := androidjni.ReadSwiftSDK(env.Workspace)
-			if err != nil {
-				return identity.Inputs{}, err
-			}
-			return identity.Inputs{Sources: files, Consumed: map[string]string{"sdk": tree}, Arguments: []string{triple, sdk.Archive.SHA256}}, nil
+			inputs.Sources = append(inputs.Sources, files...)
+			inputs.Consumed["manifest"], err = env.Digest("android.candidate", "manifest")
+			return inputs, err
 		},
 		Run: func(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {
 			tree, err := env.Tree(ctx, producer)
 			if err != nil {
+				return nil, err
+			}
+			manifest, err := env.Fetch(ctx, "android.candidate", "manifest")
+			if err != nil {
+				return nil, err
+			}
+			data, err := os.ReadFile(manifest)
+			if err != nil {
+				return nil, err
+			}
+			aar, err := env.Fetch(ctx, "android.aar", "aar")
+			if err != nil {
+				return nil, err
+			}
+			want, err := requirementsFor(env.Workspace)
+			if err != nil {
+				return nil, err
+			}
+			if err := verifyCandidate(data, want, tree, aar); err != nil {
 				return nil, err
 			}
 			chain, err := androidjni.OpenToolchain(ctx, env)
@@ -87,7 +105,7 @@ func nucleusApplicationMain() { Probe.main() }
 				if mode == "release" {
 					release = library
 				}
-				const work = "/mnt/consumer"
+				work := "/mnt/" + mode + "/consumer"
 				args := []string{"build", "--scratch-path", work + "/build", "--disable-automatic-resolution", "--swift-sdks-path", androidjni.SDKs, "--swift-sdk", triple, "--product", "Probe", "-c", mode,
 					"-Xswiftc", "-I/mnt/sdk/Modules", "-Xswiftc", "-Xfrontend", "-Xswiftc", "-entry-point-function-name", "-Xswiftc", "-Xfrontend", "-Xswiftc", "Probe_main"}
 

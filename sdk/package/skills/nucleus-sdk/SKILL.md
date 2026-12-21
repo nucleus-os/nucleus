@@ -175,6 +175,9 @@ final class RootView: View {
   Use `safeArea` for controls clear of bars and cutouts or `unobscured` to
   include the keyboard. Backgrounds can fill the window. Android reports
   these edges and hosts without inset reporting return zero.
+- On Android, read `uiContext.services.filesDirectory` from a view for the
+  app's private files. Handle a missing directory and persist relative
+  names, since Android supplies the current path on attachment.
 - A scene's backing store follows its content: 8-bit sRGB until something draws a color beyond
   sRGB, then half-float extended sRGB. `WindowScene.displayHeadroom` says how far above
   standard white (`1`) the display shows colors now (`current`) and at most (`potential`);

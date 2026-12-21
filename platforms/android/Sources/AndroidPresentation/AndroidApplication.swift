@@ -14,6 +14,7 @@ internal import NucleusRendering
 @MainActor
 package final class AndroidApplication: PlatformAppHost {
     package let lifetime = ApplicationLifetime()
+    private let filesDirectory: String?
     private let resourceHost: SwiftResourceHost
     private let store: RetainedTreeStore
     private let hostBundle: NucleusAppHostBundle
@@ -26,8 +27,10 @@ package final class AndroidApplication: PlatformAppHost {
 
     package init(
         entry: @MainActor () -> Void, resources: SwiftResourceHost,
+        filesDirectory: String?,
         wake: @escaping @Sendable () -> Void
     ) throws {
+        self.filesDirectory = filesDirectory
         resourceHost = resources
         store = RetainedTreeStore(resourceHost: resources)
         store.publicationWake = wake
@@ -56,7 +59,7 @@ package final class AndroidApplication: PlatformAppHost {
 
     package func makeServices(for request: ScenePresentationRequest) -> UIHostServices {
         let sceneID = request.id.rawValue
-        return UIHostServices(
+        var services = UIHostServices(
             textSystem: textSystem,
             pasteboard: Pasteboard(adapter: UnavailablePasteboardAdapter()),
             imageSourceResolver: .directResourcesOnly,
@@ -65,6 +68,8 @@ package final class AndroidApplication: PlatformAppHost {
                 NucleusLogger(subsystem: "android-host").error(
                     "scene \(sceneID) UI service failure: \(diagnostic)")
             })
+        services.filesDirectory = filesDirectory
+        return services
     }
 
     private func requestFrame() {

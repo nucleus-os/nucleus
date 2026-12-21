@@ -827,7 +827,14 @@ the bindings tree.
 `android.sdk` builds a static SwiftPM product from Nucleus and AndroidJNI.
 It combines those objects with reachable Skia members in `libNucleus.a`
 and stages the public Nucleus interfaces, JNI link inputs and shared
-SwiftJava library. The Swift driver extracts autolink requirements from
+SwiftJava library. `android.candidate` records the release AAR and each
+native file by SHA-256 in `android-sdk.json`. The trusted task output
+binds those bytes to the Swift compiler and Android Swift SDK archives,
+target, ABI, API floor, NDK, JDK, Gradle and Android plugin. Before opening
+the compiler the consumer checks the selected pair against that manifest
+and the pinned requirements. A changed AAR invalidates this check and the
+link that consumes it. App assets affect only packaging and device tests.
+The Swift driver extracts autolink requirements from
 both archives. The [consumer test](../../collider/internal/android/consumer.go)
 mounts only the staged tree, pinned tools and an independent SwiftPM fixture.
 The generated Swift file calls the internal application's `main()` in its
@@ -869,6 +876,11 @@ private to each verification run.
 guest. Two views report their submitted host and surface identifiers.
 Screen reads check independent input, rotation, surface recreation and
 replacement of one live host. Both emulator lanes take the same lock.
+`collider test android-sdk-device.linux-x86_64` runs the same assertions
+with focused scrcpy captures and shares the physical device lock with the
+[qualification lanes](../platforms/android/android-swift-java-qualification.md#phase-2--qualify-gradle-packaging).
+Both SDK lanes exercise the bundled asset, Android input connection and
+private storage across a forced process restart.
 
 On Linux, `collider test android-emulator.linux-x86_64` uses the same
 Gradle verification with a disposable signing key. The [guest lane](../../collider/internal/androidsmoke/emulator.go)

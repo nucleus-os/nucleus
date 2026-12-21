@@ -163,9 +163,11 @@ struct AndroidRenderer {
         }
     }
 
-    func startApplication() -> Bool {
+    func startApplication(filesDirectory: String?) -> Bool {
         guard channel.registration != nil else { return true }
-        return MainActor.assumeIsolated { [scene, channel] in scene.start(channel) }
+        return MainActor.assumeIsolated { [scene, channel] in
+            scene.start(channel, filesDirectory: filesDirectory)
+        }
     }
 
     mutating func start() -> Bool {

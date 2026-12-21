@@ -1,7 +1,8 @@
 # Application navigation plan
 
 Status: active. Phase 1 passed on the isolated Android emulator consumer.
-Phase 2 follows the remaining Android SDK isolation checks.
+Android SDK isolation passed on the emulator and Pixel. Phase 2 can
+begin with the portable stack.
 
 ## Invariant
 

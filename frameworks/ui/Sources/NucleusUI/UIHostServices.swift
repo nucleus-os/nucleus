@@ -45,6 +45,12 @@ public struct UIHostServices: ~Sendable {
     public typealias DiagnosticSink =
         @MainActor @Sendable (UIHostDiagnostic) -> Void
 
+    #if os(Android)
+    /// The app-private files directory supplied by Android's Context, or nil
+    /// for hosts without persistent storage. Persist relative names only.
+    public package(set) var filesDirectory: String?
+    #endif
+
     public let textSystem: TextSystem
     public let pasteboard: Pasteboard
     public let imageSourceResolver: ImageSourceResolver

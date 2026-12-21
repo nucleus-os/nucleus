@@ -41,7 +41,7 @@ func Device() task.Task {
 
 func physicalLane(name string, validation bool) task.Task {
 	t := lane(name, func(ctx context.Context, _, apk string) error {
-		return device(ctx, apk, validation)
+		return device(ctx, apk, validation, app, exercise)
 	})
 	t.Holds = "android-device"
 	t.Hardware = "an unlocked Android 17 arm64 test device with authorized adb"
@@ -49,7 +49,7 @@ func physicalLane(name string, validation bool) task.Task {
 	return t
 }
 
-func device(ctx context.Context, apk string, validation bool) error {
+func device(ctx context.Context, apk string, validation bool, pkg string, verify func(context.Context, guest, string) error) error {
 	serial := os.Getenv("NUCLEUS_TEST_ANDROID_SERIAL")
 	if serial == "" || strings.HasPrefix(serial, "emulator-") {
 		return fmt.Errorf("set NUCLEUS_TEST_ANDROID_SERIAL to a physical test device")
@@ -66,14 +66,14 @@ func device(ctx context.Context, apk string, validation bool) error {
 			return fmt.Errorf("unsupported test device %s=%q", key, value)
 		}
 	}
-	packages, err := g.run(ctx, "shell", "pm", "list", "packages", "-u", app)
+	packages, err := g.run(ctx, "shell", "pm", "list", "packages", "-u", pkg)
 	if err != nil {
 		return err
 	}
 	if packages != "" {
 		return fmt.Errorf("refusing to replace existing package: %s", packages)
 	}
-	return exercise(ctx, g, apk)
+	return verify(ctx, g, apk)
 }
 
 func lane(name string, run func(context.Context, string, string) error) task.Task {

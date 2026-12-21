@@ -481,7 +481,9 @@ package final class AndroidHostCore {
     package func runtimeStart() -> Bool {
         // Enter user code without a mutable access to the runtime. A callback
         // can close this host or try to start it again.
-        if runtime.host.attached && !runtime.host.renderer.startApplication() {
+        if runtime.host.attached
+            && !runtime.host.renderer.startApplication(filesDirectory: platform.files_dir)
+        {
             last_error = .application_launch_failed
             return false
         }

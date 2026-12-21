@@ -63,6 +63,17 @@ survive a new generation on that host. Tap the other view, close it and
 require retirement and a fresh host with the initial color. The left
 view must keep its state throughout.
 
+Repeat with `collider test android-sdk-device.linux-x86_64` on the
+unlocked Android 17 arm64 Pixel in portrait. Set
+`NUCLEUS_TEST_ANDROID_SERIAL` to the authorized ADB serial and
+`NUCLEUS_TEST_ANDROID_CAPTURE=1`. Place scrcpy 5.1 and FFmpeg on PATH.
+The lane refuses an existing `dev.nucleus.probe`, checks focus before
+input and around capture, decodes frames in memory and uninstalls the
+probe on exit. Both lanes reopen the editor, check the packaged trail
+asset, focus the Swift text field and compose and commit through Android's
+input connection. Require the private note to contain `Pier`, force-stop
+the package and check both restored views in a new process.
+
 Run `collider test android-emulator.linux-x86_64` for the qualification APK.
 The guest exercised the packaged arm64 app through startup, generated
 and handwritten JNI calls, surface presentation, touch, pause, resume

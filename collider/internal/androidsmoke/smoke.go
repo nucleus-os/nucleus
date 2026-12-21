@@ -214,7 +214,12 @@ func (g guest) failure(ctx context.Context, want string) error {
 	if !strings.HasPrefix(g.serial, "emulator-") {
 		return fmt.Errorf("missing %s on physical device", want)
 	}
-	logs, _ := g.run(ctx, "logcat", "-d", "-t", "3000", "NucleusSmoke:I", "AndroidRuntime:E", "DEBUG:E", "libc:F", "*:S")
+	logs, _ := g.run(ctx, "logcat", "-d", "-t", "3000", "NucleusSmoke:I", "AndroidRuntime:E", "SwiftRuntime:F", "DEBUG:E", "libc:F", "*:S")
+	// Keep the Swift failure and the top of the native stack ahead of memory dumps.
+	if start := strings.LastIndex(logs, "F SwiftRuntime"); start >= 0 {
+		logs = logs[start:]
+		logs = logs[:min(6000, len(logs))]
+	}
 	return fmt.Errorf("missing %s: %s", want, strings.TrimSpace(logs[max(0, len(logs)-6000):]))
 }
 

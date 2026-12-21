@@ -18,6 +18,9 @@ This document is a current architecture reference, not an implementation diary.
 - Android arm64 is an application target for the Nucleus SDK. Nucleus
   applications run natively on Android through the [Android application host](../../platforms/android/gradle/README.md),
   which handles lifecycle events, input and Vulkan presentation.
+  Each host passes the attached context's app-private files directory to
+  its scenes through `UIHostServices.filesDirectory`. Views in the same
+  Android app share the files while keeping independent UI state.
 - Collider's Go declarations own every first-party Swift, C, and C++ module,
   and Collider builds each as a framework with `swiftc` and `clang`; no
   SwiftPM manifest describes Nucleus's own build.

@@ -273,8 +273,8 @@ delivery starts here and has no NitroUI or engine dependency.
    [Nucleus CLI](distribution/nucleus-command-line-tool-plan.md) Phase 1
    still needs a first-frame report for arbitrary applications.
 2. The isolated APK passed the [navigation host boundary](frameworks/application-navigation-plan.md#phase-1--preserve-the-host-boundary)
-   on the emulator. Finish Android SDK Phase 2 with artifact checks,
-   application services and physical qualification. Begin Android SDK
+   on the emulator and Pixel 7 Pro. Android SDK Phase 2 passed artifact
+   checks, bundled resources, text editing and cold restoration. Begin Android SDK
    Phase 3 by [sharing Go packages](distribution/nucleus-command-line-tool-plan.md#shared-go-packages)
    with Collider. Verify the existing lanes before adding standalone
    build, install and launch in CLI Phases 2 and 3.

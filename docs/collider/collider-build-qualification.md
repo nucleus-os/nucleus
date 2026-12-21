@@ -1230,10 +1230,11 @@ Run `collider build android.project android.sdk-project` to exercise
 both application assemblies in one graph. Inspect the two products'
 import actions separately. The [catalog checks](../../collider/internal/catalog/independence_test.go)
 require a standalone Swift edit to relink the consumer and rebuild its
-APK while reusing the SDK, AAR and qualification host. A fixture manifest
-edit reaches APK verification and the SDK emulator lane alone. A shared
-Kotlin edit rebuilds both wrappers. A qualification Kotlin edit leaves
-the release AAR and isolated APK reusable.
+APK while reusing the SDK, AAR, candidate manifest and qualification
+host. A fixture manifest or asset edit reaches APK verification and both
+SDK device lanes without relinking Swift. A shared Kotlin edit rebuilds
+both wrappers and rechecks the new candidate before linking the consumer.
+A qualification Kotlin edit leaves the release AAR and isolated APK reusable.
 
 For a fresh runner, build `android.project` with a verified Android
 Skia prebuilt. Compare the keys and run records after editing
