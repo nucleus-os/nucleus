@@ -141,41 +141,59 @@ struct AttachedOutput {
     }
 }
 
-/// The desktop's side of one display device and the renderer that draws for
-/// it. The `ScanoutRenderer` and the `DRMDisplayDevice` each live on a thread
-/// of their own. A frame goes from the renderer to the display without coming
-/// back here, so neither it nor the next one waits for the desktop.
+/// One display device a presenter's renderer draws for, and what the desktop
+/// knows of its topology.
+struct PresentedDisplay {
+    /// Its thread, which commits its frames and takes its flips.
+    let display: DisplayOwner
+    /// Its primary node. The last release of it closes it on the main actor,
+    /// because the presenter keeps it until both threads let go.
+    let device: DrmDeviceLifetime
+    /// The primary node's path.
+    let path: String
+    /// Whether each composed frame is copied to it from the renderer's GPU.
+    let copiesFrames: Bool
+    /// Whether its driver is known to take memory that a client allocated.
+    let clientStorage: ClientScanoutPolicy
+    /// Its `dev_t`, which names it to clients.
+    let deviceID: UInt64?
+    /// The assignments applied last. Discovery keeps them where they remain
+    /// valid.
+    var appliedTopology: OutputTopologySnapshot?
+    /// What discovery found and planned last, until some of it is applied.
+    var pendingTopology: (inventory: DrmTopologyInventory, result: DrmTopologyPlanningResult)?
+
+    /// Whether its outputs scan clients' buffers out: memory a client
+    /// allocated reaches the screen only on a display that shares the
+    /// renderer's GPU and whose driver is known to take it.
+    var scansOutClients: Bool { !copiesFrames && clientStorage == .supported }
+}
+
+/// The desktop's side of the display devices a GPU's renderer draws for. The
+/// `ScanoutRenderer` lives on a thread of its own, and so does each device's
+/// `DRMDisplayDevice`. A frame goes from the renderer to its output's display
+/// without coming back here, so neither it nor the next one waits for the
+/// desktop, and no display waits for another.
 ///
 /// Every question about an output is answered from what the desktop already
-/// heard. Whatever needs the renderer or the display returns at once, and its
-/// answer arrives through `RenderAnswers`.
+/// heard. Whatever needs the renderer or a display returns at once, and its
+/// answer arrives through `RenderAnswers`. An output's ID carries its device:
+/// see `DeviceConnector`.
 @MainActor
 @safe package final class DRMScanoutPresenter {
-    let display: DisplayOwner
     let renderer: RenderOwner
-    /// The display device. The last release of it closes it on the main actor,
-    /// because this keeps it until both threads let go.
-    let device: DrmDeviceLifetime
+    /// The display devices, by their place, in the order they were opened.
+    var displays: [PresentedDisplay]
     /// The render device whose frames this presenter scans out.
     package let identity: RenderDeviceIdentity
-    /// Whether each composed frame is copied to the display's device.
-    let copiesFrames: Bool
-    /// Whether the display's driver is known to take memory that a client
-    /// allocated.
-    private let clientStorage: ClientScanoutPolicy
-    /// The display device's `dev_t`, which names it to clients.
-    private let deviceID: UInt64?
     private let answers: RenderAnswers
 
     var state: DrmBackendState = .resuming
     /// By the output's id.
     var outputs: [UInt64: AttachedOutput] = [:]
-    /// The assignments applied last. Discovery keeps them where they remain
-    /// valid.
-    var appliedTopology: OutputTopologySnapshot?
     var nextTopologyGeneration: UInt64 = 1
-    /// What discovery found and proposed last, until some of it is applied.
-    var pendingTopology: (inventory: DrmTopologyInventory, result: DrmTopologyPlanningResult)?
+    /// Unique across the devices, since the renderer keeps every device's
+    /// prepared buffers by it.
     var nextBindingGeneration: UInt64 = 0
     private var nextCapture: UInt64 = 1
 
@@ -190,36 +208,46 @@ struct AttachedOutput {
     /// Without a time nothing tells when it showed.
     package var onCursorFlipped:
         (@MainActor (_ commit: UInt64, _ outputID: UInt64, ScanoutFlip.Time?) -> Void)?
-    /// The display device is gone. Its outputs take no frame that flips.
-    package var onDisplayLost: (@MainActor () -> Void)?
+    /// The display device at the path is gone. Its outputs take no frame that
+    /// flips.
+    package var onDisplayLost: (@MainActor (_ path: String) -> Void)?
 
     init(
-        display: DisplayOwner, renderer: RenderOwner, device: DrmDeviceLifetime,
-        identity: RenderDeviceIdentity, copiesFrames: Bool, clientStorage: ClientScanoutPolicy,
+        renderer: RenderOwner, displays: [PresentedDisplay], identity: RenderDeviceIdentity,
         answers: RenderAnswers
     ) {
-        self.display = display
         self.renderer = renderer
-        self.device = device
+        self.displays = displays
         self.identity = identity
-        self.copiesFrames = copiesFrames
-        self.clientStorage = clientStorage
-        deviceID = device.deviceID
         self.answers = answers
         renderer.post { [weak self] frames in
             frames.onBufferReady = { outputID, generation in
                 answers.add { self?.onOutputReady?(outputID, generation) }
             }
         }
-        display.post { [weak self] device in
-            device.report = { report in
-                if case .flipped(let flip) = report { renderer.post { $0.noteFlipped(flip) } }
-                answers.add { self?.hear(report) }
+        for presented in displays {
+            let path = presented.path
+            presented.display.post { [weak self] device in
+                device.report = { report in
+                    if case .flipped(let flip) = report { renderer.post { $0.noteFlipped(flip) } }
+                    answers.add { self?.hear(report, from: path) }
+                }
             }
         }
     }
 
-    private func hear(_ report: DisplayReport) {
+    /// The display device that shows `outputID`, an output of this presenter.
+    func display(of outputID: UInt64) -> PresentedDisplay {
+        displays[DeviceConnector(outputID: outputID).device]
+    }
+
+    /// The primary node of the display device that shows `outputID`.
+    package func displayPath(of outputID: UInt64) -> String? {
+        let device = DeviceConnector(outputID: outputID).device
+        return displays.indices.contains(device) ? displays[device].path : nil
+    }
+
+    private func hear(_ report: DisplayReport, from path: String) {
         switch report {
         case .flipped(let flip):
             land(flip.outputID, flip.outputGeneration)
@@ -232,7 +260,7 @@ struct AttachedOutput {
         case .captureTaken(let capture, let outputID):
             if outputs[outputID]?.capture == capture { outputs[outputID]?.capture = nil }
         case .lost:
-            onDisplayLost?()
+            onDisplayLost?(path)
         }
     }
 
@@ -302,8 +330,8 @@ struct AttachedOutput {
                 cursor: plan,
                 takesCursorFromImage: output.cursor.composed != nil && plan.isOnPlane,
                 clientFillsOutput: scanout?.clientFillsOutput ?? false),
-            decision: decision, copiesFrames: copiesFrames, renderer: renderer, display: display,
-            answer: answer
+            decision: decision, copiesFrames: display(of: id).copiesFrames, renderer: renderer,
+            display: display(of: id).display, answer: answer
         ).start()
     }
 
@@ -362,7 +390,7 @@ struct AttachedOutput {
             reply(isAccepted)
             if isReady { self?.onOutputReady?(outputID, generation) }
         }
-        display.post {
+        display(of: outputID).display.post {
             owed.give(
                 $0.commitCursor(
                     commit, showing: image, outputID: outputID, generation: generation))
@@ -377,9 +405,9 @@ struct AttachedOutput {
     package func scanoutFormats(
         outputID: UInt64
     ) -> (device: UInt64, formats: [DmaBufFormatModifier])? {
-        guard let formats = outputs[outputID]?.clientLayouts.offered, let deviceID else {
-            return nil
-        }
+        guard let formats = outputs[outputID]?.clientLayouts.offered,
+            let deviceID = display(of: outputID).deviceID
+        else { return nil }
         return (deviceID, formats)
     }
 
@@ -410,7 +438,7 @@ struct AttachedOutput {
         nextCapture += 1
         outputs[outputID]?.capture = capture
         let owed = OwedAnswer<WritebackFrame?>(answers, unanswered: nil, hear: completion)
-        display.post {
+        display(of: outputID).display.post {
             $0.capture(capture, outputID: outputID, generation: output.generation, owed)
         }
         return true
@@ -425,13 +453,10 @@ struct AttachedOutput {
         _ attachment: OutputAttachment
     ) {
         renderer.post { $0.attach(buffers, attachment) }
-        // Memory a client allocated reaches the screen only on a display that
-        // shares the renderer's GPU and whose driver is known to take it.
-        let scansOutClients = !copiesFrames && clientStorage == .supported
         outputs[binding.outputID] = AttachedOutput(
             binding, attachment,
             clientLayouts: ClientScanoutLayouts(
-                layouts: scansOutClients
+                layouts: display(of: binding.outputID).scansOutClients
                     ? identity.sampledFormats.filter {
                         binding.planes.formats.get($0.format)?.modifiers.contains($0.modifier)
                             ?? false
@@ -458,7 +483,7 @@ struct AttachedOutput {
         let preference = attachment.adaptiveSync
         outputs[outputID]?.setAdaptiveSync(preference)
         outputs[outputID]?.clientLayouts.setColor(attachment.color)
-        display.post {
+        display(of: outputID).display.post {
             $0.setAdaptiveSync(preference, outputID: outputID, generation: generation)
         }
         renderer.post { $0.reconfigure(outputID, attachment) }
@@ -467,10 +492,10 @@ struct AttachedOutput {
 
     // MARK: - Session
 
-    /// Take no more frames, and disable every output once its last frame
-    /// flipped: the session pauses or ends. `done` runs in a later turn, once
-    /// the display gave up its outputs or could not, with `.complete` or
-    /// `.failed`. A flip that never comes keeps it waiting.
+    /// Take no more frames, and disable every output of every device once its
+    /// last frame flipped: the session pauses or ends. `done` runs in a later
+    /// turn, once every display gave up its outputs or one could not, with
+    /// `.complete` or `.failed`. A flip that never comes keeps it waiting.
     package func suspend(_ done: @escaping @MainActor (RendererRetirementResult) -> Void) {
         switch state {
         case .inactive:
@@ -480,16 +505,39 @@ struct AttachedOutput {
         case .active, .resuming, .pausing:
             state = .pausing
         }
-        let owed = OwedAnswer(answers, unanswered: RendererRetirementResult.failed) {
-            [weak self] result in
-            self?.suspended(result)
-            done(result)
+        // Each display disables its own outputs, and the pause ends with the
+        // last of them.
+        let tally = SuspensionTally(waiting: displays.count)
+        for presented in displays {
+            let owed = OwedAnswer(answers, unanswered: RendererRetirementResult.failed) {
+                [weak self] answer in
+                guard let result = tally.hear(answer) else { return }
+                self?.suspended(result)
+                done(result)
+            }
+            presented.display.post { $0.suspend(owed) }
         }
-        display.post { $0.suspend(owed) }
+    }
+
+    /// The displays a pause still waits for, and whether every one so far
+    /// disabled its outputs.
+    @MainActor
+    private final class SuspensionTally {
+        private var waiting: Int
+        private var result = RendererRetirementResult.complete
+
+        init(waiting: Int) { self.waiting = waiting }
+
+        /// A display answered. The pause's result once it was the last.
+        func hear(_ answer: RendererRetirementResult) -> RendererRetirementResult? {
+            if answer != .complete { result = .failed }
+            waiting -= 1
+            return waiting == 0 ? result : nil
+        }
     }
 
     private func suspended(_ result: RendererRetirementResult) {
-        pendingTopology = nil
+        for index in displays.indices { displays[index].pendingTopology = nil }
         state = .inactive
         guard result == .complete else {
             // A libseat disable notification may arrive after logind has
@@ -503,42 +551,49 @@ struct AttachedOutput {
         for outputID in outputs.keys { forget(outputID) }
     }
 
-    /// Resume starts a recovery transaction. Presentation remains disabled until
-    /// the composition root discovers, applies, and commits a complete topology.
+    /// Resume starts a recovery transaction for every device at once.
+    /// Presentation remains disabled until the composition root discovers,
+    /// applies, and commits a complete topology.
     @discardableResult
     package func resumeSession() -> Bool {
         guard case .inactive = state else { return state.admitsPresentation }
-        guard DrmCapabilities.enableAtomicModesetting(fd: device.fileDescriptor) else {
-            rendererDrmLog.error(
-                "session resume could not restore required DRM client capabilities "
-                    + "errno=\(rendererErrno())")
-            return false
+        for presented in displays {
+            guard DrmCapabilities.enableAtomicModesetting(fd: presented.device.fileDescriptor)
+            else {
+                rendererDrmLog.error(
+                    "session resume could not restore required DRM client capabilities "
+                        + "on \(presented.path) errno=\(rendererErrno())")
+                return false
+            }
         }
         state = .resuming
         for outputID in outputs.keys { outputs[outputID]?.isStale = true }
-        display.post { $0.resume() }
+        for presented in displays { presented.display.post { $0.resume() } }
         return true
     }
 
-    /// The renderer's or the display's thread, whichever has spent longest
-    /// on the piece of work it runs now; nil while both sleep.
+    /// The thread of the renderer or of a display that has spent longest on
+    /// the piece of work it runs now; nil while all sleep.
     package var busiestOwner: BusyOwner? {
-        let owners = [
-            renderer.busySinceNanoseconds.map { BusyOwner(role: .renderer, sinceNanoseconds: $0) },
-            display.busySinceNanoseconds.map { BusyOwner(role: .display, sinceNanoseconds: $0) },
-        ]
+        let owners =
+            [renderer.busySinceNanoseconds.map { BusyOwner(role: .renderer, sinceNanoseconds: $0) }]
+            + displays.map { presented in
+                presented.display.busySinceNanoseconds.map {
+                    BusyOwner(role: .display, sinceNanoseconds: $0)
+                }
+            }
         return owners.compactMap(\.self).min { $0.sinceNanoseconds < $1.sinceNanoseconds }
     }
 
-    /// End the renderer and then the display device, each once it did
+    /// End the renderer and then every display device, each once it did
     /// everything asked of it. They take nothing from then on, and nothing
     /// they were given is left on their threads. Everything still owed an
-    /// answer has one. Releasing the presenter afterwards closes the device.
+    /// answer has one. Releasing the presenter afterwards closes the devices.
     package func end() async {
         await renderer.end()
-        // The last frames drawn went on to the display.
-        await display.end()
-        // Its answers to them went back to the renderer's thread.
+        // The last frames drawn went on to their displays.
+        for presented in displays { await presented.display.end() }
+        // Their answers to them went back to the renderer's thread.
         await renderer.end()
     }
 }

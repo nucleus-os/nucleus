@@ -33,12 +33,12 @@ extension DRMScanoutPresenter {
         return try requireValue(answer, "the renderer ended")
     }
 
-    /// Run `work` with the display device, on its thread and after everything
-    /// asked of it before.
+    /// Run `work` with the display device at `device`'s place, on its thread
+    /// and after everything asked of it before.
     func onDisplay<Answer: Sendable>(
-        _ work: @Sendable (DRMDisplayDevice) throws -> Answer
+        device: Int = 0, _ work: @Sendable (DRMDisplayDevice) throws -> Answer
     ) async throws -> Answer {
-        let answer = try await display.run(work)
+        let answer = try await displays[device].display.run(work)
         return try requireValue(answer, "the display ended")
     }
 

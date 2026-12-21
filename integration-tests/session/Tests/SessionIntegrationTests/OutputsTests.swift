@@ -8,7 +8,9 @@ extension SessionTests {
     /// Two vkms connectors side by side at different refresh rates and
     /// scales: each output paces to its own refresh, a window takes the scale
     /// and the frame callbacks of the output it moves to, and a connector
-    /// that goes away hands its windows to the one that stays.
+    /// that goes away hands its windows to the one that stays. A session on
+    /// two vkms devices drives both from one GPU, and neither device's
+    /// display waits for the other's.
     @MainActor
     @Suite(.kmsTier)
     struct OutputsTests {
@@ -177,6 +179,88 @@ extension SessionTests {
                 }
                 let returned = try #require(try session.outputs().first { $0.name == fast.name })
                 #expect(returned.customMode && returned.x == 1024 && returned.scale == 2)
+            }
+        }
+
+        /// A device of one connector, then a device of two, side by side.
+        private static let twoDevices = """
+            {"config_version": 1,
+             "input": {"mouse": {"accel_profile": "flat", "accel_speed": 0}},
+             "outputs": [
+                {"name": "@CONNECTOR-1@", "position": {"x": 0, "y": 0}},
+                {"name": "@CONNECTOR-2@", "position": {"x": 1024, "y": 0}},
+                {"name": "@CONNECTOR-3@", "position": {"x": 2048, "y": 0}}
+             ]}
+            """
+
+        /// One GPU renders for two display devices, each with a thread of its
+        /// own: while one device's thread stands still, the other's outputs
+        /// go on flipping, and a connector of one that goes away hands its
+        /// windows on while the rest present.
+        @Test func twoDisplayDevicesPresentWithoutWaitingForEachOther() async throws {
+            try await TestSession.run(
+                connectors: 1, secondDeviceConnectors: 2, configuration: Self.twoDevices
+            ) { session in
+                let names = session.connectorNames
+                try #require(names.count == 3 && session.displayNodes.count == 2)
+                let outputs = try session.outputs()
+                // Each device numbers its connector objects alike, and the
+                // outputs stay apart.
+                #expect(outputs.map(\.name).sorted() == names.sorted())
+                #expect(Set(outputs.map(\.id)).count == 3, "\(outputs.map(\.id))")
+                let lone = try #require(outputs.first { $0.name == names[0] })
+                let paired = try #require(outputs.first { $0.name == names[1] })
+
+                // A kitty redrawing on each device's first output.
+                _ = try Kitty.launch(
+                    in: session, title: "devices-lone", command: Self.busyShell,
+                    options: Self.everyFrame)
+                _ = try await session.awaitWindow {
+                    $0.title == "devices-lone" && $0.output == lone.id && !$0.animating
+                }
+                _ = try Kitty.launch(
+                    in: session, title: "devices-paired", command: Self.busyShell,
+                    options: Self.everyFrame)
+                let window = try await session.awaitWindow {
+                    $0.title == "devices-paired" && !$0.animating
+                }
+                try await Self.drag(window, onto: paired, in: session)
+                let both = try await Self.presentations(in: session, seconds: 1)
+                for output in [lone, paired] {
+                    #expect(both[output.id]?.isEmpty == false, "\(output.name) presented nothing")
+                }
+
+                // The second device's thread stands still: its outputs flip no
+                // more, and the first device's go on.
+                let hold = try await ThreadHold.idle(
+                    .display(session.displayNodes[1]), in: session)
+                defer { hold.release() }
+                let held = try await Self.presentations(in: session, seconds: 1)
+                hold.release()
+                #expect(
+                    (held[lone.id] ?? []).count >= 2,
+                    "\(lone.name) waited for the other device's display")
+                #expect(
+                    (held[paired.id] ?? []).allSatisfy { $0 < hold.startNs },
+                    "a stopped display reported a flip")
+                let after = try await Self.presentations(in: session, seconds: 1)
+                #expect(
+                    after[paired.id]?.isEmpty == false,
+                    "\(paired.name) presented nothing once its display went on")
+
+                // Unplugged, the second device's first connector hands its
+                // window on, and both devices' remaining outputs present.
+                try await session.unplug(connector: 1)
+                let rescued = try await session.awaitWindow(timeoutSeconds: 10) {
+                    $0.id == window.id && $0.output != nil && $0.output != paired.id
+                        && !$0.animating
+                }
+                let left = try session.outputs().map(\.name).sorted()
+                #expect(left == [names[0], names[2]].sorted())
+                let remaining = try await Self.presentations(in: session, seconds: 1)
+                for output in Set([lone.id, rescued.output!]) {
+                    #expect(remaining[output]?.isEmpty == false, "\(output) presented nothing")
+                }
             }
         }
 

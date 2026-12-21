@@ -1,6 +1,6 @@
 # Multi-GPU sessions
 
-Status: active. Phase 1 is complete, and Phase 2 is next.
+Status: active. Phases 1 and 2 are complete, and Phase 3 is next.
 Finish before [render concurrency Phase 4](../../graphics/render-concurrency-and-presentation-pipeline-plan.md#phase-4--schedule-outputs-independently-and-split-frame-stages)
 builds the execution graph, so the graph starts with one owner per GPU.
 The [execution order](../../README.md#compositor-responsiveness-and-display-correctness)
@@ -15,13 +15,13 @@ DisplayLink dock or vkms, takes a copy from one GPU. A GPU that drives no
 display holds no compositor state, so it can sleep. Clients choose their
 own GPU. The compositor tells each surface which GPU reads its buffers.
 
-Today a session drives one display device. The [display topology](../../../desktop/compositor/Sources/CompositorRendererLinux/drm/DisplayTopology.swift)
+Today a session renders on one GPU. The [display topology](../../../desktop/compositor/Sources/CompositorRendererLinux/drm/DisplayTopology.swift)
 lists every display device of its seat, and [bring-up](../../../desktop/compositor/Sources/RenderServerRuntime/CompositorBringup.swift)
-opens the one it drives and one render node. On a laptop whose panel
-hangs off the integrated GPU and whose HDMI port hangs off the discrete
-GPU, a monitor on that port stays dark, and the session log names it. A
-DisplayLink dock lights only as the session's only display or when named
-first.
+opens one render node and every display device that GPU renders for: its
+own and each that copies from it, such as a DisplayLink dock beside the
+panel. On a laptop whose panel hangs off the integrated GPU and whose
+HDMI port hangs off the discrete GPU, a monitor on that port stays dark,
+and the session log names it.
 
 | Topology | Session |
 | --- | --- |
@@ -117,7 +117,7 @@ Give each display device its own [display owner](../../../desktop/compositor/Sou
 on its own thread, with its planes, cursor, commits, flips and modesets.
 One render owner serves the outputs of its GPU and of the display
 devices it copies for. An output's identity includes its display device,
-because a connector name is unique only within one. The seat opens each
+because a connector object ID is unique only within one. The seat opens each
 primary node. A pause disables every device's outputs together and a
 resume restores them in one pass. Shutdown waits for each display
 owner's last flip within the existing bound.
@@ -130,6 +130,35 @@ Neither has a GPU, so both copy from the lane's GPU.
 on each, hold one device's flips while the other's advance, unplug a
 connector of one, pause, resume and stop, leaving nothing behind. Drive
 a monitor and a DisplayLink dock together where a dock is available.
+
+**Complete.** Bring-up opens every display device the session's GPU
+renders for, its own and each that copies from it, through the seat, and
+the presenter gives each a display owner on a thread named
+`display-<card>`. One renderer keeps each device's scanout allocation and
+GEM handles, and scans clients out only on a device that shares its GPU.
+An output ID packs the device's place beside the connector object ID,
+which repeats across devices. A proposal plans every device or none.
+A configuration tests each device's part before any device applies its
+own, and a device that fails after another applied leaves that one's new
+outputs stale for the reconcile that follows. A pause waits for every
+device's outputs to disable, a resume restores capabilities on every
+device and attaches all outputs in one pass, and shutdown ends every
+display owner. A lost display device names itself as it ends the session.
+
+**Gate evidence.** In run `20261221T172909.444Z-3748551300` on the RTX
+4090, the KMS tier's 97 tests pass. Among them, a session on two vkms
+devices of one and two connectors presents on both. It keeps
+presenting on the first while the second's display thread is stopped
+and flips nothing, and resumes the second once that thread goes on.
+When one of the second device's connectors is unplugged, its window
+moves, the remaining outputs present, and the session stops with both
+devices removed. The KMS tier's seat never pauses, so the `gpu-drm`
+lane in the same run covers pause and resume on the presenter. One
+renderer drives the lane's virtual display and vkms's default device,
+whose connector object IDs repeat. One device holding its frame holds up
+none of the other's flips. A pause disables both devices' outputs, and
+a resume attaches all of them again in one pass. A monitor with a
+DisplayLink dock stays open under [GPU placement](compositor-hardware-qualification.md#gpu-placement).
 
 ## Phase 3 — Render on every GPU that drives a display
 

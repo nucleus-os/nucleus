@@ -152,16 +152,16 @@ package func discoverDisplayTopology(
                 : "gpu=none copied_from=\(device.renderPath)"
             discoveryLog.info("display device \(device.primaryPath) \(gpu) displays=\(displays)")
         }
-        let driven = topology.driven
-        discoveryLog.info("driving \(driven.primaryPath) rendered by \(driven.renderPath)")
+        let driven = topology.driven.map(\.primaryPath).joined(separator: ", ")
+        discoveryLog.info("driving \(driven) rendered by \(topology.renderNode)")
         for display in topology.dark {
             let gpu =
                 display.device.hasOwnGPU
-                ? "the GPU of \(display.device.renderPath)"
-                : "no GPU of its own"
+                ? "on the GPU of \(display.device.renderPath)"
+                : "copied from \(display.device.renderPath)"
             discoveryLog.warning(
-                "\(display.connector) of \(display.device.primaryPath), on \(gpu), stays dark: "
-                    + "the session drives \(driven.primaryPath) alone")
+                "\(display.connector) of \(display.device.primaryPath), \(gpu), stays dark: "
+                    + "the session renders on \(topology.renderNode) alone")
         }
     case .failure(let error):
         discoveryLog.info("display topology failed: \(error)")

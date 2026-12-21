@@ -26,23 +26,27 @@ import Testing
         let displayNode = try requireValue(
             ProcessInfo.processInfo.environment["NUCLEUS_TEST_DRM_DISPLAY_NODE"],
             "the lane provisions no virtual display")
-        let (presenter, store) = try await makePresenter(on: displayNode)
-        #expect(presenter.copiesFrames, "vkms is not the GPU's own display")
+        let (presenter, store) = try await makePresenter(on: [displayNode])
+        #expect(presenter.displays[0].copiesFrames, "vkms is not the GPU's own display")
         return (presenter, store, try await attachOutput(of: presenter))
     }
 
-    /// Present what a renderer draws on the display device `displayNode`.
+    /// Present what a renderer draws on the display devices `displayNodes`.
     private func makePresenter(
-        on displayNode: String
+        on displayNodes: [String]
     ) async throws -> (DRMScanoutPresenter, RetainedTreeStore) {
         let renderNode = try requireProvisionedDrmRenderNode()
         let resourceHost = SwiftResourceHost()
-        let displayFd = displayNode.withCString { unsafe open($0, O_RDWR | O_CLOEXEC) }
-        try requireTrue(displayFd >= 0, "could not open \(displayNode)")
+        var nodes: [DisplayNode] = []
+        for path in displayNodes {
+            let displayFd = path.withCString { unsafe open($0, O_RDWR | O_CLOEXEC) }
+            try requireTrue(displayFd >= 0, "could not open \(path)")
+            nodes.append(DisplayNode(path: path, fileDescriptor: displayFd))
+        }
         let presenter = try await DRMScanoutPresenter.create(
             renderPath: renderNode, enableValidation: true, resourceHost: resourceHost,
             asyncRenderWakeSink: RendererTestWakeSink(), answers: answers,
-            displayPath: displayNode, displayFd: displayFd, close: { _ = Glibc.close($0) })
+            displays: nodes, close: { _ = Glibc.close($0) })
         return (presenter, RetainedTreeStore(resourceHost: resourceHost))
     }
 
@@ -438,7 +442,7 @@ import Testing
         let displayNode = try requireValue(
             ProcessInfo.processInfo.environment["NUCLEUS_TEST_DRM_DISPLAY_NODE"],
             "the lane provisions no virtual display")
-        let (presenter, store) = try await makePresenter(on: displayNode)
+        let (presenter, store) = try await makePresenter(on: [displayNode])
         let ids = try await attachOutputs(of: presenter).map(\.id)
         try #require(ids.count == 2, "the lane's display has no second output")
         var flips: [UInt64: ScanoutFlip] = [:]
@@ -578,6 +582,87 @@ import Testing
         await shutDown(presenter)
     }
 
+    /// One renderer draws for two display devices, the lane's virtual display
+    /// and vkms's default device, each committing on a thread of its own: a
+    /// device that holds its frame holds up none of the other's, a pause
+    /// disables both devices' outputs together, and a resume restores both
+    /// in one pass.
+    @Test func gpuDRM_oneRendererDrivesTwoDisplayDevices() async throws {
+        let laneNode = try requireValue(
+            ProcessInfo.processInfo.environment["NUCLEUS_TEST_DRM_DISPLAY_NODE"],
+            "the lane provisions no virtual display")
+        let cards =
+            (try? FileManager.default.contentsOfDirectory(
+                atPath: "/sys/devices/faux/vkms/drm")) ?? []
+        let card = try requireValue(
+            cards.first { $0.hasPrefix("card") },
+            "vkms has no default device; tools/session-testing/install loads it with one")
+        let (presenter, store) = try await makePresenter(on: [laneNode, "/dev/dri/\(card)"])
+        #expect(presenter.displays.map(\.copiesFrames) == [true, true])
+        let outputs = try await attachOutputs(of: presenter)
+        let lane = try requireValue(
+            outputs.first { DeviceConnector(outputID: $0.id).device == 0 },
+            "the lane's display attached no output")
+        let other = try requireValue(
+            outputs.first { DeviceConnector(outputID: $0.id).device == 1 },
+            "vkms's default device attached no output")
+        #expect(Set(outputs.map(\.id)).count == outputs.count)
+        var flips: [UInt64: Int] = [:]
+        presenter.onOutputFlipped = { flips[$0.outputID, default: 0] += 1 }
+        // A cursor that moved makes each frame show something new.
+        var position: Int32 = 0
+        func cursor() -> OutputCursor {
+            position += 1
+            return OutputCursor(
+                pixels: [0, 0, 255, 255], width: 1, height: 1, x: position, y: 0, generation: 1)
+        }
+        for output in [lane, other] {
+            #expect(
+                try show(output.id, of: store, on: presenter, cursor: cursor()).outcome
+                    == .submitted)
+        }
+        serve { flips[lane.id] == 1 && flips[other.id] == 1 }
+
+        // The other device's thread holds its next frame, and the lane's
+        // display goes on flipping.
+        let release = DispatchSemaphore(value: 0)
+        presenter.displays[1].display.post { _ in release.wait() }
+        var held: OutputRenderResult?
+        try presenter.renderOutput(other.id, of: store, cursor: cursor()) { held = $0 }
+        for _ in 0..<3 {
+            let before = flips[lane.id] ?? 0
+            #expect(
+                try show(lane.id, of: store, on: presenter, cursor: cursor()).outcome
+                    == .submitted)
+            serve { (flips[lane.id] ?? 0) > before }
+        }
+        #expect(flips[lane.id] == 4)
+        #expect(held == nil, "the held display answered a frame")
+        #expect(flips[other.id] == 1)
+        release.signal()
+        serve { held != nil && flips[other.id] == 2 }
+        #expect(held?.outcome == .submitted)
+        #expect(flips[other.id] == 2)
+
+        // A pause disables both devices' outputs together.
+        #expect(suspend(presenter) == .complete)
+        #expect(presenter.outputs.isEmpty)
+        for device in 0..<2 {
+            #expect(try await presenter.onDisplay(device: device) { $0.bindings.isEmpty })
+        }
+        // A resume restores both in one pass.
+        #expect(presenter.resumeSession())
+        let again = try await attachOutputs(of: presenter)
+        #expect(Set(again.map(\.id)) == Set(outputs.map(\.id)))
+        #expect(again.allSatisfy { !$0.driven })
+        for output in [lane, other] {
+            let before = flips[output.id] ?? 0
+            #expect(try show(output.id, of: store, on: presenter).outcome == .submitted)
+            serve { (flips[output.id] ?? 0) > before }
+        }
+        await shutDown(presenter)
+    }
+
     /// A translucent pointer distinguishes one blend from two and a
     /// cursor-free copy from a copy of the final scanout image.
     private func checkComposedCursor(
@@ -649,7 +734,7 @@ import Testing
         let card = try requireValue(
             cards.first { $0.hasPrefix("card") },
             "vkms has no default device; tools/session-testing/install loads it with one")
-        let (presenter, store) = try await makePresenter(on: "/dev/dri/\(card)")
+        let (presenter, store) = try await makePresenter(on: ["/dev/dri/\(card)"])
         let output = try await attachOutput(of: presenter)
         let id = output.id
         let width = Float(output.preferredMode.pixelWidth)

@@ -8,22 +8,22 @@ package import RenderModel
 internal import Renderer
 
 /// The session's outputs on DRM connectors. The desktop lives on the main
-/// actor, beside the session's loop, and the renderer and the display device
-/// each on a thread of its own. A frame that was asked for is drawn, committed
-/// and flipped without the loop, which meanwhile serves clients and input.
+/// actor, beside the session's loop, and the renderer and each display device
+/// on a thread of its own. A frame that was asked for is drawn, committed and
+/// flipped without the loop, which meanwhile serves clients and input.
 @MainActor
 package final class DRMOutputBackend: OutputBackend {
     private let server: NucleusCompositorServer
     package let time = DesktopTimeSource()
     private var presenter: DRMScanoutPresenter?
     /// The server's render service, once brought up. The session's loop has it
-    /// deliver the renderer's and the display's answers.
+    /// deliver the renderer's and the displays' answers.
     package private(set) var renderService: DesktopRenderService?
     package weak var presentationSink: (any OutputPresentationSink)?
-    /// The display device is gone: no output flips again.
-    package var onDisplayLost: (@MainActor () -> Void)?
+    /// The display device at the path is gone: none of its outputs flips
+    /// again.
+    package var onDisplayLost: (@MainActor (_ path: String) -> Void)?
     private var renderNode: String?
-    private var displayNode: String?
     private var readiness = OutputReadiness()
     private let wake: @Sendable () -> Void
 
@@ -37,14 +37,13 @@ package final class DRMOutputBackend: OutputBackend {
     }
 
     /// Bring up the renderer on the GPU of `renderNode` and KMS presentation on
-    /// the display device `displayFd`, a primary node the presenter adopts.
-    /// `closeDisplay` ends it on the main actor, after the last object using it
-    /// is released: in `end`, or when bring-up fails. Throws when the GPU or
-    /// the display device is unavailable.
+    /// each of `displays`, primary nodes the presenter adopts. `closeDisplay`
+    /// ends one on the main actor, after the last object using it is released:
+    /// in `end`, or when bring-up fails. Throws when the GPU or a display
+    /// device is unavailable.
     package func bringUp(
         renderNode: String,
-        displayNode: String,
-        displayFd: Int32,
+        displays: [DisplayNode],
         closeDisplay: @escaping @Sendable (Int32) -> Void,
         enableValidation: Bool,
         resourceHost: SwiftResourceHost,
@@ -52,17 +51,15 @@ package final class DRMOutputBackend: OutputBackend {
     ) async throws(DisplayBringUpFailure) {
         precondition(presenter == nil, "the render runtime is already up")
         guard let synchronization = DrmClientSynchronization(renderNode: renderNode) else {
-            closeDisplay(displayFd)
+            for display in displays { closeDisplay(display.fileDescriptor) }
             throw .noRenderer(renderNode: renderNode)
         }
         let answers = RenderAnswers(wake: wake)
         let runtime = try await DRMScanoutPresenter.create(
             renderPath: renderNode, enableValidation: enableValidation,
             resourceHost: resourceHost, asyncRenderWakeSink: asyncRenderWakeSink,
-            answers: answers, displayPath: displayNode, displayFd: displayFd,
-            close: closeDisplay)
+            answers: answers, displays: displays, close: closeDisplay)
         self.renderNode = renderNode
-        self.displayNode = displayNode
         presenter = runtime
         let service = DesktopRenderService(requests: runtime, answers: answers)
         renderService = service
@@ -82,9 +79,8 @@ package final class DRMOutputBackend: OutputBackend {
         self.presenter = nil
     }
 
-    /// The renderer's or the display's thread, whichever has spent longest on
-    /// the piece of work it runs now; nil while both sleep or before
-    /// bring-up.
+    /// The thread of the renderer or of a display that has spent longest on
+    /// the piece of work it runs now; nil while all sleep or before bring-up.
     package var busiestOwner: BusyOwner? { presenter?.busiestOwner }
 
     /// The render device and its driver, once brought up.
@@ -226,7 +222,7 @@ package final class DRMOutputBackend: OutputBackend {
             compiledPipelines: rendered.telemetry?.compiledPipelines ?? 0)
         submission.frameSerial = accepted.frameSerial
         submission.renderNode = renderNode
-        submission.displayNode = displayNode
+        submission.displayNode = presenter?.displayPath(of: request.outputID)
         return submission
     }
 
@@ -235,7 +231,7 @@ package final class DRMOutputBackend: OutputBackend {
     /// Route the presenter's page flips and discarded flips to the
     /// presentation sink.
     private func installPresentationReports(_ runtime: DRMScanoutPresenter) {
-        runtime.onDisplayLost = { [weak self] in self?.onDisplayLost?() }
+        runtime.onDisplayLost = { [weak self] path in self?.onDisplayLost?(path) }
         runtime.onOutputReady = { [weak self] outputID, generation in
             guard let self, let request = readiness.ready(outputID, generation: generation)
             else { return }

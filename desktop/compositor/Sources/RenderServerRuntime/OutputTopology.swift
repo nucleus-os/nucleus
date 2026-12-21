@@ -265,6 +265,12 @@ package final class OutputTopology {
                 await drain(since: seen)
             case .failed where cancellations != started:
                 return .cancelled
+            case .failed where !testing:
+                // A change across display devices commits on one after the
+                // other, so a later device's failure leaves an earlier one's
+                // new outputs stale. They take the applied state again.
+                await applyConnectedOutputs(asOf: started)
+                return .failed
             case .cancelled where !testing:
                 // The edit was made against outputs that are gone.
                 await applyConnectedOutputs(asOf: started)

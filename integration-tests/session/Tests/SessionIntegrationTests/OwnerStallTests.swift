@@ -3,7 +3,6 @@ import Glibc
 import IPCTransportC
 import SessionTestSupport
 import Testing
-import ThreadHoldC
 import WaylandTestSupport
 
 extension SessionTests {
@@ -57,7 +56,7 @@ extension SessionTests {
         @Test func aStoppedDisplayHoldsUpNeitherInputNorRequests() async throws {
             try await TestSession.run(connectors: 2, configuration: Self.configuration) { session in
                 let client = try DrawingClient(session)
-                let hold = try await ThreadHold.idle(.display, in: session)
+                let hold = try await ThreadHold.idle(.display(session.displayNodes[0]), in: session)
                 defer { hold.release() }
                 let during = try client.exchange(with: session, since: hold.startNs)
                 #expect(during.key, "the key waited for the display")
@@ -95,76 +94,6 @@ extension SessionTests {
                     try client.drawOnEachPanel()
                 }
                 #expect(shown, "the frames waited for the desktop")
-            }
-        }
-    }
-}
-
-/// Keeps one thread of a session stopped. The thread that stops another has to
-/// be the one that lets it go, so each hold has one of its own.
-private struct ThreadHold {
-    /// Whose thread to stop.
-    enum Owner: String {
-        case renderer = "nucleus-render"
-        case display = "nucleus-display"
-        /// The main thread of the process the other two are in.
-        case desktop
-    }
-
-    /// When the thread was known to have stopped, on `CLOCK_MONOTONIC`.
-    let startNs: UInt64
-    private let end = DispatchSemaphore(value: 0)
-
-    /// Let the thread go on. Only the first call does anything.
-    func release() { end.signal() }
-
-    /// The session's thread named `name`.
-    @MainActor
-    private static func thread(
-        named name: String, of session: TestSession
-    ) -> (process: pid_t, thread: pid_t)? {
-        let found = session.sessionProcesses.flatMap { process in
-            let tasks = "/proc/\(process)/task"
-            return ((try? FileManager.default.contentsOfDirectory(atPath: tasks)) ?? [])
-                .filter {
-                    (try? String(contentsOfFile: "\(tasks)/\($0)/comm", encoding: .utf8))
-                        == name + "\n"
-                }
-                .compactMap { pid_t($0) }.map { (process: process, thread: $0) }
-        }
-        // Those it starts, as a GPU driver does on it, take its name and come
-        // after it.
-        return found.min { $0.thread < $1.thread }
-    }
-
-    /// Stop `owner`'s thread where it sleeps with nothing to do.
-    @MainActor
-    static func idle(_ owner: Owner, in session: TestSession) async throws -> ThreadHold {
-        let name = (owner == .desktop ? .renderer : owner).rawValue
-        let found = try #require(
-            Self.thread(named: name, of: session), "the session has no thread named \(name)")
-        let process = found.process
-        let thread = owner == .desktop ? process : found.thread
-        return try await withCheckedThrowingContinuation { stopped in
-            Thread.detachNewThread {
-                let deadline = monotonicNS() + 10_000_000_000
-                var result: Int32 = 0
-                while result == 0, monotonicNS() < deadline {
-                    result = nucleus_hold_idle_thread(process, thread)
-                    if result == 0 { usleep(200) }
-                }
-                guard result == 1 else {
-                    stopped.resume(
-                        throwing: TestSessionFailure(
-                            result == 0
-                                ? "the \(owner) never slept"
-                                : "stopping the \(owner): errno \(-result)"))
-                    return
-                }
-                let hold = ThreadHold(startNs: monotonicNS())
-                stopped.resume(returning: hold)
-                hold.end.wait()
-                nucleus_release_thread(thread)
             }
         }
     }

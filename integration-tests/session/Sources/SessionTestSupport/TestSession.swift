@@ -40,8 +40,8 @@ package enum TestSessionTier: String, Sendable {
 /// uinput keyboard and pointer. A test drives it through those devices and
 /// observes it through its control socket.
 ///
-/// In the KMS tier it displays on a vkms device built for it, and it and its
-/// devices belong to the test seat. In the seat tier it runs from a free VT
+/// In the KMS tier it displays on one or two vkms devices built for it, and
+/// it and its devices belong to the test seat. In the seat tier it runs from a free VT
 /// through `nucleus-test-session@.service`, with a logind session on `seat0`,
 /// displaying on the machine's own connectors; its devices exist only while
 /// it is the seat's active session.
@@ -83,15 +83,18 @@ package final class TestSession {
     package private(set) var pointer: TestSeatInputDevice
     /// The session's control socket.
     package let client: ControlClient
-    /// The vkms device's primary node, which a KMS-tier session displays on.
-    package let displayNode: String?
+    /// The vkms devices' primary nodes, which a KMS-tier session displays on,
+    /// in the order the session names them; empty on the seat tier.
+    package private(set) var displayNodes: [String] = []
 
     private let runtime: String
-    private let connectors: Int
-    /// The names of the virtual display's connectors, in the device's order;
-    /// empty on the seat tier. The kernel numbers connectors of one type
-    /// across every device, so a session's first connector need not be
-    /// `Virtual-1`. A configuration names them `@CONNECTOR-1@` onward.
+    /// Each vkms device's connector count, which names the device.
+    private let devices: [Int]
+    /// The names of the virtual displays' connectors, the first device's
+    /// first, each device's in its order; empty on the seat tier. The kernel
+    /// numbers connectors of one type across every device, so a session's
+    /// first connector need not be `Virtual-1`. A configuration names them
+    /// `@CONNECTOR-1@` onward.
     package private(set) var connectorNames: [String] = []
     private let directory: URL
     /// The directory the device-loss layer reads requests from, when the
@@ -144,10 +147,14 @@ package final class TestSession {
     }
 
     /// Start a session on a vkms device with `connectors` connectors (1 to
-    /// 4), run `body` with it, and stop it. The device and the input devices
-    /// are gone, and no process of the session remains, when this returns or
-    /// throws.
+    /// 4), run `body` with it, and stop it. The devices and the input
+    /// devices are gone, and no process of the session remains, when this
+    /// returns or throws.
     ///
+    /// - Parameter secondDeviceConnectors: the connectors of a second vkms
+    ///   device the session drives beside the first, copying from the same
+    ///   GPU; a count other than `connectors`, which names each device. KMS
+    ///   tier only.
     /// - Parameter configuration: the session's `config.json`, or nil for
     ///   the built-in configuration.
     /// - Parameter deviceLoss: whether the session's programs load the
@@ -155,6 +162,7 @@ package final class TestSession {
     ///   the compositor's render device. KMS tier only.
     package static func run<Result>(
         connectors: Int = 1,
+        secondDeviceConnectors: Int? = nil,
         configuration: String? = nil,
         wallpaper: TestWallpaper = .solid,
         shell: String? = nil,
@@ -162,8 +170,8 @@ package final class TestSession {
         _ body: (TestSession) async throws -> Result
     ) async throws -> Result {
         let session = try await TestSession(
-            connectors: connectors, configuration: configuration, wallpaper: wallpaper,
-            shell: shell,
+            devices: [connectors] + (secondDeviceConnectors.map { [$0] } ?? []),
+            configuration: configuration, wallpaper: wallpaper, shell: shell,
             deviceLoss: deviceLoss)
         let result: Result
         do {
@@ -171,7 +179,7 @@ package final class TestSession {
         } catch {
             print(session.log)
             for client in session.clients { print(client.report) }
-            if let node = session.displayNode {
+            for node in session.displayNodes {
                 print("--- holders of \(node): \(Self.holders(of: node)) ---")
             }
             print(
@@ -185,11 +193,15 @@ package final class TestSession {
     }
 
     private init(
-        connectors: Int, configuration: String?, wallpaper pattern: TestWallpaper, shell: String?,
+        devices: [Int], configuration: String?, wallpaper pattern: TestWallpaper, shell: String?,
         deviceLoss: Bool
     ) async throws {
-        guard (1...4).contains(connectors) else {
-            throw TestSessionFailure("a session has 1 to 4 connectors, not \(connectors)")
+        guard devices.allSatisfy({ (1...4).contains($0) }) else {
+            throw TestSessionFailure("a vkms device has 1 to 4 connectors, not \(devices)")
+        }
+        guard Set(devices).count == devices.count else {
+            throw TestSessionFailure(
+                "a session's vkms devices each have a connector count of their own: \(devices)")
         }
         let environment = ProcessInfo.processInfo.environment
         guard let runtime = environment["NUCLEUS_TEST_SESSION_RUNTIME"],
@@ -200,7 +212,7 @@ package final class TestSession {
                     + "session tests run in Collider's session-kms and session-seat lanes")
         }
         let tier = Self.tier
-        if tier == .seat, connectors != 1 {
+        if tier == .seat, devices != [1] {
             throw TestSessionFailure("the seat tier runs on the machine's own connectors")
         }
         // The layer stands between the compositor and its driver, which a
@@ -209,7 +221,7 @@ package final class TestSession {
             throw TestSessionFailure("only a KMS-tier session loses its render device")
         }
         self.runtime = runtime
-        self.connectors = connectors
+        self.devices = devices
 
         let made = try Self.makeSessionDirectory()
         sessionID = made.id
@@ -255,8 +267,18 @@ package final class TestSession {
             // The session finds the keyboard and pointer when it starts, as it
             // finds devices present at login: a sandboxed lane hears no udev
             // announcement of a device added later.
-            let displayNode = try await Self.startVirtualDisplay(connectors: connectors)
-            connectorNames = Self.connectorNames(of: displayNode)
+            var displayNodes: [String] = []
+            for connectors in devices {
+                do {
+                    displayNodes.append(try await Self.startVirtualDisplay(connectors: connectors))
+                } catch {
+                    for started in devices.prefix(displayNodes.count) {
+                        try? await Self.stopVirtualDisplay(connectors: started)
+                    }
+                    throw error
+                }
+            }
+            connectorNames = displayNodes.flatMap(Self.connectorNames(of:))
             if var configuration {
                 for (index, name) in connectorNames.enumerated() {
                     configuration = configuration.replacingOccurrences(
@@ -267,16 +289,17 @@ package final class TestSession {
             guard let keyboard = TestSeatInputDevice.keyboard(),
                 let pointer = TestSeatInputDevice.pointer()
             else {
-                try? await Self.stopVirtualDisplay(connectors: connectors)
+                for connectors in devices {
+                    try? await Self.stopVirtualDisplay(connectors: connectors)
+                }
                 throw TestSessionFailure("uinput made no keyboard or pointer")
             }
-            self.displayNode = displayNode
+            self.displayNodes = displayNodes
             self.keyboard = keyboard
             self.pointer = pointer
-            // vkms renders nothing: the lane's GPU renders for it.
-            arguments += [
-                "--display-device", displayNode, "--render-device", renderNode, "--seat", Self.seat,
-            ]
+            // vkms renders nothing: the lane's GPU renders for each device.
+            for node in displayNodes { arguments += ["--display-device", node] }
+            arguments += ["--render-device", renderNode, "--seat", Self.seat]
             variables["LIBSEAT_BACKEND"] = "noop"
             arguments += [
                 "--startup-timeout-seconds", "60", "--", runtime + "/bin/NucleusCompositor",
@@ -303,7 +326,6 @@ package final class TestSession {
                 _ = await own.stop()
                 throw TestSessionFailure("uinput made no keyboard or pointer")
             }
-            displayNode = nil
             self.keyboard = keyboard
             self.pointer = pointer
             supervisor = .unit(own)
@@ -536,10 +558,12 @@ package final class TestSession {
             Self.removeCgroup(cgroup)
         }
         if case .child = supervisor {
-            do {
-                try await Self.stopVirtualDisplay(connectors: connectors)
-            } catch {
-                problems.append("\(error)")
+            for connectors in devices {
+                do {
+                    try await Self.stopVirtualDisplay(connectors: connectors)
+                } catch {
+                    problems.append("\(error)")
+                }
             }
         }
         // The session's log outlives it, for a test that failed after the
@@ -1080,14 +1104,26 @@ package final class TestSession {
         }
     }
 
-    /// Unplug the session display's connector `index`, which the kernel
-    /// announces as a hotplug; ``plug(connector:)`` reconnects it.
+    /// Unplug the session's connector `index`, counted as ``connectorNames``
+    /// lists them, which the kernel announces as a hotplug;
+    /// ``plug(connector:)`` reconnects it.
     package func unplug(connector index: Int) async throws {
-        try await Self.systemctl("start", "nucleus-vkms-unplug@\(connectors)-\(index).service")
+        try await Self.systemctl("start", unplugUnit(index))
     }
 
     /// Reconnect a connector ``unplug(connector:)`` disconnected.
     package func plug(connector index: Int) async throws {
-        try await Self.systemctl("stop", "nucleus-vkms-unplug@\(connectors)-\(index).service")
+        try await Self.systemctl("stop", unplugUnit(index))
+    }
+
+    /// The unit that unplugs the session's connector `index`: that of the
+    /// device it belongs to, by its place there.
+    private func unplugUnit(_ index: Int) throws -> String {
+        var local = index
+        for connectors in devices {
+            if local < connectors { return "nucleus-vkms-unplug@\(connectors)-\(local).service" }
+            local -= connectors
+        }
+        throw TestSessionFailure("the session has no connector \(index)")
     }
 }

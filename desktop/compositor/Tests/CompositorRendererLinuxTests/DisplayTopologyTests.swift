@@ -31,10 +31,10 @@ import Testing
             render: render.map { "/dev/dri/renderD\($0)" })
     }
 
-    /// The driven device and its renderer, then each dark display as
-    /// `connector@device`.
+    /// The driven devices and the GPU that renders for them, then each dark
+    /// display as `connector@device`.
     struct Summary: Equatable {
-        var driven: String
+        var driven: [String]
         var renderer: String
         var dark: [String]
     }
@@ -42,7 +42,7 @@ import Testing
     static func summary(_ result: Result<DisplayTopology, DisplayTopologyError>) throws -> Summary {
         let topology = try result.get()
         return Summary(
-            driven: topology.driven.primaryPath, renderer: topology.driven.renderPath,
+            driven: topology.driven.map(\.primaryPath), renderer: topology.renderNode,
             dark: topology.dark.map { "\($0.connector)@\($0.device.primaryPath)" })
     }
 
@@ -60,7 +60,7 @@ import Testing
         #expect(topology.copyingGPU == nil)
         #expect(
             try Self.summary(.success(topology))
-                == Summary(driven: "/dev/dri/card1", renderer: "/dev/dri/renderD128", dark: []))
+                == Summary(driven: ["/dev/dri/card1"], renderer: "/dev/dri/renderD128", dark: []))
     }
 
     /// Until each GPU renders for its own displays, the session drives the
@@ -72,7 +72,7 @@ import Testing
         #expect(
             try Self.summary(.success(topology))
                 == Summary(
-                    driven: "/dev/dri/card1", renderer: "/dev/dri/renderD128",
+                    driven: ["/dev/dri/card1"], renderer: "/dev/dri/renderD128",
                     dark: ["HDMI-A-1@/dev/dri/card0"]))
         let dark = try #require(topology.dark.first)
         #expect(dark.device.renderPath == "/dev/dri/renderD129")
@@ -88,7 +88,7 @@ import Testing
         discrete.connectedDisplays = ["eDP-1"]
         #expect(
             try Self.summary(Self.resolve([integrated, discrete]))
-                == Summary(driven: "/dev/dri/card0", renderer: "/dev/dri/renderD129", dark: []))
+                == Summary(driven: ["/dev/dri/card0"], renderer: "/dev/dri/renderD129", dark: []))
     }
 
     @Test func anExternalGPUsMonitorStaysDarkAndNamed() throws {
@@ -96,13 +96,15 @@ import Testing
         #expect(
             try Self.summary(Self.resolve([external, Self.discrete, Self.integrated]))
                 == Summary(
-                    driven: "/dev/dri/card1", renderer: "/dev/dri/renderD128",
+                    driven: ["/dev/dri/card1"], renderer: "/dev/dri/renderD128",
                     dark: ["DP-1@/dev/dri/card2"]))
     }
 
-    /// A dock copies from the boot GPU among those driving a display, or
-    /// from the GPU named to render for it, which may be one that only
-    /// renders.
+    /// A dock copies from the boot GPU among those driving a display, which
+    /// drives it beside its own panel, or from the GPU named to render for
+    /// it, which may be one that only renders. Until each GPU renders for
+    /// its own displays, a dock that copies from a GPU the session does not
+    /// render on stays dark.
     @Test func aDockCopiesFromTheBootGPUOrTheNamedOne() throws {
         let dock = Self.withoutGPU(card: 3, displays: ["DVI-I-1"])
         let devices = [Self.discrete, Self.integrated, dock]
@@ -114,10 +116,16 @@ import Testing
         #expect(
             try Self.summary(.success(topology))
                 == Summary(
-                    driven: "/dev/dri/card1", renderer: "/dev/dri/renderD128",
-                    dark: ["DVI-I-1@/dev/dri/card3"]))
+                    driven: ["/dev/dri/card1", "/dev/dri/card3"],
+                    renderer: "/dev/dri/renderD128", dark: []))
 
-        #expect(try Self.resolve(devices, render: 129).get().copyingGPU == "/dev/dri/renderD129")
+        let named = try Self.resolve(devices, render: 129).get()
+        #expect(named.copyingGPU == "/dev/dri/renderD129")
+        #expect(
+            try Self.summary(.success(named))
+                == Summary(
+                    driven: ["/dev/dri/card1"], renderer: "/dev/dri/renderD128",
+                    dark: ["DVI-I-1@/dev/dri/card3"]))
         let renderOnly = DrmDeviceCandidate(
             renderPath: "/dev/dri/renderD131", pciAddress: "0000:05:00.0")
         #expect(
@@ -126,8 +134,9 @@ import Testing
     }
 
     /// Without a boot GPU among those driving a display, the first by PCI
-    /// address copies; with no GPU driving one, the boot GPU does, and a
-    /// dock alone on the desk is the device the session drives.
+    /// address copies; with no GPU driving one, the boot GPU does, and the
+    /// session drives a dock alone on the desk beside the boot GPU's own
+    /// device.
     @Test func theCopyingGPUFallsBackInOrder() throws {
         let dock = Self.withoutGPU(card: 3, displays: ["DVI-I-1"])
         let first = Self.gpu(card: 4, render: 132, pci: "0000:0a:00.0", displays: ["DP-1"])
@@ -139,7 +148,9 @@ import Testing
         integrated.connectedDisplays = []
         #expect(
             try Self.summary(Self.resolve([Self.discrete, integrated, dock]))
-                == Summary(driven: "/dev/dri/card3", renderer: "/dev/dri/renderD128", dark: []))
+                == Summary(
+                    driven: ["/dev/dri/card1", "/dev/dri/card3"],
+                    renderer: "/dev/dri/renderD128", dark: []))
     }
 
     /// The device rule: a GPU renders only for the displays it drives.
@@ -181,7 +192,7 @@ import Testing
         #expect(topology.devices.first?.displays == nil)
         #expect(
             try Self.summary(.success(topology))
-                == Summary(driven: "/dev/dri/card0", renderer: "/dev/dri/renderD129", dark: []))
+                == Summary(driven: ["/dev/dri/card0"], renderer: "/dev/dri/renderD129", dark: []))
     }
 
     /// Another seat's devices are not the session's, and naming one is
@@ -212,7 +223,7 @@ import Testing
         #expect(
             try Self.summary(Self.resolve(devices, displays: [0, 1]))
                 == Summary(
-                    driven: "/dev/dri/card0", renderer: "/dev/dri/renderD129",
+                    driven: ["/dev/dri/card0"], renderer: "/dev/dri/renderD129",
                     dark: ["eDP-1@/dev/dri/card1"]))
         let limited = try Self.resolve(devices, displays: [0]).get()
         #expect(limited.devices.map(\.primaryPath) == ["/dev/dri/card0"])
@@ -238,7 +249,8 @@ import Testing
             card: 1, render: 128, pci: "0000:01:00.0", displays: ["HDMI-A-1"], boot: true)
         let other = Self.gpu(card: 0, render: 129, pci: "0000:03:00.0")
         let devices = [other, virtual, display]
-        let expected = Summary(driven: "/dev/dri/card2", renderer: "/dev/dri/renderD128", dark: [])
+        let expected = Summary(
+            driven: ["/dev/dri/card2"], renderer: "/dev/dri/renderD128", dark: [])
         for named in [[2], []] {
             let topology = try Self.resolve(
                 devices, seat: "seat-nucleus-test", displays: named, render: 128
@@ -256,5 +268,27 @@ import Testing
                 from: devices, seat: "seat-nucleus-test", displays: ["/dev/dri/card2"],
                 render: "/dev/dri/card2")
                 == .failure(.notAGPURenderNode("/dev/dri/card2")))
+    }
+
+    /// Two vkms devices on the test seat, as the KMS tier's session on two
+    /// display devices has them: both copy from the lane's GPU, which drives
+    /// both, named or found.
+    @Test func twoVirtualDisplaysCopyFromOneGPU() throws {
+        let first = Self.withoutGPU(card: 4, displays: ["Virtual-2"], seat: "seat-nucleus-test")
+        let second = Self.withoutGPU(
+            card: 3, displays: ["Virtual-3", "Virtual-4"], seat: "seat-nucleus-test")
+        let gpu = Self.gpu(card: 1, render: 128, pci: "0000:01:00.0", displays: ["HDMI-A-1"])
+        let devices = [gpu, first, second]
+        #expect(
+            try Self.summary(
+                Self.resolve(devices, seat: "seat-nucleus-test", displays: [4, 3], render: 128))
+                == Summary(
+                    driven: ["/dev/dri/card4", "/dev/dri/card3"],
+                    renderer: "/dev/dri/renderD128", dark: []))
+        #expect(
+            try Self.summary(Self.resolve(devices, seat: "seat-nucleus-test", render: 128))
+                == Summary(
+                    driven: ["/dev/dri/card3", "/dev/dri/card4"],
+                    renderer: "/dev/dri/renderD128", dark: []))
     }
 }

@@ -126,8 +126,13 @@ import Testing
         let lane = Lane(
             renderer: renderer,
             frames: ScanoutRenderer(
-                renderer: renderer, allocation: .native(gbm),
-                gemHandles: GemHandleTable(device: renderer.device), clientStorage: .supported),
+                renderer: renderer,
+                devices: [
+                    ScanoutDevice(
+                        allocation: .native(gbm),
+                        gemHandles: GemHandleTable(device: renderer.device),
+                        clientStorage: .supported)
+                ]),
             scene: ScenePublisher(
                 store: RetainedTreeStore(resourceHost: resourceHost), core: renderer.core,
                 wake: RendererTestWakeSink()),

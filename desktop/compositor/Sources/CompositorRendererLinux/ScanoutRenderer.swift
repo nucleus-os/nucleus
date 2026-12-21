@@ -25,11 +25,12 @@ internal import VulkanC
     /// The render device whose frames the displays scan out.
     let renderer: CompositorRenderer
     var core: RenderCore<VulkanRenderGPU> { renderer.core }
-    let allocation: ScanoutAllocation
-    /// The display device's buffer handles.
-    private let gemHandles: GemHandleTable
-    /// Whether the display device scans out memory a client allocated.
-    private let clientStorage: ClientScanoutPolicy
+    /// The display devices it draws for, by their place among the
+    /// presenter's.
+    let devices: [ScanoutDevice]
+    /// The device that scans clients' buffers out, if one does: the GPU's own
+    /// display device, whose driver is known to take a client's memory.
+    private let clientScanout: ScanoutDevice?
 
     private(set) var swapchains: [UInt64: ScanoutSwapchain] = [:]
     /// The buffers of bindings that show nothing yet, by the binding, until
@@ -70,14 +71,15 @@ internal import VulkanC
 
     private var eligibilityChangeCount: UInt64 = 0
 
-    init(
-        renderer: CompositorRenderer, allocation: ScanoutAllocation, gemHandles: GemHandleTable,
-        clientStorage: ClientScanoutPolicy
-    ) {
+    init(renderer: CompositorRenderer, devices: [ScanoutDevice]) {
         self.renderer = renderer
-        self.allocation = allocation
-        self.gemHandles = gemHandles
-        self.clientStorage = clientStorage
+        self.devices = devices
+        clientScanout = devices.first(where: \.scansOutClients)
+    }
+
+    /// The display device that shows `outputID`.
+    private func device(of outputID: UInt64) -> ScanoutDevice {
+        devices[DeviceConnector(outputID: outputID).device]
     }
 
     /// Submitted frames still draw into the buffers and signal their fences.
@@ -312,9 +314,10 @@ internal import VulkanC
     ) -> ScanoutEligibility? {
         // On another device's display a client's buffer is in a layout the
         // display cannot take.
-        guard !allocation.crossesDevices else { return nil }
+        let display = device(of: swapchain.outputID)
+        guard !display.allocation.crossesDevices else { return nil }
         let eligibility = candidate.evaluate(
-            primaryPlaneFormats: swapchain.planes.formats, storage: clientStorage)
+            primaryPlaneFormats: swapchain.planes.formats, storage: display.clientStorage)
         guard case .eligible(let clientSurfaceID, _) = eligibility else { return eligibility }
         // A buffer goes to the screen as it is in the space the output shows
         // as it is, and converted where the primary plane's color pipeline
@@ -536,6 +539,7 @@ internal import VulkanC
         _ request: ScanoutBufferRequest
     ) throws(OutputAttachFailure) -> PreparedScanoutBuffers {
         let outputID = request.outputID
+        let display = device(of: outputID)
         let planes = request.planes
         let hdr = request.color.hdr != nil
         // The slots allocate in layouts the primary plane scans out and the
@@ -546,7 +550,7 @@ internal import VulkanC
                 plane: planes.formats,
                 renderTarget: FormatSet(
                     core.gpu.renderTargetDmaBufFormats.map { ($0.format, $0.modifier) }),
-                copyDestination: allocation.crossesDevices
+                copyDestination: display.allocation.crossesDevices
                     ? FormatSet(
                         core.gpu.copyDestinationDmaBufFormats.map { ($0.format, $0.modifier) })
                     : nil,
@@ -567,7 +571,8 @@ internal import VulkanC
         var slots: [SlotDrawing] = []
         for index in 0..<2 {
             guard
-                let slot = makeSlot(width: request.width, height: request.height, format: format)
+                let slot = makeSlot(
+                    on: display, width: request.width, height: request.height, format: format)
             else {
                 rendererDrmLog.error(
                     "output \(outputID): scanout slot \(index) allocation failed")
@@ -595,13 +600,15 @@ internal import VulkanC
                 + "modifiers=\(slots.map { "0x" + String($0.slot.modifier, radix: 16) })"
                 + (format.copySourceModifiers.isEmpty
                     ? "" : " copied_from=0x\(String(slots[0].slot.buffer.modifier, radix: 16))")
-                + passedOver(format.format, planes: planes, hdr: hdr))
+                + passedOver(format.format, planes: planes, hdr: hdr, on: display))
     }
 
     /// The preferred formats the output passed over for `chosen`, and which
     /// side lacked each: the plane, the renderer's render targets, or its
     /// linear copies.
-    private func passedOver(_ chosen: UInt32, planes: DisplayPlaneFacts, hdr: Bool) -> String {
+    private func passedOver(
+        _ chosen: UInt32, planes: DisplayPlaneFacts, hdr: Bool, on display: ScanoutDevice
+    ) -> String {
         let preferred = scanoutFormatPreference(
             linkBitsPerComponent: planes.linkBitsPerComponent, hdr: hdr)
         let skipped = preferred.prefix { $0 != chosen }.map { format -> String in
@@ -610,7 +617,7 @@ internal import VulkanC
             if !core.gpu.renderTargetDmaBufFormats.contains(where: { $0.format == format }) {
                 lacking.append("render")
             }
-            if allocation.crossesDevices,
+            if display.allocation.crossesDevices,
                 !core.gpu.copyDestinationDmaBufFormats.contains(where: {
                     $0.format == format && $0.modifier == drmFormatModLinear
                 })
@@ -622,8 +629,10 @@ internal import VulkanC
         return skipped.isEmpty ? "" : " passed_over=\(skipped.joined(separator: ","))"
     }
 
-    private func makeSlot(width: UInt32, height: UInt32, format: ScanoutFormat) -> SlotDrawing? {
-        switch allocation {
+    private func makeSlot(
+        on display: ScanoutDevice, width: UInt32, height: UInt32, format: ScanoutFormat
+    ) -> SlotDrawing? {
+        switch display.allocation {
         case .native(let display):
             guard
                 let buffer = ScanoutBuffer.allocate(
@@ -657,7 +666,9 @@ internal import VulkanC
                     "the frame's image or the buffer it is copied into could not be made")
                 return nil
             }
-            guard let framebuffer = destination.exported.makeFramebuffer(importingInto: gemHandles)
+            guard
+                let framebuffer = destination.exported.makeFramebuffer(
+                    importingInto: display.gemHandles)
             else {
                 rendererDrmLog.error(
                     "importing the copied frame's buffer into the display failed "
@@ -739,18 +750,17 @@ extension ScanoutRenderer: RendererPresenter {
         _ buffer: ImportedClientBuffer, attachment: ClientAttachment, acquireFence: SyncFile
     ) {
         clientBuffers[buffer.clientSurfaceID] = nil
-        guard clientStorage == .supported, !allocation.crossesDevices,
-            let format = opaqueScanoutFormat(buffer.drmFormat),
-            let framebuffer = framebuffer(for: buffer, format: format)
+        guard let clientScanout, let format = opaqueScanoutFormat(buffer.drmFormat),
+            let framebuffer = framebuffer(for: buffer, format: format, on: clientScanout)
         else { return }
         clientBuffers[buffer.clientSurfaceID] = ClientScanoutBuffer(
             framebuffer, attachment: attachment, acquireFence: acquireFence)
     }
 
-    /// What scans out `buffer`: the framebuffer an earlier attachment of the
-    /// buffer kept, or a new one.
+    /// What scans out `buffer` on `display`: the framebuffer an earlier
+    /// attachment of the buffer kept, or a new one.
     private func framebuffer(
-        for buffer: ImportedClientBuffer, format: UInt32
+        for buffer: ImportedClientBuffer, format: UInt32, on display: ScanoutDevice
     ) -> ClientFramebuffer? {
         framebuffers.dropReleased()
         if let kept = framebuffers.take(buffer.identity) {
@@ -759,7 +769,7 @@ extension ScanoutRenderer: RendererPresenter {
         }
         guard
             let made = ClientFramebuffer.retain(
-                gemTable: gemHandles, fd: buffer.fd, width: buffer.width,
+                gemTable: display.gemHandles, fd: buffer.fd, width: buffer.width,
                 height: buffer.height, format: format, modifier: buffer.modifier,
                 planes: buffer.planes)
         else { return nil }

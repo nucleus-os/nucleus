@@ -208,6 +208,38 @@ enum ScanoutAllocation: Sendable {
     case copied(render: GbmDeviceLifetime)
 }
 
+/// One display device the renderer's frames are scanned out on, as the
+/// renderer's thread keeps it.
+struct ScanoutDevice: Sendable {
+    /// Where its outputs' scanout buffers come from.
+    let allocation: ScanoutAllocation
+    /// Its buffer handles.
+    let gemHandles: GemHandleTable
+    /// Whether its driver is known to take memory that a client allocated.
+    let clientStorage: ClientScanoutPolicy
+
+    /// Whether it scans clients' buffers out: it is the renderer's GPU's own
+    /// display device, and its driver is known to take a client's memory.
+    var scansOutClients: Bool { !allocation.crossesDevices && clientStorage == .supported }
+}
+
+/// A display device's primary node, open for the session.
+package struct DisplayNode: Sendable {
+    package let path: String
+    package let fileDescriptor: Int32
+
+    package init(path: String, fileDescriptor: Int32) {
+        self.path = path
+        self.fileDescriptor = fileDescriptor
+    }
+
+    /// The name of the thread that commits its frames, such as
+    /// `display-card1`: the kernel keeps 15 bytes of a thread's name.
+    var threadName: String {
+        String(("display-" + (path.split(separator: "/").last.map(String.init) ?? "")).prefix(15))
+    }
+}
+
 /// Why KMS presentation of a GPU's frames could not come up.
 package enum DisplayBringUpFailure: Error, Equatable, CustomStringConvertible {
     /// No renderer came up on the render node.
@@ -238,27 +270,28 @@ package enum DisplayBringUpFailure: Error, Equatable, CustomStringConvertible {
 @MainActor
 extension DRMScanoutPresenter {
     /// Bring up a renderer on the render node `renderPath` and KMS presentation
-    /// of its frames on the primary node `displayFd` at `displayPath`, which
-    /// the presenter adopts, each on a thread of its own. `close` ends that
-    /// node on the main actor, after the last object using it is released: once
-    /// `end` returned and the presenter is gone, or when bring-up fails. The
-    /// display device is the renderer's GPU, or a device with no GPU of its
-    /// own, which device resolution alone admits: each frame is then copied
-    /// into a linear DMA-BUF the display device imports.
+    /// of its frames on each of `displays`, primary nodes the presenter
+    /// adopts, each on a thread of its own. `close` ends a node on the main
+    /// actor, after the last object using it is released: once `end` returned
+    /// and the presenter is gone, or when bring-up fails. Each display device
+    /// is the renderer's GPU, or a device with no GPU of its own, which device
+    /// resolution alone admits: each frame is then copied into a linear
+    /// DMA-BUF the display device imports.
     ///
-    /// `answers` carries what the renderer and the display have to say.
+    /// `answers` carries what the renderer and the displays have to say.
     package static func create(
         renderPath: String, enableValidation: Bool, resourceHost: SwiftResourceHost,
         asyncRenderWakeSink: any AsyncRenderWakeSink, answers: RenderAnswers,
-        displayPath: String, displayFd: Int32, close: @escaping @Sendable (Int32) -> Void
+        displays nodes: [DisplayNode], close: @escaping @Sendable (Int32) -> Void
     ) async throws(DisplayBringUpFailure) -> DRMScanoutPresenter {
-        let device = DrmDeviceLifetime(adopting: displayFd, close: close)
-        // A renderer that fails to come up lets go of the device on its own
+        precondition(!nodes.isEmpty, "a presenter shows frames on at least one display device")
+        let devices = nodes.map { DrmDeviceLifetime(adopting: $0.fileDescriptor, close: close) }
+        // A renderer that fails to come up lets go of the devices on its own
         // thread.
-        defer { withExtendedLifetime(device) {} }
-        let displayGbm = GbmDeviceLifetime(drm: device)
-        let gemHandles = GemHandleTable(device: device)
-        let policy = DisplayDriverPolicy(display: device)
+        defer { withExtendedLifetime(devices) {} }
+        let gbms = devices.map { GbmDeviceLifetime(drm: $0) }
+        let gemHandles = devices.map { GemHandleTable(device: $0) }
+        let policies = devices.map { DisplayDriverPolicy(display: $0) }
         let renderer = try await RenderOwner.start(named: "nucleus-render") {
             () throws(DisplayBringUpFailure) in
             guard
@@ -266,36 +299,50 @@ extension DRMScanoutPresenter {
                     renderNode: renderPath, enableValidation: enableValidation,
                     resourceHost: resourceHost, asyncRenderWakeSink: asyncRenderWakeSink)
             else { throw .noRenderer(renderNode: renderPath) }
-            guard let displayGbm else { throw .noGBM(device: displayPath) }
-            let frames = ScanoutRenderer(
-                renderer: renderer,
-                allocation: try ScanoutAllocation(
-                    from: renderer, at: renderPath, to: displayGbm, at: displayPath),
-                gemHandles: gemHandles, clientStorage: policy.storage)
+            var scanouts: [ScanoutDevice] = []
+            for (index, node) in nodes.enumerated() {
+                guard let gbm = gbms[index] else { throw .noGBM(device: node.path) }
+                scanouts.append(
+                    ScanoutDevice(
+                        allocation: try ScanoutAllocation(
+                            from: renderer, at: renderPath, to: gbm, at: node.path),
+                        gemHandles: gemHandles[index], clientStorage: policies[index].storage))
+            }
+            let frames = ScanoutRenderer(renderer: renderer, devices: scanouts)
             renderer.presenter = frames
             return frames
         }
-        guard let renderer, let displayGbm,
-            let (identity, allocation) = await renderer.run({
-                ($0.renderer.identity, $0.allocation)
+        guard let renderer,
+            let (identity, scanouts) = await renderer.run({
+                ($0.renderer.identity, $0.devices)
             })
         else { throw .noThread }
-        let caps = DrmCapabilities.discover(fd: device.fileDescriptor)
-        let display = await DisplayOwner.start(named: "nucleus-display") {
-            DRMDisplayDevice(
-                device: device, gbm: displayGbm, caps: caps, driverPolicy: policy)
+        var displays: [PresentedDisplay] = []
+        for (index, node) in nodes.enumerated() {
+            let device = devices[index]
+            let caps = DrmCapabilities.discover(fd: device.fileDescriptor)
+            let gbm = gbms[index]!
+            let policy = policies[index]
+            let display = await DisplayOwner.start(named: node.threadName) {
+                DRMDisplayDevice(device: device, gbm: gbm, caps: caps, driverPolicy: policy)
+            }
+            guard let display else {
+                await renderer.end()
+                for presented in displays { await presented.display.end() }
+                throw .noThread
+            }
+            let allocation = scanouts[index].allocation
+            rendererDrmLog.info(
+                "display device \(node.path) ready scanout=\(allocation.name) "
+                    + "kernel_timestamp_monotonic=\(caps.timestampMonotonic)")
+            displays.append(
+                PresentedDisplay(
+                    display: display, device: device, path: node.path,
+                    copiesFrames: allocation.crossesDevices, clientStorage: policy.storage,
+                    deviceID: device.deviceID))
         }
-        guard let display else {
-            await renderer.end()
-            throw .noThread
-        }
-        rendererDrmLog.info(
-            "display device ready scanout=\(allocation.name) "
-                + "kernel_timestamp_monotonic=\(caps.timestampMonotonic)")
         return DRMScanoutPresenter(
-            display: display, renderer: renderer, device: device, identity: identity,
-            copiesFrames: allocation.crossesDevices, clientStorage: policy.storage,
-            answers: answers)
+            renderer: renderer, displays: displays, identity: identity, answers: answers)
     }
 }
 

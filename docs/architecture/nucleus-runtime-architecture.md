@@ -1892,13 +1892,18 @@ to the named display devices. `--render-device` names the GPU that copies
 for display devices without a GPU of their own, and a session with none
 of those refuses it. Otherwise the boot GPU among those driving a display
 copies. Until [multi-GPU sessions](../desktop/compositor/multi-gpu-session-plan.md)
-render on every GPU, a session drives one display device: the first
-named, or else the first GPU's own with a connected display, the boot
-GPU's first. It logs each connected display it leaves dark, naming the
-connector and its GPU.
+render on every GPU, a session renders on one GPU: that of the first
+named display device, or else of the first GPU's own with a connected
+display, the boot GPU's first. It drives every display device that GPU
+renders for, its own and those that copy from it, and logs each connected
+display it leaves dark, naming the connector and its GPU.
 
-The renderer always opens the GPU's render node; the presenter owns
-the display device's primary node. For a display device with no GPU, each
+The renderer always opens the GPU's render node; the presenter owns each
+display device's primary node, and each display device commits on a
+display owner of its own, a thread named `display-<card>`. Connector
+object IDs repeat across display devices, so an output's identity carries
+its display device beside its connector. A pause disables every device's
+outputs together, and a resume restores them in one pass. For a display device with no GPU, each
 output's frame renders in the GPU's own tiled image and is copied once
 into a linear DMA-BUF in host-cached system memory, which the display
 device imports and commits behind the copy's sync file. A display device

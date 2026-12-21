@@ -22,8 +22,7 @@ private struct LifecycleTestWakeSink: AsyncRenderWakeSink {
     await #expect(throws: DisplayBringUpFailure.noRenderer(renderNode: "/nonexistent/renderD999")) {
         try await runtime.bringUp(
             renderNode: "/nonexistent/renderD999",
-            displayNode: "/nonexistent/card999",
-            displayFd: -1,
+            displays: [DisplayNode(path: "/nonexistent/card999", fileDescriptor: -1)],
             closeDisplay: { descriptor in
                 MainActor.assumeIsolated { closed.descriptors.append(descriptor) }
             },

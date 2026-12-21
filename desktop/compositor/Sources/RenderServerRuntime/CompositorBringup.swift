@@ -24,7 +24,7 @@ internal import NucleusSessionProtocol
 
 extension CompositorRuntime {
     /// Bring the compositor up. Discovers the display topology (Swift, over libdrm), opens
-    /// the seat + DRM primary node, brings up the render runtime, and starts the
+    /// the seat + the DRM primary nodes, brings up the render runtime, and starts the
     /// router/shell/input. Returns false on a fatal bring-up failure (the caller
     /// tears down + exits non-zero).
     func bringUp() async -> Bool {
@@ -36,14 +36,15 @@ extension CompositorRuntime {
         let sessionConfiguration = liveConfiguration
 
         // ── Display topology (Swift-owned, over libdrm and udev) ──────────
-        // Until each GPU renders for its own displays, the session drives
-        // one display device, and discovery logs the displays it leaves dark.
-        let drmDevice: DisplayTopology.DisplayDevice
+        // Until each GPU renders for its own displays, the session renders on
+        // one GPU and drives the display devices it renders for, and
+        // discovery logs the displays it leaves dark.
+        let topology: DisplayTopology
         switch discoverDisplayTopology(
             seat: configuration.seat, displays: configuration.displayDevicePaths,
             render: configuration.renderDevicePath)
         {
-        case .success(let topology): drmDevice = topology.driven
+        case .success(let resolved): topology = resolved
         case .failure(let error):
             NucleusLogger(subsystem: "compositor-runtime").error("cannot start: \(error)")
             return false
@@ -78,23 +79,30 @@ extension CompositorRuntime {
         installShellPolicyPublication()
 
         // ── Swift render runtime ──────────────────────────────────────────
-        let primaryFd = drmDevice.primaryPath.withCString {
-            unsafe drmSession.open(path: $0)
+        var displays: [DisplayNode] = []
+        for device in topology.driven {
+            let primaryFd = device.primaryPath.withCString {
+                unsafe drmSession.open(path: $0)
+            }
+            guard primaryFd >= 0 else {
+                logRuntime(
+                    "session: failed to open DRM primary node \(device.primaryPath) "
+                        + "through the seat")
+                for display in displays { drmSession.close(display.fileDescriptor) }
+                return false
+            }
+            displays.append(DisplayNode(path: device.primaryPath, fileDescriptor: primaryFd))
         }
-        guard primaryFd >= 0 else {
-            logRuntime("session: failed to open DRM primary node through the seat")
-            return false
-        }
-        // The presenter adopts the primary node at once, and the seat closes
-        // it after the last object using it is released. The seat takes calls
-        // on the main actor alone, so the last release has to happen there.
+        // The presenter adopts the primary nodes at once, and the seat closes
+        // each after the last object using it is released. The seat takes
+        // calls on the main actor alone, so the last release has to happen
+        // there.
         do {
             try await desktop.backend.bringUp(
-                renderNode: drmDevice.renderPath,
-                displayNode: drmDevice.primaryPath,
-                displayFd: primaryFd,
-                closeDisplay: { [drmSession] _ in
-                    MainActor.assumeIsolated { drmSession.close() }
+                renderNode: topology.renderNode,
+                displays: displays,
+                closeDisplay: { [drmSession] fd in
+                    MainActor.assumeIsolated { drmSession.close(fd) }
                 },
                 enableValidation: configuration.enableVulkanValidation,
                 resourceHost: desktop.resourceHost,
@@ -181,11 +189,11 @@ extension CompositorRuntime {
     /// End the session's protocol relationships, in order: stop accepting
     /// clients and revoke the shell's session, disconnect every client, end
     /// Xwayland, tell every pending presentation callback it was cancelled,
-    /// and end the renderer and the display. The loop disabled the outputs
-    /// before returning, or a failed bring-up never presented. Both threads let
-    /// go of the DRM device first, so the seat closes it on the main actor with
-    /// its last user. Releasing the runtime then frees everything else. An
-    /// abandoned owner is not ended: its process ends without it.
+    /// and end the renderer and the displays. The loop disabled the outputs
+    /// before returning, or a failed bring-up never presented. Every thread
+    /// lets go of the DRM devices first, so the seat closes each on the main
+    /// actor with its last user. Releasing the runtime then frees everything
+    /// else. An abandoned owner is not ended: its process ends without it.
     func teardown() async {
         logRuntime("shutdown: stop accepting clients")
         stopReactor()
@@ -199,8 +207,8 @@ extension CompositorRuntime {
         desktop.hostBundle.invalidate()
         if shutdownDisposition == .drmDeviceCloseRequired {
             // Releasing removes the framebuffers the kernel still scans out,
-            // and closing the primary node ends the rest.
-            logRuntime("shutdown: outputs still enabled; releasing the device ends them")
+            // and closing the primary nodes ends the rest.
+            logRuntime("shutdown: outputs still enabled; releasing the devices ends them")
         }
         if let abandonedOwner {
             logRuntime(

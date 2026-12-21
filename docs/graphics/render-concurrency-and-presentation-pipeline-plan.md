@@ -476,8 +476,9 @@ and fails the test. On December 20, 2026 it passed on the RTX 4090.
 
 ### The display owner
 
-The compositor's DRM display device lives on [a thread of its own](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
-from bring-up to shutdown. It commits frames and cursors, takes the page
+Each of the compositor's DRM display devices lives on [a thread of its own](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
+from bring-up to shutdown. One device holding its frame holds up none of
+another's. It commits frames and cursors, takes the page
 flips, applies modesets and disables its outputs there. It sleeps on the
 device itself, so [no other thread passes its events on](native-render-qualification.md#reactor-resume-after-idle).
 The main actor's reactor registers neither the device nor a fence. A frame

@@ -160,8 +160,8 @@ final class CompositorRuntime {
         desktop.onPresentation = { [weak self] in
             self?.reportCompositorReadyAfterPresentation()
         }
-        desktop.backend.onDisplayLost = { [weak self] in
-            logRuntime("the display device is gone")
+        desktop.backend.onDisplayLost = { [weak self] path in
+            logRuntime("the display device \(path) is gone")
             self?.requestExit()
         }
     }

@@ -30,8 +30,9 @@ struct DrmDeviceCandidate: Sendable, Equatable {
 ///
 /// The GPU that drives a display renders for it. A display device without a
 /// GPU of its own takes a copy of each frame from the copying GPU. Until a
-/// session renders on every GPU that drives a display, it drives ``driven``
-/// alone and leaves the ``dark`` displays unlit.
+/// session renders on every GPU that drives a display, it renders on one GPU,
+/// ``renderNode``, drives the ``driven`` devices that GPU renders for, and
+/// leaves the ``dark`` displays of the others unlit.
 package struct DisplayTopology: Sendable, Equatable {
     /// A display device of the session's seat.
     package struct DisplayDevice: Sendable, Equatable {
@@ -66,12 +67,16 @@ package struct DisplayTopology: Sendable, Equatable {
     /// The render node of the GPU that renders for the devices without a GPU
     /// of their own, or nil when the session has none.
     package let copyingGPU: String?
-    /// The display device the session drives.
-    package let driven: DisplayDevice
+    /// The render node of the GPU the session renders on.
+    package let renderNode: String
 
-    /// The connected displays of every device but ``driven``.
+    /// The display devices the session drives, in ``devices``' order: every
+    /// one ``renderNode``'s GPU renders for.
+    package var driven: [DisplayDevice] { devices.filter { $0.renderPath == renderNode } }
+
+    /// The connected displays of every device another GPU renders for.
     package var dark: [DarkDisplay] {
-        devices.filter { $0 != driven }.flatMap { device in
+        devices.filter { $0.renderPath != renderNode }.flatMap { device in
             (device.displays ?? []).map { DarkDisplay(connector: $0, device: device) }
         }
     }
@@ -139,9 +144,10 @@ package enum DisplayTopologyError: Error, Equatable, CustomStringConvertible {
 ///   the boot GPU among the session's GPUs that drive a display takes that
 ///   role, else the first by PCI address, else the same among every GPU of
 ///   the session.
-/// - The session drives the first named display device, or else the first
-///   GPU's own device with a connected display, then the first device
-///   without a GPU that has one, then the first device.
+/// - The session renders on the GPU that renders for the first named display
+///   device, or else for the first GPU's own device with a connected display,
+///   then for the first device without a GPU that has one, then for the first
+///   device. It drives every device that GPU renders for.
 func resolveDisplayTopology(
     from candidates: [DrmDeviceCandidate], seat: String,
     displays named: [String], render: String?
@@ -208,11 +214,12 @@ func resolveDisplayTopology(
             displays: candidate.connectedDisplays)
     }
     let lit = { (device: DisplayTopology.DisplayDevice) in !(device.displays ?? []).isEmpty }
-    let driven =
+    let lead =
         named.isEmpty
         ? devices.first { $0.hasOwnGPU && lit($0) } ?? devices.first { lit($0) } ?? devices[0]
         : devices[0]
-    return .success(DisplayTopology(devices: devices, copyingGPU: copyingGPU, driven: driven))
+    return .success(
+        DisplayTopology(devices: devices, copyingGPU: copyingGPU, renderNode: lead.renderPath))
 }
 
 /// The boot GPU first, then by PCI address, devices on the PCI bus before
