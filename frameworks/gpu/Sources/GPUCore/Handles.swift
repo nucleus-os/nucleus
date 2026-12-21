@@ -4,7 +4,7 @@
 // checks the generation on every bind, catching a handle whose owner is gone.
 
 /// The kinds of resource a device registers.
-public enum ResourceKind: UInt8, BitwiseCopyable, Sendable {
+@frozen public enum ResourceKind: UInt8, BitwiseCopyable, Sendable {
     case buffer, texture, textureTable, sampler, computePipeline, renderPipeline, upscaler,
         interpolator
 }

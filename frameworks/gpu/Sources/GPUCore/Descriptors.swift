@@ -102,18 +102,18 @@ public struct TextureDescriptor: Sendable {
     }
 }
 
-public enum BlendFactor: UInt8, BitwiseCopyable, Sendable {
+@frozen public enum BlendFactor: UInt8, BitwiseCopyable, Sendable {
     case zero, one
     case sourceColor, oneMinusSourceColor, sourceAlpha, oneMinusSourceAlpha
     case destinationColor, oneMinusDestinationColor, destinationAlpha, oneMinusDestinationAlpha
 }
 
-public enum BlendOperation: UInt8, BitwiseCopyable, Sendable {
+@frozen public enum BlendOperation: UInt8, BitwiseCopyable, Sendable {
     case add, subtract, reverseSubtract, min, max
 }
 
 /// `source × src + destination × dst`, combined by `operation`.
-public struct BlendEquation: BitwiseCopyable, Sendable, Equatable {
+@frozen public struct BlendEquation: BitwiseCopyable, Sendable, Equatable {
     public var source: BlendFactor
     public var destination: BlendFactor
     public var operation: BlendOperation
@@ -126,7 +126,7 @@ public struct BlendEquation: BitwiseCopyable, Sendable, Equatable {
     }
 }
 
-public struct ColorWriteMask: OptionSet, BitwiseCopyable, Sendable {
+@frozen public struct ColorWriteMask: OptionSet, BitwiseCopyable, Sendable {
     public let rawValue: UInt8
     public init(rawValue: UInt8) { self.rawValue = rawValue }
     public static var red: Self { Self(rawValue: 1) }
@@ -138,7 +138,7 @@ public struct ColorWriteMask: OptionSet, BitwiseCopyable, Sendable {
 
 /// How a pipeline's fragments combine with its colour targets: separate colour and alpha
 /// equations (nil: written as is), and which channels are written at all.
-public struct BlendState: BitwiseCopyable, Sendable {
+@frozen public struct BlendState: BitwiseCopyable, Sendable {
     public var color: BlendEquation?
     public var alpha: BlendEquation?
     public var writeMask: ColorWriteMask
@@ -176,17 +176,17 @@ public struct BlendState: BitwiseCopyable, Sendable {
     }
 }
 
-public enum CompareOp: UInt8, BitwiseCopyable, Sendable {
+@frozen public enum CompareOp: UInt8, BitwiseCopyable, Sendable {
     case never, less, equal, lessEqual, greater, notEqual, greaterEqual, always
 }
 
-public enum StencilOperation: UInt8, BitwiseCopyable, Sendable {
+@frozen public enum StencilOperation: UInt8, BitwiseCopyable, Sendable {
     case keep, zero, replace, incrementClamp, decrementClamp, invert, incrementWrap, decrementWrap
 }
 
 /// The stencil test, for both faces: passes when `reference & readMask` compares true against
 /// `stored & readMask`; the chosen operation's result is written through `writeMask`.
-public struct StencilState: BitwiseCopyable, Sendable {
+@frozen public struct StencilState: BitwiseCopyable, Sendable {
     public var compare: CompareOp
     /// When the stencil test fails.
     public var fail: StencilOperation
@@ -214,7 +214,7 @@ public struct StencilState: BitwiseCopyable, Sendable {
     }
 }
 
-public struct DepthStencilState: BitwiseCopyable, Sendable {
+@frozen public struct DepthStencilState: BitwiseCopyable, Sendable {
     public var compare: CompareOp
     public var write: Bool
     /// The stencil test, for passes whose depth target has stencil.
@@ -226,11 +226,11 @@ public struct DepthStencilState: BitwiseCopyable, Sendable {
     }
 }
 
-public enum PrimitiveType: UInt8, BitwiseCopyable, Sendable {
+@frozen public enum PrimitiveType: UInt8, BitwiseCopyable, Sendable {
     case point, line, lineStrip, triangle, triangleStrip
 }
 
-public enum IndexType: UInt8, BitwiseCopyable, Sendable {
+@frozen public enum IndexType: UInt8, BitwiseCopyable, Sendable {
     case uint16, uint32
     @inlinable public var size: Int { self == .uint16 ? 2 : 4 }
 }
@@ -247,7 +247,7 @@ public enum IndexType: UInt8, BitwiseCopyable, Sendable {
 }
 
 /// Which winding faces the viewer.
-public enum Winding: UInt8, BitwiseCopyable, Sendable { case clockwise, counterClockwise }
+@frozen public enum Winding: UInt8, BitwiseCopyable, Sendable { case clockwise, counterClockwise }
 
 /// The object (task) and mesh stages of a mesh pipeline, which replace the vertex stage.
 public struct MeshStages: Sendable {
@@ -304,7 +304,7 @@ public struct RenderPipelineDescriptor: Sendable {
     @inlinable public static var all: Self { [.compute, .vertex, .fragment, .transfer] }
 }
 
-public enum LoadOp: BitwiseCopyable, Sendable {
+@frozen public enum LoadOp: BitwiseCopyable, Sendable {
     case clear(SIMD4<Float>)
     case load
     case dontCare
@@ -385,7 +385,7 @@ public enum LoadOp: BitwiseCopyable, Sendable {
 }
 
 /// A temporal upscaler, optionally denoising ray-traced input (MetalFX's temporal denoised scaler).
-public struct UpscalerDescriptor: BitwiseCopyable, Sendable {
+@frozen public struct UpscalerDescriptor: BitwiseCopyable, Sendable {
     public var denoise: Bool
     public var inputWidth: Int, inputHeight: Int
     public var outputWidth: Int, outputHeight: Int
@@ -423,7 +423,7 @@ public struct UpscalerDescriptor: BitwiseCopyable, Sendable {
 /// One frame's upscaler inputs. `depth` is device depth (reversed-Z when `depthReversed`);
 /// `motion` holds previous − current position in UV units, scaled to pixels by `motionScale`;
 /// `jitter` is this frame's sample offset in input pixels; normals are world-space.
-public struct UpscaleInputs: BitwiseCopyable, Sendable {
+@frozen public struct UpscaleInputs: BitwiseCopyable, Sendable {
     public var color: TextureHandle, depth: TextureHandle, motion: TextureHandle,
         output: TextureHandle
     public var diffuseAlbedo: TextureHandle = .none, specularAlbedo: TextureHandle = .none
@@ -455,7 +455,7 @@ public struct UpscaleInputs: BitwiseCopyable, Sendable {
 }
 
 /// A frame interpolator: generates the frame halfway between two presented frames.
-public struct InterpolatorDescriptor: BitwiseCopyable, Sendable {
+@frozen public struct InterpolatorDescriptor: BitwiseCopyable, Sendable {
     /// Depth and motion resolution (the render resolution).
     public var inputWidth: Int, inputHeight: Int
     /// Colour and output resolution (the presented resolution).
@@ -481,7 +481,7 @@ public struct InterpolatorDescriptor: BitwiseCopyable, Sendable {
 
 /// One interpolation's inputs: `color` and `previousColor` are the two real frames (final,
 /// display-referred); depth, motion, jitter and the matrices describe `color`.
-public struct InterpolateInputs: BitwiseCopyable, Sendable {
+@frozen public struct InterpolateInputs: BitwiseCopyable, Sendable {
     public var color: TextureHandle, previousColor: TextureHandle
     public var depth: TextureHandle, motion: TextureHandle, output: TextureHandle
     public var motionScale: SIMD2<Float>

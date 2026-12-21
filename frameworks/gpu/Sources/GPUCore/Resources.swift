@@ -10,7 +10,7 @@ internal import Synchronization
 internal import NucleusSynchronization
 
 /// One retired resource and the frame after whose completion it may be released.
-public struct RetiredResource: BitwiseCopyable, Sendable {
+@frozen public struct RetiredResource: BitwiseCopyable, Sendable {
     public let kind: ResourceKind
     public let index: UInt32
     /// Allocation identity checked before using or retiring a registry slot.

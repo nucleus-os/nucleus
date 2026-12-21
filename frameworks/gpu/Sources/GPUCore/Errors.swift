@@ -12,7 +12,7 @@ public enum GPUError: Error, Sendable {
 }
 
 /// GPU time of one section of the last resolved frame: from the previous timestamp to this one.
-public struct PassTiming: BitwiseCopyable, Sendable {
+@frozen public struct PassTiming: BitwiseCopyable, Sendable {
     public let label: StaticString
     public let milliseconds: Float
     public init(label: StaticString, milliseconds: Float) {
@@ -21,7 +21,7 @@ public struct PassTiming: BitwiseCopyable, Sendable {
     }
 }
 
-public struct FrameStats: BitwiseCopyable, Sendable {
+@frozen public struct FrameStats: BitwiseCopyable, Sendable {
     /// GPU time of the last completed frame that did work.
     public var gpuMilliseconds: Float
     public init(gpuMilliseconds: Float) { self.gpuMilliseconds = gpuMilliseconds }
@@ -29,7 +29,7 @@ public struct FrameStats: BitwiseCopyable, Sendable {
 
 /// One raw GPU timestamp of a resolved frame: the end of section `label` (index 0: the frame's
 /// start), in GPU ticks.
-public struct GPUTick: BitwiseCopyable, Sendable {
+@frozen public struct GPUTick: BitwiseCopyable, Sendable {
     public let label: StaticString
     public let ticks: UInt64
     public init(label: StaticString, ticks: UInt64) {

@@ -29,13 +29,14 @@ that applications, engine users, and third-party developers build against.
   changes Collider's own framework compilation and reuse rules in Phase 3.
   `@frozen` and `@inlinable` are decisions recorded with
   their reasons, made for value types and hot paths the release benchmarks
-  hold; a public type is resilient otherwise. A public type that satisfies
-  a generic `BitwiseCopyable` requirement in another module is `@frozen`
-  together with its stored properties' types: seen from outside its module,
-  a resilient type has an unknown layout, and the compiler's type lowering
-  rejects one that promises to copy bitwise. GPUCore's resource `Info`
-  types, which `GPUResourceKind` requires to be `BitwiseCopyable`, are
-  frozen for that reason, with the enums and option set they hold.
+  hold; a public type is resilient otherwise. A public type that declares
+  `BitwiseCopyable` is also `@frozen`, with its stored properties' types:
+  seen from outside its module, a resilient type has an unknown layout,
+  and the compiler's type lowering rejects one that promises to copy
+  bitwise wherever another module switches over it, reads it from a
+  closure's argument or uses it as a generic `BitwiseCopyable` argument.
+  Toolchains built without assertions skip that check, so Windows is the
+  first to report it.
 - **Native package boundaries.** Every native framework
   compiles with library evolution and `-package-name Nucleus`, except in
   the Linux desktop's `deployed` programs, which ship as one image, and clients

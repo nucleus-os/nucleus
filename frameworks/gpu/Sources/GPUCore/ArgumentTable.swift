@@ -4,7 +4,7 @@
 // and draw). Inline constants do not live here: the encoder copies them straight into the
 // frame's upload ring (`setConstants`).
 
-public enum BufferBinding: BitwiseCopyable, Sendable {
+@frozen public enum BufferBinding: BitwiseCopyable, Sendable {
     case buffer(BufferHandle, offset: Int)
     /// A bindless texture table, bound as the buffer of its entries.
     case textureTable(TextureTableHandle)

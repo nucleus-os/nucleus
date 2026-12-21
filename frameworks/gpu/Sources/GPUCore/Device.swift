@@ -166,7 +166,7 @@ public protocol GPUDevice: RenderDevice, ~Copyable {
 
 /// The argument-table group a render binding goes to: geometry feeds the vertex stage, or the
 /// object and mesh stages of a mesh pipeline.
-public enum RenderStage: UInt8, BitwiseCopyable, Sendable { case geometry, fragment }
+@frozen public enum RenderStage: UInt8, BitwiseCopyable, Sendable { case geometry, fragment }
 
 extension RenderDevice where Self: ~Copyable {
     /// Records and submits one frame: waits for a free frame slot, runs `body` with the frame,
