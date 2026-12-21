@@ -6,16 +6,16 @@ import WinSDK
 // DIAGNOSTIC: report the debug layer's exception 0x87D and continue past it.
 nonisolated(unsafe) let diagnosticHandler: UnsafeMutableRawPointer? =
     unsafe AddVectoredExceptionHandler(1) { info in
-        guard let record = unsafe info?.pointee.ExceptionRecord?.pointee,
-            record.ExceptionCode == 0x87D
-        else { return 0 }
-        var text =
-            "DIAG exception 0x87D flags \(record.ExceptionFlags) parameters \(record.NumberParameters):"
-        unsafe withUnsafeBytes(of: record.ExceptionInformation) { words in
-            for index in 0..<Int(record.NumberParameters) {
-                text +=
-                    " "
-                    + String(unsafe words.load(fromByteOffset: index * 8, as: UInt.self), radix: 16)
+        guard let record = unsafe info?.pointee.ExceptionRecord?.pointee else { return 0 }
+        let code = unsafe record.ExceptionCode
+        guard code == 0x87D else { return 0 }
+        let count = Int(unsafe record.NumberParameters)
+        let words = unsafe record.ExceptionInformation
+        var text = "DIAG exception 0x87D parameters \(count):"
+        unsafe withUnsafeBytes(of: words) { bytes in
+            for index in 0..<min(count, 15) {
+                let word = unsafe bytes.load(fromByteOffset: index * 8, as: UInt.self)
+                text += " " + String(word, radix: 16)
             }
         }
         print(text)
