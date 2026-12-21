@@ -8,8 +8,8 @@ complete: each client buffer keeps its imports, one recorder image and
 its KMS framebuffer while it lives, and allocation feedback follows
 lasting facts. Its checks on a driver that scans out client buffers
 stay open in [hardware qualification](compositor-hardware-qualification.md#display-composition-scenarios).
-Phase 3 has started: a fixture records what a failed Graphite context
-leaves on screen.
+Phase 3 has started: windows keep their content when a Graphite
+context is replaced on a healthy device.
 Finish each [hardware control](compositor-hardware-qualification.md#presentation-failure-cases)
 before the phase here that changes its path.
 Complete Phase 3 here at the end of Phase 3 of [render concurrency](../../graphics/render-concurrency-and-presentation-pipeline-plan.md).
@@ -277,6 +277,16 @@ clients commit again, while the animated window shows each new image.
 The held attachment ends once, when its client lets go. A failed queue
 submission reports the context usable, and nothing asks Skia whether
 the device is lost, so a lost device keeps its renderer.
+
+**Progress.** A context replaced on a healthy device keeps every client
+surface's import and uploaded texture, with its pixels and pending
+acquire, and wraps each again for the replacement. The fixture fails the
+context three times: every frame after each failure shows both idle
+windows as their clients sent them and the animated window's newest
+image, the held buffer is never imported again, the device's client
+imports are the same after each cycle, the held attachment ends once
+and validation reports nothing. Device loss, retained SHM sources, the
+lock and capture rules and the session-level gate remain.
 
 1. Stop admission to the failed generation. Cancel unsubmitted work,
    invalidate dependent offers and quarantine accepted uses. Fail pending

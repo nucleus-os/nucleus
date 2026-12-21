@@ -233,12 +233,23 @@ package final class MetalRenderGPU:
     package func releaseAllClientResources() -> [UInt64] {
         for retired in retiredClientImages { retired.image.release() }
         for image in clientImages.values { image.release() }
-        // Context loss also retires the current import. Return one credit
+        // Shutting down also retires the current import. Return one credit
         // per image, including repeated imports of the same surface.
         let releasedIDs = retiredClientImages.map(\.releaseID) + clientImages.keys
         clientImages.removeAll()
         retiredClientImages.removeAll()
         return releasedIDs
+    }
+
+    func wrapClientSurfaces(for recorder: nucleus.skia.Recorder) -> [ClientSurfaceWrap] {
+        clientImages.compactMap { id, image in
+            let wrapped = unsafe recorder.wrapBackendImage(
+                Self.describe(image.texture, hasAlpha: true))
+            guard unsafe wrapped.isValid() else { return nil }
+            return unsafe ClientSurfaceWrap(
+                clientSurfaceID: id, image: wrapped, width: Int32(image.texture.width),
+                height: Int32(image.texture.height))
+        }
     }
 
     /// Commit an empty command buffer and wait for it: the queue executes in

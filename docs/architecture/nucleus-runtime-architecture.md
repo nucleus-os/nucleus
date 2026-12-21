@@ -897,6 +897,19 @@ again, the final pass and the pointer texture are rebuilt, and the
 accumulators the recording drew into take full repair. Client buffers
 upload through their own transfer queue and are unaffected.
 
+A submission that leaves its Graphite context unusable
+[replaces](../../backends/skia/Sources/Renderer/render/RenderCoreBringup.swift)
+the context and its frame driver on the same device. The core discards
+the recording, waits for the queue, withdraws each undecided offer and
+fails the copies that frame carried. Whatever completed submissions
+retired is released then. The device keeps every client surface's
+import and uploaded texture, with its pixels and pending acquire, and
+drops only Graphite's images of them before the old context goes. The
+replacement wraps each again, so no window goes blank and no client
+commits again. Renderer textures are rasterized again from the retained
+tree, and every output repairs completely. A lost device is not yet
+detected: a failed queue submission leaves the context in place.
+
 Each [image queue](../../backends/skia/Sources/Renderer/render/ImageDecodeQueue.swift)
 reserves at most 256 generations and 512 MiB of logical input and raster
 storage. Count a source's bytes and the bounded target, allowing eight

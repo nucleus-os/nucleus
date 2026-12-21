@@ -20,9 +20,9 @@ package protocol RenderDevice: AnyObject {
     /// released, in ascending retirement order.
     func releaseResources(completedThrough completedSerial: UInt64) -> [UInt64]
 
-    /// Release every per-client resource immediately: the core is discarding the
-    /// Graphite context that sampled them. Returns the client surfaces whose
-    /// retired imports were released.
+    /// Release every per-client resource immediately: the core is shutting
+    /// down and has dropped every Graphite object that sampled them. Returns
+    /// the client surfaces whose retired imports were released.
     func releaseAllClientResources() -> [UInt64]
 
     /// Block until every submitted command on the queue has completed.
@@ -39,8 +39,11 @@ package protocol GraphiteDrawing: AnyObject {
     var graphiteContext: nucleus.skia.GraphiteContext { get }
 
     /// Replace an abandoned Graphite context. The core has already dropped
-    /// every object of the old context. Returns false when the device cannot
-    /// produce a usable context; the old context stays released.
+    /// every object of the old context, and the device drops its own images
+    /// of client content before the old context goes. The client content
+    /// itself stays on the device for the replacement to wrap. Returns false
+    /// when the device cannot produce a usable context; the old context stays
+    /// released.
     func recreateGraphiteContext() -> Bool
 
     /// Wrap `target` as a Graphite render target for one frame. Returns nil when
@@ -101,6 +104,28 @@ package protocol GraphiteImageExchange: AnyObject {
     /// The client surface is gone: drop its unsubmitted acquire and retire its
     /// import at `submissionSerial`.
     func releaseClientSurface(_ clientSurfaceID: UInt64, at submissionSerial: UInt64)
+
+    /// Each client surface's current content wrapped for `recorder`, the
+    /// recorder of a context that replaced one on a healthy device. The
+    /// device kept its imports and textures, with their pixels and pending
+    /// acquires, so no client commits again. A surface whose wrap fails is
+    /// left out and shows nothing until its client commits again.
+    func wrapClientSurfaces(for recorder: nucleus.skia.Recorder) -> [ClientSurfaceWrap]
+}
+
+/// A client surface's current content, wrapped for one recorder.
+@safe package struct ClientSurfaceWrap {
+    package var clientSurfaceID: UInt64
+    package var image: nucleus.skia.Image
+    package var width: Int32
+    package var height: Int32
+
+    package init(clientSurfaceID: UInt64, image: nucleus.skia.Image, width: Int32, height: Int32) {
+        self.clientSurfaceID = clientSurfaceID
+        unsafe self.image = image
+        self.width = width
+        self.height = height
+    }
 }
 
 /// Only integrations accepting CPU-written client buffers need transfers.

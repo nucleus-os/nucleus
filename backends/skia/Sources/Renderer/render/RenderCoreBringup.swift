@@ -15,9 +15,7 @@ extension RenderCore {
     @discardableResult
     func recreateGraphiteRenderer() -> Bool {
         // Uploads still waiting for a frame stay queued for the replacement
-        // renderer. The textures earlier uploads filled go with the client
-        // resources below, so a waiting upload of rows alone is refused and
-        // its producer sends the complete image next.
+        // renderer, and update the textures the device keeps.
         frameDriver?.discardRecording()
         pipelineWarmup = nil
         waitForGpuIdle()
@@ -27,7 +25,9 @@ extension RenderCore {
         frameDriver?.shutdown()
         frameDriver = nil
         snapshots.releaseAll()
-        for releaseID in gpu.releaseAllClientResources() {
+        // The queue is idle, so every submission has completed, and what
+        // they retired goes now.
+        for releaseID in gpu.releaseResources(completedThrough: .max) {
             onSurfaceReleaseSync?(releaseID)
         }
 
@@ -40,12 +40,27 @@ extension RenderCore {
             return false
         }
         frameDriver = driver
+        restoreClientSurfaces(into: driver)
         #if os(Linux)
         if backdropScratchRequested { prepareBackdropScratch() }
         #endif
         pipelineWarmup = unsafe PipelineWarmup(context: driver.context)
         outputsNeedingInitialFrame.formUnion(outputTargets.keys)
         return true
+    }
+
+    /// Show each client surface's content again through `driver`, which
+    /// replaced a renderer on a healthy device: the device kept the content,
+    /// so no client commits again.
+    private func restoreClientSurfaces(into driver: FrameDriver) {
+        guard let exchange = gpu as? any GraphiteImageExchange else { return }
+        for surface in unsafe exchange.wrapClientSurfaces(for: driver.recorder) {
+            let shown = unsafe shownImage(surface.image, clientSurfaceID: surface.clientSurfaceID)
+            unsafe driver.registry.register(
+                key: .clientSurface(surface.clientSurfaceID), image: shown.image,
+                width: surface.width, height: surface.height, contentRevision: nextGeneration(),
+                extendedRange: shown.extendedRange)
+        }
     }
 
     func acceptGraphiteSubmission(

@@ -35,6 +35,8 @@ import Testing
 
     private static let red: [UInt8] = [0, 0, 255, 255]
     private static let blue = nucleus.skia.Color(r: 0, g: 0, b: 1, a: 1)
+    /// `blue` as a copy's BGRA pixel.
+    private static let blueBGRA: [UInt8] = [255, 0, 0, 255]
     /// The animated window's `frame`th image, a green that changes a little
     /// each time.
     private static func green(_ frame: Int) -> [UInt8] { [0, UInt8(96 + 8 * frame), 0, 255] }
@@ -156,7 +158,8 @@ import Testing
                 staging: staging, width: side, height: side, stride: side * 4,
                 format: .premultipliedBGRA, rows: nil, lease: nil, receipt: ClientUploadReceipt()),
             "could not describe the upload")
-        lane.renderer.registerClientUpload(clientSurfaceID: surface, upload: upload, content: content)
+        lane.renderer.registerClientUpload(
+            clientSurfaceID: surface, upload: upload, content: content)
         try damage(surface, in: lane)
     }
 
@@ -239,11 +242,14 @@ import Testing
         }
     }
 
-    /// A failed Graphite context is replaced. The frame it failed shows
-    /// nothing and its copy fails, each copy and attachment ends once, and the
-    /// animated window shows its newest image in every frame afterward. The
-    /// idle windows' pixels are reported: they are what recovery restores.
-    @Test func gpuDRM_aFailedContextIsReplacedAndEveryUseEndsOnce() throws {
+    /// A failed Graphite context is replaced on a healthy device, three times
+    /// over. Each frame it failed is not offered and its copy fails. Every
+    /// frame afterward shows both idle windows as their clients last sent
+    /// them, from the texture and the import the device kept, and the
+    /// animated window's newest image. The device's client imports stay the
+    /// same from one replacement to the next, and each copy and attachment
+    /// ends once.
+    @Test func gpuDRM_windowsKeepTheirContentWhenTheContextIsReplaced() throws {
         let lane = try makeLane()
         let copies = Copies()
         let retirements = Lock(0)
@@ -254,42 +260,47 @@ import Testing
         try copy(1, in: lane, into: copies)
         #expect(try frame(in: lane).offer != nil)
         let first = try outcome(of: 1, in: copies, lane: lane)
-        #expect(Self.windows(of: first) == [Self.red, [255, 0, 0, 255], Self.green(0)])
+        #expect(Self.windows(of: first) == [Self.red, Self.blueBGRA, Self.green(0)])
+        let imports = lane.core.gpu.clientImports.imports
+        let residency = lane.core.gpu.clientImportResidency
+        #expect(residency.held == 1)
 
-        // The context fails the frame that carries the animated window's next
-        // image and a copy.
-        let before = ObjectIdentifier(try requireValue(lane.core.frameDriver, "no renderer"))
-        try upload(Self.green(1), to: Self.animated, content: 2, in: lane)
-        try copy(2, in: lane, into: copies)
-        unsafe lane.core.gpu.graphiteContext.failNextInsertion(.addCommandsFailed)
-        let failed = try frame(in: lane)
-        let after = ObjectIdentifier(try requireValue(lane.core.frameDriver, "no renderer"))
-        #expect(after != before, "the core kept its failed renderer")
-        #expect(failed.offer == nil, "the failed frame was offered")
-        let failedCopy = try outcome(of: 2, in: copies, lane: lane)
-        let retiredAtFailure = retirements.withLock { $0 }
-        let residencyAtFailure = lane.core.gpu.clientImportResidency
-
-        // The animated window commits every frame after the failure; the
-        // others send nothing.
-        var shown: [[[UInt8]]] = []
-        var outcomes: [String] = []
-        for round in 0..<3 {
-            let id = UInt64(3 + round)
-            try upload(Self.green(2 + round), to: Self.animated, content: id, in: lane)
-            try copy(id, in: lane, into: copies)
-            outcomes.append("\(try frame(in: lane).outcome)")
-            let copied = try outcome(of: id, in: copies, lane: lane)
-            let windows = try requireValue(
-                Self.windows(of: copied), "copy \(id) after the failure failed")
-            #expect(windows[2] == Self.green(2 + round), "the animated window's newest image")
-            shown.append(windows)
+        // The animated window commits every frame and the others send
+        // nothing. Each cycle's first frame fails.
+        var image = 0
+        for cycle in 0..<3 {
+            let before = ObjectIdentifier(try requireValue(lane.core.frameDriver, "no renderer"))
+            for round in 0..<3 {
+                image += 1
+                let id = UInt64(1 + image)
+                try upload(Self.green(image), to: Self.animated, content: id, in: lane)
+                try copy(id, in: lane, into: copies)
+                if round == 0 {
+                    unsafe lane.core.gpu.graphiteContext.failNextInsertion(.addCommandsFailed)
+                }
+                let drawn = try frame(in: lane)
+                let copied = try outcome(of: id, in: copies, lane: lane)
+                guard round > 0 else {
+                    #expect(drawn.offer == nil, "cycle \(cycle): the failed frame was offered")
+                    guard case .failed = copied else {
+                        Issue.record("cycle \(cycle): the failed frame's copy did not fail")
+                        return
+                    }
+                    let after = ObjectIdentifier(
+                        try requireValue(lane.core.frameDriver, "no renderer"))
+                    #expect(after != before, "cycle \(cycle): the core kept its failed renderer")
+                    continue
+                }
+                #expect(drawn.offer != nil)
+                #expect(
+                    Self.windows(of: copied) == [Self.red, Self.blueBGRA, Self.green(image)],
+                    "cycle \(cycle): frame \(round) after the failure")
+            }
+            #expect(retirements.withLock { $0 } == 0, "the held attachment ended while shown")
+            #expect(lane.core.gpu.clientImportResidency == residency, "cycle \(cycle)")
         }
-        print(
-            "Renderer recovery context failure: copy=\(failedCopy) "
-                + "retired=\(retiredAtFailure) residency=\(residencyAtFailure) "
-                + "outcomes=\(outcomes) idle_shm=\(shown.map { $0[0] }) "
-                + "held_dmabuf=\(shown.map { $0[1] })")
+        #expect(
+            lane.core.gpu.clientImports.imports == imports, "the held buffer was imported again")
 
         // The client lets go of the held buffer: its attachment ends once.
         lane.renderer.releaseSurfaceTexture(clientSurfaceID: Self.heldDmabuf)
