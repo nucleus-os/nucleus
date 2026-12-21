@@ -1,8 +1,6 @@
 # D3D12 backend plan
 
-Status: active. Phase 1's checks pass under Proton on the development
-GPU; it completes once `GPUD3D12Tests` passes on WARP on the hosted
-runner, which alone checks device removal.
+Status: active. Phase 1 is complete; Phase 2 is next.
 [Graphics Phase 2](graphics-backend-architecture-plan.md#phase-2--qualify-two-complete-paths-on-one-host)
 runs this plan, and the first [Windows SDK slice](../platforms/windows/windows-vulkan-app-host-plan.md#phase-5--ship-the-windows-sdk-slice)
 waits for it. The [Linux experiments](native-render-qualification.md#windows-graphics-experiments)
@@ -18,6 +16,8 @@ bindings outside all three. Separate direct rendering from the drawing
 implementation that renders Nucleus UI.
 
 ## Phase 1 — Establish direct execution
+
+Status: complete.
 
 `GPUD3D12` implements GPUCore's `RenderDevice` in Swift, as `GPUVulkan`
 does over Vulkan's C API. It calls Direct3D 12 and DXGI through
@@ -58,7 +58,9 @@ alive through completion.
   `D3D12FixtureApp` on the RTX 4090 under VKD3D-Proton. Every pixel off
   the triangle's diagonal matches the coverage its corners imply, with its
   front face in front and culled behind. `test.GPUD3D12Tests.windows-x86_64`
-  draws the same scene on WARP on the hosted runner.
+  runs the same scene and every check below on WARP on the hosted runner,
+  one check at a time: every device a process opens on one adapter is the
+  same Direct3D 12 device, so a removal reaches them all.
 - Invalid shaders fail pipeline creation: an absent entry point and a
   damaged container with `GPUError.pipeline`, bytes that are no DXIL
   container with `GPUError.shaderLibrary`. The device then draws correctly.
@@ -72,6 +74,11 @@ alive through completion.
   recording, refuses readback and releases what it held.
   `ID3D12Device5::RemoveDevice` triggers it in the check; VKD3D-Proton
   implements that call as a stub, so WARP alone checks removal.
+- GPUCore's public `BitwiseCopyable` types are frozen: the hosted runner's
+  Swift toolchain, built with assertions, rejected GPUD3D12's use of
+  resilient ones, and the
+  [framework architecture](../frameworks/native-framework-architecture.md)
+  states the rule.
 
 ## Phase 2 — Qualify Win32 presentation
 
