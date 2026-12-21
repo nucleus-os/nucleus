@@ -1,5 +1,9 @@
 {
   "submodules": {
+    "third-party/ninja": {
+      "revision": "b3300b40b3c66608f1a86ed3dbcef0c1e5ced728",
+      "notice": "ninja"
+    },
     "third-party/skia": {
       "revision": "8545bf8ac90e133321053bad6cce3f8c33788984",
       "notice": "skia"
@@ -129,6 +133,9 @@
     "tracy": "BSD-3-Clause AND BSD-2-Clause AND MIT",
     "vulkan": "Apache-2.0",
     "kde": "LGPL-2.1-or-later"
+  },
+  "build": {
+    "ninja": "Apache-2.0"
   },
   "vulkan": {
     "bindings/vulkan/Sources/VulkanC/vulkan/vk_icd.h": "Apache-2.0",

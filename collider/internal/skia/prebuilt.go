@@ -17,6 +17,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/macroot"
+	"github.com/nucleus-os/nucleus/collider/internal/ninja"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
@@ -33,8 +34,11 @@ type Platform struct {
 	Archives     []string
 	// Runtime is the build's files a program that links Skia ships beside
 	// itself. The tree holds them in bin.
-	Runtime   []string
-	GN, Ninja acquire.Tool
+	Runtime []string
+	GN      acquire.Tool
+	// Ninja is the release that runs the build, or nil for a build that
+	// compiles Nucleus's fork from its gitlink first.
+	Ninja *acquire.Tool
 	// Arguments receives the real directories, which the compiler maps out
 	// of its outputs.
 	Arguments func(Directories) []string
@@ -96,7 +100,7 @@ var Linux = Platform{
 	},
 	Archives: append([]string{"libfreetype2.a"}, commonArchives...),
 	GN:       LinuxGN,
-	Ninja:    LinuxNinja,
+	Ninja:    &LinuxNinja,
 	// An application links these archives with its own toolchain, on a
 	// system whose start files may mark nothing.
 	Marked: true,
@@ -134,7 +138,7 @@ var MacOS = Platform{
 	},
 	Archives: commonArchives,
 	GN:       MacOSGN,
-	Ninja:    MacOSNinja,
+	Ninja:    &MacOSNinja,
 	Tools:    []string{"xcode"},
 	Arguments: func(directories Directories) []string {
 		// Skia asks xcrun for the SDK unless it is told, and names the
@@ -173,7 +177,7 @@ var Android = Platform{
 	},
 	Archives: append([]string{"libfreetype2.a"}, commonArchives...),
 	GN:       LinuxGN,
-	Ninja:    LinuxNinja,
+	Ninja:    &LinuxNinja,
 	// The NDK, and the Python that Skia's build scripts run under.
 	Environment: &linuxroot.AndroidNative,
 	NDK:         linuxroot.NDKRoot,
@@ -219,7 +223,6 @@ var Windows = Platform{
 	// Skia's Windows ICU maps its data from beside the program.
 	Runtime: []string{"icudtl.dat"},
 	GN:      WindowsGN,
-	Ninja:   WindowsNinja,
 	Python:  &WindowsPython,
 	Tools:   winroot.Tools,
 	Arguments: func(directories Directories) []string {
@@ -348,14 +351,19 @@ func Prebuilt(platform Platform) task.Task {
 		Outputs: []string{"tree"},
 		Tools:   platform.Tools,
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
-			sources, err := identity.GitSources(ctx, env.Workspace, []string{Gitlink})
+			sources, err := identity.GitSources(ctx, env.Workspace, platform.gitlinks())
 			if err != nil {
 				return identity.Inputs{}, err
 			}
 			if _, err := commit(sources); err != nil {
 				return identity.Inputs{}, err
 			}
-			tools := map[string]string{"gn": platform.GN.SHA256, "ninja": platform.Ninja.SHA256}
+			tools := map[string]string{"gn": platform.GN.SHA256}
+			if platform.Ninja != nil {
+				tools["ninja"] = platform.Ninja.SHA256
+			} else if _, err := ninja.Commit(sources); err != nil {
+				return identity.Inputs{}, err
+			}
 			if platform.Python != nil {
 				tools["python"] = platform.Python.SHA256
 			}
@@ -366,7 +374,7 @@ func Prebuilt(platform Platform) task.Task {
 			}, nil
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
-			sources, err := identity.GitSources(ctx, env.Workspace, []string{Gitlink})
+			sources, err := identity.GitSources(ctx, env.Workspace, platform.gitlinks())
 			if err != nil {
 				return nil, err
 			}
@@ -378,12 +386,27 @@ func Prebuilt(platform Platform) task.Task {
 			if err := StageSource(ctx, pinned, platform.Dependencies, source); err != nil {
 				return nil, fmt.Errorf("acquire Skia %s: %w", pinned, err)
 			}
-			gn, ninja := filepath.Join(directory, "bin", platform.GN.Member), filepath.Join(directory, "bin", platform.Ninja.Member)
+			gn := filepath.Join(directory, "bin", platform.GN.Member)
 			if err := platform.GN.Install(ctx, gn); err != nil {
 				return nil, fmt.Errorf("acquire GN: %w", err)
 			}
-			if err := platform.Ninja.Install(ctx, ninja); err != nil {
-				return nil, fmt.Errorf("acquire Ninja: %w", err)
+			// A build that compiles its Ninja stages the fork's sources here
+			// and compiles them in the build's own root, below.
+			var runner, runnerSource string
+			if platform.Ninja != nil {
+				runner = filepath.Join(directory, "bin", platform.Ninja.Member)
+				if err := platform.Ninja.Install(ctx, runner); err != nil {
+					return nil, fmt.Errorf("acquire Ninja: %w", err)
+				}
+			} else {
+				fork, err := ninja.Commit(sources)
+				if err != nil {
+					return nil, err
+				}
+				runner, runnerSource = filepath.Join(directory, "bin", ninja.Executable), filepath.Join(directory, "ninja")
+				if err := ninja.Stage(ctx, fork, runnerSource); err != nil {
+					return nil, fmt.Errorf("acquire Ninja %s: %w", fork, err)
+				}
 			}
 			directories := Directories{Source: source, Build: filepath.Join(directory, "out"), NDK: platform.NDK}
 			build := directories.Build
@@ -445,7 +468,7 @@ func Prebuilt(platform Platform) task.Task {
 				return process.Command{Path: path, Args: args, Dir: source, Env: variables, Isolated: root != nil, Root: root}
 			}
 			name := "skia.prebuilt." + platform.Name
-			err = env.Execute(ctx, []task.Action{
+			actions := []task.Action{
 				{
 					Name:    name + ".gn",
 					Command: command(gn, "gen", build, "--args="+strings.Join(platform.Arguments(directories), " ")),
@@ -454,9 +477,21 @@ func Prebuilt(platform Platform) task.Task {
 					Name:      name + ".ninja",
 					After:     []string{name + ".gn"},
 					Exclusive: true,
-					Command:   command(ninja, append([]string{"-C", build}, NinjaTargets...)...),
+					Command:   command(runner, append([]string{"-C", build}, NinjaTargets...)...),
 				},
-			})
+			}
+			if runnerSource != "" {
+				// clang-cl writes each object into the directory it runs in.
+				objects := filepath.Join(directory, "ninja-objects")
+				if err := os.MkdirAll(objects, 0755); err != nil {
+					return nil, err
+				}
+				compile := command(filepath.Join(directories.LLVM, "bin", "clang-cl.exe"), ninja.Arguments(runnerSource, runner)...)
+				compile.Dir = objects
+				actions = append(actions, task.Action{Name: name + ".ninja-runner", Command: compile})
+				actions[1].After = append(actions[1].After, name+".ninja-runner")
+			}
+			err = env.Execute(ctx, actions)
 			if err != nil {
 				return nil, err
 			}
@@ -491,6 +526,14 @@ func environment(directory string) []string {
 }
 
 // commit reads the Skia commit the checkout pins.
+// gitlinks are the pinned sources the platform's build reads.
+func (platform Platform) gitlinks() []string {
+	if platform.Ninja == nil {
+		return []string{Gitlink, ninja.Gitlink}
+	}
+	return []string{Gitlink}
+}
+
 func commit(sources []identity.Source) (string, error) {
 	for _, source := range sources {
 		if source.Path == Gitlink && source.Mode == "160000" {

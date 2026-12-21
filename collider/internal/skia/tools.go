@@ -37,13 +37,6 @@ var WindowsGN = acquire.Tool{
 	Member: "gn.exe",
 }
 
-// WindowsNinja is the same Ninja release for Windows.
-var WindowsNinja = acquire.Tool{
-	URL:    "https://github.com/ninja-build/ninja/releases/download/v1.13.1/ninja-win.zip",
-	SHA256: "26a40fa8595694dec2fad4911e62d29e10525d2133c9a4230b66397774ae25bf",
-	Member: "ninja.exe",
-}
-
 // WindowsPython runs the build's one script on Windows, the copy of ICU's
 // data beside the libraries: a Windows action's root shows the system's
 // programs and the role's trees, and neither holds a Python.
