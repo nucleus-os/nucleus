@@ -909,13 +909,36 @@ replacement wraps each again, so no window goes blank and no client
 commits again. Renderer textures are rasterized again from the retained
 tree, and every output repairs completely.
 
-A lost device is never replaced in place. Skia's device-lost report, a
-submission that fails on a lost context or a wait on the queue that
-finds it lost [stops the core](../../backends/skia/Sources/Renderer/render/RenderCoreBringup.swift)
+Skia's device-lost report, a submission that fails on a lost context or
+a wait on the queue that finds it lost [stops the core](../../backends/skia/Sources/Renderer/render/RenderCoreBringup.swift)
 once: it discards the recording, waits for the queue, withdraws each
 undecided offer, fails every copy and drops its frame driver, so it
-admits nothing more, then tells its owner. No client buffer the lost
-device held is released until the renderer is torn down.
+admits nothing more, then tells its owner. The compositor's
+[renderer](../../desktop/compositor/Sources/CompositorRendererLinux/CompositorRenderer.swift)
+then replaces the device in the same core, after the turn that found it
+lost. It creates a device on the same render node, which must sample
+the client layouts the lost one did, and keeps the scene, geometry,
+color spaces and lock. The presenter imports each display buffer again
+from the same GBM object, and the memory a display on another device
+reads as the destination of its copy, so every display keeps its
+framebuffer and shows its last frame until the next one. Each client
+surface shows again what it showed last: a buffer its client still holds
+is imported again with the same attachment, which keeps its release
+authority, and an image the client uploaded is transferred again in
+full from the staging it was uploaded through. No client commits again,
+and no output changes mode. Staging the lost device made takes no new
+client image: the Wayland display frees it once its reader lets go.
+Each output repairs completely. A device lost a fourth time within a
+minute, or one whose
+replacement fails, stays lost; the compositor then exits and the session
+starts it again. Until then no client buffer the lost device held is
+released.
+
+Vulkan leaves memory exported from a lost device undefined. The staging
+is host memory, which drivers keep across a reset, so an image read from
+it again is the one its client sent. The fixture that loses the device
+through Graphite's fault leaves the device's memory intact, so it shows
+replacement and restoration, not what a real loss leaves.
 
 Each [image queue](../../backends/skia/Sources/Renderer/render/ImageDecodeQueue.swift)
 reserves at most 256 generations and 512 MiB of logical input and raster

@@ -30,6 +30,13 @@ final class SyncFile: Sendable {
         return unsafe Glibc.poll(&poll, 1, 0) == 1
     }
 
+    /// Whether it signaled an error: the work it waited for failed.
+    var signaledError: Bool {
+        var snapshot = nucleus_drm_sync_file_snapshot()
+        return unsafe nucleus_drm_get_sync_file_snapshot(fileDescriptor, &snapshot) == 0
+            && snapshot.status < 0
+    }
+
     /// When it signaled, on `CLOCK_MONOTONIC`; nil before then.
     func signalTimestampNs() -> UInt64? {
         var snapshot = nucleus_drm_sync_file_snapshot()
@@ -74,7 +81,9 @@ final class SyncFile: Sendable {
 final class SlotDrawing {
     let slot: ScanoutSlot
     /// Carries each frame into the slot's `destination`; nil without one.
-    let copy: DmaBufImageCopy?
+    private(set) var copy: DmaBufImageCopy?
+    /// The slot's `destination` as the render device writes it.
+    private(set) var copyDestination: VkOwnedImageBox?
     /// Same-device submits leave the image in GENERAL before signaling KMS.
     var hasSubmitted = false
     /// Reusable only after a copy accepted the wait on this signal and
@@ -85,6 +94,24 @@ final class SlotDrawing {
         precondition((slot.destination == nil) == (copy == nil), "a destination needs its copy")
         self.slot = slot
         self.copy = copy
+        copyDestination = slot.destination?.owner
+    }
+
+    /// Draw through `device`, which replaced the lost device that drew what
+    /// the slot holds: its buffer and any destination are imported into
+    /// `device` and copied with it, and the next frame draws in full.
+    /// Returns false when `device` refuses either buffer or the copy.
+    func reimport(on device: VulkanDeviceLifetime) -> Bool {
+        hasSubmitted = false
+        copyWait = nil
+        guard slot.buffer.reimport(on: device) else { return false }
+        guard let destination = slot.destination else { return true }
+        guard let image = destination.imported(into: device),
+            let replacement = DmaBufImageCopy(device: device)
+        else { return false }
+        copyDestination = image
+        copy = replacement
+        return true
     }
 }
 
@@ -238,5 +265,17 @@ final class SlotDrawing {
             preconditionFailure("the slot belongs to another binding")
         }
         return drawing
+    }
+
+    /// Draw into the buffers through `device`, which replaced the lost
+    /// device that drew what they hold. Each buffer, and each one a frame is
+    /// copied into for another device, is imported anew and drawn in full,
+    /// and no frame waits for the lost device. Returns false when `device`
+    /// refuses a buffer or a copy.
+    func reimport(on device: VulkanDeviceLifetime) -> Bool {
+        recording = nil
+        waitingForSlot = false
+        finalPassHistory.invalidate()
+        return drawings.allSatisfy { $0.reimport(on: device) }
     }
 }

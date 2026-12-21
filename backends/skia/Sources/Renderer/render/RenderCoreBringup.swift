@@ -88,11 +88,40 @@ extension RenderCore {
         return false
     }
 
+    /// Carry the core over to `replacement`, a device brought up in place of
+    /// the one it lost. What the lost device retired is released, and the
+    /// rest goes with that device once its last user lets go. The content
+    /// it showed is the owner's to register again. Every output is drawn in
+    /// full next, as after a context replacement. Returns false, leaving the
+    /// core stopped, when Graphite cannot record on the replacement.
+    package func replaceLostDevice(with replacement: GPU) -> Bool {
+        precondition(isDeviceLost, "only a lost device is replaced")
+        guard
+            let driver = unsafe FrameDriver(
+                context: replacement.graphiteContext, resourceHost: resourceHost,
+                wakeSink: asyncRenderWakeSink)
+        else { return false }
+        // The lost device's queue was waited on, so nothing it was given runs.
+        for releaseID in gpu.releaseResources(completedThrough: .max) {
+            onSurfaceReleaseSync?(releaseID)
+        }
+        gpu = replacement
+        frameDriver = driver
+        #if os(Linux)
+        if backdropScratchRequested { prepareBackdropScratch() }
+        #endif
+        pipelineWarmup = unsafe PipelineWarmup(context: driver.context)
+        outputsNeedingInitialFrame.formUnion(outputTargets.keys)
+        isDeviceLost = false
+        NucleusLogger(subsystem: "render-bringup").info("render device replaced")
+        return true
+    }
+
     /// Stop every use of a lost device. The frame being recorded is
     /// discarded, the queue is waited on, undecided offers are withdrawn and
-    /// every copy fails. The frame driver goes, so nothing is admitted
-    /// afterward. Client content stays with the device until the owner tears
-    /// the renderer down: no client buffer is released here.
+    /// every copy fails. The frame driver goes, so nothing is admitted until
+    /// the owner replaces the device. Client content stays with the lost
+    /// device: no client buffer is released here.
     func loseDevice() {
         guard !isDeviceLost else { return }
         isDeviceLost = true

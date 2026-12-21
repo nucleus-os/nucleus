@@ -38,6 +38,9 @@ protocol RendererPresenter: AnyObject {
     /// The client destroyed the buffer `identity` and nothing reads it: drop
     /// what was kept to scan it out.
     func clientBufferDestroyed(_ identity: AnyObject)
+    /// A device replaced the lost one: draw through it from the next frame.
+    /// Returns false when the outputs cannot be drawn through it.
+    func deviceReplaced() -> Bool
 }
 
 /// One commit's release authority. Each independent reader holds this
@@ -105,17 +108,36 @@ package struct RenderDeviceIdentity: Sendable {
     /// The render node of the renderer's GPU.
     let device: DrmDeviceLifetime
     package let identity: RenderDeviceIdentity
+    /// Whether the device validates every call, as its replacements do.
+    private let enableValidation: Bool
     /// Hears once that the GPU stopped finishing copies and reads. The
     /// renderer failed those waiting and refuses new ones from then on.
     package var onCaptureStall: (() -> Void)?
-    /// Hears once that the GPU device is lost, from inside the work that
-    /// found it. The renderer stopped using the device, failed every copy
-    /// and admits no frame from then on.
-    package var onDeviceLost: (() -> Void)? {
-        get { core.onDeviceLost }
-        set { core.onDeviceLost = newValue }
-    }
+    /// Hears once that the GPU device is lost and is not replaced: the device
+    /// was lost too often, or its replacement failed. The renderer stopped
+    /// using it, failed every copy and admits no frame from then on.
+    package var onDeviceLost: (() -> Void)?
     weak var presenter: (any RendererPresenter)?
+
+    /// A device lost this many times within `replacementWindow` is not
+    /// replaced again.
+    static let maximumReplacements = 3
+    static let replacementWindow: Duration = .seconds(60)
+    /// When the recent replacements of a lost device began, oldest first.
+    private var replacements: [ContinuousClock.Instant] = []
+    /// Whether a lost device was left unreplaced.
+    private var stopped = false
+
+    /// What a client surface shows, kept so a device replacing a lost one
+    /// shows it again: a buffer with the attachment that keeps its release
+    /// authority and the fence its client signals when done drawing, or the
+    /// newest upload, whose staging holds the whole image.
+    private enum ShownContent {
+        case buffer(ImportedClientBuffer, ClientAttachment, acquire: SyncFile?)
+        case upload(ClientUpload, content: UInt64)
+    }
+    /// By client surface.
+    private var shownContents: [UInt64: ShownContent] = [:]
 
     /// Adjust the colors `outputID` shows, from its next frame.
     package func setColorAdjustment(_ adjustment: OutputColorAdjustment, outputID: UInt64) {
@@ -128,10 +150,12 @@ package struct RenderDeviceIdentity: Sendable {
     package var clientUploadStats: RenderCoreClientUploadStats { core.clientUploadStats }
 
     private init(
-        core: RenderCore<VulkanRenderGPU>, device: DrmDeviceLifetime, nodeID: UInt64
+        core: RenderCore<VulkanRenderGPU>, device: DrmDeviceLifetime, nodeID: UInt64,
+        enableValidation: Bool
     ) {
         self.core = core
         self.device = device
+        self.enableValidation = enableValidation
         identity = RenderDeviceIdentity(
             nodeID: nodeID, sampledFormats: core.dmabufSupportedFormats(),
             description: String(describing: core.gpu.deviceIdentity))
@@ -161,11 +185,33 @@ package struct RenderDeviceIdentity: Sendable {
         guard unsafe fstat(device.fileDescriptor, &deviceStat) == 0
         else { return nil }
         let deviceID = UInt64(deviceStat.st_rdev)
-        let targetMajor = Int64(((deviceID >> 8) & 0xfff) | ((deviceID >> 32) & ~0xfff))
-        let targetMinor = Int64((deviceID & 0xff) | ((deviceID >> 12) & ~0xff))
+        let node = majorMinor(deviceID)
         rendererDrmLog.info(
-            "selecting Vulkan device matching DRM node \(targetMajor):\(targetMinor) "
+            "selecting Vulkan device matching DRM node \(node.major):\(node.minor) "
                 + "validation=\(enableValidation)")
+        guard let bootstrap = bootstrap(enableValidation: enableValidation) else { return nil }
+        guard
+            let core = RenderCore<VulkanRenderGPU>.create(
+                bootstrap: bootstrap, qualification: qualification(matching: deviceID),
+                resourceHost: resourceHost, asyncRenderWakeSink: asyncRenderWakeSink)
+        else {
+            rendererDrmLog.error("no Vulkan device matched the selected DRM node")
+            return nil
+        }
+        core.prepareBackdropScratch()
+        return CompositorRenderer(
+            core: core, device: device, nodeID: deviceID, enableValidation: enableValidation)
+    }
+
+    /// The node `deviceID` as its major and minor numbers.
+    private static func majorMinor(_ deviceID: UInt64) -> (major: Int64, minor: Int64) {
+        (
+            Int64(((deviceID >> 8) & 0xfff) | ((deviceID >> 32) & ~0xfff)),
+            Int64((deviceID & 0xff) | ((deviceID >> 12) & ~0xff))
+        )
+    }
+
+    private static func bootstrap(enableValidation: Bool) -> VulkanBootstrap? {
         guard
             let bootstrap = VulkanBootstrap.create(
                 applicationName: "Nucleus Compositor", pipelineCache: .user(),
@@ -175,33 +221,100 @@ package struct RenderDeviceIdentity: Sendable {
             rendererDrmLog.error("Vulkan instance bootstrap failed validation=\(enableValidation)")
             return nil
         }
-        guard
-            let core = unsafe RenderCore<VulkanRenderGPU>.create(
-                bootstrap: bootstrap,
-                qualification: .platformProbe { getProperties, physicalDevice, _ in
-                    let drm = unsafe vulkanDRMProperties(physicalDevice, query: getProperties)
-                    let hasPrimary = unsafe drm.hasPrimary != 0
-                    let hasRender = unsafe drm.hasRender != 0
-                    let primary = unsafe (drm.primaryMajor, drm.primaryMinor)
-                    let render = unsafe (drm.renderMajor, drm.renderMinor)
-                    let matches =
-                        (hasPrimary && primary == (targetMajor, targetMinor))
-                        || (hasRender && render == (targetMajor, targetMinor))
-                    rendererDrmLog.debug(
-                        "Vulkan candidate primary="
-                            + "\(hasPrimary ? "\(primary.0):\(primary.1)" : "none") "
-                            + "render=\(hasRender ? "\(render.0):\(render.1)" : "none") "
-                            + "match=\(matches)")
-                    return matches
-                },
-                resourceHost: resourceHost,
-                asyncRenderWakeSink: asyncRenderWakeSink)
-        else {
-            rendererDrmLog.error("no Vulkan device matched the selected DRM node")
-            return nil
+        return bootstrap
+    }
+
+    /// Admits the Vulkan device of the DRM node `deviceID`.
+    private static func qualification(
+        matching deviceID: UInt64
+    ) -> VulkanPresentationQualification {
+        let target = majorMinor(deviceID)
+        return unsafe .platformProbe { getProperties, physicalDevice, _ in
+            let drm = unsafe vulkanDRMProperties(physicalDevice, query: getProperties)
+            let hasPrimary = unsafe drm.hasPrimary != 0
+            let hasRender = unsafe drm.hasRender != 0
+            let primary = unsafe (drm.primaryMajor, drm.primaryMinor)
+            let render = unsafe (drm.renderMajor, drm.renderMinor)
+            let matches =
+                (hasPrimary && primary == (target.major, target.minor))
+                || (hasRender && render == (target.major, target.minor))
+            rendererDrmLog.debug(
+                "Vulkan candidate primary="
+                    + "\(hasPrimary ? "\(primary.0):\(primary.1)" : "none") "
+                    + "render=\(hasRender ? "\(render.0):\(render.1)" : "none") "
+                    + "match=\(matches)")
+            return matches
         }
-        core.prepareBackdropScratch()
-        return CompositorRenderer(core: core, device: device, nodeID: deviceID)
+    }
+
+    // MARK: Device loss
+
+    /// Replace the device if it was lost. A new device on the same node
+    /// takes its place, every client surface shows its content again and the
+    /// presenter draws through the new device: no client commits again, and
+    /// every attachment keeps its release authority. A device lost more than
+    /// `maximumReplacements` times within `replacementWindow`, or one whose
+    /// replacement fails, stays lost, and `onDeviceLost` hears of it. Either
+    /// way, staging the lost device made takes no new client image.
+    package func recoverIfLost() {
+        guard core.isDeviceLost, !stopped else { return }
+        core.gpu.device.markLost()
+        let now = ContinuousClock.now
+        replacements.removeAll { $0.duration(to: now) > Self.replacementWindow }
+        guard replacements.count < Self.maximumReplacements else {
+            return stop("render device lost \(replacements.count + 1) times within a minute")
+        }
+        replacements.append(now)
+        guard replaceDevice() else { return stop("render device could not be replaced") }
+    }
+
+    private func replaceDevice() -> Bool {
+        let zone = Trace.beginZone("renderer.device_replacement")
+        defer { zone.end() }
+        guard let bootstrap = Self.bootstrap(enableValidation: enableValidation),
+            core.replaceLostDevice(
+                bootstrap: bootstrap, qualification: Self.qualification(matching: identity.nodeID))
+        else { return false }
+        // Clients chose their buffers' layouts from what the lost device
+        // sampled.
+        let sampled = core.dmabufSupportedFormats()
+        guard sampled.count == identity.sampledFormats.count,
+            sampled.allSatisfy(identity.sampledFormats.contains)
+        else {
+            rendererDrmLog.error("the replacement device samples other client layouts")
+            return false
+        }
+        for (clientSurfaceID, content) in shownContents {
+            restore(content, of: clientSurfaceID)
+        }
+        return presenter?.deviceReplaced() ?? true
+    }
+
+    /// Show `content` on the replacement device. Content that cannot be
+    /// shown leaves its surface empty until its client commits again.
+    private func restore(_ content: ShownContent, of clientSurfaceID: UInt64) {
+        switch content {
+        case .buffer(let buffer, let attachment, let acquire):
+            // A fence that signaled an error leaves the buffer half drawn.
+            guard acquire?.signaledError != true,
+                importSurfaceDmabuf(
+                    buffer, attachment: attachment, acquireFence: acquire?.fileDescriptor)
+            else {
+                rendererDrmLog.error(
+                    "surface \(clientSurfaceID): its buffer could not be shown again")
+                releaseSurfaceTexture(clientSurfaceID: clientSurfaceID)
+                return
+            }
+        case .upload(let upload, let content):
+            core.registerClientUpload(
+                clientSurfaceID: clientSurfaceID, upload: upload.everyRow, content: content)
+        }
+    }
+
+    private func stop(_ reason: String) {
+        stopped = true
+        rendererDrmLog.error("\(reason); stopping")
+        onDeviceLost.take()?()
     }
 
     // MARK: Client buffers
@@ -243,8 +356,14 @@ package struct RenderDeviceIdentity: Sendable {
                 contentGeneration: core.freshContentGeneration(), acquireFenceFd: consumed,
                 retaining: attachment, bufferIdentity: buffer.identity, client: buffer.client,
                 content: buffer.content)
-        else { return false }
+        else {
+            // The device that replaces a lost one shows it.
+            guard core.isDeviceLost, !stopped else { return false }
+            shownContents[id] = .buffer(buffer, attachment, acquire: acquire)
+            return true
+        }
         pendingClientAcquires[id] = acquire
+        shownContents[id] = .buffer(buffer, attachment, acquire: acquire)
         if let acquire {
             presenter?.clientBufferImported(
                 buffer, attachment: attachment, acquireFence: acquire)
@@ -269,6 +388,7 @@ package struct RenderDeviceIdentity: Sendable {
         clientSurfaceID: UInt64, upload: ClientUpload, content: UInt64
     ) {
         pendingClientAcquires[clientSurfaceID] = nil
+        shownContents[clientSurfaceID] = .upload(upload, content: content)
         presenter?.clientBufferReleased(clientSurfaceID)
         core.registerClientUpload(
             clientSurfaceID: clientSurfaceID, upload: upload, content: content)
@@ -287,6 +407,7 @@ package struct RenderDeviceIdentity: Sendable {
 
     package func releaseSurfaceTexture(clientSurfaceID: UInt64) {
         pendingClientAcquires[clientSurfaceID] = nil
+        shownContents[clientSurfaceID] = nil
         presenter?.clientBufferReleased(clientSurfaceID)
         core.releaseSurfaceTexture(clientSurfaceID: clientSurfaceID)
     }
@@ -423,6 +544,7 @@ package struct RenderDeviceIdentity: Sendable {
             traceClientImportResidency()
         }
         if core.captureWorkStalled { onCaptureStall.take()?() }
+        recoverIfLost()
     }
 
     // MARK: Client imports

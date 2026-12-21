@@ -37,7 +37,8 @@ import Tracy
     package let resourceHost: SwiftResourceHost
 
     /// The device, queue, and Graphite context, and every GPU-API resource.
-    package let gpu: GPU
+    /// A replacement takes the place of a device that was lost.
+    package internal(set) var gpu: GPU
     let asyncRenderWakeSink: any AsyncRenderWakeSink
 
     var context: nucleus.skia.GraphiteContext { unsafe gpu.graphiteContext }
@@ -169,10 +170,10 @@ import Tracy
     package var onSurfaceReleaseSync: ((UInt64) -> Void)?
 
     /// Whether the render device is lost. The core then admits no work, and
-    /// stays so until its owner replaces the renderer.
+    /// stays so until its owner replaces the device.
     package internal(set) var isDeviceLost = false
-    /// Called once, on the core's owner, when the core finds its device
-    /// lost and has stopped using it.
+    /// Called on the core's owner once for each device the core finds lost,
+    /// after it stopped using it.
     package var onDeviceLost: (() -> Void)?
 
     /// Session-lock composition, per output. `nil` is the normal unlocked path. When

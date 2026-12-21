@@ -6,13 +6,15 @@ internal import DmaBufLayout
 // LIFETIME: the buffer object retains its GBM device, and the image retains
 // its Vulkan device; the image imports a dma-buf the buffer exported, so
 // neither depends on the other being alive. A framebuffer over the buffer
-// retains it.
+// retains it. A device that replaces a lost one imports the buffer anew,
+// and the lost device's image goes.
 
 #if canImport(Glibc)
 import Drm
 import Glibc
 #endif
 import CompositorDrmC
+internal import NucleusSynchronization
 internal import Renderer
 internal import RendererVulkan
 internal import Vulkan
@@ -34,7 +36,10 @@ package struct GbmPlaneLayout: Equatable, Sendable {
 /// A GBM buffer object and the Vulkan image imported from it.
 @safe final class ScanoutBuffer: Sendable {
     let buffer: GbmBuffer
-    let image: VkOwnedImageBox
+    /// The buffer as the render device imported it. Only that device's
+    /// thread draws into it, and replaces it between frames.
+    private let imported: Lock<VkOwnedImageBox>
+    var image: VkOwnedImageBox { imported.withLock { $0 } }
     var imageHandle: VkBorrowed<VK.Image> { image.borrowed }
     let width: UInt32
     let height: UInt32
@@ -50,7 +55,7 @@ package struct GbmPlaneLayout: Equatable, Sendable {
         drmFormat: UInt32, modifier: UInt64, planes: [GbmPlaneLayout], keptDmaBufFd: Int32
     ) {
         self.buffer = buffer
-        self.image = VkOwnedImageBox(consuming: image)
+        imported = Lock(VkOwnedImageBox(consuming: image))
         self.width = width
         self.height = height
         self.drmFormat = drmFormat
@@ -61,6 +66,36 @@ package struct GbmPlaneLayout: Equatable, Sendable {
 
     deinit {
         if keptDmaBufFd >= 0 { close(keptDmaBufFd) }
+    }
+
+    /// Import the buffer into `device`, which replaced the lost device that
+    /// drew into it, in place of that device's import. A framebuffer over
+    /// the buffer keeps scanning it out meanwhile. Returns false, keeping
+    /// the old import, when `device` refuses the buffer.
+    func reimport(on device: VulkanDeviceLifetime) -> Bool {
+        let exportedFd = unsafe gbm_bo_get_fd(buffer.handle)
+        guard exportedFd >= 0 else {
+            rendererDrmLog.error("gbm_bo_get_fd failed errno=\(rendererErrno())")
+            return false
+        }
+        // The importer closes the descriptor on every path.
+        guard
+            let image = importDmaBufImage(
+                device: device,
+                descriptor: DmaBufImageDescriptor(
+                    fd: exportedFd, width: width, height: height, drmFormat: drmFormat,
+                    modifier: modifier,
+                    planes: planes.map {
+                        DmaBufPlane(offset: UInt64($0.offset), rowPitch: UInt64($0.stride))
+                    },
+                    use: .renderTarget))
+        else {
+            rendererDrmLog.error("Vulkan DMA-BUF reimport failed modifier=\(modifier)")
+            return false
+        }
+        let replacement = VkOwnedImageBox(consuming: image)
+        imported.withLock { $0 = replacement }
+        return true
     }
 
     /// A KMS framebuffer on the device that allocated this buffer, over its

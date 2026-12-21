@@ -12,6 +12,10 @@ package protocol ClientStaging: AnyObject, Sendable {
     /// The storage's file descriptor, which the storage keeps open.
     var descriptor: Int32 { get }
     var byteCount: Int { get }
+    /// Whether the backend takes no new image in this storage, as once the
+    /// device that made it was lost. A producer stages nothing more in it
+    /// and lets it go. Any thread reads it, and it never reverts.
+    var isRetired: Bool { get }
 }
 
 /// What became of an upload. A producer names each upload's rows against an
@@ -45,12 +49,14 @@ package struct ClientUpload: Sendable {
     package let height: Int32
     package let stride: Int
     package let opaque: Bool
-    /// The rows to transfer, which the staging holds: those that differ
-    /// from an image the surface's texture already holds. Nil transfers
-    /// every row.
-    package let rows: [Range<Int>]?
-    /// Kept alive until the transfer that reads the staging completes, or
-    /// until the upload is dropped. Its owner reuses the staging after that.
+    /// The rows to transfer: those that differ from an image the surface's
+    /// texture already holds. Nil transfers every row. The staging holds
+    /// the whole image either way.
+    package private(set) var rows: [Range<Int>]?
+    /// Kept alive while the renderer may read the staging: until the
+    /// transfer that reads it completes, and while the image is the
+    /// surface's newest, which a device replacing a lost one uploads again.
+    /// Its owner reuses the staging after that.
     package let lease: (any AnyObject & Sendable)?
     package let receipt: ClientUploadReceipt
 
@@ -82,6 +88,14 @@ package struct ClientUpload: Sendable {
         self.rows = rows
         self.lease = lease
         self.receipt = receipt
+    }
+
+    /// The same image as an upload of every row, for a texture that holds
+    /// none of it. It keeps the lease and the receipt.
+    package var everyRow: ClientUpload {
+        var whole = self
+        whole.rows = nil
+        return whole
     }
 
     /// The bytes the transfer reads.

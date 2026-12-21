@@ -168,7 +168,7 @@ package import VulkanC
     /// A memory type among `allowed` for the selected memory class: device-local, or
     /// host-cached system memory, then any system memory. Falls back to the
     /// first allowed.
-    private static func memoryTypeIndex(
+    package static func memoryTypeIndex(
         device: VulkanDeviceLifetime, allowed: UInt32, hostCached preferHost: Bool
     ) -> UInt32? {
         guard allowed != 0,

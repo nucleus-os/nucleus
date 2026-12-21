@@ -105,6 +105,7 @@ internal import VulkanC
             if swapchains[request.outputID]?.generation == request.generation {
                 renderer.setColorAdjustment(colorAdjustment, outputID: request.outputID)
             }
+            defer { renderer.recoverIfLost() }
             return draw(request, adopted: publication, composing: false)
         }
     }
@@ -115,7 +116,10 @@ internal import VulkanC
     func compose(
         _ request: ScanoutFrameRequest, of publication: ScenePublication
     ) -> ScanoutDrawing {
-        tracing(request) { draw(request, adopted: publication, composing: true) }
+        tracing(request) {
+            defer { renderer.recoverIfLost() }
+            return draw(request, adopted: publication, composing: true)
+        }
     }
 
     private func draw(
@@ -481,11 +485,11 @@ internal import VulkanC
         framesAwaitingGpuCompletion.append(frame)
         plotFramesAwaitingGpu()
         var copied = true
-        if let destination = slot.destination, let copy = frame.drawing.copy,
+        if let destination = frame.drawing.copyDestination, let copy = frame.drawing.copy,
             let wait = frame.copyWait
         {
             let submission = copy.submit(
-                source: slot.buffer.image, destination: destination.owner,
+                source: slot.buffer.image, destination: destination,
                 width: UInt32(swapchain.width), height: UInt32(swapchain.height),
                 waitingOn: wait, signal: sync.completion)
             sync.copy = submission.map { (copy, $0) }
@@ -773,4 +777,24 @@ extension ScanoutRenderer: RendererPresenter {
     /// Displays still showing the buffer keep its framebuffer until they
     /// replace it.
     func clientBufferDestroyed(_ identity: AnyObject) { framebuffers.release(identity) }
+
+    /// Every output's buffers are imported into the replacement device and
+    /// drawn in full, while the displays keep showing what they show. The
+    /// lost device's queue was waited on, so none of its frames writes a
+    /// buffer any more; an output that waited for one takes frames again.
+    func deviceReplaced() -> Bool {
+        framesAwaitingGpuCompletion.removeAll()
+        plotFramesAwaitingGpu()
+        let device = core.gpu.device
+        let waiting = swapchains.values.filter(\.waitingForSlot)
+        for swapchain in Array(swapchains.values) + Array(prepared.values) {
+            guard swapchain.reimport(on: device) else {
+                rendererDrmLog.error(
+                    "output \(swapchain.outputID): its buffers could not be imported anew")
+                return false
+            }
+        }
+        for swapchain in waiting { onBufferReady?(swapchain.outputID, swapchain.generation) }
+        return true
+    }
 }

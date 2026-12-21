@@ -32,6 +32,8 @@ import VulkanC
 
     var buffer: VkBuffer { unsafe storage.handle.raw }
 
+    var isRetired: Bool { device.isLost }
+
     private init(
         byteCount: Int, descriptor: Int32, storage: consuming VkOwned<VK.Buffer>,
         device: VulkanDeviceLifetime
@@ -114,6 +116,28 @@ import VulkanC
             })
         return ClientStagingBuffer(
             byteCount: byteCount, descriptor: fd, storage: owned, device: device)
+    }
+
+    /// Storage of `device` holding a copy of `source`: storage another
+    /// device made, which `device` inherits from the device it replaced.
+    /// Nil when either cannot be mapped or `device` refuses the storage.
+    static func copy(of source: any ClientStaging, device: VulkanDeviceLifetime)
+        -> ClientStagingBuffer?
+    {
+        let count = source.byteCount
+        guard let copied = allocate(device: device, byteCount: count),
+            let from = unsafe mmap(nil, count, PROT_READ, MAP_SHARED, source.descriptor, 0),
+            unsafe from != MAP_FAILED
+        else { return nil }
+        defer { _ = unsafe munmap(from, count) }
+        guard
+            let to = unsafe mmap(
+                nil, count, PROT_READ | PROT_WRITE, MAP_SHARED, copied.descriptor, 0),
+            unsafe to != MAP_FAILED
+        else { return nil }
+        defer { _ = unsafe munmap(to, count) }
+        unsafe to.copyMemory(from: from, byteCount: count)
+        return copied
     }
 }
 
@@ -317,12 +341,21 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
     /// new texture; the one it replaces retires at `previousRetirementSerial`.
     /// Returns nil when the upload carries rows alone and no texture holds
     /// their image, or when Vulkan refuses a texture; nothing is then staged.
+    /// Storage another device made, which this device inherits from a lost
+    /// one, is copied into storage of this device first.
     func stage(
         _ upload: ClientUpload, forClientSurface clientSurfaceID: UInt64,
         recorder: nucleus.skia.Recorder, retiringPreviousAt previousRetirementSerial: UInt64
     ) -> nucleus.skia.Image? {
-        guard !lost, let staging = upload.staging as? ClientStagingBuffer, staging.device === device
-        else { return nil }
+        guard !lost else { return nil }
+        let staging: ClientStagingBuffer
+        if let own = upload.staging as? ClientStagingBuffer, own.device === device {
+            staging = own
+        } else {
+            guard let copied = ClientStagingBuffer.copy(of: upload.staging, device: device)
+            else { return nil }
+            staging = copied
+        }
         let staged = batch.last { $0.clientSurfaceID == clientSurfaceID }?.texture
         var texture = staged ?? textures[clientSurfaceID]
         if let existing = texture,

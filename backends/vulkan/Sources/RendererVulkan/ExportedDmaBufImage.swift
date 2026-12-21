@@ -1,5 +1,6 @@
 // Linear transfer destination for a display on another device.
 #if os(Linux)
+import Glibc
 import NucleusDiagnostics
 package import DmaBufLayout
 package import Vulkan
@@ -53,6 +54,23 @@ internal import VulkanC
         else { return nil }
         return ExportedDmaBufImage(
             image: image, width: width, height: height, drmFormat: drmFormat)
+    }
+
+    /// The same memory as a copy destination of `device`, which replaced the
+    /// device that exported it; nil when `device` refuses it. The exporting
+    /// device keeps the memory, and the display device keeps reading it.
+    package func imported(into device: VulkanDeviceLifetime) -> VkOwnedImageBox? {
+        let descriptor = dup(fileDescriptor)
+        guard descriptor >= 0 else { return nil }
+        // The importer closes the descriptor on every path.
+        guard
+            let image = importDmaBufImage(
+                device: device,
+                descriptor: DmaBufImageDescriptor(
+                    fd: descriptor, width: width, height: height, drmFormat: drmFormat,
+                    modifier: modifier, planes: planes, use: .copyDestination))
+        else { return nil }
+        return VkOwnedImageBox(consuming: image)
     }
 }
 #endif

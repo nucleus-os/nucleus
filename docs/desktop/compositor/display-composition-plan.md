@@ -9,7 +9,8 @@ its KMS framebuffer while it lives, and allocation feedback follows
 lasting facts. Its checks on a driver that scans out client buffers
 stay open in [hardware qualification](compositor-hardware-qualification.md#display-composition-scenarios).
 Phase 3 has started: windows keep their content when a Graphite
-context is replaced on a healthy device.
+context is replaced on a healthy device and when the render device is
+lost and replaced in the same process.
 Finish each [hardware control](compositor-hardware-qualification.md#presentation-failure-cases)
 before the phase here that changes its path.
 Complete Phase 3 here at the end of Phase 3 of [render concurrency](../../graphics/render-concurrency-and-presentation-pipeline-plan.md).
@@ -287,13 +288,29 @@ image, the held buffer is never imported again, the device's client
 imports are the same after each cycle, the held attachment ends once
 and validation reports nothing. A lost device is told apart from a
 failed context: Skia's device-lost report, a submission that fails on a
-lost context and a lost wait each stop the core once. The fixture loses
-the device through the context's fault at a frame carrying a copy: the
-frame is not offered, the copy fails, the loss is reported once,
-nothing is admitted afterward, and the held buffer stays with the lost
-device until teardown ends its attachment once. Rebuilding the device,
-retained SHM sources, the lock and capture rules and the session-level
-gate remain.
+lost context and a lost wait each stop the core once. The compositor's
+renderer then replaces the device in the same core: a new device on the
+same node, which must sample the same client layouts, takes over the
+scene, the presenter imports every display buffer again from the memory
+the display reads, so no framebuffer changes, and each client surface
+shows again what it showed last. A held buffer is imported again with
+its attachment, and an uploaded image is transferred again from the
+staging the Wayland display still retains for it, so no client commits
+again. Staging the lost device made takes no new image, and the Wayland
+display frees it once its reader lets go. The fixture loses the device
+three times, for an output whose display scans out the render buffers
+and for one on another device that reads copies: each lost frame is not
+offered and its copy fails, every frame afterward shows both idle
+windows as their clients sent them and the animated window's newest
+image, also in the memory the other device reads, the held buffer is
+imported once per device, its attachment ends once when its client lets
+go, and validation reports nothing on any device. A fourth loss within a
+minute stops the renderer: the loss is reported once, nothing is
+admitted afterward and the held buffer stays with the lost device until
+teardown. Vulkan leaves memory exported from a lost device undefined;
+the staging is host memory, which drivers keep across a reset, but the
+fixture's loss leaves the device's memory intact, so a real loss remains
+unshown. The lock and capture rules and the session-level gate remain.
 
 1. Stop admission to the failed generation. Cancel unsubmitted work,
    invalidate dependent offers and quarantine accepted uses. Fail pending

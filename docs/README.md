@@ -127,7 +127,8 @@ verification below.
    physical display [timed it](graphics/render-benchmarking.md#client-imports)
    against Phase 1. Display composition Phase 3 finishes this phase. In it,
    windows already keep their content when a Graphite context is replaced
-   on a healthy device. Device loss and the session gate remain.
+   on a healthy device and when a lost render device is replaced in the
+   same process. The lock and capture rules and the session gate remain.
    The [application stages](graphics/render-concurrency-and-presentation-pipeline-plan.md#platform-clocks-and-application-connections)
    moved presentation off the UI thread on Linux, macOS and Android.
    Complete Android device qualification and the combined owner checks.

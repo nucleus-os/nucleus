@@ -36,6 +36,22 @@ extension RenderCore where GPU == VulkanRenderGPU {
         return core
     }
 
+    /// Bring up the device `qualification` admits on `bootstrap`'s instance
+    /// in place of the one the core lost, carry the core over to it, then
+    /// finalize the bootstrap. Returns false, leaving the core stopped, when
+    /// no device comes up.
+    package func replaceLostDevice(
+        bootstrap: VulkanBootstrap, qualification: VulkanPresentationQualification
+    ) -> Bool {
+        guard
+            let replacement = VulkanRenderGPU.create(
+                bootstrap: bootstrap, qualification: qualification),
+            replaceLostDevice(with: replacement)
+        else { return false }
+        bootstrap.finalized = true
+        return true
+    }
+
     #if os(Linux)
     // MARK: - Client DMA-BUFs
 

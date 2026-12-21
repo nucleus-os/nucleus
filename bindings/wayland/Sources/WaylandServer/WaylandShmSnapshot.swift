@@ -11,6 +11,10 @@ import WaylandSocketC
 @MainActor
 package protocol WaylandShmStorage: AnyObject, Sendable {
     var descriptor: Int32 { get }
+    /// Whether the supplier takes no new snapshot in this memory, as once
+    /// whatever reads it was replaced. The display copies nothing more into
+    /// it and frees it once its last reader lets go. It never reverts.
+    var isRetired: Bool { get }
 }
 
 /// The worker owns the only write until posting its completion. The actor
@@ -209,6 +213,13 @@ final class ShmSnapshotCache {
         while let slot = idle.popLast() { retire(slot) }
     }
 
+    /// Set aside idle memory its supplier takes no new snapshot in.
+    private func discardRetiredIdle() {
+        for index in idle.indices.reversed() where idle[index].memory?.isRetired == true {
+            retire(idle.remove(at: index))
+        }
+    }
+
     isolated deinit { stop() }
 
     /// Hand every idle slot back, and each other once its reader lets go.
@@ -281,6 +292,7 @@ final class ShmSnapshotCache {
         _ need: ShmStorageNeed, for accounts: WaylandAccounts, mayTakeCredit: Bool = true
     ) -> ShmStorageAdmission {
         guard !stopped, !accounts.disconnected else { return .refused }
+        discardRetiredIdle()
         let bytes: Int
         let slots: Int
         switch need {
@@ -389,7 +401,7 @@ final class ShmSnapshotCache {
             handBack()
             return
         }
-        if slot.accounts.disconnected {
+        if slot.accounts.disconnected || slot.memory?.isRetired == true {
             retire(slot)
             return
         }

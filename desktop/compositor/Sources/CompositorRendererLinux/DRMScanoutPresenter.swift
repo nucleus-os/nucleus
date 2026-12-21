@@ -534,7 +534,11 @@ struct AttachedOutput {
 }
 
 extension DRMScanoutPresenter: RendererRequestQueue {
+    /// A request that finds the device lost has it replaced before the next.
     package func post(_ request: @escaping @Sendable (CompositorRenderer) -> Void) {
-        renderer.post { request($0.renderer) }
+        renderer.post {
+            request($0.renderer)
+            $0.renderer.recoverIfLost()
+        }
     }
 }

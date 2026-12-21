@@ -154,6 +154,7 @@ internal import VulkanC
         var report: OutputFrameReport?
         core.renderReady(backend: self, outputs: [id], adopted: publication) { report = $0 }
         guard let report else { preconditionFailure("each output asked for has a report") }
+        renderer.recoverIfLost()
         return (report, contributions)
     }
 
@@ -229,11 +230,25 @@ extension OffscreenPresenter: RendererPresenter {
     func clientBufferReleased(_ clientSurfaceID: UInt64) {}
 
     func clientBufferDestroyed(_ identity: AnyObject) {}
+
+    /// Each target is imported into the replacement device and drawn in full.
+    func deviceReplaced() -> Bool {
+        let device = core.gpu.device
+        for (outputID, target) in targets where !target.reimport(on: device) {
+            rendererDrmLog.error(
+                "virtual output \(outputID): its target could not be imported anew")
+            return false
+        }
+        forced.formUnion(targets.keys)
+        return true
+    }
 }
 
-/// Virtual outputs draw where their backend runs, so a request runs at once.
+/// Virtual outputs draw where their backend runs, so a request runs at once,
+/// and one that finds the device lost has it replaced before returning.
 extension OffscreenPresenter: RendererRequestQueue {
     package func post(_ request: @escaping @Sendable (CompositorRenderer) -> Void) {
         request(renderer)
+        renderer.recoverIfLost()
     }
 }

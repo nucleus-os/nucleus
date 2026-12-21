@@ -120,6 +120,14 @@ package final class VulkanDeviceGeneration: Sendable {
     package let graphicsQueue: VK.Queue
     package let graphicsQueueFamily: UInt32
     private let destroy: PFN_vkDestroyDevice
+    private let lost = Atomic(false)
+
+    /// Whether the device's owner found it lost. Any thread reads it, and it
+    /// never reverts.
+    package var isLost: Bool { lost.load(ordering: .acquiring) }
+
+    /// Record that the device is lost, for whoever holds one of its children.
+    package func markLost() { lost.store(true, ordering: .releasing) }
 
     /// Takes ownership of `handle`, created on `physicalDevice` of `instance`
     /// with `graphicsQueue` in `graphicsQueueFamily`.
