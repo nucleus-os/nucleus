@@ -61,6 +61,8 @@ type Module struct {
 	Cxx bool
 	// SwiftDefines are Swift compilation conditions for its own sources.
 	SwiftDefines []Setting
+	// AndroidEntry names the consumer App type registered in the Android library.
+	AndroidEntry string
 	// Flags are additional arguments to the module's compiler (swiftc or Clang).
 	Flags []string
 	// Defines are C and C++ preprocessor definitions for its own sources.

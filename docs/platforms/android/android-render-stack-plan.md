@@ -42,7 +42,7 @@ The smoke application verifies input and lifecycle across clock migration. Reser
 The [application host](../../../platforms/android/Sources/AndroidPresentation/AndroidApplication.swift)
 builds a NucleusApp scene with NucleusUI, native layout and Skia text
 services. An enqueued main-actor job checks the UI thread before launching
-the [reference app](../../../platforms/android/Sources/AndroidCore/AndroidScene.swift).
+the [selected application](../../../platforms/android/Sources/AndroidCore/AndroidScene.swift).
 Touch and Choreographer targets follow the
 [shared frame order](../../architecture/nucleus-runtime-architecture.md#presentation-clocks).
 
@@ -52,7 +52,7 @@ Selection survived pause and resume and reset on view replacement. The guest rep
 
 ## Phase 2 — Exercise interactive content
 
-[Cape Solis](../../../platforms/android/Sources/AndroidCore/CapeGuide.swift)
+[Cape Solis](../../../platforms/android/Sources/CapeSolis/CapeGuide.swift)
 pairs a coastal illustration with a decoded thumbnail, a note editor
 and scrollable waypoints. A retained opacity animation blends sunset
 into moonlight. Its completion updates the sky switch.

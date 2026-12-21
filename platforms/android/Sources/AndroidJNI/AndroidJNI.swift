@@ -21,7 +21,7 @@ public enum NucleusAndroidSmoke {
     public static let linkedMarker: Int32 = 4
 }
 
-private let JNI_VERSION_1_6: Int32 = 0x0001_0006
+package let JNI_VERSION_1_6: Int32 = 0x0001_0006
 private let JNI_TRUE: UInt8 = 1
 private let JNI_FALSE: UInt8 = 0
 
@@ -62,13 +62,6 @@ func assetProviderErrorCode(_ error: Error) -> Int32 {
 }
 
 // MARK: - Load / smoke
-
-@c
-public func JNI_OnLoad(_ vm: UnsafeMutableRawPointer?, _ reserved: UnsafeMutableRawPointer?)
-    -> Int32
-{
-    return JNI_VERSION_1_6
-}
 
 @c
 public func Java_dev_nucleus_android_NucleusNative_smokeValue(

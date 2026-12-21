@@ -58,6 +58,7 @@ struct AndroidRenderReport: Sendable {
     var recovery: UInt64 = 0
     var recovered: UInt64 = 0
     var settled: UInt64?
+    var submitted = false
     var attempts: UInt64 = 0
     var posts: UInt64 = 0
     var failures: UInt64 = 0
@@ -79,7 +80,8 @@ package final class AndroidRenderChannel: Sendable {
         var lease: WindowLease?
         var publication: ScenePublication?
         var report = AndroidRenderReport()
-        var reference = false
+        var registration: AndroidRegistration?
+        var reference: Bool { registration?.probe != nil }
         var validation = false
         var interruptFirstSubmission = false
         var notifyUI: AndroidRenderWakeSink?
@@ -100,15 +102,20 @@ package final class AndroidRenderChannel: Sendable {
     private let state = Lock(State())
     fileprivate let uiThread = nucleus_android_current_thread_id()
     package var generation: Int64 { state.withLock { $0.lease == nil ? 0 : $0.generation } }
+    package var postedGeneration: Int64 {
+        state.withLock { $0.lease != nil && $0.report.submitted ? $0.generation : 0 }
+    }
+
     var report: AndroidRenderReport { state.withLock { $0.report } }
 
-    package func selectReferenceScene(validation: Bool) -> Int32 {
+    package func selectApplication(_ name: String, validation: Bool) -> Int32 {
+        guard let registration = AndroidRegistration.lookup(name) else { return -1 }
         let notify = AndroidRenderWakeSink()
         return state.withLock {
-            guard $0.lease == nil, !$0.reference else { return -1 }
-            $0.reference = true
+            guard $0.generation == 0, $0.registration == nil else { return -1 }
+            $0.registration = registration
             $0.validation = validation
-            $0.interruptFirstSubmission = true
+            $0.interruptFirstSubmission = $0.reference
             $0.notifyUI = notify
             return notify.descriptor
         }
@@ -201,7 +208,7 @@ package final class AndroidRenderChannel: Sendable {
         }
     }
 
-    var usesReferenceScene: Bool { state.withLock { $0.reference } }
+    var registration: AndroidRegistration? { state.withLock { $0.registration } }
     fileprivate var validates: Bool { state.withLock { $0.validation } }
 
     func install(
@@ -214,8 +221,9 @@ package final class AndroidRenderChannel: Sendable {
             state.withLock { $0.report.status = .no_surface }
             return
         }
-        let lease = WindowLease(surface, scale: scale, cache: cache, reference: usesReferenceScene)
-        replace(lease, initial(lease.reference))
+        let lease = WindowLease(
+            surface, scale: scale, cache: cache, reference: registration?.probe != nil)
+        replace(lease, initial(registration != nil))
     }
 
     func delivered(_ target: FrameTarget) -> Int64 {
@@ -320,6 +328,7 @@ package final class AndroidRenderChannel: Sendable {
             $0.report.height = height
             switch outcome {
             case .submitted:
+                $0.report.submitted = true
                 $0.report.settled = request.publication.scene.revision
                 $0.report.posts += 1
                 if sampled && $0.report.frozen
@@ -344,7 +353,7 @@ package final class AndroidRenderChannel: Sendable {
             }
             // The UI target may have arrived before this reply. Deliver
             // one more target for a newly settled revision, even at idle.
-            return previous != $0.report.settled && request.lease.reference
+            return previous != $0.report.settled && $0.registration != nil
         }
     }
 }

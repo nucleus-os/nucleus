@@ -250,12 +250,19 @@ public final class AndroidHost {
         }
     }
 
-    /// Select the coastal qualification scene. Duplicate the returned eventfd
+    /// Current render generation with a successful queue submission, or zero after revocation.
+    public func postedGeneration() -> Int64 {
+        withActiveOwner(operation: "AndroidHost.postedGeneration", neutral: 0) {
+            core.renderChannel.postedGeneration
+        }
+    }
+
+    /// Select a linked application before attaching a surface. Duplicate the returned eventfd
     /// to service its input holds on the UI looper. Failure returns -1.
     /// Request Vulkan synchronization validation only with the layer packaged.
-    public func selectReferenceScene(_ validation: Bool) -> Int32 {
-        withActiveOwner(operation: "AndroidHost.selectReferenceScene", neutral: -1) {
-            core.renderChannel.selectReferenceScene(validation: validation)
+    public func selectApplication(_ name: String, _ validation: Bool) -> Int32 {
+        withActiveOwner(operation: "AndroidHost.selectApplication", neutral: -1) {
+            core.renderChannel.selectApplication(name, validation: validation)
         }
     }
 

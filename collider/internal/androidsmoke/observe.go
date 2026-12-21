@@ -100,6 +100,9 @@ func (v geometry) verify(frame image.Image, want color.RGBA) error {
 	if frame.Bounds() != image.Rect(0, 0, v.width, v.height) {
 		return fmt.Errorf("screen %v differs from full view %dx%d", frame.Bounds(), v.width, v.height)
 	}
+	if want == blue || want == copper {
+		return verifySwatch(frame, want)
+	}
 	x, y := v.point(144, 287)
 	orbY, orb := 162, color.RGBA{255, 237, 172, 255}
 	if want == selectedScene {

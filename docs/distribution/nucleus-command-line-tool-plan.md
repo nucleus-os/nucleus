@@ -147,6 +147,11 @@ because no hosted job opens a window. Establish whether the hosted macOS
 runner can present one. If it cannot, the check runs on a development Mac and
 its record is required before a release.
 
+The [Android qualification lane](../platforms/android/android-swift-java-qualification.md#phase-3--qualify-on-device)
+pairs a live submission with a screen observation for two known scenes.
+An arbitrary SDK application still needs a content-independent presentation
+signal and a capture path for the CLI.
+
 **Gate.** A windowed client passes the check on macOS and Linux. With
 that fault restored, the check fails and names it. On Android bind the
 report to the newly launched app's SurfaceView. Reject an activity start,

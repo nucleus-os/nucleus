@@ -1,4 +1,4 @@
-internal import NucleusUI
+import Nucleus
 
 func coastColor(_ rgb: UInt32, _ alpha: Float = 1) -> Color {
     Color(Float(rgb >> 16 & 255) / 255, Float(rgb >> 8 & 255) / 255, Float(rgb & 255) / 255, alpha)

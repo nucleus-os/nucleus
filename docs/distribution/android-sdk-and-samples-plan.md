@@ -1,6 +1,6 @@
 # Android SDK and samples plan
 
-Status: active. Phase 1 starts with the qualified Android host. The
+Status: active. Phase 1 passed with two linked consumers. Phase 2 is next. The
 published Swift SDK serves macOS and Linux today. Standalone Android
 builds and the commands below are planned.
 
@@ -39,26 +39,30 @@ struct CapeSolisApp: App {
 
 ## Phase 1 — Launch an application supplied by the consumer
 
-The [Android scene](../../platforms/android/Sources/AndroidCore/AndroidScene.swift)
-currently selects a private application. The [renderer](../../platforms/android/Sources/AndroidCore/AndroidRenderer.swift)
-knows the guide's content and diagnostics. Separate scene construction
-from those qualification hooks. Move the existing coastal application
-into an in-tree consumer while it still supplies the reference frames.
-Keep the generic host independent of its types and test controls.
+[Cape Solis](../../platforms/android/Sources/CapeSolis/CapeSolisApp.swift)
+and [Color Switch](../../platforms/android/Sources/ColorSwitch/ColorSwitchApp.swift)
+each declare an `@main` application using only `Nucleus`.
+[Collider](../../collider/internal/android/host.go) generates a typed
+registration function in each consumer module and gives each Swift entry
+symbol a distinct name. The [qualification assembly](../../platforms/android/Sources/AndroidDeployment/AndroidDeployment.swift)
+registers both in one library at JNI load. Only Cape Solis supplies a
+probe for animation, editor and submission fault checks.
 
-Connect the [public App entry point](../../sdk/Sources/Nucleus/Nucleus.swift)
-to Android's returning launch path. Generate the app-specific registration
-at build time. Android owns process startup and the UI looper. Start the
-registered Swift application once per host on that looper, retain it
-across surface replacement and retire it on close. Keep JNI ownership,
-the render looper, input and presentation in the SDK. Application authors
-write no JNI code or platform-specific Swift entry point.
+Android owns process startup. The [scene](../../platforms/android/Sources/AndroidCore/AndroidScene.swift)
+starts the selected type through the returning Swift runtime on the UI
+looper once per host. Surface replacement preserves the app. Closing
+the host retires it. The application supplies no JNI or Android entry code.
+The shared qualification APK still contains both consumers. Phase 2
+must link just the chosen application against separately built artifacts.
 
-**Gate.** Build two independent applications against the same host. Give
-each different content and verify its own first frame, touch response,
-pause, resume, surface replacement and process restart. Reject missing
-or duplicate registration with a useful diagnostic. Exercise stale
-callbacks and teardown with the [existing host checks](../platforms/android/android-swift-java-qualification.md#phase-3--qualify-on-device).
+**Gate passed.** The [Android checks](../platforms/android/android-swift-java-qualification.md#phase-3--qualify-on-device)
+verified each app's initial pixels on the emulator and Pixel 7 Pro, touch
+response, retained state on resume, fresh state on host replacement and
+a second cold launch. The host rejected unknown and duplicate selections.
+Lifecycle checks covered stale callbacks and teardown. A screen observation
+between matching live submissions confirms the fixture's displayed state.
+The [CLI gate](nucleus-command-line-tool-plan.md#phase-1--report-the-first-frame)
+still needs presentation evidence independent of fixture content.
 
 ## Phase 2 — Prove an isolated Android SDK build
 

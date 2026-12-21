@@ -129,7 +129,7 @@ and [Web distribution](#web-distribution), each once its own packaging and
 consumer requirements pass, and the browser archive keeps its requirement
 on a native version.
 
-Android host qualification covers the in-tree application. The
+Android host qualification covers two in-tree applications. The
 [external build gate](android-sdk-and-samples-plan.md#phase-2--prove-an-isolated-android-sdk-build)
 also requires a matched native SDK, host AAR and build integration.
 Test the candidate with an isolated consumer before publication and the

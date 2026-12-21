@@ -12,6 +12,13 @@ Set `window.setDecorFitsSystemWindows(false)` before installing the
 surface fixed when the keyboard opens. Place controls using the scene's
 insets. Keep diagnostic messages in logcat.
 
+The qualification APK links Cape Solis and Color Switch against one host.
+Call `view.host().selectApplication(name, validation)` before attaching the
+view. The smoke activity defaults to `CapeSolis` and accepts `ColorSwitch`
+in the `application` intent extra. A host accepts one selection for its lifetime.
+`postedSurface()` identifies the current submitted generation until revocation.
+The device tests check displayed content separately.
+
 Build and verify without launching a device:
 
 ```sh

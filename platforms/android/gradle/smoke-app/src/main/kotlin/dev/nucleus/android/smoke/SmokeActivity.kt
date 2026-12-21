@@ -18,6 +18,9 @@ import dev.nucleus.android.NucleusView
 class SmokeActivity : Activity() {
     private var view: NucleusView? = null
     private var replacements = 0
+    private var sample = 0L
+    private val consumer by lazy { intent.getStringExtra("application") ?: "CapeSolis" }
+    private val launch by lazy { intent.getStringExtra("launch") ?: "manual" }
     private var resumed = false
     private val diagnosticsReporter = object : Runnable {
         override fun run() {
@@ -150,7 +153,7 @@ class SmokeActivity : Activity() {
         val smokeView = NucleusView(this)
         if (!idle) {
             val layer = java.io.File(applicationInfo.nativeLibraryDir, "libVkLayer_khronos_validation.so")
-            smokeView.host().selectReferenceScene(layer.isFile)
+            smokeView.host().selectApplication(consumer, layer.isFile)
         }
         smokeView.setOnTouchListener { target, _ ->
             target.post { reportDiagnostics("touch") }
@@ -208,6 +211,16 @@ class SmokeActivity : Activity() {
     }
 
     private fun runHeadlessSmoke() {
+        NucleusHost(this).use { host ->
+            fun reject(name: String) {
+                val failure = runCatching { host.selectApplication(name, false) }.exceptionOrNull()
+                check(failure is IllegalStateException && failure.message?.contains(name) == true)
+            }
+            reject("Unregistered")
+            host.selectApplication("ColorSwitch", false)
+            reject("CapeSolis")
+            check(host.postedSurface() == null)
+        }
         val combined = Nucleus.smokeValue()
         check(combined == 6404) { "Nucleus smoke value did not match" }
 
@@ -275,6 +288,10 @@ class SmokeActivity : Activity() {
             return
         }
 
+        if (marker == "periodic" && resumed && currentView.hasWindowFocus()) {
+            val surface = currentView.host().postedSurface() ?: "none"
+            Log.i(TAG, "frame app=$consumer launch=$launch pid=${android.os.Process.myPid()} view=$replacements surface=$surface sample=${++sample}")
+        }
         val diagnostics = currentView.diagnostics()
         val statusName = renderStatusName(diagnostics.renderStatusCode)
         val keyboard = currentView.rootWindowInsets?.getInsets(WindowInsets.Type.ime())?.bottom ?: 0

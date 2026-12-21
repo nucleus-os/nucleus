@@ -68,7 +68,7 @@ func Host(graph framework.Graph, name, prebuilt, bindings string) task.Task {
 				return identity.Inputs{}, err
 			}
 			return identity.Inputs{
-				Arguments: []string{product, triple, sdk.Archive.SHA256, pkg.manifest},
+				Arguments: []string{product, triple, sdk.Archive.SHA256, pkg.manifest, strings.Join(pkg.entries, ",")},
 				Sources:   sources,
 				Consumed:  map[string]string{"skia": skiaDigest, "bindings": bindingDigest},
 			}, nil
@@ -172,6 +172,7 @@ func Host(graph framework.Graph, name, prebuilt, bindings string) task.Task {
 // hostPackage is the generated package the host builds.
 type hostPackage struct {
 	manifest string
+	entries  []string
 	sources  sdk.SourcePackage
 }
 
@@ -190,7 +191,13 @@ func hostSources(ctx context.Context, env *task.Env, graph framework.Graph) (hos
 	if err != nil {
 		return hostPackage{}, nil, err
 	}
-	return hostPackage{manifest: manifest, sources: sources}, append(slices.Clone(sources.Sources), others...), nil
+	var entries []string
+	for _, name := range graph.Closure(roots, framework.Android) {
+		if entry := graph.Module(name).AndroidEntry; entry != "" {
+			entries = append(entries, name+"="+entry)
+		}
+	}
+	return hostPackage{manifest: manifest, sources: sources, entries: entries}, append(slices.Clone(sources.Sources), others...), nil
 }
 
 // stage renders the complete package before updating SwiftPM's inputs.
@@ -206,6 +213,13 @@ func (pkg hostPackage) stage(bindings, path string) error {
 	}
 	if err := pkg.sources.Stage(next, []byte(pkg.manifest)); err != nil {
 		return err
+	}
+	for _, entry := range pkg.entries {
+		name, app, _ := strings.Cut(entry, "=")
+		source := fmt.Sprintf("import Nucleus\npackage func registeredApplication() -> any App.Type { %s.self }\n", app)
+		if err := os.WriteFile(filepath.Join(next, "Sources", name, "Registration.swift"), []byte(source), 0644); err != nil {
+			return err
+		}
 	}
 	if err := swiftpmstage.CopyTree(filepath.Join(bindings, "swift"), filepath.Join(next, "Sources", androidjni.Module, "Generated")); err != nil {
 		return err

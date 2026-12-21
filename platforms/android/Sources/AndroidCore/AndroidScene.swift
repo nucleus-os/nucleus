@@ -1,13 +1,34 @@
 internal import AndroidC
 internal import AndroidPresentation
-internal import NucleusApp
-internal import NucleusUI
+package import NucleusApp
+package import NucleusUI
 internal import NucleusPresentation
 internal import RenderModel
 
-private struct ReferenceApplication: App {
-    var body: some Scene {
-        WindowGroup("Cape Solis") { CapeGuide() }
+internal import NucleusSynchronization
+
+package struct AndroidRegistration: Sendable {
+    package typealias Probe = @MainActor @Sendable (View?, TextField?) -> (Int64, UInt64, Bool)
+    let type: any App.Type
+    let probe: Probe?
+
+    package init(_ type: any App.Type, probe: Probe? = nil) {
+        self.type = type
+        self.probe = probe
+    }
+
+    private static let applications = Lock<[String: AndroidRegistration]>([:])
+
+    package static func install(_ entries: [String: AndroidRegistration]) {
+        applications.withLock {
+            precondition(
+                $0.isEmpty && !entries.isEmpty, "Missing or duplicate application registration")
+            $0 = entries
+        }
+    }
+
+    static func lookup(_ name: String) -> AndroidRegistration? {
+        applications.withLock { $0[name] }
     }
 }
 
@@ -23,7 +44,7 @@ final class AndroidScene {
     nonisolated init() {}
 
     func start(_ channel: AndroidRenderChannel) {
-        guard !launched, !closed else { return }
+        guard !launched, !closed, let registration = channel.registration else { return }
         launched = true
         precondition(Self.mainQueue == 1)
         let uiThread = nucleus_android_current_thread_id()
@@ -32,7 +53,7 @@ final class AndroidScene {
             guard let self, !closed else { return }
             do {
                 application = try AndroidApplication(
-                    ReferenceApplication.self, resources: channel.resources
+                    registration.type, resources: channel.resources
                 ) { [weak channel] in
                     channel?.requestFrame()
                 }

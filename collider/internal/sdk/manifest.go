@@ -110,6 +110,10 @@ func render(graph framework.Graph, module framework.Module, platform framework.P
 		for _, define := range values(module.SwiftDefines, platform) {
 			swift = append(swift, renderDefine(define))
 		}
+		if root && platform == framework.Android && module.AndroidEntry != "" {
+			// Android enters through JNI. Give each linked @main its own symbol.
+			swift = append(swift, ".unsafeFlags([\"-Xfrontend\", \"-entry-point-function-name\", \"-Xfrontend\", "+strconv.Quote(module.Name+"_main")+"])")
+		}
 		if module.Cxx {
 			swift = append(swift, ".interoperabilityMode(.Cxx)")
 		}

@@ -3,11 +3,15 @@ package androidsmoke
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"image"
 	"image/color"
 	"image/png"
+	"io"
+	"os"
 	"os/exec"
 	"regexp"
 	"strconv"
@@ -34,9 +38,24 @@ func exercise(ctx context.Context, g guest, apk string) (result error) {
 			result = err
 		}
 	}()
-	launch := []string{"shell", "am", "start", "-W", "-n", app + "/.SmokeActivity"}
+	file, err := os.Open(apk)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	hash := sha256.New()
+	if _, err := io.Copy(hash, file); err != nil {
+		return err
+	}
+	build := fmt.Sprintf("%x", hash.Sum(nil))
 	var pacing error
-	for pass := 0; pass < 2; pass++ {
+	for pass := 0; pass < 4; pass++ {
+		consumer := "CapeSolis"
+		if pass >= 2 {
+			consumer = "ColorSwitch"
+		}
+		token := rand.Text()
+		launch := []string{"shell", "am", "start", "-W", "-n", app + "/.SmokeActivity", "--es", "application", consumer, "--es", "launch", token}
 		start, err := g.run(ctx, launch...)
 		if err != nil {
 			return err
@@ -45,12 +64,25 @@ func exercise(ctx context.Context, g guest, apk string) (result error) {
 		if err != nil {
 			return g.failure(ctx, fmt.Sprintf("application PID on launch %d (%s, pidof: %v)", pass+1, start, err))
 		}
+		session := frameSession{consumer, token, pid, build}
+		if consumer == "ColorSwitch" {
+			if err := g.switchLifecycle(ctx, session, launch); err != nil {
+				return err
+			}
+			if _, err := g.run(ctx, "shell", "am", "force-stop", app); err != nil {
+				return err
+			}
+			continue
+		}
 		if err := g.await(ctx, pid, "periodic .*keys=4,.*matched=true,posted=[1-9][0-9]*,failures=1,"); err != nil {
 			return err
 		}
 		window, err := g.run(ctx, "shell", "dumpsys", "window")
 		if err != nil || !regexp.MustCompile("mCurrentFocus=.*dev\\.nucleus\\.android\\.smoke/").MatchString(window) {
 			return fmt.Errorf("test activity does not have input focus")
+		}
+		if _, err := g.checkFrame(ctx, session, 0, "", initialScene); err != nil {
+			return err
 		}
 		if g.profiling() {
 			pacing = errors.Join(pacing, g.profile(ctx, pid, pass))
@@ -99,6 +131,9 @@ func exercise(ctx context.Context, g guest, apk string) (result error) {
 			return err
 		}
 		if err := g.await(ctx, pid, "periodic replacements=1 .*keys=4,.*matched=true,posted=[1-9][0-9]*,failures=1,"); err != nil {
+			return err
+		}
+		if _, err := g.checkFrame(ctx, session, 1, "", initialScene); err != nil {
 			return err
 		}
 		if strings.HasPrefix(g.serial, "emulator-") {
@@ -252,11 +287,6 @@ func (g guest) interact(ctx context.Context, pid string, replacement int) error 
 		return view.scale > 0
 	}); err != nil {
 		return err
-	}
-	if !emulator {
-		if err := g.observe(ctx, view, initialScene); err != nil {
-			return err
-		}
 	}
 	if emulator && replacement == 0 {
 		if err := g.stage(ctx, "F6"); err != nil {

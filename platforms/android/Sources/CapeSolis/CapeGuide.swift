@@ -1,4 +1,4 @@
-internal import NucleusUI
+import Nucleus
 
 @MainActor
 private func caption(_ text: String, _ size: Float, _ color: UInt32 = 0xfff7eb, bold: Bool = false)

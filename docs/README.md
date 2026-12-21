@@ -267,10 +267,10 @@ The [Android host](platforms/android/android-render-stack-plan.md#phase-5--quali
 passed physical qualification on the Pixel 7 Pro. Standalone SDK
 delivery starts here and has no NitroUI or engine dependency.
 
-1. Start [Android SDK and samples](distribution/android-sdk-and-samples-plan.md)
-   Phase 1 with [Nucleus CLI](distribution/nucleus-command-line-tool-plan.md)
-   Phase 1. Launch an application supplied by the consumer and identify
-   its first presented frame.
+1. [Android SDK and samples](distribution/android-sdk-and-samples-plan.md)
+   Phase 1 qualified two in-tree applications with displayed pixel checks.
+   [Nucleus CLI](distribution/nucleus-command-line-tool-plan.md) Phase 1
+   still needs a first-frame report for arbitrary applications.
 2. Prove the isolated build in Android SDK Phase 2. Begin Android SDK
    Phase 3 by [sharing Go packages](distribution/nucleus-command-line-tool-plan.md#shared-go-packages)
    with Collider. Verify the existing lanes before adding standalone

@@ -8,6 +8,19 @@ import (
 	"testing"
 )
 
+func TestLiveSurface(t *testing.T) {
+	s := frameSession{"ColorSwitch", "fresh", "42", "build"}
+	line := "frame app=ColorSwitch launch=fresh pid=42 view=0 surface=3/4 sample=7"
+	if surface, n := s.latest(line, 0); surface != "3/4" || n != "7" {
+		t.Fatal(surface, n)
+	}
+	for old, next := range map[string]string{"fresh": "prior", "pid=42": "pid=12", "ColorSwitch": "CapeSolis", "view=0": "view=1", "3/4": "none"} {
+		if surface, _ := s.latest(line+"\n"+strings.Replace(line, old, next, 1), 0); surface != "" {
+			t.Fatalf("accepted stale frame after %s", next)
+		}
+	}
+}
+
 func TestFrameEvidence(t *testing.T) {
 	const header = "ticks,scheduled,fences,intervals,losses,cpu,wall,fence,median,max,vsync,vsync_gaps,display_gaps,gpu_samples,gpu_p95_ms\n"
 	const baseline = "578,578,554,579,0,5.076,5.151,3.618,8.333,8.466,8.333,0,0,577,2.1"

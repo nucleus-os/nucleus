@@ -254,11 +254,18 @@ class NucleusHost() : AutoCloseable {
         onSurfaceLoss = revoke
     }
 
-    /** Select the coastal smoke scene, optionally requiring the packaged Vulkan validation layer. */
-    fun selectReferenceScene(validation: Boolean) {
+    /** Identify the live SurfaceView submission. Display confirmation requires a separate observation. */
+    fun postedSurface(): String? {
         checkOpen()
-        val source = host.selectReferenceScene(validation)
-        check(source >= 0)
+        val generation = host.postedGeneration()
+        return if (generation > 0) "$hostId/$generation" else null
+    }
+
+    /** Select a linked application once before attaching a surface, optionally requiring the packaged Vulkan validation layer. */
+    fun selectApplication(name: String, validation: Boolean) {
+        checkOpen()
+        val source = host.selectApplication(name, validation)
+        check(source >= 0) { "Unknown, duplicate or late application selection: $name" }
         val signal = ParcelFileDescriptor.fromFd(source)
         referenceSignal = signal
         val input = MessageQueue.OnFileDescriptorEventListener.EVENT_INPUT

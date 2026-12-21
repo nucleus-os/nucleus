@@ -55,6 +55,21 @@ Require selection and scroll position to survive pause and resume.
 Repeat from the initial state after replacing the view and after process
 restart. Repeat the physical checks below on the Pixel 7 Pro.
 
+Run both consumers twice in separate processes. Reject an unknown app
+and a second selection on the same host. Color Switch starts blue.
+Tap the center and require copper through pause and resume, then blue
+on a replacement host. Require a fresh submission with zero injected
+failures. Only Cape Solis exercises the holds below.
+
+[Frame checks](../../../collider/internal/androidsmoke/consumer.go) identify
+the installed APK by SHA-256 and match a fresh launch token, consumer,
+PID, view, native host and render generation. Bracket the screen check
+with focused reports for the same live surface. A revoked generation
+loses its submitted state. The emulator checks composed pixels. On an
+authorized phone enable the capture option below for the visual check.
+Without capture, record submission only. This verifies the first visible
+application state, without identifying the exact first scanout buffer.
+
 Require a key down and up during each independent hold, first after
 selection and then after registering the submission fence. The smoke
 scene signals the UI looper over an eventfd. Check the native key count

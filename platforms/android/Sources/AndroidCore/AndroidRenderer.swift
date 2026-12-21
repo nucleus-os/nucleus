@@ -107,8 +107,8 @@ struct AndroidRenderer {
     }
 
     private func installSurface() {
-        channel.install(surface, scale: scale, cache: cacheDirectory) { reference in
-            if reference {
+        channel.install(surface, scale: scale, cache: cacheDirectory) { hasApplication in
+            if hasApplication {
                 MainActor.assumeIsolated { [scene, channel] in scene.start(channel) }
                 return nil
             }
@@ -120,30 +120,21 @@ struct AndroidRenderer {
     }
 
     func receiveTouch(_ event: TouchEvent) {
-        guard started && channel.usesReferenceScene && channel.generation != 0 else { return }
+        guard started && channel.registration != nil && channel.generation != 0 else { return }
         MainActor.assumeIsolated { [scene] in scene.receiveTouch(event) }
     }
 
-    private var active: Bool { started && channel.usesReferenceScene && channel.generation != 0 }
+    private var active: Bool { started && channel.registration != nil && channel.generation != 0 }
 
-    // Only report matches for the two qualification inputs. Never log user text.
-    var referenceInput: Int64 {
-        guard active else { return 0 }
+    private var observation: (input: Int64, completions: UInt64, transitioning: Bool) {
+        guard active, let probe = channel.registration?.probe else { return (0, 0, false) }
         return MainActor.assumeIsolated { [scene] in
-            switch scene.application?.focusedTextField?.stringValue {
-            case "trail": return 1
-            case "trailx": return 2
-            default: return 0
-            }
+            probe(scene.application?.content, scene.application?.focusedTextField)
         }
     }
 
-    var referenceCompletions: UInt64 {
-        guard active else { return 0 }
-        return MainActor.assumeIsolated { [scene] in
-            (scene.application?.content as? CapeGuide)?.skyCompletions ?? 0
-        }
-    }
+    var referenceInput: Int64 { observation.input }
+    var referenceCompletions: UInt64 { observation.completions }
 
     var editorID: Int64 {
         guard active else { return 0 }
@@ -168,7 +159,7 @@ struct AndroidRenderer {
     }
 
     func close() {
-        if channel.usesReferenceScene {
+        if channel.registration != nil {
             MainActor.assumeIsolated { [scene] in scene.close() }
         }
     }
@@ -184,7 +175,7 @@ struct AndroidRenderer {
     mutating func frame(_ target: FrameTarget, _ drainedEvents: DrainStats) -> Bool {
         if !started { return false }
         let generation = channel.delivered(target)
-        if generation != 0 && channel.usesReferenceScene {
+        if generation != 0 && channel.registration != nil {
             let scale = self.scale
             func points(_ p: Pixels) -> EdgeInsets {
                 EdgeInsets(
@@ -201,11 +192,13 @@ struct AndroidRenderer {
                     target, generation: generation, width: width,
                     height: height, scale: scale, insets: insets, settled: channel.report.settled)
                 {
-                    let guide = scene.application?.content as? CapeGuide
+                    let probe = channel.registration?.probe
                     precondition((scene.application?.liveSnapshots ?? 0) <= 4)
                     channel.publish(
                         publication, generation: generation,
-                        transitioning: guide?.transitioning == true)
+                        transitioning: probe?(
+                            scene.application?.content, scene.application?.focusedTextField
+                        ).2 == true)
                 }
             }
         }
