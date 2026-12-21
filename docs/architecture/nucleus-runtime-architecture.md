@@ -1245,6 +1245,12 @@ the UI thread before launching the embedded application. Each native
 window lease carries its density. Layout and touch divide pixels by that
 scale and Vulkan attaches the corresponding logical and pixel extents.
 A density change replaces the lease even if the pixel extent stays fixed.
+The [view](../../platforms/android/gradle/nucleus/src/main/kotlin/dev/nucleus/android/NucleusView.kt)
+uses Android's asynchronous surface redraw callback during resize.
+The render looper completes the redraw after posting a buffer matching
+the current lease's dimensions. Revocation and terminal render failure
+release outstanding callbacks without claiming a successful post.
+Neither looper waits for the other to finish drawing.
 Touch and keyboard events reach `WindowScene.receiveInput`. The
 [Android editor](../../platforms/android/gradle/nucleus/src/main/kotlin/dev/nucleus/android/AndroidEditor.kt)
 checks both the current input connection and the Swift text client before

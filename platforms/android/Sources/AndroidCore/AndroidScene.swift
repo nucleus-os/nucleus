@@ -9,11 +9,12 @@ internal import NucleusSynchronization
 
 package struct AndroidRegistration: Sendable {
     package typealias Probe = @MainActor @Sendable (View?, TextField?) -> (Int64, UInt64, Bool)
-    let type: any App.Type
+    let resolve: @MainActor @Sendable () -> any App.Type
     let probe: Probe?
 
-    package init(_ type: any App.Type, probe: Probe? = nil) {
-        self.type = type
+    package init(_ resolve: @escaping @MainActor @Sendable () -> any App.Type, probe: Probe? = nil)
+    {
+        self.resolve = resolve
         self.probe = probe
     }
 
@@ -53,7 +54,7 @@ final class AndroidScene {
             guard let self, !closed else { return }
             do {
                 application = try AndroidApplication(
-                    registration.type, resources: channel.resources
+                    registration.resolve(), resources: channel.resources
                 ) { [weak channel] in
                     channel?.requestFrame()
                 }

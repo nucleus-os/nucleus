@@ -10,6 +10,30 @@ import org.junit.Test
 
 class AndroidFrameLoopTest {
     @Test
+    fun redrawCompletesOnlyForCurrentSurfaceAndDrainsOnceOnStop() {
+        val redraw = SurfaceRedraw()
+        val results = mutableListOf<Int>()
+        redraw.configure(1)
+        redraw.request { results.add(1) }
+        redraw.configure(2)
+        redraw.request {
+            results.add(2)
+            redraw.request { results.add(4) }
+        }
+        redraw.request { results.add(3) }
+        redraw.finish(1)
+        assertTrue(redraw.pending)
+        assertEquals(listOf(1), results)
+        redraw.finish(2)
+        assertEquals(listOf(1, 2, 3), results)
+        redraw.configure(0)
+        redraw.finish(2)
+        redraw.request { results.add(5) }
+        assertFalse(redraw.pending)
+        assertEquals(listOf(1, 2, 3, 4, 5), results)
+    }
+
+    @Test
     fun continuousWorkReservesVsyncAndPreservesReentrantDemand() {
         val scheduler = RecordingFrameScheduler()
         lateinit var loop: AndroidFrameLoop

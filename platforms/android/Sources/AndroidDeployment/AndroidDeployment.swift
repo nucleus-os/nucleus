@@ -10,8 +10,8 @@ public func JNI_OnLoad(_ vm: UnsafeMutableRawPointer?, _ reserved: UnsafeMutable
     -> Int32
 {
     AndroidRegistration.install([
-        "CapeSolis": AndroidRegistration(CapeSolis.registeredApplication(), probe: observeGuide),
-        "ColorSwitch": AndroidRegistration(ColorSwitch.registeredApplication()),
+        "CapeSolis": AndroidRegistration(CapeSolis.registeredApplication, probe: observeGuide),
+        "ColorSwitch": AndroidRegistration(ColorSwitch.registeredApplication),
     ])
     return JNI_VERSION_1_6
 }

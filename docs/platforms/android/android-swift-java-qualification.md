@@ -86,6 +86,14 @@ process alive across portrait and landscape at 320 and 240 dpi. At each
 step require a new post with matching view and buffer dimensions, a
 settled revision, no dropped input and the artwork at its scaled position.
 Restore the display settings before the next launch.
+Also inspect the transition itself on the authorized phone. During the
+landscape change in the validation lane, capture the replacement view
+with scrcpy locked to the initial orientation. Check the circular sun
+through the transition for unequal horizontal and vertical scaling.
+A correct final landscape image alone cannot establish this.
+On the Android 17 Pixel 7 Pro, the captured transition rotated and
+crossfaded the two layouts. The sun remained circular while visible
+and the portrait frame never expanded to fill the landscape bounds.
 
 Check X down and up before activating the IME, which can consume
 printable keys. Focus the Swift field by touch. Exercise composition and commit through

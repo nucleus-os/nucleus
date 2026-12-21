@@ -328,7 +328,7 @@ package final class AndroidRenderChannel: Sendable {
             $0.report.height = height
             switch outcome {
             case .submitted:
-                $0.report.submitted = true
+                $0.report.submitted = width == request.lease.width && height == request.lease.height
                 $0.report.settled = request.publication.scene.revision
                 $0.report.posts += 1
                 if sampled && $0.report.frozen
@@ -366,6 +366,11 @@ package final class AndroidRenderOwner {
     private let wake: AndroidRenderWakeSink
     private var engine: AndroidRenderEngine?
     private var retry = true
+
+    // Let Android release its resize transaction after a matching queue post
+    // or a terminal failure. The first failed attempt still has a retry.
+    private var exhausted = false
+    package var redrawFinished: Bool { exhausted || channel.postedGeneration == generation }
     private var paused: FrameRequest?
     package var wakeDescriptor: Int32 { wake.descriptor }
 
@@ -427,10 +432,12 @@ package final class AndroidRenderOwner {
         switch result {
         case .blocked: return true
         case .unchanged, .submitted:
+            exhausted = false
             retry = true
             return deliverSettlement || wake.isPending || engine?.sampling == true
         case .failed, .rejected, .offered:
             AndroidRenderEngine.retire(&engine)
+            exhausted = !retry
             defer { retry = false }
             return retry
         }

@@ -96,10 +96,54 @@ internal class RenderMailbox(
     }
 }
 
+/** SurfaceHolder owns one completion per redraw. Drain outside the lock on post or revocation. */
+internal class SurfaceRedraw {
+    private var generation = 0L
+    private var callbacks = mutableListOf<Runnable>()
+
+    @Volatile
+    var pending = false
+        private set
+
+    fun configure(value: Long) {
+        val revoked = synchronized(this) {
+            if (generation == value) return
+            generation = value
+            drain()
+        }
+        revoked.forEach { it.run() }
+    }
+
+    fun request(callback: Runnable) {
+        synchronized(this) {
+            if (generation != 0L) {
+                callbacks.add(callback)
+                pending = true
+                return
+            }
+        }
+        callback.run()
+    }
+
+    fun finish(bound: Long) {
+        val ready = synchronized(this) {
+            if (generation != bound) return
+            drain()
+        }
+        ready.forEach { it.run() }
+    }
+
+    private fun drain(): List<Runnable> {
+        pending = false
+        return callbacks.also { callbacks = mutableListOf() }
+    }
+}
+
 internal class AndroidRenderLoop(
     private val hostId: Long,
     deliver: (AndroidFrameTarget) -> Unit,
 ) {
+    private val redraw = SurfaceRedraw()
     private val main = Handler(Looper.getMainLooper())
     private val mailbox = RenderMailbox({ task -> main.post { task() } }, deliver)
 
@@ -109,13 +153,24 @@ internal class AndroidRenderLoop(
         }.start()
     }
 
-    fun configure(value: Long) = mailbox.configure(value)
+    fun configure(value: Long) {
+        mailbox.configure(value)
+        redraw.configure(value)
+    }
+
+    fun redraw(done: Runnable) {
+        redraw.request(done)
+        mailbox.requestFrame()
+    }
 
     fun requestFrame() = mailbox.requestFrame()
 
     fun suspendDelivery(value: Boolean) = mailbox.suspendDelivery(value)
 
-    fun close(onRetired: () -> Unit) = mailbox.close(onRetired)
+    fun close(onRetired: () -> Unit) {
+        mailbox.close(onRetired)
+        redraw.configure(0)
+    }
 
     private fun prepare() {
         val looper = checkNotNull(Looper.myLooper())
@@ -128,8 +183,10 @@ internal class AndroidRenderLoop(
         val frames = AndroidFrameLoop(ChoreographerFrameScheduler(Choreographer.getInstance())) { target ->
             android.os.Trace.beginSection("Nucleus.render")
             try {
-                mailbox.publish(bound, target) &&
+                val again = mailbox.publish(bound, target) &&
                     owner.tick(target.presentationNanos, target.deadlineNanos, target.refreshIntervalNanos)
+                if (redraw.pending && owner.redrawFinished()) redraw.finish(bound)
+                again
             } finally {
                 android.os.Trace.endSection()
             }

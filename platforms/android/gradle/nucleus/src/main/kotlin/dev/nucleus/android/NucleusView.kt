@@ -16,7 +16,7 @@ class NucleusView @JvmOverloads constructor(
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0,
 ) : SurfaceView(context, attrs, defStyleAttr),
-    SurfaceHolder.Callback,
+    SurfaceHolder.Callback2,
     AutoCloseable {
     private val host = NucleusHost(context)
     private val frameLoop = AndroidRenderLoop(host.hostId, ::doFrame)
@@ -182,6 +182,16 @@ class NucleusView @JvmOverloads constructor(
             updateFrameLoop()
             frameLoop.requestFrame()
         }
+    }
+
+    /** Request a frame for callers using the synchronous holder interface. */
+    override fun surfaceRedrawNeeded(holder: SurfaceHolder) {
+        if (!closed) frameLoop.requestFrame()
+    }
+
+    /** Keep Android's resize transaction open until the render owner finishes this generation. */
+    override fun surfaceRedrawNeededAsync(holder: SurfaceHolder, drawingFinished: Runnable) {
+        frameLoop.redraw(drawingFinished)
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {

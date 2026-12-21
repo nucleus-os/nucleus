@@ -26,6 +26,12 @@ public final class AndroidRenderHost {
         return renderer?.wakeDescriptor ?? -1
     }
 
+    /// Whether the current surface has a correctly sized buffer or exhausted its render retry.
+    public func redrawFinished() -> Bool {
+        precondition(owner.isCurrent(operation: "AndroidRenderHost.redrawFinished"))
+        return renderer?.redrawFinished ?? true
+    }
+
     /// Render at the preferred timeline and report whether to request another callback.
     public func tick(_ presentation: Int64, _ deadline: Int64, _ interval: Int64) -> Bool {
         precondition(owner.isCurrent(operation: "AndroidRenderHost.tick"))
