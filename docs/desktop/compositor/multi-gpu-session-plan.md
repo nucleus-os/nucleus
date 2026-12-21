@@ -1,6 +1,8 @@
 # Multi-GPU sessions
 
-Status: active. Phases 1 through 4 are complete, and Phase 5 is next.
+Status: active. Phases 1 through 4 are complete. Phase 5 is in progress:
+display devices open with their first display and close with their
+last, read off the main thread; GPUs that come and go and the lid remain.
 Finish before [render concurrency Phase 4](../../graphics/render-concurrency-and-presentation-pipeline-plan.md#phase-4--schedule-outputs-independently-and-split-frame-stages)
 builds the execution graph, so the graph starts with one owner per GPU.
 The [execution order](../../README.md#compositor-responsiveness-and-display-correctness)

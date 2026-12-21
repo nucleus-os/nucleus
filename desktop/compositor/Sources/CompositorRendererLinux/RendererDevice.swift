@@ -232,12 +232,6 @@ package struct DisplayNode: Sendable {
         self.path = path
         self.fileDescriptor = fileDescriptor
     }
-
-    /// The name of the thread that commits its frames, such as
-    /// `display-card1`: the kernel keeps 15 bytes of a thread's name.
-    var threadName: String {
-        String(("display-" + (path.split(separator: "/").last.map(String.init) ?? "")).prefix(15))
-    }
 }
 
 /// Why KMS presentation of a GPU's frames could not come up.
@@ -253,10 +247,13 @@ package enum DisplayBringUpFailure: Error, Equatable, CustomStringConvertible {
     case renderCopiesIntoNoLinearBuffer(display: String, render: String)
     /// The system has no thread left to give.
     case noThread
+    /// udev cannot report the display devices that come, change and go.
+    case noDeviceReports
 
     package var description: String {
         switch self {
         case .noThread: "the system has no thread left for the renderer and the display"
+        case .noDeviceReports: "udev cannot report the display devices that come and go"
         case .noRenderer(let renderNode): "no renderer came up on \(renderNode)"
         case .noGBM(let device): "GBM is unavailable on \(device)"
         case .displayImportsNoBuffers(let display, let render):
@@ -272,8 +269,11 @@ extension DRMScanoutPresenter {
     /// Bring up a renderer on each of `gpus`, the primary GPU first, and KMS
     /// presentation of its frames on each of its display devices, primary
     /// nodes the presenter adopts. Every renderer and display device runs on
-    /// a thread of its own. `close` ends a node on the main actor, after the
-    /// last object using it is released: once `end` returned and the
+    /// a thread of its own, and so does the probe that reads displays.
+    /// `seat` names the session's seat, its display devices bring-up left
+    /// closed, and how to open one once a display connects to it. `close`
+    /// ends a node on the main actor, after the last object using it is
+    /// released: once the device closed, once `end` returned and the
     /// presenter is gone, or when bring-up fails. Each display device is its
     /// renderer's GPU, or a device with no GPU of its own, which device
     /// resolution alone admits: each frame is then copied into a linear
@@ -281,94 +281,69 @@ extension DRMScanoutPresenter {
     ///
     /// `answers` carries what the renderers and the displays have to say.
     package static func create(
-        gpus: [DisplayGPU], enableValidation: Bool, resourceHost: SwiftResourceHost,
-        asyncRenderWakeSink: any AsyncRenderWakeSink, answers: RenderAnswers,
-        close: @escaping @Sendable (Int32) -> Void
+        gpus: [DisplayGPU], seat: SeatDisplays, enableValidation: Bool,
+        resourceHost: SwiftResourceHost, asyncRenderWakeSink: any AsyncRenderWakeSink,
+        answers: RenderAnswers, close: @escaping @Sendable (Int32) -> Void
     ) async throws(DisplayBringUpFailure) -> DRMScanoutPresenter {
-        precondition(
-            !gpus.isEmpty && gpus.allSatisfy { !$0.displays.isEmpty },
-            "a presenter renders on a GPU for at least one display device")
-        let nodes = gpus.flatMap(\.displays)
-        let devices = nodes.map { DrmDeviceLifetime(adopting: $0.fileDescriptor, close: close) }
-        // A renderer that fails to come up lets go of the devices on its own
-        // thread.
-        defer { withExtendedLifetime(devices) {} }
-        let gbms = devices.map { GbmDeviceLifetime(drm: $0) }
-        let gemHandles = devices.map { GemHandleTable(device: $0) }
-        let policies = devices.map { DisplayDriverPolicy(display: $0) }
+        precondition(!gpus.isEmpty, "a presenter renders on at least one GPU")
+        // Adopted at once, so each closes when bring-up fails.
+        let devices = gpus.map { gpu in
+            gpu.displays.map { DrmDeviceLifetime(adopting: $0.fileDescriptor, close: close) }
+        }
+        guard let prober = await ProbeOwner.start(named: "display-probe", { DisplayProbe() })
+        else { throw .noThread }
         var renderers: [PresentedRenderer] = []
-        /// By the display device's place.
-        var allocations: [Int: ScanoutAllocation] = [:]
-        /// The place of each display device's renderer, by the device's.
-        var drawnBy: [Int] = []
         do throws(DisplayBringUpFailure) {
             for (place, gpu) in gpus.enumerated() {
-                let drawn = drawnBy.count..<(drawnBy.count + gpu.displays.count)
-                drawnBy += Array(repeating: place, count: gpu.displays.count)
-                let renderPath = gpu.renderPath
-                let samplesLinearOnly = gpu.samplesLinearOnly
-                let owner = try await RenderOwner.start(named: Self.rendererThreadName(place)) {
-                    () throws(DisplayBringUpFailure) in
-                    guard
-                        let renderer = CompositorRenderer.create(
-                            renderNode: renderPath, enableValidation: enableValidation,
-                            samplesLinearOnly: samplesLinearOnly, resourceHost: resourceHost,
-                            asyncRenderWakeSink: asyncRenderWakeSink)
-                    else { throw .noRenderer(renderNode: renderPath) }
-                    var scanouts: [Int: ScanoutDevice] = [:]
-                    for index in drawn {
-                        let path = nodes[index].path
-                        guard let gbm = gbms[index] else { throw .noGBM(device: path) }
-                        scanouts[index] = ScanoutDevice(
-                            allocation: try ScanoutAllocation(
-                                from: renderer, at: renderPath, to: gbm, at: path),
-                            gemHandles: gemHandles[index], clientStorage: policies[index].storage)
-                    }
-                    let frames = ScanoutRenderer(renderer: renderer, devices: scanouts)
-                    renderer.presenter = frames
-                    return frames
-                }
-                guard let owner,
-                    let (identity, made) = await owner.run({
-                        ($0.renderer.identity, $0.devices.mapValues(\.allocation))
-                    })
-                else { throw .noThread }
-                rendererDrmLog.info(
-                    "render device \(renderPath) ready: \(identity.description) "
-                        + "displays=\(drawn.map { nodes[$0].path })")
                 renderers.append(
-                    PresentedRenderer(owner: owner, identity: identity, path: renderPath))
-                allocations.merge(made) { $1 }
+                    try await startRenderer(
+                        gpu, at: place, enableValidation: enableValidation,
+                        resourceHost: resourceHost, asyncRenderWakeSink: asyncRenderWakeSink))
             }
         } catch {
             for renderer in renderers { await renderer.owner.end() }
+            await prober.end()
             throw error
         }
-        var displays: [PresentedDisplay] = []
-        for (index, node) in nodes.enumerated() {
-            let device = devices[index]
-            let caps = DrmCapabilities.discover(fd: device.fileDescriptor)
-            let gbm = gbms[index]!
-            let policy = policies[index]
-            let display = await DisplayOwner.start(named: node.threadName) {
-                DRMDisplayDevice(device: device, gbm: gbm, caps: caps, driverPolicy: policy)
+        let presenter = DRMScanoutPresenter(
+            renderers: renderers, seat: seat, prober: prober, answers: answers, close: close)
+        do throws(DisplayBringUpFailure) {
+            for (place, gpu) in gpus.enumerated() {
+                for (node, device) in zip(gpu.displays, devices[place]) {
+                    try await presenter.join(device, path: node.path, renderer: place)
+                }
             }
-            guard let display, let allocation = allocations[index] else {
-                for renderer in renderers { await renderer.owner.end() }
-                for presented in displays { await presented.display.end() }
-                await display?.end()
-                throw .noThread
-            }
-            rendererDrmLog.info(
-                "display device \(node.path) ready scanout=\(allocation.name) "
-                    + "kernel_timestamp_monotonic=\(caps.timestampMonotonic)")
-            displays.append(
-                PresentedDisplay(
-                    display: display, renderer: drawnBy[index], device: device, path: node.path,
-                    copiesFrames: allocation.crossesDevices, clientStorage: policy.storage,
-                    deviceID: device.deviceID))
+        } catch {
+            await presenter.end()
+            throw error
         }
-        return DRMScanoutPresenter(renderers: renderers, displays: displays, answers: answers)
+        return presenter
+    }
+
+    /// Start the renderer of `gpu`, at `place` among the presenter's.
+    private static func startRenderer(
+        _ gpu: DisplayGPU, at place: Int, enableValidation: Bool,
+        resourceHost: SwiftResourceHost, asyncRenderWakeSink: any AsyncRenderWakeSink
+    ) async throws(DisplayBringUpFailure) -> PresentedRenderer {
+        let renderPath = gpu.renderPath
+        let samplesLinearOnly = gpu.samplesLinearOnly
+        let owner = try await RenderOwner.start(named: Self.rendererThreadName(place)) {
+            () throws(DisplayBringUpFailure) in
+            guard
+                let renderer = CompositorRenderer.create(
+                    renderNode: renderPath, enableValidation: enableValidation,
+                    samplesLinearOnly: samplesLinearOnly, resourceHost: resourceHost,
+                    asyncRenderWakeSink: asyncRenderWakeSink)
+            else { throw .noRenderer(renderNode: renderPath) }
+            let frames = ScanoutRenderer(renderer: renderer)
+            renderer.presenter = frames
+            return frames
+        }
+        guard let owner, let identity = await owner.run({ $0.renderer.identity }) else {
+            throw .noThread
+        }
+        rendererDrmLog.info("render device \(renderPath) ready: \(identity.description)")
+        return PresentedRenderer(owner: owner, identity: identity, path: renderPath)
     }
 
     /// The name of the thread that draws the frames of the GPU at `place`:

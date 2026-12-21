@@ -56,6 +56,30 @@ enum DrmDeviceEnumerator {
         return .success(candidates)
     }
 
+    /// The device whose primary node is `primaryPath`, without opening it or
+    /// reading its connectors; nil when libdrm lists none.
+    static func candidate(primaryPath: String) -> DrmDeviceCandidate? {
+        var devices = unsafe [drmDevicePtr?](repeating: nil, count: 32)
+        let count = devices.withUnsafeMutableBufferPointer { buf in
+            unsafe drmGetDevices2(0, buf.baseAddress, Int32(buf.count))
+        }
+        guard count >= 0 else { return nil }
+        let filled = unsafe min(Int(count), devices.count)
+        defer {
+            devices.withUnsafeMutableBufferPointer { buf in
+                unsafe drmFreeDevices(buf.baseAddress, Int32(filled))
+            }
+        }
+        for index in 0..<filled {
+            guard let device = unsafe devices[index] else { continue }
+            let d = unsafe device.pointee
+            guard unsafe node(of: d, DRM_NODE_PRIMARY) == primaryPath else { continue }
+            return DrmDeviceCandidate(
+                primaryPath: primaryPath, renderPath: unsafe node(of: d, DRM_NODE_RENDER))
+        }
+        return nil
+    }
+
     private static func node(of device: drmDevice, _ type: Int32) -> String? {
         guard unsafe (device.available_nodes & (1 << type)) != 0,
             let path = unsafe device.nodes[Int(type)]

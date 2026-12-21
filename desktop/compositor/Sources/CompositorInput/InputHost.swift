@@ -56,9 +56,6 @@ package final class InputHost {
     /// The seat's libinput events, as owned records.
     private var source: InputSource?
     private let seatInput: SeatInput
-    /// DRM connector-hotplug monitor over libinput's udev context. Released before
-    /// the source that owns that context (udev refcounting makes the order safe).
-    private var drmHotplug: UdevMonitor?
     package private(set) var active = false
     /// Settings applied to every device on arrival and on reload. Defaults hold
     /// until the composition root loads a configuration file.
@@ -147,10 +144,6 @@ package final class InputHost {
     package func startLibinput() -> Bool {
         guard let li = LibinputBackend.create(seat: seat, seatName: seatName) else { return false }
         source = InputSource(backend: li, configuration: inputConfiguration)
-        // The DRM connector-hotplug monitor shares libinput's udev context (one
-        // netlink monitor filtered to the "drm" subsystem). Swift owns it now; the
-        // reactor borrows its fd and drives `drainDrmHotplug` on readiness.
-        drmHotplug = unsafe UdevMonitor(udev: li.udevContext, subsystem: "drm")
         dispatch.publishKeymap()
         return true
     }
@@ -188,22 +181,8 @@ package final class InputHost {
 
     package var seatFd: Int32 { seat.fd }
     package var libinputFd: Int32 { source?.fileDescriptor ?? -1 }
-    package var drmHotplugFd: Int32 { drmHotplug?.fd ?? -1 }
 
     package func dispatchSeat() { seat.dispatch() }
-
-    /// Drain queued DRM udev hotplug events; returns true if any DRM event was
-    /// seen so the caller re-enumerates outputs. Draining stops the fd signalling
-    /// readable until the next event.
-    package func drainDrmHotplug() -> Bool {
-        guard let mon = drmHotplug else { return false }
-        var sawDrm = false
-        while let ev = mon.receive() {
-            guard ev.subsystem == "drm" else { continue }
-            sawDrm = true
-        }
-        return sawDrm
-    }
 
     /// Read what the devices reported, when libinput's descriptor is readable.
     package func readInput() { source?.read() }

@@ -164,7 +164,8 @@ verification below.
    display device of one GPU, each on its own display owner, Phase 3
    renders on every GPU that drives a display, and Phase 4 gives each
    client feedback for the GPUs that show it and carries its image to one
-   that does not sample it.
+   that does not sample it. Phase 5 opens display devices as displays
+   connect, reads them off the main thread, and follows GPUs and the lid.
    Every display on the seat lights, each GPU renders its own displays,
    and a GPU without one sleeps. Keep physical cases open where the
    hardware is unavailable.

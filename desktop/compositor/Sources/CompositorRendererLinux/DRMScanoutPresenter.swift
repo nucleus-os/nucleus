@@ -174,6 +174,12 @@ struct PresentedDisplay {
     var appliedTopology: OutputTopologySnapshot?
     /// What discovery found and planned last, until some of it is applied.
     var pendingTopology: (inventory: DrmTopologyInventory, result: DrmTopologyPlanningResult)?
+    /// What its pipelines and connectors were when it was last read; nil
+    /// until it is.
+    var inventory: DrmTopologyInventory?
+    /// The device is gone. Nothing asks it for anything, and its outputs are
+    /// let go of without it.
+    var isGone = false
 
     /// Whether its outputs scan clients' buffers out: memory a client
     /// allocated reaches the screen only on a display that shares the
@@ -192,13 +198,39 @@ struct PresentedDisplay {
 /// heard. Whatever needs a renderer or a display returns at once, and its
 /// answer arrives through `RenderAnswers`. An output's ID carries its device:
 /// see `DeviceConnector`.
+///
+/// A display device of the seat is open while a display is connected to it.
+/// A probe on a thread of its own reads the connectors of each device udev
+/// reports a hotplug of, opening a closed one to do so, so no driver's probe
+/// keeps the main thread or a display's.
 @MainActor
 @safe package final class DRMScanoutPresenter {
     /// One per GPU that drives a display, the primary GPU's first.
     let renderers: [PresentedRenderer]
-    /// The display devices, by their place, in the order they were opened.
-    var displays: [PresentedDisplay]
-    private let answers: RenderAnswers
+    /// The open display devices, by their place.
+    var displays: [Int: PresentedDisplay] = [:]
+    /// Every display device of the session's seat, open or not, in the order
+    /// the session met them.
+    var seatDisplays: [SeatDisplay]
+    /// Each display device's place, from when it first opened, by its
+    /// primary node. A device that opens again takes the place it had, so its
+    /// outputs keep their IDs.
+    var places: [String: Int] = [:]
+    /// The session's seat, whose display devices it shows.
+    let seat: String
+    /// Whether a display device that arrives on the seat joins the session.
+    let takesArrivals: Bool
+    /// The render node of the GPU that renders for a display device without
+    /// a GPU of its own.
+    let copyingGPU: String
+    /// Opens a display device's primary node through the seat; negative when
+    /// it cannot.
+    let openNode: @MainActor (String) -> Int32
+    /// Closes a primary node `openNode` opened, on the main actor.
+    let closeNode: @Sendable (Int32) -> Void
+    /// Reads display devices' connectors.
+    let prober: ProbeOwner
+    let answers: RenderAnswers
 
     var state: DrmBackendState = .resuming
     /// By the output's id.
@@ -220,28 +252,29 @@ struct PresentedDisplay {
     /// Without a time nothing tells when it showed.
     package var onCursorFlipped:
         (@MainActor (_ commit: UInt64, _ outputID: UInt64, ScanoutFlip.Time?) -> Void)?
-    /// The display device at the path is gone. Its outputs take no frame that
-    /// flips.
-    package var onDisplayLost: (@MainActor (_ path: String) -> Void)?
+    /// A display device came, changed or went without udev saying so first,
+    /// as one that stops answering does: the outputs need reconciling.
+    package var onDevicesChanged: (@MainActor () -> Void)?
 
-    init(renderers: [PresentedRenderer], displays: [PresentedDisplay], answers: RenderAnswers) {
+    init(
+        renderers: [PresentedRenderer], seat: SeatDisplays, prober: ProbeOwner,
+        answers: RenderAnswers, close: @escaping @Sendable (Int32) -> Void
+    ) {
         self.renderers = renderers
-        self.displays = displays
+        self.seat = seat.name
+        takesArrivals = seat.takesArrivals
+        seatDisplays = seat.closed.map {
+            SeatDisplay(path: $0.path, renderPath: $0.renderPath, isStale: $0.mayShowDisplays)
+        }
+        copyingGPU = seat.copyingGPU ?? renderers[0].path
+        openNode = seat.open
+        closeNode = close
+        self.prober = prober
         self.answers = answers
         for renderer in renderers {
             renderer.owner.post { [weak self] frames in
                 frames.onBufferReady = { outputID, generation in
                     answers.add { self?.onOutputReady?(outputID, generation) }
-                }
-            }
-        }
-        for presented in displays {
-            let path = presented.path
-            let renderer = renderers[presented.renderer].owner
-            presented.display.post { [weak self] device in
-                device.report = { report in
-                    if case .flipped(let flip) = report { renderer.post { $0.noteFlipped(flip) } }
-                    answers.add { self?.hear(report, from: path) }
                 }
             }
         }
@@ -252,14 +285,16 @@ struct PresentedDisplay {
 
     /// The display device that shows `outputID`, an output of this presenter.
     func display(of outputID: UInt64) -> PresentedDisplay {
-        displays[DeviceConnector(outputID: outputID).device]
+        guard let presented = displays[DeviceConnector(outputID: outputID).device] else {
+            preconditionFailure("output \(outputID) has no open display device")
+        }
+        return presented
     }
 
     /// The place of the renderer that draws `outputID`'s frames; nil for an
-    /// ID that names no display device of this presenter.
+    /// ID that names no open display device of this presenter.
     package func rendererPlace(of outputID: UInt64) -> Int? {
-        let device = DeviceConnector(outputID: outputID).device
-        return displays.indices.contains(device) ? displays[device].renderer : nil
+        displays[DeviceConnector(outputID: outputID).device]?.renderer
     }
 
     /// The renderer that draws `outputID`'s frames.
@@ -278,8 +313,7 @@ struct PresentedDisplay {
 
     /// The primary node of the display device that shows `outputID`.
     package func displayPath(of outputID: UInt64) -> String? {
-        let device = DeviceConnector(outputID: outputID).device
-        return displays.indices.contains(device) ? displays[device].path : nil
+        displays[DeviceConnector(outputID: outputID).device]?.path
     }
 
     /// The render node of the GPU that draws `outputID`'s frames.
@@ -287,7 +321,7 @@ struct PresentedDisplay {
         rendererPlace(of: outputID).map { renderers[$0].path }
     }
 
-    private func hear(_ report: DisplayReport, from path: String) {
+    func hear(_ report: DisplayReport, from path: String) {
         switch report {
         case .flipped(let flip):
             land(flip.outputID, flip.outputGeneration)
@@ -300,7 +334,9 @@ struct PresentedDisplay {
         case .captureTaken(let capture, let outputID):
             if outputs[outputID]?.capture == capture { outputs[outputID]?.capture = nil }
         case .lost:
-            onDisplayLost?(path)
+            guard let place = places[path], displays[place]?.isGone == false else { return }
+            lose(place)
+            onDevicesChanged?()
         }
     }
 
@@ -550,9 +586,17 @@ struct PresentedDisplay {
             state = .pausing
         }
         // Each display disables its own outputs, and the pause ends with the
-        // last of them.
-        let tally = SuspensionTally(waiting: displays.count)
-        for presented in displays {
+        // last of them. A device that is gone has nothing to disable.
+        let present = displays.values.filter { !$0.isGone }
+        guard !present.isEmpty else {
+            answers.add { [weak self] in
+                self?.suspended(.complete)
+                done(.complete)
+            }
+            return
+        }
+        let tally = SuspensionTally(waiting: present.count)
+        for presented in present {
             let owed = OwedAnswer(answers, unanswered: RendererRetirementResult.failed) {
                 [weak self] answer in
                 guard let result = tally.hear(answer) else { return }
@@ -581,7 +625,7 @@ struct PresentedDisplay {
     }
 
     private func suspended(_ result: RendererRetirementResult) {
-        for index in displays.indices { displays[index].pendingTopology = nil }
+        for place in displays.keys { displays[place]?.pendingTopology = nil }
         state = .inactive
         guard result == .complete else {
             // A libseat disable notification may arrive after logind has
@@ -597,11 +641,13 @@ struct PresentedDisplay {
 
     /// Resume starts a recovery transaction for every device at once.
     /// Presentation remains disabled until the composition root discovers,
-    /// applies, and commits a complete topology.
+    /// applies, and commits a complete topology. Displays may have come and
+    /// gone meanwhile, so every open device is read again first.
     @discardableResult
     package func resumeSession() -> Bool {
         guard case .inactive = state else { return state.admitsPresentation }
-        for presented in displays {
+        let present = displays.values.filter { !$0.isGone }
+        for presented in present {
             guard DrmCapabilities.enableAtomicModesetting(fd: presented.device.fileDescriptor)
             else {
                 rendererDrmLog.error(
@@ -612,12 +658,15 @@ struct PresentedDisplay {
         }
         state = .resuming
         for outputID in outputs.keys { outputs[outputID]?.isStale = true }
-        for presented in displays { presented.display.post { $0.resume() } }
+        for presented in present {
+            presented.display.post { $0.resume() }
+            markStale(presented.path)
+        }
         return true
     }
 
-    /// The thread of a renderer or of a display that has spent longest on
-    /// the piece of work it runs now; nil while all sleep.
+    /// The thread of a renderer, of a display or of the probe that has spent
+    /// longest on the piece of work it runs now; nil while all sleep.
     package var busiestOwner: BusyOwner? {
         let owners =
             renderers.map { renderer in
@@ -625,24 +674,27 @@ struct PresentedDisplay {
                     BusyOwner(role: .renderer, sinceNanoseconds: $0)
                 }
             }
-            + displays.map { presented in
+            + displays.values.map { presented in
                 presented.display.busySinceNanoseconds.map {
                     BusyOwner(role: .display, sinceNanoseconds: $0)
                 }
             }
+            + [prober.busySinceNanoseconds.map { BusyOwner(role: .display, sinceNanoseconds: $0) }]
         return owners.compactMap(\.self).min { $0.sinceNanoseconds < $1.sinceNanoseconds }
     }
 
     /// End every renderer and then every display device, each once it did
-    /// everything asked of it. They take nothing from then on, and nothing
-    /// they were given is left on their threads. Everything still owed an
-    /// answer has one. Releasing the presenter afterwards closes the devices.
+    /// everything asked of it, and the probe. They take nothing from then on,
+    /// and nothing they were given is left on their threads. Everything still
+    /// owed an answer has one. Releasing the presenter afterwards closes the
+    /// devices.
     package func end() async {
         for renderer in renderers { await renderer.owner.end() }
         // The last frames drawn went on to their displays.
-        for presented in displays { await presented.display.end() }
+        for presented in displays.values { await presented.display.end() }
         // Their answers to them went back to the renderers' threads.
         for renderer in renderers { await renderer.owner.end() }
+        await prober.end()
     }
 }
 

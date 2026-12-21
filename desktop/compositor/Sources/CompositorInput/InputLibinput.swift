@@ -1,57 +1,14 @@
-// LibinputBackend — the compositor's libinput context plus the udev context and
-// the DRM hotplug monitor. Swift owns device discovery and event extraction
+// LibinputBackend — the compositor's libinput context and the udev context it
+// reads devices through. Swift owns device discovery and event extraction
 // (Rule 7/9): libinput is created from udev, its restricted device opens are
 // mediated through the shared `SeatSession`, and its FD is pumped from the loop.
+// The display backend hears of DRM devices through a udev monitor of its own.
 //
 // Single-threaded on the compositor main actor. Holds raw `libinput*`/`udev*`
 // pointers and the interface struct libinput retains, so it is a reference type
 // with explicit teardown.
 
 import CompositorInputC
-
-@MainActor
-@safe final class UdevMonitor {
-    private let udev: OpaquePointer
-    private let monitor: OpaquePointer
-
-    /// Create a netlink monitor filtered to `subsystem` (e.g. "drm") and enable
-    /// receiving. Returns nil if any step fails.
-    init?(udev: OpaquePointer, subsystem: String) {
-        guard let mon = unsafe udev_monitor_new_from_netlink(udev, "udev") else { return nil }
-        if unsafe udev_monitor_filter_add_match_subsystem_devtype(mon, subsystem, nil) < 0 {
-            unsafe udev_monitor_unref(mon)
-            return nil
-        }
-        if unsafe udev_monitor_enable_receiving(mon) < 0 {
-            unsafe udev_monitor_unref(mon)
-            return nil
-        }
-        unsafe self.udev = udev
-        unsafe self.monitor = mon
-    }
-
-    isolated deinit { unsafe udev_monitor_unref(monitor) }
-
-    var fd: Int32 { unsafe udev_monitor_get_fd(monitor) }
-
-    /// A single hotplug event: the device action + sysname, or nil when the queue
-    /// is drained. The device is consumed and freed before returning.
-    struct HotplugEvent {
-        var action: String
-        var sysname: String
-        var subsystem: String
-    }
-
-    func receive() -> HotplugEvent? {
-        guard let dev = unsafe udev_monitor_receive_device(monitor) else { return nil }
-        defer { unsafe udev_device_unref(dev) }
-        let action = unsafe udev_device_get_action(dev).map { unsafe String(cString: $0) } ?? ""
-        let sysname = unsafe udev_device_get_sysname(dev).map { unsafe String(cString: $0) } ?? ""
-        let subsystem =
-            unsafe udev_device_get_subsystem(dev).map { unsafe String(cString: $0) } ?? ""
-        return HotplugEvent(action: action, sysname: sysname, subsystem: subsystem)
-    }
-}
 
 @MainActor
 @safe final class LibinputBackend {
@@ -118,7 +75,6 @@ import CompositorInputC
         guard let handle = unsafe handle else { return -1 }
         return unsafe libinput_get_fd(handle)
     }
-    @unsafe var udevContext: OpaquePointer { unsafe udev }
 
     func dispatch() {
         guard let handle = unsafe handle else { return }

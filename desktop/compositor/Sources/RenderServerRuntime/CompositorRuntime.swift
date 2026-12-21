@@ -160,9 +160,9 @@ final class CompositorRuntime {
         desktop.onPresentation = { [weak self] in
             self?.reportCompositorReadyAfterPresentation()
         }
-        desktop.backend.onDisplayLost = { [weak self] path in
-            logRuntime("the display device \(path) is gone")
-            self?.requestExit()
+        desktop.backend.onDevicesChanged = { [weak self] in
+            guard let self, !paused, !exitRequested else { return }
+            self.desktop.changeOutputs { await $0.reconcile() }
         }
     }
 
@@ -390,7 +390,7 @@ final class CompositorRuntime {
         }
         appendInterest(
             .udev,
-            fileDescriptor: desktop.wayland.drmHotplugFileDescriptor,
+            fileDescriptor: desktop.backend.hotplugFileDescriptor,
             mode: .multishot,
             to: &interests)
         appendInterest(
@@ -699,9 +699,7 @@ final class CompositorRuntime {
             }
         case .udev:
             if result.isReadable {
-                if desktop.wayland.drainDrmHotplug(),
-                    !paused, !exitRequested
-                {
+                if desktop.backend.hearHotplug(), !paused, !exitRequested {
                     desktop.changeOutputs { await $0.reconcile() }
                 }
             } else if result.isTerminal {

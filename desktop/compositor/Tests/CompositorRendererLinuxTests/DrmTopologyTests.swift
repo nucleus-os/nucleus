@@ -55,7 +55,6 @@ import Testing
     }
 
     private static func inventory(
-        generation: UInt64 = 1,
         connectors: [DrmConnectorCandidate],
         planes: [DrmPlaneCandidate]
     ) -> DrmTopologyInventory {
@@ -63,14 +62,20 @@ import Testing
             connectors.flatMap { $0.compatibleCrtcIDs }
         ).sorted()
         return DrmTopologyInventory(
-            generation: generation,
             crtcIDs: crtcs,
             connectors: connectors,
             planes: planes)
     }
 
+    private static func plan(
+        _ inventory: DrmTopologyInventory, generation: UInt64 = 1,
+        preserving previous: OutputTopologySnapshot? = nil
+    ) -> DrmTopologyPlanningResult {
+        DrmTopologyPlanner.plan(inventory, generation: generation, preserving: previous)
+    }
+
     @Test static func competingConnectorsFailOneClosed() {
-        let result = DrmTopologyPlanner.plan(
+        let result = plan(
             inventory(
                 connectors: [
                     connector(1, crtcs: [10]),
@@ -97,11 +102,11 @@ import Testing
             plane(100, .primary, crtcs: [10]),
             plane(200, .primary, crtcs: [20]),
         ]
-        let forward = DrmTopologyPlanner.plan(
+        let forward = plan(
             inventory(
                 connectors: connectors, planes: planes)
         ).snapshot
-        let reversed = DrmTopologyPlanner.plan(
+        let reversed = plan(
             inventory(
                 connectors: Array(connectors.reversed()),
                 planes: Array(planes.reversed()))
@@ -113,7 +118,7 @@ import Testing
     }
 
     @Test static func primaryAndCursorPlanesAreNeverShared() {
-        let result = DrmTopologyPlanner.plan(
+        let result = plan(
             inventory(
                 connectors: [
                     connector(1, crtcs: [10]),
@@ -141,9 +146,8 @@ import Testing
                     cursorPlaneID: nil,
                     mode: oldMode)
             ])
-        let result = DrmTopologyPlanner.plan(
+        let result = plan(
             inventory(
-                generation: 2,
                 connectors: [
                     connector(2, crtcs: [10]),
                     connector(1, crtcs: [10, 20], currentCrtc: 20, currentMode: oldMode),
@@ -152,7 +156,7 @@ import Testing
                     plane(100, .primary, crtcs: [10]),
                     plane(200, .primary, crtcs: [20]),
                 ]),
-            preserving: previous)
+            generation: 2, preserving: previous)
 
         let surviving = result.snapshot.assignments.first {
             $0.connectorID == ConnectorID(rawValue: 1)
@@ -163,21 +167,19 @@ import Testing
     }
 
     @Test static func removedConnectorFreesItsPipeline() {
-        let first = DrmTopologyPlanner.plan(
+        let first = plan(
             inventory(
-                generation: 1,
                 connectors: [
                     connector(1, crtcs: [10]),
                     connector(2, crtcs: [10]),
                 ],
                 planes: [plane(100, .primary, crtcs: [10])])
         ).snapshot
-        let second = DrmTopologyPlanner.plan(
+        let second = plan(
             inventory(
-                generation: 2,
                 connectors: [connector(2, crtcs: [10])],
                 planes: [plane(100, .primary, crtcs: [10])]),
-            preserving: first
+            generation: 2, preserving: first
         ).snapshot
 
         #expect(second.assignments.map(\.connectorID) == [ConnectorID(rawValue: 2)])

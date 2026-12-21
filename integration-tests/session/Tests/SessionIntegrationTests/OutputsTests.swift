@@ -264,7 +264,88 @@ extension SessionTests {
             }
         }
 
+        /// A display device the session starts without a display stays
+        /// closed. Its first display connecting opens it and lights an
+        /// output; its last leaving closes its node, while the other device
+        /// goes on presenting; and the next connection opens it again.
+        @Test func aDisplayDeviceOpensWithItsFirstDisplayAndClosesWithItsLast() async throws {
+            try await TestSession.run(
+                connectors: 1, secondDeviceConnectors: 2, configuration: Self.twoDevices,
+                unplugged: [1, 2]
+            ) { session in
+                let names = session.connectorNames
+                try #require(names.count == 3 && session.displayNodes.count == 2)
+                let node = session.displayNodes[1]
+                let compositor = try #require(session.processID(of: "NucleusCompositor"))
+                @MainActor func open() -> Bool {
+                    TestSession.holders(of: node).contains { $0.hasPrefix("\(compositor) ") }
+                }
+                #expect(try session.outputs().map(\.name) == [names[0]])
+                #expect(!open(), "the session opened a display device with no display")
+
+                for round in 1...2 {
+                    try await session.plug(connector: 1)
+                    let lit = try await Self.awaitOutputs([names[0], names[1]], in: session)
+                    #expect(open(), "round \(round): the device that lit is not open")
+                    let added = try #require(lit.first { $0.name == names[1] })
+                    try await Self.awaitPresented(added, in: session)
+
+                    try await session.unplug(connector: 1)
+                    let left = try await Self.awaitOutputs([names[0]], in: session)
+                    let deadline = Date().addingTimeInterval(10)
+                    while open(), Date() < deadline {
+                        try await Task.sleep(for: .milliseconds(50))
+                    }
+                    #expect(!open(), "round \(round): the device's last display left it open")
+                    // The pointer moving on the first device's output has it
+                    // present again.
+                    let before = try #require(
+                        try session.frames().first { $0.output == left[0].id }
+                    ).presentedFrames
+                    for _ in 0..<4 {
+                        session.pointer.move(dx: 8, dy: 8)
+                        try await Task.sleep(for: .milliseconds(20))
+                    }
+                    try await Self.awaitPresented(left[0], since: before, in: session)
+                }
+            }
+        }
+
         // MARK: Helpers
+
+        /// Wait up to 10 s for the session's outputs to be those named.
+        private static func awaitOutputs(
+            _ names: [String], in session: TestSession
+        ) async throws -> [ControlOutput] {
+            let deadline = Date().addingTimeInterval(10)
+            var outputs = try session.outputs()
+            while outputs.map(\.name).sorted() != names.sorted(), Date() < deadline {
+                try await Task.sleep(for: .milliseconds(50))
+                outputs = try session.outputs()
+            }
+            guard outputs.map(\.name).sorted() == names.sorted() else {
+                throw TestSessionFailure(
+                    "the session's outputs are \(outputs.map(\.name)), not \(names)")
+            }
+            return outputs
+        }
+
+        /// Wait up to 10 s for `output` to present a frame after its
+        /// `since`th.
+        private static func awaitPresented(
+            _ output: ControlOutput, since: UInt64 = 0, in session: TestSession
+        ) async throws {
+            let deadline = Date().addingTimeInterval(10)
+            func presented() throws -> UInt64 {
+                try session.frames().first { $0.output == output.id }?.presentedFrames ?? 0
+            }
+            while try presented() <= since, Date() < deadline {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            guard try presented() > since else {
+                throw TestSessionFailure("\(output.name) presented nothing after frame \(since)")
+            }
+        }
 
         /// The session's two outputs: its first connector, then its second.
         private static func outputs(

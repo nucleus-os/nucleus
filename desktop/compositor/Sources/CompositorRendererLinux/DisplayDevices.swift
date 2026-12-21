@@ -1,0 +1,303 @@
+//
+// The display devices of the session's seat as they come, change and go. A
+// device is open while a display is connected to it, so a GPU none of whose
+// displays is connected is not kept awake by the session. udev names the
+// device a hotplug concerns, and the probe reads that device's connectors on
+// a thread of its own: a driver may take a long time to read a display, as
+// nvidia-drm's firmware path did for up to about 110 ms, and neither the main
+// thread nor any display's own waits for it.
+
+import Drm
+import Glibc
+
+/// A display device of the session's seat, open or not.
+struct SeatDisplay: Sendable, Equatable {
+    /// Its primary node.
+    let path: String
+    /// The render node of the GPU that renders for it.
+    let renderPath: String
+    /// udev reported a hotplug of it, or the session resumed, since it was
+    /// last read.
+    var isStale: Bool
+}
+
+/// A display device of the session's seat that bring-up left closed.
+package struct ClosedDisplay: Sendable, Equatable {
+    /// Its primary node.
+    package let path: String
+    /// The render node of the GPU that renders for it.
+    package let renderPath: String
+    /// Whether a display may be connected to it: discovery could not read
+    /// it. One known to have none is read again only once udev reports a
+    /// hotplug of it.
+    package let mayShowDisplays: Bool
+
+    package init(path: String, renderPath: String, mayShowDisplays: Bool) {
+        self.path = path
+        self.renderPath = renderPath
+        self.mayShowDisplays = mayShowDisplays
+    }
+}
+
+/// The session's seat, the display devices of it that bring-up left closed,
+/// and how to open one.
+package struct SeatDisplays {
+    /// The seat's name.
+    package let name: String
+    package let closed: [ClosedDisplay]
+    /// Whether a display device that arrives on the seat joins the session:
+    /// false when the session was named the devices it shows.
+    package let takesArrivals: Bool
+    /// The render node of the GPU that renders for display devices without a
+    /// GPU of their own; nil leaves them to the primary GPU.
+    package let copyingGPU: String?
+    /// Opens a display device's primary node through the seat; negative
+    /// when it cannot.
+    package let open: @MainActor (String) -> Int32
+
+    package init(
+        name: String, closed: [ClosedDisplay] = [], takesArrivals: Bool = false,
+        copyingGPU: String? = nil, open: @escaping @MainActor (String) -> Int32 = { _ in -1 }
+    ) {
+        self.name = name
+        self.closed = closed
+        self.takesArrivals = takesArrivals
+        self.copyingGPU = copyingGPU
+        self.open = open
+    }
+}
+
+/// Reads display devices' connectors, on a thread of its own.
+final class DisplayProbe: ThreadResident {
+    func turn() -> OwnerThread.Wait { OwnerThread.Wait() }
+
+    /// What `device` offers now: its pipelines and the displays connected to
+    /// it. Nil when it cannot be read.
+    func read(_ device: DrmDeviceLifetime) -> DrmTopologyInventory? {
+        guard DrmCapabilities.enableAtomicModesetting(fd: device.fileDescriptor) else {
+            return nil
+        }
+        return DrmTopologyDiscovery.scan(fd: device.fileDescriptor)
+    }
+}
+
+/// Owns the probe.
+typealias ProbeOwner = ThreadOwner<DisplayProbe>
+
+@MainActor
+extension DRMScanoutPresenter {
+    // MARK: - Hotplug
+
+    /// Take udev's reports of DRM nodes. Returns whether the outputs need
+    /// reconciling: a display device of the seat came, had a display connect
+    /// or leave, or went. Nothing is read here.
+    package func hear(_ events: [DrmNodeEvent]) -> Bool {
+        var changed = false
+        for event in events {
+            let known = seatDisplays.firstIndex { $0.path == event.path }
+            switch event.action {
+            case .hotplug:
+                guard let known else { continue }
+                seatDisplays[known].isStale = true
+                changed = true
+            case .removed:
+                if let known { seatDisplays.remove(at: known) }
+                guard let place = places[event.path], displays[place]?.isGone == false else {
+                    continue
+                }
+                rendererDrmLog.info("display device \(event.path) is gone")
+                lose(place)
+                changed = true
+            case .added:
+                guard known == nil, takesArrivals, event.seat == seat,
+                    let renderPath = renderPath(ofAddedDisplay: event.path)
+                else { continue }
+                rendererDrmLog.info(
+                    "display device \(event.path) arrived, rendered by \(renderPath)")
+                seatDisplays.append(
+                    SeatDisplay(path: event.path, renderPath: renderPath, isStale: true))
+                changed = true
+            }
+        }
+        return changed
+    }
+
+    /// The render node of the GPU that renders for the display device that
+    /// arrived at `path`: its own GPU's, or the copying GPU's when it has
+    /// none. Nil when `path` is no display device.
+    private func renderPath(ofAddedDisplay path: String) -> String? {
+        guard path.split(separator: "/").last?.hasPrefix("card") == true,
+            let candidate = DrmDeviceEnumerator.candidate(primaryPath: path)
+        else { return nil }
+        return candidate.renderPath ?? copyingGPU
+    }
+
+    /// Have the next reconcile read the display device at `path` again.
+    func markStale(_ path: String) {
+        if let index = seatDisplays.firstIndex(where: { $0.path == path }) {
+            seatDisplays[index].isStale = true
+        }
+    }
+
+    /// The open display device at `place` is gone: it takes no frame more,
+    /// and its outputs are let go of without asking it.
+    func lose(_ place: Int) {
+        displays[place]?.isGone = true
+        for outputID in outputs.keys where DeviceConnector(outputID: outputID).device == place {
+            outputs[outputID]?.isStale = true
+        }
+    }
+
+    // MARK: - Reading
+
+    /// Read every display device of the seat that changed since it was last
+    /// read. A closed one is opened to read it and shown if a display is
+    /// connected to it; otherwise it closes again.
+    func readStaleDisplays() async {
+        let stale = seatDisplays.filter(\.isStale)
+        for index in seatDisplays.indices { seatDisplays[index].isStale = false }
+        for entry in stale {
+            guard state.admitsChanges else {
+                // The next reconcile reads what this one did not.
+                markStale(entry.path)
+                continue
+            }
+            if let place = places[entry.path], let presented = displays[place] {
+                // A device that left takes its place again only once it
+                // closed.
+                guard !presented.isGone else {
+                    markStale(entry.path)
+                    continue
+                }
+                let device = presented.device
+                let inventory = await prober.run { $0.read(device) } ?? nil
+                guard displays[place]?.device === device else { continue }
+                if inventory == nil {
+                    rendererDrmLog.error("display device \(entry.path) could not be read")
+                }
+                displays[place]?.inventory = inventory
+            } else {
+                await openIfShowing(entry)
+            }
+        }
+    }
+
+    /// Open the closed display device `entry` names and show it if a display
+    /// is connected to it.
+    private func openIfShowing(_ entry: SeatDisplay) async {
+        guard let renderer = renderers.firstIndex(where: { $0.path == entry.renderPath }) else {
+            rendererDrmLog.info(
+                "display device \(entry.path) stays closed: the session does not render on "
+                    + "\(entry.renderPath)")
+            return
+        }
+        let descriptor = openNode(entry.path)
+        guard descriptor >= 0 else {
+            rendererDrmLog.error(
+                "display device \(entry.path) could not be opened through the seat")
+            return
+        }
+        let device = DrmDeviceLifetime(adopting: descriptor, close: closeNode)
+        guard let inventory = await prober.run({ $0.read(device) }) ?? nil else {
+            rendererDrmLog.error("display device \(entry.path) could not be read; it stays closed")
+            return
+        }
+        guard !inventory.connectors.isEmpty else {
+            rendererDrmLog.info("display device \(entry.path) shows no display; it stays closed")
+            return
+        }
+        guard state.admitsChanges, seatDisplays.contains(where: { $0.path == entry.path }) else {
+            markStale(entry.path)
+            return
+        }
+        do {
+            try await join(device, path: entry.path, renderer: renderer, inventory: inventory)
+        } catch {
+            rendererDrmLog.error("display device \(entry.path) could not be shown: \(error)")
+        }
+    }
+
+    // MARK: - Joining and leaving
+
+    /// Show the display device `device`, open at `path`, through the renderer
+    /// at `renderer` from the next reconcile. `inventory` is what it offered
+    /// when read; nil has the next reconcile read it.
+    func join(
+        _ device: DrmDeviceLifetime, path: String, renderer: Int,
+        inventory: DrmTopologyInventory? = nil
+    ) async throws(DisplayBringUpFailure) {
+        let place = places[path] ?? places.count
+        places[path] = place
+        if !seatDisplays.contains(where: { $0.path == path }) {
+            seatDisplays.append(
+                SeatDisplay(
+                    path: path, renderPath: renderers[renderer].path, isStale: inventory == nil))
+        }
+        let renderPath = renderers[renderer].path
+        guard let gbm = GbmDeviceLifetime(drm: device) else { throw .noGBM(device: path) }
+        let gemHandles = GemHandleTable(device: device)
+        let policy = DisplayDriverPolicy(display: device)
+        let allocation = try await renderers[renderer].owner.run {
+            frames throws(DisplayBringUpFailure) in
+            let allocation = try ScanoutAllocation(
+                from: frames.renderer, at: renderPath, to: gbm, at: path)
+            frames.join(
+                ScanoutDevice(
+                    allocation: allocation, gemHandles: gemHandles, clientStorage: policy.storage),
+                at: place)
+            return allocation
+        }
+        guard let allocation else { throw .noThread }
+        let caps = DrmCapabilities.discover(fd: device.fileDescriptor)
+        let display = await DisplayOwner.start(named: Self.displayThreadName(path)) {
+            DRMDisplayDevice(device: device, gbm: gbm, caps: caps, driverPolicy: policy)
+        }
+        guard let display else {
+            _ = await renderers[renderer].owner.run { $0.leave(place) }
+            throw .noThread
+        }
+        let rendererOwner = renderers[renderer].owner
+        let answers = answers
+        display.post { [weak self] device in
+            device.report = { report in
+                if case .flipped(let flip) = report { rendererOwner.post { $0.noteFlipped(flip) } }
+                answers.add { self?.hear(report, from: path) }
+            }
+        }
+        displays[place] = PresentedDisplay(
+            display: display, renderer: renderer, device: device, path: path,
+            copiesFrames: allocation.crossesDevices, clientStorage: policy.storage,
+            deviceID: device.deviceID, inventory: inventory)
+        rendererDrmLog.info(
+            "display device \(path) ready rendered_by=\(renderPath) scanout=\(allocation.name) "
+                + "kernel_timestamp_monotonic=\(caps.timestampMonotonic)")
+    }
+
+    /// Close every open display device that is gone or that no display is
+    /// connected to any more, once it shows no output. A device that came
+    /// back meanwhile is read in another reconcile.
+    package func closeEmptyDisplays() async {
+        let leaving = displays.filter { place, presented in
+            (presented.isGone || presented.inventory?.connectors.isEmpty == true)
+                && !outputs.keys.contains { DeviceConnector(outputID: $0).device == place }
+        }
+        for place in leaving.keys.sorted() { await leave(place) }
+        if !leaving.isEmpty, seatDisplays.contains(where: \.isStale) { onDevicesChanged?() }
+    }
+
+    /// Close the display device at `place`, which shows no output. Its
+    /// renderer lets go of it once the GPU finished every frame, then its
+    /// display, and releasing it here closes its node.
+    private func leave(_ place: Int) async {
+        guard let presented = displays.removeValue(forKey: place) else { return }
+        _ = await renderers[presented.renderer].owner.run { $0.leave(place) }
+        await presented.display.end()
+        rendererDrmLog.info("display device \(presented.path) closed")
+    }
+
+    /// The name of the thread that commits a display device's frames, such
+    /// as `display-card1`: the kernel keeps 15 bytes of a thread's name.
+    static func displayThreadName(_ path: String) -> String {
+        String(("display-" + (path.split(separator: "/").last.map(String.init) ?? "")).prefix(15))
+    }
+}

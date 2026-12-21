@@ -291,7 +291,7 @@ package final class OutputTopology {
     ) async -> OutputConfigurationResult? {
         guard rejection(requests) == nil,
             Set(requests.map(\.outputID)).count == requests.count,
-            let proposal = backend.proposeTopology()
+            let proposal = await backend.proposeTopology()
         else { return .failed }
         // Discovery assigns a new serial on every scan. Compare all
         // connector facts and routing against the published inventory.
@@ -376,7 +376,7 @@ package final class OutputTopology {
         if testing { return .succeeded }
         let previous = records
         let shown = Set(candidates.values.filter(\.isShown).map(\.state.id))
-        let generations = backend.commit(
+        let generations = await backend.commit(
             generation: proposal.generation, appliedOutputIDs: shown)
         for id in shown {
             candidates[id]?.state.adaptiveSync = backend.adaptiveSyncEnabled(outputID: id)
@@ -434,7 +434,7 @@ package final class OutputTopology {
     /// One pass over the outputs connected now. Nil when a display still
     /// shows a frame the pass has to wait for, with nothing changed.
     private func attemptConnectedOutputs(asOf started: UInt64) async -> Bool? {
-        guard let proposal = backend.proposeTopology() else {
+        guard let proposal = await backend.proposeTopology() else {
             logRuntime("output topology: discovery failed; preserving applied outputs")
             return false
         }
@@ -552,7 +552,7 @@ package final class OutputTopology {
             }
         }
 
-        let generations = backend.commit(
+        let generations = await backend.commit(
             generation: proposal.generation,
             appliedOutputIDs: Set(records.values.filter(\.isShown).map(\.state.id)))
         adoptBindings(generations)

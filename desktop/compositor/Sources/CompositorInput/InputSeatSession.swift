@@ -140,12 +140,12 @@ import CompositorInputC
         return fd
     }
 
+    /// Release a device `openDevice` opened, and close its descriptor: the
+    /// seat revokes its own access but leaves the descriptor to the caller.
     func closeDevice(fd: Int32) {
-        guard let handle = unsafe handle else { return }
-        if let id = deviceIds.removeValue(forKey: fd) {
+        if let id = deviceIds.removeValue(forKey: fd), let handle = unsafe handle {
             _ = unsafe libseat_close_device(handle, id)
-        } else {
-            close(fd)
         }
+        close(fd)
     }
 }

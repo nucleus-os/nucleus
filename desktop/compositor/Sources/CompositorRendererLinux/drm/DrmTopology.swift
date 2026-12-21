@@ -64,8 +64,9 @@ struct DrmPlaneCandidate: Sendable, Equatable {
     let compatibleCrtcIDs: Set<CrtcID>
 }
 
+/// What a display device's pipelines and connected connectors were when it
+/// was last read.
 struct DrmTopologyInventory: Sendable, Equatable {
-    let generation: UInt64
     let crtcIDs: [CrtcID]
     let connectors: [DrmConnectorCandidate]
     let planes: [DrmPlaneCandidate]
@@ -144,8 +145,10 @@ enum DrmTopologyPlanner {
         }
     }
 
+    /// Assign pipelines to `inventory`'s connectors for the proposal
+    /// `generation`, keeping `previous`'s where they remain valid.
     static func plan(
-        _ inventory: DrmTopologyInventory,
+        _ inventory: DrmTopologyInventory, generation: UInt64,
         preserving previous: OutputTopologySnapshot? = nil
     ) -> DrmTopologyPlanningResult {
         let previousByConnector = Dictionary(
@@ -335,8 +338,7 @@ enum DrmTopologyPlanner {
         }
 
         return DrmTopologyPlanningResult(
-            snapshot: OutputTopologySnapshot(
-                generation: inventory.generation, assignments: assignments),
+            snapshot: OutputTopologySnapshot(generation: generation, assignments: assignments),
             rejections: rejections,
             diagnostics: diagnostics)
     }
@@ -366,7 +368,9 @@ enum DrmTopologyDiscovery {
     private static let planeTypePrimary: UInt64 = 1
     private static let planeTypeCursor: UInt64 = 2
 
-    static func scan(fd: Int32, generation: UInt64) -> DrmTopologyInventory? {
+    /// Read the device's pipelines and probe its connectors, which can keep
+    /// the calling thread for as long as the driver takes to read a display.
+    static func scan(fd: Int32) -> DrmTopologyInventory? {
         guard let resources = DrmResources(fd: fd) else { return nil }
         let rawCrtcIDs = resources.crtcIds
         let crtcIDs = rawCrtcIDs.map { CrtcID(rawValue: $0) }
@@ -460,7 +464,6 @@ enum DrmTopologyDiscovery {
         }
 
         return DrmTopologyInventory(
-            generation: generation,
             crtcIDs: crtcIDs.sorted(),
             connectors: connectors.sorted { $0.connectorID < $1.connectorID },
             planes: planes.sorted { $0.planeID < $1.planeID })

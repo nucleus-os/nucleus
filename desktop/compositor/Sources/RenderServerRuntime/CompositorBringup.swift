@@ -78,13 +78,20 @@ extension CompositorRuntime {
         installShellPolicyPublication()
 
         // ── Swift render runtime ──────────────────────────────────────────
+        // A display device opens while a display is connected to it. One that
+        // discovery could not read opens once the first reconcile reads it,
+        // and one with no display opens once udev reports a display
+        // connecting.
+        let openNode: @MainActor (String) -> Int32 = { [drmSession] path in
+            path.withCString { unsafe drmSession.open(path: $0) }
+        }
         var gpus: [DisplayGPU] = []
+        var closed: [ClosedDisplay] = []
         for gpu in topology.gpus {
             var displays: [DisplayNode] = []
             for device in gpu.devices {
-                let primaryFd = device.primaryPath.withCString {
-                    unsafe drmSession.open(path: $0)
-                }
+                guard !(device.displays ?? []).isEmpty else { continue }
+                let primaryFd = openNode(device.primaryPath)
                 guard primaryFd >= 0 else {
                     logRuntime(
                         "session: failed to open DRM primary node \(device.primaryPath) "
@@ -98,6 +105,17 @@ extension CompositorRuntime {
             }
             gpus.append(DisplayGPU(renderPath: gpu.renderPath, displays: displays))
         }
+        let opened = Set(gpus.flatMap(\.displays).map(\.path))
+        for device in topology.devices where !opened.contains(device.primaryPath) {
+            closed.append(
+                ClosedDisplay(
+                    path: device.primaryPath, renderPath: device.renderPath,
+                    mayShowDisplays: device.displays == nil))
+        }
+        let seatDisplays = SeatDisplays(
+            name: configuration.seat, closed: closed,
+            takesArrivals: configuration.displayDevicePaths.isEmpty,
+            copyingGPU: topology.copyingGPU, open: openNode)
         // The presenter adopts the primary nodes at once, and the seat closes
         // each after the last object using it is released. The seat takes
         // calls on the main actor alone, so the last release has to happen
@@ -105,6 +123,7 @@ extension CompositorRuntime {
         do {
             try await desktop.backend.bringUp(
                 gpus: gpus,
+                seat: seatDisplays,
                 closeDisplay: { [drmSession] fd in
                     MainActor.assumeIsolated { drmSession.close(fd) }
                 },

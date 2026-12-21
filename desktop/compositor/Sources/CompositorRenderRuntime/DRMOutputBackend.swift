@@ -21,11 +21,14 @@ package final class DRMOutputBackend: OutputBackend {
     /// deliver the renderer's and the displays' answers.
     package private(set) var renderService: DesktopRenderService?
     package weak var presentationSink: (any OutputPresentationSink)?
-    /// The display device at the path is gone: none of its outputs flips
-    /// again.
-    package var onDisplayLost: (@MainActor (_ path: String) -> Void)?
+    /// A display device came, changed or went without udev saying so first,
+    /// as one that stops answering does: the outputs need reconciling.
+    package var onDevicesChanged: (@MainActor () -> Void)?
     private var readiness = OutputReadiness()
     private let wake: @Sendable () -> Void
+    /// udev's reports of the DRM nodes, heard from before the session reads
+    /// its devices, so no hotplug between that read and bring-up is missed.
+    private let hotplug = DrmNodeMonitor()
 
     /// - Parameters:
     ///   - server: The server whose render service a brought-up backend is.
@@ -38,11 +41,15 @@ package final class DRMOutputBackend: OutputBackend {
 
     /// Bring up a renderer on each of `gpus`, the primary GPU first, and KMS
     /// presentation on each GPU's displays, primary nodes the presenter
-    /// adopts. `closeDisplay` ends one on the main actor, after the last
-    /// object using it is released: in `end`, or when bring-up fails. Throws
-    /// when a GPU or a display device is unavailable.
+    /// adopts. `seat` names the display devices of the session's seat that
+    /// stay closed until a display connects, and how to open one then.
+    /// `closeDisplay` ends a node on the main actor, after the last object
+    /// using it is released: once its device closed, in `end`, or when
+    /// bring-up fails. Throws when a GPU or a display device is unavailable,
+    /// or when udev cannot report the devices.
     package func bringUp(
         gpus: [DisplayGPU],
+        seat: SeatDisplays,
         closeDisplay: @escaping @Sendable (Int32) -> Void,
         enableValidation: Bool,
         resourceHost: SwiftResourceHost,
@@ -58,9 +65,13 @@ package final class DRMOutputBackend: OutputBackend {
             for display in gpus.flatMap(\.displays) { closeDisplay(display.fileDescriptor) }
             throw .noRenderer(renderNode: primary)
         }
+        guard hotplug != nil else {
+            for display in gpus.flatMap(\.displays) { closeDisplay(display.fileDescriptor) }
+            throw .noDeviceReports
+        }
         let answers = RenderAnswers(wake: wake)
         let runtime = try await DRMScanoutPresenter.create(
-            gpus: gpus, enableValidation: enableValidation,
+            gpus: gpus, seat: seat, enableValidation: enableValidation,
             resourceHost: resourceHost, asyncRenderWakeSink: asyncRenderWakeSink,
             answers: answers, close: closeDisplay)
         presenter = runtime
@@ -92,10 +103,21 @@ package final class DRMOutputBackend: OutputBackend {
         presenter?.identities.map(\.description).joined(separator: "; ")
     }
 
+    /// Readable while udev has a report of a DRM node; -1 when udev cannot
+    /// report them.
+    package var hotplugFileDescriptor: Int32 { hotplug?.fileDescriptor ?? -1 }
+
+    /// Take udev's reports of DRM nodes. Returns whether the outputs need
+    /// reconciling. Nothing is read from a device here.
+    package func hearHotplug() -> Bool {
+        guard let events = hotplug?.drain(), let presenter else { return false }
+        return presenter.hear(events)
+    }
+
     /// Discover and globally allocate every connected DRM output without changing
     /// live KMS bindings. The output topology owner applies the returned proposal.
-    package func proposeTopology() -> OutputTopologyProposal? {
-        presenter?.proposeTopology()
+    package func proposeTopology() async -> OutputTopologyProposal? {
+        await presenter?.proposeTopology()
     }
 
     /// Apply one member of the current topology proposal.
@@ -134,10 +156,16 @@ package final class DRMOutputBackend: OutputBackend {
         return result
     }
 
-    package func commit(generation: UInt64, appliedOutputIDs: Set<UInt64>) -> [UInt64: UInt64] {
+    /// Make the applied outputs current, then close every display device no
+    /// output shows that has no display or is gone.
+    package func commit(
+        generation: UInt64, appliedOutputIDs: Set<UInt64>
+    ) async -> [UInt64: UInt64] {
         guard let presenter else { return [:] }
         presenter.commitTopology(generation: generation, appliedOutputIDs: appliedOutputIDs)
-        return presenter.bindingGenerations
+        let bindings = presenter.bindingGenerations
+        await presenter.closeEmptyDisplays()
+        return bindings
     }
 
     /// Capture what the display controller scans out of `outputID`'s next
@@ -242,7 +270,7 @@ package final class DRMOutputBackend: OutputBackend {
     /// Route the presenter's page flips and discarded flips to the
     /// presentation sink.
     private func installPresentationReports(_ runtime: DRMScanoutPresenter) {
-        runtime.onDisplayLost = { [weak self] path in self?.onDisplayLost?(path) }
+        runtime.onDevicesChanged = { [weak self] in self?.onDevicesChanged?() }
         runtime.onOutputReady = { [weak self] outputID, generation in
             guard let self, let request = readiness.ready(outputID, generation: generation)
             else { return }

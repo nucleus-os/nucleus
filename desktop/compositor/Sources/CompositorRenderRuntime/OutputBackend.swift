@@ -190,8 +190,9 @@ package protocol OutputBackend: DisplayPlanes {
     /// The backend's time on `CLOCK_MONOTONIC`: the session's, or a test's
     /// stepped time. The composition installs it as the layout's.
     var time: DesktopTimeSource { get }
-    /// Discover every connected output without changing what is applied.
-    func proposeTopology() -> OutputTopologyProposal?
+    /// Discover every connected output without changing what is applied. The
+    /// backend may read its devices meanwhile, away from the main actor.
+    func proposeTopology() async -> OutputTopologyProposal?
     /// Validate the entire display request, and apply it unless `testing`.
     /// `.draining` changed nothing: an output to replace still shows its last
     /// frame, and the request can be made again once that flipped.
@@ -208,8 +209,9 @@ package protocol OutputBackend: DisplayPlanes {
     /// preference, without a modeset. Returns false when it is not attached.
     func reconfigure(_ outputID: UInt64, _ attachment: OutputAttachment) -> Bool
     /// Make the proposal's attached outputs current and report the exact
-    /// live bindings after confirmed retirement.
-    func commit(generation: UInt64, appliedOutputIDs: Set<UInt64>) -> [UInt64: UInt64]
+    /// live bindings after confirmed retirement. The backend may then let go
+    /// of the devices that show no output.
+    func commit(generation: UInt64, appliedOutputIDs: Set<UInt64>) async -> [UInt64: UInt64]
     /// Whether the output is driving variable refresh.
     func adaptiveSyncEnabled(outputID: UInt64) -> Bool
     /// Render `request`'s scene and submit the frame if it shows anything new.

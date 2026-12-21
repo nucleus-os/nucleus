@@ -38,7 +38,8 @@ extension DRMScanoutPresenter {
     func onDisplay<Answer: Sendable>(
         device: Int = 0, _ work: @Sendable (DRMDisplayDevice) throws -> Answer
     ) async throws -> Answer {
-        let answer = try await displays[device].display.run(work)
+        let display = try requireValue(displays[device]?.display, "no display device is open there")
+        let answer = try await display.run(work)
         return try requireValue(answer, "the display ended")
     }
 

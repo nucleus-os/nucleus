@@ -111,8 +111,9 @@ import Testing
         narrowed.samplesLinearOnly = true
         let resourceHost = SwiftResourceHost()
         let presenter = try await DRMScanoutPresenter.create(
-            gpus: [first, narrowed], enableValidation: true, resourceHost: resourceHost,
-            asyncRenderWakeSink: WakeSink(), answers: answers, close: { _ = Glibc.close($0) })
+            gpus: [first, narrowed], seat: SeatDisplays(name: "seat0"), enableValidation: true,
+            resourceHost: resourceHost, asyncRenderWakeSink: WakeSink(), answers: answers,
+            close: { _ = Glibc.close($0) })
         do {
             let fixture = try await attach(presenter, resourceHost: resourceHost, on: renderNode)
             try await body(fixture)
@@ -130,7 +131,7 @@ import Testing
     ) async throws -> Fixture {
         try require(presenter.identities.count == 2, "two renderers did not come up")
         let proposal = try require(
-            presenter.proposeTopology(), "the virtual displays proposed no topology")
+            await presenter.proposeTopology(), "the virtual displays proposed no topology")
         var outputs: [ConnectedOutput] = []
         var x = 0.0
         for device in 0..<2 {

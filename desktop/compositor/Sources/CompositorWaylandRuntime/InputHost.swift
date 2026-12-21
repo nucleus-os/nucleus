@@ -129,8 +129,6 @@ extension WaylandRuntime {
     package var seatFileDescriptor: Int32 { host.inputHost?.seatFd ?? -1 }
     package var libinputFileDescriptor: Int32 { host.inputHost?.libinputFd ?? -1 }
     package func dispatchSeat() { host.inputHost?.dispatchSeat() }
-    package var drmHotplugFileDescriptor: Int32 { host.inputHost?.drmHotplugFd ?? -1 }
-    package func drainDrmHotplug() -> Bool { host.inputHost?.drainDrmHotplug() ?? false }
     /// Read what the input devices reported, when their descriptor is readable.
     package func readInput() { host.inputHost?.readInput() }
     /// Interpret up to a turn's input. Returns whether input still waits.

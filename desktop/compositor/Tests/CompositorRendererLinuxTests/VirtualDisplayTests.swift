@@ -27,7 +27,7 @@ import Testing
             ProcessInfo.processInfo.environment["NUCLEUS_TEST_DRM_DISPLAY_NODE"],
             "the lane provisions no virtual display")
         let (presenter, store) = try await makePresenter(on: [displayNode])
-        #expect(presenter.displays[0].copiesFrames, "vkms is not the GPU's own display")
+        #expect(presenter.displays[0]?.copiesFrames == true, "vkms is not the GPU's own display")
         return (presenter, store, try await attachOutput(of: presenter))
     }
 
@@ -44,7 +44,8 @@ import Testing
             nodes.append(DisplayNode(path: path, fileDescriptor: displayFd))
         }
         let presenter = try await DRMScanoutPresenter.create(
-            gpus: [DisplayGPU(renderPath: renderNode, displays: nodes)], enableValidation: true,
+            gpus: [DisplayGPU(renderPath: renderNode, displays: nodes)],
+            seat: SeatDisplays(name: "seat0"), enableValidation: true,
             resourceHost: resourceHost, asyncRenderWakeSink: RendererTestWakeSink(),
             answers: answers, close: { _ = Glibc.close($0) })
         return (presenter, RetainedTreeStore(resourceHost: resourceHost))
@@ -82,8 +83,8 @@ import Testing
     private func attachOutputs(
         of presenter: DRMScanoutPresenter, limit: Int = .max
     ) async throws -> [ConnectedOutput] {
-        let proposal = try requireValue(
-            presenter.proposeTopology(), "the virtual display proposed no topology")
+        let proposed = await presenter.proposeTopology()
+        let proposal = try requireValue(proposed, "the virtual display proposed no topology")
         try requireTrue(!proposal.outputs.isEmpty, "the virtual display has no output")
         let outputs = Array(proposal.outputs.prefix(limit))
         for output in outputs {
@@ -318,7 +319,7 @@ import Testing
         #expect(frame.rgb(x: 132, y: 184) == 0x00FF00, "the square ends where it was drawn")
 
         try await checkComposedCursor(presenter, of: store, output: id)
-        let (next, change) = try replacement(of: id, on: presenter)
+        let (next, change) = try await replacement(of: id, on: presenter)
         let before = presented
         let buffers: @Sendable (ScanoutRenderer) -> UInt64? = { $0.swapchains[id]?.generation }
         let binding: @Sendable (DRMDisplayDevice) -> UInt64? = { $0.bindings[id]?.generation }
@@ -345,8 +346,9 @@ import Testing
     /// Returns the proposal's generation and the change.
     private func replacement(
         of id: UInt64, on presenter: DRMScanoutPresenter
-    ) throws -> (generation: UInt64, change: OutputDeviceChanges) {
-        let proposal = try requireValue(presenter.proposeTopology(), "no inventory")
+    ) async throws -> (generation: UInt64, change: OutputDeviceChanges) {
+        let proposed = await presenter.proposeTopology()
+        let proposal = try requireValue(proposed, "no inventory")
         let output = try requireValue(
             proposal.outputs.first { $0.id == id }, "the display disappeared")
         var change = OutputDeviceChanges(generation: proposal.generation)
@@ -488,7 +490,7 @@ import Testing
         let outlived = try requireValue(presenter.outputs[id], "missing binding").generation
         let scene = try requireValue(store.publishScene(), "no room for the scene")
         let late = try await draw(Self.request(for: id, outlived), of: scene, on: presenter)
-        let (next, change) = try replacement(of: id, on: presenter)
+        let (next, change) = try await replacement(of: id, on: presenter)
         #expect(await presenter.configure(change, testing: false) == .complete)
         presenter.commitTopology(generation: next, appliedOutputIDs: [id])
         let current = try requireValue(presenter.outputs[id], "missing binding").generation
@@ -523,7 +525,7 @@ import Testing
         var flips: [ScanoutFlip] = []
         presenter.onOutputFlipped = { flips.append($0) }
         let generation = try requireValue(presenter.outputs[id], "missing binding").generation
-        let (next, change) = try replacement(of: id, on: presenter)
+        let (next, change) = try await replacement(of: id, on: presenter)
         var last: OutputRenderResult?
         try presenter.renderOutput(id, of: store) { last = $0 }
         var applied = await presenter.configure(change, testing: false)
@@ -567,7 +569,7 @@ import Testing
         #expect(presenter.outputs.isEmpty)
         #expect(try await presenter.onDisplay { $0.bindings.isEmpty })
         #expect(try await presenter.onRenderer { $0.swapchains.isEmpty })
-        #expect(presenter.proposeTopology() == nil)
+        #expect(await presenter.proposeTopology() == nil)
         // A session that ends while it is paused has nothing left to wait for.
         #expect(suspend(presenter) == .complete)
 
@@ -598,7 +600,7 @@ import Testing
             cards.first { $0.hasPrefix("card") },
             "vkms has no default device; tools/session-testing/install loads it with one")
         let (presenter, store) = try await makePresenter(on: [laneNode, "/dev/dri/\(card)"])
-        #expect(presenter.displays.map(\.copiesFrames) == [true, true])
+        #expect(presenter.displays.mapValues(\.copiesFrames) == [0: true, 1: true])
         let outputs = try await attachOutputs(of: presenter)
         let lane = try requireValue(
             outputs.first { DeviceConnector(outputID: $0.id).device == 0 },
@@ -626,7 +628,9 @@ import Testing
         // The other device's thread holds its next frame, and the lane's
         // display goes on flipping.
         let release = DispatchSemaphore(value: 0)
-        presenter.displays[1].display.post { _ in release.wait() }
+        try requireValue(presenter.displays[1], "vkms's default device is not open").display.post {
+            _ in release.wait()
+        }
         var held: OutputRenderResult?
         try presenter.renderOutput(other.id, of: store, cursor: cursor()) { held = $0 }
         for _ in 0..<3 {

@@ -138,16 +138,15 @@ import Testing
         let modifiers = renderer.core.gpu.renderTargetDmaBufFormats
             .filter { $0.format == DrmFourcc.argb8888 && sampled.contains($0.modifier) }
             .map(\.modifier)
+        let frames = ScanoutRenderer(renderer: renderer)
+        frames.join(
+            ScanoutDevice(
+                allocation: copied ? .copied(render: gbm) : .native(gbm),
+                gemHandles: GemHandleTable(device: renderer.device), clientStorage: .supported),
+            at: 0)
         var lane = Lane(
             renderer: renderer,
-            frames: ScanoutRenderer(
-                renderer: renderer,
-                devices: [
-                    0: ScanoutDevice(
-                        allocation: copied ? .copied(render: gbm) : .native(gbm),
-                        gemHandles: GemHandleTable(device: renderer.device),
-                        clientStorage: .supported)
-                ]),
+            frames: frames,
             scene: ScenePublisher(
                 store: RetainedTreeStore(resourceHost: resourceHost), core: renderer.core,
                 wake: RendererTestWakeSink()),

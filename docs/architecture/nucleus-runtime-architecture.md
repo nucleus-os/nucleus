@@ -1964,6 +1964,23 @@ that cannot import it fails bring-up naming both devices. Off `seat0`,
 devices open through libseat's `noop` backend and libinput binds the named
 seat.
 
+A display device is open while a display is connected to it. The DRM
+backend keeps a [udev monitor](../../desktop/compositor/Sources/CompositorRendererLinux/drm/DrmNodeMonitor.swift)
+of its own on the DRM nodes, created before the session reads its
+devices. A hotplug names its device, and only that device is read
+again, on the `display-probe` thread, so no driver's probe holds the main
+thread or a display owner. Another seat's devices are never read. A
+device a display connects to opens through the seat, takes a display
+owner, and its outputs attach in the reconcile that read it. Once its
+last display has left and its outputs are retired, its render owner lets
+go of its scanout buffers after the GPU finished every frame, its display
+owner ends, and the seat releases and closes its node. A device that
+opens again takes the place it had, so its outputs keep their IDs. A
+device that is removed or stops answering is gone: its outputs are let go
+of without asking it, and the other devices keep presenting. A session
+named its display devices with `--display-device` takes no device that
+arrives later.
+
 `tools/session-testing/install` sets a machine up once, as root, and
 `collider setup --install` runs it:
 
@@ -1988,7 +2005,8 @@ than `tools/session-testing`, fails naming it.
 
 - **Start.** Build the display device and the test's uinput keyboard and
   pointer before the session starts, since a sandboxed lane hears no udev
-  announcement of a device added later. Start `nucomp session` with a
+  announcement of a device added later, and unplug any connector the test
+  starts without. Start `nucomp session` with a
   private runtime directory, home, and state root, and the Xwayland the
   role installs, as a developer's session has, and wait for the
   `shellReady` milestone. The state root starts with the GPU pipeline

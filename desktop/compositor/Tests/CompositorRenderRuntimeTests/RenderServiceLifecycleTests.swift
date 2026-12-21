@@ -26,6 +26,7 @@ private struct LifecycleTestWakeSink: AsyncRenderWakeSink {
                     renderPath: "/nonexistent/renderD999",
                     displays: [DisplayNode(path: "/nonexistent/card999", fileDescriptor: -1)])
             ],
+            seat: SeatDisplays(name: "seat0"),
             closeDisplay: { descriptor in
                 MainActor.assumeIsolated { closed.descriptors.append(descriptor) }
             },

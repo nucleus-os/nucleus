@@ -7,34 +7,32 @@ extension DRMScanoutPresenter {
     package var bindingGenerations: [UInt64: UInt64] { outputs.mapValues(\.generation) }
 
     /// Discover and globally allocate the connected outputs of every display
-    /// device without mutating live KMS bindings. Each device plans its own
-    /// connectors, CRTCs and planes, and the proposal stands for all of them
+    /// device without mutating live KMS bindings. The probe reads each device
+    /// that changed since it was last read, opening a closed one a display
+    /// connected to, and each open device plans its own connectors, CRTCs and
+    /// planes from what it offered then. The proposal stands for all of them
     /// or for none. The composition root applies this immutable proposal.
-    package func proposeTopology() -> OutputTopologyProposal? {
+    package func proposeTopology() async -> OutputTopologyProposal? {
+        guard state.admitsChanges else { return nil }
+        await readStaleDisplays()
         guard state.admitsChanges else { return nil }
         let generation = nextTopologyGeneration
         nextTopologyGeneration += 1
-        var planned: [(inventory: DrmTopologyInventory, result: DrmTopologyPlanningResult)] = []
+        var planned: [Int: (inventory: DrmTopologyInventory, result: DrmTopologyPlanningResult)] =
+            [:]
         var proposed: [ConnectedOutput] = []
-        for (device, presented) in displays.enumerated() {
-            let fd = presented.device.fileDescriptor
-            guard DrmCapabilities.enableAtomicModesetting(fd: fd) else {
-                rendererDrmLog.error(
-                    "\(presented.path): failed to enable universal planes/atomic modesetting "
-                        + "errno=\(rendererErrno())")
+        for (device, presented) in displays.sorted(by: { $0.key < $1.key })
+        where !presented.isGone {
+            guard let inventory = presented.inventory else {
+                rendererDrmLog.error("\(presented.path): its connectors could not be read")
                 return nil
             }
-            guard let inventory = DrmTopologyDiscovery.scan(fd: fd, generation: generation) else {
-                rendererDrmLog.error(
-                    "\(presented.path): whole-device topology discovery failed "
-                        + "errno=\(rendererErrno())")
-                return nil
-            }
-            let plan = DrmTopologyPlanner.plan(inventory, preserving: presented.appliedTopology)
+            let plan = DrmTopologyPlanner.plan(
+                inventory, generation: generation, preserving: presented.appliedTopology)
             for diagnostic in plan.diagnostics {
                 rendererDrmLog.info("\(presented.path): \(diagnostic)")
             }
-            planned.append((inventory, plan))
+            planned[device] = (inventory, plan)
             for assignment in plan.snapshot.assignments {
                 guard
                     let connector = inventory.connectors.first(where: {
@@ -67,8 +65,15 @@ extension DRMScanoutPresenter {
                         driven: outputs[outputID]?.isStale == false))
             }
         }
-        for device in displays.indices { displays[device].pendingTopology = planned[device] }
+        for place in displays.keys { displays[place]?.pendingTopology = planned[place] }
         return OutputTopologyProposal(generation: generation, outputs: proposed)
+    }
+
+    /// The open display devices that are not gone, which every topology
+    /// change covers.
+    private var presentDisplays: [(place: Int, display: PresentedDisplay)] {
+        displays.filter { !$0.value.isGone }.sorted { $0.key < $1.key }
+            .map { (place: $0.key, display: $0.value) }
     }
 
     /// The timings `modes` list, once each, largest and fastest first.
@@ -94,8 +99,7 @@ extension DRMScanoutPresenter {
         inventory: DrmTopologyInventory, result: DrmTopologyPlanningResult
     ) {
         guard state.admitsChanges else { throw .backendInactive }
-        guard displays.indices.contains(device),
-            let pendingTopology = displays[device].pendingTopology,
+        guard let pendingTopology = displays[device]?.pendingTopology,
             pendingTopology.result.snapshot.generation == generation
         else { throw .staleProposal }
         return pendingTopology
@@ -144,20 +148,20 @@ extension DRMScanoutPresenter {
 
     package func commitTopology(generation: UInt64, appliedOutputIDs: Set<UInt64>) {
         guard state.admitsChanges,
-            displays.allSatisfy({
-                $0.pendingTopology?.result.snapshot.generation == generation
+            presentDisplays.allSatisfy({
+                $0.display.pendingTopology?.result.snapshot.generation == generation
             })
         else { return }
-        for device in displays.indices {
-            guard let pending = displays[device].pendingTopology else { continue }
-            displays[device].appliedTopology = OutputTopologySnapshot(
+        for (device, presented) in presentDisplays {
+            guard let pending = presented.pendingTopology else { continue }
+            displays[device]?.appliedTopology = OutputTopologySnapshot(
                 generation: generation,
                 assignments: pending.result.snapshot.assignments.filter {
                     appliedOutputIDs.contains(
                         DeviceConnector(device: device, connector: $0.connectorID.rawValue)
                             .outputID)
                 })
-            displays[device].pendingTopology = nil
+            displays[device]?.pendingTopology = nil
         }
         state = .active
         rendererDrmLog.info("applied outputs=\(appliedOutputIDs.count)")
@@ -208,7 +212,9 @@ extension DRMScanoutPresenter {
     /// Let go of everything prepared that no output took, but the bindings
     /// `kept` and their buffers.
     private func discardPrepared(keeping kept: Set<UInt64> = []) {
-        for presented in displays { presented.display.post { $0.discardPrepared(keeping: kept) } }
+        for presented in displays.values {
+            presented.display.post { $0.discardPrepared(keeping: kept) }
+        }
         for renderer in renderers { renderer.owner.post { $0.discardPrepared(keeping: kept) } }
     }
 
@@ -277,19 +283,21 @@ extension DRMScanoutPresenter {
 
     /// `changes` as each device takes them, by the device.
     private func parts(of changes: OutputDeviceChanges) -> [(Int, OutputDeviceChanges)] {
-        var parts = displays.indices.map { _ in
-            OutputDeviceChanges(generation: changes.generation)
-        }
+        var parts: [Int: OutputDeviceChanges] = [:]
+        let empty = OutputDeviceChanges(generation: changes.generation)
         for outputID in changes.disable {
-            parts[DeviceConnector(outputID: outputID).device].disable.insert(outputID)
+            parts[DeviceConnector(outputID: outputID).device, default: empty].disable.insert(
+                outputID)
         }
         for update in changes.replace {
-            parts[DeviceConnector(outputID: update.output.id).device].replace.append(update)
+            parts[DeviceConnector(outputID: update.output.id).device, default: empty].replace
+                .append(update)
         }
         for update in changes.adjust {
-            parts[DeviceConnector(outputID: update.output.id).device].adjust.append(update)
+            parts[DeviceConnector(outputID: update.output.id).device, default: empty].adjust
+                .append(update)
         }
-        return Array(parts.enumerated().map { ($0.offset, $0.element) })
+        return parts.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
     }
 
     /// Show `selected` and disable what `part` disables on `device`, with one
@@ -307,8 +315,8 @@ extension DRMScanoutPresenter {
             modeset.shown.append(output.shown(drawn: drawn))
         }
         if let refusal = refusal(of: part, testing: false) { return refusal }
-        let applied =
-            await displays[device].display.run { [modeset] in $0.apply(modeset) } ?? .failed
+        guard let display = displays[device]?.display else { return .failed }
+        let applied = await display.run { [modeset] in $0.apply(modeset) } ?? .failed
         guard applied == .complete else { return applied }
         for outputID in part.retiring { forget(outputID) }
         // A pause that began meanwhile retires the new bindings.
@@ -322,8 +330,8 @@ extension DRMScanoutPresenter {
     /// Whether `changes` were made for the outputs as they are.
     private func isCurrent(_ changes: OutputDeviceChanges) -> Bool {
         state.admitsPresentation
-            && displays.allSatisfy {
-                $0.pendingTopology?.result.snapshot.generation == changes.generation
+            && presentDisplays.allSatisfy {
+                $0.display.pendingTopology?.result.snapshot.generation == changes.generation
             }
             && changes.adjust.allSatisfy { outputs[$0.output.id]?.isStale == false }
     }
@@ -375,7 +383,9 @@ extension DRMScanoutPresenter {
             if let outputs {
                 let modeset = DeviceModeset(
                     disabled: changes.disable, shown: outputs.map { $0.shown() })
-                if await displays[device].display.run({ $0.takes(modeset) }) == true {
+                if let display = displays[device]?.display,
+                    await display.run({ $0.takes(modeset) }) == true
+                {
                     return .success(outputs)
                 }
             }
@@ -406,12 +416,15 @@ extension DRMScanoutPresenter {
 
     /// Retire a topology change set without waiting for a flip: on each
     /// device all of its part or none, and every stale binding with it. A
-    /// draining set is retried once the displays' flips drained.
+    /// draining set is retried once the displays' flips drained. A device
+    /// that is gone is not asked: its outputs are let go of at once.
     package func retireOutputs(_ outputIDs: Set<UInt64>) async -> RendererRetirementResult {
         var result = RendererRetirementResult.complete
-        for (device, presented) in displays.enumerated() {
+        for (device, presented) in displays.sorted(by: { $0.key < $1.key }) {
             let own = outputIDs.filter { DeviceConnector(outputID: $0).device == device }
-            let retired = await presented.display.run { $0.retire(own) } ?? .complete
+            let retired =
+                presented.isGone
+                ? .complete : await presented.display.run { $0.retire(own) } ?? .complete
             if retired == .complete {
                 for (outputID, output) in outputs
                 where DeviceConnector(outputID: outputID).device == device

@@ -160,6 +160,9 @@ package final class TestSession {
     /// - Parameter deviceLoss: whether the session's programs load the
     ///   device-loss layer, through which ``losingRenderDevice(_:)`` loses
     ///   the compositor's render device. KMS tier only.
+    /// - Parameter unplugged: the connectors, counted as ``connectorNames``
+    ///   lists them, that are already unplugged when the session starts;
+    ///   ``plug(connector:)`` connects one. KMS tier only.
     package static func run<Result>(
         connectors: Int = 1,
         secondDeviceConnectors: Int? = nil,
@@ -167,12 +170,13 @@ package final class TestSession {
         wallpaper: TestWallpaper = .solid,
         shell: String? = nil,
         deviceLoss: Bool = false,
+        unplugged: Set<Int> = [],
         _ body: (TestSession) async throws -> Result
     ) async throws -> Result {
         let session = try await TestSession(
             devices: [connectors] + (secondDeviceConnectors.map { [$0] } ?? []),
             configuration: configuration, wallpaper: wallpaper, shell: shell,
-            deviceLoss: deviceLoss)
+            deviceLoss: deviceLoss, unplugged: unplugged)
         let result: Result
         do {
             result = try await body(session)
@@ -194,10 +198,13 @@ package final class TestSession {
 
     private init(
         devices: [Int], configuration: String?, wallpaper pattern: TestWallpaper, shell: String?,
-        deviceLoss: Bool
+        deviceLoss: Bool, unplugged: Set<Int>
     ) async throws {
         guard devices.allSatisfy({ (1...4).contains($0) }) else {
             throw TestSessionFailure("a vkms device has 1 to 4 connectors, not \(devices)")
+        }
+        guard unplugged.allSatisfy({ (0..<devices.reduce(0, +)).contains($0) }) else {
+            throw TestSessionFailure("the session has no connector among \(unplugged.sorted())")
         }
         guard Set(devices).count == devices.count else {
             throw TestSessionFailure(
@@ -212,7 +219,7 @@ package final class TestSession {
                     + "session tests run in Collider's session-kms and session-seat lanes")
         }
         let tier = Self.tier
-        if tier == .seat, devices != [1] {
+        if tier == .seat, devices != [1] || !unplugged.isEmpty {
             throw TestSessionFailure("the seat tier runs on the machine's own connectors")
         }
         // The layer stands between the compositor and its driver, which a
@@ -279,6 +286,16 @@ package final class TestSession {
                 }
             }
             connectorNames = displayNodes.flatMap(Self.connectorNames(of:))
+            do {
+                for index in unplugged.sorted() {
+                    try await Self.systemctl("start", Self.unplugUnit(index, devices: devices))
+                }
+            } catch {
+                for connectors in devices {
+                    try? await Self.stopVirtualDisplay(connectors: connectors)
+                }
+                throw error
+            }
             if var configuration {
                 for (index, name) in connectorNames.enumerated() {
                     configuration = configuration.replacingOccurrences(
@@ -1108,17 +1125,18 @@ package final class TestSession {
     /// lists them, which the kernel announces as a hotplug;
     /// ``plug(connector:)`` reconnects it.
     package func unplug(connector index: Int) async throws {
-        try await Self.systemctl("start", unplugUnit(index))
+        try await Self.systemctl("start", Self.unplugUnit(index, devices: devices))
     }
 
-    /// Reconnect a connector ``unplug(connector:)`` disconnected.
+    /// Reconnect a connector ``unplug(connector:)`` disconnected, or one the
+    /// session started with unplugged.
     package func plug(connector index: Int) async throws {
-        try await Self.systemctl("stop", unplugUnit(index))
+        try await Self.systemctl("stop", Self.unplugUnit(index, devices: devices))
     }
 
-    /// The unit that unplugs the session's connector `index`: that of the
-    /// device it belongs to, by its place there.
-    private func unplugUnit(_ index: Int) throws -> String {
+    /// The unit that unplugs connector `index` of the vkms `devices`: that of
+    /// the device it belongs to, by its place there.
+    private static func unplugUnit(_ index: Int, devices: [Int]) throws -> String {
         var local = index
         for connectors in devices {
             if local < connectors { return "nucleus-vkms-unplug@\(connectors)-\(local).service" }

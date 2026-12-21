@@ -27,10 +27,11 @@ internal import VulkanC
     var core: RenderCore<VulkanRenderGPU> { renderer.core }
     /// The display devices it draws for, by their places among the
     /// presenter's, which another GPU's renderer draws for the rest of.
-    let devices: [Int: ScanoutDevice]
+    private(set) var devices: [Int: ScanoutDevice] = [:]
     /// The device that scans clients' buffers out, if one does: the GPU's own
-    /// display device, whose driver is known to take a client's memory.
-    private let clientScanout: ScanoutDevice?
+    /// display device, whose driver is known to take a client's memory. A
+    /// GPU has one display device of its own.
+    private var clientScanout: ScanoutDevice? { devices.values.first(where: \.scansOutClients) }
 
     private(set) var swapchains: [UInt64: ScanoutSwapchain] = [:]
     /// The buffers of bindings that show nothing yet, by the binding, until
@@ -71,11 +72,28 @@ internal import VulkanC
 
     private var eligibilityChangeCount: UInt64 = 0
 
-    init(renderer: CompositorRenderer, devices: [Int: ScanoutDevice]) {
+    init(renderer: CompositorRenderer) {
         self.renderer = renderer
-        self.devices = devices
-        // A GPU has one display device of its own.
-        clientScanout = devices.values.first(where: \.scansOutClients)
+    }
+
+    /// Draw for the display device at `place` from now on.
+    func join(_ device: ScanoutDevice, at place: Int) {
+        precondition(devices[place] == nil, "display device \(place) joined twice")
+        devices[place] = device
+    }
+
+    /// Draw for the display device at `place` no more; its outputs are
+    /// detached. Once the GPU finished every frame, nothing here holds the
+    /// device, so whoever opened it closes it with its last use.
+    func leave(_ place: Int) {
+        guard let device = devices.removeValue(forKey: place) else { return }
+        prepared = prepared.filter { DeviceConnector(outputID: $0.value.outputID).device != place }
+        renderer.waitForGpuIdle()
+        retireCompletedFrames()
+        if device.scansOutClients {
+            clientBuffers = [:]
+            framebuffers = ClientImportCache()
+        }
     }
 
     /// The display device that shows `outputID`, one this renderer draws for.
