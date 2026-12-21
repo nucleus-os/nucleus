@@ -219,8 +219,20 @@ final class RenderServiceSpy: CompositorRenderService {
         snapshotRequests.append((snapshot, clientSurfaceID, failed))
     }
 
-    /// One GPU draws every output.
-    func renderDevice(drawing outputID: UInt64) -> Int? { 0 }
+    /// The place of the GPU that draws each output; the first draws the rest.
+    var drawingPlaces: [UInt64: Int] = [:]
+
+    /// The images carried to GPUs that do not sample a buffer, in the order
+    /// asked.
+    var carries: [(id: UInt32, content: UInt64, places: Set<Int>)] = []
+
+    func carryDmabuf(
+        _ id: UInt32, layout: RenderDmabufFormat, content: UInt64, to places: Set<Int>
+    ) {
+        carries.append((id, content, places))
+    }
+
+    func renderDevice(drawing outputID: UInt64) -> Int? { drawingPlaces[outputID] ?? 0 }
 }
 
 /// An image whose rows do not start on a pixel is copied packed, so the
@@ -336,13 +348,15 @@ final class RenderServiceSpy: CompositorRenderService {
         prepareColorSpace: { $0.preparedForRendering() })
     server.renderDevices = [RenderServiceSpy.deviceFacts, second]
 
-    // Clients allocate for the primary GPU, and a buffer may take a layout
-    // either GPU samples.
+    // New clients allocate for the GPU of the primary output, and a buffer
+    // may take a layout either GPU samples.
     let primary = [
         DmabufFormat(format: 0x3432_5258, modifier: 11),
         DmabufFormat(format: 0x3432_5241, modifier: 12),
     ]
-    #expect(driver.dmabufRenderTranche() == DmabufTranche(device: 9, formats: primary))
+    #expect(
+        driver.dmabufReaders(surfaceObjectID: nil, current: [])
+            == [DmabufTranche(device: 9, formats: primary)])
     let other = DmabufFormat(format: 0x3432_5258, modifier: 0)
     #expect(driver.dmabufSupportedFormats() == primary + [other])
     #expect(driver.takesGammaRamp(WlOutput(state: shown)))

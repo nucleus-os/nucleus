@@ -3,8 +3,8 @@
 // scan out or sample directly. The router owns the params accumulation, the
 // structural validation + protocol errors, the created/failed handshake, and the
 // v4+ feedback (format table + tranches); the render side (delegate) supplies the
-// layouts a buffer can take, the render device clients allocate on, and whether
-// a buffer can be shown.
+// layouts a buffer can take, the render devices that read each surface's
+// buffers, and whether a buffer can be shown.
 //
 // Advanced to the protocol's v5. The server owns the delivered plane fds: the
 // params object holds them until they become a buffer, which every request to
@@ -42,15 +42,19 @@ struct DmabufTranche: Equatable {
 }
 
 /// The render seam. The router asks the delegate which layouts a buffer can
-/// take, the render device clients allocate on and each output's scanout
-/// layouts.
+/// take, which render devices read a surface's buffers and each output's
+/// scanout layouts.
 @MainActor
 protocol DmabufDelegate: AnyObject {
     /// Every layout some render device samples, which a buffer must take.
     func dmabufSupportedFormats() -> [DmabufFormat]
-    /// The render device clients allocate on and the layouts it samples,
-    /// which every feedback offers; nil without a renderer.
-    func dmabufRenderTranche() -> DmabufTranche?
+    /// The render devices that read `surfaceObjectID`'s buffers, each with
+    /// the layouts it samples, the one whose output shows most of the surface
+    /// first. For default feedback (nil), the primary output's, where a new
+    /// client renders. `current` names the devices the surface was last
+    /// given, which it may keep while its window moves. Empty without a
+    /// renderer.
+    func dmabufReaders(surfaceObjectID: UInt32?, current: [UInt64]) -> [DmabufTranche]
     /// The layouts `outputID`'s primary plane scans out, and its KMS device.
     func dmabufScanoutTranche(outputID: UInt64) -> DmabufTranche?
     /// Ask whether the renderer can show a fully-specified buffer. The answer
@@ -67,9 +71,9 @@ protocol DmabufDelegate: AnyObject {
     /// The output each direct-scanout candidate surface is a candidate on,
     /// keyed by surface object id, as of the last refresh.
     private var scanoutCandidates: [UInt32: UInt64] = [:]
-    /// Live surface feedback objects. Each resource owns its feedback; this
-    /// list only finds them to resend.
-    private var surfaceFeedbacks: [WeakDmabufFeedback] = []
+    /// Live feedback objects, default and surface. Each resource owns its
+    /// feedback; this list only finds them to resend.
+    private var feedbacks: [WeakDmabufFeedback] = []
 
     func register(in router: NucleusWaylandRouter) {
         router.addGlobal(
@@ -78,7 +82,11 @@ protocol DmabufDelegate: AnyObject {
                 advertisedVersion: 5,
                 installed: { manager, handle in
                     if handle.version ?? 1 < 4 {
-                        for format in manager.renderTranche()?.formats ?? [] {
+                        // Without feedback, a client allocates for the GPU
+                        // a new client renders on.
+                        let readers = manager.delegate?.dmabufReaders(
+                            surfaceObjectID: nil, current: [])
+                        for format in readers?.first?.formats ?? [] {
                             if handle.supportsModifier {
                                 handle.sendModifier(
                                     format: format.format,
@@ -94,7 +102,6 @@ protocol DmabufDelegate: AnyObject {
     }
 
     func supportedFormats() -> [DmabufFormat] { delegate?.dmabufSupportedFormats() ?? [] }
-    fileprivate func renderTranche() -> DmabufTranche? { delegate?.dmabufRenderTranche() }
     private var lastTraceID: UInt64 = 0
 
     /// The next buffer's name in traces.
@@ -115,37 +122,60 @@ protocol DmabufDelegate: AnyObject {
     }
 
     /// Record which surfaces are direct-scanout candidates, and on which
-    /// output, then resend every surface feedback whose scanout tranche changed:
-    /// its surface moved to another output, became or stopped being a
-    /// candidate, or the output's planes changed.
-    func refreshScanoutCandidates(_ candidates: [UInt32: UInt64]) {
+    /// output, then resend every feedback whose content changed: its surface
+    /// moved to another GPU's outputs or spans several, became or stopped
+    /// being a candidate, the output's planes changed, or the GPU that
+    /// renders the primary output did.
+    func refreshFeedback(scanoutCandidates candidates: [UInt32: UInt64]) {
         scanoutCandidates = candidates
-        surfaceFeedbacks.removeAll { $0.feedback == nil }
-        for entry in surfaceFeedbacks {
+        feedbacks.removeAll { $0.feedback == nil }
+        for entry in feedbacks {
             guard let feedback = entry.feedback else { continue }
-            let tranche = scanoutTranche(forSurface: feedback.surfaceObjectID)
-            guard tranche != feedback.scanoutTranche else { continue }
-            feedback.scanoutTranche = tranche
-            sendFeedback(feedback.resource, scanout: tranche)
+            let content = content(of: feedback)
+            guard content != feedback.sent else { continue }
+            send(content, to: feedback)
         }
     }
 
-    /// The scanout tranche a surface's feedback carries: its candidate
-    /// output's layouts, kept to those the render tranche lists.
-    private func scanoutTranche(forSurface surfaceObjectID: UInt32?) -> DmabufTranche? {
-        guard let surfaceObjectID,
+    /// What `feedback` offers now: the main reading device's layouts,
+    /// preceded by the candidate output's scanout layouts among them and,
+    /// for a surface several GPUs read, the layouts every one of them
+    /// samples. Records the GPUs that read the surface.
+    private func content(of feedback: DmabufFeedback) -> DmabufFeedbackContent {
+        let readers =
+            delegate?.dmabufReaders(
+                surfaceObjectID: feedback.surfaceObjectID, current: feedback.readers) ?? []
+        feedback.readers = readers.map(\.device)
+        guard let main = readers.first else {
+            return DmabufFeedbackContent(mainDevice: 0, formats: [], tranches: [])
+        }
+        let formats = main.formats
+        var tranches: [DmabufFeedbackContent.Tranche] = []
+        // Tranches are in preference order, and a buffer the primary plane
+        // scans out skips composition.
+        if let surfaceObjectID = feedback.surfaceObjectID,
             let outputID = scanoutCandidates[surfaceObjectID],
-            let tranche = delegate?.dmabufScanoutTranche(outputID: outputID)
-        else { return nil }
-        let sampled = Set(renderTranche()?.formats ?? [])
-        let formats = tranche.formats.filter(sampled.contains)
-        return formats.isEmpty ? nil : DmabufTranche(device: tranche.device, formats: formats)
+            let scanout = delegate?.dmabufScanoutTranche(outputID: outputID)
+        {
+            let sampled = Set(formats)
+            let shown = scanout.formats.filter(sampled.contains)
+            if !shown.isEmpty {
+                tranches.append(
+                    .init(device: scanout.device, formats: shown, scanout: true))
+            }
+        }
+        // A buffer every reader samples shows on each without a copy.
+        let others = readers.dropFirst().map { Set($0.formats) }
+        let shared = formats.filter { format in others.allSatisfy { $0.contains(format) } }
+        if !shared.isEmpty, shared.count < formats.count {
+            tranches.append(.init(device: main.device, formats: shared, scanout: false))
+        }
+        tranches.append(.init(device: main.device, formats: formats, scanout: false))
+        return DmabufFeedbackContent(mainDevice: main.device, formats: formats, tranches: tranches)
     }
 
-    /// Create a feedback object and emit one atomic update: a format table
-    /// memfd, a main device, a scanout tranche when the surface is a
-    /// direct-scanout candidate, and the render tranche covering all formats.
-    /// Default feedback (`surfaceObjectID` nil) carries the render tranche only.
+    /// Create a feedback object and emit its first update. Default feedback
+    /// (`surfaceObjectID` nil) never carries a scanout tranche.
     fileprivate func makeFeedback(
         _ id: WlNewId<ZwpLinuxDmabufFeedbackV1Server>,
         surfaceObjectID: UInt32?
@@ -155,21 +185,17 @@ protocol DmabufDelegate: AnyObject {
                 DmabufFeedback(resource: handle, surfaceObjectID: surfaceObjectID)
             },
             installed: { feedback in
-                if surfaceObjectID != nil {
-                    self.surfaceFeedbacks.append(WeakDmabufFeedback(feedback: feedback))
-                }
-                feedback.scanoutTranche = self.scanoutTranche(forSurface: surfaceObjectID)
-                self.sendFeedback(feedback.resource, scanout: feedback.scanoutTranche)
+                self.feedbacks.append(WeakDmabufFeedback(feedback: feedback))
+                self.send(self.content(of: feedback), to: feedback)
             })
     }
 
-    private func sendFeedback(
-        _ resource:
-            WaylandResourceHandle<ZwpLinuxDmabufFeedbackV1Server>,
-        scanout: DmabufTranche?
-    ) {
-        let render = renderTranche()
-        let formats = render?.formats ?? []
+    /// Emit `content` as one atomic update: a format table memfd, a main
+    /// device and each tranche.
+    private func send(_ content: DmabufFeedbackContent, to feedback: DmabufFeedback) {
+        feedback.sent = content
+        let resource = feedback.resource
+        let formats = content.formats
         guard formats.count <= Int(UInt16.max) else {
             resource.postNoMemory()
             return
@@ -197,29 +223,22 @@ protocol DmabufDelegate: AnyObject {
                 size: tableSize)
         }
 
-        let mainDeviceBytes = Self.deviceBytes(render?.device ?? 0)
-        resource.sendMainDevice(device: mainDeviceBytes)
-
-        // The scanout tranche comes first: tranches are in preference order,
-        // and a buffer the primary plane scans out skips composition.
-        if let scanout {
+        resource.sendMainDevice(device: Self.deviceBytes(content.mainDevice))
+        var position: [DmabufFormat: Int] = [:]
+        for (index, format) in formats.enumerated() where position[format] == nil {
+            position[format] = index
+        }
+        for tranche in content.tranches {
             var indices: [UInt8] = []
-            for format in scanout.formats {
-                guard let index = formats.firstIndex(of: format) else { continue }
+            for format in tranche.formats {
+                guard let index = position[format] else { continue }
                 appendLE16(&indices, UInt16(index))
             }
-            resource.sendTrancheTargetDevice(device: Self.deviceBytes(scanout.device))
+            resource.sendTrancheTargetDevice(device: Self.deviceBytes(tranche.device))
             resource.sendTrancheFormats(indices: indices)
-            resource.sendTrancheFlags(flags: .scanout)
+            resource.sendTrancheFlags(flags: tranche.scanout ? .scanout : [])
             resource.sendTrancheDone()
         }
-
-        var indices: [UInt8] = []
-        for i in 0..<formats.count { appendLE16(&indices, UInt16(i)) }
-        resource.sendTrancheTargetDevice(device: mainDeviceBytes)
-        resource.sendTrancheFormats(indices: indices)
-        resource.sendTrancheFlags(flags: [])
-        resource.sendTrancheDone()
         resource.sendDone()
     }
 
@@ -340,9 +359,10 @@ extension ZwpLinuxDmabuf: ZwpLinuxDmabufV1Requests {
 }
 
 extension ZwpLinuxBufferParams: ZwpLinuxBufferParamsV1Requests {
-    // set_sampling_device(device) — since version 6. The compositor imports
-    // every buffer on its one render device, which the protocol allows when
-    // the client's target is not honored, so only the dev_t size is checked.
+    // set_sampling_device(device) — since version 6. Each GPU whose outputs
+    // show the surface imports the buffer where it samples its layout, which
+    // the protocol allows when the client's target is not honored, so only
+    // the dev_t size is checked.
     func setSamplingDevice(
         _ request: WaylandRequest<ZwpLinuxBufferParamsV1Server>, device: WaylandArrayView
     ) {
@@ -457,13 +477,31 @@ final class DmabufBuffer {
     }
 }
 
+/// What one feedback update tells its client.
+private struct DmabufFeedbackContent: Equatable {
+    /// One tranche: a target device and layouts for it.
+    struct Tranche: Equatable {
+        var device: UInt64
+        var formats: [DmabufFormat]
+        var scanout: Bool
+    }
+    var mainDevice: UInt64
+    /// The format table: every layout the main device samples.
+    var formats: [DmabufFormat]
+    /// In preference order.
+    var tranches: [Tranche]
+}
+
 @MainActor
 private final class DmabufFeedback {
     let resource: WaylandResourceHandle<ZwpLinuxDmabufFeedbackV1Server>
     /// The surface a surface feedback describes; nil for default feedback.
     let surfaceObjectID: UInt32?
-    /// The scanout tranche last sent, so a refresh resends only on change.
-    var scanoutTranche: DmabufTranche?
+    /// What was last sent, so a refresh resends only on change.
+    var sent: DmabufFeedbackContent?
+    /// The render devices that read the surface's buffers, the main one
+    /// first, as of the last refresh.
+    var readers: [UInt64] = []
 
     init(
         resource: WaylandResourceHandle<ZwpLinuxDmabufFeedbackV1Server>,

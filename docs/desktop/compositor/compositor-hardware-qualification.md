@@ -655,6 +655,13 @@ or display emulator plug. These cases stay open until hardware runs them:
 - Closing the lid with an external monitor on either GPU disables the
   panel, and opening it restores the panel.
 - A DisplayLink dock lights beside the panel.
+- Drag, keyboard-move and workspace-move an idle and an animating window
+  of each client stack between two GPUs' outputs: Nucleus's own, Mesa
+  Vulkan and EGL, NVIDIA, Chromium, Firefox, Xwayland's glamor and a game
+  rendering on the discrete GPU. No window goes blank, a move carries at
+  most one image, and steady state carries none and refuses no import.
+  Measure the client's added copy and the carried image's delay on both
+  displays.
 - An external GPU leaves and returns while the other outputs present.
 
 ## Evidence record

@@ -38,8 +38,8 @@ private final class AcceptingDmabufDelegate: DmabufDelegate {
     }
     func dmabufProbe(_: RenderDmabuf, answer _: @escaping @MainActor (Bool) -> Void) {}
     func dmabufReleased(_: RenderDmabuf) {}
-    func dmabufRenderTranche() -> DmabufTranche? {
-        DmabufTranche(device: 0, formats: dmabufSupportedFormats())
+    func dmabufReaders(surfaceObjectID _: UInt32?, current _: [UInt64]) -> [DmabufTranche] {
+        [DmabufTranche(device: 0, formats: dmabufSupportedFormats())]
     }
     func dmabufScanoutTranche(outputID: UInt64) -> DmabufTranche? { nil }
 }
@@ -58,13 +58,18 @@ private final class TwoOutputDmabufDelegate: DmabufDelegate {
         2: DmabufTranche(device: 0xB, formats: [linearXRGB]),
     ]
 
+    /// The GPUs that read each surface's buffers, by surface object id; the
+    /// render device alone reads the rest.
+    var readers: [UInt32: [DmabufTranche]] = [:]
+
     func dmabufSupportedFormats() -> [DmabufFormat] {
         [Self.linearXRGB, Self.tiledXRGB, Self.linearARGB]
     }
     func dmabufProbe(_: RenderDmabuf, answer _: @escaping @MainActor (Bool) -> Void) {}
     func dmabufReleased(_: RenderDmabuf) {}
-    func dmabufRenderTranche() -> DmabufTranche? {
-        DmabufTranche(device: 0x7, formats: dmabufSupportedFormats())
+    func dmabufReaders(surfaceObjectID: UInt32?, current _: [UInt64]) -> [DmabufTranche] {
+        surfaceObjectID.flatMap { readers[$0] }
+            ?? [DmabufTranche(device: 0x7, formats: dmabufSupportedFormats())]
     }
     func dmabufScanoutTranche(outputID: UInt64) -> DmabufTranche? { tranches[outputID] }
 }
@@ -1961,7 +1966,7 @@ struct WaylandProtocolConformanceTests {
 
         let candidate = try #require(surface(in: compositor, withWireObjectID: surfaceID))
         func refresh(_ candidates: [UInt32: UInt64]) -> [[FeedbackTranche]] {
-            dmabuf.refreshScanoutCandidates(candidates)
+            dmabuf.refreshFeedback(scanoutCandidates: candidates)
             client.pump()
             return feedbackUpdates(client.drainEvents(), feedbackID: surfaceFeedbackID)
         }
@@ -1986,7 +1991,7 @@ struct WaylandProtocolConformanceTests {
         #expect(refresh([:]) == [[render]])
 
         // Default feedback never carries a scanout tranche.
-        dmabuf.refreshScanoutCandidates([candidate.objectId: 1])
+        dmabuf.refreshFeedback(scanoutCandidates: [candidate.objectId: 1])
         var defaultFeedback = WireBuilder()
         defaultFeedback.message(object: dmabufID, opcode: 2) { $0.newId(defaultFeedbackID) }
         #expect(client.send(defaultFeedback))
@@ -1994,6 +1999,76 @@ struct WaylandProtocolConformanceTests {
         let events = client.drainEvents()
         #expect(feedbackUpdates(events, feedbackID: defaultFeedbackID) == [[render]])
         #expect(feedbackUpdates(events, feedbackID: surfaceFeedbackID) == [[onOutput1, render]])
+    }
+
+    /// Two GPUs, each with a tiled layout of its own and one linear layout
+    /// both sample. A surface's feedback names the GPU that shows it, offers
+    /// a surface both show the layouts both sample first, and is resent once
+    /// for each change.
+    @Test func surfaceFeedbackNamesTheGPUsThatShowItsSurface() throws {
+        let router = try #require(NucleusWaylandRouter())
+        let compositor = graph.compositor()
+        compositor.register(in: router)
+        let dmabuf = ZwpLinuxDmabuf()
+        let delegate = TwoOutputDmabufDelegate()
+        dmabuf.delegate = delegate
+        dmabuf.register(in: router)
+
+        let linear = DmabufFormat(format: testDrmFormatXrgb8888, modifier: 0)
+        let firstTiled = DmabufFormat(format: testDrmFormatXrgb8888, modifier: 0x10)
+        let secondTiled = DmabufFormat(format: testDrmFormatXrgb8888, modifier: 0x20)
+        let first = DmabufTranche(device: 0xA0, formats: [firstTiled, linear])
+        let second = DmabufTranche(device: 0xB0, formats: [secondTiled, linear])
+
+        let client = try #require(WaylandTestClient(display: router.display))
+        let globals = client.globals()
+        let compositorID: UInt32 = 3
+        let dmabufID: UInt32 = 4
+        let surfaceID: UInt32 = 5
+        let feedbackID: UInt32 = 6
+        var setup = WireBuilder()
+        try bind(&setup, "wl_compositor", compositorID, globals)
+        try bind(&setup, "zwp_linux_dmabuf_v1", dmabufID, globals)
+        setup.message(object: compositorID, opcode: 0) { $0.newId(surfaceID) }
+        #expect(client.send(setup))
+        client.pump()
+        let surface = try #require(surface(in: compositor, withWireObjectID: surfaceID))
+
+        // The first update names the GPU that shows the surface.
+        delegate.readers[surface.objectId] = [first]
+        var request = WireBuilder()
+        request.message(object: dmabufID, opcode: 3) {  // get_surface_feedback
+            $0.newId(feedbackID)
+            $0.object(surfaceID)
+        }
+        #expect(client.send(request))
+        client.pump()
+        let onFirst = [FeedbackTranche(device: 0xA0, indices: [0, 1], flags: 0)]
+        #expect(feedbackUpdates(client.drainEvents(), feedbackID: feedbackID) == [onFirst])
+
+        func refresh(_ readers: [DmabufTranche]) -> [[FeedbackTranche]] {
+            delegate.readers[surface.objectId] = readers
+            dmabuf.refreshFeedback(scanoutCandidates: [:])
+            client.pump()
+            return feedbackUpdates(client.drainEvents(), feedbackID: feedbackID)
+        }
+        #expect(refresh([first]) == [])
+        // Shown by both, the surface is offered the layout both sample first,
+        // then every layout of the GPU that shows most of it.
+        let spanning = [
+            FeedbackTranche(device: 0xA0, indices: [1], flags: 0),
+            FeedbackTranche(device: 0xA0, indices: [0, 1], flags: 0),
+        ]
+        #expect(refresh([first, second]) == [spanning])
+        #expect(refresh([first, second]) == [])
+        // On the second GPU's output alone, it allocates for that GPU.
+        let onSecond = [FeedbackTranche(device: 0xB0, indices: [0, 1], flags: 0)]
+        #expect(refresh([second]) == [onSecond])
+        #expect(refresh([second]) == [])
+        // GPUs that share no layout offer no shared tranche.
+        let apart = DmabufTranche(
+            device: 0xC0, formats: [DmabufFormat(format: testDrmFormatXrgb8888, modifier: 0x30)])
+        #expect(refresh([second, apart]) == [])
     }
 
     // MARK: - explicit synchronization
@@ -2261,6 +2336,8 @@ struct WaylandProtocolConformanceTests {
         func surfaceDestroyed(surfaceID: WlSurfaceID, clientSurfaceID: UInt32) {
             destroyedSurfaceIDs.append(surfaceID.rawValue)
         }
+
+        func surfaceOutputsChanged(_ surface: WlSurface) {}
     }
 
     @Test func fragmentedRegionFailsOnlyItsOwnConnection() throws {

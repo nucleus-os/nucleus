@@ -123,6 +123,8 @@ struct SurfaceCommit {
 protocol SurfaceSceneDelegate: AnyObject {
     func surfaceCommitted(_ commit: SurfaceCommit)
     func surfaceDestroyed(surfaceID: WlSurfaceID, clientSurfaceID: UInt32)
+    /// The outputs that show `surface` changed.
+    func surfaceOutputsChanged(_ surface: WlSurface)
 }
 
 /// The sole accumulator for double-buffered core-surface state. Sticky values

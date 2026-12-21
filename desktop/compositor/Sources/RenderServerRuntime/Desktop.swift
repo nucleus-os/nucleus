@@ -247,10 +247,11 @@ package final class Desktop<Backend: OutputBackend> {
 
     /// What each output's display may show by itself in the latched scene: a
     /// fullscreen client's buffer. Those clients' feedback offers them the
-    /// layouts their output scans out.
+    /// layouts their output scans out, and every client's feedback follows
+    /// the GPUs that show its surfaces.
     private func scanoutCandidates() -> [UInt64: ScanoutCandidate] {
         let facts = wayland.scanoutFacts()
-        wayland.refreshDmabufScanoutCandidates(facts)
+        wayland.refreshDmabufFeedback(facts)
         var candidates: [UInt64: ScanoutCandidate] = [:]
         for display in server.layout.displays {
             let rect = display.logicalRect

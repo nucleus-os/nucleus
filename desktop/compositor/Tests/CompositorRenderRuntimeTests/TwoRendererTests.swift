@@ -205,8 +205,11 @@ import Testing
     }
 
     /// Draw a frame on each output, and wait for each that drew something
-    /// new to flip.
-    private func draw(_ fixture: Fixture) throws {
+    /// new to flip. Returns, by output, the DMA-BUF surface's content the
+    /// frame read: nil where it read none.
+    @discardableResult
+    private func draw(_ fixture: Fixture) throws -> [UInt64?] {
+        var read: [UInt64?] = []
         for output in fixture.outputs {
             let publication = try require(
                 fixture.store.publishScene(), "the store had no room for the scene")
@@ -219,12 +222,17 @@ import Testing
                 publication: publication, colorAdjustment: .init(), cursor: nil, scanout: nil
             ) { result = $0 }
             serve { result != nil }
-            guard try require(result, "the output's frame had no reply").outcome == .submitted
-            else { continue }
+            let reply = try require(result, "the output's frame had no reply")
+            read.append(
+                reply.accepted?.contributions.first {
+                    $0.clientSurfaceID == UInt64(Self.dmabufSurface)
+                }?.content)
+            guard reply.outcome == .submitted else { continue }
             serve { fixture.flips.count[output.id, default: 0] > before }
             try require(
                 fixture.flips.count[output.id, default: 0] > before, "the frame did not flip")
         }
+        return read
     }
 
     /// Move the layer to `x` and show `surface` on it, changed whole, as a
@@ -490,6 +498,78 @@ import Testing
             try upload(content: 2, at: narrowedX, in: fixture)
             try draw(fixture)
             #expect(try await added() == [none, uploaded])
+
+            for place in 0..<2 {
+                let errors = try await onRenderer(at: place, of: fixture) { frames in
+                    frames.renderer.core.gpu.device.instance.validation?.errorCount
+                }
+                #expect(errors == 0, "renderer \(place) broke Vulkan's rules")
+            }
+        }
+    }
+
+    /// A surface whose tiled buffer the narrowed renderer does not sample
+    /// shows there the image the first renderer carried, its client idle,
+    /// until a buffer the narrowed renderer samples replaces it. An image
+    /// older than what the surface shows there is dropped.
+    @Test func gpuDRM_aCarriedImageShowsUntilAnImportableCommit() async throws {
+        try await withFixture { fixture in
+            var kept: [AnyObject] = []
+            defer { withExtendedLifetime(kept) {} }
+            let tiledLayouts = try tiledLayouts(fixture)
+            let narrowedX = Self.onNarrowed(fixture)
+            let surface = Self.dmabufSurface
+            @MainActor func carry(_ buffer: RenderDmabuf, content: UInt64) {
+                fixture.service.carryDmabuf(
+                    surface,
+                    layout: RenderDmabufFormat(format: buffer.drmFormat, modifier: buffer.modifier),
+                    content: content, to: [1])
+            }
+            /// Let the first renderer copy, and the narrowed one hear of it.
+            @MainActor func settle() async throws {
+                _ = try await holdings(fixture)
+                answers.deliver()
+                _ = try await holdings(fixture)
+            }
+
+            let tiled1 = try tiled(tiledLayouts, in: fixture, keeping: &kept)
+            let log1 = try attach(tiled1, content: 1, at: Self.onFirst, in: fixture)
+            #expect(try draw(fixture) == [1, nil])
+            // On the narrowed output alone, the surface shows nothing until
+            // the first renderer carries its image, and then that image.
+            try show(surface, at: narrowedX, in: fixture)
+            #expect(try draw(fixture) == [nil, nil])
+            carry(tiled1, content: 1)
+            try await settle()
+            try show(surface, at: narrowedX, in: fixture)
+            #expect(try draw(fixture) == [nil, 1])
+            #expect(log1.released.isEmpty, "the client's buffer went back while it showed")
+
+            // A buffer the narrowed renderer samples replaces the image, and
+            // the tiled one goes back.
+            let linear2 = try attach(
+                try await linear(in: fixture, keeping: &kept), content: 2, at: narrowedX,
+                in: fixture)
+            #expect(try draw(fixture) == [nil, 2])
+            serve { log1.released == ["retired"] }
+            #expect(log1.released == ["retired"])
+
+            // A tiled commit leaves it blank there again. An image carried
+            // of it arrives only after the client's next buffer, which the
+            // narrowed renderer samples, so it is dropped.
+            let tiled3 = try tiled(tiledLayouts, in: fixture, keeping: &kept)
+            let log3 = try attach(tiled3, content: 3, at: narrowedX, in: fixture)
+            #expect(try draw(fixture) == [nil, nil])
+            serve { linear2.released == ["retired"] }
+            carry(tiled3, content: 3)
+            _ = try await holdings(fixture)
+            _ = try attach(
+                try await linear(in: fixture, keeping: &kept), content: 4, at: narrowedX,
+                in: fixture)
+            try await settle()
+            #expect(try draw(fixture) == [nil, 4])
+            serve { log3.released == ["retired"] }
+            #expect(log3.released == ["retired"])
 
             for place in 0..<2 {
                 let errors = try await onRenderer(at: place, of: fixture) { frames in

@@ -1,21 +1,35 @@
-// The copy that carries a frame from the image the GPU rendered it in to a
-// DMA-BUF another device scans out. Some GPUs cannot render into the layout a
-// different display device takes but can copy into it: NVIDIA's Vulkan offers
-// linear only as a copy destination, and vkms scans out linear only.
+// The copy that carries an image to a DMA-BUF another device reads: a frame
+// from the image the GPU rendered it in to the buffer a different display
+// device scans out, or a client's image to memory a GPU that does not sample
+// its layout reads. Some GPUs cannot render into the layout another device
+// takes but can copy into it: NVIDIA's Vulkan offers linear only as a copy
+// destination, and vkms scans out linear only.
 
 #if os(Linux)
+import Glibc
 package import Vulkan
 internal import VulkanC
 
-/// One frame's copy on the graphics queue, between two semaphores: it waits
-/// for the render to signal the supplied semaphore, copies the rendered image
-/// into the imported destination, releases the destination to the foreign
-/// device, and signals the semaphore whose sync_file that device waits on.
-/// It owns one command buffer, so a copy is recorded only once the previous
-/// one completed. The presenter reserves the slot through copy and
-/// display retirement and owns both semaphores. It retains its device, and
-/// waits for its last copy before it releases its objects.
+/// One copy on the graphics queue, between semaphores: it waits for its
+/// source, copies it into the imported destination, releases the destination
+/// to the foreign device, and signals the semaphore whose sync_file that
+/// device waits on. It owns one command buffer, so a copy is recorded only
+/// once the previous one completed. Its user owns the signal semaphore and
+/// keeps the destination through the foreign device's reads. It retains its
+/// device, and waits for its last copy before it releases its objects.
 @safe package final class DmaBufImageCopy {
+    /// What a copy reads.
+    package enum Source {
+        /// An image the render left in `VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL`,
+        /// once the render signals the semaphore.
+        case rendered(VkOwnedImageBox, RenderCompletionSemaphore)
+        /// A client's image, imported for copying, which the copy acquires
+        /// from its foreign owner in `VK_IMAGE_LAYOUT_GENERAL` and hands back
+        /// in it, once the client's acquire fence signals. The copy consumes
+        /// the fence; -1 when the client synchronizes implicitly.
+        case client(VkOwnedImageBox, acquireFence: Int32)
+    }
+
     private let device: VulkanDeviceLifetime
     private let api: TransferCommands
     private let copyImage: PFN_vkCmdCopyImage
@@ -44,11 +58,8 @@ internal import VulkanC
     private var lost = false {
         didSet { if lost { device.markLost() } }
     }
-    private var pending:
-        (
-            VkOwnedImageBox, VkOwnedImageBox,
-            RenderCompletionSemaphore, RenderCompletionSemaphore
-        )?
+    /// What the copy in flight reads, writes, waits on and signals.
+    private var pending: (VkOwnedImageBox, VkOwnedImageBox, AnyObject?, RenderCompletionSemaphore)?
 
     package init?(device: VulkanDeviceLifetime) {
         let dispatch = device.dispatch
@@ -72,18 +83,44 @@ internal import VulkanC
         return result == VK_SUCCESS
     }
 
-    /// Record and submit the copy of `source`, which the render left in
-    /// `VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL`, into `destination`, whose
+    /// Record and submit the copy of `source` into `destination`, whose
     /// contents it replaces, and signal `signal` once the copy completes.
     /// Returns the copy's ticket for ``hasCompleted(_:)``, or nil when Vulkan
-    /// refuses any step; nothing is then submitted.
+    /// refuses any step; nothing is then submitted. A client source's acquire
+    /// fence is consumed either way.
     package func submit(
-        source: VkOwnedImageBox, destination: VkOwnedImageBox, width: UInt32, height: UInt32,
-        waitingOn renderedSemaphore: RenderCompletionSemaphore, signal: RenderCompletionSemaphore
+        _ source: Source, into destination: VkOwnedImageBox, width: UInt32, height: UInt32,
+        signal: RenderCompletionSemaphore
     ) -> Submission? {
-        guard !lost, source.borrowed.belongs(to: device), destination.borrowed.belongs(to: device),
-            renderedSemaphore.semaphore.belongs(to: device), signal.semaphore.belongs(to: device),
-            poll()
+        let image: VkOwnedImageBox
+        var waitSemaphore: VkSemaphore?
+        let wait: AnyObject?
+        let fromClient: Bool
+        switch source {
+        case .rendered(let rendered, let semaphore):
+            guard semaphore.semaphore.belongs(to: device) else { return nil }
+            image = rendered
+            unsafe waitSemaphore = semaphore.semaphore.handle.raw
+            wait = semaphore
+            fromClient = false
+        case .client(let client, let acquireFence):
+            image = client
+            if acquireFence >= 0 {
+                // Read before its client finished drawing, it could copy
+                // half an image.
+                guard
+                    let acquire = ClientAcquireSemaphore(
+                        device: device, consumingSyncFd: acquireFence)
+                else { return nil }
+                unsafe waitSemaphore = acquire.semaphore
+                wait = acquire
+            } else {
+                wait = nil
+            }
+            fromClient = true
+        }
+        guard !lost, image.borrowed.belongs(to: device), destination.borrowed.belongs(to: device),
+            signal.semaphore.belongs(to: device), poll()
         else { return nil }
         var fence: VkFence? = unsafe self.fence
         guard succeeded(unsafe api.vkResetFences(device.handle, 1, &fence)),
@@ -104,19 +141,41 @@ internal import VulkanC
         let transfer = VkPipelineStageFlags(VK_PIPELINE_STAGE_TRANSFER_BIT.rawValue)
         let foreign = VK_QUEUE_FAMILY_FOREIGN_EXT
 
-        // Acquire the destination from the device that scanned it out. Its
-        // contents are replaced, so its layout before does not matter.
-        var acquire = unsafe VkImageMemoryBarrier()
-        unsafe acquire.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER
-        unsafe acquire.dstAccessMask = VkAccessFlags(VK_ACCESS_TRANSFER_WRITE_BIT.rawValue)
-        unsafe acquire.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED
-        unsafe acquire.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
-        unsafe acquire.srcQueueFamilyIndex = foreign
-        unsafe acquire.dstQueueFamilyIndex = device.graphicsQueueFamily
-        unsafe acquire.image = destination.borrowed.handle.raw
-        unsafe acquire.subresourceRange = colorRange
-        unsafe api.vkCmdPipelineBarrier(
-            commandBuffer, transfer, transfer, 0, 0, nil, 0, nil, 1, &acquire)
+        let graphics = device.graphicsQueueFamily
+        let bottom = VkPipelineStageFlags(VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT.rawValue)
+        func transition(
+            _ target: VkOwnedImageBox, from oldLayout: VkImageLayout, to newLayout: VkImageLayout,
+            access: (src: VkAccessFlags, dst: VkAccessFlags), family: (src: UInt32, dst: UInt32),
+            before stage: VkPipelineStageFlags
+        ) {
+            var barrier = unsafe VkImageMemoryBarrier()
+            unsafe barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER
+            unsafe barrier.srcAccessMask = access.src
+            unsafe barrier.dstAccessMask = access.dst
+            unsafe barrier.oldLayout = oldLayout
+            unsafe barrier.newLayout = newLayout
+            unsafe barrier.srcQueueFamilyIndex = family.src
+            unsafe barrier.dstQueueFamilyIndex = family.dst
+            unsafe barrier.image = target.borrowed.handle.raw
+            unsafe barrier.subresourceRange = colorRange
+            unsafe api.vkCmdPipelineBarrier(
+                commandBuffer, transfer, stage, 0, 0, nil, 0, nil, 1, &barrier)
+        }
+        let none = VkAccessFlags(0)
+        let write = VkAccessFlags(VK_ACCESS_TRANSFER_WRITE_BIT.rawValue)
+        let read = VkAccessFlags(VK_ACCESS_TRANSFER_READ_BIT.rawValue)
+
+        // Acquire the destination from the device that reads it. Its contents
+        // are replaced, so its layout before does not matter. A client's
+        // image comes from its client's device with its contents.
+        transition(
+            destination, from: VK_IMAGE_LAYOUT_UNDEFINED, to: VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+            access: (none, write), family: (foreign, graphics), before: transfer)
+        if fromClient {
+            transition(
+                image, from: VK_IMAGE_LAYOUT_GENERAL, to: VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                access: (none, read), family: (foreign, graphics), before: transfer)
+        }
 
         let layers = VkImageSubresourceLayers(
             aspectMask: VkImageAspectFlags(VK_IMAGE_ASPECT_COLOR_BIT.rawValue),
@@ -126,33 +185,28 @@ internal import VulkanC
         region.dstSubresource = layers
         region.extent = VkExtent3D(width: width, height: height, depth: 1)
         unsafe copyImage(
-            commandBuffer, source.borrowed.handle.raw, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+            commandBuffer, image.borrowed.handle.raw, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
             destination.borrowed.handle.raw,
             VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region)
 
-        // Release it back to the display device.
-        var release = unsafe VkImageMemoryBarrier()
-        unsafe release.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER
-        unsafe release.srcAccessMask = VkAccessFlags(VK_ACCESS_TRANSFER_WRITE_BIT.rawValue)
-        unsafe release.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
-        unsafe release.newLayout = VK_IMAGE_LAYOUT_GENERAL
-        unsafe release.srcQueueFamilyIndex = device.graphicsQueueFamily
-        unsafe release.dstQueueFamilyIndex = foreign
-        unsafe release.image = destination.borrowed.handle.raw
-        unsafe release.subresourceRange = colorRange
-        unsafe api.vkCmdPipelineBarrier(
-            commandBuffer, transfer,
-            VkPipelineStageFlags(VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT.rawValue), 0, 0, nil, 0,
-            nil, 1, &release)
+        // Release the destination to the device that reads it, and a
+        // client's image back to its client in the layout it lent it.
+        transition(
+            destination, from: VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, to: VK_IMAGE_LAYOUT_GENERAL,
+            access: (write, none), family: (graphics, foreign), before: bottom)
+        if fromClient {
+            transition(
+                image, from: VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, to: VK_IMAGE_LAYOUT_GENERAL,
+                access: (none, none), family: (graphics, foreign), before: bottom)
+        }
         guard succeeded(unsafe api.vkEndCommandBuffer(commandBuffer)) else { return nil }
 
-        var waitSemaphore: VkSemaphore? = unsafe renderedSemaphore.semaphore.handle.raw
         var waitStage = transfer
         var signalSemaphore: VkSemaphore? = unsafe signal.semaphore.handle.raw
         var recorded: VkCommandBuffer? = unsafe commandBuffer
         var info = unsafe VkSubmitInfo()
         unsafe info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO
-        unsafe info.waitSemaphoreCount = 1
+        unsafe info.waitSemaphoreCount = waitSemaphore == nil ? 0 : 1
         unsafe info.signalSemaphoreCount = 1
         unsafe info.commandBufferCount = 1
         let submitted = withUnsafePointer(to: &waitSemaphore) { waits in
@@ -170,7 +224,7 @@ internal import VulkanC
             }
         }
         guard succeeded(submitted) else { return nil }
-        pending = (source, destination, renderedSemaphore, signal)
+        pending = (image, destination, wait, signal)
         submissions += 1
         return Submission(scope: scope, serial: submissions)
     }

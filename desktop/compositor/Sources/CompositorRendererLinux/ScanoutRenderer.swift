@@ -469,7 +469,7 @@ internal import VulkanC
             usageFlags: DmaBufImageUse.renderTarget.usage,
             queueFamily: swapchain.queueFamily,
             hasAlpha: false,
-            kind: slot.destination == nil ? .drmScanout : .drmScanoutCopySource,
+            kind: slot.destination == nil ? .drmScanout : .copySource,
             signalSemaphore: frame.copyWait?.semaphore ?? frame.sync.semaphore)
     }
 
@@ -499,9 +499,9 @@ internal import VulkanC
             let wait = frame.copyWait
         {
             let submission = copy.submit(
-                source: slot.buffer.image, destination: destination,
+                .rendered(slot.buffer.image, wait), into: destination,
                 width: UInt32(swapchain.width), height: UInt32(swapchain.height),
-                waitingOn: wait, signal: sync.completion)
+                signal: sync.completion)
             sync.copy = submission.map { (copy, $0) }
             copied = submission != nil
             // The render signaled a binary semaphore that no copy waited on.

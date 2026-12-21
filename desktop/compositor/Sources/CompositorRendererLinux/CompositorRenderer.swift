@@ -112,6 +112,26 @@ package struct ImportedClientBuffer {
     }
 }
 
+/// A client surface's image that a GPU sampling its buffer copied into
+/// linear host memory every GPU imports, for the GPUs that do not sample the
+/// buffer's layout. It is the surface's content there until the client
+/// commits a buffer they sample.
+package final class CarriedClientImage: Sendable {
+    package let clientSurfaceID: UInt64
+    /// The surface's generation of the buffer it was copied from.
+    package let content: UInt64
+    let image: ExportedDmaBufImage
+    /// Signals once the copy completed.
+    let ready: SyncFile
+
+    init(clientSurfaceID: UInt64, content: UInt64, image: ExportedDmaBufImage, ready: SyncFile) {
+        self.clientSurfaceID = clientSurfaceID
+        self.content = content
+        self.image = image
+        self.ready = ready
+    }
+}
+
 /// What the desktop tells clients of a render device, fixed while the
 /// renderer lives.
 package struct RenderDeviceIdentity: Sendable {
@@ -152,12 +172,23 @@ package struct RenderDeviceIdentity: Sendable {
 
     /// What a client surface shows: a buffer with the attachment that keeps
     /// its release authority and the fence its client signals when done
-    /// drawing, or the newest upload, whose staging holds the whole image.
+    /// drawing, the newest upload, whose staging holds the whole image, or
+    /// the image another GPU carried of a buffer this one does not sample.
     /// The core holds it only while an output of this renderer shows the
     /// surface, and a device replacing a lost one holds it again.
     private enum ShownContent {
         case buffer(ImportedClientBuffer, ClientAttachment, acquire: SyncFile?)
         case upload(ClientUpload, content: UInt64)
+        case carried(CarriedClientImage)
+
+        /// The surface's generation of the content.
+        var content: UInt64 {
+            switch self {
+            case .buffer(let buffer, _, _): buffer.content
+            case .upload(_, let content): content
+            case .carried(let image): image.content
+            }
+        }
     }
     /// By client surface.
     private var shownContents: [UInt64: ShownContent] = [:]
@@ -377,6 +408,26 @@ package struct RenderDeviceIdentity: Sendable {
             presenter?.clientBufferReleased(clientSurfaceID)
             core.registerClientUpload(
                 clientSurfaceID: clientSurfaceID, upload: upload.everyRow, content: content)
+        case .carried(let carried):
+            // The frame that first samples it waits for the copy.
+            let ready = fcntl(carried.ready.fileDescriptor, F_DUPFD_CLOEXEC, 0)
+            let image = carried.image
+            guard ready >= 0,
+                core.registerSurfaceTexture(
+                    clientSurfaceID: clientSurfaceID, fd: image.fileDescriptor,
+                    width: image.width, height: image.height, drmFormat: image.drmFormat,
+                    modifier: image.modifier, planes: image.planes,
+                    contentGeneration: core.freshContentGeneration(), acquireFenceFd: ready,
+                    retaining: carried, content: carried.content)
+            else {
+                rendererDrmLog.error(
+                    "surface \(clientSurfaceID): its carried image could not be shown")
+                releaseSurfaceTexture(clientSurfaceID: clientSurfaceID)
+                return
+            }
+            pendingClientAcquires[clientSurfaceID] = nil
+            // Only composition shows it.
+            presenter?.clientBufferReleased(clientSurfaceID)
         }
         heldSurfaces.insert(clientSurfaceID)
     }
@@ -412,15 +463,16 @@ package struct RenderDeviceIdentity: Sendable {
     /// client synchronizes explicitly. The caller keeps the fence. The
     /// renderer imports the buffer once a frame of its own outputs draws the
     /// surface: at once when the last one did. A buffer in a layout the
-    /// renderer does not sample leaves the surface without content here,
-    /// for another renderer to show. One the renderer cannot import, now or
-    /// when a frame first draws it, the attachment refuses, and the surface
-    /// is left without content.
+    /// renderer does not sample leaves the surface showing the image another
+    /// GPU carried here, or without content until one is. One the renderer
+    /// cannot import, now or when a frame first draws it, the attachment
+    /// refuses, and the surface is left without content.
     package func registerSurfaceDmabuf(
         _ buffer: ImportedClientBuffer, attachment: ClientAttachment, acquireFence: Int32?
     ) {
         let id = buffer.clientSurfaceID
         guard samples(buffer.drmFormat, buffer.modifier) else {
+            if case .carried = shownContents[id] { return }
             letGo(id)
             shownContents[id] = nil
             return
@@ -571,6 +623,55 @@ package struct RenderDeviceIdentity: Sendable {
         core.gpu.releaseClientImports(of: identity)
         presenter?.clientBufferDestroyed(identity)
         traceClientImportResidency()
+    }
+
+    // MARK: Carried images
+
+    /// Copy `clientSurfaceID`'s newest buffer, of generation `content`, into
+    /// memory a GPU that does not sample its layout reads, once its client
+    /// finished drawing it. The copy keeps the buffer's attachment until it
+    /// completes. Nil when the surface's newest content here is no such
+    /// buffer, or the device cannot copy it.
+    package func carryClientContent(
+        clientSurfaceID: UInt64, content: UInt64
+    ) -> CarriedClientImage? {
+        guard !stopped, !core.isDeviceLost,
+            case .buffer(let buffer, let attachment, let acquire) = shownContents[clientSurfaceID],
+            buffer.content == content
+        else { return nil }
+        // The copy consumes its own descriptor of the fence.
+        var fence: Int32 = -1
+        if let acquire {
+            fence = fcntl(acquire.fileDescriptor, F_DUPFD_CLOEXEC, 0)
+            guard fence >= 0 else { return nil }
+        }
+        let zone = Trace.beginZone("renderer.carry")
+        defer { zone.end() }
+        // The shown content keeps the buffer's descriptors open.
+        guard
+            let carried = core.gpu.carryClientImage(
+                fd: buffer.fd, width: buffer.width, height: buffer.height,
+                drmFormat: buffer.drmFormat, modifier: buffer.modifier, planes: buffer.planes,
+                acquireFence: fence, retaining: attachment)
+        else {
+            rendererDrmLog.error(
+                "surface \(clientSurfaceID): its buffer could not be carried to another GPU")
+            return nil
+        }
+        return CarriedClientImage(
+            clientSurfaceID: clientSurfaceID, content: content, image: carried.image,
+            ready: SyncFile(adopting: carried.ready))
+    }
+
+    /// Show `image` as its surface's content until the client commits a
+    /// buffer this renderer samples. An image no newer than the content the
+    /// surface shows here is dropped.
+    package func showCarriedImage(_ image: CarriedClientImage) {
+        let id = image.clientSurfaceID
+        if let shown = shownContents[id], shown.content >= image.content { return }
+        shownContents[id] = .carried(image)
+        guard isDrawn(id) else { return letGo(id) }
+        hold(id)
     }
 
     // MARK: Captures and snapshots

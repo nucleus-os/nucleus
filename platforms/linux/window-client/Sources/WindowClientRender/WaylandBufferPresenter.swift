@@ -4,7 +4,10 @@ internal import NucleusGraphics
 //
 // GBM allocates every buffer for rendering and scanout in a format and
 // modifier this presenter chooses, from the surface's DMA-BUF feedback, and
-// the compositor imports it as a `wl_buffer`. Every commit carries the
+// the compositor imports it as a `wl_buffer`. When the feedback names
+// another GPU, the one whose outputs show most of the surface, frames still
+// render on this device and each is copied into linear memory that GPU
+// samples, as Mesa's Vulkan WSI does. Every commit carries the
 // buffer, its damage, the acquire point its rendering signals, the release
 // point the compositor signals when it is done with it, the frame clock's
 // frame and feedback requests, and the frame's target as a commit time, in
@@ -26,6 +29,7 @@ internal import Drm
 internal import Gbm
 internal import Renderer
 internal import RendererVulkan
+internal import Vulkan
 internal import NucleusWindowClientWayland
 internal import WaylandClientDispatch
 import WaylandProtocolTypes
@@ -45,11 +49,26 @@ import WaylandProtocolTypes
     /// earlier one, and one timeline shared by several buffers would report a
     /// buffer released when the next frame's rendering ends, while the
     /// compositor still reads it.
+    /// The linear memory a frame rendered on this device is copied into, for
+    /// a compositor GPU that samples none of the layouts it renders in.
+    private struct Handover {
+        let destination: ExportedDmaBufImage
+        let image: VkOwnedImageBox
+        let copy: DmaBufImageCopy
+        /// Signaled when the frame's rendering ends; its copy waits on it.
+        let rendered: RenderCompletionSemaphore
+    }
+
     private final class PoolBuffer {
+        /// Where frames render.
         let image: GbmRenderTarget
+        /// Where each frame is copied for the compositor; nil when it reads
+        /// `image` itself.
+        let handover: Handover?
         let buffer: WaylandRenderProxy<WlBufferClient>
         // Export consumes the binary payload. Keep the semaphore itself alive
         // until the release point permits another submission to this buffer.
+        /// Signaled when the frame the compositor reads is ready.
         let completion: RenderCompletionSemaphore
         let timeline: DrmSyncobjTimeline
         let timelineProxy: WaylandRenderProxy<WpLinuxDrmSyncobjTimelineV1Client>?
@@ -60,15 +79,24 @@ import WaylandProtocolTypes
         private var lastPoint: UInt64 = 0
 
         init(
-            image: GbmRenderTarget, buffer: WaylandRenderProxy<WlBufferClient>,
+            image: GbmRenderTarget, handover: Handover?, buffer: WaylandRenderProxy<WlBufferClient>,
             completion: RenderCompletionSemaphore, timeline: DrmSyncobjTimeline,
             timelineProxy: WaylandRenderProxy<WpLinuxDrmSyncobjTimelineV1Client>?
         ) {
             self.completion = completion
             self.image = image
+            self.handover = handover
             self.buffer = buffer
             self.timeline = timeline
             self.timelineProxy = timelineProxy
+        }
+
+        /// The DMA-BUF the compositor reads.
+        var shared: (fileDescriptor: Int32, modifier: UInt64) {
+            guard let memory = handover?.destination else {
+                return (image.fileDescriptor, image.modifier)
+            }
+            return (memory.fileDescriptor, memory.modifier)
         }
 
         weak var presenter: WaylandBufferPresenter?
@@ -81,7 +109,7 @@ import WaylandProtocolTypes
             else { return }
             guard
                 let fence = DmaBufSync.exportSyncFile(
-                    dmabufFd: image.fileDescriptor, flags: DmaBufSync.write),
+                    dmabufFd: shared.fileDescriptor, flags: DmaBufSync.write),
                 releasePoint.importSyncFile(fence.fd)
             else {
                 presenter.log.error("cannot acquire the compositor's DMA-BUF release fence")
@@ -119,16 +147,31 @@ import WaylandProtocolTypes
     }
 
     /// What a pool's buffers are: their size, format, and modifiers.
-    private struct Layout: Equatable {
+    struct Layout: Equatable {
         var width: Int32
         var height: Int32
         var drmFormat: UInt32
+        /// The modifiers of the buffers the compositor reads.
         var modifiers: [UInt64]
-        func accepts(_ image: GbmRenderTarget) -> Bool {
-            image.width == width && image.height == height && image.drmFormat == drmFormat
-                && modifiers.contains(image.modifier)
+        /// The modifiers frames render in before each is copied into a
+        /// linear buffer, for a compositor GPU other than this device; nil
+        /// when frames render into the buffers the compositor reads.
+        var copiedFrom: [UInt64]?
+
+        /// Whether a pool buffer that renders in `image` and hands the
+        /// compositor memory of `shared` modifier, copied from `image` or
+        /// not, has this layout.
+        func accepts(image: GbmRenderTarget, shared modifier: UInt64, copied: Bool) -> Bool {
+            guard image.width == width, image.height == height, image.drmFormat == drmFormat,
+                modifiers.contains(modifier)
+            else { return false }
+            guard let copiedFrom else { return !copied }
+            return copied && copiedFrom.contains(image.modifier)
         }
     }
+
+    /// DRM_FORMAT_MOD_LINEAR.
+    static let linearModifier: UInt64 = 0
 
     let outputID: UInt64
     private let gpu: VulkanRenderGPU
@@ -284,13 +327,30 @@ import WaylandProtocolTypes
         for watch in releaseWatches { watch.cancel() }
         releaseWatches = []
         frame = Frame(buffer: buffer, permit: permit, description: targetDescription)
+        if let handover = buffer.handover {
+            return buffer.image.copiedFrameTarget(signaling: handover.rendered)
+        }
         return buffer.image.frameTarget(signaling: buffer.completion)
     }
 
     /// The frame's rendering is submitted: its completion fence becomes the
-    /// buffer's acquire point.
+    /// buffer's acquire point, or that of its copy into the buffer the
+    /// compositor reads.
     func didSubmitTarget(_ recorded: RecordedFrame) -> Bool {
         guard recorded.outputID == outputID, var frame else { return false }
+        if let handover = frame.buffer.handover {
+            let image = frame.buffer.image
+            guard
+                handover.copy.submit(
+                    .rendered(image.copySource, handover.rendered), into: handover.image,
+                    width: image.width, height: image.height, signal: frame.buffer.completion)
+                    != nil
+            else {
+                log.error("output \(outputID): the frame's copy for the compositor failed")
+                failed = true
+                return false
+            }
+        }
         guard let fence = frame.buffer.completion.exportSyncFile() else {
             log.error("output \(outputID): the frame's completion fence did not export")
             failed = true
@@ -305,7 +365,8 @@ import WaylandProtocolTypes
         }
         if syncobjSurface == nil
             && !DmaBufSync.importSyncFile(
-                dmabufFd: frame.buffer.image.fileDescriptor, flags: DmaBufSync.write, syncFd: fence)
+                dmabufFd: frame.buffer.shared.fileDescriptor, flags: DmaBufSync.write,
+                syncFd: fence)
         {
             log.error("output \(outputID): cannot attach the rendering fence to the DMA-BUF")
             failed = true
@@ -412,15 +473,11 @@ import WaylandProtocolTypes
 
     private func feedbackChanged(_ tranches: [NucleusDesktopDmaBufTranche]) {
         feedbackDirty = true
-        self.tranches = tranches.filter { $0.targetDevice.map(drmDevice.matches) == true }
+        self.tranches = tranches
     }
 
-    /// Render to the compositor's preferred description when it is an SDR
-    /// space the final pass encodes, so the surface shows without
-    /// conversion; otherwise to sRGB, which the compositor converts.
     /// The layout the next frame's buffer has: the format that holds the
-    /// content's colors and the modifiers of the surface's most preferred
-    /// tranche that offers it and that the device renders to.
+    /// content's colors, in the layouts the feedback prefers.
     private func currentLayout() -> Layout? {
         // A frame rendered to the compositor's preference is encoded for its
         // display: eight bits hold it.
@@ -433,25 +490,20 @@ import WaylandProtocolTypes
             return current
         }
         feedbackDirty = false
-        let renderable = Set(
-            gpu.renderTargetDmaBufFormats.filter { $0.format == preferred }.map(\.modifier))
-        let composable = Set(
-            tranches.filter { !$0.isScanout }.flatMap(\.formats)
-                .filter { $0.format == preferred && renderable.contains($0.modifier) }
-                .map(\.modifier))
-        var seen = Set<UInt64>()
-        var modifiers: [UInt64] = []
-        for tranche in tranches {
-            for pair in tranche.formats
-            where pair.format == preferred && composable.contains(pair.modifier)
-                && seen.insert(pair.modifier).inserted
-            {
-                modifiers.append(pair.modifier)
+        let linear = DmaBufFormatModifier(format: preferred, modifier: Self.linearModifier)
+        if let chosen = Self.layout(
+            from: tranches, format: preferred, width: pixelWidth, height: pixelHeight,
+            isOwnDevice: drmDevice.matches,
+            renderable: gpu.renderTargetDmaBufFormats.filter { $0.format == preferred }
+                .map(\.modifier),
+            copiesToLinear: gpu.copyDestinationDmaBufFormats.contains(linear))
+        {
+            if chosen.copiedFrom != nil, layout?.copiedFrom == nil {
+                log.info(
+                    "output \(outputID) shows on a GPU other than its own: each frame is "
+                        + "copied into linear memory that GPU samples")
             }
-        }
-        if !modifiers.isEmpty {
-            return Layout(
-                width: pixelWidth, height: pixelHeight, drmFormat: preferred, modifiers: modifiers)
+            return chosen
         }
         if layout != nil || !failed {
             log.error("output \(outputID): no buffer format both sides share")
@@ -460,13 +512,60 @@ import WaylandProtocolTypes
         return nil
     }
 
+    /// The layout of a surface's buffers in `format`, from its feedback's
+    /// `tranches`, most preferred first, on a device that renders in the
+    /// `renderable` modifiers and can copy into linear memory when
+    /// `copiesToLinear`. Feedback for this device gives the modifiers of its
+    /// most preferred tranches that the device renders in. Feedback that
+    /// names only another GPU has frames render here and each copied into
+    /// linear memory, which that GPU must sample. Nil when the two sides
+    /// share no layout.
+    static func layout(
+        from tranches: [NucleusDesktopDmaBufTranche], format: UInt32, width: Int32,
+        height: Int32, isOwnDevice: (UInt64) -> Bool, renderable: [UInt64],
+        copiesToLinear: Bool
+    ) -> Layout? {
+        let own = tranches.filter { $0.targetDevice.map(isOwnDevice) == true }
+        guard own.isEmpty else {
+            let renderable = Set(renderable)
+            let composable = Set(
+                own.filter { !$0.isScanout }.flatMap(\.formats)
+                    .filter { $0.format == format && renderable.contains($0.modifier) }
+                    .map(\.modifier))
+            var seen = Set<UInt64>()
+            var modifiers: [UInt64] = []
+            for tranche in own {
+                for pair in tranche.formats
+                where pair.format == format && composable.contains(pair.modifier)
+                    && seen.insert(pair.modifier).inserted
+                {
+                    modifiers.append(pair.modifier)
+                }
+            }
+            guard !modifiers.isEmpty else { return nil }
+            return Layout(width: width, height: height, drmFormat: format, modifiers: modifiers)
+        }
+        let linear = NucleusDesktopDmaBufFormat(format: format, modifier: linearModifier)
+        guard copiesToLinear, !renderable.isEmpty,
+            tranches.contains(where: { !$0.isScanout && $0.formats.contains(linear) })
+        else { return nil }
+        return Layout(
+            width: width, height: height, drmFormat: format, modifiers: [linearModifier],
+            copiedFrom: renderable)
+    }
+
     /// Replace the pool. Buffers the compositor still holds retire until it
     /// releases them; the rest are freed now.
     private func replacePool(with layout: Layout) {
-        for buffer in pool where !layout.accepts(buffer.image) && !buffer.isReleased {
+        func accepts(_ buffer: PoolBuffer) -> Bool {
+            layout.accepts(
+                image: buffer.image, shared: buffer.shared.modifier,
+                copied: buffer.handover != nil)
+        }
+        for buffer in pool where !accepts(buffer) && !buffer.isReleased {
             retiring.append(buffer)
         }
-        pool.removeAll { !layout.accepts($0.image) }
+        pool.removeAll { !accepts($0) }
         self.layout = layout
     }
 
@@ -478,9 +577,10 @@ import WaylandProtocolTypes
                 device: gpu.device, gbm: gbm, width: UInt32(layout.width),
                 height: UInt32(layout.height), drmFormat: layout.drmFormat, modifiers: modifiers)
         }
-        var candidate = makeImage(layout.modifiers)
-        if candidate == nil && layout.modifiers.count > 1 {
-            for modifier in layout.modifiers {
+        let rendered = layout.copiedFrom ?? layout.modifiers
+        var candidate = makeImage(rendered)
+        if candidate == nil && rendered.count > 1 {
+            for modifier in rendered {
                 candidate = makeImage([modifier])
                 if candidate != nil { break }
             }
@@ -491,18 +591,43 @@ import WaylandProtocolTypes
             failed = true
             return nil
         }
+        var handover: Handover?
+        if layout.copiedFrom != nil {
+            // NVIDIA's GBM allocates no linear buffer to render in: the
+            // device exports the memory it copies each frame into.
+            guard
+                let destination = ExportedDmaBufImage.allocate(
+                    device: gpu.device, width: image.width, height: image.height,
+                    drmFormat: layout.drmFormat, modifiers: layout.modifiers),
+                let copy = DmaBufImageCopy(device: gpu.device),
+                let rendered = RenderCompletionSemaphore(device: gpu.device)
+            else {
+                log.error(
+                    "output \(outputID): the linear buffer frames are copied into could not be made"
+                )
+                failed = true
+                return nil
+            }
+            handover = Handover(
+                destination: destination.exported, image: destination.image, copy: copy,
+                rendered: rendered)
+        }
+        // The memory the compositor reads.
+        let memory = handover?.destination
+        let sharedDescriptor = memory?.fileDescriptor ?? image.fileDescriptor
+        let sharedModifier = memory?.modifier ?? image.modifier
         do {
             return try endpoint.createBuffer { () throws(WaylandProxyError) -> PoolBuffer in
                 let params = try dmaBuf.createParams()
                 defer { try? params.destroy() }
-                for (index, plane) in image.planes.enumerated() {
-                    let descriptor = fcntl(image.fileDescriptor, F_DUPFD_CLOEXEC, 0)
+                for (index, plane) in (memory?.planes ?? image.planes).enumerated() {
+                    let descriptor = fcntl(sharedDescriptor, F_DUPFD_CLOEXEC, 0)
                     guard descriptor >= 0 else { throw WaylandProxyError.destroyed }
                     try params.add(
                         fd: WaylandClientOwnedFileDescriptor(descriptor), plane_idx: UInt32(index),
                         offset: UInt32(plane.offset), stride: UInt32(plane.rowPitch),
-                        modifier_hi: UInt32(image.modifier >> 32),
-                        modifier_lo: UInt32(truncatingIfNeeded: image.modifier))
+                        modifier_hi: UInt32(sharedModifier >> 32),
+                        modifier_lo: UInt32(truncatingIfNeeded: sharedModifier))
                 }
                 let buffer = try params.createImmed(
                     width: Int32(image.width), height: Int32(image.height),
@@ -511,7 +636,7 @@ import WaylandProtocolTypes
                     "output \(outputID) allocates \(image.width)x\(image.height) "
                         + "\(Self.describe(image.drmFormat)) modifier 0x"
                         + String(image.modifier, radix: 16)
-                        + " via GBM")
+                        + (handover == nil ? " via GBM" : " via GBM, copied into linear memory"))
                 guard let timeline = DrmSyncobjTimeline(creatingOn: drmDevice),
                     let completion = RenderCompletionSemaphore(device: gpu.device)
                 else {
@@ -528,8 +653,8 @@ import WaylandProtocolTypes
                     proxy = nil
                 }
                 let slot = PoolBuffer(
-                    image: image, buffer: buffer, completion: completion, timeline: timeline,
-                    timelineProxy: proxy)
+                    image: image, handover: handover, buffer: buffer, completion: completion,
+                    timeline: timeline, timelineProxy: proxy)
                 if proxy == nil {
                     slot.presenter = self
                 }

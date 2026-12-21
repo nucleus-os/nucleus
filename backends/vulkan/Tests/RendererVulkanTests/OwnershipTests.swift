@@ -246,8 +246,8 @@ private final class Driver {
             return VkOwnedImageBox(consuming: owner)
         }
         return copy.submit(
-            source: image(101), destination: image(102), width: 8, height: 8,
-            waitingOn: try #require(RenderCompletionSemaphore(device: device)),
+            .rendered(image(101), try #require(RenderCompletionSemaphore(device: device))),
+            into: image(102), width: 8, height: 8,
             signal: try #require(RenderCompletionSemaphore(device: device)))
     }
 

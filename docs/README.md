@@ -161,8 +161,10 @@ verification below.
    renderer replacement. Preserve display diagnostics.
 8. Complete [multi-GPU sessions](desktop/compositor/multi-gpu-session-plan.md).
    Phase 1 resolves the seat's display topology, Phase 2 drives every
-   display device of one GPU, each on its own display owner, and Phase 3
-   renders on every GPU that drives a display.
+   display device of one GPU, each on its own display owner, Phase 3
+   renders on every GPU that drives a display, and Phase 4 gives each
+   client feedback for the GPUs that show it and carries its image to one
+   that does not sample it.
    Every display on the seat lights, each GPU renders its own displays,
    and a GPU without one sleeps. Keep physical cases open where the
    hardware is unavailable.

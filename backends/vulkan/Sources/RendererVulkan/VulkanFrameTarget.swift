@@ -15,10 +15,11 @@ package enum FrameTargetKind {
     /// A DRM/KMS scanout buffer object imported as a Vulkan image (Linux).
     case drmScanout
     /// The GPU's own image a frame is rendered into before the presenter
-    /// copies it into another device's scanout buffer (Linux). The submission
-    /// leaves it in `VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL` and signals the
-    /// semaphore the copy waits on.
-    case drmScanoutCopySource
+    /// copies it into memory another device reads: that device's scanout
+    /// buffer, or a client buffer a compositor's GPU samples (Linux). The
+    /// submission leaves it in `VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL` and
+    /// signals the semaphore the copy waits on.
+    case copySource
     /// A client DMA-BUF. A Wayland presenter supplies the export owners
     /// for a foreign handoff. Local capture targets stay on the device.
     case clientBackingStore

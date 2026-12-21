@@ -174,6 +174,8 @@ final class RouterSurfaceSceneDriver {
             else { importFailed(surface); return }
             let id = clientSurfaceID(for: surface)
             renderService.importShm(id, upload: upload, content: commit.bufferGeneration)
+            // Every GPU holds the upload in place of any carried image.
+            surface.carriage = nil
             surface.didUploadContent(
                 generation: commit.bufferGeneration, image: snapshot.generation, receipt: receipt)
             applyColorSpace(surface, commit: commit)
@@ -241,6 +243,10 @@ final class RouterSurfaceSceneDriver {
                 },
                 retired: { use.finish() })
             surface.didImportContent(generation: content)
+            committedDmabuf(
+                surface,
+                layout: RenderDmabufFormat(format: contents.drmFormat, modifier: contents.modifier),
+                content: content)
             applyColorSpace(surface, commit: commit)
             if reportedImports.insert(surfaceId).inserted {
                 diagnostic(
@@ -253,6 +259,62 @@ final class RouterSurfaceSceneDriver {
             return
         }
         importFailed(surface)
+    }
+
+    // MARK: Carried images
+
+    /// A client that follows its feedback switches layouts within a few
+    /// frames of the feedback that names a new GPU. One still drawing in a
+    /// layout that GPU does not sample after this many commits ignores it.
+    private static let staleCommitsReported = 30
+
+    /// Record `surface`'s commit of a buffer in `layout`, and carry it to
+    /// the GPUs that show the surface and have nothing of it to show.
+    private func committedDmabuf(
+        _ surface: WlSurface, layout: RenderDmabufFormat, content: UInt64
+    ) {
+        var carriage = surface.carriage ?? SurfaceCarriage(layout: layout, content: content)
+        carriage.committed(
+            layout, content: content, showing: renderPlaces(showing: surface), samples: samples)
+        surface.carriage = carriage
+        if carriage.staleCommits == Self.staleCommitsReported {
+            NucleusLogger(subsystem: "surface-scene").warning(
+                "surface=\(surface.objectId) ignores dmabuf feedback: GPUs \(carriage.carried.sorted()) "
+                    + "show an image carried from an earlier buffer, and its client draws in "
+                    + "format=\(layout.format) modifier=\(layout.modifier), which they do not sample"
+            )
+        }
+        carryContent(of: surface)
+    }
+
+    /// Carry `surface`'s newest buffer, once, to each GPU whose outputs show
+    /// the surface that neither samples the buffer nor shows an image carried
+    /// to it.
+    func carryContent(of surface: WlSurface) {
+        guard var carriage = surface.carriage, surface.renderClientSurfaceID != 0,
+            let renderService = server.renderService
+        else { return }
+        let places = carriage.carry(showing: renderPlaces(showing: surface), samples: samples)
+        surface.carriage = carriage
+        guard !places.isEmpty else { return }
+        renderService.carryDmabuf(
+            surface.renderClientSurfaceID, layout: carriage.layout, content: carriage.content,
+            to: places)
+        diagnostic(
+            "surface=\(surface.objectId) carried content=\(carriage.content) to GPUs \(places.sorted())"
+        )
+    }
+
+    /// The places of the GPUs that draw the outputs showing `surface`.
+    private func renderPlaces(showing surface: WlSurface) -> Set<Int> {
+        guard let renderService = server.renderService else { return [] }
+        return Set(surface.enteredOutputIDs.compactMap(renderService.renderDevice(drawing:)))
+    }
+
+    /// Whether the GPU at `place` samples `layout`.
+    private func samples(_ place: Int, _ layout: RenderDmabufFormat) -> Bool {
+        server.renderDevices.indices.contains(place)
+            && server.renderDevices[place].sampledFormats.contains(layout)
     }
 
     /// The name the renderer knows `surface`'s content by, made with its first

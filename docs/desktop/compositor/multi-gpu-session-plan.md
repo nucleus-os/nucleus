@@ -1,6 +1,6 @@
 # Multi-GPU sessions
 
-Status: active. Phases 1 through 3 are complete, and Phase 4 is next.
+Status: active. Phases 1 through 4 are complete, and Phase 5 is next.
 Finish before [render concurrency Phase 4](../../graphics/render-concurrency-and-presentation-pipeline-plan.md#phase-4--schedule-outputs-independently-and-split-frame-stages)
 builds the execution graph, so the graph starts with one owner per GPU.
 The [execution order](../../README.md#compositor-responsiveness-and-display-correctness)
@@ -181,10 +181,9 @@ The server keeps each GPU's device facts. The
 refuses at once a DMA-BUF in a layout no GPU samples. It hands any other
 to every render owner under one attachment, so its client hears at most
 one refusal and gets the buffer back once, after its last reader lets
-go. A GPU that does not sample the buffer's layout shows nothing of it
-until Phase 4 gives clients feedback for the GPUs that show them.
-Feedback names the primary GPU, and a new buffer may take any layout
-some GPU samples. A probe asks the GPUs that sample the layout in turn,
+go. A GPU that does not sample the buffer's layout shows the image
+Phase 4 carries to it, and a new buffer may take any layout some GPU
+samples. A probe asks the GPUs that sample the layout in turn,
 the primary GPU first. SHM staging lives in the primary GPU's memory,
 which every GPU imports, and each GPU uploads from the one
 [snapshot](../wayland/swift-wayland-architecture.md#shm-snapshot-ownership)
@@ -229,42 +228,64 @@ until a display is connected to a second GPU.
 
 [Surface feedback](../../../desktop/compositor/Sources/CompositorWaylandRuntime/Dmabuf.swift)
 names as main device the GPU of the output that shows most of the
-surface. Its first general tranche lists the layouts that GPU samples,
-after any scanout tranche. A surface on outputs of several GPUs gets a
-first tranche of the layouts all of them sample. The default feedback
-names the GPU of the primary output, so a new client renders there.
-Resend feedback when a surface's set of GPUs changes, under the
-stability rules of display composition Phase 2, so a brief overlap does
-not replace a client's pool.
+surface. A surface not yet shown takes its window's, layer's or lock
+surface's own output. After any scanout tranche, a surface on outputs of
+several GPUs first gets the main GPU's layouts that every other GPU also
+samples, then all the main GPU's layouts. The default feedback names the
+primary output's GPU, so a new client renders there. Feedback is
+recomputed at frame dispatch and resent only when it changed, under the
+stability rules of display composition Phase 2. A window in motion,
+easing to a frame of its own, keeps the GPUs it had, so crossing another
+GPU's output costs its client no pool. A drag follows the pointer, is
+not in motion and passes through the spanning tranche.
 
-A dragged window passes through the spanning state, so its client
-switches layouts before the window leaves. A window that jumps to
-another GPU's output, or an idle client that never commits again, would
-leave the destination without a buffer it reads. Carry the surface's
-current image once: the GPU that imported it copies it into linear
-memory the destination samples. The destination shows that image until
-an importable commit arrives. This copies one client image per move,
-never a composed frame. If no GPU that imported the buffer still
-renders, the surface shows nothing until its client commits.
+A [carried image](../../../desktop/compositor/Sources/CompositorWaylandRuntime/SurfaceCarriage.swift)
+covers a GPU whose outputs show a surface but that samples neither its
+newest buffer nor an image carried to it earlier: the surface reached
+its outputs, or a commit switched to a layout it does not sample. A GPU
+that samples the buffer copies its image once into linear host memory
+every GPU imports, after the client's acquire fence, and keeps the
+buffer's attachment until the copy completes. The GPU shows that image
+until the client commits a buffer it samples. One client image is copied
+per move, never a composed frame, and a client that never commits again
+still has its image carried. An image that arrives after newer content
+is dropped. If no GPU that samples the buffer can copy it, the surface
+shows nothing there until its client commits. A client that keeps
+drawing in a layout a GPU showing it does not sample leaves that GPU on
+the carried image. After 30 such commits the compositor logs that it
+ignores feedback.
 
-Nucleus's own [client stack](../../../platforms/linux/window-client/Sources/WindowClientRender/WaylandBufferPresenter.swift)
-renders on its device and hands over a layout the feedback's main device
-samples, as Mesa's Vulkan WSI does when the compositor's device differs
-from its own. Qualify Mesa Vulkan and EGL, NVIDIA, Chromium, Firefox,
-Xwayland's glamor and a game rendering on the discrete GPU. A client
-that ignores feedback shows its own buffers only where a GPU samples
-them and the carried image elsewhere. Diagnostics report it.
+Nucleus's [client stack](../../../platforms/linux/window-client/Sources/WindowClientRender/WaylandBufferPresenter.swift)
+renders on the GPU its default feedback names. For a surface whose
+feedback names only another GPU, it renders each frame in its own
+layouts and copies it into linear memory it exports, which that GPU
+samples, as Mesa's Vulkan WSI does.
 
-**Gate.** In fixtures, give two GPUs their own tiled layouts and a
-shared linear one. Check each placement's feedback, the spanning tranche,
-one resend per change and one carried image per jump, including for an
-idle client. On the two-core fixture, the carried image shows on the
-narrowed core until an importable commit replaces it. On a machine with a
-display on each of two GPUs, drag, keyboard-move and workspace-move an
-idle and an animating window of each client stack between the GPUs'
-outputs. No window goes blank. A move carries at most one image, and
-steady state carries none and refuses no import. Measure the client's
-added copy and the carried image's delay on both displays.
+**Gate evidence.** In run `20261221T210336.787Z-4118366384`, the Wayland
+suite's 315 tests pass. Its fixtures give two GPUs their own tiled
+layouts and a shared linear one. Each
+placement gets the feedback of its GPUs, a window across the boundary
+gets the spanning tranche, and an unchanged placement resends nothing. A
+window in motion keeps its GPUs, and a new client is sent to the primary
+output's GPU. A jump to the other GPU's output carries one image of an
+idle client's buffer, and crossing back and forth carries no more. A drag
+across the boundary carries at most one, and a client ignoring feedback
+leaves the carried image and its stale commits counted. In run
+`20261221T211054.699Z-3101464586` on the RTX 4090, the `gpu-drm` lane's
+99 tests pass. Its two-renderer fixture shows a tiled buffer
+on the narrowed renderer's output alone. That output draws nothing until
+the first renderer carries the image, and its frame then reads it. A
+linear commit replaces it, and the tiled buffer goes back once. An image
+carried after the client's next buffer is dropped, and neither renderer
+reports a Vulkan validation error. In run
+`20261221T210414.148Z-2389376610` the KMS tier's 97 tests pass on one
+GPU. The client stack's layout choice passes its tests. Its copy runs
+only when a surface's feedback names another GPU, which no lane here
+produces. Moving idle and animating
+windows of each client stack between two GPUs' outputs, and measuring the
+client's added copy and the carried image's delay, stay open under
+[GPU placement](compositor-hardware-qualification.md#gpu-placement)
+until a display is connected to a second GPU.
 
 ## Phase 5 — Follow GPUs and displays as they come and go
 

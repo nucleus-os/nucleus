@@ -69,5 +69,29 @@ import Glibc
         target.clientBacking = (self, completion)
         return target
     }
+
+    /// The image as one frame's target that a copy then reads into memory
+    /// another device samples: the frame ends with the image ready for the
+    /// copy, on this device's queue, and signals `rendered`. Each frame
+    /// redraws all of it.
+    package func copiedFrameTarget(signaling rendered: RenderCompletionSemaphore)
+        -> VulkanFrameTarget
+    {
+        VulkanFrameTarget(
+            image: image.borrowed,
+            width: Int32(width),
+            height: Int32(height),
+            format: vulkanFormatForDrm(drmFormat),
+            tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
+            initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
+            usageFlags: DmaBufImageUse.renderTarget.usage,
+            queueFamily: queueFamily,
+            hasAlpha: true,
+            kind: .copySource,
+            signalSemaphore: rendered.semaphore)
+    }
+
+    /// The image a copy reads the frame from.
+    package var copySource: VkOwnedImageBox { image }
 }
 #endif

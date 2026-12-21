@@ -20,6 +20,10 @@ import WaylandServerDispatch
 final class RouterRenderDriver {
     let server: NucleusCompositorServer
     let frameCopies: FrameCopyScheduler
+    /// Finds the surfaces whose buffers the render devices read.
+    weak var compositor: WlCompositor?
+    /// Says which windows move.
+    weak var feeder: SceneFeeder?
 
     init(server: NucleusCompositorServer, frameCopies: FrameCopyScheduler) {
         self.server = server
@@ -40,8 +44,8 @@ extension RouterRenderDriver: GammaControlDelegate {
 }
 
 // zwp_linux_dmabuf: accept a buffer in any layout some GPU samples, and point
-// clients at the primary GPU's render node and layouts. Creation asks the
-// renderers to try the real Vulkan import path; commit-time import still
+// each surface's client at the GPUs of the outputs that show it. Creation asks
+// the renderers to try the real Vulkan import path; commit-time import still
 // handles device loss and allocation failure.
 extension RouterRenderDriver: DmabufDelegate {
     func dmabufSupportedFormats() -> [DmabufFormat] {
@@ -56,14 +60,68 @@ extension RouterRenderDriver: DmabufDelegate {
         return formats
     }
 
-    func dmabufRenderTranche() -> DmabufTranche? {
-        server.renderDevices.first.map { device in
+    /// A surface's buffers are read by the GPUs of the outputs that show it,
+    /// the GPU of the one that shows most of it first; before it shows, by
+    /// the GPU of the output it will show on. While its window moves it keeps
+    /// the GPUs it was given, as long as each still renders, so a window that
+    /// crosses another GPU's output in motion keeps its client's pool.
+    func dmabufReaders(surfaceObjectID: UInt32?, current: [UInt64]) -> [DmabufTranche] {
+        let devices = server.renderDevices
+        guard !devices.isEmpty else { return [] }
+        func tranche(_ device: RenderDeviceFacts) -> DmabufTranche {
             DmabufTranche(
                 device: device.mainDevice,
                 formats: device.sampledFormats.map {
                     DmabufFormat(format: $0.format, modifier: $0.modifier)
                 })
         }
+        let primaryOutput = server.layout.primaryDisplayID()
+        guard let surfaceObjectID, let compositor,
+            let surface = compositor.surface(id: surfaceObjectID)
+        else {
+            return server.renderDevice(drawing: primaryOutput).map { [tranche($0)] } ?? []
+        }
+
+        let root = compositor.rootSurface(of: surface)
+        let window = server.windows.window(bySurfaceObjectId: root.objectId)
+        if !current.isEmpty, let window, feeder?.isMoving(window) == true {
+            let kept = current.compactMap { device in
+                devices.first { $0.mainDevice == device }
+            }
+            if kept.count == current.count { return kept.map(tranche) }
+        }
+
+        let outputs = surface.enteredOutputIDs
+        let main: UInt64?
+        if outputs.isEmpty {
+            main = root.outputBeforeShown(compositor) ?? primaryOutput
+        } else if let layer = root.role as? ZwlrLayerSurface, outputs.contains(layer.outputID) {
+            main = layer.outputID
+        } else if let lock = root.role as? ExtSessionLockSurface, outputs.contains(lock.outputID) {
+            main = lock.outputID
+        } else if let dominant = window?.currentOutputID, outputs.contains(dominant) {
+            main = dominant
+        } else {
+            main = outputs.min()
+        }
+        // An output no renderer draws yet adds no reader.
+        func drawing(_ outputID: UInt64) -> RenderDeviceFacts? {
+            guard let place = server.renderService?.renderDevice(drawing: outputID),
+                devices.indices.contains(place)
+            else { return nil }
+            return devices[place]
+        }
+        guard let first = main.flatMap(drawing) ?? server.renderDevice(drawing: nil) else {
+            return []
+        }
+        var readers = [first]
+        for outputID in outputs.sorted() {
+            guard let device = drawing(outputID),
+                !readers.contains(where: { $0.mainDevice == device.mainDevice })
+            else { continue }
+            readers.append(device)
+        }
+        return readers.map(tranche)
     }
 
     func dmabufScanoutTranche(outputID: UInt64) -> DmabufTranche? {

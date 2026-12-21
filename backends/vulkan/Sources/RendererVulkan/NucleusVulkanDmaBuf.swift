@@ -33,6 +33,7 @@ extension DmaBufImageUse {
         case .sampled: [.sampledBit]
         case .renderTarget: [.colorAttachmentBit, .inputAttachmentBit, .transferSrcBit]
         case .copyDestination: [.transferDstBit]
+        case .copySource: [.transferSrcBit]
         }
     }
 
@@ -46,6 +47,8 @@ extension DmaBufImageUse {
                 | UInt64(VK_FORMAT_FEATURE_2_TRANSFER_SRC_BIT)
         case .copyDestination:
             UInt64(VK_FORMAT_FEATURE_2_TRANSFER_DST_BIT)
+        case .copySource:
+            UInt64(VK_FORMAT_FEATURE_2_TRANSFER_SRC_BIT)
         }
     }
 }

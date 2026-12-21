@@ -19,6 +19,7 @@ extension WaylandProtocolConformanceTests {
             surface.committedLogicalHeight = commit.logicalContentSize.height
         }
         func surfaceDestroyed(surfaceID: WlSurfaceID, clientSurfaceID: UInt32) {}
+        func surfaceOutputsChanged(_ surface: WlSurface) {}
 
         var initialSerial: UInt32?
         var mappedSerial: UInt32?

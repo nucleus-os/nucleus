@@ -258,6 +258,14 @@ package protocol CompositorRenderService: AnyObject {
     func importDmabuf(
         _ request: RenderDmabufImport, refused: @escaping @MainActor () -> Void,
         retired: @escaping @MainActor () -> Void)
+    /// Show client surface `id`'s newest buffer, of generation `content` and
+    /// in `layout`, on the GPUs at `places` in `renderDevices`, which do not
+    /// sample that layout: a GPU that samples it copies its image once into
+    /// memory they read, and they show that until the client commits a
+    /// buffer they sample. They show nothing of the surface when no GPU that
+    /// samples it can copy it.
+    func carryDmabuf(
+        _ id: UInt32, layout: RenderDmabufFormat, content: UInt64, to places: Set<Int>)
     /// Forget client surface `id` and what it shows.
     func releaseClientSurface(_ id: UInt32)
     /// Read `id`'s buffers in `space`, from the one it shows now on. Nil, or

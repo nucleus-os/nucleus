@@ -173,6 +173,13 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
             && author.isAnimating(surfaceID: UInt64(window.surfaceObjectId))
     }
 
+    /// Whether the window's frame is in motion: it eases to a frame of its
+    /// own, not where a drag puts it.
+    func isMoving(_ window: Window) -> Bool {
+        window.surfaceObjectId != 0
+            && author.motionExtent(surfaceID: UInt64(window.surfaceObjectId)) != nil
+    }
+
     /// The windows in the scene, back to front: mapped and visible ones, and
     /// minimized ones still animating out. While the session is locked, only
     /// lock surfaces. The author-time lock filter is an efficiency measure; the

@@ -192,7 +192,7 @@ struct VulkanRequirementsTests {
             queries.append($0)
             return []
         }
-        #expect(queries == (mode == .dmaBuf ? [.sampled, .renderTarget, .copyDestination] : []))
+        #expect(queries == (mode == .dmaBuf ? DmaBufImageUse.allCases : []))
 
         for bits in 0..<16 {
             let missing = unsafe missingFeatures(contract: contract) { head in

@@ -1921,12 +1921,31 @@ imports a DMA-BUF in a layout it samples and uploads SHM content from
 staging in the primary GPU's memory, which every GPU imports. A client
 buffer goes back to its client once, after the last render owner lets go
 of it. The server keeps each GPU's device facts. A new buffer must take a
-layout some GPU samples, and one no GPU samples is refused at once. A GPU
-that does not sample a buffer's layout shows nothing of it on its outputs
-until [multi-GPU sessions Phase 4](../desktop/compositor/multi-gpu-session-plan.md#phase-4--allocate-client-buffers-for-the-gpu-that-reads-them)
-gives clients feedback for the GPUs that show them; until then, feedback
-names the primary GPU. Client synchronization waits on the primary GPU's
-node. A screen capture reads the output's own GPU, and a window capture
+layout some GPU samples, and one no GPU samples is refused at once.
+
+A surface's [DMA-BUF feedback](../../desktop/compositor/Sources/CompositorWaylandRuntime/Dmabuf.swift)
+names as main device the GPU of the output that shows most of it. A
+surface on outputs of several GPUs first gets, after any scanout tranche,
+the main GPU's layouts every other GPU also samples. The default feedback
+names the primary output's GPU, so a new client renders there. Feedback
+is resent only when it changes, and a window in motion keeps the GPUs it
+had, so crossing another GPU's output costs its client no pool. A GPU
+whose outputs show a surface but sample neither its newest buffer nor an
+image carried to it earlier gets a
+[carried image](../../desktop/compositor/Sources/CompositorWaylandRuntime/SurfaceCarriage.swift):
+a GPU that samples the buffer copies its image once into linear host
+memory every GPU imports, after the client's acquire fence, and the GPU
+shows it until the client commits a buffer it samples. A surface that
+reaches another GPU's outputs carries one image, though its client never
+commits again, and an image that arrives after newer content is dropped.
+A client that keeps drawing in a layout a GPU showing it does not sample
+leaves that GPU on the carried image, and the compositor logs that it
+ignores feedback. Nucleus's [client stack](../../platforms/linux/window-client/Sources/WindowClientRender/WaylandBufferPresenter.swift)
+renders on the GPU its default feedback names. For a surface whose
+feedback names only another GPU, it copies each frame into linear memory
+it exports, which that GPU samples, as Mesa's Vulkan WSI does.
+
+Client synchronization waits on the primary GPU's node. A screen capture reads the output's own GPU, and a window capture
 the GPU of the surface's main output or else the primary GPU. Each GPU
 takes its own picture of a closing or resizing window for the outputs it
 draws. Renderers on identical GPUs share one pipeline cache file, and

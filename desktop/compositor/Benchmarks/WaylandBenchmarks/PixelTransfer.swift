@@ -37,6 +37,8 @@ final class PixelTransfer: SurfaceSceneDelegate, ScreencopyDelegate {
 
     func surfaceDestroyed(surfaceID: WlSurfaceID, clientSurfaceID: UInt32) {}
 
+    func surfaceOutputsChanged(_ surface: WlSurface) {}
+
     func screencopyConfiguration(output: WlOutput?, region: WlRect?) -> ScreencopyConfiguration? {
         ScreencopyConfiguration(
             params: ScreencopyParams(

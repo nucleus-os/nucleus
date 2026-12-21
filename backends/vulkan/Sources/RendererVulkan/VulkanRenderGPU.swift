@@ -23,10 +23,10 @@ import Glibc
 extension VkRequirements.PresentationMode {
     func discoverFormats(_ query: (DmaBufImageUse) -> [DmaBufFormatModifier]) -> (
         sampled: [DmaBufFormatModifier], renderTarget: [DmaBufFormatModifier],
-        copyDestination: [DmaBufFormatModifier]
+        copyDestination: [DmaBufFormatModifier], copySource: [DmaBufFormatModifier]
     ) {
-        guard self == .dmaBuf else { return ([], [], []) }
-        return (query(.sampled), query(.renderTarget), query(.copyDestination))
+        guard self == .dmaBuf else { return ([], [], [], []) }
+        return (query(.sampled), query(.renderTarget), query(.copyDestination), query(.copySource))
     }
 }
 
@@ -128,6 +128,9 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
     /// The DMA-BUF formats and modifiers this device can copy a frame into,
     /// for a display on another device whose layouts it cannot render in.
     package let copyDestinationDmaBufFormats: [DmaBufFormatModifier]
+    /// The DMA-BUF formats and modifiers this device can copy a client image
+    /// from, for a GPU that does not sample its layout.
+    package let copySourceDmaBufFormats: [DmaBufFormatModifier]
 
     /// A device-local import can outlive one use, but must never hold a
     /// client buffer, its release authority or a previous frame's wait.
@@ -265,6 +268,14 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
     /// The transfers of staged client images into their textures, made with
     /// the first upload.
     private var clientTransfers: ClientTransfers?
+    /// Copies of client images into memory a GPU that does not sample their
+    /// layouts reads, each until it completes. A copy keeps what it reads and
+    /// writes, and `owner` keeps the client's buffer lent.
+    private var carries:
+        [(
+            copy: DmaBufImageCopy, submission: DmaBufImageCopy.Submission,
+            signal: RenderCompletionSemaphore, owner: AnyObject?
+        )] = []
     #endif
 
     /// Where the Graphite context's pipeline cache is kept between runs; nil
@@ -293,6 +304,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         sampledDmaBufFormats = formats.sampled
         renderTargetDmaBufFormats = formats.renderTarget
         copyDestinationDmaBufFormats = formats.copyDestination
+        copySourceDmaBufFormats = formats.copySource
         #endif
     }
 
@@ -375,7 +387,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         guard target.belongs(to: device) else { return nil }
         // A DRM target without its required exportable signal semaphore is
         // invalid; it must never degrade into an ordinary submit.
-        if target.kind == .drmScanout || target.kind == .drmScanoutCopySource,
+        if target.kind == .drmScanout || target.kind == .copySource,
             target.signalSemaphore == nil
         {
             return nil
@@ -424,7 +436,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
                 surface, recording, waits.span, signal,
                 VK.bits(VK_IMAGE_LAYOUT_PRESENT_SRC_KHR), target.queueFamily,
                 submissionSerial, true)
-        case .drmScanoutCopySource:
+        case .copySource:
             guard let signalSemaphore = target.signalSemaphore else {
                 return nucleus.skia.SubmissionResult()
             }
@@ -707,6 +719,44 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
             modifier: modifier, planes: importPlanes, use: use)
     }
 
+    /// Copy a single-plane client buffer's image into linear host memory every
+    /// device imports, for a GPU that does not sample the buffer's layout,
+    /// once `acquireFence` signals; -1 when the client synchronizes
+    /// implicitly. The copy consumes the fence on every path and keeps
+    /// `owner` until it completes. Returns the memory and a sync_file that
+    /// signals once the copy completed, which the caller owns, or nil when the
+    /// device cannot copy from the buffer's layout or into linear memory of
+    /// its format. The caller keeps its fds.
+    package func carryClientImage(
+        fd: Int32, width: UInt32, height: UInt32, drmFormat: UInt32, modifier: UInt64,
+        planes: [DmaBufPlane], acquireFence: Int32, retaining owner: AnyObject?
+    ) -> (image: ExportedDmaBufImage, ready: Int32)? {
+        guard planes.count == 1,
+            copySourceDmaBufFormats.contains(
+                DmaBufFormatModifier(format: drmFormat, modifier: modifier)),
+            let descriptor = duplicatedImportDescriptor(
+                fd: fd, width: width, height: height, drmFormat: drmFormat, modifier: modifier,
+                planes: planes, use: .copySource),
+            let source = importDmaBufImage(device: device, descriptor: descriptor),
+            let destination = ExportedDmaBufImage.allocate(
+                device: device, width: width, height: height, drmFormat: drmFormat,
+                modifiers: [0]),
+            let copy = DmaBufImageCopy(device: device),
+            let signal = RenderCompletionSemaphore(device: device)
+        else {
+            if acquireFence >= 0 { close(acquireFence) }
+            return nil
+        }
+        guard
+            let submission = copy.submit(
+                .client(VkOwnedImageBox(consuming: source), acquireFence: acquireFence),
+                into: destination.image, width: width, height: height, signal: signal)
+        else { return nil }
+        carries.append((copy, submission, signal, owner))
+        guard let ready = signal.exportSyncFile() else { return nil }
+        return (destination.exported, ready)
+    }
+
     /// Import a client DMA-BUF as a render target for a capture blit, or nil
     /// when its format and modifier are outside the render-target table. The
     /// caller keeps its fds: the client's `wl_buffer` still owns them, so the
@@ -850,7 +900,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
     /// A direct frame may still admit copies. Only its replacement or
     /// removal can make that import eligible, so it needs no idle polling.
     package var hasRetiringClientImages: Bool {
-        retiredSurfaceImages.contains { $0.image.source == nil }
+        retiredSurfaceImages.contains { $0.image.source == nil } || !carries.isEmpty
     }
 
     package func releaseResources(completedThrough completedSerial: UInt64) -> [UInt64] {
@@ -881,11 +931,13 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
             ).isComplete(completedSubmissionSerial: completedSerial)
         }
         clientTransfers?.release(completedThrough: completedSerial)
+        carries.removeAll { $0.copy.hasCompleted($0.submission) }
         return releasedIDs
     }
 
     package func releaseAllClientResources() -> [UInt64] {
         clientTransfers?.releaseAll()
+        carries.removeAll()
         submittedBackings.removeAll()
         retiredClientAcquireSemaphores.removeAll()
         importedSurfaceImages.removeAll()

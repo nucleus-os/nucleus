@@ -66,9 +66,14 @@ package final class DesktopRenderService {
     /// The renderers whose devices sample `buffer`'s layout, the primary GPU's
     /// first.
     private func renderers(sampling buffer: RenderDmabuf) -> [Int] {
+        renderers(
+            sampling: RenderDmabufFormat(format: buffer.drmFormat, modifier: buffer.modifier))
+    }
+
+    private func renderers(sampling layout: RenderDmabufFormat) -> [Int] {
         requests.renderDevices.indices.filter { place in
             requests.renderDevices[place].sampledFormats.contains {
-                $0.format == buffer.drmFormat && $0.modifier == buffer.modifier
+                $0.format == layout.format && $0.modifier == layout.modifier
             }
         }
     }
@@ -151,6 +156,29 @@ extension DesktopRenderService: CompositorRenderService {
             refused: { [answers] in answers.add(refused) },
             retired: { [answers] in answers.add(retired) })
         everywhere { renderer in renderer.importDmabuf(request, attachment: attachment) }
+    }
+
+    /// The first renderer that samples the buffer, the primary GPU's when it
+    /// does, copies it; the copy reaches the others in the desktop's next
+    /// turn.
+    package func carryDmabuf(
+        _ id: UInt32, layout: RenderDmabufFormat, content: UInt64, to places: Set<Int>
+    ) {
+        guard let source = renderers(sampling: layout).first(where: { !places.contains($0) })
+        else { return }
+        requests.post(to: source) { [answers, weak self] renderer in
+            guard
+                let image = renderer.carryClientContent(
+                    clientSurfaceID: UInt64(id), content: content)
+            else { return }
+            answers.add { self?.show(image, on: places) }
+        }
+    }
+
+    private func show(_ image: CarriedClientImage, on places: Set<Int>) {
+        for place in places.sorted() where requests.renderDevices.indices.contains(place) {
+            requests.post(to: place) { $0.showCarriedImage(image) }
+        }
     }
 
     package func releaseClientSurface(_ id: UInt32) {

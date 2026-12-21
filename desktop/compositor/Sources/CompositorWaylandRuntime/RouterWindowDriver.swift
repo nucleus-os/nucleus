@@ -959,6 +959,9 @@ extension RouterWindowDriver: SurfaceSceneDelegate {
             surfaceId: surfaceID.rawValue, clientSurfaceID: clientSurfaceID)
         surfaceDestroyedImpl(surfaceId: surfaceID.rawValue)
     }
+    func surfaceOutputsChanged(_ surface: WlSurface) {
+        sceneDriver.carryContent(of: surface)
+    }
 }
 
 extension RouterWindowDriver: XdgActivationDelegate {

@@ -123,8 +123,10 @@ import WaylandServerDispatch
             let oldValue = current.renderClientSurfaceID
             guard oldValue != newValue else { return }
             current.renderClientSurfaceID = newValue
-            // Another texture holds none of the images uploaded so far.
+            // Another texture holds none of the images uploaded so far, and
+            // no GPU shows an image carried to it.
             contentUploads.removeAll()
+            carriage = nil
             compositor?.surfaceRenderIdentityChanged(
                 self, from: oldValue)
         }
@@ -154,6 +156,9 @@ import WaylandServerDispatch
     /// update can name rows against.
     private var contentUploads:
         [(image: WaylandShmUpdate.Generation, receipt: ClientUploadReceipt)] = []
+    /// What the surface's GPUs show of its dmabuf content: nil while it shows
+    /// none, or an upload every GPU holds.
+    var carriage: SurfaceCarriage?
 
     /// The renderer took an upload of `image`, the attachment's identity, or
     /// of an image with no history when nil.
@@ -532,6 +537,7 @@ import WaylandServerDispatch
         }
         enteredOutputs = ids
         refreshPreferredScale()
+        compositor.sceneDelegate?.surfaceOutputsChanged(self)
         // A window's subsurfaces and popups are drawn on its outputs, at its
         // scale.
         if compositor.rootSurface(of: self) === self {
@@ -589,7 +595,7 @@ import WaylandServerDispatch
 
     /// The output a surface will be shown on before it is: a layer or lock
     /// surface's own output, or the output a window's placement will choose.
-    private func outputBeforeShown(_ compositor: WlCompositor) -> UInt64? {
+    func outputBeforeShown(_ compositor: WlCompositor) -> UInt64? {
         if let layer = role as? ZwlrLayerSurface { return layer.outputID }
         if let lock = role as? ExtSessionLockSurface { return lock.outputID }
         return compositor.scheduling.placementOutput(surfaceID: objectId)

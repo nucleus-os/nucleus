@@ -185,6 +185,8 @@ package final class WaylandRouterRuntime {
             model: model)
         let frameCopies = FrameCopyScheduler(server: server)
         let renderDriver = RouterRenderDriver(server: server, frameCopies: frameCopies)
+        renderDriver.compositor = compositor
+        renderDriver.feeder = feeder
         let dataDeviceDriver = RouterDataDeviceDriver(compositor: compositor) { [weak server] in
             server?.seatFocus.keyboardSurfaceID ?? 0
         }

@@ -72,6 +72,9 @@ package enum DmaBufImageUse: Sendable, CaseIterable {
     /// into, because it cannot render in the layout that device takes:
     /// NVIDIA offers linear only as a copy destination.
     case copyDestination
+    /// A client buffer the renderer copies into memory a GPU that does not
+    /// sample its layout reads.
+    case copySource
 }
 
 package struct DmaBufFormatModifier: Equatable, Sendable {

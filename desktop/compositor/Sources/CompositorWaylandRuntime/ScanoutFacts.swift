@@ -7,10 +7,11 @@ import WaylandServer
 extension WaylandRuntime {
     /// Hand linux-dmabuf this frame's allocation candidates — each output's
     /// fullscreen root — so surface feedback offers those surfaces their
-    /// output's scanout tranche, and drops it once they stop being one. The
-    /// candidates follow lasting facts alone, so a brief popup changes no
-    /// feedback and costs the client no pool.
-    package func refreshDmabufScanoutCandidates(_ facts: [UInt64: OutputScanoutFacts]) {
+    /// output's scanout tranche, and drops it once they stop being one, and
+    /// resend each feedback whose surface's GPUs changed. The candidates
+    /// follow lasting facts alone, so a brief popup changes no feedback and
+    /// costs the client no pool.
+    package func refreshDmabufFeedback(_ facts: [UInt64: OutputScanoutFacts]) {
         let runtime = host.runtime
         var candidates: [UInt32: UInt64] = [:]
         for (outputID, output) in facts {
@@ -18,7 +19,7 @@ extension WaylandRuntime {
                 candidates[surface] = outputID
             }
         }
-        runtime.dmabuf.refreshScanoutCandidates(candidates)
+        runtime.dmabuf.refreshFeedback(scanoutCandidates: candidates)
     }
 
     /// Gather the per-output direct-scanout facts from the live window model. Empty
