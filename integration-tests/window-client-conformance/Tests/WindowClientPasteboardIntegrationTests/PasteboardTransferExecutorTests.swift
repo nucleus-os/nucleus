@@ -21,6 +21,7 @@ import Testing
         let descriptors = try makePipe()
         let readFD = descriptors[0]
         let writeFD = descriptors[1]
+        let pipe = try #require(named(readFD))
         var result: Result<[UInt8], DataTransferFailure>?
         let executor = DataTransferExecutor { _, _ in }
         let token = executor.installRead(
@@ -50,8 +51,7 @@ import Testing
             nowNanoseconds: 2)
         #expect(try result?.get() == Array("hello".utf8))
         #expect(executor.activeTransferCount == 0)
-        #expect(fcntl(readFD, F_GETFD) == -1)
-        #expect(errno == EBADF)
+        #expect(named(readFD) != pipe)
     }
 
     @Test func readRejectsPayloadBeforeAppendingPastLimit() throws {
@@ -90,6 +90,7 @@ import Testing
         let descriptors = try makePipe()
         let readFD = descriptors[0]
         defer { close(descriptors[1]) }
+        let pipe = try #require(named(readFD))
         var result: Result<[UInt8], DataTransferFailure>?
         let executor = DataTransferExecutor { _, _ in }
         let token = executor.installRead(
@@ -110,8 +111,7 @@ import Testing
         } catch let failure {
             #expect(failure == .cancelled)
         }
-        #expect(fcntl(readFD, F_GETFD) == -1)
-        #expect(errno == EBADF)
+        #expect(named(readFD) != pipe)
     }
 
     @Test func timeoutClosesPendingRead() throws {
@@ -146,6 +146,7 @@ import Testing
         let readFD = descriptors[0]
         let writeFD = descriptors[1]
         defer { close(readFD) }
+        let pipe = try #require(named(writeFD))
         _ = fcntl(writeFD, F_SETPIPE_SZ, 4_096)
 
         let payload = [UInt8](repeating: 0x61, count: 32 * 1024)
@@ -187,8 +188,21 @@ import Testing
             received.append(contentsOf: scratch.prefix(Int(count)))
         }
         #expect(received == payload)
-        #expect(fcntl(writeFD, F_GETFD) == -1)
-        #expect(errno == EBADF)
+        #expect(named(writeFD) != pipe)
+    }
+
+    /// What a descriptor names. Tests in this process run concurrently, so
+    /// a number the executor closes can name another test's file at once;
+    /// whether it still names the same pipe is what shows the close.
+    private struct Named: Equatable {
+        let device: UInt64
+        let inode: UInt64
+    }
+
+    private func named(_ descriptor: Int32) -> Named? {
+        var status = stat()
+        guard unsafe fstat(descriptor, &status) == 0 else { return nil }
+        return Named(device: UInt64(status.st_dev), inode: UInt64(status.st_ino))
     }
 
     private func makePipe() throws -> [Int32] {
