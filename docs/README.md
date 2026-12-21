@@ -271,7 +271,8 @@ delivery starts here and has no NitroUI or engine dependency.
    Phase 1 qualified two in-tree applications with displayed pixel checks.
    [Nucleus CLI](distribution/nucleus-command-line-tool-plan.md) Phase 1
    still needs a first-frame report for arbitrary applications.
-2. Prove the isolated build in Android SDK Phase 2. Begin Android SDK
+2. Review the [navigation host boundary](frameworks/application-navigation-plan.md#phase-1--preserve-the-host-boundary)
+   and prove the isolated build in Android SDK Phase 2. Begin Android SDK
    Phase 3 by [sharing Go packages](distribution/nucleus-command-line-tool-plan.md#shared-go-packages)
    with Collider. Verify the existing lanes before adding standalone
    build, install and launch in CLI Phases 2 and 3.
@@ -280,6 +281,14 @@ delivery starts here and has no NitroUI or engine dependency.
    and extend public sample checks in Phases 5 and 6. Add Windows and
    Web independently as their distribution gates permit.
 4. Continue CLI Phases 4 and 5 for agents and application distribution.
+
+### Application navigation
+
+After the isolated Android SDK build, continue
+[application navigation](frameworks/application-navigation-plan.md)
+Phases 2 through 5 with the portable Swift stack, retained transitions,
+native back handling and restoration. This work can run independently
+of the CLI, sample migration and NitroUI.
 
 ### Windows applications
 
@@ -449,7 +458,9 @@ consumer before verifying published packages.
 5. Phases 3 through 5 of the desktop foundations plan: the frame-time report
    every frame budget reads, windows opened and closed while running with
    single-instance launch and fullscreen, and split, tab, and outline views.
-6. Phases 5 through 9 of the NitroUI platform plan: the desktop's pointer,
+6. Use [application navigation](frameworks/application-navigation-plan.md)
+   for the navigation work in NitroUI platform Phase 5.
+   Phases 5 through 9 of the NitroUI platform plan: the desktop's pointer,
    keys, focus, menus, windows, navigation, and accessibility; `fetch` and
    WebSocket through `nitro-networking` on macOS and Linux; the dev server,
    the developer menu, and an inspector for every runtime through the dev

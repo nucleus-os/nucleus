@@ -77,6 +77,13 @@ Produce three coordinated artifacts from one revision.
 
 ### Native link boundary
 
+Before fixing the consumer entry contract, apply
+[application navigation Phase 1](../frameworks/application-navigation-plan.md#phase-1--preserve-the-host-boundary).
+Launch once per host. Keep destination changes inside the existing window
+and deliver platform events to that window. In the isolated fixture switch
+visible content, rotate and replace the surface without rerunning app launch
+or replacing the root. The portable stack can follow this build.
+
 Link one app-owned `libnucleus-android.so` from the consumer objects and
 one optimized, position-independent `libNucleus.a`. The native SDK owns
 that archive, the public Swift interfaces and the link inputs. Gradle

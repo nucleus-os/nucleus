@@ -42,6 +42,14 @@ the [execution index](../README.md#active-execution-plans) for outstanding
 capabilities and proposed platforms. The [NitroUI integration](nitro-ui/nitro-ui-native-integration-plan.md)
 describes future mixed authoring over NucleusUI.
 
+### Planned screen navigation
+
+The [application navigation plan](application-navigation-plan.md) places
+screen history and transitions inside the window's NucleusUI tree. Hosts
+route system back, activation and native presentation to the window.
+Ordinary screen changes reuse its presentation surface. Surface replacement
+preserves the live hierarchy while window disconnect ends its lifetime.
+
 ### Planned browser integration
 
 The [Web host](../platforms/web/nucleus-web-platform-plan.md#phase-3--return-control-to-the-host)

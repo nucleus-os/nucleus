@@ -5,7 +5,9 @@ follows Phase 7 of the [macOS Metal app host plan](../../platforms/macos/macos-m
 and Phase 2 of the [Linux application host plan](../../platforms/linux/linux-app-host-plan.md),
 which supply text input. Phase 4 follows Phase 2 of the
 [NucleusUI desktop foundations plan](../ui/nucleus-ui-desktop-foundations-plan.md),
-and Phase 5 follows its Phases 4 and 5. Phase 10 is complete: React Native left
+and Phase 5 follows its Phases 4 and 5. Its navigation adapter also follows
+[Swift application navigation](../application-navigation-plan.md#phase-5--compose-and-restore-navigation).
+Phase 10 is complete: React Native left
 the repository ahead of the other phases, with the
 [native framework](../native-framework-architecture.md) cutover.
 
@@ -260,8 +262,10 @@ Use optional capability contracts for hardware-dependent features.
 - **Windows.** `@nucleus-os/window` opens, closes, zooms, and fullscreens
   windows through the desktop foundations window service, and each window an
   application opens is a scene its root callback fills.
-- **Navigation.** `nitro-ui-navigation`'s stack, tab, and split navigators
-  present through NucleusUI's tab and split views.
+- **Navigation.** `nitro-ui-navigation` maps stack, tab and split operations
+  to [NucleusUI application navigation](../application-navigation-plan.md).
+  Reuse its destination identities, transitions and native back handling.
+  Keep a single committed path across Swift and JavaScript.
 - **Platform services.** Appearance, clipboard, and opening URLs reach their
   NucleusUI services.
 - **Accessibility.** The fork adds accessibility props (label, role, value,
