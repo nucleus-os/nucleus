@@ -6,7 +6,10 @@ active. [Application stage 3A](#3a--freeze-text-replay) is complete.
 [Stage 3B](#3b--move-linux-connection-ownership) is complete. [Stage 3C](#3c--order-surface-transactions-and-outcomes)
 is complete. [Stage 3D](#3d--move-linux-application-rendering) is complete.
 [Stage 3E](#3e--move-macos-presentation) is complete.
-[Stage 3F](#3f--move-android-presentation) is active. Android now presents on its render looper. Physical qualification remains open. The
+[Stage 3F](#3f--move-android-presentation) runs on the Android render looper.
+Physical Android qualification is deferred. The [Stage 3G](#3g--qualify-application-owners-together)
+automated stall checks passed on Linux, macOS, Windows under Proton and
+the Android guest. Hardware and Android content checks remain open. The
 [request and outcome contract](#frame-requests-and-replies) is
 in place, and the compositor's [renderer](#the-render-owner) and
 [display](#the-display-owner) each run on a thread of their own. The
@@ -696,8 +699,8 @@ owns Choreographer, the wake descriptor and an independent JNI arena.
 The [device owner](../../platforms/android/Sources/AndroidCore/AndroidRenderOwner.swift)
 leases the window and publication together and handles typed render outcomes.
 The guest checked the deterministic green scene, matching preferred
-timelines, injected post-submit failure, pause, resume and process restart. Repeat on a physical arm64
-device for native driver and display evidence.
+timelines, injected post-submit failure, pause, resume and process restart.
+Physical arm64 driver and display evidence is deferred.
 
 **Gate.** Verify the preferred timeline reaches rendering and any UI
 frame unchanged. Exercise attach, detach, replacement and device loss
@@ -707,9 +710,18 @@ when available.
 
 #### 3G — Qualify application owners together
 
-Run the [application qualification](application-render-qualification.md)
-across the shipped hosts. Reconcile the latest eligible revision, every
-retirement and the final resource counts after each independent stall.
+The [application qualification](application-render-qualification.md)
+held recording and retirement independently. Linux serviced input and
+sync for both Wayland roles. macOS rearmed the output during each hold,
+retired every marker and showed a newer revision on a replacement layer.
+Windows resized during recording and processed close requests before
+retirement under Proton. The Android guest handled input in both holds
+and recovered from a rejected submission.
+
+The Windows and Android fixtures reconciled swapchain acquisitions,
+submission fences and presentation fences by use through teardown.
+Repeat Android revision replacement once the
+content host publishes changing scenes. Physical Android remains deferred.
 Record unsupported cases and outstanding hardware evidence explicitly.
 Repeat the affected cases when a later host integration changes a route.
 

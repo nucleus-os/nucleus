@@ -131,7 +131,8 @@ verification below.
    same process. The lock and capture rules and the session gate remain.
    The [application stages](graphics/render-concurrency-and-presentation-pipeline-plan.md#platform-clocks-and-application-connections)
    moved presentation off the UI thread on Linux, macOS and Android.
-   Complete Android device qualification and the combined owner checks.
+   Include Windows in the combined owner checks. Physical Android
+   qualification is deferred.
    Both tracks must pass the [Phase 3 gate](graphics/render-concurrency-and-presentation-pipeline-plan.md#phase-3-gate).
    The other
    controls in Phase 1 of [native render execution](graphics/native-render-execution-plan.md)

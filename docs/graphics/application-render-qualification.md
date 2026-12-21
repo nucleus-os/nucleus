@@ -93,12 +93,31 @@ resources with the initial baseline.
 
 ## Platform adapters
 
+| Host | Automated route | Separate evidence |
+|---|---|---|
+| Linux | Virtual DRM, both Wayland roles, input and sync during independent holds | Physical pacing |
+| macOS | Offscreen Metal layer, retained animation, generation and marker accounting | Live window movement and resize |
+| Windows | Headless Proton, retained scene and HWND lifetime during revocation | Native DPI, modal resize and pacing |
+| Android | Scheduler, render commands and signed emulator scene | Physical arm64 driver and display qualification deferred |
+
+Windows retained checks and the Android reference scene attach a
+[swapchain audit](../../backends/vulkan/Sources/RendererVulkan/SwapchainPresenter.swift)
+to each presenter. Track each acquisition separately until image release
+or transfer to presentation. Track its submission fence by frame slot
+and its presentation fence by image in the owning generation. Retire on
+observed completion before reuse or during teardown. Reject duplicate
+retirements and require all three sets to be empty after releasing slots
+and generations. An injected rejection exercises discard after the
+submission marker is registered. It does not simulate a lost driver.
+
 Run `collider test windows-host.proton.linux-x86_64` headlessly. In
 `--retained-check` hold a UI frame open during an opacity animation.
 Require three submissions from one revision at increasing targets on
 a different thread. Resume at the newest target. Block the render
-observer and require the window thread to resize and handle repeated
-close requests while the HWND remains live. Release the observer and
+owner after frame selection. Require the window thread to resize the
+client area before releasing recording. Wait for a new submission, hold
+the observer before retirement and handle repeated close requests while
+the HWND remains live. Release the observer and
 require orderly exit. This checks submission and lifetime under Proton.
 Native Windows owns compositor pacing, live DPI transitions and modal
 resize qualification.
@@ -106,12 +125,19 @@ resize qualification.
 On macOS follow the window across screens, resize it live, hide and
 restore it, and detach during drawable delivery. Check the run-loop
 owner, target identity, drawable completion and link invalidation.
-Run `MacHostTests` and `apple-gpu.MacPresentationTests` on the Mac.
+Run `nucleus-peer collider test MacHostTests.macos-arm64 apple-gpu.MacPresentationTests.macos-arm64`
+from Linux.
 The [offscreen layer test](../../platforms/macos/Tests/MacPresentationTests/MacPresentationTests.swift)
 changed scale and rate preference, replaced geometry repeatedly, resumed
 after a reentrant pause and withheld the next UI response. At least three more Metal
-markers completed from one retained animation. Shutdown drained all
-submitted markers. The [gate tests](../../platforms/macos/Tests/MacHostTests/MacDisplayLinkClockTests.swift)
+markers completed from one retained animation. Hold recording after
+selection and retirement in the first marker callback independently.
+Require main-actor rearming inside each hold. A detached offscreen layer
+stopped returning drawables after three presentations, including after
+resize. Replace the layer and output, then require a completed marker
+for the newer revision. Match every serial exactly once per output and
+require zero outstanding markers after shutdown.
+The [gate tests](../../platforms/macos/Tests/MacHostTests/MacDisplayLinkClockTests.swift)
 replaced a pending target across 1,000 offers and delivered failed,
 duplicate and out-of-order completions across revocation. The viewport
 suite checked producer pixels and release ordering through the inbox. Inspect real
@@ -120,7 +146,10 @@ window movement and live resize separately on a physical display.
 Run the [Android guest lane](../platforms/android/android-swift-java-qualification.md#phase-3--qualify-on-device).
 The [scheduler tests](../../platforms/android/gradle/nucleus/src/test/kotlin/dev/nucleus/android/AndroidFrameLoopTest.kt)
 withhold UI delivery for 1,000 offers, revoke a pending target and stop
-reentrantly. In the signed app, the green scene rejects its first
+reentrantly. Hold the render worker through 1,000 generation changes.
+Check one queued command and one UI delivery for the newest generation.
+In the signed app, require two native key events inside each independent
+hold. The green scene rejects its first
 submission after the swapchain registers its completion fence. Require
 one failure, device recreation and a visible green center pixel. This
 exercises the recovery path. A driver returning `VK_ERROR_DEVICE_LOST`
@@ -190,5 +219,23 @@ standalone fixtures exited cleanly and all four release orders passed.
 The virtual DRM lane passed all 48 Linux host tests. The independent
 holds used the shared desktop host with each surface role. Separate
 virtual KMS tests exercised the deployed shell through startup and
-relaunch while applications remained connected. The other platform
-stalls and combined qualification remain open.
+relaunch while applications remained connected.
+
+The Stage 3G run repeated the independent holds for both Linux surface
+roles. The offscreen Mac fixture passed three consecutive runs, including
+replacement and per-output serial reconciliation. All four Proton cases
+passed, including resize during the recording hold and two close requests
+before retirement. Proton checks submission and HWND lifetime through
+the Vulkan translation layer. The Mac probe exercises
+UI service through the output API. Keep real AppKit input, native Windows
+display behavior and physical Android evidence separate.
+
+The signed Android emulator run checked both holds on startup and view
+replacement across two process launches. The UI serviced key down and up
+before each release. Recovery produced a matching timeline and the green
+center pixel. A pause followed by resume increased the same view's post
+count. Both the Android and Windows fixtures passed with the Vulkan
+audit enabled. The synthetic replacement case held a new submission
+across retirement of the preceding device's presentation and released
+all handles. The smoke scene has a fixed revision. Repeat newest-content and
+animation checks with the Android content host when available.
