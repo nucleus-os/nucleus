@@ -4,13 +4,13 @@
 // over the record.
 
 #if os(Windows)
-import NucleusInput
-import NucleusUI
-import WinSDK
+package import NucleusInput
+package import NucleusUI
+package import WinSDK
 
 /// What one window message says about input.
-struct WindowsInputRecord: Sendable, Equatable {
-    enum Kind: Sendable, Equatable {
+package struct WindowsInputRecord: Sendable, Equatable {
+    package enum Kind: Sendable, Equatable {
         case pointerDown(PointerButton, clickCount: Int)
         case pointerUp(PointerButton)
         case pointerMoved(entered: Bool)
@@ -21,18 +21,29 @@ struct WindowsInputRecord: Sendable, Equatable {
         case keyUp(scanCode: UInt32, extended: Bool)
     }
 
-    var kind: Kind
+    package var kind: Kind
     /// In the window's logical points, from its client area's top left.
-    var location: Point
-    var timestampNanoseconds: UInt64
-    var modifiers: EventModifierFlags
+    package var location: Point
+    package var timestampNanoseconds: UInt64
+    package var modifiers: EventModifierFlags
     /// The buttons held after the message.
-    var buttons: PointerButtonMask
+    package var buttons: PointerButtonMask
+
+    package init(
+        kind: Kind, location: Point, timestampNanoseconds: UInt64, modifiers: EventModifierFlags,
+        buttons: PointerButtonMask
+    ) {
+        self.kind = kind
+        self.location = location
+        self.timestampNanoseconds = timestampNanoseconds
+        self.modifiers = modifiers
+        self.buttons = buttons
+    }
 }
 
 /// What reading a message asks of the window afterwards. Each call sends
 /// the window messages of its own, so none runs while the state mutates.
-enum WindowsInputEffect: Sendable, Equatable {
+package enum WindowsInputEffect: Sendable, Equatable {
     /// Ask for the message that says the pointer left.
     case trackLeave
     /// Keep the pointer's messages while a button is held.
@@ -41,15 +52,17 @@ enum WindowsInputEffect: Sendable, Equatable {
 }
 
 /// The pointer state a window's messages leave behind.
-struct WindowsInputState {
+package struct WindowsInputState {
     private var hovering = false
     private var location = Point(x: 0, y: 0)
     private var lastClick: (button: PointerButton, time: UInt64, count: Int)?
 
+    package init() {}
+
     /// Read one message into a record and what it asks of the window.
     /// `characters` is the text a key-down message typed.
     @MainActor
-    mutating func record(
+    package mutating func record(
         message: UINT, wParam: WPARAM, lParam: LPARAM, scale: Double, timestamp: UInt64,
         characters: String?
     ) -> (record: WindowsInputRecord, effect: WindowsInputEffect?)? {
@@ -163,7 +176,7 @@ struct WindowsInputState {
 
     /// Do what reading a message asked of `window`.
     @MainActor
-    static func perform(_ effect: WindowsInputEffect, on window: HWND) {
+    package static func perform(_ effect: WindowsInputEffect, on window: HWND) {
         switch effect {
         case .trackLeave:
             var track = unsafe TRACKMOUSEEVENT()
@@ -181,7 +194,7 @@ struct WindowsInputState {
     /// The text a key typed: the character messages TranslateMessage posted
     /// for it, which follow the key's own message in the queue.
     @MainActor
-    static func typedCharacters(_ window: HWND) -> String? {
+    package static func typedCharacters(_ window: HWND) -> String? {
         var units: [UInt16] = []
         var message = unsafe MSG()
         while unsafe PeekMessageW(&message, window, UINT(WM_CHAR), UINT(WM_CHAR), UINT(PM_REMOVE)) {
@@ -196,10 +209,10 @@ struct WindowsInputState {
     }
 }
 
-enum WindowsInputTranslation {
+package enum WindowsInputTranslation {
     /// The NucleusUI events for one record: a pointer's first move over the
     /// window enters it before it moves.
-    static func events(_ record: WindowsInputRecord) -> [Event] {
+    package static func events(_ record: WindowsInputRecord) -> [Event] {
         let location = record.location
         let timestamp = record.timestampNanoseconds
         let modifiers = record.modifiers
@@ -273,7 +286,7 @@ enum WindowsInputTranslation {
     /// The key at a scan code of set 1, which Windows reports for every
     /// keyboard. The navigation keys share codes with the keypad's and carry
     /// the extended flag.
-    static func physicalKey(scanCode: UInt32, extended: Bool) -> PhysicalKey {
+    package static func physicalKey(scanCode: UInt32, extended: Bool) -> PhysicalKey {
         if extended {
             return extendedKeys[scanCode] ?? .unknown
         }

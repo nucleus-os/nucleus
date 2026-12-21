@@ -15,6 +15,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 	"github.com/nucleus-os/nucleus/collider/internal/wincross"
+	"github.com/nucleus-os/nucleus/collider/internal/winroot"
 )
 
 // toolchain is the role's compilers and the flags every compile and link
@@ -66,6 +67,9 @@ type toolchain struct {
 func newToolchain(ctx context.Context, env *task.Env, v variant, writable ...string) (toolchain, error) {
 	if v.Role == role.MacOS {
 		return macToolchain(env, writable...)
+	}
+	if v.Role == role.Windows {
+		return nativeWindowsToolchain(env, writable...)
 	}
 	if v.Target == Windows {
 		return windowsToolchain(ctx, env, writable...)
@@ -135,6 +139,44 @@ func windowsToolchain(ctx context.Context, env *task.Env, writable ...string) (t
 		link:         append(link, "-Xlinker", "/Brepro", "-Xlinker", "/PDBALTPATH:%_PDB%", "-Xlinker", "/noimplib"),
 		include:      linuxroot.SwiftRoot + "/usr/include",
 		testing:      []string{"-plugin-path", plugins(swiftc)},
+		isolated:     true,
+		root:         root,
+		platform:     Windows,
+	}, nil
+}
+
+// nativeWindowsToolchain is the Windows role's own: the Swift toolchain's
+// compilers and LLD where the swift.org installer put them, building against
+// the toolset and the Windows SDK of the host's Visual Studio, every command
+// in an AppContainer that reads the role's trees and the checkout and
+// writes the first of writable, which also holds its home. A program links
+// its frameworks statically and loads the Swift runtime's DLLs, as Swift
+// Testing's own DLL does.
+func nativeWindowsToolchain(env *task.Env, writable ...string) (toolchain, error) {
+	if len(writable) == 0 {
+		return toolchain{}, fmt.Errorf("a Windows task names the directory it owns")
+	}
+	installation, err := winroot.Locate(env.Baseline)
+	if err != nil {
+		return toolchain{}, err
+	}
+	root, variables, err := installation.Action(writable[0])
+	if err != nil {
+		return toolchain{}, err
+	}
+	root.Read(env.Workspace).Write(writable[1:]...)
+	layout := installation.Layout()
+	testing := installation.Testing()
+	return toolchain{
+		swiftc: installation.Tool("swiftc"), clang: installation.Tool("clang"), linker: installation.Tool("lld-link"),
+		variables:    variables,
+		swiftTarget:  append(layout.SwiftFlags(), "-debug-info-format=codeview"),
+		clangTarget:  append(layout.ClangFlags(), "-gcodeview"),
+		swiftLibrary: []string{"-static"},
+		link:         []string{"-Xlinker", "/Brepro", "-Xlinker", "/PDBALTPATH:%_PDB%", "-Xlinker", "/noimplib"},
+		include:      installation.Include(),
+		testing:      testing.Compile,
+		testingLink:  testing.Link,
 		isolated:     true,
 		root:         root,
 		platform:     Windows,
@@ -416,6 +458,26 @@ type RunEnvironment struct {
 // not: on Linux a root of the test environment's trees, and on macOS the
 // root of an action that owns the first of writable.
 func (build Build) TestEnvironment(ctx context.Context, env *task.Env, writable ...string) (RunEnvironment, error) {
+	if build.Role == role.Windows {
+		// The program loads the Swift runtime's DLLs and Swift Testing's
+		// from the role's trees, which the action's root shows.
+		if len(writable) == 0 {
+			return RunEnvironment{}, fmt.Errorf("a Windows run names the directory it owns")
+		}
+		installation, err := winroot.Locate(env.Baseline)
+		if err != nil {
+			return RunEnvironment{}, err
+		}
+		root, variables, err := installation.Action(writable[0])
+		if err != nil {
+			return RunEnvironment{}, err
+		}
+		root.Read(env.Workspace).Write(writable[1:]...)
+		return RunEnvironment{
+			Swiftc: installation.Tool("swiftc"), Isolated: true, Root: root,
+			Variables: winroot.Search(variables, installation.Testing().Libraries),
+		}, nil
+	}
 	if build.Role == role.MacOS {
 		// A Mac's root shows the same Xcode a compile reads: the program
 		// loads Swift Testing from its platform.

@@ -91,7 +91,11 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 	tasks := From(graph, test)
 	local := append(windispatch.Tasks(), swifttesting.Task())
 	local = append(local, skia.Prebuilt(skia.Windows))
-	local = Merge(local, Windows(graph).Tasks(graph.Roots(framework.Windows)))
+	// The cross-build makes Windows programs; Windows test suites build on
+	// the role's own runner, where Swift Testing is.
+	local = Merge(local, Windows(graph).Tasks(slices.DeleteFunc(graph.Roots(framework.Windows), func(root string) bool {
+		return graph.Module(root).Kind == framework.TestSuite
+	})))
 	// The Windows host on the tests' GPU under Proton. The fixture checks
 	// itself and exits 0 only once its check passed and the application
 	// shut down: a click through the system's input queue reaches its
@@ -466,6 +470,17 @@ func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOS
 			lane.Hardware = "an Apple GPU family"
 		}
 		lanes = append(lanes, lane)
+	}
+	// The suites built for Windows run on the role's own runner. Swift
+	// Testing on Windows is a DLL over the Swift runtime's, so a runner links
+	// its frameworks statically and loads the runtime's DLLs.
+	windowsTests := test
+	windowsTests.Static = true
+	windows := framework.Build{Graph: graph, Configuration: windowsTests, Role: role.Windows}
+	for _, suite := range suites(graph, framework.Windows) {
+		lanes = append(lanes, testlane.Lane{
+			Name: "test." + suite + "." + role.Windows, Build: windows, Suites: []string{suite},
+		})
 	}
 	for _, suite := range suites(graph, framework.Linux) {
 		if slices.Contains(sessionTests, suite) {

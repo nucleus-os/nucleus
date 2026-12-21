@@ -238,8 +238,9 @@ func (lane Lane) Task() task.Task {
 			// A lane the host runs loads the Swift runtime of the
 			// toolchain's tree beside the host's own libraries.
 			switch {
-			case build.Role == role.MacOS:
-				// A Mac's lane reads Xcode, which its key names.
+			case build.Role == role.MacOS, build.Role == role.Windows:
+				// A Mac's lane reads Xcode, and a Windows lane the role's
+				// trees, which its key names.
 			case isolated:
 				err = linuxroot.TestRun.Consume(env, consumed)
 			case build.Role == role.Linux:
@@ -412,8 +413,12 @@ func (lane Lane) Task() task.Task {
 					})
 					environment = append(environment, "TMPDIR="+shared)
 				}
+				program := filepath.Join(tree, "bin", product)
+				if build.Platform() == framework.Windows {
+					program += ".exe"
+				}
 				command := process.Command{
-					Path: filepath.Join(tree, "bin", product), Args: args, Dir: env.Workspace,
+					Path: program, Args: args, Dir: env.Workspace,
 					Env: environment, Isolated: chain.Isolated, Root: chain.Root, DeviceEvents: lane.Runtime != "",
 					Delegated: run.StartsSessions, Succeeds: succeeds,
 				}

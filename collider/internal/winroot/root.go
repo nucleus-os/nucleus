@@ -364,6 +364,12 @@ func (installation Installation) ClangChecked() []string {
 	return []string{checked}
 }
 
+// Include is the toolchain's header directory, which holds
+// <swift/bridging> for C++ modules.
+func (installation Installation) Include() string {
+	return filepath.Join(installation.toolchain(), "include")
+}
+
 // CxxHeaders is the directory of what a C++ header generated for a Swift
 // module includes.
 func (installation Installation) CxxHeaders() string {

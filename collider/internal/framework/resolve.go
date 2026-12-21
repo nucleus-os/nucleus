@@ -14,6 +14,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 	"github.com/nucleus-os/nucleus/collider/internal/wincross"
+	"github.com/nucleus-os/nucleus/collider/internal/winroot"
 )
 
 const recipe = identity.Module + "/internal/framework"
@@ -137,8 +138,11 @@ func (build Build) Platform() Platform {
 
 // platformOf is the platform a role builds for itself.
 func platformOf(owner string) Platform {
-	if owner == role.MacOS {
+	switch owner {
+	case role.MacOS:
 		return MacOS
+	case role.Windows:
+		return Windows
 	}
 	return Linux
 }
@@ -353,6 +357,11 @@ func (build Build) built(t task.Task) task.Task {
 		t.Tools = []string{"xcode"}
 		return t
 	}
+	if build.Role == role.Windows {
+		// The role's trees are the host's, and their digests enter the key.
+		t.Tools = winroot.Tools
+		return t
+	}
 	if build.Target == Windows {
 		// The Windows trees are this host's own, and their digest a fact
 		// of it.
@@ -380,8 +389,11 @@ func (build Build) built(t task.Task) task.Task {
 // configuration: Xcode on macOS. A Linux task reads its environment's trees
 // instead and keys on their digests.
 func (build Build) RequiredTools() []string {
-	if build.Role == role.MacOS {
+	switch build.Role {
+	case role.MacOS:
 		return []string{"xcode"}
+	case role.Windows:
+		return winroot.Tools
 	}
 	return nil
 }
