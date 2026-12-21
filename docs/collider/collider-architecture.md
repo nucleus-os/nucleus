@@ -1114,11 +1114,16 @@ names what it waits behind, and `collider locks` lists them all.
   never waits for it.
 - A task can hold a machine resource alone, such as the test seat.
 - Every action shares the machine, so commands in separate checkouts run at
-  once. A measurement's action holds it alone. An application the user runs
-  holds none of it, since it lasts as long as they use it.
+  once. A measurement's action, and a lane's on the machine's own seat,
+  holds it alone. An application the user runs holds none of it, since it
+  lasts as long as they use it.
+- A command passes the machine's gate before it reads sources and resolves
+  keys, which runs git and hashes files, and lets go at once: it starts
+  that work only while no run has the machine alone or waits to.
 
 Take them in that order: checkout, task resource, slot, machine. An action
-waits for nothing once it holds the machine, so commands never deadlock.
+waits for nothing once it holds the machine, and a command at the gate
+holds nothing, so commands never deadlock.
 A program started outside Collider is not arbitrated.
 
 A task's actions

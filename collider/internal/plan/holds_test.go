@@ -256,6 +256,40 @@ func TestACommandWaitingForItsCheckoutHoldsNothing(t *testing.T) {
 	}
 }
 
+// A command reads its sources and resolves keys only once no run has the
+// machine alone, such as a lane on the machine's own display in another
+// checkout, and the command that waits says so.
+func TestACommandPlansOnlyWhileNoRunHasTheMachineAlone(t *testing.T) {
+	root, baseline := planWorkspace(t)
+	machine, err := hold.Account()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	alone, err := machine.Take(ctx, hold.Request{Resource: hold.Machine, Checkout: t.TempDir(), Work: "display"}, func([]hold.Holder) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := testPlanner(t, root, baseline, role.Linux, Options{})
+	waiting := &waitingLog{said: make(chan struct{})}
+	p.Log = waiting
+	planned := make(chan error, 1)
+	go func() { planned <- p.awaitMachine(ctx) }()
+	select {
+	case <-waiting.said:
+	case err := <-planned:
+		alone()
+		t.Fatalf("the command planned while another run had the machine alone: %v", err)
+	case <-time.After(10 * time.Second):
+		alone()
+		t.Fatal("the command never reported waiting for the machine")
+	}
+	alone()
+	if err := <-planned; err != nil {
+		t.Fatal(err)
+	}
+}
+
 // waitingLog closes said at the first line that reports waiting.
 type waitingLog struct {
 	once sync.Once

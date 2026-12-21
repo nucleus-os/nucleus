@@ -438,6 +438,12 @@ func Run(ctx context.Context, options Options, catalog []task.Task, patterns []s
 	if err != nil {
 		return session, err
 	}
+	// Reading sources and resolving keys runs git and hashes files, so a
+	// command starts it only while no run has the machine alone. Once it
+	// starts, its actions take turns with such a run as every action does.
+	if err := p.awaitMachine(ctx); err != nil {
+		return session, err
+	}
 	if options.DryRun {
 		// A plan executes nothing, so it reads each selection of sources
 		// once, however many tasks select it.
@@ -1574,6 +1580,24 @@ func (p *planner) open(ctx context.Context) (*execution.Session, error) {
 		p.session = session
 	}
 	return p.session, nil
+}
+
+// awaitMachine returns once no run holds the machine alone or waits to: it
+// passes the machine's gate, which such a run keeps closed, and lets go.
+func (p *planner) awaitMachine(ctx context.Context) error {
+	machine, err := hold.Account()
+	if err != nil {
+		return err
+	}
+	busy := func(holders []hold.Holder) {
+		fmt.Fprintf(p.Log, "planning is %s\n", hold.Waiting(hold.Machine, holders))
+	}
+	release, err := machine.Take(ctx, hold.Request{Resource: hold.Machine, Shared: true, Checkout: p.Workspace, Work: "planning"}, busy)
+	if err != nil {
+		return err
+	}
+	release()
+	return nil
 }
 
 // hold takes the resource t holds, alone, for its run.
