@@ -29,3 +29,26 @@ var MacOSNinja = acquire.Tool{
 	SHA256: "da7797794153629aca5570ef7c813342d0be214ba84632af886856e8f0063dd9",
 	Member: "ninja",
 }
+
+// WindowsGN is the same GN revision for Windows x86_64.
+var WindowsGN = acquire.Tool{
+	URL:    "https://chrome-infra-packages.appspot.com/dl/gn/gn/windows-amd64/+/git_revision:b2afae122eeb6ce09c52d63f67dc53fc517dbdc8",
+	SHA256: "7249f55d6f22b55affa68aaf19d2f597c39946299216e12d78eac6cc1469f8a1",
+	Member: "gn.exe",
+}
+
+// WindowsNinja is the same Ninja release for Windows.
+var WindowsNinja = acquire.Tool{
+	URL:    "https://github.com/ninja-build/ninja/releases/download/v1.13.1/ninja-win.zip",
+	SHA256: "26a40fa8595694dec2fad4911e62d29e10525d2133c9a4230b66397774ae25bf",
+	Member: "ninja.exe",
+}
+
+// WindowsPython runs the build's one script on Windows, the copy of ICU's
+// data beside the libraries: a Windows action's root shows the system's
+// programs and the role's trees, and neither holds a Python.
+var WindowsPython = acquire.Tool{
+	URL:    "https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip",
+	SHA256: "52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964",
+	Member: "python.exe",
+}

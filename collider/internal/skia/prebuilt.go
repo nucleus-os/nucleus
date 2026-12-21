@@ -20,7 +20,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
-	"github.com/nucleus-os/nucleus/collider/internal/wincross"
+	"github.com/nucleus-os/nucleus/collider/internal/winroot"
 )
 
 // Platform is one Skia prebuilt configuration. GN and Ninja fail on a missing
@@ -50,9 +50,9 @@ type Platform struct {
 	// NDK is where the environment mounts the Android NDK, for a platform
 	// that compiles with it.
 	NDK string
-	// Windows builds from the trees wincross holds, which the build sees
-	// and keys on.
-	Windows bool
+	// Python runs a Windows build's scripts: a Windows action's root holds
+	// none.
+	Python *acquire.Tool
 }
 
 // Directories are the paths a build reads that differ between hosts.
@@ -63,6 +63,11 @@ type Directories struct {
 	// Xcode is the Xcode of a macOS build, which runs its compilers by
 	// path and names its SDK.
 	Xcode macroot.Xcode
+	// Windows is where a Windows build finds the C++ toolset and the
+	// Windows SDK, and LLVM the Swift toolchain's usr, whose clang-cl and
+	// lld-link it runs.
+	Windows winroot.Layout
+	LLVM    string
 }
 
 // Linux compiler executables; their packages are part of the Linux key.
@@ -190,11 +195,12 @@ var Android = Platform{
 }
 
 // Windows renders through Vulkan and takes fonts and glyphs from
-// DirectWrite. The Linux role compiles it with clang-cl against the trees
-// wincross holds, for the C runtime DLL the Swift runtime's objects load.
+// DirectWrite. The Windows role compiles it with the Swift toolchain's
+// clang-cl against the role's C++ toolset and Windows SDK, for the C runtime
+// DLL the Swift runtime's objects load.
 var Windows = Platform{
 	Name: "windows-x86_64",
-	Role: role.Linux,
+	Role: role.Windows,
 	Dependencies: []string{
 		"third_party/externals/dng_sdk", "third_party/externals/expat",
 		"third_party/externals/harfbuzz", "third_party/externals/icu",
@@ -211,16 +217,19 @@ var Windows = Platform{
 		"wuffs.lib", "zlib.lib",
 	},
 	// Skia's Windows ICU maps its data from beside the program.
-	Runtime:     []string{"icudtl.dat"},
-	GN:          LinuxGN,
-	Ninja:       LinuxNinja,
-	Environment: &linuxroot.System,
-	Windows:     true,
+	Runtime: []string{"icudtl.dat"},
+	GN:      WindowsGN,
+	Ninja:   WindowsNinja,
+	Python:  &WindowsPython,
+	Tools:   winroot.Tools,
 	Arguments: func(directories Directories) []string {
-		layout := wincross.Layout()
+		// GN reads a backslash before some characters as an escape, and
+		// clang-cl maps a prefix whichever separator spells it.
+		path := filepath.ToSlash
+		layout := directories.Windows
 		flags := []string{`"/MD"`, `"/Brepro"`,
-			fmt.Sprintf(`"/clang:-ffile-prefix-map=%s=."`, directories.Source),
-			fmt.Sprintf(`"/clang:-ffile-prefix-map=%s=out"`, directories.Build)}
+			fmt.Sprintf(`"/clang:-ffile-prefix-map=%s=."`, path(directories.Source)),
+			fmt.Sprintf(`"/clang:-ffile-prefix-map=%s=out"`, path(directories.Build))}
 		// Skia's ICU and Foundation's both define these private helpers
 		// without ICU's version suffix, and a Windows program links both
 		// statically.
@@ -229,9 +238,11 @@ var Windows = Platform{
 		}
 		return append([]string{
 			`target_os="win"`, `target_cpu="x64"`,
-			`clang_win="/usr/lib/llvm-21"`, `clang_win_version="21"`,
-			fmt.Sprintf(`win_vc="%s"`, layout.VC()), fmt.Sprintf(`win_toolchain_version="%s"`, layout.ToolsetVersion),
-			fmt.Sprintf(`win_sdk="%s"`, layout.Kit), fmt.Sprintf(`win_sdk_version="%s"`, layout.KitVersion),
+			// Only AddressSanitizer's runtime is found by Clang's version,
+			// which names it to keep GN from asking a script.
+			fmt.Sprintf(`clang_win="%s"`, path(directories.LLVM)), `clang_win_version="21"`,
+			fmt.Sprintf(`win_vc="%s"`, path(layout.VC())), fmt.Sprintf(`win_toolchain_version="%s"`, layout.ToolsetVersion),
+			fmt.Sprintf(`win_sdk="%s"`, path(layout.Kit)), fmt.Sprintf(`win_sdk_version="%s"`, layout.KitVersion),
 			"skia_use_partition_alloc=false", "skia_use_fontconfig=false",
 			"skia_use_gl=false", "skia_use_direct3d=false", "skia_use_xps=false",
 			`extra_cflags=[` + strings.Join(flags, ",") + `]`,
@@ -259,7 +270,9 @@ var commonArchives = []string{
 // them, with placeholders for the mapped directories and Xcode in its
 // usual place.
 func (platform Platform) KeyArguments() []string {
-	arguments := append(platform.Arguments(Directories{Source: KeySource, Build: KeyBuild, NDK: KeyNDK, Xcode: macroot.Key}), "--")
+	arguments := append(platform.Arguments(Directories{
+		Source: KeySource, Build: KeyBuild, NDK: KeyNDK, Xcode: macroot.Key, Windows: keyWindows, LLVM: KeyLLVM,
+	}), "--")
 	arguments = append(append(arguments, NinjaTargets...), "--")
 	arguments = append(append(arguments, platform.Dependencies...), "--")
 	arguments = append(append(arguments, platform.Archives...), "--")
@@ -281,14 +294,22 @@ var HeaderSubtrees = []string{"include", "modules", "src", "third_party"}
 
 var headerExtensions = []string{".def", ".h", ".hh", ".hpp", ".hxx", ".inc", ".inl", ".ipp", ".tcc"}
 
-// KeySource, KeyBuild, and KeyNDK stand for the host's directories in a task
-// key. The compiler maps each out of its outputs, so their real paths cannot
-// change the archives; the NDK's revision enters the key as a declared tool.
+// KeySource, KeyBuild, KeyNDK and KeyLLVM stand for the host's directories
+// in a task key. The compiler maps each out of its outputs, so their real
+// paths cannot change the archives; the NDK's revision and the Windows
+// role's trees enter the key as declared tools.
 const (
 	KeySource = "<source>"
 	KeyBuild  = "<build>"
 	KeyNDK    = "<ndk>"
+	KeyLLVM   = "<llvm>"
 )
+
+// keyWindows stands for the Windows role's trees in a task key, which
+// declares their versions and digests.
+var keyWindows = winroot.Layout{
+	Toolset: "<vc>/Tools/MSVC/<msvc>", ToolsetVersion: "<msvc>", Kit: "<windows-sdk>", KitVersion: "<windows-sdk>",
+}
 
 var sharedGNArguments = []string{
 	"is_official_build=true", "skia_enable_tools=false",
@@ -335,10 +356,8 @@ func Prebuilt(platform Platform) task.Task {
 				return identity.Inputs{}, err
 			}
 			tools := map[string]string{"gn": platform.GN.SHA256, "ninja": platform.Ninja.SHA256}
-			if platform.Windows {
-				if tools["windows-sdk"], err = wincross.Digest(env.Workspace); err != nil {
-					return identity.Inputs{}, err
-				}
+			if platform.Python != nil {
+				tools["python"] = platform.Python.SHA256
 			}
 			return identity.Inputs{
 				Arguments: platform.KeyArguments(),
@@ -359,7 +378,7 @@ func Prebuilt(platform Platform) task.Task {
 			if err := StageSource(ctx, pinned, platform.Dependencies, source); err != nil {
 				return nil, fmt.Errorf("acquire Skia %s: %w", pinned, err)
 			}
-			gn, ninja := filepath.Join(directory, "bin", "gn"), filepath.Join(directory, "bin", "ninja")
+			gn, ninja := filepath.Join(directory, "bin", platform.GN.Member), filepath.Join(directory, "bin", platform.Ninja.Member)
 			if err := platform.GN.Install(ctx, gn); err != nil {
 				return nil, fmt.Errorf("acquire GN: %w", err)
 			}
@@ -386,9 +405,27 @@ func Prebuilt(platform Platform) task.Task {
 					return nil, err
 				}
 				root.Write(directory)
-				if platform.Windows {
-					root.Binds = append(root.Binds, wincross.Bind(env.Workspace))
+			}
+			if platform.Role == role.Windows {
+				// A Windows build runs in the root of an action that owns
+				// its directory, which shows the role's trees.
+				installation, err := winroot.Locate(env.Baseline)
+				if err != nil {
+					return nil, err
 				}
+				if root, variables, err = installation.Action(directory); err != nil {
+					return nil, err
+				}
+				directories.Windows, directories.LLVM = installation.Layout(), installation.Toolchain()
+				// Skia's build names its interpreter python3.
+				python, err := platform.Python.Unpack(ctx, filepath.Join(directory, "python"))
+				if err != nil {
+					return nil, fmt.Errorf("acquire Python: %w", err)
+				}
+				if err := copyFile(python, filepath.Join(filepath.Dir(python), "python3.exe")); err != nil {
+					return nil, err
+				}
+				variables = winroot.Search(variables, filepath.Dir(python))
 			}
 			if platform.Role == role.MacOS {
 				// A Mac's build runs under a profile that shows the role's

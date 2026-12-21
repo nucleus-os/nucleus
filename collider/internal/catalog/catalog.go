@@ -92,7 +92,6 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 	graph := Graph()
 	tasks := From(graph, test)
 	local := append(windispatch.Tasks(), swifttesting.Task())
-	local = append(local, skia.Prebuilt(skia.Windows))
 	// The cross-build makes Windows programs; Windows test suites build on
 	// the role's own runner, where Swift Testing is.
 	local = Merge(local, Windows(graph).Tasks(slices.DeleteFunc(graph.Roots(framework.Windows), func(root string) bool {
@@ -188,7 +187,8 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 
 // Windows builds the Windows roots on the Linux host from the trees wincross
 // holds. They are the user's own under Microsoft's license, so the builds
-// are local experiments that only a host holding them plans.
+// are local experiments that only a host holding them plans. They link the
+// Skia the Windows role builds.
 func Windows(graph framework.Graph) framework.Build {
 	return framework.Build{
 		Graph: graph, Role: role.Linux, Target: framework.Windows, Configuration: framework.Deployed,
@@ -208,6 +208,7 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 	linuxPrebuilt := skia.Prebuilt(skia.Linux)
 	macOSPrebuilt := skia.Prebuilt(skia.MacOS)
 	androidPrebuilt := skia.Prebuilt(skia.Android)
+	windowsPrebuilt := skia.Prebuilt(skia.Windows)
 	macOSSlice := release.Slice{Owner: role.MacOS, Task: "sdk.slice.macos", Platform: sdk.MacOS}
 	linuxSlice := release.Slice{Owner: role.Linux, Task: "sdk.slice.linux", Platform: sdk.Linux}
 
@@ -224,6 +225,7 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 		sdk.DocumentationSources(graph, "sdk.documentation-sources"),
 		docc.Site("sdk.docs", "sdk.documentation-sources"),
 		androidPrebuilt,
+		windowsPrebuilt,
 		swiftjava.Generator("android.generator"),
 		androidjni.Bindings(graph.Module(androidjni.Module).Path, "android.bindings", "android.generator"),
 		android.Host(graph, "android.host", androidPrebuilt.Name, "android.bindings"),

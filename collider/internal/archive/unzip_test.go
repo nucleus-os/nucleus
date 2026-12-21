@@ -1,4 +1,4 @@
-package environment
+package archive
 
 import (
 	"archive/zip"
@@ -46,7 +46,7 @@ func writeZip(t *testing.T, members ...zipped) string {
 
 func TestUnzipKeepsFilesTheirExecutableBitAndLinks(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("a Linux host assembles the environment")
+		t.Skip("Windows records neither executable bits nor links")
 	}
 	archive := writeZip(t,
 		zipped{name: "tool/", mode: fs.ModeDir | 0700},
@@ -55,7 +55,7 @@ func TestUnzipKeepsFilesTheirExecutableBitAndLinks(t *testing.T) {
 		zipped{name: "tool/bin/alias", content: "run", mode: fs.ModeSymlink | 0777},
 	)
 	destination := filepath.Join(t.TempDir(), "out")
-	if err := unzip(archive, destination); err != nil {
+	if err := Unzip(archive, destination); err != nil {
 		t.Fatal(err)
 	}
 	// A tree records an executable bit and nothing else of a mode, so two
@@ -82,7 +82,7 @@ func TestUnzipRefusesAMemberOutsideItsDestination(t *testing.T) {
 			zipped{name: "out/escaped", content: "outside", mode: 0644}),
 	} {
 		parent := t.TempDir()
-		if err := unzip(archive, filepath.Join(parent, "out")); err == nil {
+		if err := Unzip(archive, filepath.Join(parent, "out")); err == nil {
 			t.Errorf("extracted a member that leaves the destination %s", name)
 		}
 		if _, err := os.Stat(filepath.Join(parent, "escaped")); !os.IsNotExist(err) {

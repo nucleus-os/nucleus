@@ -10,7 +10,8 @@ under Proton. The [native role](#builder) builds every Windows product.
 
 The Linux cross-build already reaches a running application ahead of the
 native role. `framework.WindowsHostFixtureApp.deployed.windows.linux-x86_64`
-links one static executable from the Windows Skia prebuilt, the shared
+links one static executable from the Windows Skia prebuilt, which the
+native role builds and the Linux host fetches from the product store, the shared
 Vulkan backend and `WindowsHost`, beside the `icudtl.dat` that Skia's
 Windows ICU maps from the executable's directory. Under Proton on the RTX
 4090 it opens a per-monitor-DPI `HWND`, presents through a Win32 surface
@@ -384,8 +385,17 @@ Gate: the Skia tests that need no GPU pass on the GitHub-hosted runner, and
 under Proton the Graphite tests and the offscreen Vulkan golden tests pass and
 match the Linux geometry golden images.
 
-Extend the Linux build to the Windows Skia archives, DirectWrite bridge
-and Vulkan bindings. Use a fetched reference archive to isolate link
+`skia.prebuilt.windows-x86_64` builds on the native role, in the root of an
+action that shows the role's trees. GN takes the Swift toolchain's `usr` as
+`clang_win`, so the toolchain's `clang-cl` and `lld-link` compile and archive
+it, and the C++ toolset and Windows SDK by their declared versions. Windows
+GN and Ninja are pinned beside the Linux and macOS ones. The build's one
+script, the copy of ICU's data, runs on a pinned embeddable Python, since a
+Windows action's root holds none. A Linux host keys the task on the
+declared trees and fetches the product CI published; it builds no Windows
+Skia of its own.
+
+Extend the Linux build to the DirectWrite bridge and Vulkan bindings. Use a fetched reference archive to isolate link
 failures from archive production. Run CPU drawing and font fixtures first,
 then compare offscreen Vulkan geometry through each available path.
 Record explicitly when a build still needs a Windows-produced input.
