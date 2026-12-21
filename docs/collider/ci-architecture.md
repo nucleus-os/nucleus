@@ -728,13 +728,17 @@ reproduces it, written to fail with the defect put back.
 
 ## Actions cache
 
-Restore the Windows Go cache before `collider setup --install`, which
-builds Collider to acquire and verify Swift. The Windows host test uses
+Restore the Windows Go cache before `collider setup --install`. The
+Windows role starts downloading the pinned Swift installer while the
+launcher builds Collider. A complete download can populate the fresh
+runner's local downloads directory before setup opens the entry. Setup
+checks the SHA-256 pin and fetches a missing or invalid file itself.
+It checks independent host trees concurrently and hashes the inventory
+it already enumerated for each cold digest. The Windows host test uses
 the same runner-local digest records as setup. It checks the file list,
 sizes and modification times before reusing a digest and compares each
-result with the declared role. Keep those records out of Actions cache.
-Keep the installed Swift
-tree out of Actions cache. The pinned 6.4.4 installer alone would consume
+result with the declared role. Keep both the records and the installed
+Swift tree out of Actions cache. The pinned 6.4.4 installer alone would consume
 about a fifth of the repository budget and still require installation.
 Reconsider caching the digest-verified download if the budget grows or
 the installer shrinks and a restore beats the download.

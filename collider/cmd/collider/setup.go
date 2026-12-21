@@ -152,6 +152,9 @@ func setupCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if host == role.Windows && install {
+				fmt.Fprintln(cmd.OutOrStdout(), "Checking the Windows SDK, Visual Studio and Swift toolchain")
+			}
 			facts, err := plan.Survey(cmd.Context(), baseline, host)
 			if err != nil {
 				return err

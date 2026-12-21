@@ -57,16 +57,28 @@ func windowsTrees() func(role.Baseline, string) (string, error) {
 func windowsSurvey(baseline role.Baseline) []Fact {
 	system := windowsHost.system()
 	facts := []Fact{{Name: "system", Declared: baseline.Windows.System, Observed: system, Matches: system == baseline.Windows.System}}
-	for _, name := range winroot.Tools {
+	// The SDK, Visual Studio and Swift trees are independent. Keep the
+	// report in declaration order while their file reads overlap.
+	var survey sync.WaitGroup
+	tools := make([]Fact, len(winroot.Tools))
+	for i, name := range winroot.Tools {
 		declared, err := baseline.Tool(name)
 		if err != nil {
 			continue
 		}
-		held, err := windowsHost.tree(baseline, name)
-		if err != nil {
-			held = ""
+		survey.Go(func() {
+			held, err := windowsHost.tree(baseline, name)
+			if err != nil {
+				held = ""
+			}
+			tools[i] = Fact{Name: name, Declared: declared, Observed: held, Matches: held == declared}
+		})
+	}
+	survey.Wait()
+	for _, fact := range tools {
+		if fact.Name != "" {
+			facts = append(facts, fact)
 		}
-		facts = append(facts, Fact{Name: name, Declared: declared, Observed: held, Matches: held == declared})
 	}
 	return facts
 }

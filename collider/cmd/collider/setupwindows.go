@@ -82,8 +82,12 @@ func setupWindows(cmd *cobra.Command, workspace string, facts []plan.Fact, insta
 	}
 	defer os.RemoveAll(directory)
 	installer := filepath.Join(directory, "swift-installer.exe")
-	if err := copyFile(fetched.Path, installer); err != nil {
-		return err
+	// Hold the verified download's lease through installation. Only a
+	// temporary executable name is needed on a volume with hard links.
+	if err := os.Link(fetched.Path, installer); err != nil {
+		if err := copyFile(fetched.Path, installer); err != nil {
+			return err
+		}
 	}
 	fmt.Fprintf(out, "\nInstalling Swift %s\n", baseline.Windows.Swift.Version)
 	if err := run(cmd, workspace, installer, "/quiet", "/norestart"); err != nil {

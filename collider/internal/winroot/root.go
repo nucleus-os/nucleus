@@ -131,11 +131,13 @@ func (installation Installation) Observe(tool, records string) (string, error) {
 
 // recorded is Digest, read from records while no file of the tree changed.
 func recorded(root string, parts []string, records string) (string, error) {
+	var paths []string
 	stamp := sha256.New()
 	fmt.Fprintf(stamp, "%q\n", root)
 	err := files(root, parts, func(path string, entry fs.DirEntry) error {
 		info, err := entry.Info()
 		if err == nil {
+			paths = append(paths, path)
 			fmt.Fprintf(stamp, "%q %d %d\n", path, info.Size(), info.ModTime().UnixNano())
 		}
 		return err
@@ -147,7 +149,8 @@ func recorded(root string, parts []string, records string) (string, error) {
 	if digest, err := os.ReadFile(record); err == nil {
 		return string(digest), nil
 	}
-	digest, err := Digest(root, parts)
+	// A cold observation hashes the same inventory that produced its stamp.
+	digest, err := digestFiles(root, paths)
 	if err != nil {
 		return "", err
 	}
@@ -193,6 +196,10 @@ func Digest(root string, parts []string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return digestFiles(root, paths)
+}
+
+func digestFiles(root string, paths []string) (string, error) {
 	slices.Sort(paths)
 	sums, errs := make([][sha256.Size]byte, len(paths)), make([]error, len(paths))
 	var readers sync.WaitGroup
