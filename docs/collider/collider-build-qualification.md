@@ -98,6 +98,18 @@ frameworks, public interface loads and tests against stored products.
 Keep all extracted files on the runner. This probe publishes nothing
 and leaves normal Windows setup unchanged.
 
+The [Swift 6.4.4 relocation run](https://github.com/nucleus-os/nucleus/actions/runs/50730744398)
+on `windows-2025-vs2026` matched the declared digest under
+`C:\Relocated Swift\Programs\Swift` and reproduced all 28 selected
+products, including nine public interface checks, the toolchain fixture
+and Windows input tests. Files must inherit the destination directory's
+permissions for the AppContainer read grant to reach them. A same-volume
+move from private scratch space retained a restrictive ACL and Windows
+refused to start Clang. Use a relative debug compilation directory so
+Swift applies its prefix map before splitting off a common drive root.
+This run establishes reproducibility. Compare setup costs on equivalent
+fresh runners before changing how routine jobs obtain Swift.
+
 When the [Windows development checks](../platforms/windows/windows-vulkan-app-host-plan.md#linux-development-checks)
 land, change Proton alone and require unchanged executable and DLL keys.
 Change the Linux cross-toolchain alone and retain the native Windows

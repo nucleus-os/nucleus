@@ -248,14 +248,14 @@ Collider builds, runs, and tests on Windows:
   Clang records a stable object name and omits its absolute invocation.
   A program of Swift with Foundation and C++ over the standard
   library comes out the same, objects and executable, from two directories.
-  CI's reproduction job is still to compare the role's products from two
-  checkout paths.
+  The relocation probe reproduced the native frameworks, interface checks
+  and tests from another checkout with a different Swift root.
 - **Setup.** `collider setup` reports what differs from the role, and
   `--install` runs the pinned Swift installer after verifying it. The Visual
   Studio installer adds the other two trees, under the host's license.
   [Relocation qualification](../../collider/collider-build-qualification.md#independence-fixtures)
-  checks whether an independently extracted Swift root preserves the
-  same role and products without running the installer.
+  verified the same role and products with Swift 6.4.4 extracted
+  independently, without running the installer.
 - **Fixture.** `test.fixture.windows-x86_64` builds
   `integration-tests/windows-toolchain` and runs its Swift Testing tests, each
   step in the container: C++ over the standard library, Swift and C++ calling
