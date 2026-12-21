@@ -1,6 +1,7 @@
 # Android Swift/Java qualification plan
 
-Status: active. Phase 3 passes the emulator baseline. Native qualification remains open.
+Status: active. Phase 3 passes the disposable guest checks. Agent iteration
+and native device qualification remain open.
 
 ## Invariant
 
@@ -59,6 +60,41 @@ Check arm64 library loading and Vulkan before accepting any render result.
 Install the smoke APK, create and resize the Nucleus view, exercise
 generated API calls, Surface replacement,
 AssetManager access, pause/resume, process recreation, and repeated teardown.
+
+### Repeatable UI iteration
+
+Keep the disposable lane as the clean-start check. Build the interactive
+workflow on the same pinned guest, Vulkan contract and smoke driver.
+Implement it in this order.
+
+1. Give `collider android start` a worktree-owned session with a private
+   AVD, ADB server and allocated ports. Default to headless. Require
+   explicit `--window` and confirmation for a visible start. Return a
+   session ID, guest identity and capabilities. Make `status` and `stop`
+   idempotent. Reclaim stale sessions without touching another checkout,
+   an unrelated emulator or a physical device.
+2. Let `deploy` build and install the current app into the warm guest.
+   Keep a private signing key for that session. Preserve app data across
+   edits by default and offer explicit app reset. Return the installed
+   revision, process identity and surface generation so observations
+   from a previous launch cannot satisfy a new check.
+3. Support bounded, scriptable steps for launch, tap, swipe, text, keys,
+   resize, background, resume and restart. Wait on observable conditions
+   such as a new presentation for the requested generation. Use a timeout
+   only to bound failure. Accept the same steps in either display mode.
+4. Return structured JSON and meaningful exit codes without requiring
+   an interactive terminal. Capture a PNG, viewport and density, current
+   target and presentation counters, and app-scoped logs since the last
+   step under `.nucleus/`. Return artifact paths on failure. Support
+   pixel probes and region comparisons with a diff image. Expose native
+   scene semantics when available because a SurfaceView alone cannot
+   describe the controls it draws.
+
+Gate the workflow on two successive UI edits in one boot. Drive the same
+input sequence after each deploy, prove each capture belongs to its
+revision, reproduce a failed pixel assertion from its artifacts and rerun
+from clean app data. Check concurrent worktrees and interrupted cleanup.
+Use virtual evidence for correctness only.
 
 Gate: lifecycle and rendering behavior pass without stale registry entries,
 JNI exceptions, native leaks, or crashes.
