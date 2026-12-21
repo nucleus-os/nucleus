@@ -99,8 +99,8 @@ extension ComObject {
         -> Unmanaged<AnyObject>
     {
         guard let interface = unsafe interface,
-            let address = unsafe UnsafeMutableRawPointer(interface)
-                .load(fromByteOffset: MemoryLayout<UnsafeRawPointer>.stride, as: UnsafeRawPointer?.self)
+            let address = unsafe UnsafeMutableRawPointer(interface).load(
+                fromByteOffset: MemoryLayout<UnsafeRawPointer>.stride, as: UnsafeRawPointer?.self)
         else { preconditionFailure("COM called through an unbound interface") }
         return unsafe Unmanaged<AnyObject>.fromOpaque(address)
     }
