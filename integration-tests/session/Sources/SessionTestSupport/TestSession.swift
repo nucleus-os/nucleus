@@ -750,7 +750,9 @@ package final class TestSession {
     /// of that device, as when its driver loses it. Throws when the
     /// compositor submitted nothing before `drive` returned. A session
     /// started with `deviceLoss` only.
-    package func losingRenderDevice<Value>(_ drive: () throws -> Value) throws -> Value {
+    package func losingRenderDevice<Value>(_ drive: () async throws -> Value) async throws
+        -> Value
+    {
         guard let deviceLossRequests else {
             throw TestSessionFailure("the session was started without the device-loss layer")
         }
@@ -759,7 +761,7 @@ package final class TestSession {
             throw TestSessionFailure("could not ask for a device loss at \(request)")
         }
         defer { try? FileManager.default.removeItem(atPath: request) }
-        let value = try drive()
+        let value = try await drive()
         guard !FileManager.default.fileExists(atPath: request) else {
             throw TestSessionFailure(
                 "the compositor submitted no work while it was to lose its device")

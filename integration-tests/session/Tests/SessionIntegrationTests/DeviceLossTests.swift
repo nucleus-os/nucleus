@@ -92,7 +92,7 @@ extension SessionTests {
                 _ = try held.pendingEvents()
 
                 for cycle in 1...3 {
-                    try session.losingRenderDevice {
+                    try await session.losingRenderDevice {
                         _ = try animated.present(fill: Self.animatedColor(cycle))
                     }
                     try await session.awaitQuiet(output)
@@ -163,7 +163,7 @@ extension SessionTests {
                 _ = try idle.pendingEvents()
                 _ = try held.pendingEvents()
 
-                let lost = try session.losingRenderDevice {
+                let lost = try await session.losingRenderDevice {
                     Result { try session.capture(output, source: .composited) }
                 }
                 guard case .failure(let failure) = lost else {
@@ -188,6 +188,101 @@ extension SessionTests {
                     """)
                 let events = try idle.pendingEvents() + held.pendingEvents()
                 #expect(events.isEmpty, "the idle clients heard \(events.count) events")
+            }
+        }
+
+        /// A display unplugged just before the frame that loses the device
+        /// goes while the device is replaced, and the other display keeps
+        /// every window: the idle ones as their clients sent them and the
+        /// animated one's new image. The held image is not released, and the
+        /// display that went shows again once plugged in.
+        @Test func aDisplayUnpluggedAsTheDeviceIsLostGoesAndTheOtherKeepsItsWindows()
+            async throws
+        {
+            try await TestSession.run(connectors: 2, deviceLoss: true) { session in
+                let idle = try DeliveryClient(
+                    session, width: 560, height: 400, verifyPixels: false, fill: Self.idleColor)
+                let held = try DeliveryClient(
+                    session, width: 400, height: 280, verifyPixels: false, fill: Self.heldColor,
+                    gpu: true)
+                let animated = try DeliveryClient(
+                    session, width: 240, height: 160, verifyPixels: false,
+                    fill: Self.animatedColor(0))
+                let compositor = try #require(session.processID(of: "NucleusCompositor"))
+                let outputs = try session.outputs().filter(\.enabled)
+                try #require(outputs.count == 2, "the session shows \(outputs.count) displays")
+                for output in outputs { try await session.awaitQuiet(output.id) }
+                // The windows open on one display, and the other goes.
+                let captures = try outputs.map { try session.capture($0.id) }
+                let showing = try #require(
+                    captures.firstIndex { Self.region(of: Self.idleColor, in: $0) != nil },
+                    "no display shows the windows")
+                let kept = outputs[showing].id
+                let gone = outputs[1 - showing]
+                let expected = [
+                    Self.region(of: Self.idleColor, in: captures[showing]),
+                    Self.region(of: Self.heldColor, in: captures[showing]),
+                    Self.region(of: Self.animatedColor(0), in: captures[showing]),
+                ]
+                try #require(
+                    !expected.contains(nil),
+                    """
+                    the windows are not all shown: \
+                    \(captures[showing].keep(named: "device-loss-unplug-first"))
+                    """)
+                let connector = try #require(
+                    session.connectorNames.firstIndex(of: gone.name),
+                    "\(gone.name) names no connector of the session's")
+                let heldBuffer = held.attachedBuffer
+                _ = try idle.pendingEvents()
+                _ = try held.pendingEvents()
+
+                try await session.losingRenderDevice {
+                    try await session.unplug(connector: connector)
+                    _ = try animated.present(fill: Self.animatedColor(1))
+                }
+                let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+                while try session.outputs().contains(where: { $0.id == gone.id }),
+                    ContinuousClock.now < deadline
+                {
+                    try await Task.sleep(for: .milliseconds(50))
+                }
+                #expect(try session.outputs().map(\.id) == [kept])
+                try await session.awaitQuiet(kept)
+                let capture = try session.capture(kept)
+                let shown = [
+                    Self.region(of: Self.idleColor, in: capture),
+                    Self.region(of: Self.heldColor, in: capture),
+                    Self.region(of: Self.animatedColor(1), in: capture),
+                ]
+                #expect(
+                    shown == expected,
+                    """
+                    the windows showed \(shown), not \(expected): \
+                    \(capture.keep(named: "device-loss-unplug"))
+                    """)
+                let released = try held.pendingEvents().filter {
+                    $0.objectId == heldBuffer && $0.opcode == 0
+                }
+                #expect(released.isEmpty, "the held image was released while shown")
+                #expect(
+                    session.processID(of: "NucleusCompositor") == compositor,
+                    "the compositor process did not survive")
+                let replaced =
+                    session.log.components(separatedBy: "render device replaced").count - 1
+                #expect(replaced == 1, "the compositor replaced its device \(replaced) times")
+
+                try await session.plug(connector: connector)
+                let returning = ContinuousClock.now.advanced(by: .seconds(10))
+                let returned = {
+                    try session.outputs().first { $0.name == gone.name && $0.enabled }
+                }
+                while try returned() == nil, ContinuousClock.now < returning {
+                    try await Task.sleep(for: .milliseconds(50))
+                }
+                let back = try #require(try returned(), "\(gone.name) did not return")
+                try await session.awaitQuiet(back.id)
+                _ = try session.capture(back.id)
             }
         }
     }

@@ -328,9 +328,12 @@ window, and the compositor's open files return to their count before the
 first loss. The held image is released once, when its client attaches
 the next. A screen copy asked for in the frame that loses the device
 fails, and the copy asked for next shows both idle windows as their
-clients sent them, with neither client hearing an event. The lock and
-capture rules and the locked, unplug and unavailable-storage variants
-remain.
+clients sent them, with neither client hearing an event. A display
+unplugged just before the frame that loses the device goes while the
+device is replaced, the other display keeps every window as before, the
+held image is not released, and the display that went shows again once
+plugged in. The lock and capture rules and the locked and
+unavailable-storage variants remain.
 
 1. Stop admission to the failed generation. Cancel unsubmitted work,
    invalidate dependent offers and quarantine accepted uses. Fail pending
