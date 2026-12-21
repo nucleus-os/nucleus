@@ -1,6 +1,6 @@
 # Prebuilt Swift SDK plan
 
-Status: active. Phases 1 to 4 are complete. Phase 5 waits for the Windows host. The [published SDK](swift-sdk-distribution.md)
+Status: active. Phases 1 to 4 are complete. Phase 5 waits for the Windows host and its D3D12 path. The [published SDK](swift-sdk-distribution.md)
 is the prebuilt form on macOS and Linux, as 0.0.1.
 
 ## Invariant
@@ -194,16 +194,19 @@ The public samples build and pass against it without client linker settings.
 ## Phase 5 — Add the Windows archive
 
 Follows Phases 1 to 4 of the [Windows host plan](../platforms/windows/windows-vulkan-app-host-plan.md),
-since a Windows SDK without a window host cannot run an application.
+since a Windows SDK without a window host cannot run an application, and
+[graphics Phase 3](../graphics/graphics-backend-architecture-plan.md#phase-3--select-a-path-at-launch),
+since the first Windows archive carries the Vulkan and D3D12 paths.
 This phase is the packaging half of that plan's Phase 5.
 
 Build the archive in the native Windows role with the `sdk` configuration
 and the dynamic Swift runtime. Package it as decided above. Publish the
 interfaces and archive, never Microsoft's SDK or runtime sources.
 
-**Gate.** On a clean Windows 11 machine with Visual Studio's build tools and
-the swift.org installer, the consumer builds and runs in debug and release
-with no flags, and `swift run` starts a windowed sample. Adding Windows to the
+**Gate.** On a fresh hosted Windows runner with Visual Studio's build tools
+and the swift.org installer, the consumer builds and runs its GPU-free tests
+in debug and release with no flags. Under Proton on the development GPU, the
+windowed sample it builds starts on each graphics path. Adding Windows to the
 [set a version requires](swift-sdk-distribution.md#publication-contract)
 is then a product decision.
 

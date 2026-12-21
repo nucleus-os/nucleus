@@ -3,7 +3,8 @@
 Status: active. Phase 1 is in progress. Phase 3 render ownership passes the
 Linux cross-build and headless Proton checks. Phase 4 is
 complete, with DirectManipulation touchpad gestures and the native menu
-bar deferred. No part of the host, its build role or the
+bar deferred. The D3D12 path and launch selection come next, ahead of
+Phase 5. No part of the host, its build role or the
 static SDK needs the downstream engine core. Linux already cross-compiles
 and runs the [development experiments](../../graphics/native-render-qualification.md#windows-graphics-experiments)
 under Proton. The [native role](#builder) builds every Windows product.
@@ -57,12 +58,13 @@ joins CI. A cross-build failure leaves the native build usable.
 
 ## Decisions
 
-- **Vulkan first.** Qualify this host on the existing Vulkan backend.
-  Keep HWND ownership, lifecycle and input independent of Vulkan.
-  After Phase 4, reuse this host for the [D3D12 trial](../../graphics/d3d12-backend-plan.md)
-  with DXGI presentation. [Graphics Phases 2–4](../../graphics/graphics-backend-architecture-plan.md)
-  own the second path, launch selection and additive SDK packaging.
-  Preserve Phases 5–7 for the first Vulkan-only application.
+- **Vulkan first, then D3D12, then the SDK.** Qualify this host on the
+  existing Vulkan backend. Keep HWND ownership, lifecycle and input
+  independent of Vulkan. After Phase 4, the [D3D12 plan](../../graphics/d3d12-backend-plan.md)
+  reuses this host for D3D12 through Dawn with DXGI presentation, and
+  [graphics Phases 2–3](../../graphics/graphics-backend-architecture-plan.md)
+  qualify both paths and select one at launch. Phase 5 follows them: the
+  first Windows SDK slice ships both paths.
 - **Vulkan requirements.** Use the shared Vulkan 1.4 floor with dynamic
   rendering, synchronization2, timeline semaphores,
   `VK_KHR_win32_surface`, `VK_KHR_external_memory_win32`, and
@@ -538,7 +540,9 @@ bullet names.
 ## Phase 5 — Ship the Windows SDK slice
 
 The [Swift SDK](../../distribution/swift-sdk-distribution.md) gains a Windows slice beside
-the macOS and Linux ones:
+the macOS and Linux ones. It follows [graphics Phase 3](../../graphics/graphics-backend-architecture-plan.md#phase-3--select-a-path-at-launch),
+so it carries the Vulkan and D3D12 paths in one Skia build and an
+application selects one at launch:
 
 - Select the Windows slice by destination. The manifest runs on the
   builder, so a host `#if os(Windows)` alone cannot select a Linux
@@ -556,7 +560,9 @@ Gate: on a GitHub-hosted Windows runner the consumer fixture builds against
 the published Windows slice and runs its GPU-free tests. On Linux build the
 same external consumer for Linux and Windows. Check the selected modules,
 runtime DLLs and assets and run the Windows result through the development
-checks before claiming SDK cross-compilation support.
+checks before claiming SDK cross-compilation support. Under Proton on the
+development GPU, the consumer launches on each path by forced selection
+and by automatic selection.
 
 ## Phase 6 — Run NitroUI on Windows
 

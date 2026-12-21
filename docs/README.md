@@ -287,10 +287,11 @@ delivery starts here and has no NitroUI or engine dependency.
    from its build role to a window that draws. Hosted CI runs its tests on
    Windows. Linux workstations run the same programs under Proton during
    development.
-2. Ship the [static Windows SDK](distribution/prebuilt-swift-sdk-plan.md#phase-5--add-the-windows-archive)
-   with Phase 5 of that plan.
-3. After Windows Phase 4, qualify graphics Phase 2's Vulkan backend and the
-   [D3D12 backend](graphics/d3d12-backend-plan.md) independently.
+2. After Windows Phase 4, qualify graphics Phase 2's Vulkan backend and the
+   [D3D12 backend](graphics/d3d12-backend-plan.md), then select one at launch
+   with graphics Phase 3.
+3. Ship the [static Windows SDK](distribution/prebuilt-swift-sdk-plan.md#phase-5--add-the-windows-archive)
+   with Phase 5 of that plan. Its first version carries both paths.
 
 ### macOS application host
 

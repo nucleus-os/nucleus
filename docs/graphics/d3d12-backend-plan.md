@@ -1,8 +1,11 @@
 # D3D12 backend plan
 
-Status: deferred until [graphics Phase 2](graphics-backend-architecture-plan.md#phase-2--qualify-two-complete-paths-on-one-host).
-The [Linux experiments](native-render-qualification.md#windows-graphics-experiments)
+Status: active. Phase 1 is next: [graphics Phase 2](graphics-backend-architecture-plan.md#phase-2--qualify-two-complete-paths-on-one-host)
+runs this plan, and the first [Windows SDK slice](../platforms/windows/windows-vulkan-app-host-plan.md#phase-5--ship-the-windows-sdk-slice)
+waits for it. The [Linux experiments](native-render-qualification.md#windows-graphics-experiments)
 supply feasibility evidence. No production D3D12 path is qualified.
+Windows execution means Proton on the development GPU and the hosted
+Windows runner for work that needs no GPU.
 
 ## Invariant
 
@@ -21,7 +24,7 @@ shader model and resource limits before pipeline creation. Preserve native
 capabilities without imposing them on portable scene preparation.
 
 Gate on a Swift caller, a bounded C++ ownership boundary, known geometry,
-independent pixel comparison and native Windows execution. Test invalid
+independent pixel comparison and Windows execution. Test invalid
 shaders, failed initialization, device removal and cleanup under load.
 Keep queue work and referenced resources alive through completion.
 
@@ -64,4 +67,5 @@ drawing path. Require the same layout, text, accessibility, input,
 capture, color and presentation contracts. Compare warmed and cold frame
 costs, memory, diagnostics and recovery using the native qualification
 rules. Prove no Vulkan loader is required. Return the result to graphics
-Phase 2. Launch selection and mixed SDK delivery follow separately.
+Phase 2. Graphics Phase 3 adds launch selection, and the first Windows
+SDK slice ships both paths.
