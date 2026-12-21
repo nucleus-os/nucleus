@@ -235,7 +235,9 @@ package enum TestRecordingArchive {
         _ frames: [TestRecordedFrame], in directory: URL, width: Int, height: Int
     ) async {
         guard FileManager.default.isExecutableFile(atPath: ffmpeg) else { return }
-        let times = frames.compactMap(\.presentation?.presentationNanoseconds)
+        // Several copies are in flight, each delivered as it lands, so the
+        // frames' times can go back.
+        let times = frames.compactMap(\.presentation?.presentationNanoseconds).sorted()
         let intervals = zip(times.dropFirst(), times).map { $0 - $1 }.sorted()
         let interval = intervals.isEmpty ? 16_666_667 : intervals[intervals.count / 2]
         let rate = max(1, Int((1e9 / Double(max(1, interval))).rounded()))
