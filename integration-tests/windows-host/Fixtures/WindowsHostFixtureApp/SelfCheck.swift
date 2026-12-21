@@ -16,6 +16,10 @@
 // - `--composition-check` focuses the text field, composes text through
 //   the input method as typing would, and passes when the field shows the
 //   composition as marked text and then holds it once committed.
+// - `--accessibility-check` reads the window from another thread as a
+//   screen reader does, through UI Automation: it walks the tree to the
+//   text field by its control type and to the button by its name, and
+//   passes when the button's bounds are where the button shows on screen.
 // - `--clipboard-check` copies text through the scene's pasteboard and
 //   reads it as Windows applications do, then reads what Windows wrote.
 
@@ -23,6 +27,7 @@ import Foundation
 import Nucleus
 import NucleusSynchronization
 import WinSDK
+import WindowsHostC
 
 /// Count distinct targets of one immutable revision only during a withheld
 /// UI response. The render owner calls this after Vulkan accepts the frame.
@@ -108,6 +113,7 @@ final class SelfCheck {
         case appearance = "--appearance-check"
         case clipboard = "--clipboard-check"
         case composition = "--composition-check"
+        case accessibility = "--accessibility-check"
     }
 
     private enum Step {
@@ -124,6 +130,8 @@ final class SelfCheck {
         case resumed(UInt64)
         /// Frames follow a change of the user's settings.
         case restyled(until: Int)
+        /// A UI Automation client works on another thread.
+        case automating
         /// Frames follow a composition, then its commit.
         case composed(until: Int)
         case committed(until: Int)
@@ -168,8 +176,11 @@ final class SelfCheck {
         }
     }
 
-    func buttonPressed() {
-        if kind == .press { finish() }
+    func buttonPressed(field: TextField) {
+        switch kind {
+        case .press: finish()
+        default: break
+        }
     }
 
     func frameArrived(
@@ -282,6 +293,21 @@ final class SelfCheck {
                         + "\(Self.composed), marked: \(field.hasMarkedText)")
             }
             finish()
+        case (.accessibility, .settling) where frames == Self.settlingFrames:
+            let window = unsafe Self.window
+            var origin = POINT(x: 0, y: 0)
+            _ = unsafe ClientToScreen(window, &origin)
+            let expected = RECT(
+                left: origin.x + Int32((button.x * scale).rounded()),
+                top: origin.y + Int32((button.y * scale).rounded()),
+                right: origin.x + Int32(((button.x + button.width) * scale).rounded()),
+                bottom: origin.y + Int32(((button.y + button.height) * scale).rounded()))
+            let address = Int(bitPattern: window)
+            Thread.detachNewThread {
+                Self.automate(address, button: expected)
+                Task { @MainActor in self.finish() }
+            }
+            step = .automating
         case (.press, .settling) where frames == Self.settlingFrames:
             click(button, scale: scale)
             step = .finished
@@ -377,6 +403,117 @@ final class SelfCheck {
         guard sent == inputs.count else { Self.fail("SendInput failed: \(GetLastError())") }
     }
 
+    /// Find the text field and the button as a UI Automation client in
+    /// another process would, from a thread of its own, and require the
+    /// button's bounds where it shows. Wine's client wraps no control
+    /// pattern, so the check performs no action.
+    private nonisolated static func automate(_ windowAddress: Int, button expected: RECT) {
+        guard CoInitializeEx(nil, DWORD(COINIT_MULTITHREADED.rawValue)) >= 0 else {
+            fail("COM did not start")
+        }
+        var created: UnsafeMutableRawPointer?
+        guard
+            unsafe CoCreateInstance(
+                iid(0xff48_dba4, 0x60ef, 0x4201, (0xaa, 0x87, 0x54, 0x10, 0x3e, 0xef, 0x59, 0x4e)),
+                nil,
+                DWORD(CLSCTX_INPROC_SERVER.rawValue),
+                iid(0x30cb_e57d, 0xd9d0, 0x452a, (0xab, 0x13, 0x7a, 0xc5, 0xac, 0x48, 0x25, 0xee)),
+                &created) >= 0,
+            let automation = unsafe created?.assumingMemoryBound(to: IUIAutomation.self)
+        else { fail("UI Automation is unavailable") }
+        let methods = unsafe automation.pointee.lpVtbl.pointee
+        var root: UnsafeMutablePointer<IUIAutomationElement>?
+        guard
+            unsafe methods.ElementFromHandle(automation, HWND(bitPattern: windowAddress), &root)
+                >= 0,
+            let root = unsafe root
+        else { fail("UI Automation found no element for the window") }
+
+        // A walker over every element. Wine evaluates property conditions
+        // only for Boolean and integer-array properties, so the check
+        // matches elements itself.
+        var everything: UnsafeMutablePointer<IUIAutomationCondition>?
+        var walker: UnsafeMutablePointer<IUIAutomationTreeWalker>?
+        let conditioned = unsafe methods.CreateTrueCondition(automation, &everything)
+        guard conditioned >= 0, let everything = unsafe everything else {
+            fail("CreateTrueCondition \(String(UInt32(bitPattern: conditioned), radix: 16))")
+        }
+        let walking = unsafe methods.CreateTreeWalker(automation, everything, &walker)
+        guard walking >= 0, let walker = unsafe walker else {
+            fail("CreateTreeWalker \(String(UInt32(bitPattern: walking), radix: 16))")
+        }
+        _ = unsafe everything.pointee.lpVtbl.pointee.Release(everything)
+
+        /// The first element below `parent`, depth first, that `matches`.
+        func find(
+            below parent: UnsafeMutablePointer<IUIAutomationElement>,
+            _ matches: (UnsafeMutablePointer<IUIAutomationElement>) -> Bool
+        ) -> UnsafeMutablePointer<IUIAutomationElement>? {
+            var child: UnsafeMutablePointer<IUIAutomationElement>?
+            _ = unsafe walker.pointee.lpVtbl.pointee.GetFirstChildElement(walker, parent, &child)
+            while let current = unsafe child {
+                if unsafe matches(current) { return unsafe current }
+                if let found = unsafe find(below: current, matches) {
+                    _ = unsafe current.pointee.lpVtbl.pointee.Release(current)
+                    return unsafe found
+                }
+                var next: UnsafeMutablePointer<IUIAutomationElement>?
+                _ = unsafe walker.pointee.lpVtbl.pointee.GetNextSiblingElement(
+                    walker, current, &next)
+                _ = unsafe current.pointee.lpVtbl.pointee.Release(current)
+                unsafe child = next
+            }
+            return nil
+        }
+
+        func controlType(_ element: UnsafeMutablePointer<IUIAutomationElement>) -> Int32 {
+            var type = Int32(0)
+            _ = unsafe element.pointee.lpVtbl.pointee.get_CurrentControlType(element, &type)
+            return type
+        }
+
+        func name(_ element: UnsafeMutablePointer<IUIAutomationElement>) -> String {
+            var name: BSTR?
+            guard unsafe element.pointee.lpVtbl.pointee.get_CurrentName(element, &name) >= 0,
+                let name = unsafe name
+            else { return "" }
+            defer { unsafe SysFreeString(name) }
+            return unsafe String(decodingCString: name, as: UTF16.self)
+        }
+
+        guard let field = unsafe find(below: root, { unsafe controlType($0) == 50004 }) else {
+            fail("UI Automation found no edit control below the window")
+        }
+        guard let button = unsafe find(below: root, { unsafe name($0) == "Press" }) else {
+            fail("UI Automation found no element named Press below the window")
+        }
+        var bounds = RECT()
+        let measured = unsafe button.pointee.lpVtbl.pointee.get_CurrentBoundingRectangle(
+            button, &bounds)
+        guard measured >= 0,
+            Swift.abs(bounds.left - expected.left) <= 1, Swift.abs(bounds.top - expected.top) <= 1,
+            Swift.abs(bounds.right - expected.right) <= 1,
+            Swift.abs(bounds.bottom - expected.bottom) <= 1
+        else {
+            fail(
+                "the button's bounds are \(bounds.left),\(bounds.top),\(bounds.right),\(bounds.bottom)"
+                    + " where it shows at \(expected.left),\(expected.top),\(expected.right),\(expected.bottom)"
+                    + ": \(String(UInt32(bitPattern: measured), radix: 16))")
+        }
+        _ = unsafe button.pointee.lpVtbl.pointee.Release(button)
+        _ = unsafe field.pointee.lpVtbl.pointee.Release(field)
+        _ = unsafe root.pointee.lpVtbl.pointee.Release(root)
+        _ = unsafe walker.pointee.lpVtbl.pointee.Release(walker)
+        _ = unsafe automation.pointee.lpVtbl.pointee.Release(automation)
+    }
+
+    private nonisolated static func iid(
+        _ data1: UInt32, _ data2: UInt16, _ data3: UInt16,
+        _ data4: (UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8)
+    ) -> IID {
+        IID(Data1: data1, Data2: data2, Data3: data3, Data4: data4)
+    }
+
     /// Text the composition check composes.
     private static let composed = "かな"
 
@@ -449,7 +586,7 @@ final class SelfCheck {
         return unsafe found
     }
 
-    private static func fail(_ reason: String) -> Never {
+    private nonisolated static func fail(_ reason: String) -> Never {
         FileHandle.standardError.write(Data("self-check failed: \(reason)\n".utf8))
         exit(1)
     }
