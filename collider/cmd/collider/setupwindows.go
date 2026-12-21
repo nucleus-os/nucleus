@@ -10,7 +10,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/nucleus-os/nucleus/collider/internal/acquire"
-	"github.com/nucleus-os/nucleus/collider/internal/cache"
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/winroot"
@@ -18,12 +17,33 @@ import (
 
 // setupWindows reports what differs from the Windows role and, with install,
 // runs the pinned Swift installer where the host lacks the role's toolchain.
-func setupWindows(cmd *cobra.Command, workspace string, facts []plan.Fact, install bool) error {
+func setupWindows(cmd *cobra.Command, workspace string, baseline role.Baseline, install bool) error {
 	out := cmd.OutOrStdout()
+	var prepare func() error
+	if install {
+		fmt.Fprintln(out, "Checking the Windows SDK, Visual Studio and Swift toolchain")
+		host, err := winroot.Locate(baseline)
+		if err != nil {
+			return err
+		}
+		if host.Held(winroot.Swift) != nil {
+			prepare = func() error { return installWindowsSwift(cmd, workspace, baseline) }
+		}
+	}
+	facts, err := plan.WindowsSurvey(baseline, prepare)
+	if err != nil {
+		return err
+	}
 	table := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(table, "FACT\tDECLARED\tTHIS HOST\t")
 	missing := map[string]bool{}
 	for _, fact := range facts {
+		if fact.Name == winroot.Swift && prepare != nil {
+			if !fact.Matches {
+				return fmt.Errorf("the installed Swift toolchain is %s, and the role declares %s", fact.Observed, fact.Declared)
+			}
+			fmt.Fprintf(out, "Installed Swift %s: ok\n", fact.Observed)
+		}
 		observed, mark := fact.Observed, "differs"
 		if observed == "" {
 			observed, missing[fact.Name] = "missing", true
@@ -44,21 +64,20 @@ func setupWindows(cmd *cobra.Command, workspace string, facts []plan.Fact, insta
 	if err := checkout.complete(cmd, workspace, install); err != nil {
 		return err
 	}
-	baseline, err := role.Load(workspace)
-	if err != nil {
-		return err
-	}
 	if missing[winroot.Toolset] || missing[winroot.WindowsSDK] {
 		fmt.Fprintf(out, "\nAdd the C++ toolset %s and the Windows SDK %s with the Visual Studio installer.\n",
 			baseline.Windows.Toolset.Version, baseline.Windows.SDK.Version)
 	}
-	if !missing[winroot.Swift] {
-		return nil
-	}
-	if !install {
+	if missing[winroot.Swift] {
+		if install {
+			return fmt.Errorf("could not verify the installed Swift toolchain")
+		}
 		fmt.Fprintln(out, "\nRun collider setup --install to install the Swift toolchain.")
-		return nil
 	}
+	return nil
+}
+
+func installWindowsSwift(cmd *cobra.Command, workspace string, baseline role.Baseline) error {
 	data, err := os.ReadFile(filepath.Join(workspace, role.ToolchainInputs))
 	if err != nil {
 		return err
@@ -89,26 +108,9 @@ func setupWindows(cmd *cobra.Command, workspace string, facts []plan.Fact, insta
 			return err
 		}
 	}
-	fmt.Fprintf(out, "\nInstalling Swift %s\n", baseline.Windows.Swift.Version)
+	fmt.Fprintf(cmd.OutOrStdout(), "\nInstalling Swift %s\n", baseline.Windows.Swift.Version)
 	if err := run(cmd, workspace, installer, "/quiet", "/norestart"); err != nil {
 		return fmt.Errorf("install Swift: %w", err)
 	}
-	// The survey above read the host before the installer ran.
-	installation, err := winroot.Locate(baseline)
-	if err != nil {
-		return err
-	}
-	account, err := cache.Root()
-	if err != nil {
-		return err
-	}
-	held, err := installation.Observe(winroot.Swift, filepath.Join(account, winroot.Records))
-	if err != nil {
-		return fmt.Errorf("the installer ended without the toolchain: %w", err)
-	}
-	if declared := baseline.Windows.Swift.Fact(); held != declared {
-		return fmt.Errorf("the installed Swift toolchain is %s, and the role declares %s", held, declared)
-	}
-	fmt.Fprintf(out, "Installed Swift %s: ok\n", held)
 	return nil
 }

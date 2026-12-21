@@ -5,11 +5,50 @@ import (
 	"runtime"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 	"github.com/nucleus-os/nucleus/collider/internal/winroot"
 )
+
+func TestWindowsSurveyOverlapsInstallationWithMicrosoftTrees(t *testing.T) {
+	previous := windowsHost
+	t.Cleanup(func() { windowsHost = previous })
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	ready := make(chan struct{})
+	observed := make(chan string, 2)
+	windowsHost = windows{
+		system: func() string { return "windows" },
+		tree: func(b role.Baseline, name string) (string, error) {
+			if name == winroot.Swift {
+				select {
+				case <-ready:
+				default:
+					t.Error("observed Swift before installation finished")
+				}
+			} else {
+				observed <- name
+			}
+			return b.Tool(name)
+		},
+	}
+	facts, err := WindowsSurvey(role.Baseline{}, func() error {
+		for range 2 {
+			select {
+			case <-observed:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		close(ready)
+		return nil
+	})
+	if err != nil || len(facts) != 4 || facts[1].Name != winroot.Swift || !facts[1].Matches {
+		t.Fatalf("survey after installation: %+v, %v", facts, err)
+	}
+}
 
 // A toolset serviced under the version it has is another toolset: the host
 // builds under keys of its own.
@@ -36,7 +75,11 @@ func TestAWindowsHostIsJudgedByWhatItsTreesHold(t *testing.T) {
 	if _, differences, err := observed(); err != nil || len(differences) != 0 {
 		t.Fatalf("a host that holds the role differs: %v, %v", differences, err)
 	}
-	for _, fact := range windowsSurvey(baseline) {
+	survey, err := WindowsSurvey(baseline, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fact := range survey {
 		if !fact.Matches {
 			t.Errorf("%s does not match: %+v", fact.Name, fact)
 		}
@@ -52,7 +95,7 @@ func TestAWindowsHostIsJudgedByWhatItsTreesHold(t *testing.T) {
 	if facts, differences, err := observed(); err != nil || facts["msvc"] != "14 sha256:b" || len(differences) != 0 {
 		t.Errorf("a host without the toolset: %v, %v, %v", facts, differences, err)
 	}
-	if facts := windowsSurvey(baseline); !slices.ContainsFunc(facts, func(fact Fact) bool {
+	if facts, err := WindowsSurvey(baseline, nil); err != nil || !slices.ContainsFunc(facts, func(fact Fact) bool {
 		return fact.Name == "msvc" && fact.Observed == "" && !fact.Matches
 	}) {
 		t.Errorf("setup does not report the missing toolset: %+v", facts)

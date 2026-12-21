@@ -172,7 +172,7 @@ func Survey(ctx context.Context, baseline role.Baseline, host string) ([]Fact, e
 		return macSurvey(ctx, baseline.MacOS.Xcode)
 	}
 	if host == role.Windows {
-		return windowsSurvey(baseline), nil
+		return WindowsSurvey(baseline, nil)
 	}
 	facts := Capabilities(ctx)
 	for _, name := range slices.Sorted(maps.Keys(baseline.Linux.Packages)) {

@@ -152,15 +152,12 @@ func setupCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if host == role.Windows && install {
-				fmt.Fprintln(cmd.OutOrStdout(), "Checking the Windows SDK, Visual Studio and Swift toolchain")
+			if host == role.Windows {
+				return setupWindows(cmd, workspace, baseline, install)
 			}
 			facts, err := plan.Survey(cmd.Context(), baseline, host)
 			if err != nil {
 				return err
-			}
-			if host == role.Windows {
-				return setupWindows(cmd, workspace, facts, install)
 			}
 			if host == role.Linux {
 				development, err := developmentPackages(cmd.Context(), workspace, baseline)

@@ -733,8 +733,10 @@ Windows role starts downloading the pinned Swift installer while the
 launcher builds Collider. A complete download can populate the fresh
 runner's local downloads directory before setup opens the entry. Setup
 checks the SHA-256 pin and fetches a missing or invalid file itself.
-It checks independent host trees concurrently and hashes the inventory
-it already enumerated for each cold digest. The Windows host test uses
+The SDK and Visual Studio checks can run while Swift installs. Check
+Swift only after the installer exits, and fail setup on a missing or
+mismatched installation. Each cold digest hashes the inventory already
+enumerated for its stamp. The Windows host test uses
 the same runner-local digest records as setup. It checks the file list,
 sizes and modification times before reusing a digest and compares each
 result with the declared role. Keep both the records and the installed

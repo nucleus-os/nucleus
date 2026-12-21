@@ -1,6 +1,7 @@
 package plan
 
 import (
+	"fmt"
 	"path/filepath"
 	"sync"
 
@@ -52,14 +53,16 @@ func windowsTrees() func(role.Baseline, string) (string, error) {
 	}
 }
 
-// windowsSurvey compares the system and each declared tree with this host's.
-// A tree the host lacks has nothing observed.
-func windowsSurvey(baseline role.Baseline) []Fact {
+// WindowsSurvey compares the system and each declared tree with this host's.
+// Setup can supply the missing Swift tree while the independent Microsoft
+// trees are being read. Never inspect a partially installed Swift tree.
+func WindowsSurvey(baseline role.Baseline, prepareSwift func() error) ([]Fact, error) {
 	system := windowsHost.system()
 	facts := []Fact{{Name: "system", Declared: baseline.Windows.System, Observed: system, Matches: system == baseline.Windows.System}}
 	// The SDK, Visual Studio and Swift trees are independent. Keep the
 	// report in declaration order while their file reads overlap.
 	var survey sync.WaitGroup
+	var prepareErr error
 	tools := make([]Fact, len(winroot.Tools))
 	for i, name := range winroot.Tools {
 		declared, err := baseline.Tool(name)
@@ -67,18 +70,30 @@ func windowsSurvey(baseline role.Baseline) []Fact {
 			continue
 		}
 		survey.Go(func() {
+			if name == winroot.Swift && prepareSwift != nil {
+				if prepareErr = prepareSwift(); prepareErr != nil {
+					return
+				}
+			}
 			held, err := windowsHost.tree(baseline, name)
 			if err != nil {
+				if name == winroot.Swift && prepareSwift != nil {
+					prepareErr = fmt.Errorf("the installer ended without a readable Swift toolchain: %w", err)
+					return
+				}
 				held = ""
 			}
 			tools[i] = Fact{Name: name, Declared: declared, Observed: held, Matches: held == declared}
 		})
 	}
 	survey.Wait()
+	if prepareErr != nil {
+		return nil, prepareErr
+	}
 	for _, fact := range tools {
 		if fact.Name != "" {
 			facts = append(facts, fact)
 		}
 	}
-	return facts
+	return facts, nil
 }
