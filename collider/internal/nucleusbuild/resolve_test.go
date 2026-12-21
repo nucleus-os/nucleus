@@ -1,0 +1,118 @@
+package nucleusbuild
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/nucleus-os/nucleus/collider/internal/androidapp"
+)
+
+func TestManifestAndLockMustAgree(t *testing.T) {
+	const exact = `{"exact":["0.0.0-candidate"]}`
+	const interval = `{"range":[{"lowerBound":"0.0.1","upperBound":"0.1.0"}]}`
+	for _, c := range []struct {
+		req, selected string
+		ok            bool
+	}{
+		{exact, "0.0.0-candidate", true}, {exact, "0.0.1", false},
+		{interval, "0.0.1", true}, {interval, "0.0.12", true}, {interval, "0.1.0", false}, {interval, "0.0.0", false},
+	} {
+		data := fmt.Appendf(nil, `{"dependencies":[{"sourceControl":[{"identity":"nucleus-sdk","location":{"remote":[{"urlString":"%s"}]},"requirement":%s}]}],"targets":[{"name":"Example","type":"executable","dependencies":[{"product":["Nucleus","nucleus-sdk",null,null]}]}]}`, source, c.req)
+		if err := validateTarget(data, "Example", c.selected); (err == nil) != c.ok {
+			t.Errorf("%s at %s: %v", c.req, c.selected, err)
+		}
+	}
+}
+
+func TestResolveExactPin(t *testing.T) {
+	project, store := t.TempDir(), t.TempDir()
+	write := func(path string, data []byte) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, data, 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	encode := func(value any) []byte {
+		b, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	rev := strings.Repeat("c", 40)
+	lock := filepath.Join(project, "Package.resolved")
+	selectPin := func(v string) []byte {
+		data := []byte(fmt.Sprintf(`{"pins":[{"identity":"nucleus-sdk","kind":"remoteSourceControl","location":"%s.git","state":{"version":"%s","revision":"%s"}}],"version":3}`, source, v, rev))
+		write(lock, data)
+		return data
+	}
+	dir := filepath.Join(store, "1.2.3")
+	native := filepath.Join(dir, "arm64-v8a")
+	for _, file := range []string{"libNucleus.a", "Modules/Nucleus.swiftinterface", "JNI.ld", "JNI.exports", "libSwiftJava.so", "gradle/settings.gradle.kts"} {
+		write(filepath.Join(native, file), []byte(file))
+	}
+	aar := filepath.Join(dir, "nucleus.aar")
+	write(aar, []byte("release"))
+	sums, err := androidapp.Artifacts(native, aar)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest := encode(androidapp.Manifest{Requirements: androidapp.Requirements{ABI: "arm64-v8a", Target: "aarch64-unknown-linux-android33", MinSDK: "33", Swift: "swift-6.4.4-RELEASE"}, SHA256: sums})
+	path := filepath.Join(dir, "android-sdk.json")
+	write(path, manifest)
+	index := func(revision string) {
+		write(filepath.Join(store, "index.json"), encode(map[string]androidapp.Installation{"1.2.3": {Revision: revision, ManifestSHA256: fmt.Sprintf("%x", sha256.Sum256(manifest))}, "2.0.0": {}}))
+	}
+	reject := func(want string) {
+		t.Helper()
+		if _, err := Resolve(project, store); err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("wanted %q, got %v", want, err)
+		}
+	}
+	index(rev)
+	raw := selectPin("1.2.1")
+	reject("installed versions: [1.2.3 2.0.0]")
+	if got, err := os.ReadFile(lock); err != nil || !bytes.Equal(got, raw) {
+		t.Fatal("resolver edited the package lock")
+	}
+	selectPin("../../escape")
+	reject("exact version")
+	selectPin("1.2.3")
+	sdk, err := Resolve(project, store)
+	if err != nil || sdk.Native != native || sdk.Revision != rev {
+		t.Fatalf("%+v %v", sdk, err)
+	}
+	index(strings.Repeat("d", 40))
+	reject("revision mismatch")
+	index(rev)
+	write(path, []byte("{}"))
+	reject("manifest checksum mismatch")
+	write(path, manifest)
+	write(filepath.Join(native, "gradle/settings.gradle.kts"), []byte("damaged"))
+	reject("checksum mismatch")
+}
+
+func TestSelectionRequiresUniqueOfficialSource(t *testing.T) {
+	dir := t.TempDir()
+	for _, pair := range []struct{ pins, want string }{
+		{"", "no nucleus-sdk"},
+		{`{"identity":"nucleus-sdk","location":"https://elsewhere/nucleus-sdk"}`, "unexpected nucleus-sdk source"},
+		{strings.Repeat(`{"identity":"nucleus-sdk","kind":"remoteSourceControl","location":"https://github.com/nucleus-os/nucleus-sdk","state":{"version":"1.0.0","revision":"1234567890123456789012345678901234567890"}},`, 2) + `{}`, "duplicate"},
+	} {
+		if err := os.WriteFile(filepath.Join(dir, "Package.resolved"), []byte(`{"pins":[`+pair.pins+`]}`), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Selection(dir); err == nil || !strings.Contains(err.Error(), pair.want) {
+			t.Fatalf("expected %q, got %v", pair.want, err)
+		}
+	}
+}

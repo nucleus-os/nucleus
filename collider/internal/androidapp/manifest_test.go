@@ -1,4 +1,4 @@
-package android
+package androidapp
 
 import (
 	"encoding/json"
@@ -22,21 +22,21 @@ func TestCandidatePreflight(t *testing.T) {
 		}
 	}
 	write(aar, "release")
-	for _, file := range []string{"libNucleus.a", "JNI.ld", "JNI.exports", bridgeSO, "Modules/Nucleus.swiftinterface"} {
+	for _, file := range []string{"libNucleus.a", "JNI.ld", "JNI.exports", BridgeSO, "Modules/Nucleus.swiftinterface"} {
 		write(filepath.Join(tree, file), file)
 	}
-	sums, err := artifacts(tree, aar)
+	sums, err := Artifacts(tree, aar)
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := requirements{ABI: "arm64-v8a", Swift: "swift-6.4.4-RELEASE", NDK: "30"}
-	manifest, err := json.Marshal(candidate{r, sums})
+	r := Requirements{ABI: "arm64-v8a", Swift: "swift-6.4.4-RELEASE", NDK: "30"}
+	manifest, err := json.Marshal(Manifest{r, sums})
 	if err != nil {
 		t.Fatal(err)
 	}
-	check := func(want requirements, message string) {
+	check := func(want Requirements, message string) {
 		t.Helper()
-		err := verifyCandidate(manifest, want, tree, aar)
+		err := Verify(manifest, want, tree, aar)
 		if message == "" && err == nil {
 			return
 		}

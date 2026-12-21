@@ -1,7 +1,7 @@
 # Android SDK and samples plan
 
-Status: active. Phase 3 shares Android device operations with Collider.
-Standalone SDK resolution, building and launch remain open. The
+Status: active. Phase 3 builds signed debug APKs from local SDK candidates.
+Standalone install, launch and publication remain open. The
 published Swift SDK serves macOS and Linux today.
 
 ## Invariant
@@ -101,7 +101,7 @@ and host now link the same shared Swift runtime from the pinned Android
 SDK. Keep SwiftJava's own JNI loader to adopt the VM. Generated Java
 bindings load it by name. The application owns the other JNI loader.
 
-[Runtime staging](../../collider/internal/android/runtime.go) follows
+[Runtime staging](../../collider/internal/androidapp/runtime.go) follows
 the arm64 `DT_NEEDED` closure from the application through SwiftJava,
 dispatch and Swift libraries. The [application build](../../platforms/android/gradle/smoke-app/build.gradle.kts)
 owns native packaging and notices. Keep the current Linux x86_64 host,
@@ -163,7 +163,7 @@ on the headless Android 17 guest. A tap changed only the left subtree.
 Rotation and surface recreation preserved it. After a tap on the right,
 closing and replacing that host retired its render owner and reset only
 its own state. The fixture still uses explicit toolchain and link inputs
-from Collider. A published package and standalone CLI remain open.
+from Collider. Publication remains open.
 
 **Candidate checks passed.** `android.candidate` binds the native tree
 and release AAR from the same graph in `android-sdk.json`. The manifest
@@ -171,7 +171,7 @@ records SHA-256 for the compiler, Android Swift SDK and each staged file,
 plus Swift 6.4.4, the target, ABI, API floor, NDK, JDK, Gradle and Android
 plugin. The [consumer](../../collider/internal/android/consumer.go)
 verifies the set before starting SwiftPM. Its
-[negative tests](../../collider/internal/android/candidate_test.go)
+[negative tests](../../collider/internal/androidapp/manifest_test.go)
 reject a missing ABI, a mismatched compiler or NDK, a swapped AAR and a
 damaged or missing archive.
 
@@ -216,13 +216,16 @@ file locking packages transitively. Keep the
 [device checks](../platforms/android/android-swift-java-qualification.md#phase-3--qualify-on-device)
 as the regression suite when adding the standalone caller.
 
-Implement the [Android commands](nucleus-command-line-tool-plan.md#android-application-workflow)
-over the verified build integration. Resolve the manifest and matching
-artifacts from the Swift package's selected SDK version. Keep a documented
-direct build path for consumers and CI. The CLI discovers tools, selects the target
-and drives the same build. Put required flags and platform defaults in
-the SDK. Allow an application to supply its identity, resources, manifest
-and signing configuration without maintaining a copy of the host.
+**Standalone build.** The [CLI](nucleus-command-line-tool-plan.md#android-application-workflow)
+checks the SwiftPM selection against an installed SDK and verifies its
+manifest and files. The [Beacon fixture](../../collider/internal/android/testdata/standalone/)
+builds offline on Linux x86_64 with the SDK launcher and a bundled asset.
+The isolated test verifies the signed APK without mounting the checkout
+or Collider. The candidate uses a synthetic pin for qualification only.
+
+Next, connect the shared device operations to the CLI. Preserve the
+direct Gradle path for CI. Add app-specific manifest and signing options
+without requiring a copy of the host.
 
 **Gate.** Run the existing Android lanes after extraction. Exercise
 the standalone Go CLI and SDK candidates together before publication.

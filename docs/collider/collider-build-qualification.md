@@ -1226,6 +1226,11 @@ The seven Linux traces include Android and exclude setup and the planner.
 
 ### Android chain
 
+Run `collider test android-standalone.linux-x86_64` for the CLI.
+A CLI entry point or Beacon edit reruns only the standalone test.
+An SDK Gradle template edit rebuilds the bundle and SDK probe APK
+without relinking the probe or rebuilding the AAR.
+
 Run `collider build android.project android.sdk-project` to exercise
 both application assemblies in one graph. Inspect the two products'
 import actions separately. The [catalog checks](../../collider/internal/catalog/independence_test.go)

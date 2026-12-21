@@ -2,8 +2,8 @@
 
 Status: active. Phase 1 still needs first-frame reporting for arbitrary
 apps. [Android SDK delivery](android-sdk-and-samples-plan.md) extracted
-shared device operations for the CLI. The published
-Swift SDK already supports macOS and Linux. The commands below are planned.
+shared device operations and added an offline Android build command for
+local candidates. The published Swift SDK supports macOS and Linux.
 
 ## Invariant
 
@@ -15,8 +15,8 @@ nucleus new MyApp && cd MyApp && nucleus run
 ```
 
 - `nucleus` serves applications built on the SDK. Collider builds the
-  monorepo, and `nucomp` runs and controls the desktop. None of them calls
-  another.
+  monorepo, and `nucomp` runs and controls the desktop. The CLI runs independently.
+  Collider invokes it only as a consumer under test.
 - A project the tool creates is an ordinary SwiftPM package. `swift build`,
   `swift run`, `swift test` and Xcode work on it without the tool, and it
   holds no file that only the tool reads.
@@ -107,15 +107,40 @@ command only where SwiftPM has none.
 
 ## Android application workflow
 
-Use the same SwiftPM project for desktop and Android. Begin the launch
-contract in [Android Phase 1](android-sdk-and-samples-plan.md#phase-1--launch-an-application-supplied-by-the-consumer).
-Prove the direct Gradle build in Android Phase 2. Before adding public
-Android commands, extract the [shared Go packages](#shared-go-packages)
-from the existing Android lanes and verify those lanes still pass.
-Deliver the runnable CLI in Android Phase 3. Keep the integration
-independent of Collider, even on a machine that also has the monorepo.
+On Linux x86_64 run `nucleus build --platform android --json` at the
+Swift package root. This is the only implemented command below.
+The [build](../../collider/internal/nucleusbuild/) requires an official
+nucleus-sdk version and revision in Package.resolved satisfying
+Package.swift. It leaves the lockfile unchanged.
 
-| Planned command | Observable result |
+Use one conventional executable target under `Sources/<target>` with
+only the Nucleus product dependency. Supply `Android/application.json`
+as in [Beacon](../../collider/internal/android/testdata/standalone/Android/application.json).
+The entry names the Swift App type. Place optional assets and resources
+in `Android/assets` and `Android/res`. The SDK supplies the activity and
+manifest. Custom targets, plugins, SwiftPM resources and release signing
+remain outside this build path.
+
+Provision these inputs before building offline.
+
+- Set `NUCLEUS_ANDROID_SDKS` to a trusted installation root. Its
+  `index.json` maps each version to the matching revision and manifest
+  SHA-256. Each version directory contains `android-sdk.json`,
+  `nucleus.aar` and `arm64-v8a/`. Checksums detect changes relative to
+  this index. Distribution must authenticate the index separately.
+- Set `NUCLEUS_SWIFT_SDKS` to the directory containing
+  `swift-6.4.4-RELEASE_android.artifactbundle`. Set `ANDROID_NDK_ROOT`,
+  `ANDROID_HOME` and `JAVA_HOME` to absolute tool roots. Use Swift 6.4.4,
+  NDK 30.0.16248370, build tools 37.0.0, JDK 17 and Gradle 9.5.0.
+  Put swift, swiftc and gradle on PATH. Populate the Gradle cache or
+  point `NUCLEUS_GRADLE_INIT` to an init script for a local Maven mirror.
+
+The CLI stages a fresh Swift build and verifies the debug signature before
+replacing `.build/android/<target>-debug.apk`. JSON reports `apk`,
+`applicationId`, `sdk`, `revision` and `sha256`. Installation and
+launch still require separate tooling.
+
+| Command | Observable result |
 |---|---|
 | `nucleus doctor --platform android` | Check the selected SDK's toolchain requirements, ADB access and target capabilities. Explain missing or incompatible components. |
 | `nucleus devices` | List connected devices and emulators by serial, authorization, ABI, Android version and available capabilities. |

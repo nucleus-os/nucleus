@@ -112,6 +112,15 @@ let package = Package(
 
 ## An app
 
+Android builds currently require a separately installed SDK candidate
+and the development CLI. Keep one executable target under `Sources/`
+depending only on Nucleus. With a matching SwiftPM lockfile, supply
+`Android/application.json` (for example
+`{"applicationId":"dev.nucleus.beacon","target":"Beacon","entry":"BeaconApp"}`)
+and run `nucleus build --platform android --json` from the package root.
+Use `Android/assets` and `Android/res` for Android resources. This
+produces a debug APK. The published Swift package alone lacks this support.
+
 ```swift
 import Nucleus
 

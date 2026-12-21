@@ -1,4 +1,5 @@
-package android
+// Package androidapp builds Android consumers using a staged Nucleus SDK.
+package androidapp
 
 import (
 	"archive/zip"
@@ -14,12 +15,14 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/javapackage"
 	"github.com/nucleus-os/nucleus/collider/internal/swiftpmstage"
 )
 
-const hostSO = "lib" + product + ".so"
-const bridgeSO = "libSwiftJava.so"
+// HostSO is the application library loaded by the Android host.
+const HostSO = "libnucleus-android.so"
+
+// BridgeSO is the SwiftJava runtime library.
+const BridgeSO = "libSwiftJava.so"
 
 type provider struct {
 	path, source string
@@ -71,7 +74,7 @@ func resolveRuntime(providers map[string][]provider, inspect func(string, provid
 		}
 		return nil
 	}
-	if err := visit(hostSO); err != nil {
+	if err := visit(HostSO); err != nil {
 		return nil, err
 	}
 	return closure, nil
@@ -83,10 +86,11 @@ func inspectRuntime(name string, p provider) ([]string, error) {
 		return nil, err
 	}
 	defer f.Close()
-	return inspectELF(name, f)
+	return InspectELF(name, f)
 }
 
-func inspectELF(name string, f *elf.File) ([]string, error) {
+// InspectELF validates the Android ABI and returns its dynamic dependencies.
+func InspectELF(name string, f *elf.File) ([]string, error) {
 	if f.Type != elf.ET_DYN || f.Machine != elf.EM_AARCH64 || f.Class != elf.ELFCLASS64 {
 		return nil, fmt.Errorf("expected an arm64 shared library")
 	}
@@ -126,14 +130,14 @@ func inspectELF(name string, f *elf.File) ([]string, error) {
 			return nil, fmt.Errorf("%s must be defined only by %s", symbol, owner)
 		}
 	}
-	if defines(exported, "JNI_OnLoad") != (name == hostSO || name == bridgeSO) {
+	if defines(exported, "JNI_OnLoad") != (name == HostSO || name == BridgeSO) {
 		return nil, fmt.Errorf("unexpected JNI_OnLoad ownership")
 	}
 	needed, err := f.ImportedLibraries()
 	if err != nil {
 		return nil, err
 	}
-	if name == bridgeSO {
+	if name == BridgeSO {
 		for _, dep := range []string{"libswiftCore.so", "libswift_Concurrency.so"} {
 			if !slices.Contains(needed, dep) {
 				return nil, fmt.Errorf("missing shared dependency %s", dep)
@@ -145,7 +149,8 @@ func inspectELF(name string, f *elf.File) ([]string, error) {
 
 // AGP strips debug information. Check the loadable contract again in the
 // signed APK, where comparing the unstripped input digests would be wrong.
-func checkPackage(path string) error {
+// CheckPackage verifies the packaged native runtime against its staged inventory.
+func CheckPackage(path string) error {
 	apk, err := zip.OpenReader(path)
 	if err != nil {
 		return err
@@ -160,8 +165,8 @@ func checkPackage(path string) error {
 	if err := json.NewDecoder(data).Decode(&manifest); err != nil {
 		return err
 	}
-	if _, ok := manifest[hostSO]; !ok {
-		return fmt.Errorf("runtime manifest lacks %s", hostSO)
+	if _, ok := manifest[HostSO]; !ok {
+		return fmt.Errorf("runtime manifest lacks %s", HostSO)
 	}
 	for _, entry := range apk.File {
 		if !strings.HasPrefix(entry.Name, "lib/") {
@@ -203,7 +208,7 @@ func checkPackagedELF(entry *zip.File, name string, record runtimeFile) error {
 	if err != nil {
 		return err
 	}
-	needed, err := inspectELF(name, f)
+	needed, err := InspectELF(name, f)
 	if err != nil {
 		return err
 	}
@@ -213,14 +218,15 @@ func checkPackagedELF(entry *zip.File, name string, record runtimeFile) error {
 	return nil
 }
 
-func stageRuntime(stage, workspace, host, bindings, usr, ndk string) error {
+// StageRuntime collects the linked runtime and its required notices.
+func StageRuntime(stage, host, bindings, usr, ndk string, licenses map[string]string) error {
 	providers := map[string][]provider{}
 	add := func(path, source string, notices ...string) {
 		name := filepath.Base(path)
 		providers[name] = append(providers[name], provider{path, source, notices})
 	}
 	add(host, "Nucleus", "Nucleus")
-	add(filepath.Join(bindings, bridgeSO), "SwiftJava", "SwiftJava", "SwiftJavaJNICore")
+	add(filepath.Join(bindings, BridgeSO), "SwiftJava", "SwiftJava", "SwiftJavaJNICore")
 	add(filepath.Join(ndk, "toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so"), "NDK", "NDK", "NDK-toolchain")
 	swift, err := filepath.Glob(filepath.Join(usr, "lib/swift-aarch64/android/*.so"))
 	if err != nil {
@@ -234,14 +240,11 @@ func stageRuntime(stage, workspace, host, bindings, usr, ndk string) error {
 		return err
 	}
 	assets := filepath.Join(stage, "assets")
-	for name, path := range map[string]string{
-		"Nucleus":          filepath.Join(workspace, "LICENSE"),
-		"SwiftJava":        filepath.Join(workspace, javapackage.Source, "LICENSE.txt"),
-		"SwiftJavaJNICore": filepath.Join(workspace, javapackage.Core, "LICENSE.txt"),
-		"Swift":            filepath.Join(usr, "share/swift/LICENSE.txt"),
-		"NDK":              filepath.Join(ndk, "NOTICE"),
-		"NDK-toolchain":    filepath.Join(ndk, "NOTICE.toolchain"),
-	} {
+	notices := map[string]string{"Swift": filepath.Join(usr, "share/swift/LICENSE.txt"), "NDK": filepath.Join(ndk, "NOTICE"), "NDK-toolchain": filepath.Join(ndk, "NOTICE.toolchain")}
+	for _, name := range []string{"Nucleus", "SwiftJava", "SwiftJavaJNICore"} {
+		notices[name] = licenses[name]
+	}
+	for name, path := range notices {
 		if err := swiftpmstage.CopyFile(path, filepath.Join(assets, "notices", name+".txt"), 0644); err != nil {
 			return err
 		}

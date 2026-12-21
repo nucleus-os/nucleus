@@ -1,0 +1,14 @@
+{
+  "pins": [
+    {
+      "identity": "nucleus-sdk",
+      "kind": "remoteSourceControl",
+      "location": "https://github.com/nucleus-os/nucleus-sdk",
+      "state": {
+        "revision": "0000000000000000000000000000000000000000",
+        "version": "0.0.0-candidate"
+      }
+    }
+  ],
+  "version": 2
+}

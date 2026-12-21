@@ -1,0 +1,5 @@
+{
+  "applicationId": "dev.nucleus.beacon",
+  "target": "Beacon",
+  "entry": "BeaconApp"
+}

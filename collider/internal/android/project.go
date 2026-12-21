@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/nucleus-os/nucleus/collider/internal/androidapp"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/javapackage"
 	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
@@ -19,13 +20,13 @@ import (
 // project is the Gradle build that packages the Android host.
 const project = "platforms/android/gradle"
 
-// repositories is the Gradle initialization script that resolves the
+// Repositories is the Gradle initialization script that resolves the
 // project's plugins and dependencies from the Maven tree alone. The project
 // itself names the repositories the tree was acquired from. Gradle verifies
 // a component's module file where one is published and its POM otherwise,
 // so the tree holds one of the two and the repository reads them in that
 // order.
-const repositories = `settingsEvaluated { settings ->
+const Repositories = `settingsEvaluated { settings ->
     [settings.pluginManagement.repositories, settings.dependencyResolutionManagement.repositories].each { declared ->
         declared.clear()
         declared.maven {
@@ -62,7 +63,8 @@ func ConsumerAPK(name string) task.Task {
 	return gradleProject(name, "test.android-sdk.linux-x86_64", "consumer")
 }
 
-const apkFixture = "collider/internal/android/testdata/apk"
+const apkFixture = "collider/internal/android/testdata/apk/probe"
+const integration = "sdk/android/gradle"
 
 func gradleProject(name, host, assembly string) task.Task {
 	needs := []string{host}
@@ -78,7 +80,7 @@ func gradleProject(name, host, assembly string) task.Task {
 	if assembly == "consumer" {
 		needs = append(needs, "android.aar")
 		output = "record"
-		paths = []string{apkFixture, project + "/gradle/verification-metadata.xml", project + "/gradle/libs.versions.toml", project + "/gradle.properties"}
+		paths = []string{apkFixture, integration, project + "/gradle/verification-metadata.xml", project + "/gradle/libs.versions.toml", project + "/gradle.properties"}
 	}
 	inputs := paths
 	if assembly != "consumer" {
@@ -137,10 +139,15 @@ func gradleProject(name, host, assembly string) task.Task {
 				base := project
 				if assembly == "consumer" && strings.HasPrefix(file.Path, apkFixture+"/") {
 					base = apkFixture
+				} else if assembly == "consumer" && strings.HasPrefix(file.Path, integration+"/") {
+					base = integration
 				}
 				relative, err := filepath.Rel(base, file.Path)
 				if err != nil {
 					return nil, err
+				}
+				if base == apkFixture {
+					relative = filepath.Join("app", relative)
 				}
 				mode := os.FileMode(0644)
 				if file.Mode == "100755" {
@@ -157,7 +164,7 @@ func gradleProject(name, host, assembly string) task.Task {
 			source := filepath.Join(linuxroot.Checkout, project)
 			goal := "verifyDebug"
 			if assembly == "consumer" {
-				goal = ":probe:assembleDebug"
+				goal = ":app:assembleDebug"
 				aar, err := env.Fetch(ctx, "android.aar", "aar")
 				if err != nil {
 					return nil, err
@@ -183,7 +190,7 @@ func gradleProject(name, host, assembly string) task.Task {
 			build := filepath.Join(work, "gradle")
 			home := filepath.Join(work, "home")
 			script := filepath.Join(work, "repositories.init.gradle")
-			if err := os.WriteFile(filepath.Join(directory, filepath.Base(script)), []byte(repositories), 0644); err != nil {
+			if err := os.WriteFile(filepath.Join(directory, filepath.Base(script)), []byte(Repositories), 0644); err != nil {
 				return nil, err
 			}
 			libraries := filepath.Join(tree, "lib")
@@ -216,7 +223,7 @@ func gradleProject(name, host, assembly string) task.Task {
 				return nil, err
 			}
 			if assembly == "consumer" {
-				if err := checkPackage(ConsumerAPKPath(directory)); err != nil {
+				if err := androidapp.CheckPackage(ConsumerAPKPath(directory)); err != nil {
 					return nil, err
 				}
 				record := filepath.Join(directory, "passed")
@@ -234,7 +241,7 @@ func gradleProject(name, host, assembly string) task.Task {
 			if assembly == "release" {
 				return map[string]string{"aar": aar}, nil
 			}
-			if err := checkPackage(apk); err != nil {
+			if err := androidapp.CheckPackage(apk); err != nil {
 				return nil, err
 			}
 			return map[string]string{"aar": aar}, nil
@@ -244,5 +251,5 @@ func gradleProject(name, host, assembly string) task.Task {
 
 // ConsumerAPKPath identifies the signed test app in a private Gradle build.
 func ConsumerAPKPath(dir string) string {
-	return filepath.Join(dir, "gradle/projects/probe/outputs/apk/debug/probe-debug.apk")
+	return filepath.Join(dir, "gradle/projects/app/outputs/apk/debug/app-debug.apk")
 }

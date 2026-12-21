@@ -49,6 +49,8 @@ var scopes = map[string]task.Scope{
 	"android.generator":                      forAndroid,
 	"android.bindings":                       forAndroid,
 	"android.aar":                            forAndroid,
+	"test.android-standalone.linux-x86_64":   forAndroid,
+	"android.bundle":                         forAndroid,
 	"android.candidate":                      forAndroid,
 	"android.sdk-project":                    forAndroid,
 	"android.sdk":                            forAndroid,

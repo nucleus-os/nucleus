@@ -1,22 +1,33 @@
+import groovy.json.JsonSlurper
+import org.gradle.util.GradleVersion
+
 plugins {
     alias(libs.plugins.androidApplication)
 }
 
-layout.buildDirectory.set(file(providers.gradleProperty("nucleus.buildRoot").get() + "/probe"))
+check(GradleVersion.current() == GradleVersion.version(libs.versions.gradle.get())) {
+    "Nucleus requires Gradle " + libs.versions.gradle.get()
+}
+check(JavaVersion.current() == JavaVersion.toVersion(libs.versions.jvm.get())) {
+    "Nucleus requires Java " + libs.versions.jvm.get()
+}
+
+layout.buildDirectory.set(file(providers.gradleProperty("nucleus.buildRoot").get() + "/app"))
+val application = JsonSlurper().parse(file("application.json")) as Map<*, *>
+val appId = application["applicationId"] as String
 val nativeLibraries = file(providers.gradleProperty("nucleus.nativeLibraries").get())
 val runtimeAssets = file(providers.gradleProperty("nucleus.runtimeAssets").get())
 val minSdkVersion = libs.versions.minSdk
 val targetSdkVersion = libs.versions.targetSdkApi
 
 extensions.configure<com.android.build.api.dsl.ApplicationExtension>("android") {
-    namespace = "dev.nucleus.probe"
+    namespace = appId
     sourceSets.getByName("main").apply {
         jniLibs.srcDir(nativeLibraries)
         assets.srcDir(runtimeAssets)
     }
     buildToolsVersion = libs.versions.buildTools.get()
     ndkVersion = libs.versions.ndk.get()
-    // Collider holds the pinned NDK at a path of its own, not beneath the SDK.
     providers.gradleProperty("nucleus.androidNdk").orNull?.let { ndkPath = it }
 
     compileSdk {
@@ -26,7 +37,7 @@ extensions.configure<com.android.build.api.dsl.ApplicationExtension>("android") 
     }
 
     defaultConfig {
-        applicationId = "dev.nucleus.probe"
+        applicationId = appId
         minSdk = minSdkVersion.get().toInt()
         targetSdk {
             version = release(targetSdkVersion.get().toInt())

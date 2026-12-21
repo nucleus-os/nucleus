@@ -9,7 +9,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/nucleus-os/nucleus/collider/internal/androidapp"
 	"github.com/nucleus-os/nucleus/collider/internal/androidjni"
+	"github.com/nucleus-os/nucleus/collider/internal/androidlink"
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/javapackage"
@@ -19,6 +21,10 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/swiftpmstage"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
+
+func licenses(root string) map[string]string {
+	return map[string]string{"Nucleus": filepath.Join(root, "LICENSE"), "SwiftJava": filepath.Join(root, javapackage.Source, "LICENSE.txt"), "SwiftJavaJNICore": filepath.Join(root, javapackage.Core, "LICENSE.txt")}
+}
 
 // SDKConsumer cross-links a clean SwiftPM package without mounting the checkout.
 func SDKConsumer() task.Task {
@@ -61,7 +67,7 @@ func SDKConsumer() task.Task {
 			if err != nil {
 				return nil, err
 			}
-			if err := verifyCandidate(data, want, tree, aar); err != nil {
+			if err := androidapp.Verify(data, want, tree, aar); err != nil {
 				return nil, err
 			}
 			chain, err := androidjni.OpenToolchain(ctx, env)
@@ -94,34 +100,28 @@ func SDKConsumer() task.Task {
 					}
 				}
 				entry := filepath.Join(project, "Sources", "Probe", "NucleusEntry.swift")
-				if err := os.WriteFile(entry, []byte(`import Nucleus
-@MainActor @c(nucleus_application_main)
-func nucleusApplicationMain() { Probe.main() }
-`), 0644); err != nil {
+				if err := os.WriteFile(entry, androidapp.Entry("Probe"), 0644); err != nil {
 					return nil, err
 				}
-				library := filepath.Join(project, hostSO)
+				library := filepath.Join(project, androidapp.HostSO)
 				libraries = append(libraries, library)
 				if mode == "release" {
 					release = library
 				}
 				work := "/mnt/" + mode + "/consumer"
-				args := []string{"build", "--scratch-path", work + "/build", "--disable-automatic-resolution", "--swift-sdks-path", androidjni.SDKs, "--swift-sdk", triple, "--product", "Probe", "-c", mode,
-					"-Xswiftc", "-I/mnt/sdk/Modules", "-Xswiftc", "-Xfrontend", "-Xswiftc", "-entry-point-function-name", "-Xswiftc", "-Xfrontend", "-Xswiftc", "Probe_main"}
+				args := androidapp.CompileArgs(work, androidjni.SDKs, triple, "/mnt/sdk", "Probe", mode)
 
 				cmd := chain.Command(chain.Swift, work, args...)
 				cmd.Root = root.With(process.Bind{Source: chain.Installed.Path, Target: androidjni.SDKs}, process.Bind{Source: tree, Target: "/mnt/sdk"}, process.Bind{Source: project, Target: work, Writable: true})
 				compile := name + "." + mode
 				actions = append(actions, task.Action{Name: compile, Command: cmd})
-				link, err := chain.SharedLink(work+"/"+hostSO, work+"/Probe.map")
+				link, err := chain.SharedLink(work+"/"+androidapp.HostSO, work+"/Probe.map")
 				if err != nil {
 					return nil, err
 				}
-				app := filepath.Join(work, "build", "out", "Products", configuration+"-android-aarch64", "libProbe.a")
+				app := androidapp.AppArchive(work, configuration, "Probe")
 				archives = append(archives, filepath.Join(project, strings.TrimPrefix(app, work+"/")))
-				link = append(link, app, "-L/mnt/sdk", "/mnt/sdk/libNucleus.a",
-					"-Xlinker", "/mnt/sdk/JNI.ld", "-Xlinker", "--version-script=/mnt/sdk/JNI.exports",
-					"-lSwiftJava", "-landroid", "-lvulkan", "-llog", "-lm", "-lz", "-ldl", "-lc++_shared", "-Xlinker", "-z", "-Xlinker", "defs")
+				link = append(link, androidapp.LinkInputs(app, "/mnt/sdk")...)
 				final := chain.Command(filepath.Join(chain.Usr, "bin", "swiftc"), work, link...)
 				final.Root = cmd.Root
 				links = append(links, task.Action{Name: compile + ".link", Command: final})
@@ -142,7 +142,7 @@ func nucleusApplicationMain() { Probe.main() }
 				return nil, err
 			}
 			for _, lib := range libraries {
-				if err := androidjni.CheckLinkMap(filepath.Join(filepath.Dir(lib), "Probe.map")); err != nil {
+				if err := androidlink.CheckLinkMap(filepath.Join(filepath.Dir(lib), "Probe.map")); err != nil {
 					return nil, err
 				}
 				if err := checkConsumer(lib); err != nil {
@@ -150,7 +150,7 @@ func nucleusApplicationMain() { Probe.main() }
 				}
 			}
 			stage := filepath.Join(dir, "runtime")
-			if err := stageRuntime(stage, env.Workspace, release, tree, chain.SwiftUSR(), chain.NDKTree); err != nil {
+			if err := androidapp.StageRuntime(stage, release, tree, chain.SwiftUSR(), chain.NDKTree, licenses(env.Workspace)); err != nil {
 				return nil, err
 			}
 			output := filepath.Join(dir, "tree.tar")
@@ -180,11 +180,11 @@ func checkConsumer(path string) error {
 		return err
 	}
 	defer f.Close()
-	needed, err := inspectELF(filepath.Base(path), f)
+	needed, err := androidapp.InspectELF(filepath.Base(path), f)
 	if err != nil {
 		return err
 	}
-	for _, dep := range []string{bridgeSO, "libswiftCore.so", "libvulkan.so"} {
+	for _, dep := range []string{androidapp.BridgeSO, "libswiftCore.so", "libvulkan.so"} {
 		if !slices.Contains(needed, dep) {
 			return fmt.Errorf("missing shared dependency %s", dep)
 		}

@@ -1,4 +1,4 @@
-package android
+package androidapp
 
 import (
 	"reflect"
@@ -10,12 +10,12 @@ func TestRuntimeResolution(t *testing.T) {
 	const core = "libswiftCore.so"
 	const dispatch = "libdispatch.so"
 	inputs := map[string][]provider{
-		hostSO: {{source: "app"}}, bridgeSO: {{source: "SwiftJava"}}, core: {{source: "SDK"}},
+		HostSO: {{source: "app"}}, BridgeSO: {{source: "SwiftJava"}}, core: {{source: "SDK"}},
 		dispatch: {{source: "SDK"}}, "libTesting.so": {{source: "SDK"}},
 	}
 	needs := map[string][]string{
-		hostSO:   {bridgeSO, core, "libandroid.so"},
-		bridgeSO: {core, dispatch},
+		HostSO:   {BridgeSO, core, "libandroid.so"},
+		BridgeSO: {core, dispatch},
 		core:     {"libc.so"},
 		dispatch: {core, "liblog.so"},
 	}
@@ -34,11 +34,11 @@ func TestRuntimeResolution(t *testing.T) {
 		}
 	}
 	delete(inputs, dispatch)
-	if _, err := resolveRuntime(inputs, inspect); err == nil || !strings.Contains(err.Error(), hostSO+" -> "+bridgeSO+" -> missing runtime "+dispatch) {
+	if _, err := resolveRuntime(inputs, inspect); err == nil || !strings.Contains(err.Error(), HostSO+" -> "+BridgeSO+" -> missing runtime "+dispatch) {
 		t.Fatalf("missing dependency chain: %v", err)
 	}
 	inputs[dispatch] = []provider{{source: "SDK"}, {source: "other"}}
-	if _, err := resolveRuntime(inputs, inspect); err == nil || !strings.Contains(err.Error(), bridgeSO+" -> conflicting providers for "+dispatch+": SDK and other") {
+	if _, err := resolveRuntime(inputs, inspect); err == nil || !strings.Contains(err.Error(), BridgeSO+" -> conflicting providers for "+dispatch+": SDK and other") {
 		t.Fatalf("conflict: %v", err)
 	}
 }

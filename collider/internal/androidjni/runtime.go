@@ -1,15 +1,14 @@
 package androidjni
 
 import (
-	"bytes"
 	"context"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"github.com/nucleus-os/nucleus/collider/internal/androidlink"
 	"github.com/nucleus-os/nucleus/collider/internal/swiftpmstage"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
@@ -81,7 +80,7 @@ func (c toolchain) buildRuntime(ctx context.Context, env *task.Env, name, direct
 	if err := env.Execute(ctx, actions); err != nil {
 		return err
 	}
-	if err := CheckLinkMap(linkMap); err != nil {
+	if err := androidlink.CheckLinkMap(linkMap); err != nil {
 		return err
 	}
 	for _, module := range names {
@@ -95,33 +94,5 @@ func (c toolchain) buildRuntime(ctx context.Context, env *task.Env, name, direct
 
 // SharedLink selects the pinned Swift and NDK runtimes for an Android shared library.
 func (c toolchain) SharedLink(output, linkMap string) ([]string, error) {
-	swiftResources := filepath.Join(c.SDKRoot, "swift-resources", "usr", "lib", "swift-aarch64")
-	// Link with the NDK's compiler runtime and linker, matching the
-	// Android Swift SDK package build.
-	const prebuilt = "toolchains/llvm/prebuilt/linux-x86_64"
-	llvm := filepath.Join(c.NDK, prebuilt)
-	resources, err := filepath.Glob(filepath.Join(c.NDKTree, prebuilt, "lib", "clang", "*"))
-	if err != nil || len(resources) != 1 {
-		return nil, fmt.Errorf("expected one Clang resource directory under the NDK's %s/lib/clang, found %v", prebuilt, resources)
-	}
-	link := []string{"-Xlinker", "-Map=" + linkMap, "-target", Triple, "-emit-library",
-		"-sysroot", filepath.Join(llvm, "sysroot"), "-resource-dir", swiftResources,
-		"-Xclang-linker", "-resource-dir", "-Xclang-linker", filepath.Join(llvm, "lib", "clang", filepath.Base(resources[0])),
-		"-use-ld=lld", "-ld-path=" + filepath.Join(llvm, "bin", "ld.lld"),
-		"-Xlinker", "--gc-sections", "-Xlinker", "-rpath", "-Xlinker", "$ORIGIN",
-		"-Xlinker", "-z", "-Xlinker", "max-page-size=16384", "-Xlinker", "-soname", "-Xlinker", filepath.Base(output),
-		"-o", output}
-	return link, nil
-}
-
-// CheckLinkMap rejects static Swift runtime members before debug symbols are stripped.
-func CheckLinkMap(path string) error {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	if len(data) == 0 || bytes.Contains(data, []byte("libswiftCore.a(")) || bytes.Contains(data, []byte("libswift_Concurrency.a(")) {
-		return fmt.Errorf("expected shared Swift runtime in %s", path)
-	}
-	return nil
+	return androidlink.SharedLink(c.SDKRoot, c.NDK, c.NDKTree, Triple, output, linkMap)
 }

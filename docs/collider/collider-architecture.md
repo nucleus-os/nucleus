@@ -848,7 +848,7 @@ The final link must keep runtime search paths relative to the library.
 then builds the destination package with SwiftPM and checks its imports
 and JNI exports against the handwritten Kotlin and generated Swift
 declarations. Both SwiftJava and the host link the same shared Swift
-runtime. [Runtime staging](../../collider/internal/android/runtime.go)
+runtime. [Runtime staging](../../collider/internal/androidapp/runtime.go)
 walks the arm64 ELF dependencies, resolves every non-platform library
 from the pinned inputs and records its provider, unstripped input digest
 and notices. The application packages the native files. The AAR owns
@@ -870,6 +870,12 @@ consumer test stages its linked release library and resolved runtime tree.
 Gradle project and the binary AAR. A manifest or resource edit reaches
 packaging without relinking Swift. Debug signing keys and APKs remain
 private to each verification run.
+
+`android.bundle` packages the verified candidate, SDK launcher, Gradle
+inputs and notices with a local installation index. Only the standalone
+test keys the [CLI entry point](../../collider/cmd/nucleus/). It mounts
+the executable, installed bundle, tool roots and consumer in isolation.
+The CLI shares native linking and runtime verification with the SDK probe.
 
 `collider test android-sdk-emulator.linux-x86_64` runs the
 [standalone app](../../collider/internal/androidsmoke/sdk.go) in a fresh

@@ -242,7 +242,16 @@ func TestCatalogKeys(t *testing.T) {
 	declared := modules.Declared()
 	derived := keys(t, ctx, declared)
 	for name, record := range derived {
-		for _, outside := range []string{"collider/internal/modules/", "collider/internal/catalog/", "collider/internal/plan/", "collider/cmd/"} {
+		excluded := []string{"collider/internal/modules/", "collider/internal/catalog/", "collider/internal/plan/", "collider/cmd/"}
+		// Only the installed application CLI check compiles a command. The
+		// Collider command and planner never participate in a recipe.
+		if name == "test.android-standalone.linux-x86_64" {
+			excluded[len(excluded)-1] = "collider/cmd/collider/"
+			if !strings.Contains(string(record.Inputs), "collider/cmd/nucleus/main.go") {
+				t.Error("standalone check omitted the nucleus command")
+			}
+		}
+		for _, outside := range excluded {
 			if strings.Contains(string(record.Inputs), outside) {
 				t.Errorf("%s's key reads %s", name, outside)
 			}

@@ -11,6 +11,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/android"
 	"github.com/nucleus-os/nucleus/collider/internal/androidjni"
 	"github.com/nucleus-os/nucleus/collider/internal/androidsmoke"
+	"github.com/nucleus-os/nucleus/collider/internal/androidstandalone"
 	"github.com/nucleus-os/nucleus/collider/internal/applecontract"
 	"github.com/nucleus-os/nucleus/collider/internal/applemodule"
 	"github.com/nucleus-os/nucleus/collider/internal/applesdk"
@@ -253,6 +254,8 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 		android.SDK(graph, "android.sdk", androidPrebuilt.Name, "android.bindings"),
 		android.AAR(),
 		android.Candidate(),
+		android.Bundle(),
+		androidstandalone.Test(),
 		android.SDKConsumer(),
 		android.ConsumerAPK("android.sdk-project"),
 		android.Host(graph, "android.host", androidPrebuilt.Name, "android.bindings"),
@@ -410,7 +413,7 @@ func comparisonPackage(m framework.Module) string {
 // Group the standalone toolchains and the Wayland fixtures. Runtime
 // assembly follows its framework configuration, including in debug.
 var groups = map[string]string{
-	"skia.prebuilt.android-arm64": "android", "android.generator": "android", "android.bindings": "android", "android.host": "android", "android.sdk": "android", "android.candidate": "android", "android.aar": "android", "android.sdk-project": "android", "android.project": "android",
+	"skia.prebuilt.android-arm64": "android", "android.generator": "android", "android.bindings": "android", "android.host": "android", "android.sdk": "android", "android.candidate": "android", "android.bundle": "android", "android.aar": "android", "android.sdk-project": "android", "android.project": "android",
 	"test.wayland-generator.linux-x86_64": "tests", "wayland.libwayland-baseline": "tests",
 	"wayland.libwayland-1.25":      "tests",
 	"tracy.receivers.linux-x86_64": "tracy",

@@ -1,0 +1,128 @@
+// Package androidstandalone qualifies the public executable outside the checkout.
+package androidstandalone
+
+import (
+	"archive/zip"
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+
+	"github.com/nucleus-os/nucleus/collider/internal/android"
+	"github.com/nucleus-os/nucleus/collider/internal/androidjni"
+	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
+	"github.com/nucleus-os/nucleus/collider/internal/process"
+	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/swiftpmstage"
+	"github.com/nucleus-os/nucleus/collider/internal/task"
+)
+
+const fixture = "collider/internal/android/testdata/standalone"
+
+// Test runs the installed CLI in a networkless root with only the fixture,
+// preselected Android SDK and tools. No Collider or workspace is mounted.
+func Test() task.Task {
+	sandbox := linuxroot.Environment{
+		Layers: []string{linuxroot.Runtime, linuxroot.Compiler, linuxroot.Tools, linuxroot.Java},
+		Mounts: append([]linuxroot.Mount{{Tree: linuxroot.Swift, Target: linuxroot.SwiftRoot}}, linuxroot.AndroidPackage.Mounts...),
+	}
+	const name = "test.android-standalone.linux-x86_64"
+	return sandbox.Reads(task.Task{Name: name, Role: role.Linux, Recipe: identity.Module + "/internal/androidstandalone", Needs: []string{"android.bundle"}, Outputs: []string{"record"},
+		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
+			files, err := identity.GitSources(ctx, env.Workspace, []string{fixture, role.ToolchainInputs})
+			if err != nil {
+				return identity.Inputs{}, err
+			}
+			command, err := identity.RecipeSources(ctx, env.Workspace, identity.Module+"/cmd/nucleus")
+			if err != nil {
+				return identity.Inputs{}, err
+			}
+			files = append(files, command...)
+			tree, err := env.Digest("android.bundle", "tree")
+			return identity.Inputs{Sources: files, Consumed: map[string]string{"bundle": tree}}, err
+		},
+		Run: func(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {
+			tree, err := env.Tree(ctx, "android.bundle")
+			if err != nil {
+				return nil, err
+			}
+			root, err := sandbox.Root(ctx, env)
+			if err != nil {
+				return nil, err
+			}
+			chain, err := androidjni.OpenToolchain(ctx, env)
+			if err != nil {
+				return nil, err
+			}
+			defer chain.Installed.Release()
+			work := filepath.Join(dir, "project")
+			if err := swiftpmstage.CopyTree(filepath.Join(env.Workspace, fixture), work); err != nil {
+				return nil, err
+			}
+			if err := os.WriteFile(filepath.Join(dir, "repositories.init.gradle"), []byte(android.Repositories), 0644); err != nil {
+				return nil, err
+			}
+			cli := filepath.Join(dir, "nucleus")
+			goTool := filepath.Join(runtime.GOROOT(), "bin", "go")
+			build := exec.CommandContext(ctx, goTool, "build", "-trimpath", "-buildvcs=false", "-mod=readonly", "-o", cli, "./cmd/nucleus")
+			build.Dir = filepath.Join(env.Workspace, "collider")
+			build.Env = append(os.Environ(), "CGO_ENABLED=0", "GOWORK=off", "GOPROXY=off")
+			if out, err := build.CombinedOutput(); err != nil {
+				return nil, fmt.Errorf("compile nucleus: %w: %s", err, out)
+			}
+			const source = "/mnt/application"
+			const sdks = "/opt/nucleus"
+			bundle := filepath.Base(filepath.Dir(chain.SDKRoot))
+			swiftHome := filepath.Join(dir, "swift-sdks")
+			if err := os.MkdirAll(filepath.Join(swiftHome, bundle), 0755); err != nil {
+				return nil, err
+			}
+			root = root.With(
+				process.Bind{Source: swiftHome, Target: androidjni.SDKs, Writable: true},
+				process.Bind{Source: filepath.Join(chain.Installed.Path, bundle), Target: filepath.Join(androidjni.SDKs, bundle)},
+				process.Bind{Source: tree, Target: sdks},
+				process.Bind{Source: filepath.Join(dir, "repositories.init.gradle"), Target: "/mnt/repositories.init.gradle"},
+				process.Bind{Source: cli, Target: "/opt/bin/nucleus"},
+				process.Bind{Source: work, Target: source, Writable: true})
+			cmd := process.Command{
+				Path: "/opt/bin/nucleus", Args: []string{"build", "--platform", "android", "--json"},
+				Dir: source, Root: root, Isolated: true,
+				Env: []string{
+					"PATH=" + linuxroot.SwiftBin + ":" + linuxroot.JavaHome + "/bin:" + linuxroot.GradleRoot + "/bin:/usr/bin",
+					"HOME=" + process.Home,
+					"JAVA_HOME=" + linuxroot.JavaHome,
+					"ANDROID_HOME=" + linuxroot.AndroidSDKRoot,
+					"ANDROID_NDK_ROOT=" + linuxroot.NDKRoot,
+					"NUCLEUS_SWIFT_SDKS=" + androidjni.SDKs,
+					"NUCLEUS_ANDROID_SDKS=" + sdks,
+					"NUCLEUS_GRADLE_INIT=/mnt/repositories.init.gradle",
+					"GRADLE_USER_HOME=" + process.Home + "/gradle",
+					"ANDROID_USER_HOME=" + process.Home + "/android",
+				},
+			}
+			if err := env.Execute(ctx, []task.Action{{Name: name + ".build", Command: cmd}}); err != nil {
+				return nil, err
+			}
+			apk, err := zip.OpenReader(filepath.Join(work, ".build/android/Beacon-debug.apk"))
+			if err != nil {
+				return nil, err
+			}
+			defer apk.Close()
+			asset, err := apk.Open("assets/beacon.txt")
+			if err != nil {
+				return nil, err
+			}
+			defer asset.Close()
+			data, err := io.ReadAll(asset)
+			if err != nil || strings.TrimSpace(string(data)) != "Beacon" {
+				return nil, fmt.Errorf("missing application asset: %v", err)
+			}
+			record := filepath.Join(dir, "passed")
+			return map[string]string{"record": record}, os.WriteFile(record, []byte("passed\n"), 0644)
+		}})
+}

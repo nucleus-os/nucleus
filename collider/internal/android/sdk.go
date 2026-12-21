@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/nucleus-os/nucleus/collider/internal/androidapp"
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/sdkarchive"
@@ -75,7 +76,7 @@ func stageSDK(ctx context.Context, env *task.Env, graph framework.Graph, b andro
 	if err := env.Execute(ctx, []task.Action{{Name: "android.sdk.archive", Command: b.command(ar, dir, args...)}}); err != nil {
 		return nil, err
 	}
-	if err := swiftpmstage.CopyFile(filepath.Join(b.bindings, bridgeSO), filepath.Join(stage, bridgeSO), 0644); err != nil {
+	if err := swiftpmstage.CopyFile(filepath.Join(b.bindings, androidapp.BridgeSO), filepath.Join(stage, androidapp.BridgeSO), 0644); err != nil {
 		return nil, err
 	}
 	output := filepath.Join(b.directory, "tree.tar")

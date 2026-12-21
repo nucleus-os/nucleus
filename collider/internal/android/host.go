@@ -9,7 +9,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/nucleus-os/nucleus/collider/internal/androidapp"
 	"github.com/nucleus-os/nucleus/collider/internal/androidjni"
+	"github.com/nucleus-os/nucleus/collider/internal/androidlink"
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
@@ -163,14 +165,14 @@ func packageTask(graph framework.Graph, name, prebuilt, bindings string, roots [
 				return nil, err
 			}
 			library := filepath.Join(products, "lib"+product+".so")
-			if err := androidjni.CheckLinkMap(linkMap); err != nil {
+			if err := androidlink.CheckLinkMap(linkMap); err != nil {
 				return nil, err
 			}
 			if err := validate(library, contract, bindingTree); err != nil {
 				return nil, err
 			}
 			stage := filepath.Join(directory, "stage")
-			if err := stageRuntime(stage, env.Workspace, library, bindingTree, chain.SwiftUSR(), chain.NDKTree); err != nil {
+			if err := androidapp.StageRuntime(stage, library, bindingTree, chain.SwiftUSR(), chain.NDKTree, licenses(env.Workspace)); err != nil {
 				return nil, err
 			}
 			if err := swiftpmstage.CopyTree(filepath.Join(bindingTree, "java"), filepath.Join(stage, "java")); err != nil {

@@ -43,8 +43,16 @@ arm64 libraries and notices, with the extra Vulkan layer only in the
 validation lane. Verify signatures and alignment. Check the ELF dependency
 list, loader paths, symbol ownership and 16 KiB load segments before and
 after packaging. Check both link maps for static Swift runtime inputs.
-The [resolver tests](../../../collider/internal/android/runtime_test.go)
+The [resolver tests](../../../collider/internal/androidapp/runtime_test.go)
 exercise a missing transitive library and conflicting providers.
+
+Run `collider test android-standalone.linux-x86_64` to build Beacon
+against an installed candidate without network or repository access.
+Require a verified APK signature and the packaged Beacon asset.
+To inspect the installation, export the tar with
+`collider build android.bundle --output android.bundle:tree=.nucleus/android-bundle.tar`.
+Extract it into an empty directory for `NUCLEUS_ANDROID_SDKS`.
+The synthetic version and all-zero revision match only the fixture.
 
 On launch, compare the [smoke activity](../../../platforms/android/gradle/smoke-app/src/main/kotlin/dev/nucleus/android/smoke/SmokeActivity.kt)'s
 process mappings with the runtime manifest. Count each file once across
