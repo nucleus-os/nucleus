@@ -102,6 +102,30 @@ private final class BufferReceiver: WlBufferEvents {
         let surface = try compositor.createSurface()
         let buffer = try registry.bind(name: 3, version: 1, as: WlBufferClient.self)
         let clockEndpoint = endpoint(surface)
+        // A failed allocation must leave no partial object on the wire.
+        let dmaBuf = try registry.bind(name: 4, version: 3, as: ZwpLinuxDmabufV1Client.self)
+        let allocator = clockEndpoint.borrow(.init(dmaBuf))
+        _ = try exchange([])
+        do {
+            try clockEndpoint.createBuffer { () throws(WaylandProxyError) -> Void in
+                let params = try allocator.createParams()
+                try params.destroy()
+                throw .queueFull
+            }
+            Issue.record("aborted setup succeeded")
+        } catch {
+            #expect(error == .queueFull)
+        }
+        let aborted = try exchange([])
+        #expect(aborted.isEmpty)
+        try clockEndpoint.createBuffer { () throws(WaylandProxyError) -> Void in
+            let params = try allocator.createParams()
+            try params.destroy()
+        }
+        let setup = try exchange([])
+        try #require(setup.count == 2)
+        #expect(setup[0].first == dmaBuf.wireID)
+        #expect(setup[1].first == setup[0].last)
         let clock = NucleusSurfaceFrameClock(
             surface: clockEndpoint.borrow(.init(surface)),
             presentation: clockEndpoint.borrow(.init(presentation)))

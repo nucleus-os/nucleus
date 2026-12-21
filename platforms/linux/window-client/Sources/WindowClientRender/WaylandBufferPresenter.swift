@@ -492,47 +492,49 @@ import WaylandProtocolTypes
             return nil
         }
         do {
-            let params = try dmaBuf.createParams()
-            defer { try? params.destroy() }
-            for (index, plane) in image.planes.enumerated() {
-                let descriptor = fcntl(image.fileDescriptor, F_DUPFD_CLOEXEC, 0)
-                guard descriptor >= 0 else { throw WaylandProxyError.destroyed }
-                try params.add(
-                    fd: WaylandClientOwnedFileDescriptor(descriptor), plane_idx: UInt32(index),
-                    offset: UInt32(plane.offset), stride: UInt32(plane.rowPitch),
-                    modifier_hi: UInt32(image.modifier >> 32),
-                    modifier_lo: UInt32(truncatingIfNeeded: image.modifier))
-            }
-            let buffer = try params.createImmed(
-                width: Int32(image.width), height: Int32(image.height),
-                format: image.drmFormat, flags: [])
-            log.info(
-                "output \(outputID) allocates \(image.width)x\(image.height) "
-                    + "\(Self.describe(image.drmFormat)) modifier 0x"
-                    + String(image.modifier, radix: 16)
-                    + " via GBM")
-            guard let timeline = DrmSyncobjTimeline(creatingOn: drmDevice),
-                let completion = RenderCompletionSemaphore(device: gpu.device)
-            else {
-                throw WaylandProxyError.destroyed
-            }
-            let proxy: WaylandRenderProxy<WpLinuxDrmSyncobjTimelineV1Client>?
-            if let syncobj {
-                guard let exported = timeline.exportDescriptor() else {
+            return try endpoint.createBuffer { () throws(WaylandProxyError) -> PoolBuffer in
+                let params = try dmaBuf.createParams()
+                defer { try? params.destroy() }
+                for (index, plane) in image.planes.enumerated() {
+                    let descriptor = fcntl(image.fileDescriptor, F_DUPFD_CLOEXEC, 0)
+                    guard descriptor >= 0 else { throw WaylandProxyError.destroyed }
+                    try params.add(
+                        fd: WaylandClientOwnedFileDescriptor(descriptor), plane_idx: UInt32(index),
+                        offset: UInt32(plane.offset), stride: UInt32(plane.rowPitch),
+                        modifier_hi: UInt32(image.modifier >> 32),
+                        modifier_lo: UInt32(truncatingIfNeeded: image.modifier))
+                }
+                let buffer = try params.createImmed(
+                    width: Int32(image.width), height: Int32(image.height),
+                    format: image.drmFormat, flags: [])
+                log.info(
+                    "output \(outputID) allocates \(image.width)x\(image.height) "
+                        + "\(Self.describe(image.drmFormat)) modifier 0x"
+                        + String(image.modifier, radix: 16)
+                        + " via GBM")
+                guard let timeline = DrmSyncobjTimeline(creatingOn: drmDevice),
+                    let completion = RenderCompletionSemaphore(device: gpu.device)
+                else {
                     throw WaylandProxyError.destroyed
                 }
-                proxy = try syncobj.importTimeline(
-                    fd: WaylandClientOwnedFileDescriptor(exported.release()))
-            } else {
-                proxy = nil
+                let proxy: WaylandRenderProxy<WpLinuxDrmSyncobjTimelineV1Client>?
+                if let syncobj {
+                    guard let exported = timeline.exportDescriptor() else {
+                        throw WaylandProxyError.destroyed
+                    }
+                    proxy = try syncobj.importTimeline(
+                        fd: WaylandClientOwnedFileDescriptor(exported.release()))
+                } else {
+                    proxy = nil
+                }
+                let slot = PoolBuffer(
+                    image: image, buffer: buffer, completion: completion, timeline: timeline,
+                    timelineProxy: proxy)
+                if proxy == nil {
+                    slot.presenter = self
+                }
+                return slot
             }
-            let slot = PoolBuffer(
-                image: image, buffer: buffer, completion: completion, timeline: timeline,
-                timelineProxy: proxy)
-            if proxy == nil {
-                slot.presenter = self
-            }
-            return slot
         } catch {
             log.error("output \(outputID): creating the wl_buffer failed: \(error)")
             failed = true

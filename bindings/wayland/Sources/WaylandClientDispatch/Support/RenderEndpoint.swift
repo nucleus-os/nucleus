@@ -31,6 +31,31 @@ package final class WaylandRenderEndpoint {
     let receive: WaylandRenderReceiver
     var encoding: SurfacePacket?
 
+    private struct Setup: Sendable {
+        var requests: [Request] = []
+        var bytes = 0
+        var rights = 0
+    }
+    private var setup: Setup?
+
+    /// Admit buffer creation, all plane descriptors and its synchronization
+    /// timeline together. The connection owner flushes only after the batch.
+    package func createBuffer<Result>(_ body: () throws(WaylandProxyError) -> Result)
+        throws(WaylandProxyError) -> Result
+    {
+        guard setup == nil, encoding == nil else { throw .nestedTransaction }
+        setup = Setup()
+        defer { setup = nil }
+        let result = try body()
+        let batch = setup!
+        let request: Request = { (native: NativeClient) throws(WaylandProxyError) in
+            for command in batch.requests { try command(native) }
+        }
+        guard channel.requests.append(request, bytes: batch.bytes, rights: batch.rights)
+        else { throw .queueFull }
+        return result
+    }
+
     package init(
         surface: WaylandRenderReference<WlSurfaceClient>, receive: @escaping WaylandRenderReceiver
     ) {
@@ -48,6 +73,16 @@ package final class WaylandRenderEndpoint {
         throws(WaylandProxyError)
     {
         guard channel.error.withLock({ $0 }) == 0 else { throw .destroyed }
+        if setup != nil {
+            // Up to four DMA-BUF planes and one explicit-sync timeline.
+            guard setup!.requests.count < 16, bytes <= 65536 - setup!.bytes,
+                rights <= 5 - setup!.rights
+            else { throw .queueFull }
+            setup!.requests.append(request)
+            setup!.bytes += bytes
+            setup!.rights += rights
+            return
+        }
         if encoding != nil {
             guard rights == 0, encoding!.commands.count < 64, bytes <= 65536 - encoding!.bytes
             else { throw .queueFull }

@@ -1223,6 +1223,10 @@ reserve 64 separate releases, each with up to four plane descriptors and
 one acquire fence. Shutdown closes admission, releases GPU resources
 on the render thread and resumes the host asynchronously before exit.
 
+A render endpoint admits a buffer's plane descriptors, creation and
+synchronization timeline as one bounded setup batch. A failed allocation
+publishes no partial setup. The buffer may then serve multiple frames.
+
 The [surface transaction](../../bindings/wayland/Sources/WaylandClientDispatch/Support/SurfaceTransaction.swift)
 binds one generation, clock attachment and configure decision. Receipt
 of a configure on the connection thread replaces authority immediately,
