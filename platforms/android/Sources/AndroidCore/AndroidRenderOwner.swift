@@ -38,6 +38,7 @@ private struct FrameRequest: Sendable {
 }
 
 struct AndroidRenderReport: Sendable {
+    var settled: UInt64?
     var attempts: UInt64 = 0
     var posts: UInt64 = 0
     var failures: UInt64 = 0
@@ -63,6 +64,14 @@ package final class AndroidRenderChannel: Sendable {
         var barrier: AndroidRenderWakeSink?
         var recordingChecked = false
     }
+    let resources = SwiftResourceHost()
+    deinit { resources.invalidate() }
+
+    func requestFrame() {
+        let wake = state.withLock { $0.lease?.wake }
+        wake?.signalRenderWork()
+    }
+
     private let state = Lock(State())
     fileprivate let uiThread = nucleus_android_current_thread_id()
     package var generation: Int64 { state.withLock { $0.lease == nil ? 0 : $0.generation } }
@@ -128,7 +137,7 @@ package final class AndroidRenderChannel: Sendable {
     var usesReferenceScene: Bool { state.withLock { $0.reference } }
 
     func install(
-        _ surface: SurfaceBinding, cache: String?, initial: (Bool) -> ScenePublication
+        _ surface: SurfaceBinding, cache: String?, initial: (Bool) -> ScenePublication?
     ) {
         precondition(nucleus_android_current_thread_id() == uiThread)
         guard unsafe surface.window != nil, surface.width > 0, surface.height > 0 else {
@@ -151,11 +160,10 @@ package final class AndroidRenderChannel: Sendable {
     func publish(_ publication: ScenePublication, generation: Int64) {
         precondition(nucleus_android_current_thread_id() == uiThread)
         // Keep the displaced snapshot alive until the lock has been released.
-        let displaced = state.withLock { state -> (ScenePublication, AndroidRenderWakeSink)? in
-            guard state.generation == generation, let lease = state.lease,
-                let previous = state.publication,
-                previous.scene.revision < publication.scene.revision
-            else { return nil }
+        let displaced = state.withLock { state -> (ScenePublication?, AndroidRenderWakeSink)? in
+            guard state.generation == generation, let lease = state.lease else { return nil }
+            let previous = state.publication
+            if let previous, previous.scene.revision >= publication.scene.revision { return nil }
             state.publication = publication
             return (previous, lease.wake)
         }
@@ -177,6 +185,7 @@ package final class AndroidRenderChannel: Sendable {
             $0.lease = lease
             $0.publication = publication
             if lease != nil { $0.report.status = .none }
+            $0.report.settled = nil
             $0.report.target = nil
             $0.report.uiTarget = nil
             return (old, held)
@@ -204,9 +213,12 @@ package final class AndroidRenderChannel: Sendable {
     fileprivate func finish(
         _ request: FrameRequest, _ outcome: OutputRenderOutcome,
         width: Int32, height: Int32, status: RenderStatus
-    ) {
+    ) -> Bool {
         state.withLock {
-            guard $0.generation == request.generation, $0.lease === request.lease else { return }
+            guard $0.generation == request.generation, $0.lease === request.lease else {
+                return false
+            }
+            let previous = $0.report.settled
             precondition(request.id == $0.report.attempts + 1)
             $0.report.attempts = request.id
             $0.report.target = request.target
@@ -214,13 +226,20 @@ package final class AndroidRenderChannel: Sendable {
             $0.report.height = height
             switch outcome {
             case .submitted:
+                $0.report.settled = request.publication.scene.revision
                 $0.report.posts += 1
                 $0.report.status = .posted
-            case .unchanged, .blocked: $0.report.status = .none
+            case .unchanged:
+                $0.report.settled = request.publication.scene.revision
+                $0.report.status = .none
+            case .blocked: $0.report.status = .none
             case .failed, .rejected, .offered:
                 $0.report.failures += 1
                 $0.report.status = status == .none ? .render_failed : status
             }
+            // The UI target may have arrived before this reply. Deliver
+            // one more target for a newly settled revision, even at idle.
+            return previous != $0.report.settled && request.lease.reference
         }
     }
 }
@@ -231,7 +250,6 @@ package final class AndroidRenderOwner {
     private let channel: AndroidRenderChannel
     private let generation: Int64
     private let wake: AndroidRenderWakeSink
-    private let resources = SwiftResourceHost()
     private var engine: AndroidRenderEngine?
     private var retry = true
     package var wakeDescriptor: Int32 { wake.descriptor }
@@ -247,7 +265,6 @@ package final class AndroidRenderOwner {
     deinit {
         precondition(thread == nucleus_android_current_thread_id())
         engine = nil
-        resources.invalidate()
     }
 
     package func tick(_ presentation: Int64, _ deadline: Int64, _ interval: Int64) -> Bool {
@@ -263,7 +280,7 @@ package final class AndroidRenderOwner {
             engine = unsafe AndroidRenderEngine(
                 window: lease.window, cacheDirectory: lease.cache,
                 reference: lease.reference,
-                resourceHost: resources, asyncRenderWakeSink: wake)
+                resourceHost: channel.resources, asyncRenderWakeSink: wake)
         }
         if request.probe { channel.holdReferenceFrame(generation, submitted: false) }
         let result =
@@ -277,7 +294,7 @@ package final class AndroidRenderOwner {
                     return channel.acceptSubmission(generation)
                 })
             ?? .failed(.unavailable)
-        channel.finish(
+        let deliverSettlement = channel.finish(
             request, result, width: engine?.lastExtentWidth ?? 0,
             height: engine?.lastExtentHeight ?? 0, status: engine?.lastStatus ?? .invalid_surface)
         guard generation == channel.generation else { return false }
@@ -285,7 +302,7 @@ package final class AndroidRenderOwner {
         case .blocked: return true
         case .unchanged, .submitted:
             retry = true
-            return wake.isPending
+            return deliverSettlement || wake.isPending
         case .failed, .rejected, .offered:
             engine = nil
             defer { retry = false }

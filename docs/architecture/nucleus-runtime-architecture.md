@@ -1203,8 +1203,16 @@ and demand, and one replaceable UI target. Replacement revokes the target
 without posting a second UI message. Close cancels demand and prevents
 late callbacks from rearming the view. Delivery runs outside the mailbox lock.
 The [Swift scene](../../platforms/android/Sources/AndroidCore/AndroidScene.swift)
-owns content on the UI looper across surface replacement. For a dirty
-scene the UI publishes a complete snapshot at the delivered target.
+owns content on the UI looper across surface replacement. The process
+registers libdispatch's main queue descriptor with that looper once.
+Dispatch drains its own descriptor. An enqueued main-actor job verifies
+the UI thread before launching the embedded application. Touch reaches
+`WindowScene.receiveInput`. Scene demand signals the render looper, which
+returns the preferred Choreographer target for `WindowScene.runFrame`.
+The [application host](../../platforms/android/Sources/AndroidPresentation/AndroidApplication.swift)
+publishes the visible roots and visual context at that target. The channel
+keeps resources alive across renderer replacement. The UI settles only
+the revision the current generation reports as submitted or unchanged.
 One replaceable publication belongs to the active generation. The
 channel accepts a newer revision and signals that generation's eventfd
 outside the lock. The [render owner](../../platforms/android/Sources/AndroidCore/AndroidRenderOwner.swift)

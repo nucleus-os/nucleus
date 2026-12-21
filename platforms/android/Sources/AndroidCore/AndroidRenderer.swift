@@ -97,13 +97,26 @@ struct AndroidRenderer {
 
     private func installSurface() {
         channel.install(surface, cache: cacheDirectory) { reference in
-            scene.publish(width: surface.width, height: surface.height, reference: reference)
+            if reference {
+                MainActor.assumeIsolated { [scene, channel] in scene.start(channel) }
+                return nil
+            }
+            var tree = LayerTree()
+            var source = RenderPublication()
+            return ScenePublication(
+                scene: source.publish(&tree, revision: 1, presentationNs: nil), elapsedNs: 0)
         }
     }
 
     func receiveTouch(_ event: TouchEvent) {
         guard started && channel.usesReferenceScene && channel.generation != 0 else { return }
-        scene.receiveTouch(event)
+        MainActor.assumeIsolated { [scene] in scene.receiveTouch(event) }
+    }
+
+    func close() {
+        if channel.usesReferenceScene {
+            MainActor.assumeIsolated { [scene] in scene.close() }
+        }
     }
 
     mutating func start() -> Bool {
@@ -117,10 +130,17 @@ struct AndroidRenderer {
     mutating func frame(_ target: FrameTarget, _ drainedEvents: DrainStats) -> Bool {
         if !started { return false }
         let generation = channel.delivered(target)
-        if generation != 0 && scene.dirty {
-            let publication = scene.publish(
-                width: surface.width, height: surface.height, reference: true, target: target)
-            channel.publish(publication, generation: generation)
+        if generation != 0 && channel.usesReferenceScene {
+            let width = surface.width
+            let height = surface.height
+            MainActor.assumeIsolated { [scene, channel] in
+                if let publication = scene.frame(
+                    target, generation: generation, width: width,
+                    height: height, settled: channel.report.settled)
+                {
+                    channel.publish(publication, generation: generation)
+                }
+            }
         }
         let frameTimeNanos = Int64(clamping: target.presentationNanoseconds)
         last_frame_time_nanos = frameTimeNanos

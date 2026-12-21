@@ -705,9 +705,10 @@ Physical arm64 driver and display evidence is deferred.
 
 **Gate.** Verify the preferred timeline reaches rendering and any UI
 frame unchanged. Exercise attach, detach, replacement and device loss
-with callbacks and GPU work outstanding. Repeat with the
+with callbacks and GPU work outstanding. The signed guest repeated the
+replacement and submission rejection checks with the
 [native Swift Android host](../platforms/android/android-render-stack-plan.md#phase-1--host-native-swift-applications)
-when available.
+on the UI looper.
 
 #### 3G — Qualify application owners together
 

@@ -10,6 +10,26 @@
 #include <android/log.h>
 #include <sys/syscall.h>
 #include <unistd.h>
+#include <android/looper.h>
+
+// libdispatch owns and drains this descriptor, as on the Linux reactor.
+extern int _dispatch_get_main_queue_handle_4CF(void);
+extern void _dispatch_main_queue_callback_4CF(void *);
+
+static int drain_main_queue(int fd, int events, void *context) {
+    if (!(events & ALOOPER_EVENT_INPUT)) return 0;
+    _dispatch_main_queue_callback_4CF(NULL);
+    return 1;
+}
+
+int nucleus_android_install_main_queue(void) {
+    if (gettid() != getpid()) return 0;
+    ALooper *looper = ALooper_forThread();
+    if (!looper) return 0;
+    int fd = _dispatch_get_main_queue_handle_4CF();
+    return ALooper_addFd(looper, fd, ALOOPER_POLL_CALLBACK, ALOOPER_EVENT_INPUT,
+                         drain_main_queue, NULL);
+}
 
 const char *nucleus_jni_get_string_utf_chars(void *env, void *value) {
     JNIEnv *e = (JNIEnv *)env;

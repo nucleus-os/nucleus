@@ -15,6 +15,9 @@
 extern "C" {
 #endif
 
+// Register the process main dispatch queue on Android's UI looper.
+int nucleus_android_install_main_queue(void);
+
 // JNI string marshalling. `env`/`value` are the opaque JNIEnv*/jstring handed to a
 // native method. Returns a NUL-terminated UTF-8 view owned by the JVM until release.
 const char *nucleus_jni_get_string_utf_chars(void *env, void *value);

@@ -277,6 +277,7 @@ package final class AndroidHostCore {
     }
 
     package func teardown() -> UnsafeMutableRawPointer? {
+        runtime.host.renderer.close()
         let window = unsafe surface.detach()
         unsafe runtime.host.updateSurface(nil, 0, 0, 0, surface.generation)
         if runtime.host.started {

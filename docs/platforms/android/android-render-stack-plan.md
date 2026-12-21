@@ -1,9 +1,8 @@
 # Android render stack plan
 
-Status: active. Phase 1 is building the native Swift application host.
-The Android 17.2 emulator presents changing Swift scene revisions from
-the render looper. Physical Android qualification and NitroUI integration
-are deferred.
+Status: active. Phase 1 passed on the Android 17.2 emulator.
+Phase 2 adds interactive content. Physical Android qualification and
+NitroUI integration are deferred.
 
 ## Invariant
 
@@ -35,23 +34,17 @@ The smoke application verifies input and lifecycle across clock migration. Reser
 
 ## Phase 1 — Host native Swift applications
 
-The [Swift scene](../../../platforms/android/Sources/AndroidCore/AndroidScene.swift)
-publishes complete revisions independently of native window lifetime.
-A touch changed the emulator's center pixel from green to blue on the
-same surface. The selection survived pause and resume and reset with a
-new view. This fixture uses the render model directly.
-
-Next bring `NucleusApp`, `NucleusUI`, text services and native layout into
-the Android build. Bind Swift main-actor execution to the Android main
-looper and verify delivery of enqueued jobs before creating views. Drive
-`WindowScene.runFrame` with the preferred Choreographer target, arm demand
-from scene requests and deliver touch through `receiveInput` in the
+The [application host](../../../platforms/android/Sources/AndroidPresentation/AndroidApplication.swift)
+builds a NucleusApp scene with NucleusUI, native layout and Skia text
+services. An enqueued main-actor job checks the UI thread before launching
+the [reference app](../../../platforms/android/Sources/AndroidCore/AndroidScene.swift).
+Touch and Choreographer targets follow the
 [shared frame order](../../architecture/nucleus-runtime-architecture.md#presentation-clocks).
-Keep Kotlin responsible for lifecycle, input translation and platform handles.
-Use the existing [render owner](../../graphics/render-concurrency-and-presentation-pipeline-plan.md#3f--move-android-presentation).
 
-**Gate.** The signed application renders a native Swift view hierarchy
-through the shared Vulkan renderer without a JavaScript runtime.
+**Gate passed.** The signed emulator app rendered a Swift window and view
+through the shared Vulkan renderer. A tap changed the center pixel from
+green to blue. Selection survived pause and resume and reset on view
+replacement. The guest repeated the checks after process restart.
 
 ## Phase 2 — Exercise interactive content
 

@@ -1,46 +1,89 @@
+internal import AndroidC
+internal import AndroidPresentation
+internal import NucleusApp
+internal import NucleusUI
 internal import NucleusPresentation
-internal import NucleusRendering
 internal import RenderModel
 
-/// UI-looper state outlives the window. Each publication is a complete
-/// snapshot, so replacing an unclaimed revision never loses a delta.
-final class AndroidScene {
-    private var revision: UInt64 = 0
-    private var selected = false
-    private(set) var dirty = false
+private struct ReferenceApplication: App {
+    var body: some Scene {
+        WindowGroup("Android") { ReferenceView() }
+    }
+}
 
-    func receiveTouch(_ event: TouchEvent) {
-        // ACTION_UP commits the reference scene's selection on the next UI frame.
-        guard event.action == 1 else { return }
-        selected.toggle()
-        dirty = true
+private final class ReferenceView: View {
+    private var selected = false
+
+    override init() {
+        super.init()
+        backgroundColor = Color(0, 1, 0, 1)
     }
 
-    func publish(width: Int32, height: Int32, reference: Bool, target: FrameTarget? = nil)
-        -> ScenePublication
-    {
-        var tree = LayerTree()
-        if reference {
-            var transaction = Transaction(contextId: compositorContextId)
-            transaction.created = [
-                LayerCreated(
-                    nodeId: 1, kind: .container,
-                    anchorPoint: Point2D(x: 0, y: 0),
-                    bounds: Bounds(w: Float(width), h: Float(height)),
-                    visualStyle: VisualStyle(
-                        backgroundColor: selected ? .init(0, 0, 1, 1) : .init(0, 1, 0, 1)))
-            ]
-            transaction.inserted = [LayerInserted(nodeId: 1, parentId: 0, index: 0)]
-            guard case .success = TransactionApplier.apply(transaction, to: &tree) else {
-                preconditionFailure("Invalid Android reference scene")
+    override func handleEvent(_ event: Event) -> EventHandling {
+        switch event.type {
+        case .pointerDown, .pointerDragged: return .handled
+        case .pointerUp:
+            selected.toggle()
+            backgroundColor = selected ? Color(0, 0, 1, 1) : Color(0, 1, 0, 1)
+            return .handled
+        default: return super.handleEvent(event)
+        }
+    }
+}
+
+/// The UI looper owns the application across surface changes. Dispatch
+/// owns its main descriptor for the process, independent of any one view.
+@MainActor
+final class AndroidScene {
+    private nonisolated static let mainQueue = nucleus_android_install_main_queue()
+    private var application: AndroidApplication?
+    private var launched = false
+    private var closed = false
+
+    nonisolated init() {}
+
+    func start(_ channel: AndroidRenderChannel) {
+        guard !launched, !closed else { return }
+        launched = true
+        precondition(Self.mainQueue == 1)
+        let uiThread = nucleus_android_current_thread_id()
+        Task { @MainActor [weak self, channel] in
+            precondition(nucleus_android_current_thread_id() == uiThread)
+            guard let self, !closed else { return }
+            do {
+                application = try AndroidApplication(
+                    ReferenceApplication.self, resources: channel.resources
+                ) { [weak channel] in
+                    channel?.requestFrame()
+                }
+                channel.requestFrame()
+            } catch {
+                preconditionFailure("Android application launch failed: \(error)")
             }
         }
-        var source = RenderPublication()
-        revision += 1
-        dirty = false
-        return ScenePublication(
-            scene: source.publish(
-                &tree, revision: revision, presentationNs: target?.presentationNanoseconds),
-            elapsedNs: 0)
+    }
+
+    func receiveTouch(_ event: TouchEvent) {
+        application?.touch(
+            action: event.action, x: event.x, y: event.y, time: event.event_time_nanos)
+    }
+
+    func frame(
+        _ target: FrameTarget, generation: Int64, width: Int32, height: Int32,
+        settled: UInt64?
+    ) -> ScenePublication? {
+        do {
+            return try application?.frame(
+                target, generation: generation, width: width, height: height,
+                settled: settled)
+        } catch {
+            preconditionFailure("Android frame failed: \(error)")
+        }
+    }
+
+    func close() {
+        closed = true
+        application?.close()
+        application = nil
     }
 }

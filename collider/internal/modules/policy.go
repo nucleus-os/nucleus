@@ -82,7 +82,7 @@ var grants = map[string]string{
 	"service":              "foundation model platform messages transport",
 	"client":               "foundation model wayland-client wayland-types platform ui",
 	"mac-presentation":     "foundation model ui drawing metal surface text",
-	"android-presentation": "model drawing vulkan vulkan-binding platform skia",
+	"android-presentation": "foundation model ui drawing vulkan vulkan-binding text skia platform",
 	"windows-presentation": "foundation model ui drawing vulkan vulkan-binding text skia platform",
 	"presentation":         "foundation model text client wayland-client wayland-types surface ui drm gbm drawing vulkan vulkan-binding instrumentation platform",
 	"host":                 "foundation model ui client platform wayland-client accessibility presentation mac-presentation android-presentation windows-presentation",
