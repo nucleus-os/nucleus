@@ -4,19 +4,23 @@ import Testing
 import WinSDK
 
 // DIAGNOSTIC: report the debug layer's exception 0x87D and continue past it.
-nonisolated(unsafe) let diagnosticHandler: UnsafeMutableRawPointer? = unsafe AddVectoredExceptionHandler(1) { info in
-    guard let record = unsafe info?.pointee.ExceptionRecord?.pointee,
-        record.ExceptionCode == 0x87D
-    else { return 0 }
-    var text = "DIAG exception 0x87D flags \(record.ExceptionFlags) parameters \(record.NumberParameters):"
-    unsafe withUnsafeBytes(of: record.ExceptionInformation) { words in
-        for index in 0..<Int(record.NumberParameters) {
-            text += " " + String(unsafe words.load(fromByteOffset: index * 8, as: UInt.self), radix: 16)
+nonisolated(unsafe) let diagnosticHandler: UnsafeMutableRawPointer? =
+    unsafe AddVectoredExceptionHandler(1) { info in
+        guard let record = unsafe info?.pointee.ExceptionRecord?.pointee,
+            record.ExceptionCode == 0x87D
+        else { return 0 }
+        var text =
+            "DIAG exception 0x87D flags \(record.ExceptionFlags) parameters \(record.NumberParameters):"
+        unsafe withUnsafeBytes(of: record.ExceptionInformation) { words in
+            for index in 0..<Int(record.NumberParameters) {
+                text +=
+                    " "
+                    + String(unsafe words.load(fromByteOffset: index * 8, as: UInt.self), radix: 16)
+            }
         }
+        print(text)
+        return -1
     }
-    print(text)
-    return -1
-}
 
 /// GPUD3D12 on WARP, the software rasterizer every Windows installation
 /// carries, so the checks run where no GPU is. Every device a process opens
