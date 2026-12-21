@@ -326,10 +326,15 @@ func (layout Layout) Libraries() []string {
 	return []string{filepath.Join(layout.Toolset, "lib", "x64"), filepath.Join(lib, "ucrt", "x64"), filepath.Join(lib, "um", "x64")}
 }
 
-// Map gives the SDK and compiler a stable root in CodeView source records.
-// The runner account and the directory of an extracted tree can both vary.
-func (installation Installation) Map() string {
+func (installation Installation) prefixMap() string {
 	return installation.Swift + `=C:\Swift`
+}
+
+// SwiftMap gives the SDK a stable root in CodeView source records.
+// With an absolute compilation directory Swift strips a common drive
+// prefix before mapping, leaving neither part with the full SDK prefix.
+func (installation Installation) SwiftMap() []string {
+	return []string{"-file-compilation-dir", ".", "-debug-prefix-map", installation.prefixMap()}
 }
 
 // SwiftReproducible are the flags that keep a compile's bytes the same
@@ -337,20 +342,18 @@ func (installation Installation) Map() string {
 // are written relative to it, and the object holds neither the compiler's
 // hash of its own unmapped state nor references to its module cache.
 func (installation Installation) SwiftReproducible(workspace, directory string) []string {
-	return []string{
+	return append(installation.SwiftMap(),
 		"-g", "-debug-info-format=codeview",
-		"-file-prefix-map", workspace + "=.", "-file-prefix-map", directory + "=.",
-		"-debug-prefix-map", installation.Map(),
+		"-file-prefix-map", workspace+"=.", "-file-prefix-map", directory+"=.",
 		"-module-cache-path", filepath.Join(directory, "modules"),
-		"-Xfrontend", "-disable-incremental-llvm-codegen", "-Xfrontend", "-no-clang-module-breadcrumbs",
-	}
+		"-Xfrontend", "-disable-incremental-llvm-codegen", "-Xfrontend", "-no-clang-module-breadcrumbs")
 }
 
 // ClangMap keeps the compiler location, invocation and working directory
 // out of CodeView and disables incremental link timestamps.
 func (installation Installation) ClangMap() []string {
 	return []string{
-		"-ffile-prefix-map=" + installation.Map(), "-gno-codeview-command-line",
+		"-ffile-prefix-map=" + installation.prefixMap(), "-gno-codeview-command-line",
 		"-mno-incremental-linker-compatible", "-ffile-compilation-dir=.",
 	}
 }

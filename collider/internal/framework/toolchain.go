@@ -176,7 +176,7 @@ func nativeWindowsToolchain(env *task.Env, writable ...string) (toolchain, error
 		variables:    variables,
 		swiftTarget:  layout.SwiftFlags(),
 		clangTarget:  append(layout.ClangFlags(), "-gcodeview"),
-		swiftMap:     []string{"-debug-prefix-map", installation.Map()},
+		swiftMap:     installation.SwiftMap(),
 		clangMap:     installation.ClangMap(),
 		swiftLibrary: []string{"-static"},
 		link:         []string{"-Xlinker", "/Brepro", "-Xlinker", "/PDBALTPATH:%_PDB%", "-Xlinker", "/noimplib"},
