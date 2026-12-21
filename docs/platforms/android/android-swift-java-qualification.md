@@ -76,6 +76,11 @@ phone with `NUCLEUS_TEST_ANDROID_SERIAL`. Confirm screen takeover for
 and retained file without screen capture. Remove the owned test package
 at teardown.
 
+The Android 17 Pixel 7 Pro passed the initial Beacon install and both
+signed updates. Each installed APK matched its build digest and presented
+a SurfaceView buffer in a new focused process. The private file survived
+both updates. The package was absent after cleanup. No screen was captured.
+
 On launch, compare the [smoke activity](../../../platforms/android/gradle/smoke-app/src/main/kotlin/dev/nucleus/android/smoke/SmokeActivity.kt)'s
 process mappings with the runtime manifest. Count each file once across
 all mapped segments. Require one Swift core and one concurrency provider,

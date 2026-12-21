@@ -1,7 +1,7 @@
 # Android SDK and samples plan
 
 Status: active. Phase 3 builds and launches debug APKs from local SDK candidates.
-Physical launch qualification and publication remain open. The
+The emulator and Pixel passed. Published-tool qualification remains open. The
 published Swift SDK serves macOS and Linux today.
 
 ## Invariant
@@ -229,8 +229,9 @@ APK digest. It requires a focused presentation from the new process.
 The [CLI emulator test](../../collider/internal/androidsmoke/cli.go)
 passed on Android 17. Beacon and two asset edits used one private debug
 key. Each revision showed the blue scene in a new process, and both
-updates retained the original private file. Repeat on the authorized
-phone with the [device procedure](../platforms/android/android-swift-java-qualification.md).
+updates retained the original private file. The Android 17 Pixel 7 Pro
+passed the [device procedure](../platforms/android/android-swift-java-qualification.md)
+with presentation and data retention verified across the same updates.
 Keep the direct Gradle path for CI. Add app-specific manifest and signing options
 without requiring a copy of the host.
 

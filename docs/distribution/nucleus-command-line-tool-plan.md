@@ -1,7 +1,8 @@
 # Nucleus command-line tool plan
 
-Status: active. Phase 1 still needs desktop first-frame reporting and
-physical Android qualification. [Android SDK delivery](android-sdk-and-samples-plan.md) extracted
+Status: active. Phase 1 still needs desktop first-frame reporting.
+Android presentation passed on the emulator and Pixel 7 Pro.
+[Android SDK delivery](android-sdk-and-samples-plan.md) extracted
 shared device operations. Local candidates support Android build,
 device discovery and launch. The published Swift SDK supports macOS and Linux.
 
