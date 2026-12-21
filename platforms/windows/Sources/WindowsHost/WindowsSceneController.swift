@@ -23,6 +23,7 @@ import WinSDK
     private var input = WindowsInputState()
     private let textInput: WindowsTextInput
     private let accessibility: WindowsAccessibilityTree
+    private var dropTarget: WindowsDropTarget?
     private var isClosed = false
 
     init(
@@ -73,6 +74,25 @@ import WinSDK
         }
         window.orderFront()
         geometryDidChange()
+        let dropTarget = unsafe WindowsDropTarget(window: created, scene: scene) {
+            [weak self] point in
+            self?.scenePoint(screen: point) ?? .zero
+        }
+        if dropTarget.register() {
+            self.dropTarget = dropTarget
+        } else {
+            NucleusLogger(subsystem: "windows-host").error(
+                "the window takes no drops: OLE refused its target")
+        }
+    }
+
+    /// A screen pixel as a point in the scene.
+    private func scenePoint(screen point: POINTL) -> Point {
+        var client = POINT(x: point.x, y: point.y)
+        _ = unsafe ScreenToClient(handle, &client)
+        let scale = Double(max(96, unsafe GetDpiForWindow(handle))) / 96
+        return scene.scenePoint(
+            Point(x: Double(client.x) / scale, y: Double(client.y) / scale), in: window)
     }
 
     func show() {
@@ -329,6 +349,8 @@ import WinSDK
         scene.uiContext.imageRequests.shutdown()
         scene.uiContext.services.pasteboard.shutdown()
         window.installTextInputAdapter(nil)
+        dropTarget?.revoke()
+        dropTarget = nil
         host.sceneDidClose(self)
     }
 

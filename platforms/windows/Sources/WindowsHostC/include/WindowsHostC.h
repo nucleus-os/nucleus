@@ -40,6 +40,31 @@ typedef struct {
     void *owner;
 } NucleusComSlot;
 
+/// `IDropTarget`'s vtable, which the SDK declares to Swift only as a C++
+/// class. The interface ID arrives as the pointer the ABI passes.
+typedef struct {
+    HRESULT(STDMETHODCALLTYPE *QueryInterface)(void *self, const IID *identifier, void **out);
+    ULONG(STDMETHODCALLTYPE *AddRef)(void *self);
+    ULONG(STDMETHODCALLTYPE *Release)(void *self);
+    HRESULT(STDMETHODCALLTYPE *DragEnter)(void *self, void *data, DWORD keys, POINTL point, DWORD *effect);
+    HRESULT(STDMETHODCALLTYPE *DragOver)(void *self, DWORD keys, POINTL point, DWORD *effect);
+    HRESULT(STDMETHODCALLTYPE *DragLeave)(void *self);
+    HRESULT(STDMETHODCALLTYPE *Drop)(void *self, void *data, DWORD keys, POINTL point, DWORD *effect);
+} NucleusDropTargetVtbl;
+
+/// Register a window's drop target, an `IDropTarget` whose vtable is a
+/// `NucleusDropTargetVtbl`. The thread must have initialized OLE.
+HRESULT nucleus_register_drop_target(HWND window, void *target);
+void nucleus_revoke_drop_target(HWND window);
+
+/// The clipboard formats an `IDataObject` offers in global memory: up to
+/// `capacity` of them, and the count it offers.
+int nucleus_data_formats(void *data, UINT *formats, int capacity);
+/// A copy of what an `IDataObject` holds in `format`, or NULL; free it with
+/// `nucleus_data_free`.
+void *nucleus_data_read(void *data, UINT format, SIZE_T *size);
+void nucleus_data_free(void *bytes);
+
 /// Fill a VARIANT, which UI Automation passes property values in.
 void nucleus_variant_empty(VARIANT *variant);
 void nucleus_variant_int(VARIANT *variant, int value);

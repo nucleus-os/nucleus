@@ -24,6 +24,12 @@ import WinSDK
 
     init(services: WindowsApplicationServices) {
         self.services = services
+        // Drag and drop needs OLE, which makes this a single-threaded
+        // apartment whose window procedures OLE calls.
+        if OleInitialize(nil) < 0 {
+            NucleusLogger(subsystem: "windows-host").error(
+                "OLE did not start: windows take no drops")
+        }
         colorScheme = SystemColorScheme(WindowsSystemSettings.appearance())
         unsafe clipboardOwner = unsafe nucleus_windows_instance().flatMap {
             unsafe WindowsClipboard.makeOwner($0)

@@ -1,10 +1,60 @@
 #include "WindowsHostC.h"
 
+#include <string.h>
+
 HINSTANCE nucleus_windows_instance(void) { return GetModuleHandleW(NULL); }
 
 #pragma comment(lib, "uiautomationcore")
 #pragma comment(lib, "oleaut32")
 #pragma comment(lib, "ole32")
+
+HRESULT nucleus_register_drop_target(HWND window, void *target) {
+    return RegisterDragDrop(window, (IDropTarget *)target);
+}
+
+void nucleus_revoke_drop_target(HWND window) { RevokeDragDrop(window); }
+
+int nucleus_data_formats(void *data, UINT *formats, int capacity) {
+    IDataObject *object = (IDataObject *)data;
+    IEnumFORMATETC *formatsOffered = NULL;
+    if (FAILED(object->lpVtbl->EnumFormatEtc(object, DATADIR_GET, &formatsOffered)) || formatsOffered == NULL)
+        return 0;
+    int count = 0;
+    FORMATETC format;
+    while (formatsOffered->lpVtbl->Next(formatsOffered, 1, &format, NULL) == S_OK) {
+        if (format.ptd != NULL) CoTaskMemFree(format.ptd);
+        if (!(format.tymed & TYMED_HGLOBAL) || format.dwAspect != DVASPECT_CONTENT) continue;
+        if (count < capacity) formats[count] = format.cfFormat;
+        count++;
+    }
+    formatsOffered->lpVtbl->Release(formatsOffered);
+    return count;
+}
+
+void *nucleus_data_read(void *data, UINT format, SIZE_T *size) {
+    IDataObject *object = (IDataObject *)data;
+    FORMATETC request = {(CLIPFORMAT)format, NULL, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
+    STGMEDIUM medium;
+    *size = 0;
+    if (FAILED(object->lpVtbl->GetData(object, &request, &medium))) return NULL;
+    void *copy = NULL;
+    if (medium.tymed == TYMED_HGLOBAL) {
+        SIZE_T length = GlobalSize(medium.hGlobal);
+        const void *bytes = GlobalLock(medium.hGlobal);
+        if (bytes != NULL) {
+            copy = HeapAlloc(GetProcessHeap(), 0, length > 0 ? length : 1);
+            if (copy != NULL) {
+                memcpy(copy, bytes, length);
+                *size = length;
+            }
+            GlobalUnlock(medium.hGlobal);
+        }
+    }
+    ReleaseStgMedium(&medium);
+    return copy;
+}
+
+void nucleus_data_free(void *bytes) { HeapFree(GetProcessHeap(), 0, bytes); }
 
 void nucleus_variant_empty(VARIANT *variant) { VariantInit(variant); }
 

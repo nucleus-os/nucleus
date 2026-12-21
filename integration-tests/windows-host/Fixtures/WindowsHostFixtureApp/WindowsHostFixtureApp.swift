@@ -46,6 +46,8 @@ final class FixtureRootView: View {
     private let title = Label(windowTitle)
     private let button = Button(title: "Press")
     private let field = TextField()
+    /// Takes plain text dropped from other applications.
+    private let dropZone = View()
     private let check = SelfCheck.requested()
     private var frames = 0
     private var presses = 0
@@ -66,6 +68,20 @@ final class FixtureRootView: View {
         addSubview(title)
         addSubview(button)
         addSubview(field)
+        dropZone.backgroundColor = Color(0.18, 0.2, 0.26, 1)
+        dropZone.setDropDestination(
+            DropDestinationConfiguration(
+                acceptedContentTypes: ["text/plain;charset=utf-8"],
+                proposal: { _ in
+                    DragDropProposal(contentType: "text/plain;charset=utf-8", operation: .copy)
+                },
+                perform: { [weak self] _, payload in
+                    let text = String(decoding: payload.data, as: UTF8.self)
+                    report("dropped \(String(reflecting: text))")
+                    self?.check?.dropped(text)
+                    return true
+                }))
+        addSubview(dropZone)
         requestFrames { [weak self] time in
             self?.frameDidArrive(at: time)
         }
@@ -80,6 +96,7 @@ final class FixtureRootView: View {
         title.frame = Rect(x: 16, y: 16, width: max(0, bounds.size.width - 32), height: 40)
         button.frame = Rect(x: 16, y: 176, width: 120, height: 36)
         field.frame = Rect(x: 16, y: 228, width: 240, height: 28)
+        dropZone.frame = Rect(x: 16, y: 272, width: 240, height: 64)
     }
 
     private func frameDidArrive(at time: FrameTime) {
@@ -94,7 +111,7 @@ final class FixtureRootView: View {
         )
         check?.frameArrived(
             marker: marker, time: time, size: size, scale: scale, button: button.frame,
-            field: field)
+            field: field, dropZone: dropZone.frame)
     }
 }
 
