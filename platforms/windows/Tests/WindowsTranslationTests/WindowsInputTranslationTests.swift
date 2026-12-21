@@ -6,7 +6,7 @@ import NucleusInput
 import NucleusUI
 import Testing
 import WinSDK
-import WindowsInput
+import WindowsTranslation
 
 @MainActor
 struct WindowsInputTests {

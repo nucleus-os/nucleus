@@ -20,8 +20,10 @@ extension View {
             if let palette = view.palette { return palette }
             current = view.parentView
         }
+        // The scene's palette reaches every view of its windows, not only
+        // their roots.
         let base =
-            parentWindow?.windowScene?.palette
+            window?.windowScene?.palette
             ?? Palette.standard(for: effectiveAppearance)
         return uiContext.environment.increasesContrast
             ? base.increasedContrast()

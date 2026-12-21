@@ -180,7 +180,7 @@ final class MacSceneController: NSObject, NSWindowDelegate {
 
     // MARK: Appearance and activation
 
-    func apply(_ colorScheme: MacColorScheme) {
+    func apply(_ colorScheme: SystemColorScheme) {
         scene.uiContext.updateEnvironment(colorScheme.environment)
         scene.palette = colorScheme.palette
         requestFrame()

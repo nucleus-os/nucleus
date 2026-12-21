@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 
 	"github.com/nucleus-os/nucleus/collider/internal/cache"
 )
@@ -211,16 +212,28 @@ func HostDisplay(display, authority string) []string {
 	return args
 }
 
+// Setting is a DWORD of the user's registry in the prefix, which a run
+// sets before its program starts.
+type Setting struct {
+	Key, Name string
+	Value     uint32
+}
+
+// DPI is the prefix's display DPI, which Wine reports as every monitor's:
+// 96 is a scale of 1, 144 of 1.5.
+func DPI(dpi int) Setting {
+	return Setting{Key: `Control Panel\Desktop`, Name: "LogPixels", Value: uint32(dpi)}
+}
+
 // Run is the shell command that runs program, in AppMount, with the
 // arguments that follow it, and exits as it exits. headless starts the X
 // server it draws to; otherwise it draws to the display HostDisplay shows.
-// A dpi other than 0 is the prefix's display DPI, which Wine reports as
-// every monitor's: 96 is a scale of 1, 144 of 1.5.
-func Run(program string, headless bool, dpi int) []string {
+// Each setting is in the prefix before the program starts.
+func Run(program string, headless bool, settings []Setting) []string {
 	script := "exec " + Mount + "/proton runinprefix " + AppMount + "/" + program + ` "$@"`
-	if dpi != 0 {
-		script = fmt.Sprintf(`%s/proton runinprefix reg add 'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD /d %d /f >/dev/null
-%s`, Mount, dpi, script)
+	for _, setting := range slices.Backward(settings) {
+		script = fmt.Sprintf(`%s/proton runinprefix reg add 'HKCU\%s' /v %s /t REG_DWORD /d %d /f >/dev/null
+%s`, Mount, setting.Key, setting.Name, setting.Value, script)
 	}
 	if headless {
 		script = HeadlessDisplay + "\n" + script

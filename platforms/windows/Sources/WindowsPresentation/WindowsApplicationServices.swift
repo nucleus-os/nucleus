@@ -104,11 +104,14 @@ package final class WindowsApplicationServices {
         }
     }
 
-    package func makeServices(for request: ScenePresentationRequest) -> UIHostServices {
+    /// A scene's services, with the clipboard the host gives it.
+    package func makeServices(
+        for request: ScenePresentationRequest, pasteboard: any PasteboardAdapter
+    ) -> UIHostServices {
         let sceneID = request.id.rawValue
         return UIHostServices(
             textSystem: textSystem,
-            pasteboard: Pasteboard(adapter: UnavailablePasteboardAdapter()),
+            pasteboard: Pasteboard(adapter: pasteboard),
             imageSourceResolver: .directResourcesOnly,
             externalImages: nil,
             diagnosticSink: { diagnostic in

@@ -54,6 +54,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/webthreads"
 	"github.com/nucleus-os/nucleus/collider/internal/windispatch"
 	"github.com/nucleus-os/nucleus/collider/internal/winfixture"
+	"github.com/nucleus-os/nucleus/collider/internal/winproton"
 )
 
 // Generators are the generators whose trees the checkout commits.
@@ -101,14 +102,22 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 	// itself and exits 0 only once its check passed and the application
 	// shut down: a click through the system's input queue reaches its
 	// button, and its window resizes live, minimizes and restores, at a
-	// scale of 1 and of 1.5.
+	// scale of 1 and of 1.5, and its scenes show the user's light or dark
+	// choice and accent, and follow a change of them, and text copied in
+	// either direction arrives as the other side writes it.
 	local = append(local, testlane.ProtonLane{
 		Name: "test.windows-host.proton." + role.Linux, Build: Windows(graph),
 		Executable: "WindowsHostFixtureApp", Seconds: 120,
 		Runs: []testlane.ProtonRun{
 			{Name: "press", Args: []string{"--press-check"}},
 			{Name: "presentation", Args: []string{"--presentation-check"}},
-			{Name: "presentation-144dpi", Args: []string{"--presentation-check"}, DPI: 144},
+			{Name: "presentation-144dpi", Args: []string{"--presentation-check"}, Settings: []winproton.Setting{winproton.DPI(144)}},
+			{Name: "clipboard", Args: []string{"--clipboard-check"}},
+			{Name: "appearance", Args: []string{"--appearance-check"}, Settings: []winproton.Setting{
+				{Key: `Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`, Name: "AppsUseLightTheme", Value: 0},
+				// Settings' orange, #FF8C00, as Windows stores it.
+				{Key: `Software\Microsoft\Windows\DWM`, Name: "AccentColor", Value: 0xFF008CFF},
+			}},
 			{Name: "retained", Args: []string{"--retained-check"}},
 		},
 	}.Task())

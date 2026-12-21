@@ -1,7 +1,8 @@
 # Windows Vulkan app host plan
 
 Status: active. Phase 1 is in progress. Phase 3 render ownership passes the
-Linux cross-build and headless Proton checks. No part of the host, its build role or the
+Linux cross-build and headless Proton checks. Phase 4 is in progress: the
+cursor, the system appearance and the clipboard pass their Proton checks. No part of the host, its build role or the
 static SDK needs the downstream engine core. Linux already cross-compiles
 and runs the [development experiments](../../graphics/native-render-qualification.md#windows-graphics-experiments)
 under Proton. The [native role](#builder) builds every Windows product.
@@ -83,6 +84,12 @@ joins CI. A cross-build failure leaves the native build usable.
 - **Clean machines.** A fresh GitHub-hosted runner is also a machine that has
   never seen the build, so installation, update, and removal are qualified
   there.
+- **Text input through IMM32.** Composition arrives as `WM_IME_*`
+  messages. Wine routes its input methods to applications through IMM32
+  alone, so only IMM32 composition can be judged under Proton, and Windows
+  serves IMM32 applications fully through its TSF compatibility layer. A
+  TSF text store follows only for a capability IMM32 lacks, such as
+  reconversion or touch-keyboard input scopes.
 - **COM.** Win32 services implement COM interfaces through function-pointer
   vtables. That is an external C contract demanding `@convention(c)` entry
   points, so it is the permitted use of that convention. Every first-party C++
@@ -160,6 +167,16 @@ passes, and the lane passes only on exit 0 within its bound:
   client area at the window's scale, the restored size to match, and no more
   than two frames while minimized. The lane runs it at 96 and at 144 DPI,
   which it sets in the prefix.
+- `--clipboard-check` copies text through the scene's pasteboard and
+  requires another application to read it with CRLF line endings, then
+  copies text as another application does and requires the pasteboard to
+  read it with LF;
+- `--appearance-check` starts in a prefix whose user chose dark
+  applications and an orange accent, requires the scene to show both, then
+  sets the user's choice to light, sends `WM_SETTINGCHANGE` as Windows does,
+  and requires the scene to follow.
+
+A run names the user settings its prefix starts with.
 
 `collider proton EXECUTABLE [-- ARGUMENTS...]` builds any Windows
 executable the checkout declares and runs it in the same sandbox on the
@@ -417,16 +434,25 @@ Extend the same `NucleusWindowsHost` with desktop services.
 - **Windows.** Each scene is a per-monitor-v2 DPI-aware `HWND`.
 - **Input.** Pointer input arrives through `WM_POINTER`. Precision-touchpad and
   touch scrolling run through DirectManipulation, so inertia comes from Windows.
-- **Text input.** A TSF text store over the platform-neutral editor maps
-  composition to preedit and committed text to commit, with the same semantics
-  as the text-input-v3 and `NSTextInputClient` adapters.
+- **Text input.** An IMM32 adapter over the platform-neutral editor maps
+  composition to preedit and the result string to commit, with the same
+  semantics as the text-input-v3 adapter, and places the candidate window
+  at the caret.
 - **Accessibility.** A UI Automation fragment-provider projection consumes
   `AccessibilityTreeSnapshot` and `AccessibilityTreeUpdate`. Secure content is
   redacted before projection.
 - **Clipboard and drag and drop.** These use OLE data objects and drop targets.
-- **Menus.** Native window menus use the shared scene command vocabulary.
+- **Menus.** A native menu bar waits for a scene command vocabulary that
+  every platform's menus share; none exists yet, and the macOS host builds
+  only its Quit item. Context menus already render inside the scene.
 - **Cursor and appearance.** Cursor shapes, dark mode, and the accent color
-  come from the system.
+  come from the system. `WindowsTranslation` maps each NucleusUI cursor to a
+  system cursor, shown on `WM_SETCURSOR`, and the user's light or dark
+  choice, accent, high contrast, animation, transparency and text size to
+  the `SystemColorScheme` the macOS host also derives. The host reads them
+  again on `WM_SETTINGCHANGE` and darkens the title bar with the scheme.
+  The clipboard writes and reads `CF_UNICODETEXT` with CRLF line endings,
+  owned by the host's message-only window.
 
 On Windows the `Nucleus` umbrella resolves this host as the default for
 `App.main()`.

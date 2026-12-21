@@ -186,6 +186,19 @@ import Testing
         #expect(root.effectivePalette.primary == Palette.light.primary)
     }
 
+    @Test func theScenesPaletteReachesNestedViews() {
+        let root = View()
+        let middle = View()
+        let leaf = View()
+        root.addSubview(middle)
+        middle.addSubview(leaf)
+        let scene = makeScene(root: root)
+        var custom = Palette.dark
+        custom.primary = Color(r: 1, g: 140 / 255, b: 0, a: 1)
+        scene.palette = custom
+        #expect(leaf.effectivePalette.primary == custom.primary)
+    }
+
     /// Without a scene or an override, the appearance's standard palette.
     @Test func theAppearanceSuppliesTheFallback() {
         let view = View()

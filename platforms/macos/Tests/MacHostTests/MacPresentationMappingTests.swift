@@ -31,18 +31,18 @@ import Testing
 
     @Test func theEffectiveAppearanceChoosesTheColorScheme() {
         let accent = Color(0.0, 0.48, 1.0, 1)
-        let dark = MacColorScheme(
+        let dark = SystemColorScheme(
             MacAppearanceInput(appearanceName: "NSAppearanceNameDarkAqua", accentColor: accent))
         #expect(dark.environment.appearance == .dark)
         #expect(!dark.environment.increasesContrast)
         #expect(dark.palette.surface == Palette.dark.surface)
 
-        let light = MacColorScheme(
+        let light = SystemColorScheme(
             MacAppearanceInput(appearanceName: "NSAppearanceNameAqua", accentColor: accent))
         #expect(light.environment.appearance == .light)
         #expect(light.palette.surface == Palette.light.surface)
 
-        let highContrast = MacColorScheme(
+        let highContrast = SystemColorScheme(
             MacAppearanceInput(
                 appearanceName: "NSAppearanceNameAccessibilityHighContrastDarkAqua",
                 accentColor: accent))
@@ -51,14 +51,14 @@ import Testing
     }
 
     @Test func theAccentColorIsThePalettesAccent() {
-        let blue = MacColorScheme(
+        let blue = SystemColorScheme(
             MacAppearanceInput(
                 appearanceName: "NSAppearanceNameAqua", accentColor: Color(0.0, 0.48, 1.0, 1)))
         #expect(blue.palette.primary == Color(0.0, 0.48, 1.0, 1))
         #expect(SemanticColor.accent.resolve(in: blue.palette) == Color(0.0, 0.48, 1.0, 1))
         #expect(blue.palette.onPrimary == Color(1, 1, 1, 1))
 
-        let yellow = MacColorScheme(
+        let yellow = SystemColorScheme(
             MacAppearanceInput(
                 appearanceName: "NSAppearanceNameDarkAqua", accentColor: Color(1.0, 0.8, 0.0, 1)))
         #expect(yellow.palette.primary == Color(1.0, 0.8, 0.0, 1))
@@ -66,7 +66,7 @@ import Testing
     }
 
     @Test func accessibilityDisplayOptionsReachTheEnvironment() {
-        let scheme = MacColorScheme(
+        let scheme = SystemColorScheme(
             MacAppearanceInput(
                 appearanceName: "NSAppearanceNameAqua", accentColor: Color(0, 0, 1, 1),
                 reducesMotion: true, reducesTransparency: true, increasesContrast: true))

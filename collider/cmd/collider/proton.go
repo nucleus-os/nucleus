@@ -80,9 +80,13 @@ func protonCommand() *cobra.Command {
 				return err
 			}
 			defer lease.Release()
+			var settings []winproton.Setting
+			if dpi != 0 {
+				settings = append(settings, winproton.DPI(dpi))
+			}
 			sandbox := winproton.Sandbox(lease.Path, filepath.Join(tree, "bin"))
 			sandbox = append(append(sandbox, gpu...), winproton.HostDisplay(display, os.Getenv("XAUTHORITY"))...)
-			sandbox = append(append(sandbox, winproton.Run(executable+".exe", false, dpi)...), arguments...)
+			sandbox = append(append(sandbox, winproton.Run(executable+".exe", false, settings)...), arguments...)
 			run := exec.CommandContext(cmd.Context(), "bwrap", sandbox...)
 			// Wine's own reports stay quiet unless WINEDEBUG asks for them.
 			winedebug, set := os.LookupEnv("WINEDEBUG")

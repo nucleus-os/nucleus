@@ -15,7 +15,7 @@ final class NucleusMacHost: PlatformAppHost {
     private let applicationDelegate: MacApplicationDelegate
     private var controllers: [SceneID: MacSceneController] = [:]
     private var nextOutputID: UInt64 = 1
-    private var colorScheme: MacColorScheme
+    private var colorScheme: SystemColorScheme
     private var appearanceObservation: NSKeyValueObservation?
     private var notificationObservers: [any NSObjectProtocol] = []
     let lifetime = ApplicationLifetime()
@@ -25,7 +25,7 @@ final class NucleusMacHost: PlatformAppHost {
         let application = NSApplication.shared
         application.setActivationPolicy(.regular)
         self.applicationDelegate = MacApplicationDelegate()
-        self.colorScheme = MacColorScheme(Self.currentAppearance(of: application))
+        self.colorScheme = SystemColorScheme(Self.currentAppearance(of: application))
 
         applicationDelegate.host = self
         application.delegate = applicationDelegate
@@ -146,7 +146,7 @@ final class NucleusMacHost: PlatformAppHost {
     }
 
     private func systemAppearanceDidChange() {
-        let scheme = MacColorScheme(Self.currentAppearance(of: NSApplication.shared))
+        let scheme = SystemColorScheme(Self.currentAppearance(of: NSApplication.shared))
         guard scheme != colorScheme else { return }
         colorScheme = scheme
         for controller in controllers.values { controller.apply(scheme) }

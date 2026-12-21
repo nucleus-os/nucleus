@@ -7,7 +7,7 @@ import NucleusDiagnostics
 import NucleusPresentation
 import NucleusUI
 import WindowsHostC
-import WindowsInput
+import WindowsTranslation
 import WindowsPresentation
 import WinSDK
 
@@ -60,6 +60,9 @@ import WinSDK
             LONG_PTR(Int(bitPattern: Unmanaged.passUnretained(self).toOpaque())))
         scene.setFrameRequestHandler { [weak self] in
             self?.requestFrame()
+        }
+        scene.onCursorChange = { [weak self] _ in
+            self?.showCursor()
         }
         window.orderFront()
         geometryDidChange()
@@ -130,6 +133,34 @@ import WinSDK
         Double(max(96, unsafe GetDpiForWindow(handle))) / 96
     }
 
+    // MARK: Appearance and cursor
+
+    func apply(_ colorScheme: SystemColorScheme) {
+        guard !isClosed else { return }
+        scene.uiContext.updateEnvironment(colorScheme.environment)
+        scene.palette = colorScheme.palette
+        unsafe WindowsSystemSettings.applyFrame(
+            handle, dark: colorScheme.environment.appearance == .dark)
+        requestFrame()
+    }
+
+    /// Show the cursor the hovered view wants while the pointer is over the
+    /// client area; Windows asks again with WM_SETCURSOR as it moves.
+    private func showCursor() {
+        var point = POINT()
+        var client = RECT()
+        guard unsafe GetCursorPos(&point), unsafe ScreenToClient(handle, &point),
+            unsafe GetClientRect(handle, &client), unsafe PtInRect(&client, point)
+        else { return }
+        setCursor()
+    }
+
+    private func setCursor() {
+        let resource = WindowsCursor.resource(scene.cursor)
+        let cursor = unsafe LoadCursorW(nil, UnsafePointer<WCHAR>(bitPattern: UInt(resource)))
+        _ = unsafe SetCursor(cursor)
+    }
+
     // MARK: Messages
 
     /// Handle one of the window's messages. Nil leaves it to Windows.
@@ -178,6 +209,14 @@ import WinSDK
         case WM_CLOSE:
             close()
             return 0
+        case WM_SETCURSOR:
+            // Over the frame Windows shows its own resize cursors.
+            guard Int32(truncatingIfNeeded: lParam & 0xFFFF) == HTCLIENT else { return nil }
+            setCursor()
+            return 1
+        case WM_SETTINGCHANGE, WM_THEMECHANGED, WM_SYSCOLORCHANGE:
+            host.systemSettingsDidChange()
+            return nil
         default:
             break
         }

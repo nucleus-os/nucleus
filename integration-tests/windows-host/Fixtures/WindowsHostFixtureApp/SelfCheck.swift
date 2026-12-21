@@ -10,6 +10,11 @@
 //   at the window's scale and nothing rendered while it was minimized.
 
 // - `--retained-check` holds a UI reply, then closes during GPU retirement.
+// - `--appearance-check` starts in a prefix whose user chose dark
+//   applications and an orange accent, passes when the scene shows both,
+//   and when it shows light after the user's choice changes.
+// - `--clipboard-check` copies text through the scene's pasteboard and
+//   reads it as Windows applications do, then reads what Windows wrote.
 
 import Foundation
 import Nucleus
@@ -97,6 +102,8 @@ final class SelfCheck {
         case press = "--press-check"
         case retained = "--retained-check"
         case presentation = "--presentation-check"
+        case appearance = "--appearance-check"
+        case clipboard = "--clipboard-check"
     }
 
     private enum Step {
@@ -111,6 +118,8 @@ final class SelfCheck {
         case restored(until: Int)
         case holding
         case resumed(UInt64)
+        /// Frames follow a change of the user's settings.
+        case restyled(until: Int)
         case finished
     }
 
@@ -188,6 +197,54 @@ final class SelfCheck {
                     }
                     Self.outstanding = false
                     report("--retained-check: passed")
+                }
+            }
+        case (.appearance, .settling) where frames == Self.settlingFrames:
+            // The lane's prefix holds Settings' orange, #FF8C00.
+            let orange = Color(r: 1, g: 140 / 255, b: 0, a: 1)
+            guard marker.effectiveAppearance == .dark, marker.effectivePalette.primary == orange
+            else {
+                Self.fail(
+                    "the scene shows \(marker.effectiveAppearance) with accent "
+                        + "\(marker.effectivePalette.primary), the user chose dark and orange")
+            }
+            Self.setUserSetting(
+                #"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"#,
+                "AppsUseLightTheme", 1)
+            // Windows tells every top-level window that a setting changed.
+            _ = "ImmersiveColorSet".withCString(encodedAs: UTF16.self) { area in
+                unsafe SendMessageW(
+                    Self.window, UINT(WM_SETTINGCHANGE), 0, LPARAM(Int(bitPattern: area)))
+            }
+            step = .restyled(until: frames + Self.followingFrames)
+        case (.appearance, .restyled(let until)) where frames >= until:
+            guard marker.effectiveAppearance == .light else {
+                Self.fail(
+                    "the scene stayed \(marker.effectiveAppearance) after the user chose light")
+            }
+            finish()
+        case (.clipboard, .settling) where frames == Self.settlingFrames:
+            step = .finished
+            let pasteboard = marker.uiContext.services.pasteboard
+            Task { @MainActor in
+                do {
+                    let written = "héllo\nwörld 🙂"
+                    try await pasteboard.writeString(written)
+                    guard let windows = Self.clipboardText(), windows == "héllo\r\nwörld 🙂" else {
+                        Self.fail(
+                            "Windows reads \(String(reflecting: Self.clipboardText())) after copying \(String(reflecting: written))"
+                        )
+                    }
+                    Self.setClipboardText("from windows\r\nline two")
+                    let read = try await pasteboard.readString()
+                    guard read == "from windows\nline two" else {
+                        Self.fail(
+                            "the pasteboard reads \(String(reflecting: read)) of what Windows copied"
+                        )
+                    }
+                    self.finish()
+                } catch {
+                    Self.fail("the pasteboard failed: \(error)")
                 }
             }
         case (.press, .settling) where frames == Self.settlingFrames:
@@ -283,6 +340,49 @@ final class SelfCheck {
         }
         let sent = unsafe SendInput(UINT(inputs.count), &inputs, Int32(MemoryLayout<INPUT>.size))
         guard sent == inputs.count else { Self.fail("SendInput failed: \(GetLastError())") }
+    }
+
+    /// The clipboard's text, as another Windows application reads it.
+    private static func clipboardText() -> String? {
+        guard OpenClipboard(nil) else { return nil }
+        defer { _ = CloseClipboard() }
+        // CF_UNICODETEXT.
+        guard let data = unsafe GetClipboardData(13), let locked = unsafe GlobalLock(data) else {
+            return nil
+        }
+        defer { _ = unsafe GlobalUnlock(data) }
+        return unsafe String(
+            decodingCString: locked.assumingMemoryBound(to: UInt16.self), as: UTF16.self)
+    }
+
+    /// Copy `text` as another Windows application copies it.
+    private static func setClipboardText(_ text: String) {
+        let units = Array(text.utf16) + [0]
+        let bytes = units.count * 2
+        guard let data = unsafe GlobalAlloc(UINT(GMEM_MOVEABLE), SIZE_T(bytes)),
+            let locked = unsafe GlobalLock(data)
+        else { fail("cannot allocate the clipboard's text") }
+        units.withUnsafeBytes { unsafe locked.copyMemory(from: $0.baseAddress!, byteCount: bytes) }
+        _ = unsafe GlobalUnlock(data)
+        guard OpenClipboard(nil) else { fail("cannot open the clipboard") }
+        defer { _ = CloseClipboard() }
+        guard EmptyClipboard(), unsafe SetClipboardData(13, data) != nil else {
+            fail("cannot copy: \(GetLastError())")
+        }
+    }
+
+    /// Set a DWORD of the user's registry, as Settings does.
+    private static func setUserSetting(_ key: String, _ name: String, _ value: DWORD) {
+        var value = value
+        let status = key.withCString(encodedAs: UTF16.self) { key in
+            name.withCString(encodedAs: UTF16.self) { name in
+                // HKEY_CURRENT_USER.
+                unsafe RegSetKeyValueW(
+                    HKEY(bitPattern: 0x8000_0001), key, name, DWORD(REG_DWORD), &value,
+                    DWORD(MemoryLayout<DWORD>.size))
+            }
+        }
+        guard status == ERROR_SUCCESS else { fail("cannot set \(name): \(status)") }
     }
 
     /// The fixture's one window.

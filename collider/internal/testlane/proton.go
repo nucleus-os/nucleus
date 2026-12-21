@@ -35,8 +35,8 @@ type ProtonLane struct {
 type ProtonRun struct {
 	Name string
 	Args []string
-	// DPI is the prefix's display DPI; 0 keeps Wine's 96.
-	DPI int `json:",omitempty"`
+	// Settings are the prefix's user settings the run starts with.
+	Settings []winproton.Setting `json:",omitempty"`
 }
 
 // Task runs the program once. Its key reads the program's tree, the runner
@@ -100,7 +100,7 @@ func (lane ProtonLane) Task() task.Task {
 				// The program's directory holds what it loads beside it.
 				args := append([]string{"--kill-after=10", strconv.Itoa(lane.Seconds), bwrap},
 					winproton.Sandbox(lease.Path, filepath.Join(tree, "bin"))...)
-				args = append(append(args, gpu...), winproton.Run(lane.Executable+".exe", true, run.DPI)...)
+				args = append(append(args, gpu...), winproton.Run(lane.Executable+".exe", true, run.Settings)...)
 				name := lane.Name + "." + run.Name
 				actions = append(actions, task.Action{
 					Name: name, After: previous, Class: task.Test,

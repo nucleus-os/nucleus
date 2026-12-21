@@ -7,19 +7,27 @@ import NucleusDiagnostics
 import NucleusUI
 import WindowsHostC
 import WindowsPresentation
+import WindowsTranslation
 import WinSDK
 
 @MainActor
-final class NucleusWindowsHost: PlatformAppHost {
+@safe final class NucleusWindowsHost: PlatformAppHost {
     let services: WindowsApplicationServices
     private var retiring: [UInt64: WindowsSceneController] = [:]
     private var started = false
     private var controllers: [SceneID: WindowsSceneController] = [:]
     private var nextOutputID: UInt64 = 1
+    private(set) var colorScheme: SystemColorScheme
+    /// Owns what the application writes to the clipboard.
+    private let clipboardOwner: HWND?
     let lifetime = ApplicationLifetime()
 
     init(services: WindowsApplicationServices) {
         self.services = services
+        colorScheme = SystemColorScheme(WindowsSystemSettings.appearance())
+        unsafe clipboardOwner = unsafe nucleus_windows_instance().flatMap {
+            unsafe WindowsClipboard.makeOwner($0)
+        }
     }
 
     // MARK: PlatformAppHost
@@ -36,7 +44,10 @@ final class NucleusWindowsHost: PlatformAppHost {
     func makeServices(
         for request: ScenePresentationRequest
     ) throws(PlatformAppHostError) -> UIHostServices {
-        services.makeServices(for: request)
+        let pasteboard: any PasteboardAdapter =
+            unsafe clipboardOwner.map { unsafe WindowsClipboard(owner: $0) }
+            ?? UnavailablePasteboardAdapter()
+        return services.makeServices(for: request, pasteboard: pasteboard)
     }
 
     func present(
@@ -54,6 +65,7 @@ final class NucleusWindowsHost: PlatformAppHost {
         let controller = try WindowsSceneController(
             host: self, request: request, scene: scene, window: window, outputID: outputID)
         controllers[request.id] = controller
+        controller.apply(colorScheme)
         scene.transition(to: .active)
         controller.show()
     }
@@ -96,6 +108,15 @@ final class NucleusWindowsHost: PlatformAppHost {
             _ = unsafe MsgWaitForMultipleObjectsEx(
                 2, &handles, INFINITE, DWORD(QS_ALLINPUT), DWORD(MWMO_INPUTAVAILABLE))
         }
+    }
+
+    /// Windows reports that a setting changed: every scene takes the
+    /// scheme the settings now give.
+    func systemSettingsDidChange() {
+        let scheme = SystemColorScheme(WindowsSystemSettings.appearance())
+        guard scheme != colorScheme else { return }
+        colorScheme = scheme
+        for controller in controllers.values { controller.apply(scheme) }
     }
 
     func sceneDidClose(_ controller: WindowsSceneController) {
