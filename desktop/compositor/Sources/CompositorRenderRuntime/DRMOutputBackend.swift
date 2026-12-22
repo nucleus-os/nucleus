@@ -310,37 +310,22 @@ package final class DRMOutputBackend: OutputBackend {
                     sequence: time.sequence, variableRefresh: flip.variableRefresh,
                     hardwareFlip: true, readyNs: flip.readyNs))
         }
-        runtime.onCursorFlipped = { [weak self] commit, outputID, time in
-            let commit = CursorCommitID(serial: commit)
-            guard let time else {
-                self?.presentationSink?.outputCursorDiscarded(commit, outputID: outputID)
-                return
-            }
+        runtime.onCursorFlipped = { [weak self] outputID, time in
+            // A flip without a usable time phases nothing and counts nowhere.
+            guard let time else { return }
             self?.presentationSink?.outputCursorPresented(
-                commit, outputID: outputID, presentationNs: time.timestampNs,
-                sequence: time.sequence)
+                outputID: outputID, presentationNs: time.timestampNs, sequence: time.sequence)
+        }
+        runtime.onCursorRefused = { [weak self] outputID in
+            self?.presentationSink?.outputCursorRefused(outputID: outputID)
         }
     }
 
-    package func showsCursorOnPlane(_ image: OutputCursor?, outputID: UInt64) -> Bool {
-        presenter?.showsCursorOnPlane(image, outputID: outputID) ?? false
-    }
-
-    package func commitCursor(
-        _ commit: CursorCommitID, showing image: OutputCursor?, outputID: UInt64
-    ) {
-        guard let presenter else {
-            presentationSink?.outputCursorDiscarded(commit, outputID: outputID)
-            return
-        }
-        presenter.commitCursor(commit.serial, showing: image, outputID: outputID) {
-            [weak self] isAccepted in
-            if isAccepted {
-                self?.presentationSink?.outputCursorSubmitted(commit, outputID: outputID)
-            } else {
-                self?.presentationSink?.outputCursorDiscarded(commit, outputID: outputID)
-            }
-        }
+    package func authorizeCursor(
+        _ cursor: OutputCursor?, expectedFrameNs: UInt64?, outputID: UInt64
+    ) -> Bool {
+        presenter?.authorizeCursor(cursor, expectedFrameNs: expectedFrameNs, outputID: outputID)
+            ?? true
     }
 
     package func scanoutTranche(outputID: UInt64) -> RenderDmabufScanoutTranche? {

@@ -857,9 +857,9 @@ second GPU drove no display. Every run judged correctness only.
 
 ## Cursor and presentation independence
 
-The compositor already [requests cursor-only updates](../../../desktop/compositor/Sources/CompositorWaylandRuntime/RenderBridge.swift)
-and [defers a busy plane to the flip](../../../desktop/compositor/Sources/RenderServerRuntime/Desktop.swift).
-Preserve both cases when ownership moves. Run the
+The desktop [authorizes each cursor](../../../desktop/compositor/Sources/CompositorServer/DisplayPlanes.swift)
+and the display [commits the plane by itself](../../../desktop/compositor/Sources/CompositorRendererLinux/PlaneCursor.swift),
+at the deadline of the next vblank or after a pending flip. Run the
 [responsiveness protocol](../../graphics/render-benchmarking.md#desktop-responsiveness)
 with idle content, during continuous composition, under GPU contention
 and while recording. Correlate input, authorized position, cursor-only or

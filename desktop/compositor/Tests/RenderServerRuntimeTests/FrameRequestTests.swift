@@ -450,10 +450,11 @@ private final class RequestScene {
         #expect(scene.locked(lock) == 0)
     }
 
-    /// A frame shows the cursor as it was when the desktop asked for it, so
-    /// one that moved before the reply still has to reach the screen.
+    /// A cursor that moves while a frame is on its way shows by itself at the
+    /// first deadline the display can make: after the frame's flip, or with
+    /// no frame to show, at once. The desktop's answers change none of it.
     @Test(arguments: [true, false])
-    func aCursorThatMovedBeforeTheReplyFollowsIt(frameChangesTheScene: Bool) throws {
+    func aCursorThatMovesDuringAFrameFollowsIt(frameChangesTheScene: Bool) throws {
         let scene = try RequestScene()
         let window = try scene.window(on: 1)
         scene.desktop.server.cursor.setImage(
@@ -464,26 +465,28 @@ private final class RequestScene {
         scene.backend.holdReports(on: 1)
         _ = scene.commit(window, changingScene: frameChangesTheScene)
         try scene.compose()
+        let frameFlip = scene.backend.nextFlipNs()
         for x in [500.0, 600.0] { scene.movePointer(toX: x, y: 300) }
-        #expect(scene.backend.cursorCommits.count == shown)
-        scene.release(first: 1)
         if frameChangesTheScene {
-            // The accepted frame holds the output until it flips.
+            // The frame holds the CRTC until it flips.
+            scene.backend.advance(toNanoseconds: try #require(frameFlip))
             #expect(scene.backend.cursorCommits.count == shown)
-            try scene.flip()
-            scene.release(first: 1)
         } else {
             #expect(scene.backend.replies[1]?.result == .unchanged)
         }
-        #expect(scene.backend.cursorCommits.count == shown + 1)
+        try scene.flip()
         #expect(scene.backend.cursorCommits.last?.cursor?.x == 600)
+        #expect(scene.backend.planeCursor(outputID: 1)?.x == 600)
+        if frameChangesTheScene { #expect(scene.backend.cursorCommits.count == shown + 1) }
+        let commits = scene.backend.cursorCommits.count
         scene.release()
         scene.settle()
-        #expect(scene.backend.cursorCommits.count == shown + 1)
+        #expect(scene.backend.cursorCommits.count == commits)
     }
 
-    /// A frame the output could not take shows no cursor either, so the
-    /// plane shows it without waiting for the frame's credit.
+    /// A frame the output could not take holds nothing back: the plane shows
+    /// the cursor without waiting for the frame's credit, and the frame that
+    /// follows shows it where it is.
     @Test func theCursorOfABlockedFrameCommitsAlone() throws {
         let scene = try RequestScene()
         scene.desktop.server.cursor.setImage(
@@ -494,16 +497,17 @@ private final class RequestScene {
         scene.backend.interruptNextFrame[1] = .blocked
         scene.changeScene()
         scene.desktop.armFrames()
-        // The frame that is due carries the cursor.
         scene.movePointer(toX: 500, y: 300)
         #expect(scene.backend.cursorCommits.count == shown)
         try scene.compose()
         #expect(scene.backend.replies[1]?.result == .blocked)
+        try scene.flip()
         #expect(scene.backend.cursorCommits.count == shown + 1)
         #expect(scene.backend.cursorCommits.last?.cursor?.x == 500)
         scene.backend.returnCredit(1)
         scene.settle()
         #expect(scene.backend.cursorCommits.count == shown + 1)
+        #expect(scene.backend.planeCursor(outputID: 1)?.x == 500)
         #expect(try scene.clock(1).acknowledgedRevision == scene.desktop.store.revision)
     }
 

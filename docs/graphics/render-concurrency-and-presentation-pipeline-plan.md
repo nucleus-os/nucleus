@@ -121,8 +121,10 @@ Scanout                                             Read A     Read A     Retire
 ```
 
 The GPU can finish B while the display still reads A. The display owner
-can commit A before its rendering finishes when the display can wait on
-the supplied fence. Kernel acceptance obliges the owner to keep A alive.
+waits for A's fence itself and commits A once it signals, so a commit of
+the cursor plane alone is never held behind the GPU, and gives the fence
+the vblank A aims at as its deadline. Kernel acceptance obliges the owner
+to keep A alive.
 The page flip confirms when A actually appears. The flip to B ends A's
 scanout use on that output. If a capture still reads A, its completion
 must arrive before the buffer can be reused. Direct scanout can skip
@@ -480,7 +482,8 @@ Each of the compositor's DRM display devices lives on [a thread of its own](../a
 from bring-up to shutdown. One device holding its frame holds up none of
 another's. It commits frames and cursors, takes the page
 flips, applies modesets and disables its outputs there. It sleeps on the
-device itself, so [no other thread passes its events on](native-render-qualification.md#reactor-resume-after-idle).
+device itself and the fences of the frames it waits to commit, so
+[no other thread passes its events on](native-render-qualification.md#reactor-resume-after-idle).
 The main actor's reactor registers neither the device nor a fence. A frame
 goes from the renderer to the display and its answer back without the
 desktop. The desktop asks for one commit per output at a time and knows

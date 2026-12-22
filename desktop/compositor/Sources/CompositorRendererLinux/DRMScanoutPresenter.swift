@@ -88,7 +88,7 @@ struct AttachedOutput {
     enum Pipeline {
         /// Takes a commit.
         case idle
-        /// A frame or a commit of the cursor plane is on its way.
+        /// A frame is on its way.
         case asked
         /// Took a commit, whose flip is next.
         case flying
@@ -266,10 +266,12 @@ struct PresentedDisplay {
     /// A frame that was replied to as accepted flipped. Without a time the
     /// frame counts as discarded.
     package var onOutputFlipped: (@MainActor (ScanoutFlip) -> Void)?
-    /// A commit of the cursor plane alone flipped, named as it was asked for.
-    /// Without a time nothing tells when it showed.
-    package var onCursorFlipped:
-        (@MainActor (_ commit: UInt64, _ outputID: UInt64, ScanoutFlip.Time?) -> Void)?
+    /// A commit of the cursor plane alone flipped. Without a time nothing
+    /// tells when it showed.
+    package var onCursorFlipped: (@MainActor (_ outputID: UInt64, ScanoutFlip.Time?) -> Void)?
+    /// The cursor plane refused the image the desktop authorized, which only
+    /// a frame shows from now on.
+    package var onCursorRefused: (@MainActor (_ outputID: UInt64) -> Void)?
     /// A display device came, changed or went without udev saying so first,
     /// as one that stops answering does: the outputs need reconciling.
     package var onDevicesChanged: (@MainActor () -> Void)?
@@ -365,10 +367,15 @@ struct PresentedDisplay {
             land(flip.outputID, flip.outputGeneration)
             onOutputFlipped?(flip)
             onOutputReady?(flip.outputID, flip.outputGeneration)
-        case .cursorFlipped(let commit, let outputID, let generation, let time):
-            land(outputID, generation)
-            onCursorFlipped?(commit, outputID, time)
-            onOutputReady?(outputID, generation)
+        case .cursorFlipped(let outputID, let generation, let time):
+            guard outputs[outputID]?.generation == generation else { return }
+            onCursorFlipped?(outputID, time)
+        case .cursorRefused(let outputID, let generation, let image):
+            guard outputs[outputID]?.generation == generation else { return }
+            if let authorization = outputs[outputID]?.cursor.refusePlane(image) {
+                tell(authorization, outputID: outputID, generation: generation)
+            }
+            onCursorRefused?(outputID)
         case .captureTaken(let capture, let outputID):
             if outputs[outputID]?.capture == capture { outputs[outputID]?.capture = nil }
         case .lost:
@@ -397,13 +404,20 @@ struct PresentedDisplay {
         colorAdjustment: OutputColorAdjustment, cursor: OutputCursor?, scanout: ScanoutCandidate?,
         reply: @escaping @MainActor (OutputRenderResult) -> Void
     ) {
-        guard let output = outputs[id], output.generation == generation else {
+        guard outputs[id]?.generation == generation else {
             adopt(publication)
             reply(OutputRenderResult(outcome: .failed(.unavailable)))
             return
         }
+        let takesFrame =
+            state.admitsPresentation && outputs[id]?.isStale == false
+            && outputs[id]?.pipeline == .idle
+        // The frame's cursor is the newest the desktop authorized, which the
+        // display hears before the frame.
+        authorizeCursor(cursor, expectedFrameNs: nil, withFrame: takesFrame, outputID: id)
+        guard let output = outputs[id] else { preconditionFailure("the output went away") }
         let decision = ScanoutDecision(linkLimit: output.linkLimit)
-        guard state.admitsPresentation, !output.isStale, output.pipeline == .idle else {
+        guard takesFrame else {
             // After a commit, its flip says that the output is ready.
             if output.pipeline == .asked { outputs[id]?.refusedFrame = true }
             adopt(publication)
@@ -416,22 +430,27 @@ struct PresentedDisplay {
         let plan = output.cursor.plan(cursor)
         let preference = output.refreshPreference
         outputs[id]?.pipeline = .asked
+        outputs[id]?.cursor.ask(plan)
         outputs[id]?.clientLayouts.adjust(colorAdjustment)
         let answer = OwedAnswer(
             answers,
             unanswered: FrameAnswer(
                 result: OutputRenderResult(outcome: .failed(.unavailable), decision: decision))
         ) { [weak self] answer in
+            var authorization: CursorAuthorization?
             let isReady =
                 self?.settle(id, generation, isAccepted: answer.accepted != nil) { output in
+                    output.cursor.settle(plan, accepted: answer.accepted != nil)
                     if let accepted = answer.accepted {
-                        output.cursor.accept(plan)
                         output.noteVariableRefresh(
                             accepted.drivesVariableRefresh, under: preference)
-                    } else if answer.rejectsCursorPlane {
-                        output.cursor.rejectPlane(of: plan)
+                    } else if let refused = answer.refusedCursor {
+                        authorization = output.cursor.refusePlane(refused)
                     }
                 } ?? false
+            if let authorization {
+                self?.tell(authorization, outputID: id, generation: generation)
+            }
             reply(answer.result)
             if isReady { self?.onOutputReady?(id, generation) }
         }
@@ -439,13 +458,11 @@ struct PresentedDisplay {
             request: ScanoutFrameRequest(
                 outputID: id, generation: generation, requestID: requestID,
                 cursor: CursorComposition(previous: output.cursor.composed, image: plan.composed),
-                wantsPresent: output.cursor.needsPresent(of: cursor) || output.capture != nil,
+                wantsPresent: output.cursor.changesImage(plan) || output.capture != nil,
                 candidate: scanout),
             publication: publication, colorAdjustment: colorAdjustment,
             commit: FrameCommit(
-                cursor: plan,
-                takesCursorFromImage: output.cursor.composed != nil && plan.isOnPlane,
-                clientFillsOutput: scanout?.clientFillsOutput ?? false),
+                cursor: plan, clientFillsOutput: scanout?.clientFillsOutput ?? false),
             decision: decision, copiesFrames: display(of: id).copiesFrames,
             renderer: renderer(at: drawing).owner, display: display(of: id).display,
             answer: answer
@@ -473,44 +490,38 @@ struct PresentedDisplay {
 
     // MARK: - Cursor
 
-    /// Whether `outputID` can show `image` by its hardware plane alone.
-    package func showsCursorOnPlane(_ image: OutputCursor?, outputID: UInt64) -> Bool {
-        outputs[outputID]?.cursor.canCommitPlaneAlone(image) ?? false
+    /// Authorize `outputID` to show `image` from now on; nil hides it. Its
+    /// display shows it on the cursor plane by itself, at the first vblank it
+    /// can make. A move can ride a frame presenting at `expectedFrameNs`.
+    /// Returns whether only a frame shows the cursor: the plane does not take
+    /// it, or the frame holds a cursor that has to go.
+    package func authorizeCursor(
+        _ image: OutputCursor?, expectedFrameNs: UInt64?, outputID: UInt64
+    ) -> Bool {
+        authorizeCursor(
+            image, expectedFrameNs: expectedFrameNs, withFrame: false, outputID: outputID)
+        return outputs[outputID]?.cursor.needsFrame ?? true
     }
 
-    /// Commit `outputID`'s cursor plane alone, showing `image`; its flip names
-    /// `commit`. `reply` runs once with whether the display took it: before
-    /// this returns where the output takes no such commit now.
-    package func commitCursor(
-        _ commit: UInt64, showing image: OutputCursor?, outputID: UInt64,
-        reply: @escaping @MainActor (_ isAccepted: Bool) -> Void
+    /// Authorize `image` on `outputID`, as a move or with a frame asked for
+    /// with it.
+    private func authorizeCursor(
+        _ image: OutputCursor?, expectedFrameNs: UInt64?, withFrame: Bool, outputID: UInt64
     ) {
-        guard state.admitsPresentation, let output = outputs[outputID], !output.isStale,
-            output.pipeline == .idle, output.cursor.canCommitPlaneAlone(image)
-        else {
-            reply(false)
-            return
-        }
-        let generation = output.generation
-        let plan = image.map(CursorPlan.plane) ?? .hidden
-        outputs[outputID]?.pipeline = .asked
-        let owed = OwedAnswer(answers, unanswered: CursorAnswer.refused(rejectsPlane: false)) {
-            [weak self] answer in
-            let isAccepted = answer == .accepted
-            let isReady =
-                self?.settle(outputID, generation, isAccepted: isAccepted) { output in
-                    if isAccepted { output.cursor.accept(plan) }
-                    if answer == .refused(rejectsPlane: true) {
-                        output.cursor.rejectPlane(of: plan)
-                    }
-                } ?? false
-            reply(isAccepted)
-            if isReady { self?.onOutputReady?(outputID, generation) }
-        }
+        guard let generation = outputs[outputID]?.generation,
+            let authorization = outputs[outputID]?.cursor.authorize(
+                image, expectedFrameNs: expectedFrameNs, withFrame: withFrame)
+        else { return }
+        tell(authorization, outputID: outputID, generation: generation)
+    }
+
+    /// Have the display of `outputID`'s binding `generation` take
+    /// `authorization`.
+    private func tell(
+        _ authorization: CursorAuthorization, outputID: UInt64, generation: UInt64
+    ) {
         display(of: outputID).display.post {
-            owed.give(
-                $0.commitCursor(
-                    commit, showing: image, outputID: outputID, generation: generation))
+            $0.authorize(authorization, outputID: outputID, generation: generation)
         }
     }
 

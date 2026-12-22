@@ -104,13 +104,24 @@ package final class VirtualOutputBackend: OutputBackend {
         enum Commit {
             case frame(submissionID: UInt64)
             /// The cursor plane alone.
-            case cursor(CursorCommitID)
+            case cursor
         }
         var commit: Commit
         var targetNs: UInt64
         var readyNs: UInt64
         var presentationNs: UInt64
         var variableRefresh: Bool
+    }
+
+    /// A frame the output took while its cursor plane's flip was pending,
+    /// which commits once that flip lands, as a DRM display's waits for its
+    /// CRTC.
+    private struct WaitingFrame {
+        var submissionID: UInt64
+        var targetNs: UInt64
+        var readyNs: UInt64
+        /// The cursor the frame was asked with.
+        var cursor: CursorPlan
     }
 
     /// A commit of the cursor plane alone.
@@ -140,10 +151,16 @@ package final class VirtualOutputBackend: OutputBackend {
         var blockedRequest: FrameRequestID?
         /// The commit awaiting its flip.
         var inFlight: Flight?
+        /// The frame that commits once the cursor plane's flip lands.
+        var waiting: WaitingFrame?
         /// The latest flip.
         var lastFlipNs: UInt64?
-        /// The cursor the last commit shows, in its frame or on its plane.
-        var presentedCursor: OutputCursor?
+        /// What the desktop knows of the cursor, as a DRM presenter keeps it.
+        var cursor: CursorPresentation
+        /// The cursor plane, as a DRM display arbitrates it.
+        var plane = PlaneCursor()
+        /// When the plane commits alone next; nil where nothing is due.
+        var cursorCommitNs: UInt64?
         /// The color adjustment the last frame shows.
         var presentedAdjustment = OutputColorAdjustment()
         var sequence: UInt64 = 0
@@ -413,16 +430,17 @@ package final class VirtualOutputBackend: OutputBackend {
             guard let output = attached.removeValue(forKey: id) else { continue }
             applied.remove(id)
             presenter?.detach(id)
-            switch output.inFlight?.commit {
-            case .frame(let submissionID):
+            var unflipped: [UInt64] = []
+            if case .frame(let submissionID) = output.inFlight?.commit {
+                unflipped.append(submissionID)
+            }
+            if let waiting = output.waiting { unflipped.append(waiting.submissionID) }
+            for submissionID in unflipped {
                 report(on: id) {
                     $0.outputPresentationDiscarded(
                         outputID: id, outputGeneration: output.generation,
                         submissionID: submissionID)
                 }
-            case .cursor(let commit):
-                report(on: id) { $0.outputCursorDiscarded(commit, outputID: id) }
-            case nil: break
             }
         }
         return .complete
@@ -461,8 +479,12 @@ package final class VirtualOutputBackend: OutputBackend {
             publish?()
             outputGeneration &+= 1
             modesets[output.id, default: 0] += 1
+            // A virtual cursor plane takes an image of any size.
+            let plane = declared[output.id]?.cursorPlane == true
             attached[output.id] = Attached(
-                output: output, attachment: attachment, generation: outputGeneration)
+                output: output, attachment: attachment, generation: outputGeneration,
+                cursor: CursorPresentation(
+                    planeSize: plane ? CursorPlaneSize(width: .max, height: .max) : nil))
         }
     }
 
@@ -537,7 +559,17 @@ package final class VirtualOutputBackend: OutputBackend {
 
     package func releaseSceneBaseline() { presenter?.renderer.releaseSceneBaseline() }
 
+    /// Answer `request`. The display hears the frame's cursor first, and its
+    /// cursor plane commits nothing alone before it hears the frame.
     private func reply(to request: OutputFrameRequest) -> OutputFrameReply {
+        let id = request.outputID
+        let reply = compose(request)
+        if attached[id]?.waiting == nil { attached[id]?.plane.frameAnswered() }
+        scheduleCursor(id)
+        return reply
+    }
+
+    private func compose(_ request: OutputFrameRequest) -> OutputFrameReply {
         func reply(
             _ result: OutputFrameReply.Result, copies: RenderTakenCopies? = nil
         ) -> OutputFrameReply {
@@ -546,13 +578,19 @@ package final class VirtualOutputBackend: OutputBackend {
         let id = request.outputID
         let scene = request.publication.scene
         presenter?.renderer.adopt(request.publication)
-        guard applied.contains(id), var output = attached[id],
-            output.generation == request.outputGeneration
+        guard applied.contains(id), attached[id]?.generation == request.outputGeneration
         else { return reply(.failed(.unavailable)) }
+        // The frame's cursor is the newest the desktop authorized.
+        authorize(request.cursor, expectedFrameNs: nil, withFrame: true, on: id)
+        guard var output = attached[id] else { preconditionFailure("the output went away") }
         output.blockedRequest = nil
         let interruption = interruptNextFrame.removeValue(forKey: id)
         if case .blocked = interruption { output.creditWithheld = true }
-        guard output.inFlight == nil, !output.creditWithheld else {
+        // A frame waits for a flip of the cursor plane alone.
+        let cursorFlipPending = if case .cursor = output.inFlight?.commit { true } else { false }
+        guard output.inFlight == nil || cursorFlipPending, output.waiting == nil,
+            !output.creditWithheld
+        else {
             output.blockedRequest = request.id
             attached[id] = output
             return reply(.blocked)
@@ -568,15 +606,13 @@ package final class VirtualOutputBackend: OutputBackend {
         var copies: RenderTakenCopies?
         var measuredCostNs: UInt64 = 0
         var compiled: UInt64 = 0
-        let cursorChanged = request.cursor != output.presentedCursor
+        // A cursor on its plane changes without changing the pixels below.
+        let cursorPlan = output.cursor.plan(request.cursor)
         if let presenter {
             let start = DesktopTimeSource.monotonicNowNs()
-            // A cursor on its plane changes without changing the pixels below.
-            let onPlane = hasCursorPlane(id)
-            if onPlane, cursorChanged { presenter.forcePresent(outputID: id) }
             presenter.renderer.setColorAdjustment(request.colorAdjustment, outputID: id)
             let frame = presenter.renderOutput(
-                id, adopted: request.publication, cursor: onPlane ? nil : request.cursor)
+                id, adopted: request.publication, cursor: cursorPlan.composed)
             copies = frame.report.copies.map { RenderTakenCopies($0) }
             switch frame.report.outcome {
             case .submitted: break
@@ -594,7 +630,8 @@ package final class VirtualOutputBackend: OutputBackend {
         } else {
             guard
                 output.presentedRevision != scene.revision || scene.lockComposition != nil
-                    || output.presentedLockGeneration != scene.lockGeneration || cursorChanged
+                    || output.presentedLockGeneration != scene.lockGeneration
+                    || output.cursor.changesImage(cursorPlan)
                     || output.presentedAdjustment != request.colorAdjustment
             else { return reply(.unchanged) }
             let attachment = output.attachment
@@ -612,12 +649,24 @@ package final class VirtualOutputBackend: OutputBackend {
         }
         let submissionID = nextSubmissionID
         nextSubmissionID &+= 1
-        output.inFlight = flight(
-            of: output, submissionID: submissionID, targetNs: request.targetNs,
-            measuredCostNs: measuredCostNs)
+        let readyNs =
+            nowNs &+ (declared[id]?.compositionCostNs ?? 0) &+ measuredCostNs
+        if cursorFlipPending {
+            output.waiting = WaitingFrame(
+                submissionID: submissionID, targetNs: request.targetNs, readyNs: readyNs,
+                cursor: cursorPlan)
+        } else {
+            output.inFlight = frameFlight(
+                of: output, submissionID: submissionID, targetNs: request.targetNs,
+                readyNs: readyNs)
+            // The commit carries the newest cursor the plane can show, as a
+            // DRM display's does.
+            output.plane.committed(output.plane.plan(for: cursorPlan))
+        }
         output.presentedRevision = scene.revision
         output.presentedLockGeneration = scene.lockGeneration
-        output.presentedCursor = request.cursor
+        output.cursor.settle(cursorPlan, accepted: true)
+        output.cursorCommitNs = nil
         output.presentedAdjustment = request.colorAdjustment
         attached[id] = output
         return reply(
@@ -631,33 +680,73 @@ package final class VirtualOutputBackend: OutputBackend {
 
     // MARK: Display planes
 
-    private func hasCursorPlane(_ outputID: UInt64) -> Bool {
-        attached[outputID] != nil && declared[outputID]?.cursorPlane == true
+    /// What `outputID`'s cursor plane shows once its last commit flips: in a
+    /// frame's commit or alone. Nil where it shows none.
+    package func planeCursor(outputID: UInt64) -> OutputCursor? {
+        attached[outputID]?.plane.shown
     }
 
-    package func showsCursorOnPlane(_ image: OutputCursor?, outputID: UInt64) -> Bool {
-        hasCursorPlane(outputID)
+    package func authorizeCursor(
+        _ cursor: OutputCursor?, expectedFrameNs: UInt64?, outputID: UInt64
+    ) -> Bool {
+        authorize(cursor, expectedFrameNs: expectedFrameNs, withFrame: false, on: outputID)
+        scheduleCursor(outputID)
+        return attached[outputID]?.cursor.needsFrame ?? true
     }
 
-    package func commitCursor(
-        _ commit: CursorCommitID, showing image: OutputCursor?, outputID: UInt64
+    /// Authorize `cursor` on `outputID`, as a move or with a frame asked for
+    /// with it, as a DRM presenter tells its display.
+    private func authorize(
+        _ cursor: OutputCursor?, expectedFrameNs: UInt64?, withFrame: Bool, on outputID: UInt64
     ) {
-        guard !refusingCursorCommits.contains(outputID), hasCursorPlane(outputID),
-            applied.contains(outputID),
-            var output = attached[outputID], output.inFlight == nil
-        else {
-            report(on: outputID) { $0.outputCursorDiscarded(commit, outputID: outputID) }
+        guard var output = attached[outputID],
+            let authorization = output.cursor.authorize(
+                cursor, expectedFrameNs: expectedFrameNs, withFrame: withFrame)
+        else { return }
+        output.plane.authorize(authorization, nowNs: nowNs, refreshNs: output.periodNs)
+        attached[outputID] = output
+    }
+
+    /// Settle when `outputID`'s cursor plane next commits alone, and commit it
+    /// if that is now: as a DRM display does, at the deadline of the first
+    /// vblank it can make while no commit is in flight.
+    private func scheduleCursor(_ outputID: UInt64) {
+        guard var output = attached[outputID] else { return }
+        output.cursorCommitNs = nil
+        if applied.contains(outputID), output.inFlight == nil, output.plane.due != nil {
+            output.cursorCommitNs = output.plane.commitNs(
+                nowNs: nowNs, lastFlipNs: output.lastFlipNs, refreshNs: output.periodNs,
+                variableRefresh: adaptiveSyncEnabled(outputID: outputID))
+        }
+        attached[outputID] = output
+        if let commitNs = output.cursorCommitNs, commitNs <= nowNs { commitCursor(outputID) }
+    }
+
+    /// Commit `outputID`'s cursor plane alone, or have it refuse the image.
+    private func commitCursor(_ outputID: UInt64) {
+        guard var output = attached[outputID] else { return }
+        output.cursorCommitNs = nil
+        attached[outputID] = output
+        guard let plan = output.plane.due, output.inFlight == nil else { return }
+        if refusingCursorCommits.contains(outputID), let image = plan.image {
+            output.plane.refuse(plan)
+            if let authorization = output.cursor.refusePlane(image.generation) {
+                output.plane.authorize(authorization, nowNs: nowNs, refreshNs: output.periodNs)
+            }
+            attached[outputID] = output
+            report(on: outputID) { $0.outputCursorRefused(outputID: outputID) }
             return
         }
-        let presentationNs = nextVblank(of: output, after: nowNs)
+        let variableRefresh = adaptiveSyncEnabled(outputID: outputID)
+        let presentationNs = cursorPresentationNs(of: output, committedAt: nowNs)
         output.inFlight = Flight(
-            commit: .cursor(commit), targetNs: presentationNs, readyNs: nowNs,
-            presentationNs: presentationNs, variableRefresh: false)
-        output.presentedCursor = image
+            commit: .cursor, targetNs: presentationNs, readyNs: nowNs,
+            presentationNs: presentationNs, variableRefresh: variableRefresh)
+        output.plane.committed(plan)
         attached[outputID] = output
         cursorCommits.append(
-            CursorCommit(outputID: outputID, commitNs: nowNs, presentationNs: nil, cursor: image))
-        report(on: outputID) { $0.outputCursorSubmitted(commit, outputID: outputID) }
+            CursorCommit(
+                outputID: outputID, commitNs: nowNs, presentationNs: nil, cursor: plan.image))
     }
 
     /// A virtual output has no plane to scan a client buffer out on.
@@ -675,14 +764,12 @@ package final class VirtualOutputBackend: OutputBackend {
         return phase &+ ((nanoseconds - phase) / period &+ 1) &* period
     }
 
-    /// Where a frame composed now on `output` flips: the first vblank after
-    /// it is ready, or under variable refresh as soon as it is ready and a
-    /// refresh after the last flip.
-    private func flight(
-        of output: Attached, submissionID: UInt64, targetNs: UInt64, measuredCostNs: UInt64 = 0
+    /// Where a frame committed on `output` and ready at `readyNs` flips: the
+    /// first vblank after that, or under variable refresh then and a refresh
+    /// after the last flip.
+    private func frameFlight(
+        of output: Attached, submissionID: UInt64, targetNs: UInt64, readyNs: UInt64
     ) -> Flight {
-        let declared = self.declared[output.output.id]
-        let readyNs = nowNs &+ (declared?.compositionCostNs ?? 0) &+ measuredCostNs
         let variableRefresh = adaptiveSyncEnabled(outputID: output.output.id)
         let presentationNs: UInt64
         if variableRefresh {
@@ -696,55 +783,107 @@ package final class VirtualOutputBackend: OutputBackend {
             presentationNs: presentationNs, variableRefresh: variableRefresh)
     }
 
-    /// When the next commit in flight flips, among `outputIDs` (nil: every
-    /// output).
+    /// When the next commit flips, among `outputIDs` (nil: every output): one
+    /// in flight, or the cursor plane's that its display is due to make.
     package func nextFlipNs(outputIDs: Set<UInt64>? = nil) -> UInt64? {
         attached.compactMap { id, output in
             guard outputIDs?.contains(id) ?? true else { return nil }
-            return output.inFlight?.presentationNs
+            if let flight = output.inFlight { return flight.presentationNs }
+            return output.cursorCommitNs.map { cursorPresentationNs(of: output, committedAt: $0) }
         }.min()
     }
 
-    /// Advance the backend's time to `nanoseconds`, flipping every commit
-    /// whose vblank it reaches, at that vblank, earliest first.
-    package func advance(toNanoseconds nanoseconds: UInt64) {
-        presenter?.releaseCompletedWork()
-        while let (id, flip) = attached.compactMap({ id, output -> (UInt64, Flight)? in
-            guard let flight = output.inFlight, flight.presentationNs <= nanoseconds else {
+    /// Where a commit of `output`'s cursor plane alone made at `commitNs`
+    /// flips: at the first vblank after it, or at variable refresh once it
+    /// reaches the panel, the commit margin later, and a refresh after the
+    /// last flip.
+    private func cursorPresentationNs(of output: Attached, committedAt commitNs: UInt64) -> UInt64 {
+        guard adaptiveSyncEnabled(outputID: output.output.id) else {
+            return nextVblank(of: output, after: commitNs)
+        }
+        let reached = commitNs &+ PlaneCursor.commitMarginNs
+        return max(reached, output.lastFlipNs.map { $0 &+ output.periodNs } ?? reached)
+    }
+
+    /// What happens next on an output as time advances.
+    private enum Event {
+        case flip(Flight)
+        case cursorCommit
+    }
+
+    /// The earliest event by `nanoseconds`, on any output: a flip at it, a
+    /// commit of the cursor plane only before it. A frame asked for at the
+    /// plane's deadline reaches the display first, as one composed before it
+    /// does.
+    private func nextEvent(upTo nanoseconds: UInt64) -> (UInt64, UInt64, Event)? {
+        attached.compactMap { id, output -> (UInt64, UInt64, Event)? in
+            if let flight = output.inFlight {
+                return flight.presentationNs <= nanoseconds
+                    ? (id, flight.presentationNs, .flip(flight)) : nil
+            }
+            guard let commitNs = output.cursorCommitNs, commitNs < nanoseconds else {
                 return nil
             }
-            return (id, flight)
-        }).min(by: { $0.1.presentationNs < $1.1.presentationNs }) {
-            time.advance(toNanoseconds: flip.presentationNs)
-            guard var output = attached[id] else { continue }
-            output.inFlight = nil
-            output.lastFlipNs = flip.presentationNs
-            output.sequence &+= 1
-            attached[id] = output
-            switch flip.commit {
-            case .frame(let submissionID):
-                let presentation = OutputPresentation(
-                    outputID: id, outputGeneration: output.generation,
-                    submissionID: submissionID, presentationNs: flip.presentationNs,
-                    sequence: output.sequence, variableRefresh: flip.variableRefresh,
-                    hardwareFlip: false, readyNs: flip.readyNs)
-                report(on: id) { $0.outputPresented(presentation) }
-            case .cursor(let commit):
-                if let index = cursorCommits.lastIndex(where: {
-                    $0.outputID == id && $0.presentationNs == nil
-                }) {
-                    cursorCommits[index].presentationNs = flip.presentationNs
-                }
-                let sequence = output.sequence
-                report(on: id) {
-                    $0.outputCursorPresented(
-                        commit, outputID: id, presentationNs: flip.presentationNs,
-                        sequence: sequence)
-                }
+            return (id, commitNs, .cursorCommit)
+        }.min(by: { $0.1 < $1.1 })
+    }
+
+    /// Advance the backend's time to `nanoseconds`, flipping every commit
+    /// whose vblank it reaches, at that vblank, and committing every cursor
+    /// plane due by then, earliest first.
+    package func advance(toNanoseconds nanoseconds: UInt64) {
+        presenter?.releaseCompletedWork()
+        while let (id, eventNs, event) = nextEvent(upTo: nanoseconds) {
+            time.advance(toNanoseconds: eventNs)
+            switch event {
+            case .flip(let flip): land(flip, on: id)
+            case .cursorCommit: commitCursor(id)
             }
-            reportReady(id)
         }
         time.advance(toNanoseconds: nanoseconds)
+    }
+
+    /// `flip` on `id` reached its vblank.
+    private func land(_ flip: Flight, on id: UInt64) {
+        guard var output = attached[id] else { return }
+        output.inFlight = nil
+        output.lastFlipNs = flip.presentationNs
+        output.sequence &+= 1
+        attached[id] = output
+        let sequence = output.sequence
+        switch flip.commit {
+        case .frame(let submissionID):
+            let presentation = OutputPresentation(
+                outputID: id, outputGeneration: output.generation,
+                submissionID: submissionID, presentationNs: flip.presentationNs,
+                sequence: sequence, variableRefresh: flip.variableRefresh,
+                hardwareFlip: false, readyNs: flip.readyNs)
+            report(on: id) { $0.outputPresented(presentation) }
+        case .cursor:
+            if let index = cursorCommits.lastIndex(where: {
+                $0.outputID == id && $0.presentationNs == nil
+            }) {
+                cursorCommits[index].presentationNs = flip.presentationNs
+            }
+            report(on: id) {
+                $0.outputCursorPresented(
+                    outputID: id, presentationNs: flip.presentationNs, sequence: sequence)
+            }
+            commitWaitingFrame(on: id)
+        }
+        reportReady(id)
+        scheduleCursor(id)
+    }
+
+    /// Commit the frame `id` took during its cursor plane's flip, now that the
+    /// flip landed, with the newest cursor the plane can show.
+    private func commitWaitingFrame(on id: UInt64) {
+        guard var output = attached[id], let waiting = output.waiting.take() else { return }
+        output.inFlight = frameFlight(
+            of: output, submissionID: waiting.submissionID, targetNs: waiting.targetNs,
+            readyNs: max(waiting.readyNs, nowNs))
+        output.plane.committed(output.plane.plan(for: waiting.cursor))
+        attached[id] = output
     }
 
     /// Follow real time: advance to `CLOCK_MONOTONIC` now.

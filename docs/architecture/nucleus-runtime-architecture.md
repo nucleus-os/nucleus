@@ -659,9 +659,10 @@ An output that could not take a frame says when it can. That can happen
 while the reply that it could not is on its way. The [output backend](../../desktop/compositor/Sources/CompositorRenderRuntime/OutputReadiness.swift)
 keeps it until then and reports it once, after the reply.
 
-The desktop asks for no cursor commit while a frame of that output is on
-its way, because the frame was drawn for the cursor it carries. The display
-holds the buffers of an accepted frame and reports the flip with the
+The display commits a frame once its fence signaled and the CRTC is free,
+and waits for both itself, so a GPU still drawing holds back no commit of
+the cursor plane. The display holds the buffers of an accepted frame and
+reports the flip with the
 frame's submission, its acceptance and the moment its fences signaled. The
 renderer and the desktop may hear of either late, so each message names the
 binding it was made for. The display refuses a frame drawn for a replaced
@@ -810,13 +811,33 @@ replaces it. A refused composition already drew its own, so they fail.
 Each display gets one [cursor image](../../desktop/compositor/Sources/CompositorServer/DisplayPlanes.swift)
 in output pixels. Project the hot spot with that display's scale and
 clip the image at its edges. Lock and unlock revoke the previous
-client's cursor binding and outstanding image read. A hardware plane
-can carry a pointer move independently. Otherwise the
+client's cursor binding and outstanding image read.
+
+The desktop decides what the pointer looks like and where it is, under its
+locks, constraints and hiding, and authorizes each output's display to
+show it. The display
+[arbitrates the cursor plane](../../desktop/compositor/Sources/CompositorRendererLinux/PlaneCursor.swift)
+and shows nothing the desktop did not authorize. A frame committed for a
+vblank carries the newest authorized cursor, whatever cursor it was asked
+with, unless its image holds one. Otherwise the plane commits alone at the
+commit deadline of the earliest vblank it could make once the cursor was
+due and its last flip had landed, and a pending flip holds it until the
+flip lands. That vblank does not move while the plane waits, so a display
+thread that wakes past the deadline commits at once, for the next vblank.
+A frame that makes that vblank reaches
+the display before the deadline. Where the plane would commit at once,
+with no vblank grid or at variable refresh, it waits for a frame on its
+way, at most a refresh: one asked for with the cursor, or for a move one
+the desktop expects. A new image or hiding the pointer waits for no frame.
+A flip of the plane alone moves the output's vblank grid and acknowledges
+no scene damage, client presentation or copy.
+
+Where the plane cannot take the image, or refused it, the
 [output pass](../../backends/skia/Sources/Renderer/render/FrameDriver.swift)
-repairs both cursor bounds and blends the image before color conversion.
-The desktop remembers the cursor each display last accepted. When a reply
-or flip frees the display, a cursor that differs from it commits at once
-or rides the frame that is due. The retained scene stays
+repairs both cursor bounds and blends the image before color conversion,
+and the desktop asks for frames until the image holds the cursor it
+authorized. Image generations never repeat, so a refused image never
+returns to the plane. The retained scene stays
 cursor-free. A capture that includes the pointer takes the latched image
 once and freezes it with the copy.
 Composition and capture draw the pointer from one

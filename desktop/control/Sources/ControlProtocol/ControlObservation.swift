@@ -140,7 +140,7 @@ package struct ControlDisplayPath: Codable, Equatable, Sendable {
     package var acceptedDirect: UInt64 = 0
     package var presented: UInt64 = 0
     package var presentedDirect: UInt64 = 0
-    package var cursorAccepted: UInt64 = 0
+    /// Flips of the cursor plane alone, which the display commits by itself.
     package var cursorPresented: UInt64 = 0
     package var displayed: ControlPlane?
     package var recent: [String] = []

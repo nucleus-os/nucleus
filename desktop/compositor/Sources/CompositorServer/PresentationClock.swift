@@ -27,14 +27,6 @@ package struct FrameRequestID: Hashable, Sendable {
     package init(serial: UInt64) { self.serial = serial }
 }
 
-/// Names one commit of a cursor plane alone, as `FrameRequestID` names a
-/// frame: the desktop issues each once, across every output and binding.
-package struct CursorCommitID: Hashable, Sendable {
-    package let serial: UInt64
-
-    package init(serial: UInt64) { self.serial = serial }
-}
-
 /// One output's frame clock: when its next frame presents, and when the
 /// compositor must start composing it to make that presentation.
 ///
@@ -100,14 +92,13 @@ package struct FrameTiming: Sendable, Equatable {
 /// Every time is an argument, on `CLOCK_MONOTONIC`, so the clock behaves
 /// identically under a session's time and a test's stepped time.
 package struct PresentationClock: Sendable {
-    /// What the output's pipeline holds between a commit and its flip. KMS
-    /// takes one commit per CRTC in flight.
-    package enum Flight: Sendable, Equatable {
-        /// A composed frame and when it was composed.
-        case frame(serial: UInt64, timing: FrameTiming)
-        /// The cursor plane alone, from when it was asked for: the pipeline
-        /// takes no frame before the output answered.
-        case cursor(CursorCommitID)
+    /// A composed frame between its commit and its flip. KMS takes one
+    /// commit per CRTC in flight. The display moves the cursor plane alone
+    /// on its own, between frames.
+    package struct Flight: Sendable, Equatable {
+        package let serial: UInt64
+        /// When it was composed.
+        package let timing: FrameTiming
     }
 
     /// The time between a frame's commit and the vblank it must catch,
@@ -285,10 +276,9 @@ package struct PresentationClock: Sendable {
         if composing != nil { return nowNs }
         if let armed { return armed.tickNs }
         var notBefore = nowNs
-        switch flight {
-        case .frame(_, let timing): notBefore = max(nowNs, timing.targetNs)
-        case .cursor: break
-        case nil:
+        if let flight {
+            notBefore = max(nowNs, flight.timing.targetNs)
+        } else {
             let presenting = lastFlipNs != nil && !followsIdle(nowNs)
             guard presenting || !demand.isEmpty || timerNs != nil else { return nil }
         }
@@ -415,7 +405,7 @@ package struct PresentationClock: Sendable {
         composing = nil
         acknowledgedRevision = revision
         submittedSerial &+= 1
-        flight = .frame(serial: submittedSerial, timing: timing)
+        flight = Flight(serial: submittedSerial, timing: timing)
         return true
     }
 
@@ -502,8 +492,7 @@ package struct PresentationClock: Sendable {
 
     /// Whether the commit in flight is the frame composed for `request`.
     package func awaitsFlip(of request: FrameRequestID) -> Bool {
-        guard case .frame(_, let timing) = flight else { return false }
-        return timing.request == request
+        flight?.timing.request == request
     }
 
     /// The frame committed for `request` presented at `presentationNs`.
@@ -514,9 +503,9 @@ package struct PresentationClock: Sendable {
     package mutating func presented(
         _ request: FrameRequestID, atNs presentationNs: UInt64, readyNs: UInt64?, nowNs: UInt64
     ) -> FrameTiming? {
-        guard case .frame(let serial, var timing) = flight, timing.request == request else {
-            return nil
-        }
+        guard let flying = flight, flying.timing.request == request else { return nil }
+        let serial = flying.serial
+        var timing = flying.timing
         let targetNs = timing.targetNs
         let scheduledNs = timing.scheduledNs
         timing.readyNs = readyNs
@@ -585,7 +574,7 @@ package struct PresentationClock: Sendable {
     /// The frame committed for `request` flipped without a usable timestamp:
     /// the grid keeps its phase, and the frame's content is composed again.
     package mutating func discarded(_ request: FrameRequestID, nowNs: UInt64) {
-        guard case .frame(_, let timing) = flight, timing.request == request else { return }
+        guard flight?.timing.request == request else { return }
         flight = nil
         acknowledgedRevision = nil
         self.request(.surfaceDamage, nowNs: nowNs)
@@ -593,32 +582,21 @@ package struct PresentationClock: Sendable {
 
     // MARK: The cursor
 
-    /// Whether the cursor plane can commit alone now: the pipeline is free,
-    /// and no frame is due before the next vblank to carry the cursor.
-    package func admitsCursorCommit(nowNs: UInt64) -> Bool {
-        guard !suspended, flight == nil, composing == nil else { return false }
-        return armed.map { $0.tickNs > nowNs &+ refreshNs } ?? true
+    /// When a frame presents that the output composes now, or has armed to
+    /// start within a refresh; nil where none is that close. A move of the
+    /// cursor alone can ride it rather than flip by itself first.
+    package func imminentFrameNs(nowNs: UInt64) -> UInt64? {
+        guard !suspended else { return nil }
+        if let composing { return composing.targetNs }
+        guard let armed, armed.tickNs <= nowNs &+ refreshNs else { return nil }
+        return armed.targetNs
     }
 
-    /// The output was asked to commit the cursor plane alone.
-    package mutating func cursorAsked(_ commit: CursorCommitID) { flight = .cursor(commit) }
-
-    /// The cursor commit flipped at `presentationNs`. A commit the clock
-    /// abandoned settles nothing.
-    package mutating func cursorPresented(
-        _ commit: CursorCommitID, atNs presentationNs: UInt64, nowNs: UInt64
-    ) {
-        guard flight == .cursor(commit) else { return }
-        flight = nil
+    /// The display flipped its cursor plane alone at `presentationNs`, which
+    /// phases the grid as a frame's flip does.
+    package mutating func cursorPresented(atNs presentationNs: UInt64) {
+        guard presentationNs > lastFlipNs ?? 0 else { return }
         lastFlipNs = presentationNs
-        arm(nowNs: nowNs)
-    }
-
-    /// Nothing shows the cursor commit, so a frame carries the cursor.
-    package mutating func cursorDiscarded(_ commit: CursorCommitID, nowNs: UInt64) {
-        guard flight == .cursor(commit) else { return }
-        flight = nil
-        request(.cursor, nowNs: nowNs)
     }
 
     // MARK: Suspension

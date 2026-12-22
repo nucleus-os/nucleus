@@ -169,9 +169,12 @@ verification below.
    Preserve the [device rules](architecture/nucleus-runtime-architecture.md#devices-and-seats)
    and keep the [physical cases](desktop/compositor/compositor-hardware-qualification.md#gpu-placement)
    open until hardware runs them.
-9. Complete desktop concurrency Phase 5. Phase 4 bounds input
-   acquisition. Qualify the cursor plane independently of frame recording
-   and repeat the software fallback checks.
+9. Complete desktop concurrency Phase 5. The display arbitrates the
+   cursor plane and commits frames once their fences signal, so the
+   pointer moves while the renderer or the desktop stands still. Hold a
+   fence on the GPU, replay the fallback with a lock between publication
+   and commit, and measure input to flip and the variable-refresh fold on
+   the physical seat.
 10. Complete render concurrency Phases 4 through 7 in order.
     - Open Phase 4 with Swift Vulkan Phase 5 on the copy into a display
       without a GPU.

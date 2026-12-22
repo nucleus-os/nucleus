@@ -45,12 +45,9 @@ package final class Display {
     package var name: String { state.name }
     /// When the output presents and when its next frame is composed.
     package var clock: PresentationClock
-    /// The cursor the output last accepted, in a frame or on its cursor plane
-    /// alone.
+    /// The newest cursor the desktop authorized the output to show, on its
+    /// plane or in a frame; nil hides it.
     package var cursor: OutputCursor?
-    /// The latest commit of the cursor plane alone asked of the output, until
-    /// it took it.
-    private var askedCursor: (commit: CursorCommitID, image: OutputCursor?)?
     /// The gamma ramp a client controls the output with, which every frame
     /// carries; nil without one.
     package private(set) var gammaRamp: OutputGammaRamp?
@@ -65,19 +62,6 @@ package final class Display {
     /// repaint deadline.
     package func requestRedraw(_ reasons: RedrawReasons) {
         clock.request(reasons, nowNs: now())
-    }
-
-    /// The output is asked to show `image` on its cursor plane alone.
-    func cursorAsked(_ commit: CursorCommitID, for image: OutputCursor?) {
-        askedCursor = (commit, image)
-        clock.cursorAsked(commit)
-    }
-
-    /// The output took `commit`, whose flip follows.
-    package func cursorSubmitted(_ commit: CursorCommitID) {
-        guard let asked = askedCursor, asked.commit == commit else { return }
-        askedCursor = nil
-        cursor = asked.image
     }
 
     /// Show the output through `ramp` from its next frame, which this asks

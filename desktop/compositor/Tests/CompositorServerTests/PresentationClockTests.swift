@@ -26,7 +26,7 @@ extension PresentationClock {
     }
 
     fileprivate mutating func presented(atNs: UInt64, readyNs: UInt64?, nowNs: UInt64) {
-        guard case .frame(_, let timing) = flight else { return }
+        guard let timing = flight?.timing else { return }
         presented(timing.request, atNs: atNs, readyNs: readyNs, nowNs: nowNs)
     }
 }
@@ -515,61 +515,41 @@ extension PresentationClock {
         #expect(clock.nextTickNs! >= Self.flip + 150_000_000)
     }
 
-    @Test func theCursorCommitsAtOnceOnAnIdleOutput() {
+    /// A move of the cursor alone can ride a frame the output composes, or one
+    /// armed to start within a refresh.
+    @Test func aFrameDueWithinARefreshIsImminent() throws {
         var clock = Self.clock()
-        #expect(clock.admitsCursorCommit(nowNs: Self.flip + 2_000_000))
-        let commit = CursorCommitID(serial: 1)
-        clock.cursorAsked(commit)
-        // The next commit waits for the cursor's flip.
-        #expect(!clock.admitsCursorCommit(nowNs: Self.flip + 3_000_000))
-        clock.cursorPresented(
-            commit, atNs: Self.flip + Self.refresh, nowNs: Self.flip + Self.refresh)
-        #expect(clock.admitsCursorCommit(nowNs: Self.flip + Self.refresh))
+        let now = Self.flip + 2_000_000
+        #expect(clock.imminentFrameNs(nowNs: now) == nil)
+        clock.request(.surfaceDamage, nowNs: now)
+        let vblank = Self.flip + Self.refresh
+        #expect(clock.imminentFrameNs(nowNs: now) == vblank)
+        #expect(clock.tick(nowNs: try #require(clock.nextTickNs)) == vblank)
+        #expect(clock.imminentFrameNs(nowNs: vblank - Self.margin) == vblank)
         clock.suspend()
-        #expect(!clock.admitsCursorCommit(nowNs: Self.flip + Self.refresh))
+        #expect(clock.imminentFrameNs(nowNs: vblank - Self.margin) == nil)
     }
 
-    @Test func aRefusedCursorCommitLeavesTheCursorToAFrame() {
+    /// A frame armed for a timer far ahead is no reason for the cursor to
+    /// wait.
+    @Test func aTimerFarAheadIsNotImminent() {
         var clock = Self.clock()
-        let commit = CursorCommitID(serial: 1)
-        clock.cursorAsked(commit)
-        #expect(clock.nextTickNs == nil)
-        clock.cursorDiscarded(commit, nowNs: Self.flip + 3_000_000)
+        clock.wake(atNs: Self.flip + 150_000_000, nowNs: Self.flip)
+        #expect(clock.imminentFrameNs(nowNs: Self.flip + 2_000_000) == nil)
+    }
+
+    /// The display's flip of its cursor plane alone phases the grid as a
+    /// frame's does; an older one changes nothing.
+    @Test func aCursorFlipPhasesTheGrid() {
+        var clock = Self.clock()
+        let cursorFlip = Self.flip + 3 * Self.refresh
+        clock.cursorPresented(atNs: cursorFlip)
+        #expect(clock.lastFlipNs == cursorFlip)
+        clock.cursorPresented(atNs: Self.flip + Self.refresh)
+        #expect(clock.lastFlipNs == cursorFlip)
         #expect(clock.flight == nil)
-        #expect(clock.demand == .cursor)
-        #expect(clock.nextTickNs == Self.flip + Self.refresh - Self.margin)
-    }
-
-    /// A commit the clock gave up, as across a VT switch, can still be
-    /// answered once another is in flight.
-    @Test func anAnswerToAnAbandonedCursorCommitSettlesNothing() {
-        var clock = Self.clock()
-        let abandoned = CursorCommitID(serial: 1)
-        let current = CursorCommitID(serial: 2)
-        clock.cursorAsked(current)
-        clock.cursorDiscarded(abandoned, nowNs: Self.flip + 3_000_000)
-        clock.cursorPresented(
-            abandoned, atNs: Self.flip + Self.refresh, nowNs: Self.flip + Self.refresh)
-        #expect(clock.flight == .cursor(current))
-        #expect(clock.lastFlipNs == Self.flip)
-        #expect(clock.demand.isEmpty)
-    }
-
-    @Test func aFrameDueBeforeTheNextVblankCarriesTheCursor() {
-        var clock = Self.clock()
-        clock.request(.surfaceDamage, nowNs: Self.flip + 2_000_000)
-        #expect(!clock.admitsCursorCommit(nowNs: Self.flip + 3_000_000))
-    }
-
-    @Test func aCursorFlipDelaysAFrameArmedDuringIt() {
-        var clock = Self.clock()
-        let commit = CursorCommitID(serial: 1)
-        clock.cursorAsked(commit)
-        clock.request(.surfaceDamage, nowNs: Self.flip + 3_000_000)
-        #expect(clock.nextTickNs == nil)
-        clock.cursorPresented(
-            commit, atNs: Self.flip + Self.refresh, nowNs: Self.flip + Self.refresh)
-        #expect(clock.nextTickNs == Self.flip + 2 * Self.refresh - Self.margin)
+        clock.request(.surfaceDamage, nowNs: cursorFlip + 2_000_000)
+        #expect(clock.nextTickNs == cursorFlip + Self.refresh - Self.margin)
     }
 
     /// A capture of an output with nothing new to show waits for no deadline.

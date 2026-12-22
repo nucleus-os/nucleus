@@ -50,7 +50,6 @@ package final class Desktop<Backend: OutputBackend> {
         let targetNs: UInt64
         let revision: UInt64
         let latched: LatchedFrame
-        let cursor: OutputCursor?
         let clientDriven: Bool
     }
     private var pendingFrames: [FrameRequestID: PendingFrame] = [:]
@@ -306,11 +305,14 @@ package final class Desktop<Backend: OutputBackend> {
             updateCursor(on: display)
             return
         }
+        // The frame carries the cursor as it is now, which the backend
+        // authorizes before it starts.
         let cursor = server.outputCursor(on: outputID)
+        display.cursor = cursor
         pendingFrames[id] = PendingFrame(
             outputID: outputID, outputGeneration: generation, targetNs: targetNs,
             revision: publication.scene.revision, latched: wayland.latchFrame(outputID: outputID),
-            cursor: cursor, clientDriven: display.clock.composingClientUpdate)
+            clientDriven: display.clock.composingClientUpdate)
         backend.render(
             OutputFrameRequest(
                 id: id, outputID: outputID, outputGeneration: generation, targetNs: targetNs,
@@ -361,7 +363,6 @@ extension Desktop: OutputPresentationSink {
             if let display,
                 display.clock.unchanged(reply.request, revision: frame.revision, nowNs: nowNs)
             {
-                display.cursor = frame.cursor
                 wayland.noteUnchanged(frame.latched, targetNs: frame.targetNs)
                 observation.noteUnchanged(outputID: outputID)
             } else {
@@ -425,7 +426,6 @@ extension Desktop: OutputPresentationSink {
                 reply.request, revision: frame.revision, acceptedNs: submission.acceptedNs,
                 compiledPipelines: submission.compiledPipelines)
         {
-            display.cursor = frame.cursor
             frameDemand.didSubmit(display)
             observation.noteSubmitted(
                 submission, decision: reply.decision, hdr: display.state.color.hdr != nil)
@@ -470,7 +470,6 @@ extension Desktop: OutputPresentationSink {
             frameDemand.didPresent(
                 display, presentationNs: presentation.presentationNs,
                 targetNs: timing?.targetNs)
-            updateCursor(on: display)
         }
         // Under variable refresh the mode's rate is the panel's fastest.
         let refreshNs = UInt32(truncatingIfNeeded: display?.clock.refreshNs ?? 16_666_666)
@@ -506,7 +505,6 @@ extension Desktop: OutputPresentationSink {
             // The flip itself completed, but its timestamp was unusable: the
             // grid keeps its phase and the frame composes again.
             display.clock.discarded(request, nowNs: backend.time.nowNs)
-            updateCursor(on: display)
         }
         if Trace.enabled {
             let zone = Trace.beginZone("desktop.discard")
@@ -522,33 +520,23 @@ extension Desktop: OutputPresentationSink {
             submissionID: submissionID)
     }
 
-    package func outputCursorSubmitted(_ commit: CursorCommitID, outputID: UInt64) {
-        observation.noteCursorSubmitted(outputID: outputID)
-        server.layout.display(id: outputID)?.cursorSubmitted(commit)
-    }
-
-    package func outputCursorPresented(
-        _ commit: CursorCommitID, outputID: UInt64, presentationNs: UInt64, sequence: UInt64
-    ) {
+    package func outputCursorPresented(outputID: UInt64, presentationNs: UInt64, sequence: UInt64) {
+        // A retirement waits for every flip of the outputs it disables.
         outputs.retryDraining()
         guard let display = server.layout.display(id: outputID) else { return }
         observation.noteCursorPresented(
             outputID: outputID, sequence: sequence, presentationNs: presentationNs)
-        display.clock.cursorPresented(
-            commit, atNs: presentationNs, nowNs: backend.time.nowNs)
+        display.clock.cursorPresented(atNs: presentationNs)
         wayland.noteCursorPresented(outputID: outputID)
+    }
+
+    package func outputCursorRefused(outputID: UInt64) {
+        guard let display = server.layout.display(id: outputID) else { return }
         updateCursor(on: display)
     }
 
-    package func outputCursorDiscarded(_ commit: CursorCommitID, outputID: UInt64) {
-        outputs.retryDraining()
-        server.layout.display(id: outputID)?.clock.cursorDiscarded(
-            commit, nowNs: backend.time.nowNs)
-    }
-
-    /// A flip or a reply can leave `display`'s pipeline free: the cursor that
-    /// changed while it was busy commits now, unless a frame due before the
-    /// next vblank carries it.
+    /// A reply can leave `display`'s frames holding a cursor other than the
+    /// one authorized, or the plane can refuse it: a frame shows it then.
     private func updateCursor(on display: Display) {
         guard !outputs.changing.contains(display.id) else { return }
         server.updateCursor(on: display)

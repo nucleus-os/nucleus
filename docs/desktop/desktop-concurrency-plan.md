@@ -2,7 +2,8 @@
 
 Status: active. The [ownership audit](../architecture/system-architecture-qualification.md#post-split-sdk-audit) is complete.
 Phases 1 through 4 and [client isolation](../graphics/render-benchmarking.md#client-isolation-and-frame-timing)
-are complete. Phase 5 is next. Preserve the [baseline](desktop-handoff-qualification.md)
+are complete. Phase 5 is in progress: the display arbitrates the cursor
+plane, and its open gate items remain. Preserve the [baseline](desktop-handoff-qualification.md)
 and extend the handoff checks with each migration.
 The [execution order](../README.md#compositor-responsiveness-and-display-correctness)
 interleaves this plan with rendering. Complete
@@ -304,6 +305,50 @@ input to cursor flip separately from visible movement on the
 [physical seat](compositor/compositor-hardware-qualification.md). Replay
 the [cursor storage and fallback cases](compositor/compositor-hardware-qualification.md#presentation-failure-cases)
 with a lock between publication and commit.
+
+**Achieved.** The desktop decides the pointer and
+[authorizes each output's cursor](../../desktop/compositor/Sources/CompositorServer/DisplayPlanes.swift);
+the main thread is the interaction actor. The display
+[arbitrates the plane](../../desktop/compositor/Sources/CompositorRendererLinux/PlaneCursor.swift)
+on its own thread and shows nothing the desktop did not authorize. It
+commits a frame once the frame's fence signaled and the CRTC is free, and
+waits for both itself, so a frame the GPU still draws holds back no cursor
+commit. A frame committed for a vblank carries the newest authorized
+cursor unless its image holds one. Otherwise the plane commits alone at
+the next vblank's commit deadline, once for each vblank with the newest
+position, and a pending flip holds it until the flip lands. Where it would
+commit at once, without a vblank grid or at variable refresh, it waits at
+most a refresh for a frame on its way: one asked for with the cursor, or
+for a move the frame the desktop expects next. A new image and hiding wait
+for no frame. A refused image goes to composition and never returns to the
+plane. A cursor-only flip moves the output's vblank grid and acknowledges
+nothing else. The bounded fold at variable refresh keeps what the
+desktop's clock did before, where a frame due before the next vblank
+carried the cursor.
+
+**Gate evidence.** On the test seat's virtual displays, with the renderer
+thread stopped and the panels' next frames waiting for it, each of five
+pointer moves flipped the cursor plane alone once. With the desktop
+stopped after a move, the plane showed at most that move, and the motion
+during the stop showed once the desktop went on. The GPU lane held the
+renderer while each of three authorized moves flipped the plane once, and
+the newest position committed without a duplicate once it went on. Unit
+tests cover the commit deadline, a late wake, the newest cursor in a
+frame, refusal, the bounded fold at variable refresh and a frame asked for
+with the cursor. The session test first caught a display that never
+committed: it aimed at the vblank reachable from each wake, so a wake a
+little past the deadline aimed a refresh further every time. The full
+session lane then caught a frame left waiting twice in some two hundred
+tests, as a window that never stopped animating and a presentation never
+reported: the display asked whether the frame's fence had signaled once
+to commit and again to sleep on it, and a fence that signaled between the
+two was never watched. It now sleeps on the fence it found unsignaled.
+
+**Open.** A fence held on the GPU, which needs a sync file the test
+controls on the test seat. The replay of cursor storage and fallback with
+a lock between publication and commit. Input to cursor flip on the
+physical seat, and the variable-refresh comparison of immediate motion
+with the bounded fold, which decides whether the fold stays.
 
 ## Phase 6 — Prove cancellation, revocation and shutdown
 

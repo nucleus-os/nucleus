@@ -166,10 +166,9 @@ struct ScanoutDrawing: Sendable {
 /// What the commit of a frame shows besides it, settled when the frame was
 /// asked for.
 struct FrameCommit: Sendable {
+    /// The cursor the frame was asked with. Where its image holds none, the
+    /// commit shows the newest the desktop authorized instead.
     let cursor: CursorPlan
-    /// The image on the screen holds a cursor that this commit moves to the
-    /// plane.
-    let takesCursorFromImage: Bool
     /// One client's window fills the output, whose cadence variable refresh
     /// follows.
     let clientFillsOutput: Bool
@@ -185,9 +184,9 @@ enum ScanoutAnswer: Sendable {
 struct ScanoutRefusal: Sendable {
     /// One of a closed set, none of which names a client.
     let reason: String
-    /// The cursor's plane does not take its image, so the next frame has to
-    /// hold it.
-    var rejectsCursorPlane = false
+    /// The generation of the image the cursor's plane does not take, so the
+    /// next frame has to hold it.
+    var refusedCursor: UInt64?
 }
 
 /// A commit the kernel accepted.
@@ -202,21 +201,16 @@ struct AcceptedScanout: Sendable {
     let drivesVariableRefresh: Bool
 }
 
-/// The display's answer to a commit of a cursor plane alone.
-enum CursorAnswer: Sendable, Equatable {
-    case accepted
-    case refused(rejectsPlane: Bool)
-}
-
 /// What the display says without being asked.
 enum DisplayReport: Sendable {
     /// A frame it accepted is on the screen.
     case flipped(ScanoutFlip)
-    /// A commit of the cursor plane alone, named as it was asked for, is on
-    /// the screen. The time is nil when the kernel reported none a
-    /// presentation can carry.
-    case cursorFlipped(
-        commit: UInt64, outputID: UInt64, generation: UInt64, time: ScanoutFlip.Time?)
+    /// A commit of the cursor plane alone is on the screen. The time is nil
+    /// when the kernel reported none a presentation can carry.
+    case cursorFlipped(outputID: UInt64, generation: UInt64, time: ScanoutFlip.Time?)
+    /// The cursor plane does not take the authorized image of generation
+    /// `image`, which a frame has to hold.
+    case cursorRefused(outputID: UInt64, generation: UInt64, image: UInt64)
     /// A frame carries the capture, or it came to nothing. No later frame is
     /// for it.
     case captureTaken(capture: UInt64, outputID: UInt64)
@@ -247,7 +241,7 @@ package struct ScanoutFlip: Sendable {
     /// When the GPU finished a composed frame; nil for a client's buffer, or
     /// where its fence tells no time.
     package let renderCompleteNs: UInt64?
-    /// When the frame could flip: once committed and, because the commit
-    /// waits for its fence, once drawn.
+    /// When the frame could flip: once committed, which waits for it to be
+    /// drawn.
     package var readyNs: UInt64 { max(acceptedNs, renderCompleteNs ?? 0) }
 }

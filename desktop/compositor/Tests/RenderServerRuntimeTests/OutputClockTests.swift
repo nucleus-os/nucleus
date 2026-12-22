@@ -384,15 +384,22 @@ private func onGrid(_ ns: UInt64, period: UInt64, phase: UInt64) -> Bool {
         #expect(try clocks.display(1).clock.isIdle)
     }
 
-    @Test func pointerMotionOnAnIdleOutputCommitsTheCursorPlaneAtOnce() throws {
+    /// Motion on an idle output commits the cursor plane alone at the commit
+    /// deadline of the next vblank, without a frame.
+    @Test func pointerMotionCommitsTheCursorPlaneAtTheNextDeadline() throws {
         let clocks = try Clocks([
             VirtualOutputBackend.Output(id: 1, pixelWidth: 1920, pixelHeight: 1080)
         ])
+        let phase = try #require(clocks.display(1).clock.lastFlipNs)
         clocks.backend.advance(toNanoseconds: clocks.backend.nowNs + 4_000_000)
-        let movedAt = clocks.backend.nowNs
         clocks.movePointer(toX: 400, y: 300)
+        #expect(clocks.backend.cursorCommits.isEmpty)
+        let vblank = try #require(clocks.backend.nextFlipNs())
+        #expect(onGrid(vblank, period: refresh60, phase: phase))
+        clocks.backend.advance(toNanoseconds: vblank)
         let commit = try #require(clocks.backend.cursorCommits.last)
-        #expect(commit.commitNs == movedAt)
+        #expect(commit.commitNs == vblank - margin)
+        #expect(commit.presentationNs == vblank)
         #expect(commit.cursor?.x == 400 && commit.cursor?.y == 300)
         // No frame was composed for it.
         #expect(try clocks.display(1).clock.nextTickNs == nil)
@@ -405,7 +412,6 @@ private func onGrid(_ ns: UInt64, period: UInt64, phase: UInt64) -> Bool {
         let observation = clocks.fixture.desktop.observation
         observation.subscription = ControlWatch(framesPerSecond: 1)
         let path = try #require(observation.path(for: 1))
-        let accepted = clocks.backend.cursorCommits.count
         let before = observation.controlFrames.first?.presentedFrames ?? 0
         clocks.movePointer(toX: 400, y: 300)
         let flipNs = try #require(clocks.backend.nextFlipNs())
@@ -413,74 +419,111 @@ private func onGrid(_ ns: UInt64, period: UInt64, phase: UInt64) -> Bool {
         let frames = try #require(observation.controlFrames.first)
         let cursor = try #require(observation.path(for: 1))
         #expect(cursor.presented == path.presented)
-        // A second motion can be committed as the first flip completes.
-        #expect(
-            cursor.cursorAccepted - path.cursorAccepted
-                == UInt64(clocks.backend.cursorCommits.count - accepted))
         #expect(cursor.cursorPresented == path.cursorPresented + 1)
         #expect(frames.presentedFrames == before + 1)
         #expect(frames.latest?.presentationNanoseconds == flipNs)
         #expect(frames.latest?.composition == nil)
+        #expect(try clocks.display(1).clock.lastFlipNs == flipNs)
         let presented = observation.takeEvents().filter { $0.kind == .framePresented }
         #expect(presented.map(\.presentation?.presentationNanoseconds) == [flipNs])
     }
 
-    @Test func motionDuringAFlipCommitsTheNewestPositionWhenItLandsOncePerRefresh() throws {
+    /// Motion before the deadline commits only the newest position; motion
+    /// during the flip commits at the next deadline, once a refresh.
+    @Test func eachVblankShowsTheNewestPositionOnce() throws {
         let clocks = try Clocks([
             VirtualOutputBackend.Output(id: 1, pixelWidth: 1920, pixelHeight: 1080)
         ])
         clocks.movePointer(toX: 100, y: 100)
-        #expect(clocks.backend.cursorCommits.count == 1)
         let flipNs = try #require(clocks.backend.nextFlipNs())
-        // Three motions while the cursor flip is pending.
         for step in 1...3 {
             clocks.backend.advance(toNanoseconds: clocks.backend.nowNs + 1_000_000)
             clocks.movePointer(toX: 100 + Double(step) * 10, y: 100)
         }
+        clocks.backend.advance(toNanoseconds: flipNs - margin / 2)
+        #expect(clocks.backend.cursorCommits.map(\.cursor?.x) == [130])
+        #expect(clocks.backend.cursorCommits.first?.commitNs == flipNs - margin)
+        // Motion while the commit awaits its flip waits for the next deadline.
+        clocks.movePointer(toX: 140, y: 100)
+        clocks.movePointer(toX: 150, y: 100)
+        clocks.backend.advance(toNanoseconds: flipNs + refresh60 - margin - 1)
         #expect(clocks.backend.cursorCommits.count == 1)
-        clocks.backend.advance(toNanoseconds: flipNs)
+        clocks.backend.advance(toNanoseconds: flipNs + refresh60)
         let commits = clocks.backend.cursorCommits
-        #expect(commits.count == 2)
-        #expect(commits.last?.commitNs == flipNs)
-        #expect(commits.last?.cursor?.x == 130)
-        #expect(commits[0].presentationNs == flipNs)
+        #expect(commits.map(\.cursor?.x) == [130, 150])
+        #expect(commits.map(\.presentationNs) == [flipNs, flipNs + refresh60])
+        #expect(try clocks.display(1).clock.nextTickNs == nil)
     }
 
-    /// The output answers a cursor commit when it gets to it. Until then the
-    /// desktop neither asks again nor composes, and a refusal leaves the
-    /// cursor, as it is by then, to a frame.
-    @Test(arguments: [true, false])
-    func aCursorCommitIsAnsweredLater(refused: Bool) throws {
+    /// A frame committed before the deadline carries the newest cursor, so
+    /// the plane makes no commit of its own and the frame no extra one.
+    @Test func aFrameBeforeTheDeadlineCarriesTheCursor() throws {
         let clocks = try Clocks([
             VirtualOutputBackend.Output(id: 1, pixelWidth: 1920, pixelHeight: 1080)
         ])
         let display = try clocks.display(1)
-        let shown = display.cursor
-        let before = try #require(clocks.fixture.desktop.observation.path(for: 1))
-        if refused { clocks.backend.refusingCursorCommits = [1] }
-        clocks.backend.holdReports(on: 1)
+        try clocks.damage(1)
         clocks.movePointer(toX: 400, y: 300)
+        let presented = display.clock.presentedSerial
+        let flipNs = try clocks.flip(1)
+        #expect(display.clock.presentedSerial == presented + 1)
+        #expect(clocks.backend.cursorCommits.isEmpty)
+        #expect(clocks.backend.planeCursor(outputID: 1)?.x == 400)
+        // A move after it commits alone at the next deadline.
+        clocks.movePointer(toX: 420, y: 300)
+        clocks.backend.advance(toNanoseconds: flipNs + refresh60)
+        #expect(clocks.backend.cursorCommits.map(\.cursor?.x) == [420])
+        #expect(display.clock.missedFrames == 0)
+    }
+
+    /// A plane that refuses the image leaves it to frames from then on.
+    @Test func aRefusedPlaneLeavesTheCursorToAFrame() throws {
+        let clocks = try Clocks([
+            VirtualOutputBackend.Output(id: 1, pixelWidth: 1920, pixelHeight: 1080)
+        ])
+        let display = try clocks.display(1)
+        clocks.backend.refusingCursorCommits = [1]
+        clocks.movePointer(toX: 400, y: 300)
+        clocks.backend.advance(toNanoseconds: try #require(clocks.backend.nextFlipNs()))
+        #expect(clocks.backend.cursorCommits.isEmpty)
+        // The plane shows the cursor where it was until a frame takes it out.
+        #expect(clocks.backend.planeCursor(outputID: 1)?.x != 400)
+        #expect(display.clock.demand.contains(.cursor))
+        _ = try clocks.flip(1)
         clocks.movePointer(toX: 410, y: 300)
-        #expect(clocks.backend.heldReportCount(on: 1) == 1)
-        #expect(display.cursor == shown)
-        #expect(display.clock.nextTickNs == nil)
-        clocks.backend.releaseReports(on: 1, first: 1)
-        let after = try #require(clocks.fixture.desktop.observation.path(for: 1))
-        if refused {
-            #expect(display.cursor == shown)
-            #expect(after.cursorAccepted == before.cursorAccepted)
-            #expect(display.clock.demand.contains(.cursor))
-            clocks.backend.releaseReports(on: 1)
-            clocks.fixture.presentFrame()
-            #expect(clocks.backend.cursorCommits.isEmpty)
-        } else {
-            #expect(display.cursor?.x == 400)
-            #expect(after.cursorAccepted == before.cursorAccepted + 1)
-            clocks.backend.releaseReports(on: 1)
-            clocks.backend.advance(toNanoseconds: try #require(clocks.backend.nextFlipNs()))
-            #expect(clocks.backend.cursorCommits.count == 2)
-        }
-        #expect(display.cursor?.x == 410)
+        #expect(display.clock.demand.contains(.cursor))
+        _ = try clocks.flip(1)
+        #expect(clocks.backend.cursorCommits.isEmpty)
+        #expect(clocks.backend.planeCursor(outputID: 1) == nil)
+    }
+
+    /// At variable refresh a move rides a frame that is about to present
+    /// rather than flip first and push the frame back a refresh. A new image
+    /// does not wait.
+    @Test func aMoveRidesAnImminentFrameAtVariableRefresh() throws {
+        let clocks = try Clocks([
+            VirtualOutputBackend.Output(
+                id: 1, pixelWidth: 1920, pixelHeight: 1080, adaptiveSyncCapable: true)
+        ])
+        let display = try clocks.display(1)
+        clocks.movePointer(toX: 300, y: 300)
+        clocks.backend.advance(toNanoseconds: try #require(clocks.backend.nextFlipNs()))
+        #expect(clocks.backend.cursorCommits.count == 1)
+        clocks.backend.advance(toNanoseconds: clocks.backend.nowNs + 3 * refresh60)
+        try clocks.damage(1)
+        clocks.fixture.desktop.armFrames()
+        clocks.movePointer(toX: 400, y: 300)
+        _ = try clocks.flip(1)
+        #expect(clocks.backend.cursorCommits.count == 1)
+        #expect(clocks.backend.planeCursor(outputID: 1)?.x == 400)
+        clocks.backend.advance(toNanoseconds: clocks.backend.nowNs + 3 * refresh60)
+        try clocks.damage(1)
+        clocks.fixture.desktop.server.cursor.setImage(
+            pixels: [4, 5, 6, 255], width: 1, height: 1, hotSpotX: 0, hotSpotY: 0)
+        clocks.fixture.desktop.server.updateCursor()
+        #expect(clocks.backend.cursorCommits.count == 2)
+        #expect(clocks.backend.cursorCommits.last?.commitNs == clocks.backend.nowNs)
+        #expect(display.clock.hasDemand)
     }
 
     @Test func anOutputWithoutACursorPlaneComposesTheCursorAtItsDeadline() throws {

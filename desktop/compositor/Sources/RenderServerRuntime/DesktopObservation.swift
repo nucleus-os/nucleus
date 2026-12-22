@@ -214,10 +214,6 @@ package final class DesktopObservation: DesktopModelObserver {
         records[outputID]?.path?.record("\(decision):\(reply.result)")
     }
 
-    func noteCursorSubmitted(outputID: DisplayID) {
-        records[outputID]?.path?.cursorAccepted &+= 1
-    }
-
     func noteSubmitted(_ submission: OutputSubmission, decision: ScanoutDecision?, hdr: Bool) {
         let id = submission.outputID
         let generation = submission.outputGeneration

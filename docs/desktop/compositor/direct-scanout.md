@@ -180,8 +180,10 @@ bounded recovery. Only the matching binding can use the wakeup.
 
 A visible pointer requires a separate plane for direct scanout. Each
 output [selects one path](../../../desktop/compositor/Sources/CompositorRendererLinux/CursorPresentation.swift)
-for the cursor its frame request or cursor-only commit names, and keeps
-only what an accepted commit showed.
+for the cursor the desktop authorized: the plane, or composition where the
+plane cannot take the image. Its display
+[arbitrates the plane](../../../desktop/compositor/Sources/CompositorRendererLinux/PlaneCursor.swift)
+and keeps only what an accepted commit showed.
 
 - [DrmCursorPlane](../../../desktop/compositor/Sources/CompositorRendererLinux/drm/DrmCursorPlane.swift)
   prepares that image at commit time. The output reserves a free
@@ -192,10 +194,11 @@ only what an accepted commit showed.
   with a 64×64 default.
 - **Pure geometry** (`drm/DrmColorCursor.swift`, unit-tested): `cursorPlanePlacement`,
   `packCursorPixels`, `CursorPlaneProps`.
-- A free CRTC can take a cursor-only commit without changing the primary
-  framebuffer. A pending frame or flip defers movement until its reply or
-  flip leaves the output free. A frame due before the next vblank carries
-  the cursor instead, with either a client or composed framebuffer.
+- A free CRTC takes a cursor-only commit at the commit deadline of the
+  next vblank, without changing the primary framebuffer. A pending flip
+  defers movement until it lands. A frame that reaches the display before
+  the deadline carries the newest cursor instead, with either a client or
+  composed framebuffer.
 - An absent plane, oversized image or failed upload sends the frame
   through composition. On rejection keep the old front and recompose
   the pointer into the next primary image, clearing the plane in that

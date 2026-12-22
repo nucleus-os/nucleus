@@ -67,6 +67,17 @@ struct DrmModeInfo: Sendable, Equatable {
         return Int32(clamping: rounded)
     }
 
+    /// The time from one vblank to the next, in nanoseconds: a progressive
+    /// mode's timings at its pixel clock in kilohertz.
+    var vblankPeriodNs: UInt64 {
+        let milliHz = UInt64(max(refreshMilliHz, 1))
+        guard clock > 0, htotal > 0, vtotal > 0, isProgressive, vscan <= 1 else {
+            return (1_000_000_000_000 + milliHz / 2) / milliHz
+        }
+        let pixels = UInt64(htotal) * UInt64(vtotal) * 1_000_000
+        return (pixels + UInt64(clock) / 2) / UInt64(clock)
+    }
+
     init(_ mode: drmModeModeInfo) {
         self.clock = mode.clock
         self.hdisplay = mode.hdisplay

@@ -95,22 +95,46 @@ import Testing
         return outputs
     }
 
-    /// Commit `offer` to its display as a frame without a cursor, and have the
-    /// renderer hear the answer.
+    /// Commit `offer` to its display as a frame without a cursor, once the
+    /// display takes it, and have the renderer hear the answer.
     private func commit(
         _ offer: ScanoutOffer, on presenter: DRMScanoutPresenter,
-        _ prepare: @Sendable (DRMDisplayDevice) throws -> Void = { _ in }
+        _ prepare: @escaping @Sendable (DRMDisplayDevice) throws -> Void = { _ in }
     ) async throws -> ScanoutAnswer {
-        let answer = try await presenter.onDisplay { device in
-            try prepare(device)
-            return device.show(
-                offer,
-                as: FrameCommit(
-                    cursor: .hidden, takesCursorFromImage: false, clientFillsOutput: false))
+        let answer: ScanoutAnswer = try await withCheckedThrowingContinuation { continuation in
+            Task {
+                do {
+                    try await presenter.onDisplay { device in
+                        try prepare(device)
+                        device.show(
+                            offer, as: FrameCommit(cursor: .hidden, clientFillsOutput: false)
+                        ) { continuation.resume(returning: $0) }
+                    }
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
         }
         let isAccepted = if case .accepted = answer { true } else { false }
         presenter.renderer(at: 0).owner.post { $0.settle(offer, accepted: isAccepted) }
         return answer
+    }
+
+    /// Add a small square to `store`'s scene as layer `node`, so that a frame
+    /// of it shows something new. Squares alternate between two dark grays
+    /// of nearly equal brightness.
+    private static func addSquare(_ node: UInt64, to store: RetainedTreeStore) throws {
+        var square = LayerCreated(
+            nodeId: node, kind: .container, position: Point2D(x: Float(node % 64) * 4, y: 0),
+            anchorPoint: Point2D(x: 0, y: 0), bounds: Bounds(w: 4, h: 4))
+        let gray: Float = node % 2 == 0 ? 0.2 : 0.22
+        square.visualStyle = VisualStyle(backgroundColor: Color(gray, gray, gray, 1))
+        var transaction = Transaction(contextId: compositorContextId)
+        transaction.created = [square]
+        transaction.inserted = [LayerInserted(nodeId: node, parentId: 0, index: 0)]
+        guard case .success = store.ingest(transaction) else {
+            throw VulkanLaneTestFailure.requirement("the scene change was rejected")
+        }
     }
 
     /// `output` alone at its preferred mode, a point for each pixel.
@@ -455,14 +479,9 @@ import Testing
         for round in 0..<64 where !overlapped {
             flips = [:]
             var accepted: [UInt64: AcceptedOutputFrame] = [:]
-            // A cursor that moved makes each frame show something new.
-            let cursor = OutputCursor(
-                pixels: [0, 0, 255, 255], width: 1, height: 1, x: Int32(round), y: 0,
-                generation: 1)
+            try Self.addSquare(UInt64(1_000 + round), to: store)
             for id in ids {
-                try presenter.renderOutput(id, of: store, cursor: cursor) {
-                    accepted[id] = $0.accepted
-                }
+                try presenter.renderOutput(id, of: store) { accepted[id] = $0.accepted }
             }
             serve { flips.count == 2 }
             try requireTrue(accepted.count == 2 && flips.count == 2, "an output showed no frame")
@@ -474,6 +493,55 @@ import Testing
             overlapped = try #require(lastAccepted) < #require(firstFlipped)
         }
         #expect(overlapped, "one output took no frame while the other awaited its flip")
+        await shutDown(presenter)
+    }
+
+    /// The display moves the cursor on its plane by itself. While the
+    /// renderer is held with a frame to draw, every move the desktop
+    /// authorizes flips the plane alone, one commit for each vblank. The
+    /// frame then shows the newest cursor, and the plane commits nothing more
+    /// for it.
+    @Test func gpuDRM_theCursorMovesWhileTheRendererIsHeld() async throws {
+        let (presenter, store, output) = try await virtualDisplay()
+        let id = output.id
+        var flips = 0
+        var cursorFlips = 0
+        presenter.onOutputFlipped = { _ in flips += 1 }
+        presenter.onCursorFlipped = { flipped, _ in if flipped == id { cursorFlips += 1 } }
+        func cursor(_ x: Int32) -> OutputCursor {
+            OutputCursor(
+                pixels: [0, 0, 255, 255], width: 1, height: 1, x: x, y: 0, generation: 1)
+        }
+        #expect(try show(id, of: store, on: presenter, cursor: cursor(0)).outcome == .submitted)
+        serve { flips == 1 }
+
+        let release = DispatchSemaphore(value: 0)
+        presenter.renderer(at: 0).owner.post { _ in release.wait() }
+        try Self.addSquare(1, to: store)
+        var held: OutputRenderResult?
+        try presenter.renderOutput(id, of: store, cursor: cursor(0)) { held = $0 }
+        for step in 1...3 {
+            let before = cursorFlips
+            #expect(
+                !presenter.authorizeCursor(
+                    cursor(Int32(step) * 10), expectedFrameNs: nil, outputID: id))
+            serve { cursorFlips > before }
+            #expect(cursorFlips == before + 1, "the cursor waited for the renderer")
+        }
+        #expect(held == nil && flips == 1)
+        // A move of the cursor the frame waits behind.
+        #expect(!presenter.authorizeCursor(cursor(40), expectedFrameNs: nil, outputID: id))
+        release.signal()
+        serve { held != nil && flips == 2 }
+        #expect(held?.outcome == .submitted)
+        let settled = cursorFlips
+        let end = ContinuousClock.now.advanced(by: .milliseconds(100))
+        serve { ContinuousClock.now >= end }
+        #expect(cursorFlips == settled, "the plane committed a cursor the frame showed")
+        let shown = try await presenter.onDisplay { device in
+            device.bindings[id].map { ($0.cursor.shown?.x, $0.cursor.due == nil) }
+        }
+        #expect(shown?.0 == 40 && shown?.1 == true)
         await shutDown(presenter)
     }
 
@@ -611,17 +679,15 @@ import Testing
         #expect(Set(outputs.map(\.id)).count == outputs.count)
         var flips: [UInt64: Int] = [:]
         presenter.onOutputFlipped = { flips[$0.outputID, default: 0] += 1 }
-        // A cursor that moved makes each frame show something new.
-        var position: Int32 = 0
-        func cursor() -> OutputCursor {
-            position += 1
-            return OutputCursor(
-                pixels: [0, 0, 255, 255], width: 1, height: 1, x: position, y: 0, generation: 1)
+        // Each frame shows a square more.
+        var squares: UInt64 = 0
+        func change() throws {
+            squares += 1
+            try Self.addSquare(squares, to: store)
         }
+        try change()
         for output in [lane, other] {
-            #expect(
-                try show(output.id, of: store, on: presenter, cursor: cursor()).outcome
-                    == .submitted)
+            #expect(try show(output.id, of: store, on: presenter).outcome == .submitted)
         }
         serve { flips[lane.id] == 1 && flips[other.id] == 1 }
 
@@ -632,12 +698,12 @@ import Testing
             _ in release.wait()
         }
         var held: OutputRenderResult?
-        try presenter.renderOutput(other.id, of: store, cursor: cursor()) { held = $0 }
+        try change()
+        try presenter.renderOutput(other.id, of: store) { held = $0 }
         for _ in 0..<3 {
             let before = flips[lane.id] ?? 0
-            #expect(
-                try show(lane.id, of: store, on: presenter, cursor: cursor()).outcome
-                    == .submitted)
+            try change()
+            #expect(try show(lane.id, of: store, on: presenter).outcome == .submitted)
             serve { (flips[lane.id] ?? 0) > before }
         }
         #expect(flips[lane.id] == 4)
@@ -720,7 +786,7 @@ import Testing
         #expect(abs(Int((scan >> 16) & 255) - red) <= 3)
         #expect(abs(Int((scan >> 8) & 255) - green) <= 3)
         // The frame holds the cursor, so only another frame can take it away.
-        #expect(!presenter.showsCursorOnPlane(nil, outputID: output))
+        #expect(presenter.authorizeCursor(nil, expectedFrameNs: nil, outputID: output))
         let hidden = try scanout(nil)
         #expect(hidden.rgb(x: 6, y: 6) == 0x00FF00)
     }

@@ -164,15 +164,12 @@ package protocol OutputPresentationSink: AnyObject {
     func outputPresented(_ presentation: OutputPresentation)
     func outputPresentationDiscarded(
         outputID: UInt64, outputGeneration: UInt64, submissionID: UInt64)
-    /// The output took a commit of its cursor plane alone, which flips later.
-    func outputCursorSubmitted(_ commit: CursorCommitID, outputID: UInt64)
-    /// That commit flipped at `presentationNs`, as the output's presentation
-    /// `sequence`.
-    func outputCursorPresented(
-        _ commit: CursorCommitID, outputID: UInt64, presentationNs: UInt64, sequence: UInt64)
-    /// The output did not take a commit of its cursor plane alone, or cannot
-    /// tell when it flipped. The next frame carries the cursor.
-    func outputCursorDiscarded(_ commit: CursorCommitID, outputID: UInt64)
+    /// The output's display flipped its cursor plane alone at
+    /// `presentationNs`, as the output's presentation `sequence`.
+    func outputCursorPresented(outputID: UInt64, presentationNs: UInt64, sequence: UInt64)
+    /// The output's cursor plane refused the image the desktop authorized,
+    /// which only a frame shows from now on.
+    func outputCursorRefused(outputID: UInt64)
 }
 
 /// The source of a session's outputs: their hardware facts, how they attach

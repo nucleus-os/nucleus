@@ -192,7 +192,7 @@ private func describe(_ output: ControlOutput) -> String {
         line +=
             "\n\tgeneration \(path.generation) accepted \(path.accepted) (direct \(path.acceptedDirect))"
         line += " presented \(path.presented) (direct \(path.presentedDirect))"
-        line += " cursor accepted \(path.cursorAccepted) presented \(path.cursorPresented)"
+        line += " cursor presented \(path.cursorPresented)"
         if let plane = path.displayed {
             line += "\n\tprimary \(plane.direct ? "direct" : "composed") \(plane.reason)"
             line += " cursor plane \(plane.cursorPlane) plane conversion \(plane.planeConversion)"

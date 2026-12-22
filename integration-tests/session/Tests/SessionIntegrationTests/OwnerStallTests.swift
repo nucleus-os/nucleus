@@ -1,3 +1,4 @@
+import ControlProtocol
 import Foundation
 import Glibc
 import IPCTransportC
@@ -94,6 +95,89 @@ extension SessionTests {
                     try client.drawOnEachPanel()
                 }
                 #expect(shown, "the frames waited for the desktop")
+            }
+        }
+
+        /// The display moves the cursor on its plane as the desktop decides,
+        /// without the renderer: with the renderer stopped and the panels'
+        /// next frames waiting for it, every move of the pointer flips the
+        /// plane alone.
+        @Test func theCursorMovesWhileTheRendererIsStopped() async throws {
+            try await TestSession.run(connectors: 2, configuration: Self.configuration) { session in
+                let client = try DrawingClient(session)
+                // Over the background, clear of the bar and the centered
+                // panels, where the desktop's own cursor shows.
+                session.pointer.move(dx: -10_000, dy: -10_000)
+                session.pointer.move(dx: 200, dy: 200)
+                let recorder = TestEventRecorder(session.client, framesPerSecond: 1_000_000_000)
+                try await recorder.awaitWatching()
+                defer { _ = recorder.stop() }
+                // The move there shows well before the renderer stops.
+                try client.draw(for: 100_000_000)
+                let renderer = try await ThreadHold.idle(.renderer, in: session)
+                defer { renderer.release() }
+                try client.draw(for: 50_000_000)
+                let moves = 5
+                for _ in 0..<moves {
+                    session.pointer.move(dx: 8, dy: 8)
+                    try client.draw(for: 50_000_000)
+                }
+                let endNs = monotonicNS()
+                renderer.release()
+                try client.drawOnEachPanel()
+                _ = try await recorder.awaitEvent {
+                    $0.kind == .framePresented && $0.presentation?.composition != nil
+                        && ($0.presentation?.presentationNanoseconds ?? 0) > endNs
+                }
+                #expect(
+                    Self.cursorFlips(heardBy: recorder, within: renderer.startNs...endNs)
+                        == moves, "the cursor waited for the renderer")
+            }
+        }
+
+        /// The display shows what the desktop authorized and nothing it has
+        /// yet to decide: with the desktop stopped after a move, the plane
+        /// shows at most that move, and the motion during the stop shows once
+        /// the desktop goes on, on the plane or in the frame it asks for.
+        @Test func theDisplayShowsOnlyMovesTheDesktopAuthorized() async throws {
+            try await TestSession.run(connectors: 2, configuration: Self.configuration) { session in
+                let client = try DrawingClient(session)
+                session.pointer.move(dx: -10_000, dy: -10_000)
+                session.pointer.move(dx: 200, dy: 200)
+                let recorder = TestEventRecorder(session.client, framesPerSecond: 1_000_000_000)
+                try await recorder.awaitWatching()
+                defer { _ = recorder.stop() }
+                try client.drawOnEachPanel()
+                session.pointer.move(dx: 8, dy: 8)
+                let desktop = try await ThreadHold.idle(.desktop, in: session)
+                defer { desktop.release() }
+                for _ in 0..<5 {
+                    session.pointer.move(dx: 8, dy: 8)
+                    usleep(30_000)
+                }
+                let endNs = monotonicNS()
+                desktop.release()
+                _ = try await recorder.awaitEvent {
+                    $0.kind == .framePresented
+                        && ($0.presentation?.presentationNanoseconds ?? 0) > endNs
+                }
+                #expect(
+                    Self.cursorFlips(heardBy: recorder, within: desktop.startNs...endNs) <= 1,
+                    "the display showed motion the desktop had not decided on")
+                try client.drawOnEachPanel()
+            }
+        }
+
+        /// How many flips of a cursor plane alone `recorder` heard of, timed by
+        /// the kernel within `window`.
+        private static func cursorFlips(
+            heardBy recorder: TestEventRecorder, within window: ClosedRange<UInt64>
+        ) -> Int {
+            recorder.events.count { event in
+                guard event.kind == .framePresented, let frame = event.presentation,
+                    frame.composition == nil
+                else { return false }
+                return window.contains(frame.presentationNanoseconds)
             }
         }
     }

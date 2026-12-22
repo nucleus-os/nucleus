@@ -11,8 +11,9 @@ struct FrameAnswer: Sendable {
     var accepted: AcceptedScanout? {
         if case .accepted(let accepted) = display { accepted } else { nil }
     }
-    var rejectsCursorPlane: Bool {
-        if case .refused(let refusal) = display { refusal.rejectsCursorPlane } else { false }
+    /// See `ScanoutRefusal.refusedCursor`.
+    var refusedCursor: UInt64? {
+        if case .refused(let refusal) = display { refusal.refusedCursor } else { nil }
     }
 }
 
@@ -52,34 +53,42 @@ struct FramePass: Sendable {
             return
         }
         display.post { [result] device in
-            var result = result
-            let shown = device.show(offer, as: commit)
-            switch shown {
-            case .accepted(let accepted):
-                renderer.post { $0.settle(offer, accepted: true) }
-                result.outcome = .submitted
-                result.accepted = AcceptedOutputFrame(
-                    submissionID: accepted.submissionID, frameSerial: offer.composedSerial,
-                    acceptedNs: accepted.acceptedNs, contributions: offer.contributions)
-                result.telemetry = drawing.telemetry
-                result.decision?.copy = !offer.isClientBuffer && copiesFrames
-                result.decision?.planeConversion = offer.planeColor != nil
-                result.decision?.cursorPlane = accepted.showsCursorOnPlane
+            device.show(offer, as: commit) { shown in
+                settle(offer, shown: shown, drawing: drawing, result: result)
+            }
+        }
+    }
+
+    /// Settle the frame by what the display said of `offer`, on its thread.
+    private func settle(
+        _ offer: ScanoutOffer, shown: ScanoutAnswer, drawing: ScanoutDrawing,
+        result: OutputRenderResult
+    ) {
+        var result = result
+        switch shown {
+        case .accepted(let accepted):
+            renderer.post { $0.settle(offer, accepted: true) }
+            result.outcome = .submitted
+            result.accepted = AcceptedOutputFrame(
+                submissionID: accepted.submissionID, frameSerial: offer.composedSerial,
+                acceptedNs: accepted.acceptedNs, contributions: offer.contributions)
+            result.telemetry = drawing.telemetry
+            result.decision?.copy = !offer.isClientBuffer && copiesFrames
+            result.decision?.planeConversion = offer.planeColor != nil
+            result.decision?.cursorPlane = accepted.showsCursorOnPlane
+            answer.give(FrameAnswer(result: result, display: shown))
+        case .refused(let refusal):
+            guard offer.isClientBuffer else {
+                renderer.post { $0.settle(offer, accepted: false) }
+                result.outcome = .rejected
+                result.copies = nil
                 answer.give(FrameAnswer(result: result, display: shown))
-            case .refused(let refusal):
-                guard offer.isClientBuffer else {
-                    renderer.post { $0.settle(offer, accepted: false) }
-                    result.outcome = .rejected
-                    result.copies = nil
-                    answer.give(FrameAnswer(result: result, display: shown))
-                    return
-                }
-                // The composed frame carries the same capture and cursor.
-                renderer.post { frames in
-                    frames.settle(offer, accepted: false)
-                    show(
-                        frames.compose(request, of: publication), reason: refusal.reason)
-                }
+                return
+            }
+            // The composed frame carries the same capture and cursor.
+            renderer.post { frames in
+                frames.settle(offer, accepted: false)
+                show(frames.compose(request, of: publication), reason: refusal.reason)
             }
         }
     }
