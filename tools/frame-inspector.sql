@@ -15,7 +15,7 @@ WITH marks AS (
 SELECT c.ts, th.upid, c.utid, c.name, c.value
 FROM counters c JOIN thread th ON th.utid = c.utid
 WHERE c.name GLOB 'frame.*' OR c.name GLOB 'swift.renderer.*'
-   OR c.name GLOB 'swift.producer.*';
+   OR c.name GLOB 'swift.producer.*' OR c.name GLOB 'swift.owner.*';
 
 CREATE PERFETTO TABLE nucleus_spans AS
 SELECT s.id, s.ts, s.dur, s.name, th.upid, tt.utid
@@ -131,6 +131,16 @@ WITH stream AS (
 SELECT s.id AS request_id, m.upid, m.utid, s.ts, s.dur, m.name, m.value
 FROM marked m JOIN slice s ON s.id=m.req
 WHERE m.ts>=s.ts AND m.ts<s.ts+s.dur;
+
+-- Work waiting for a renderer's or a display's thread as each piece starts,
+-- the piece itself included, and how long that piece waited.
+CREATE PERFETTO TABLE nucleus_queues AS
+SELECT ts, upid, utid,
+       max(CASE WHEN name GLOB '*.queue_depth' THEN value END) AS depth,
+       max(CASE WHEN name GLOB '*.queue_wait_ns' THEN value END) AS wait_ns
+FROM (SELECT *, sum(name GLOB '*.queue_depth') OVER (PARTITION BY utid ORDER BY ts, name) AS piece
+      FROM nucleus_points WHERE name GLOB 'swift.owner.*')
+GROUP BY upid, utid, piece;
 
 -- The display commits a frame after the renderer drew it, and the desktop
 -- accepts it after that, so the request joins the three, never their times.

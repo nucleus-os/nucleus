@@ -248,9 +248,11 @@ Then freeze what Phases 2 through 6 change, on that build:
   application and in clients the compositor shows. Rerun it at Phases 3,
   4, 6, 8, 9, 12, 13 and 14.
 
-Add the missing spans: producer cost by kind for cache hits and misses,
-runtime-effect compilation, upload adoption, queue depth, prepared-frame
-age, superseded work and deadline margin.
+The [frame inspector](../../tools/frame-inspector.sql) reports what each
+later phase is judged on: producer cost by kind for cache hits and
+misses, runtime-effect compilation, upload adoption, how deep each owner
+thread's queue is and how long its work waits, prepared-frame age,
+attempts drawn again, coalesced uploads and deadline margin.
 
 The virtual 4K trace in which about half of all requests found nothing
 new, each the first after a flip, shows no scheduling waste. On December

@@ -27,8 +27,14 @@ import Tracy
         case call(@Sendable () -> Void)
     }
 
+    /// Work and when it was given, which only a trace asks for.
+    private struct Given {
+        var work: Work
+        var ns: UInt64?
+    }
+
     private struct State {
-        var work: [Work] = []
+        var work: [Given] = []
         var turn: (@Sendable () -> Wait)?
         /// Whether the thread sleeps or is about to, so new work has to wake
         /// it.
@@ -41,7 +47,8 @@ import Tracy
     }
 
     private enum Next {
-        case run(Work)
+        /// With `depth` pieces waiting, this one among them.
+        case run(Given, depth: Int, startedNs: UInt64)
         case nothing
         case end
     }
@@ -49,11 +56,15 @@ import Tracy
     private let name: String
     private let state = Lock(State())
     private let wakeDescriptor: Int32
+    private let depthPlot: String
+    private let waitPlot: String
 
     /// Start a thread named `name`, of which the kernel keeps fifteen bytes.
     /// Nil when the process has no thread or descriptor left.
     init?(name: String) {
         self.name = name
+        depthPlot = "swift.owner.\(name).queue_depth"
+        waitPlot = "swift.owner.\(name).queue_wait_ns"
         wakeDescriptor = eventfd(0, Int32(EFD_CLOEXEC | EFD_NONBLOCK))
         guard wakeDescriptor >= 0 else { return nil }
         let retained = unsafe Unmanaged.passRetained(self)
@@ -84,12 +95,17 @@ import Tracy
 
     func enqueue(_ job: consuming ExecutorJob) {
         let job = UnownedJob(job)
-        signal { $0.work.append(.job(job)) }
+        give(.job(job))
     }
 
     /// Run `call` after everything given before it.
     func perform(_ call: @escaping @Sendable () -> Void) {
-        signal { $0.work.append(.call(call)) }
+        give(.call(call))
+    }
+
+    private func give(_ work: Work) {
+        let given = Given(work: work, ns: Trace.enabled ? Self.monotonicNs() : nil)
+        signal { $0.work.append(given) }
     }
 
     /// Let the thread go once it ran everything given to it.
@@ -132,11 +148,15 @@ import Tracy
             // A piece is released before the next one starts, so whoever
             // awaits a later one may count on what it held being gone.
             switch next(sleeping: wait != nil) {
-            case .run(.job(let job)):
-                unsafe job.runSynchronously(on: asUnownedSerialExecutor())
-                wait = nil
-            case .run(.call(let call)):
-                call()
+            case .run(let given, let depth, let startedNs):
+                if let givenNs = given.ns {
+                    Trace.plot(depthPlot, UInt64(depth))
+                    Trace.plot(waitPlot, startedNs - min(startedNs, givenNs))
+                }
+                switch given.work {
+                case .job(let job): unsafe job.runSynchronously(on: asUnownedSerialExecutor())
+                case .call(let call): call()
+                }
                 wait = nil
             case .nothing:
                 if let known = wait {
@@ -153,13 +173,12 @@ import Tracy
     /// The next piece to run, which starts now. A thread that is not about to
     /// sleep takes its turn next.
     private func next(sleeping: Bool) -> Next {
-        var now = timespec()
-        unsafe clock_gettime(CLOCK_MONOTONIC, &now)
-        let nowNs = UInt64(now.tv_sec) &* 1_000_000_000 &+ UInt64(now.tv_nsec)
+        let nowNs = Self.monotonicNs()
         return state.withLock { state in
             if !state.work.isEmpty {
                 state.pieceStartedNs = nowNs
-                return .run(state.work.removeFirst())
+                let depth = state.work.count
+                return .run(state.work.removeFirst(), depth: depth, startedNs: nowNs)
             }
             if state.ended {
                 state.pieceStartedNs = nil
@@ -169,6 +188,12 @@ import Tracy
             state.pieceStartedNs = sleeping ? nil : nowNs
             return .nothing
         }
+    }
+
+    private static func monotonicNs() -> UInt64 {
+        var now = timespec()
+        unsafe clock_gettime(CLOCK_MONOTONIC, &now)
+        return UInt64(now.tv_sec) &* 1_000_000_000 &+ UInt64(now.tv_nsec)
     }
 
     /// Sleep until new work or what `wait` names. Returns false for new work.
