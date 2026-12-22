@@ -1,6 +1,7 @@
 package skia
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -37,6 +38,8 @@ var dawnDependencies = []string{
 // dawnLibrary is the one static library Dawn's build makes: Dawn, Tint and
 // Abseil, with Dawn's procedure table.
 const dawnLibrary = "webgpu_dawn.lib"
+
+const dawnLauncherProbe = "namespace { __declspec(noinline) int local(int x) { return x + 7; } } int call(int x) { return local(x); }\n"
 
 // dawnArguments configure Dawn's CMake build for Windows: D3D12 alone, with
 // the HLSL Tint writes for it, the C runtime DLL Skia and Swift load, and
@@ -88,17 +91,26 @@ func dawnArguments(directories Directories, python, cmake string) []string {
 // anonymous namespace symbols. The pinned Clang does so before applying
 // its file prefix maps. CMake runs this launcher in the Ninja build dir.
 const compilerLauncher = `cmake_minimum_required(VERSION 3.20)
-set(command)
+# A CMake list cannot preserve an argument ending in a backslash, as
+# MSVC-style /Fd directory arguments do. Construct a command of bracket
+# arguments, choosing a delimiter that does not occur in each argument.
+set(invocation "execute_process(COMMAND")
 math(EXPR last "${CMAKE_ARGC}-1")
 foreach(i RANGE 4 ${last})
   set(arg "${CMAKE_ARGV${i}}")
   if(IS_ABSOLUTE "${arg}" AND arg MATCHES "\\.(c|cc|cpp|cxx)$")
     file(RELATIVE_PATH arg "${CMAKE_CURRENT_BINARY_DIR}" "${arg}")
   endif()
-  string(REPLACE ";" "\\;" arg "${arg}")
-  list(APPEND command "${arg}")
+  set(delimiter "=")
+  string(FIND "${arg}" "]${delimiter}]" closing)
+  while(NOT closing EQUAL -1)
+    string(APPEND delimiter "=")
+    string(FIND "${arg}" "]${delimiter}]" closing)
+  endwhile()
+  string(APPEND invocation " [${delimiter}[${arg}]${delimiter}]")
 endforeach()
-execute_process(COMMAND ${command} RESULT_VARIABLE result)
+string(APPEND invocation " RESULT_VARIABLE result)")
+cmake_language(EVAL CODE "${invocation}")
 if(NOT result STREQUAL "0")
   message(FATAL_ERROR "Compiler failed: ${result}")
 endif()
@@ -194,6 +206,9 @@ func buildDawn(ctx context.Context, env *task.Env, directory string) (map[string
 	command := func(path string, args ...string) process.Command {
 		return process.Command{Path: path, Args: args, Dir: source, Env: variables, Isolated: true, Root: root}
 	}
+	if err := checkDawnLauncher(ctx, env, directory, cmake, installation.Tool("clang-cl"), command); err != nil {
+		return nil, err
+	}
 	runner, compileRunner, err := windowsNinja(ctx, sources, directory, DawnName, directories.LLVM, command)
 	if err != nil {
 		return nil, err
@@ -222,6 +237,47 @@ func buildDawn(ctx context.Context, env *task.Env, directory string) (map[string
 	}
 	tree := filepath.Join(directory, "tree")
 	return map[string]string{"tree": tree}, archive.Write(stage, tree)
+}
+
+// checkDawnLauncher exercises the installed Windows compiler and CMake
+// before spending the build on Dawn. It covers the native /Fd argument
+// shape and verifies that the same translation unit is reproducible.
+func checkDawnLauncher(ctx context.Context, env *task.Env, directory, cmake, compiler string, command func(string, ...string) process.Command) error {
+	var actions []task.Action
+	var objects []string
+	for _, name := range []string{"first-checkout", "second-checkout"} {
+		probe := filepath.Join(directory, "launcher-probe", name)
+		source, build := filepath.Join(probe, "source"), filepath.Join(probe, "out")
+		for _, path := range []string{source, build} {
+			if err := os.MkdirAll(path, 0755); err != nil {
+				return err
+			}
+		}
+		file := filepath.Join(source, "anonymous.cc")
+		if err := os.WriteFile(file, []byte(dawnLauncherProbe), 0644); err != nil {
+			return err
+		}
+		cmd := command(cmake, "-P", filepath.Join(directory, "compiler.cmake"), "--", compiler,
+			"/Brepro", "/Od", "/Foanonymous.obj", "/clang:-ffile-prefix-map="+filepath.ToSlash(source)+"=.", `/Fdobjects\`, "-c", "--", file)
+		cmd.Dir = build
+		actions = append(actions, task.Action{Name: DawnName + ".launcher-" + name, Class: task.Compile, Command: cmd})
+		objects = append(objects, filepath.Join(build, "anonymous.obj"))
+	}
+	if err := env.Execute(ctx, actions); err != nil {
+		return err
+	}
+	first, err := os.ReadFile(objects[0])
+	if err != nil {
+		return err
+	}
+	second, err := os.ReadFile(objects[1])
+	if err != nil {
+		return err
+	}
+	if !bytes.Contains(first, []byte("?A0x")) || !bytes.Equal(first, second) {
+		return fmt.Errorf("Dawn compiler launcher did not reproduce the anonymous namespace probe")
+	}
+	return nil
 }
 
 // pinDawnVersion gives Dawn's version generator the commit DEPS pins. In a

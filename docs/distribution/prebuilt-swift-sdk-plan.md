@@ -230,7 +230,11 @@ Each held a different anonymous-namespace symbol hash. The pinned Clang
 hashes the source path’s spelling before applying file-prefix maps.
 Dawn’s CMake compiler launcher uses source paths relative to the build
 directory. A COFF regression check builds from two checkout directories
-and compares the bytes. Native reproduction remains the release gate.
+and compares the bytes. Windows Ninja supplies `/Fd` directory arguments
+whose trailing backslash must survive CMake’s launcher. The launcher
+preserves compiler argument boundaries, and the native Dawn task compiles
+and compares the small COFF probe before its full build. Native
+reproduction remains the release gate.
 
 Build the archive in the native Windows role with the `sdk` configuration
 and the dynamic Swift runtime. Package it as decided above. Publish the

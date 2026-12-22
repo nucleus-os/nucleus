@@ -2,13 +2,53 @@ package skia
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strings"
 	"testing"
 )
+
+// Test argument boundaries independently of the compiler. In particular,
+// a Windows /Fd directory ends in a backslash and must not consume the
+// following -c flag. The bracket delimiter must also survive in an arg.
+func TestDawnCompilerLauncherPreservesArguments(t *testing.T) {
+	cmake, err := exec.LookPath("cmake")
+	if err != nil {
+		t.Skip("requires CMake")
+	}
+	dir := t.TempDir()
+	launcher := filepath.Join(dir, "compiler.cmake")
+	capture := filepath.Join(dir, "capture.cmake")
+	if err := os.WriteFile(launcher, []byte(compilerLauncher), 0644); err != nil {
+		t.Fatal(err)
+	}
+	const captureScript = `math(EXPR last "${CMAKE_ARGC}-1")
+foreach(i RANGE 4 ${last})
+  message("arg ${i}:<${CMAKE_ARGV${i}}>")
+endforeach()
+`
+	if err := os.WriteFile(capture, []byte(captureScript), 0644); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{`/Fdobjects\`, "-c", "--", "two words", "a;b", "a]=]b", "", `a\b`}
+	cmd := exec.CommandContext(t.Context(), cmake, append([]string{"-P", launcher, "--", cmake, "-P", capture, "--"}, args...)...)
+	cmd.Dir = dir
+	got, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("launcher: %v\n%s", err, got)
+	}
+	var want strings.Builder
+	for i, arg := range args {
+		fmt.Fprintf(&want, "arg %d:<%s>\n", i+4, arg)
+	}
+	if text := strings.ReplaceAll(string(got), "\r\n", "\n"); text != want.String() {
+		t.Fatalf("arguments changed:\n%s\nwant:\n%s", text, want.String())
+	}
+}
 
 // Clang's Microsoft ABI mangles the spelling of the main source path
 // into anonymous namespaces. Reproduce the actual object from different
@@ -32,8 +72,7 @@ func TestDawnCompilerLauncherProducesStableCOFF(t *testing.T) {
 			}
 		}
 		code := filepath.Join(source, "anonymous.cc")
-		const text = "namespace { __declspec(noinline) int local(int x) { return x + 7; } } int call(int x) { return local(x); }\n"
-		if err := os.WriteFile(code, []byte(text), 0644); err != nil {
+		if err := os.WriteFile(code, []byte(dawnLauncherProbe), 0644); err != nil {
 			t.Fatal(err)
 		}
 		launcher := filepath.Join(root, "compiler.cmake")
@@ -41,7 +80,7 @@ func TestDawnCompilerLauncherProducesStableCOFF(t *testing.T) {
 			t.Fatal(err)
 		}
 		cmd := exec.CommandContext(t.Context(), cmake, "-P", launcher, "--", clang,
-			"/Brepro", "/Od", "/c", "/Foanonymous.obj", "/clang:-ffile-prefix-map="+filepath.ToSlash(source)+"=.", code)
+			"/Brepro", "/Od", "/Foanonymous.obj", "/clang:-ffile-prefix-map="+filepath.ToSlash(source)+"=.", `/Fdobjects\`, "-c", "--", code)
 		cmd.Dir = build
 		if output, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("%s: %v\n%s", checkout, err, output)
