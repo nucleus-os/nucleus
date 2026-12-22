@@ -7,10 +7,12 @@ import SkiaGraphiteBridge
 internal import TimeConversion
 import Tracy
 
-// The top-level per-frame renderer. `FrameDriver.renderFrame` builds a FramePlan
-// from the retained tree, pre-resolves each texture handle to a GPU image, composites
-// the operations onto the persistent output accumulator, executes backdrop bands,
-// presents into the scanout surface, and submits through the C++ façade.
+// One output's frame, in three steps. Preparation decides everything on the CPU:
+// a draft walks the retained tree, and `FrameDraft.prepared` plans its damage
+// against what the output's composition holds. `encode` turns a prepared frame
+// into a recording for one target: it resolves each texture, composites onto the
+// output's accumulator and converts into the target. `submit` gives the recording
+// to the GPU through the C++ façade.
 // `FrameDemand` is the Graphite-native analog of FrameDemand.collect +
 // render_demand.shouldRenderThisVblank — the render-demand predicate the reactor
 // uses to decide whether to render a vblank.
@@ -90,27 +92,21 @@ func elapsedNanoseconds(
     saturatingNanoseconds(start.duration(to: end))
 }
 
-struct FrameRenderResult {
-    var operationCount: Int
-    var opsDrawn: Int
-    var backdropDraws: Int
-    var presented: Bool
-    var submitted: Bool
-    var fullDamage: Bool
-    var damageRectCount: Int
-    var damagePixelCount: UInt64
-    var acquireWaitCount: Int
-    var acquiredSurfaceIDs: [UInt64]
-    var referencedSurfaceIDs: [UInt64]
-    var uniqueTextureCount: Int
-    var paintRequestCount: Int
-    var shadowMaterialCount: Int
-    var backdropBlurRegionCount: Int
-    /// Must remain false: no Swift callback fires during recording or submission.
-    var callbackDuringRecord: Bool
-    var submissionResult: nucleus.skia.SubmissionResult?
+/// A frame drawn into its target, which no GPU has been given yet. The driver
+/// submits it with `submit` or drops it with `discardRecording`, before it
+/// encodes another.
+@safe struct EncodedFrame {
+    let recording: nucleus.skia.Recording
+    /// The client surfaces whose acquire the submission must wait on.
+    let acquiredSurfaceIDs: [UInt64]
+    let referencedSurfaceIDs: [UInt64]
+    let contributions: [FrameContribution]
+    let opsDrawn: Int
+    let backdropDraws: Int
     var timings: RenderFrameTimings
-    var contributions: [FrameContribution] = []
+    fileprivate let outputID: UInt64
+    fileprivate let layers: [LayerAppearance: LayerFrameSnapshot]
+    fileprivate let finalPassTarget: FinalPassHistory.Target?
 }
 
 /// Owns the per-frame GPU state — the Graphite context + recorder, the texture
@@ -154,8 +150,10 @@ struct FrameRenderResult {
     private var finalPass: FinalPass?
     /// The pointer image composed into frames and drawn over captures.
     private var cursorTexture: CursorTexture
-    private var recording = false
-    private(set) var sawCallbackWhileRecording = false
+    /// What was last known to change about each output's composition, by a
+    /// count no two changes share.
+    private var historyGenerations: [UInt64: UInt64] = [:]
+    private var historyChanges: UInt64 = 0
 
     init?(
         context: nucleus.skia.GraphiteContext,
@@ -239,6 +237,7 @@ struct FrameRenderResult {
             cursorTexture.discard()
             for output in unsubmittedAccumulators {
                 accumulators[output]?.invalidate()
+                noteHistoryChange(output)
             }
         }
         unsubmittedAccumulators.removeAll(keepingCapacity: true)
@@ -291,13 +290,6 @@ struct FrameRenderResult {
         imageResources.failure(for: handle)
     }
 
-    /// Resolve a paint command's effect handle to a compiled program, compiling
-    /// and caching on first use. Mirrors `resolvePaintImage`.
-    func resolvePaintEffect(_ handle: UInt64) -> nucleus.skia.RuntimeEffect? {
-        guard let source = resourceHost.runtimeEffects.source(handle) else { return nil }
-        return compiledEffect(handle: handle, source: source)
-    }
-
     func compiledEffect(handle: UInt64, source: RuntimeEffectSource) -> nucleus.skia.RuntimeEffect?
     {
         if let existing = compiledEffects[handle] {
@@ -342,6 +334,7 @@ struct FrameRenderResult {
         finalPass?.forget(output)
         previousLayerSnapshots[output] = nil
         submittedLayerSnapshots[output] = nil
+        historyGenerations[output] = nil
     }
 
     /// Make the last GPU-submitted frame authoritative only after its presentation
@@ -350,6 +343,7 @@ struct FrameRenderResult {
     func commitSubmittedSnapshot(output: UInt64) {
         guard let submitted = submittedLayerSnapshots.removeValue(forKey: output) else { return }
         previousLayerSnapshots[output] = submitted
+        noteHistoryChange(output)
     }
 
     func discardSubmittedSnapshot(output: UInt64) {
@@ -358,30 +352,34 @@ struct FrameRenderResult {
         // Comparing the next plan to the accepted snapshot alone could
         // otherwise prove a false no-op when the client undoes the change.
         accumulators[output]?.invalidate()
+        noteHistoryChange(output)
     }
 
-    /// Whether `planned` draws exactly what its output last presented: the
-    /// accumulator holds a frame of its size and colors, and no layer the
-    /// frame draws changed. Such a frame is neither recorded nor presented.
-    func drawsNothingNew(_ planned: PlannedFrame) -> Bool {
-        let output = planned.target.outputId
-        let width = planned.target.pixelSize.width
-        let height = planned.target.pixelSize.height
-        guard !planned.plan.frame.fullDamage,
-            let accumulator = accumulators[output],
-            accumulator.holds(
-                width: Int32(width), height: Int32(height), range: planned.compositionRange)
-        else { return false }
-        let damage = FrameDamage.plan(
-            plan: planned.plan, previous: previousLayerSnapshots[output],
-            forceFull: false, width: width, height: height)
-        return damage.bounds == nil && !damage.full
+    private func noteHistoryChange(_ output: UInt64) {
+        historyChanges &+= 1
+        historyGenerations[output] = historyChanges
     }
 
-    /// Take `planned`, which draws nothing new, as its output's presented
+    func historyGeneration(output: UInt64) -> UInt64 { historyGenerations[output] ?? 0 }
+
+    /// What `output`'s composition holds for its next frame to build on.
+    func compositionHistory(output: UInt64) -> CompositionHistory {
+        var history = CompositionHistory(generation: historyGeneration(output: output))
+        history.layers = previousLayerSnapshots[output]
+        if let state = accumulators[output]?.state {
+            history.width = state.width
+            history.height = state.height
+            history.range = state.range
+            history.isIntact = !state.needsFullRedraw
+        }
+        return history
+    }
+
+    /// Take `frame`, which draws nothing new, as its output's presented
     /// frame: the next frame's damage compares against its layers.
-    func adoptUnchangedFrame(_ planned: PlannedFrame) {
-        previousLayerSnapshots[planned.target.outputId] = planned.plan.layerSnapshots
+    func adoptUnchangedFrame(_ frame: PreparedFrame) {
+        previousLayerSnapshots[frame.outputID] = frame.plan.layerSnapshots
+        noteHistoryChange(frame.outputID)
     }
 
     /// The output's persistent composited accumulator, for screencopy/screenshot
@@ -408,108 +406,108 @@ struct FrameRenderResult {
     }
 
     private func resolveTextures(
-        summary: FrameResourceSummary, target: RenderTarget, resolver: any FrameResourceResolver
+        _ summary: FrameResourceSummary, content: FrameContent, target: RenderTarget,
+        resolver: any FrameResourceResolver
     ) -> (
         textures: [PlanTextureReference: nucleus.skia.Image], shadows: [UInt64: nucleus.skia.Image]
     ) {
         unsafe FrameTexturePass(recorder: recorder, producer: producer).resolve(
-            summary: summary, target: target, resolver: resolver,
+            summary: summary, paints: content.paints, target: target, resolver: resolver,
             dependencies: imageResources.dependencies, paintRange: paintRange,
-            resolvePaintEffect: resolvePaintEffect)
+            resolvePaintEffect: { handle in
+                content.effects[handle].flatMap { compiledEffect(handle: handle, source: $0) }
+            })
     }
 
-    /// What one output's frame composes: the tree, the output, and the
-    /// composition filters that apply to it.
+    // MARK: - Preparation
+
+    /// What one output's frame composes: the tree, the output, and what the
+    /// output still has to repair.
     struct FramePlanRequest {
         var snapshot: RenderSnapshot
         var damage: [UInt64: DamageState]? = nil
         var target: RenderTarget
         var frame: FrameInfo
-        /// What the output's final pass converts with; nil presents the
-        /// composition as it is.
-        var colorPipeline: OutputColorPipeline? = nil
+        var publicationNs: UInt64 = 0
+        /// The contexts and layers to enter the tree by, whatever the output
+        /// shows of it and may show while locked; nil enters it as the output
+        /// does.
+        var roots: (contexts: [ContextID], layers: [UInt64])? = nil
     }
 
-    /// A frame planned before its target is acquired, so the presentation
-    /// backend can prepare a target that holds the frame's colors.
-    struct PlannedFrame {
-        let target: RenderTarget
-        let plan: FramePlan
-        /// The colors the frame draws: extended when anything in it lies
-        /// beyond sRGB.
-        let contentRange: ContentRange
-        /// What the output's final pass converts with; nil presents the
-        /// composition as it is.
-        var colorPipeline: OutputColorPipeline? = nil
-        let planNs: UInt64
-
-        /// The range the output composes in: half-float extended sRGB for an
-        /// output its final pass converts, which carries every color and the
-        /// headroom its dither needs; otherwise the frame's own colors.
-        var compositionRange: ContentRange {
-            colorPipeline == nil ? contentRange : .extended
-        }
-    }
-
-    /// Plan one output's frame and find the range of colors it draws: a
-    /// layer's own colors, paint content and the images it draws, which are
-    /// known once decoded. `provideClientContent` gets the client surfaces
-    /// the plan reads before their images are looked at.
-    func planFrame(
-        _ request: FramePlanRequest,
-        resolver: any FrameResourceResolver,
-        provideClientContent: ([UInt64]) -> Void = { _ in }
-    ) -> PlannedFrame {
-        let clock = ContinuousClock()
-        let started = clock.now
-        let output = request.target.outputId
-        let updated = scene.update(request.snapshot, paints: resourceHost.paintContents)
+    /// Bring the compiled scene and the images it draws up to `snapshot`,
+    /// before any frame of it is drafted.
+    func synchronize(with snapshot: RenderSnapshot) {
+        let updated = scene.update(snapshot, paints: resourceHost.paintContents)
         if Trace.enabled { Trace.plot("swift.renderer.scene.compiled", UInt64(updated)) }
         let mutations = resourceHost.images.takeMutations()
         imageResources.apply(mutations)
         for id in scene.affected(by: mutations) { producer.evictPaint(layerId: id) }
+    }
+
+    /// Walk the compiled scene for one output's frame and take the content it
+    /// names. `synchronize` has brought the scene up to the request's.
+    func draft(
+        _ request: FramePlanRequest, content source: some FrameContentSource
+    ) -> FrameDraft {
+        let clock = ContinuousClock()
+        let started = clock.now
+        let output = request.target.outputId
         let plan = scene.buildFramePlan(
             damage: request.damage,
             target: request.target,
             frame: request.frame,
-            rootContexts: request.snapshot.rootContexts[output] ?? [compositorContextId],
-            rootLayerIDs: request.snapshot.rootLayers[output],
-            lockContexts: request.snapshot.allowedContexts(on: output),
+            rootContexts: request.roots?.contexts ?? request.snapshot.rootContexts[output]
+                ?? [compositorContextId],
+            rootLayerIDs: request.roots?.layers ?? request.snapshot.rootLayers[output],
+            lockContexts: request.roots == nil
+                ? request.snapshot.allowedContexts(on: output) : nil,
             sampleTime: { saturatingNanoseconds(started.duration(to: clock.now)) }
         )
-        provideClientContent(plan.resourceSummary.clientSurfaceIDs)
-        let extended =
-            plan.needsExtendedRange
-            || plan.resourceSummary.clientSurfaceIDs.contains {
-                registry.isExtendedRange(.clientSurface($0))
-            }
-            || plan.resourceSummary.paintRequests.contains { paint in
-                guard
-                    let content = resolver.paintContent(
-                        for: PaintContentHandle(raw: paint.reference.handle.raw))
-                else { return false }
-                return paintRange(content) == .extended
-            }
-        return PlannedFrame(
+        return FrameDraft(
             target: request.target, plan: plan,
-            contentRange: extended ? .extended : .standard,
-            colorPipeline: request.colorPipeline,
-            planNs: elapsedNanoseconds(started, clock.now))
+            content: FrameContent(plan.resourceSummary, from: source),
+            lease: request.snapshot.lease, presentationNs: request.snapshot.presentationNs,
+            publicationNs: request.publicationNs, planNs: elapsedNanoseconds(started, clock.now))
     }
 
-    /// Draw `plan` into an offscreen image the size of `target`, over
+    /// The colors `draft` draws: a layer's own colors, its client surfaces,
+    /// its paint content and the images that draws, which are known once
+    /// decoded.
+    func contentRange(of draft: FrameDraft) -> ContentRange {
+        let extended =
+            draft.plan.needsExtendedRange
+            || draft.plan.resourceSummary.clientSurfaceIDs.contains {
+                registry.isExtendedRange(.clientSurface($0))
+            }
+            || draft.content.paints.values.contains { paintRange($0) == .extended }
+        return extended ? .extended : .standard
+    }
+
+    /// The generation of each client surface's content, as a frame of
+    /// `clientSurfaceIDs` would sample it now.
+    func clientGenerations(_ clientSurfaceIDs: some Sequence<UInt64>) -> [UInt64: UInt64?] {
+        clientSurfaceIDs.reduce(into: [:]) {
+            $0.updateValue(registry.contentRevision(.clientSurface($1)), forKey: $1)
+        }
+    }
+
+    // MARK: - Recording
+
+    /// Draw `draft` into an offscreen image the size of its target, over
     /// transparency, resolving its resources as a frame does. Returns the
     /// image and the client surfaces whose pending acquires its submission
     /// must wait on; nil when no surface could be made.
     func renderOffscreen(
-        _ plan: FramePlan, target: RenderTarget, resolver: any FrameResourceResolver
+        _ draft: FrameDraft, resolver: any FrameResourceResolver
     ) -> (image: nucleus.skia.Image, acquiredSurfaceIDs: [UInt64])? {
-        let summary = plan.resourceSummary
+        let target = draft.target
+        let summary = draft.plan.resourceSummary
         let acquired = summary.clientSurfaceIDs.filter {
             resolver.hasPendingAcquire(forClientSurfaceID: $0)
         }
         let (resolved, shadows) = unsafe resolveTextures(
-            summary: summary, target: target, resolver: resolver)
+            summary, content: draft.content, target: target, resolver: resolver)
         let surface = unsafe recorder.makeOffscreenSurface(
             Int32(clamping: target.pixelSize.width), Int32(clamping: target.pixelSize.height),
             .standard)
@@ -519,47 +517,44 @@ struct FrameRenderResult {
         transparent.a = 0
         unsafe canvas.clear(transparent)
         _ = unsafe FramePlanRenderer.composite(
-            ops: plan.ops, onto: surface,
+            ops: draft.plan.ops, onto: surface,
             resolveTexture: { unsafe resolved[$0] },
             resolveShadow: { unsafe shadows[$0] })
         return unsafe (surface.imageView(), acquired)
     }
 
-    /// Render a planned frame into `scanout`. The stable resolver is
-    /// consulted only before recording; recording consumes the resolved snapshot
-    /// without calling back into Swift ownership. `submit` receives the snapped
-    /// recording and the client surfaces whose pending acquires it must wait on,
-    /// and submits it under the target's contract.
-    /// Returns nil if the accumulator could not be prepared. A frame that is
-    /// not submitted, for any reason, has discarded what it recorded by the
-    /// time this returns.
-    func renderFrame(
-        _ planned: PlannedFrame,
-        scanout: nucleus.skia.Surface,
+    /// Draw `frame` into `scanout`, a surface over the target acquired for it.
+    /// `resolver` finds the textures its content names among those the
+    /// renderer holds, all before anything is drawn. `copying` draws the
+    /// copies the frame serves into the same recording, knowing what the frame
+    /// changed.
+    ///
+    /// Returns nil, having discarded what it recorded, when the frame cannot
+    /// be drawn, or was prepared for more than the composition still holds.
+    func encode(
+        _ frame: PreparedFrame,
+        into scanout: nucleus.skia.Surface,
         resolver: any FrameResourceResolver,
-        cursor: CursorComposition = .init(),
         finalPassTarget: FinalPassHistory.Target? = nil,
-        copying: ((nucleus.skia.Image, _ damage: [FrameCopyRegion]?) -> Void)? = nil,
-        submit: (
-            _ recording: nucleus.skia.Recording,
-            _ acquiredSurfaceIDs: [UInt64]
-        ) -> nucleus.skia.SubmissionResult
-    ) -> FrameRenderResult? {
+        copying: ((nucleus.skia.Image, _ damage: [FrameCopyRegion]?) -> Void)? = nil
+    ) -> EncodedFrame? {
         let clock = ContinuousClock()
-        let totalStart = clock.now
-        var phaseStart = totalStart
-        let plan = planned.plan
-        let target = planned.target
+        let started = clock.now
+        var phaseStart = started
+        let plan = frame.plan
+        let target = frame.target
+        let damage = frame.damage
+        let cursor = frame.cursor
         var timings = RenderFrameTimings()
-        timings.planNs = planned.planNs
+        timings.planNs = frame.planNs
+        timings.damageNs = frame.damageNs
         timings.resourceSummaryNs = plan.resourceSummaryConstructionNs
 
-        phaseStart = clock.now
         let summary = plan.resourceSummary
-        // Resolve the complete summary before recording. Ordered unique
+        // Resolve the complete summary before drawing. Ordered unique
         // references guarantee that missing resources are attempted only once.
         let (resolved, resolvedShadows) = unsafe resolveTextures(
-            summary: summary, target: target, resolver: resolver)
+            summary, content: frame.content, target: target, resolver: resolver)
         timings.resolveNs = elapsedNanoseconds(phaseStart, clock.now)
 
         phaseStart = clock.now
@@ -568,7 +563,8 @@ struct FrameRenderResult {
                 output: target.outputId,
                 width: Int32(target.pixelSize.width),
                 height: Int32(target.pixelSize.height),
-                range: planned.compositionRange)
+                range: frame.compositionRange),
+            damage.full || !accumulator.needsFullRedraw
         else {
             discardRecording()
             return nil
@@ -577,23 +573,12 @@ struct FrameRenderResult {
         timings.accumulatorNs = elapsedNanoseconds(phaseStart, clock.now)
 
         phaseStart = clock.now
-        let previous = previousLayerSnapshots[target.outputId]
-        let damage = plan.prepareDamage(
-            previous: previous, preservesContents: !accumulator.needsFullRedraw,
-            cursorDamage: cursor.damage)
-        timings.damageNs = elapsedNanoseconds(phaseStart, clock.now)
-
-        recording = true
-        defer { recording = false }
-
-        phaseStart = clock.now
-        let shouldComposite = damage.full || damage.bounds != nil
         let contributions = plan.contributions.compactMap { view -> FrameContribution? in
             let reference = PlanTextureReference(
                 role: .content, handle: PlanTextureHandle(raw: view.clientSurfaceID))
             guard unsafe resolved[reference] != nil else { return nil }
             var result = view
-            if !shouldComposite { result.path = .retained }
+            if frame.drawsNothingNew { result.path = .retained }
             return result
         }
         // Only the ordered resource set needs deduplication. Each
@@ -615,7 +600,7 @@ struct FrameRenderResult {
         phaseStart = clock.now
         let presented: Bool
         let repair = finalPassTarget?.begin(
-            pipeline: planned.colorPipeline,
+            pipeline: frame.colorPipeline,
             damage: damage.full
                 ? nil
                 : damage.bounds.map {
@@ -623,7 +608,7 @@ struct FrameRenderResult {
                         RegionRect(
                             x: $0.x, y: $0.y, width: Int32($0.width), height: Int32($0.height)))
                 } ?? Region())
-        if let colorPipeline = planned.colorPipeline {
+        if let colorPipeline = frame.colorPipeline {
             if Trace.enabled {
                 let pixels =
                     repair.map { UInt64($0.width) * UInt64($0.height) }
@@ -636,7 +621,7 @@ struct FrameRenderResult {
             if let image = cursor.image {
                 let composite = unsafe recorder.makeOffscreenSurface(
                     Int32(target.pixelSize.width), Int32(target.pixelSize.height),
-                    planned.compositionRange.surfaceRange)
+                    frame.compositionRange.surfaceRange)
                 guard unsafe composite.isValid(), unsafe accumulator.present(onto: composite),
                     unsafe drawCursor(
                         image, onto: composite, source: nil,
@@ -683,62 +668,45 @@ struct FrameRenderResult {
         timings.blitNs = elapsedNanoseconds(phaseStart, clock.now)
         guard presented else {
             discardRecording()
-            timings.totalNs = elapsedNanoseconds(totalStart, clock.now)
-            return FrameRenderResult(
-                operationCount: plan.ops.count,
-                opsDrawn: drawn, backdropDraws: backdropDraws,
-                presented: false, submitted: false,
-                fullDamage: damage.full, damageRectCount: damage.rects.count,
-                damagePixelCount: damage.bounds.map {
-                    UInt64($0.width) * UInt64($0.height)
-                } ?? 0,
-                acquireWaitCount: acquiredSurfaceIDs.count,
-                acquiredSurfaceIDs: acquiredSurfaceIDs,
-                referencedSurfaceIDs: referencedSurfaceIDs,
-                uniqueTextureCount: summary.textureReferences.count,
-                paintRequestCount: summary.paintRequests.count,
-                shadowMaterialCount: summary.shadowMaterials.count,
-                backdropBlurRegionCount: summary.backdropBlurRegions.count,
-                callbackDuringRecord: sawCallbackWhileRecording,
-                submissionResult: nil,
-                timings: timings)
+            return nil
         }
 
-        // Submission is pure C++ beneath the backend — no Swift callback fires
-        // from Graphite. The backend submits under the target's contract: a
-        // swapchain presents, DRM signals the fence KMS waits on, and an
-        // offscreen target signals nothing.
         phaseStart = clock.now
-        let recordingHandle = unsafe recorder.snapRecording()
-        timings.frameSnapNs = elapsedNanoseconds(phaseStart, clock.now)
-        phaseStart = clock.now
-        let submissionResult = unsafe submit(recordingHandle, acquiredSurfaceIDs)
-        timings.submitNs = elapsedNanoseconds(phaseStart, clock.now)
+        let recording = unsafe recorder.snapRecording()
+        let finished = clock.now
+        timings.frameSnapNs = elapsedNanoseconds(phaseStart, finished)
+        timings.totalNs = elapsedNanoseconds(started, finished)
+        return unsafe EncodedFrame(
+            recording: recording, acquiredSurfaceIDs: acquiredSurfaceIDs,
+            referencedSurfaceIDs: referencedSurfaceIDs, contributions: contributions,
+            opsDrawn: drawn, backdropDraws: backdropDraws, timings: timings,
+            outputID: target.outputId, layers: plan.layerSnapshots,
+            finalPassTarget: finalPassTarget)
+    }
 
-        let submitted = submissionResult.isOk()
-        settleRecording(submitted: submitted)
-        if presented && submitted {
-            finalPassTarget?.submitted()
-            submittedLayerSnapshots[target.outputId] = plan.layerSnapshots
+    /// Give `encoded` to `submit`, which submits it under its target's
+    /// contract: a swapchain presents, DRM signals the fence KMS waits on, and
+    /// an offscreen target signals nothing. A frame the GPU refuses has
+    /// discarded what it recorded by the time this returns.
+    func submit(
+        _ encoded: inout EncodedFrame,
+        _ submit: (
+            _ recording: nucleus.skia.Recording, _ acquiredSurfaceIDs: [UInt64]
+        ) -> nucleus.skia.SubmissionResult
+    ) -> nucleus.skia.SubmissionResult {
+        let clock = ContinuousClock()
+        let started = clock.now
+        // Submission is pure C++ beneath the backend: no Swift callback fires
+        // from Graphite.
+        let result = unsafe submit(encoded.recording, encoded.acquiredSurfaceIDs)
+        encoded.timings.submitNs = elapsedNanoseconds(started, clock.now)
+        settleRecording(submitted: result.isOk())
+        if result.isOk() {
+            encoded.finalPassTarget?.submitted()
+            submittedLayerSnapshots[encoded.outputID] = encoded.layers
+            noteHistoryChange(encoded.outputID)
         }
-        timings.totalNs = elapsedNanoseconds(totalStart, clock.now)
-        return FrameRenderResult(
-            operationCount: plan.ops.count,
-            opsDrawn: drawn, backdropDraws: backdropDraws, presented: presented,
-            submitted: submitted,
-            fullDamage: damage.full, damageRectCount: damage.rects.count,
-            damagePixelCount: damage.bounds.map {
-                UInt64($0.width) * UInt64($0.height)
-            } ?? 0,
-            acquireWaitCount: acquiredSurfaceIDs.count,
-            acquiredSurfaceIDs: acquiredSurfaceIDs,
-            referencedSurfaceIDs: referencedSurfaceIDs,
-            uniqueTextureCount: summary.textureReferences.count,
-            paintRequestCount: summary.paintRequests.count,
-            shadowMaterialCount: summary.shadowMaterials.count,
-            backdropBlurRegionCount: summary.backdropBlurRegions.count,
-            callbackDuringRecord: sawCallbackWhileRecording,
-            submissionResult: submissionResult,
-            timings: timings, contributions: contributions)
+        encoded.timings.totalNs &+= elapsedNanoseconds(started, clock.now)
+        return result
     }
 }

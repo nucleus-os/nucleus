@@ -66,18 +66,18 @@ import Testing
             logicalRect: LogicalRect(x: 0, y: 0, width: 64, height: 64),
             pixelSize: PixelSize(width: 64, height: 64),
             scale: 1, fractionalScale: 1, overlayUsableArea: UsableArea())
-        let plan = FramePlan()
+        var plan = FramePlan()
         let rect = PlanRect(x: 0, y: 0, w: 64, h: 64)
         func output(_ pipeline: OutputColorPipeline? = nil, _ replacement: FramePlan? = nil)
-            -> PlannedOutputFrame
+            -> PreparedFrame
         {
-            PlannedOutputFrame(
-                outputID: 1,
-                frame: FrameDriver.PlannedFrame(
-                    target: target, plan: replacement ?? plan, contentRange: .standard,
-                    colorPipeline: pipeline, planNs: 0),
-                frameSerial: 1, treeSnapshotNs: 0, binding: .init(outputID: 1, generation: 1),
-                lockGeneration: 0)
+            FrameDraft(
+                target: target, plan: replacement ?? plan, content: FrameContent(), lease: nil,
+                presentationNs: nil, publicationNs: 0, planNs: 0
+            ).prepared(
+                with: FrameDraft.Facts(
+                    generations: FrameGenerations(), contentRange: .standard,
+                    colorPipeline: pipeline, history: CompositionHistory()))
         }
         plan.appendTextureQuad(TextureQuad(dst: rect, src: rect, alpha: 0.5))
         #expect(output().isOpaque)
@@ -85,7 +85,7 @@ import Testing
             FillQuad(dst: rect, color: (0, 0, 0, 0.999), blendMode: .src))
         #expect(!output().isOpaque)
         #expect(output(Self.sRGB8).isOpaque)
-        let replacement = FramePlan()
+        var replacement = FramePlan()
         replacement.appendTextureQuad(
             TextureQuad(dst: rect, src: rect, alpha: 1, blendMode: .src))
         #expect(!output(nil, replacement).isOpaque)
@@ -413,30 +413,29 @@ import Testing
                 "could not create the frame driver")
             defer { driver.shutdown() }
             let resolver = TestFrameResourceResolver()
-            @MainActor func plan(_ serial: UInt64) -> FrameDriver.PlannedFrame {
+            @MainActor func plan(_ serial: UInt64) -> PreparedFrame {
                 let snapshot = publication.publish(&tree, revision: serial)
-                return driver.planFrame(
+                return driver.prepare(
                     FrameDriver.FramePlanRequest(
                         snapshot: snapshot, damage: snapshot.damage, target: target,
-                        frame: FrameInfo(outputId: 1, frameSerial: serial),
-                        colorPipeline: Self.sRGB8),
-                    resolver: resolver)
+                        frame: FrameInfo(outputId: 1, frameSerial: serial)),
+                    content: resolver, colorPipeline: Self.sRGB8)
             }
             let first = plan(1)
             #expect(first.contentRange == .standard && first.compositionRange == .extended)
             let scanout = unsafe driver.recorder.makeOffscreenSurface(64, 64, .standard)
             let result = try unsafe requireValue(
-                driver.renderFrame(first, scanout: scanout, resolver: resolver) { recording, _ in
+                driver.render(first, into: scanout, resolver: resolver) { recording, _ in
                     unsafe context.submitAsync(recording, 1)
                 },
                 "the first frame failed")
-            #expect(result.presented)
+            #expect(result.submitted)
             try requireTrue(
                 unsafe waitForGraphiteSerial(context: context, serial: 1),
                 "the first frame did not complete")
             // Publication drained the structural changes. Accept the first frame.
             driver.commitSubmittedSnapshot(output: 1)
-            #expect(driver.drawsNothingNew(plan(2)))
+            #expect(plan(2).drawsNothingNew)
         }
     }
 }

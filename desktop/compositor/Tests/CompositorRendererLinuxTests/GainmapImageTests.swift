@@ -95,15 +95,15 @@ import Testing
                     scale: 1, fractionalScale: 1, overlayUsableArea: UsableArea())
                 target.headroom = headroom
                 let snapshot = publication.publish(&tree, revision: serial)
-                let planned = driver.planFrame(
+                let planned = driver.prepare(
                     FrameDriver.FramePlanRequest(
                         snapshot: snapshot, damage: snapshot.damage, target: target,
                         frame: FrameInfo(outputId: 1, frameSerial: serial, fullDamage: true)),
-                    resolver: resolver)
+                    content: resolver)
                 let surface = unsafe driver.recorder.makeOffscreenSurface(
                     64, 32, planned.contentRange.surfaceRange)
                 _ = try unsafe requireValue(
-                    driver.renderFrame(planned, scanout: surface, resolver: resolver) {
+                    driver.render(planned, into: surface, resolver: resolver) {
                         recording, _ in unsafe context.submitAsync(recording, serial)
                     },
                     "frame \(serial) failed")

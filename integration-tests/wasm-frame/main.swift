@@ -192,7 +192,7 @@ public func submitFrame() -> Int32 {
     else { preconditionFailure("missing paint") }
     precondition(before.alpha == 1 && after.alpha == 0.5)
     precondition(first.contributions == repeated.contributions)
-    let damage = repeated.prepareDamage(previous: previous, preservesContents: false)
+    let damage = repeated.damage(since: previous, preservesContents: false)
     precondition(damage.full && damage.bounds == OutputPixelRect(x: 0, y: 0, width: 50, height: 20))
     print("draw order", order, "sample", resources.clientSurfaceIDs, "redraw", damage.full)
     return target.withLock { slot in

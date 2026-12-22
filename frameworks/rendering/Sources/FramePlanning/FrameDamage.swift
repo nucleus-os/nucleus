@@ -15,7 +15,7 @@ package struct FrameCopyRegion: Sendable, Equatable {
     }
 }
 
-package struct FrameDamage {
+package struct FrameDamage: Sendable {
     package var rects: [PhysicalRect]
     package var bounds: PhysicalRect?
     package var full: Bool
@@ -62,8 +62,8 @@ package struct FrameDamage {
             for snapshot in previous.values { accumulator.addRect(snapshot.rect) }
             for snapshot in plan.layerSnapshots.values { accumulator.addRect(snapshot.rect) }
         }
-        let blurRegions: [PhysicalRect] = plan.resourceSummary.backdropBlurRegions.map {
-            let rect = $0
+        let blurRegions: [PhysicalRect] = plan.resourceSummary.backdrops.map {
+            let rect = $0.sampleRegion
             return PhysicalRect(
                 x: Int32(rect.x.rounded(.down)), y: Int32(rect.y.rounded(.down)),
                 width: UInt32(max(0, (rect.x + rect.w).rounded(.up) - rect.x.rounded(.down))),

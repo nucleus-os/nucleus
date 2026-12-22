@@ -59,8 +59,7 @@ import Testing
     }
 
     @Test func opaqueCoverageCanHideAViewStillNeededByABackdrop() throws {
-        let plan = FramePlan()
-        plan.reset(FrameInfo(outputId: 1, width: 100, height: 80))
+        var plan = FramePlan(FrameInfo(outputId: 1, width: 100, height: 80))
         let bounds = PlanRect(x: 0, y: 0, w: 100, h: 80)
         plan.appendTextureQuad(
             TextureQuad(

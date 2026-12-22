@@ -1,6 +1,7 @@
 # Rendering pipeline
 
-Status: active. Phase 1 is complete and Phase 2 is next. The owners this plan builds on are in
+Status: active. Phases 1 and 2 are complete and Phase 3 is
+next. The owners this plan builds on are in
 place: scene publications are immutable, the compositor's renderer and
 each display device run on threads of their own, applications present off
 their UI thread, client buffers keep their imports and windows survive a
@@ -247,40 +248,39 @@ copy into the graph.
 
 ## Phase 2 — Prepare immutable frames
 
-Delivers item 2 of the invariant for one display at a time, with
-unchanged pixels.
+Complete. One frame passes through three steps, with unchanged pixels.
 
-Today [`renderFrame`](../../backends/skia/Sources/Renderer/render/FrameDriver.swift)
-resolves textures, computes damage, composes, converts, copies and
-submits in one call. Split it into three contracts.
+1. **Preparation** walks the scene, lowers geometry, culls, summarizes
+   resources and plans damage. It yields a
+   [`PreparedFrame`](../../backends/skia/Sources/Renderer/render/PreparedFrame.swift),
+   an immutable value that holds no GPU object: the plan, the paint
+   content it names, its colors, damage, cursor, the copies it may serve
+   and the time it is meant to be seen.
+2. **[Recording](../../backends/skia/Sources/Renderer/render/RenderCoreFrameRecording.swift)**
+   binds it to an acquired target and encodes it without reading the
+   scene. A frame whose device, topology, lock, scene, resources or
+   composition history moved on is discarded first, and its copies wait
+   for the next.
+3. **The [offer](../../backends/skia/Sources/Renderer/render/RenderCoreFrameOffers.swift)**
+   names the scene revision it shows, and its answer settles that
+   revision.
 
-1. **`PreparedFrame`** is an immutable CPU value: scene and resource
-   revisions, output identity, ordered contributors and operations,
-   resource summary, display candidates, authorized copies, damage,
-   target time, deadline and cancellation identity. It keeps what is
-   needed to compose the same sample if the display refuses a direct
-   image.
-2. **Recording** binds a prepared frame to an acquired target and encodes
-   it without consulting scene authority.
-3. **The offer** attaches synchronization to each use. A plane-only offer
-   goes straight to the display owner. A copy completes on its own
-   evidence even when submitted with composition. The offer returns a
-   token naming its revision.
+A backdrop names the operations drawn before it, which are all it samples.
+An output whose display converts colors now skips a frame that changes
+nothing, as other outputs do, because the conversion is chosen before
+damage is planned.
 
-Move tree walking, geometry lowering, occlusion, layer signatures, the
-resource summary and damage planning into preparation. It allocates no
-Graphite surface, resolves no semaphore and calls no mutable owner.
-Discard a prepared frame whose scene, topology, resource, lock or device
-generation went stale before recording. Backdrop order is an explicit
-dependency: a backdrop samples exactly the prefix before it.
+A direct scanout is still tried before preparation. Walking the scene
+first would cost a fullscreen client every frame and import windows it
+hides. If the display refuses the client's buffer, the frame is composed
+from the same publication. Phase 11 moves plane candidates into
+preparation. A prepared frame carries no deadline until Phase 12
+schedules by one.
 
-**Removes** the monolithic frame call and planning callbacks into
-resource owners.
-
-**Gate.** Prepared frames are equivalent to current plans on
-representative scenes, with identical pixels. Stale work is cancelled at
-every generation. Backdrop, vibrancy, direct scanout and multi-output
-tests pass.
+The [gate tests](../../desktop/compositor/Tests/CompositorRendererLinuxTests/PreparedFrameTests.swift)
+discard a frame at each generation and record two outputs' frames
+prepared together. The planner, pixel, backdrop, direct scanout and
+session tests pass.
 
 ## Phase 3 — Redraw only what changed
 

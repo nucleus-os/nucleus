@@ -166,8 +166,8 @@ import Testing
                     x.layerId == y.layerId && x.dst == y.dst && x.src == y.src && x.alpha == y.alpha
                 )
             }
-            let actual = a.prepareDamage(previous: previous, preservesContents: true)
-            let expected = b.prepareDamage(previous: previous, preservesContents: true)
+            let actual = a.damage(since: previous, preservesContents: true)
+            let expected = b.damage(since: previous, preservesContents: true)
             #expect(
                 actual.full == expected.full && actual.bounds == expected.bounds
                     && actual.rects.count == expected.rects.count

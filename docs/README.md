@@ -137,10 +137,10 @@ verification below.
    cursor plane and commits frames once their fences signal, so the
    pointer moves while the renderer, the GPU or the desktop stands still.
    Preserve the [recorded motion](desktop/compositor/compositor-hardware-qualification.md#cursor-motion-on-2026-12-21).
-10. Complete Phases 2 through 13 of the [rendering pipeline](graphics/rendering-pipeline-plan.md)
-    in order. Phase 1 is complete. It is the only plan for rendering, frame scheduling, hardware
-    planes and GPU clocks. Phases 2 through 5 give every display its own
-    prepared frame and execution graph. Phases 6 and 7 batch drawing and
+10. Complete Phases 3 through 13 of the [rendering pipeline](graphics/rendering-pipeline-plan.md)
+    in order. Phases 1 and 2 are complete. It is the only plan for rendering, frame scheduling, hardware
+    planes and GPU clocks. Phases 3 through 5 give every display its own
+    minimal redraw and execution graph. Phases 6 and 7 batch drawing and
     decide on native drawing. Phase 8 moves motion off the UI. Phases 9
     through 12 bound memory, use hardware planes and meet deadlines, and
     Phase 13 samples input late.

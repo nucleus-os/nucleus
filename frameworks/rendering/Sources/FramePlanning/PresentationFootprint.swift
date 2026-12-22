@@ -13,7 +13,7 @@ internal import RenderModel
 
 internal import struct NucleusGeometry.Rect
 
-package struct PlanRect: Equatable {
+package struct PlanRect: Equatable, Sendable {
     package var x: Float = 0
     package var y: Float = 0
     package var w: Float = 0

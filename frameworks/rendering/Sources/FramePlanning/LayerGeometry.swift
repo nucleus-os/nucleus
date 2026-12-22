@@ -10,7 +10,7 @@ internal import RenderModel
 
 internal import struct NucleusGeometry.Rect
 
-package struct RenderTarget {
+package struct RenderTarget: Sendable, Equatable {
     package var outputId: DisplayID
     package var logicalRect: LogicalRect
     package var pixelSize: PixelSize

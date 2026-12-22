@@ -1,6 +1,6 @@
 internal import NucleusGraphics
 package import FramePlanning
-package import RenderModel
+internal import RenderModel
 import SkiaGraphiteBridge
 
 /// Stable render-owner boundary used only during frame pre-resolution.
@@ -11,7 +11,6 @@ package protocol FrameResourceResolver: AnyObject {
     /// Whether a submission sampling the client surface must wait for its
     /// producer's acquire.
     func hasPendingAcquire(forClientSurfaceID surfaceID: UInt64) -> Bool
-    func paintContent(for handle: PaintContentHandle) -> PaintContentStore.Content?
     func paintImage(
         for handle: UInt64,
         outputID: UInt64
@@ -27,6 +26,7 @@ package protocol FrameResourceResolver: AnyObject {
 
     func resolve(
         summary: FrameResourceSummary,
+        paints: [PaintContentHandle: PaintContentStore.Content],
         target: RenderTarget,
         resolver: any FrameResourceResolver,
         dependencies: ([UInt64]) -> PaintImageDependencies,
@@ -40,12 +40,7 @@ package protocol FrameResourceResolver: AnyObject {
         var attemptedPaintImages: Set<UInt64> = []
         for request in summary.paintRequests {
             let handle = request.reference.handle
-            guard
-                let content = resolver.paintContent(
-                    for: PaintContentHandle(raw: handle.raw))
-            else {
-                continue
-            }
+            guard let content = paints[PaintContentHandle(raw: handle.raw)] else { continue }
 
             let paintImages = unsafe Self.resolvePaintImages(
                 content.imageDependencies,

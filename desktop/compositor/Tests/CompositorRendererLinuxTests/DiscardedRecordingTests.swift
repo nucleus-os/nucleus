@@ -14,7 +14,7 @@ import Testing
 @MainActor
 @Suite struct DiscardedRecordingTests {
     /// Resolves paint images through the driver, as the render core does.
-    @safe private final class DriverImageResolver: FrameResourceResolver {
+    @safe private final class DriverImageResolver: FrameResourceResolver, FrameContentSource {
         let driver: FrameDriver
         var paintContents: [PaintContentHandle: PaintContentStore.Content] = [:]
         var imageSources: [UInt64: ImageSource] = [:]
@@ -26,6 +26,8 @@ import Testing
         func paintContent(for handle: PaintContentHandle) -> PaintContentStore.Content? {
             paintContents[handle]
         }
+
+        func runtimeEffect(for handle: UInt64) -> RuntimeEffectSource? { nil }
 
         func paintImage(for handle: UInt64, outputID: UInt64) -> nucleus.skia.Image? {
             guard let source = imageSources[handle] else { return nil }
@@ -61,7 +63,7 @@ import Testing
     /// by the context and returns nil.
     private static func frame(
         _ snapshot: RenderSnapshot, serial: UInt64, submits: Bool, driver: FrameDriver,
-        context: nucleus.skia.GraphiteContext, resolver: any FrameResourceResolver,
+        context: nucleus.skia.GraphiteContext, resolver: DriverImageResolver,
         cursor: CursorComposition = .init()
     ) throws -> [UInt8]? {
         let target = RenderTarget(
@@ -69,16 +71,15 @@ import Testing
             logicalRect: LogicalRect(x: 0, y: 0, width: Double(size), height: Double(size)),
             pixelSize: PixelSize(width: UInt32(size), height: UInt32(size)),
             scale: 1, fractionalScale: 1, overlayUsableArea: UsableArea())
-        let planned = driver.planFrame(
+        let planned = driver.prepare(
             FrameDriver.FramePlanRequest(
                 snapshot: snapshot, damage: snapshot.damage, target: target,
                 frame: FrameInfo(outputId: 1, frameSerial: serial, fullDamage: true)),
-            resolver: resolver)
+            content: resolver, cursor: cursor)
         let surface = unsafe driver.recorder.makeOffscreenSurface(
             size, size, planned.contentRange.surfaceRange)
-        let result = unsafe driver.renderFrame(
-            planned, scanout: surface, resolver: resolver, cursor: cursor
-        ) { recording, _ in
+        let result = unsafe driver.render(planned, into: surface, resolver: resolver) {
+            recording, _ in
             if !submits { unsafe context.failNextInsertion(.invalidRecording) }
             return unsafe context.submitAsync(recording, serial)
         }

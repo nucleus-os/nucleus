@@ -3,8 +3,7 @@ import Testing
 
 @testable import FramePlanning
 
-// ops, counters, inline backdrop commands, capacity-retaining reset, scanout/
-// callbacks) and the pure plan-command lowering (textured quad native vs fill
+// ops, counters, inline backdrop commands) and the pure plan-command lowering (textured quad native vs fill
 // sizing, source-rect basis, opaque coverage, rounded clip mask).
 // Hardware-independent.
 @Suite struct FramePlanTests {
@@ -24,7 +23,7 @@ import Testing
     }
 
     @Test func planContainerOps() {
-        let plan = FramePlan()
+        var plan = FramePlan()
         plan.appendTextureQuad(
             TextureQuad(
                 texture: PlanTextureHandle(raw: 1),
@@ -40,25 +39,21 @@ import Testing
         }
     }
 
-    @Test func appendDamageRectSkipsZeroArea() {
-        let plan = FramePlan()
-        plan.appendDamageRect(PlanRect(x: 0, y: 0, w: 0, h: 10))
-        plan.appendDamageRect(PlanRect(x: 0, y: 0, w: 10, h: 10))
-        #expect(plan.damageRects.count == 1 && plan.counters.damageRects == 1, "damage-skip-zero")
-    }
-
     @Test func clearBackdropIncludesNeighboringPixelsInDamage() {
-        let plan = FramePlan()
+        var plan = FramePlan()
         let region = PlanRect(x: 30, y: 40, w: 60, h: 80)
         let spec = ExecSpec(
             clearBlurSigma: 4, layerId: 1, groupId: 0, blendingMode: .withinWindow,
             region: region, shape: .rect((30, 40, 60, 80)), mask: .none)
         plan.appendBackdropExecSpec(spec)
-        #expect(plan.resourceSummary.backdropBlurRegions == [PlanRect(x: 18, y: 28, w: 84, h: 104)])
+        #expect(
+            plan.resourceSummary.backdrops.map(\.sampleRegion) == [
+                PlanRect(x: 18, y: 28, w: 84, h: 104)
+            ])
     }
 
     @Test func backdropCommandsPreserveInsertionOrder() {
-        let plan = FramePlan()
+        var plan = FramePlan()
         func spec(_ layer: UInt64, z: Int32) -> ExecSpec {
             ExecSpec(
                 layerId: layer, zBand: z, groupId: 1, region: PlanRect(x: 0, y: 0, w: 10, h: 10),
@@ -76,7 +71,7 @@ import Testing
     }
 
     @Test func backdropRemainsBetweenUnderlyingContentAndChrome() {
-        let plan = FramePlan()
+        var plan = FramePlan()
         plan.appendFillQuad(
             FillQuad(
                 dst: PlanRect(x: 0, y: 0, w: 100, h: 100), color: (0, 0, 0, 1)))
@@ -97,7 +92,7 @@ import Testing
     }
 
     @Test func opaqueCoverageCullsOnlyFullyHiddenDraws() {
-        let plan = FramePlan()
+        var plan = FramePlan()
         let rect = PlanRect(x: 0, y: 0, w: 100, h: 100)
         plan.appendTextureQuad(
             TextureQuad(
@@ -117,7 +112,7 @@ import Testing
             #expect(Bool(false))
         }
 
-        let fractional = FramePlan()
+        var fractional = FramePlan()
         fractional.appendTextureQuad(
             TextureQuad(
                 layerId: 1, role: .content, texture: PlanTextureHandle(raw: 1),
@@ -131,7 +126,7 @@ import Testing
         fractional.cullOccludedOps()
         #expect(fractional.ops.count == 2, "inward opaque rounding must not over-cull")
 
-        let rounded = FramePlan()
+        var rounded = FramePlan()
         rounded.appendTextureQuad(
             TextureQuad(
                 layerId: 1, role: .content, texture: PlanTextureHandle(raw: 1),
@@ -144,27 +139,50 @@ import Testing
         #expect(rounded.ops.count == 2, "rounded opaque draws do not cover their corner pixels")
     }
 
-    @Test func resetRetainsCapacityClearsIdentity() {
-        let plan = FramePlan()
-        plan.appendTextureQuad(
-            TextureQuad(texture: nil, dst: PlanRect(), src: PlanRect(), alpha: 1))
-        plan.appendFrameCallback(42)
-        plan.directScanout = DirectScanoutPlan(candidateLayerId: 3, eligible: true)
-        plan.reset(FrameInfo(outputId: 7, planSerial: 11))
-        #expect(plan.ops.isEmpty && plan.frameCallbacks.isEmpty, "reset-clears")
-        #expect(
-            plan.directScanout == nil && plan.frame.outputId == 7 && plan.frame.planSerial == 11,
-            "reset-identity")
-        #expect(plan.counters == PlanCounters(), "reset-counters")
-        #expect(plan.resourceSummary.textureReferences.isEmpty)
-        #expect(plan.resourceSummary.clientSurfaceIDs.isEmpty)
+    /// Occlusion moves operations, and each backdrop still reads exactly
+    /// those that remain before it.
+    @Test func backdropsSampleThePrefixDrawnBeforeThem() {
+        var plan = FramePlan(FrameInfo(width: 100, height: 100))
+        func fill(_ x: Float, _ width: Float) {
+            plan.appendFillQuad(
+                FillQuad(
+                    dst: PlanRect(x: x, y: 0, w: width, h: 100), color: (0, 0, 0, 1),
+                    blendMode: .src))
+        }
+        func backdrop(_ layer: UInt64, _ x: Float) {
+            plan.appendBackdropExecSpec(
+                ExecSpec(
+                    layerId: layer, groupId: layer, region: PlanRect(x: x, y: 0, w: 20, h: 20),
+                    shape: .rect((x, 0, 20, 20)), mask: .none))
+        }
+        fill(0, 10)  // Covered by the next fill, so it is never drawn.
+        fill(0, 50)
+        backdrop(1, 0)
+        fill(60, 10)
+        backdrop(2, 50)
+        #expect(plan.resourceSummary.backdrops.map(\.prefix) == [0..<2, 0..<4])
+        plan.cullOccludedOps()
+        #expect(plan.ops.count == 4)
+        #expect(plan.resourceSummary.backdrops.map(\.prefix) == [0..<1, 0..<3])
+        for dependency in plan.resourceSummary.backdrops {
+            guard case .backdrop = plan.ops[dependency.operation] else {
+                Issue.record("operation \(dependency.operation) is not a backdrop")
+                continue
+            }
+        }
     }
 
-    @Test func frameCallbacks() {
-        let plan = FramePlan()
-        plan.appendFrameCallback(1)
-        plan.appendFrameCallback(2)
-        #expect(plan.frameCallbacks == [1, 2], "callbacks")
+    /// A finished plan is a value: building on a copy leaves it as it was.
+    @Test func aPlanDoesNotChangeWithItsCopies() {
+        var plan = FramePlan()
+        let rect = PlanRect(x: 0, y: 0, w: 10, h: 10)
+        plan.appendFillQuad(FillQuad(dst: rect, color: (1, 0, 0, 1)))
+        let finished = plan
+        plan.appendTextureQuad(
+            TextureQuad(
+                role: .content, texture: PlanTextureHandle(raw: 3), dst: rect, src: rect, alpha: 1))
+        #expect(finished.ops.count == 1 && plan.ops.count == 2)
+        #expect(finished.resourceSummary.clientSurfaceIDs.isEmpty)
     }
 
     @Test func lowerTextureQuadNative() {

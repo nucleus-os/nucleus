@@ -83,15 +83,15 @@ import Testing
                 }
                 let before = unsafe context.onDemandPipelineCount()
                 let snapshot = publication.publish(&tree, revision: serial)
-                let planned = driver.planFrame(
+                let planned = driver.prepare(
                     FrameDriver.FramePlanRequest(
                         snapshot: snapshot, damage: snapshot.damage, target: Self.target,
                         frame: FrameInfo(outputId: 1, frameSerial: serial)),
-                    resolver: resolver)
+                    content: resolver)
                 let surface = unsafe driver.recorder.makeOffscreenSurface(
                     64, 64, planned.contentRange.surfaceRange)
                 let result = try unsafe requireValue(
-                    driver.renderFrame(planned, scanout: surface, resolver: resolver) {
+                    driver.render(planned, into: surface, resolver: resolver) {
                         recording, _ in
                         unsafe context.submitAsync(recording, serial)
                     },
@@ -142,15 +142,15 @@ import Testing
             let resolver = TestFrameResourceResolver()
             let before = unsafe context.onDemandPipelineCount()
             let snapshot = publication.publish(&tree, revision: 1)
-            let planned = driver.planFrame(
+            let planned = driver.prepare(
                 FrameDriver.FramePlanRequest(
                     snapshot: snapshot, damage: snapshot.damage, target: Self.target,
                     frame: FrameInfo(outputId: 1, frameSerial: 1)),
-                resolver: resolver)
+                content: resolver)
             let surface = unsafe driver.recorder.makeOffscreenSurface(
                 64, 64, planned.contentRange.surfaceRange)
             let result = try unsafe requireValue(
-                driver.renderFrame(planned, scanout: surface, resolver: resolver) {
+                driver.render(planned, into: surface, resolver: resolver) {
                     recording, _ in
                     unsafe context.submitAsync(recording, 1)
                 },
@@ -235,15 +235,15 @@ import Testing
                 let serial = UInt64(index + 1)
                 let before = unsafe context.onDemandPipelineCount()
                 let snapshot = publication.publish(&tree, revision: serial)
-                let planned = driver.planFrame(
+                let planned = driver.prepare(
                     FrameDriver.FramePlanRequest(
                         snapshot: snapshot, damage: snapshot.damage, target: Self.target,
                         frame: FrameInfo(outputId: 1, frameSerial: serial)),
-                    resolver: resolver)
+                    content: resolver)
                 for range in [nucleus.skia.SurfaceRange.standard, .extended] {
                     let surface = unsafe driver.recorder.makeOffscreenSurface(64, 64, range)
                     let result = try unsafe requireValue(
-                        driver.renderFrame(planned, scanout: surface, resolver: resolver) {
+                        driver.render(planned, into: surface, resolver: resolver) {
                             recording, _ in
                             unsafe context.submitAsync(recording, serial)
                         },

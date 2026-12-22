@@ -11,7 +11,7 @@
 /// (`enum(u64)`, `invalid = 0`).
 package import RenderModel
 
-package struct PlanTextureHandle: Equatable, Hashable {
+package struct PlanTextureHandle: Equatable, Hashable, Sendable {
     package var raw: UInt64 = 0
     static let invalid = PlanTextureHandle(raw: 0)
     package var isValid: Bool { raw != 0 }
@@ -23,7 +23,7 @@ package struct PlanTextureHandle: Equatable, Hashable {
 }
 
 /// Which sampler/pipeline a textured draw uses. Mirrors `TextureQuadRole`.
-package enum TextureQuadRole: Hashable {
+package enum TextureQuadRole: Hashable, Sendable {
     case content
     case paint
     case snapshot
@@ -37,7 +37,7 @@ package enum TextureQuadRole: Hashable {
 /// Complete identity of a texture reference in a frame plan. Numeric handles
 /// are allocated independently by paint, client-surface, and snapshot owners;
 /// the role is therefore part of the identity rather than draw-only metadata.
-package struct PlanTextureReference: Equatable, Hashable {
+package struct PlanTextureReference: Equatable, Hashable, Sendable {
     package var role: TextureQuadRole
     package var handle: PlanTextureHandle
 
@@ -48,13 +48,13 @@ package struct PlanTextureReference: Equatable, Hashable {
 }
 
 /// Composite blend. Mirrors `BlendMode`.
-package enum BlendMode {
+package enum BlendMode: Sendable {
     case srcOver
     case src
 }
 
 /// Per-corner rounded mask in target-physical pixels. Mirrors `RRectMask`.
-package struct RRectMask: Equatable {
+package struct RRectMask: Equatable, Sendable {
     package var rect: PlanRect
     /// `[topLeft, topRight, bottomRight, bottomLeft]`.
     package var radii: Float4 = (0, 0, 0, 0)
@@ -71,14 +71,14 @@ package struct RRectMask: Equatable {
 
 /// Which foreground-vibrancy chroma-preserving filter a content draw runs.
 /// Mirrors `ForegroundVibrancyVariant`.
-package enum ForegroundVibrancyVariant: UInt8 {
+package enum ForegroundVibrancyVariant: UInt8, Sendable {
     case light = 0
     case dark = 1
 }
 
 /// Reference from a content draw to an upstream backdrop group. Mirrors
 /// `ForegroundVibrancy`.
-package struct ForegroundVibrancy {
+package struct ForegroundVibrancy: Sendable {
     package var backdropGroupId: UInt64
     package var variant: ForegroundVibrancyVariant
 }
@@ -86,7 +86,7 @@ package struct ForegroundVibrancy {
 // MARK: - Draw commands
 
 /// A textured draw. Mirrors `TextureQuad`.
-package struct TextureQuad {
+package struct TextureQuad: Sendable {
     package var layerId: UInt64 = 0
     package var zBand: Int32 = 0
     package var role: TextureQuadRole = .unknown
@@ -128,7 +128,7 @@ package struct TextureQuad {
 }
 
 /// A solid fill. Mirrors `FillQuad`.
-package struct FillQuad {
+package struct FillQuad: Sendable {
     package var zBand: Int32 = 0
     package var dst: PlanRect
     package var color: Float4
@@ -149,7 +149,7 @@ package struct FillQuad {
 
 /// Vector visual-style draw emitted directly into the ordered command stream.
 /// Background, borders, and corner geometry remain independent of content.
-package struct VisualStyleQuad {
+package struct VisualStyleQuad: Sendable {
     package var dst: PlanRect
     package var backgroundColor: Float4
     package var borderWidths: Float4
@@ -177,7 +177,7 @@ package struct VisualStyleQuad {
     }
 }
 
-package struct ShadowMaterial {
+package struct ShadowMaterial: Sendable {
     package var layerId: UInt64
     package var rasterWidth: Int32
     package var rasterHeight: Int32
@@ -188,7 +188,7 @@ package struct ShadowMaterial {
 }
 
 /// A padded shadow draw. `material` is rasterized before command recording.
-package struct ShadowQuad {
+package struct ShadowQuad: Sendable {
     package var zBand: Int32 = 0
     package var texture: PlanTextureHandle?
     package var material: ShadowMaterial? = nil
@@ -210,7 +210,7 @@ package struct ShadowQuad {
 }
 
 /// One ordered visual operation. Mirrors `Op`.
-package enum PlanOp {
+package enum PlanOp: Sendable {
     case textureQuad(TextureQuad)
     case fillQuad(FillQuad)
     case visualStyle(VisualStyleQuad)
@@ -221,7 +221,7 @@ package enum PlanOp {
 // MARK: - Ordered backdrop commands
 
 /// A fully resolved backdrop execution spec. Mirrors `ExecSpec`.
-package struct ExecSpec {
+package struct ExecSpec: Sendable {
     package var clearBlurSigma: Float?
     /// Keep the input halo even when an opaque sibling covers it later.
     package var sampleRegion: PlanRect {
@@ -279,27 +279,20 @@ package struct ExecSpec {
     }
 }
 
-// MARK: - Frame metadata + plan identity
+// MARK: - Frame metadata
 
-/// Output + target metadata for one frame. Mirrors `FrameInfo`, plus the plan
-/// identity the FramePlan superset carries.
-package struct FrameInfo {
+/// Output and target metadata for one frame.
+package struct FrameInfo: Sendable {
     package var outputId: UInt64 = 0
     package var width: UInt32 = 0
     package var height: UInt32 = 0
     package var scale: Float = 1
     package var frameSerial: UInt64 = 0
     package var fullDamage: Bool = false
-    package var damageBounds: PlanRect?
-    /// FramePlan identity: a per-construction serial + the output-scale
-    /// generation (changes when pixel size / scale changes).
-    package var planSerial: UInt64 = 0
-    package var scaleGeneration: UInt64 = 0
 
     package init(
         outputId: UInt64 = 0, width: UInt32 = 0, height: UInt32 = 0, scale: Float = 1,
-        frameSerial: UInt64 = 0, fullDamage: Bool = false, damageBounds: PlanRect? = nil,
-        planSerial: UInt64 = 0, scaleGeneration: UInt64 = 0
+        frameSerial: UInt64 = 0, fullDamage: Bool = false
     ) {
         self.outputId = outputId
         self.width = width
@@ -307,38 +300,25 @@ package struct FrameInfo {
         self.scale = scale
         self.frameSerial = frameSerial
         self.fullDamage = fullDamage
-        self.damageBounds = damageBounds
-        self.planSerial = planSerial
-        self.scaleGeneration = scaleGeneration
     }
 }
 
-/// The direct-scanout candidate for this frame: the root surface eligible to
-/// scan out the primary plane, or a disqualification. Mirrors the scanout slot
-/// `ScanoutBlockReason` code (0 = eligible).
-struct DirectScanoutPlan {
-    var candidateLayerId: UInt64
-    var eligible: Bool
-    var disqualificationReason: UInt32 = 0
-}
-
 /// Aggregate counters describing the emitted plan. Diagnostic only.
-struct PlanCounters: Equatable {
+struct PlanCounters: Equatable, Sendable {
     var textureQuads: UInt64 = 0
     var fillQuads: UInt64 = 0
     var shadowQuads: UInt64 = 0
     var backdropDraws: UInt64 = 0
-    var damageRects: UInt64 = 0
 }
 
 /// A context can be hosted more than once on the same output. Compare
 /// each appearance in traversal order, including added or removed views.
-package struct LayerAppearance: Hashable {
+package struct LayerAppearance: Hashable, Sendable {
     package let layer: UInt64
     package var index: Int = 0
 }
 
-package struct LayerFrameSnapshot: Equatable {
+package struct LayerFrameSnapshot: Equatable, Sendable {
     package var rect: PhysicalRect
     package var visualSignature: UInt64
     package var compositeSignature: UInt64 = 0
@@ -358,10 +338,21 @@ package struct LayerFrameSnapshot: Equatable {
     }
 }
 
-package struct FramePaintRequest {
+package struct FramePaintRequest: Sendable {
     package var layerID: UInt64
     package var reference: PlanTextureReference
     package var localDamage: RenderRect?
+}
+
+/// What a backdrop reads: every operation drawn before it and none after, in
+/// the region its filter samples.
+package struct BackdropDependency: Equatable, Sendable {
+    /// The backdrop's own place in the operation stream.
+    package let operation: Int
+    package let sampleRegion: PlanRect
+
+    /// The operations whose result it samples.
+    package var prefix: Range<Int> { 0..<operation }
 }
 
 /// Ordered, deduplicated resource dependencies for the final operation stream.
@@ -369,12 +360,13 @@ package struct FramePaintRequest {
 /// The private sets are construction-only indexes. Consumers use the arrays so
 /// acquire waits and resource resolution follow deterministic presentation
 /// order without rebuilding sets from `FramePlan.ops`.
-package struct FrameResourceSummary {
+package struct FrameResourceSummary: Sendable {
     package private(set) var clientSurfaceIDs: [UInt64] = []
     package private(set) var textureReferences: [PlanTextureReference] = []
     package private(set) var paintRequests: [FramePaintRequest] = []
     package private(set) var shadowMaterials: [ShadowMaterial] = []
-    package private(set) var backdropBlurRegions: [PlanRect] = []
+    /// The backdrops in drawing order, each with the operations it samples.
+    package private(set) var backdrops: [BackdropDependency] = []
 
     private var clientSurfaceSet: Set<UInt64> = []
     private var textureReferenceSet: Set<PlanTextureReference> = []
@@ -386,14 +378,15 @@ package struct FrameResourceSummary {
         textureReferences.removeAll(keepingCapacity: true)
         paintRequests.removeAll(keepingCapacity: true)
         shadowMaterials.removeAll(keepingCapacity: true)
-        backdropBlurRegions.removeAll(keepingCapacity: true)
+        backdrops.removeAll(keepingCapacity: true)
         clientSurfaceSet.removeAll(keepingCapacity: true)
         textureReferenceSet.removeAll(keepingCapacity: true)
         paintReferenceSet.removeAll(keepingCapacity: true)
         shadowLayerSet.removeAll(keepingCapacity: true)
     }
 
-    mutating func record(_ op: PlanOp) {
+    /// Record what `op`, the operation at `index` of the stream, reads.
+    mutating func record(_ op: PlanOp, at index: Int) {
         switch op {
         case .textureQuad(let quad):
             guard let handle = quad.texture else { return }
@@ -430,7 +423,8 @@ package struct FrameResourceSummary {
                 shadowMaterials.append(material)
             }
         case .backdrop(let spec):
-            backdropBlurRegions.append(spec.sampleRegion)
+            backdrops.append(
+                BackdropDependency(operation: index, sampleRegion: spec.sampleRegion))
         case .fillQuad, .visualStyle:
             break
         }
@@ -439,76 +433,44 @@ package struct FrameResourceSummary {
 
 // MARK: - The plan
 
-/// One reusable per-output frame plan. Mirrors `CompositionPlan` and extends it
-/// with scanout candidate, frame callbacks, counters, and identity. Variable
-/// collections retain capacity across `reset` for steady-state reuse.
-package final class FramePlan {
+/// What one output's frame draws. A walk builds it, and a finished plan is a
+/// value: no later work on the scene or another frame changes it.
+package struct FramePlan: Sendable {
     package private(set) var frame = FrameInfo()
     package private(set) var ops: [PlanOp] = []
-    private(set) var damageRects: [PlanRect] = []
-    private(set) var sourceDamageRects: [PlanRect] = []
     package private(set) var layerSnapshots: [LayerAppearance: LayerFrameSnapshot] = [:]
     private var appearances: [UInt64: Int] = [:]
     package private(set) var resourceSummary = FrameResourceSummary()
     package private(set) var contributions: [FrameContribution] = []
     package private(set) var resourceSummaryConstructionNs: UInt64 = 0
 
-    // FramePlan superset.
-    var directScanout: DirectScanoutPlan?
-    private(set) var frameCallbacks: [UInt64] = []
     var counters = PlanCounters()
     /// Whether an emitted color lies beyond sRGB.
     package private(set) var needsExtendedRange = false
 
-    /// Reset for a new frame, retaining all storage capacity. Mirrors `reset`.
-    func reset(_ frame: FrameInfo) {
-        ops.removeAll(keepingCapacity: true)
-        damageRects.removeAll(keepingCapacity: true)
-        sourceDamageRects.removeAll(keepingCapacity: true)
-        layerSnapshots.removeAll(keepingCapacity: true)
-        appearances.removeAll(keepingCapacity: true)
-        contributions.removeAll(keepingCapacity: true)
-        resourceSummary.reset()
-        resourceSummaryConstructionNs = 0
-        frameCallbacks.removeAll(keepingCapacity: true)
-        directScanout = nil
-        counters = PlanCounters()
-        needsExtendedRange = false
+    package init(_ frame: FrameInfo = FrameInfo()) {
         self.frame = frame
     }
 
     /// Record that the frame emits a color beyond sRGB.
-    func noteExtendedRange() {
+    mutating func noteExtendedRange() {
         needsExtendedRange = true
     }
 
-    /// A transient target has no previous pixels, even if the same
-    /// revision was submitted to the preceding target.
-    package func prepareDamage(
-        previous: [LayerAppearance: LayerFrameSnapshot]?, preservesContents: Bool,
+    /// What a target must redraw to show this plan, where it holds the frame
+    /// `previous` describes. A target that does not preserve its contents has
+    /// no previous pixels, even if the same revision was submitted to the
+    /// preceding one.
+    package func damage(
+        since previous: [LayerAppearance: LayerFrameSnapshot]?, preservesContents: Bool,
         cursorDamage: [FrameCopyRegion] = []
     ) -> FrameDamage {
-        let damage = FrameDamage.plan(
+        FrameDamage.plan(
             plan: self, previous: previous, forceFull: frame.fullDamage || !preservesContents,
             width: frame.width, height: frame.height, cursorDamage: cursorDamage)
-        frame.fullDamage = damage.full
-        frame.damageBounds = damage.bounds.map(planRectFromDamageRect)
-        for rect in damage.rects { appendDamageRect(planRectFromDamageRect(rect)) }
-        return damage
     }
 
-    func appendDamageRect(_ rect: PlanRect) {
-        if rect.w <= 0 || rect.h <= 0 { return }
-        damageRects.append(rect)
-        counters.damageRects += 1
-    }
-
-    func appendSourceDamageRect(_ rect: PlanRect) {
-        if rect.w <= 0 || rect.h <= 0 { return }
-        sourceDamageRects.append(rect)
-    }
-
-    func recordLayerSnapshot(_ layerID: UInt64, _ snapshot: LayerFrameSnapshot) {
+    mutating func recordLayerSnapshot(_ layerID: UInt64, _ snapshot: LayerFrameSnapshot) {
         let appearance = LayerAppearance(layer: layerID, index: appearances[layerID, default: 0])
         appearances[layerID] = appearance.index + 1
         layerSnapshots[appearance] = snapshot
@@ -519,7 +481,7 @@ package final class FramePlan {
     /// name only what the frame shows. Coverage uses inward-rounded opaque
     /// rectangles and outward-rounded candidate rectangles, so fractional
     /// geometry never causes false culling.
-    func cullOccludedOps(sampleTime: (() -> UInt64)? = nil) {
+    mutating func cullOccludedOps(sampleTime: (() -> UInt64)? = nil) {
         var opaque = Region()
         var backdropInputs = Region()
         let output = Region(
@@ -584,8 +546,8 @@ package final class FramePlan {
         counters.backdropDraws = 0
         resourceSummary.reset()
         let summaryStart = sampleTime?()
-        for op in ops {
-            resourceSummary.record(op)
+        for (index, op) in ops.enumerated() {
+            resourceSummary.record(op, at: index)
             switch op {
             case .textureQuad: counters.textureQuads += 1
             case .fillQuad: counters.fillQuads += 1
@@ -659,45 +621,41 @@ package final class FramePlan {
             width: Int32(width), height: Int32(height))
     }
 
-    func appendTextureQuad(_ quad: TextureQuad) {
+    mutating func appendTextureQuad(_ quad: TextureQuad) {
         let op = PlanOp.textureQuad(quad)
+        resourceSummary.record(op, at: ops.count)
         ops.append(op)
-        resourceSummary.record(op)
         counters.textureQuads += 1
     }
 
-    func appendFillQuad(_ quad: FillQuad) {
+    mutating func appendFillQuad(_ quad: FillQuad) {
         ops.append(.fillQuad(quad))
         counters.fillQuads += 1
     }
 
-    func appendVisualStyle(_ quad: VisualStyleQuad) {
+    mutating func appendVisualStyle(_ quad: VisualStyleQuad) {
         ops.append(.visualStyle(quad))
         counters.fillQuads += 1
     }
 
-    func appendShadowQuad(_ quad: ShadowQuad) {
+    mutating func appendShadowQuad(_ quad: ShadowQuad) {
         let op = PlanOp.shadowQuad(quad)
+        resourceSummary.record(op, at: ops.count)
         ops.append(op)
-        resourceSummary.record(op)
         counters.shadowQuads += 1
     }
 
     /// Append a backdrop at its exact scene position. Backdrops are ordered
     /// commands, never a side list executed after unrelated foreground content.
-    func appendBackdropExecSpec(_ draw: ExecSpec) {
+    mutating func appendBackdropExecSpec(_ draw: ExecSpec) {
         let op = PlanOp.backdrop(draw)
+        resourceSummary.record(op, at: ops.count)
         ops.append(op)
-        resourceSummary.record(op)
         counters.backdropDraws += 1
     }
 
     func backdropDrawCount() -> Int {
         Int(counters.backdropDraws)
-    }
-
-    func appendFrameCallback(_ surfaceId: UInt64) {
-        frameCallbacks.append(surfaceId)
     }
 
 }

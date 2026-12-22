@@ -15,7 +15,7 @@ package typealias PixelSize = OutputPixelSize
 
 /// Output-local usable area (signed origin + signed extent). Mirrors
 /// `Display.UsableArea`.
-package struct UsableArea: Equatable {
+package struct UsableArea: Equatable, Sendable {
     package var x: Int32 = 0
     package var y: Int32 = 0
     package var w: Int32 = 0

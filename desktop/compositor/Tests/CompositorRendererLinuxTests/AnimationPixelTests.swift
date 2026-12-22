@@ -151,8 +151,8 @@ import Testing
                     snapshot: snapshot, damage: snapshot.damage, target: target,
                     frame: FrameInfo(outputId: 1, frameSerial: serial))
                 let result = try unsafe requireValue(
-                    driver.renderFrame(
-                        driver.planFrame(request, resolver: resolver), scanout: surface,
+                    driver.render(
+                        driver.prepare(request, content: resolver), into: surface,
                         resolver: resolver
                     ) { recording, _ in
                         unsafe context.submitAsync(recording, serial)
@@ -329,8 +329,8 @@ import Testing
                     snapshot: snapshot, damage: snapshot.damage, target: target,
                     frame: FrameInfo(outputId: 1, frameSerial: serial))
                 let result = try unsafe requireValue(
-                    driver.renderFrame(
-                        driver.planFrame(request, resolver: resolver), scanout: surface,
+                    driver.render(
+                        driver.prepare(request, content: resolver), into: surface,
                         resolver: resolver
                     ) { recording, _ in
                         unsafe context.submitAsync(recording, serial)

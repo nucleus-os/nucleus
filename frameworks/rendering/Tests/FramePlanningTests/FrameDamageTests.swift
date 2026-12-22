@@ -5,7 +5,7 @@ import Testing
 @Suite struct FrameDamageTests {
     @Test func movingOnlyTheFirstViewOfOneLayerRepairsBothBounds() {
         func frame(firstX: Int32) -> FramePlan {
-            let plan = FramePlan()
+            var plan = FramePlan()
             for x: Int32 in [firstX, 80] {
                 plan.recordLayerSnapshot(
                     7,
@@ -28,8 +28,7 @@ import Testing
                 rect: rect, visualSignature: 99,
                 structural: false, contentDamaged: false)
         ]
-        let plan = FramePlan()
-        plan.reset(FrameInfo())
+        var plan = FramePlan(FrameInfo())
         plan.recordLayerSnapshot(
             7,
             LayerFrameSnapshot(
@@ -52,8 +51,7 @@ import Testing
                 rect: rect, visualSignature: 99,
                 structural: false, contentDamaged: true)
         ]
-        let plan = FramePlan()
-        plan.reset(FrameInfo())
+        var plan = FramePlan(FrameInfo())
         plan.recordLayerSnapshot(
             7,
             LayerFrameSnapshot(
@@ -75,8 +73,7 @@ import Testing
         let background = PhysicalRect(x: 0, y: 0, width: 1920, height: 1080)
         let window = PhysicalRect(x: 40, y: 30, width: 320, height: 180)
         func plan(structural: Bool) -> FramePlan {
-            let plan = FramePlan()
-            plan.reset(FrameInfo())
+            var plan = FramePlan(FrameInfo())
             plan.recordLayerSnapshot(
                 1, LayerFrameSnapshot(rect: background, visualSignature: 1, structural: structural))
             plan.recordLayerSnapshot(
@@ -120,7 +117,7 @@ import Testing
                 compositeSignature: 55,
                 structural: false)
         ]
-        let plan = FramePlan()
+        var plan = FramePlan()
         plan.recordLayerSnapshot(
             7,
             LayerFrameSnapshot(
@@ -156,7 +153,7 @@ import Testing
                 compositeSignature: 55,
                 structural: false)
         ]
-        let plan = FramePlan()
+        var plan = FramePlan()
         plan.recordLayerSnapshot(
             7,
             LayerFrameSnapshot(

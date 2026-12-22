@@ -64,15 +64,15 @@ import Testing
                     throw VulkanLaneTestFailure.requirement("the fill was rejected")
                 }
                 let snapshot = publication.publish(&tree, revision: serial)
-                let planned = driver.planFrame(
+                let planned = driver.prepare(
                     FrameDriver.FramePlanRequest(
                         snapshot: snapshot, damage: snapshot.damage, target: Self.target,
                         frame: FrameInfo(outputId: 1, frameSerial: serial)),
-                    resolver: resolver)
+                    content: resolver)
                 let surface = unsafe driver.recorder.makeOffscreenSurface(
                     64, 64, planned.contentRange.surfaceRange)
                 let result = try unsafe requireValue(
-                    driver.renderFrame(planned, scanout: surface, resolver: resolver) {
+                    driver.render(planned, into: surface, resolver: resolver) {
                         recording, _ in
                         unsafe context.submitAsync(recording, serial)
                     },

@@ -273,7 +273,7 @@ was no existing threading infrastructure to reuse, because there was none at all
 
 **Decode happens on the worker; nothing else does.** `TextureRegistry` and the driver's
 decoded-image cache are unsynchronized and owned by the render thread, so the worker only
-ever produces an immutable image. Completions are adopted at the top of `renderFrame`,
+ever produces an immutable image. Completions are adopted before each frame is prepared,
 which is the single point the cache is written — that is what keeps leaving it
 unsynchronized correct rather than merely lucky.
 

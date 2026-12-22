@@ -51,11 +51,10 @@ package enum PresentationWalk {
         rootLayerIDs: [UInt64]? = nil,
         lockContexts: Set<ContextID>? = nil, sampleTime: (() -> UInt64)? = nil
     ) -> FramePlan {
-        let plan = FramePlan()
         var frame = frame
         frame.width = target.pixelSize.width
         frame.height = target.pixelSize.height
-        plan.reset(frame)
+        var plan = FramePlan(frame)
         var contextStack: [ContextID] = []
         for rootContext in rootContexts {
             guard !contextStack.contains(rootContext) else { continue }
@@ -66,7 +65,7 @@ package enum PresentationWalk {
                 } ?? tree.roots(for: rootContext)
             for rootId in entryRoots {
                 walk(
-                    tree, compiled, rootId, .identity, 1.0, .none, nil, [], target, plan,
+                    tree, compiled, rootId, .identity, 1.0, .none, nil, [], target, &plan,
                     &contextStack, lockContexts, damage, atRest: true
                 )
             }
@@ -85,7 +84,7 @@ package enum PresentationWalk {
         _ parentFrame: ParentFrame?,
         _ vibrancyStack: [UInt64],
         _ target: RenderTarget,
-        _ plan: FramePlan,
+        _ plan: inout FramePlan,
         _ contextStack: inout [ContextID],
         _ lockContexts: Set<ContextID>?,
         _ damage: [UInt64: DamageState]?,
@@ -112,7 +111,7 @@ package enum PresentationWalk {
         if case .remoteHost(let targetContextId) = layer.kind {
             expandRemoteHost(
                 tree, compiled, host: input, frame: frame, targetContextId: targetContextId,
-                vibrancyStack: vibrancyStack, target: target, plan: plan,
+                vibrancyStack: vibrancyStack, target: target, plan: &plan,
                 contextStack: &contextStack, lockContexts: lockContexts, damage: damage,
                 atRest: atRest)
             return
@@ -158,23 +157,23 @@ package enum PresentationWalk {
         // content so window chrome offsets, fractional scale, and animation cannot
         // leave the sampled background behind the client pixels.
         if emitting && layer.presentation.backgroundEffect {
-            emitSurfaceBackgroundEffect(input, target, plan)
+            emitSurfaceBackgroundEffect(input, target, &plan)
         }
         // Backdrop attachment: emit its blur band and become the active vibrancy
         // group for descendant content.
         if let attachment = layer.backdropAttachment {
             let groupId = record?.group ?? (attachment.groupId != 0 ? attachment.groupId : layerId)
-            if emitting { emitBackdrop(input, attachment, groupId, target, plan) }
+            if emitting { emitBackdrop(input, attachment, groupId, target, &plan) }
             childStack.append(groupId)
         }
 
         if emitting {
             // The shadow decoration draws beneath the content.
-            emitShadow(input, target, plan)
+            emitShadow(input, target, &plan)
             // Background and borders draw above the shadow and below content.
-            emitVisualStyle(input, target, plan)
+            emitVisualStyle(input, target, &plan)
             // Resolved content.
-            emitContent(input, vibrancyStack, target, plan)
+            emitContent(input, vibrancyStack, target, &plan)
         }
 
         // Children compose against the scrolled matrix; this layer's own
@@ -184,7 +183,7 @@ package enum PresentationWalk {
             walk(
                 tree, compiled, childId, childMatrix, input.combinedOpacity, input.clip, frame,
                 childStack,
-                target, plan, &contextStack, lockContexts, damage, atRest: atRest)
+                target, &plan, &contextStack, lockContexts, damage, atRest: atRest)
         }
     }
 
@@ -195,7 +194,7 @@ package enum PresentationWalk {
         targetContextId: ContextID,
         vibrancyStack: [UInt64],
         target: RenderTarget,
-        plan: FramePlan,
+        plan: inout FramePlan,
         contextStack: inout [ContextID],
         lockContexts: Set<ContextID>?,
         damage: [UInt64: DamageState]?,
@@ -215,7 +214,8 @@ package enum PresentationWalk {
         for rootId in roots {
             walk(
                 tree, compiled, rootId, input.worldMatrix, input.combinedOpacity,
-                input.clip, frame, vibrancyStack, target, plan, &contextStack, lockContexts, damage,
+                input.clip, frame, vibrancyStack, target, &plan, &contextStack, lockContexts,
+                damage,
                 atRest: atRest)
         }
     }
@@ -268,7 +268,8 @@ package enum PresentationWalk {
     }
 
     private static func emitContent(
-        _ input: LayerInput, _ vibrancyStack: [UInt64], _ target: RenderTarget, _ plan: FramePlan
+        _ input: LayerInput, _ vibrancyStack: [UInt64], _ target: RenderTarget,
+        _ plan: inout FramePlan
     ) {
         guard let content = contentTexture(input.layer.presentedContent()) else { return }
         let sample = input.layer.presentation.contentSample
@@ -346,7 +347,7 @@ package enum PresentationWalk {
 
     private static func emitBackdrop(
         _ input: LayerInput, _ attachment: BackdropAttachment, _ groupId: UInt64,
-        _ target: RenderTarget, _ plan: FramePlan
+        _ target: RenderTarget, _ plan: inout FramePlan
     ) {
         guard let region = physicalRect(input, target) else { return }
         let radii = input.layer.effectiveCornerRadii()
@@ -366,14 +367,14 @@ package enum PresentationWalk {
                 region: region,
                 shape: shape,
                 mask: attachment.mask,
-                tintRgba: tintComponents(attachment.tint, plan),
+                tintRgba: tintComponents(attachment.tint, &plan),
                 tintBlend: attachment.tint.a,
                 alpha: attachment.opacity * input.combinedOpacity,
                 foregroundVariant: attachment.appearance == .dark ? .dark : .light))
     }
 
     private static func emitSurfaceBackgroundEffect(
-        _ input: LayerInput, _ target: RenderTarget, _ plan: FramePlan
+        _ input: LayerInput, _ target: RenderTarget, _ plan: inout FramePlan
     ) {
         let regions = input.layer.presentation.backgroundEffectRegions
         var localRects: [(Float, Float, Float, Float)] = []
@@ -412,7 +413,9 @@ package enum PresentationWalk {
         }
     }
 
-    private static func emitShadow(_ input: LayerInput, _ target: RenderTarget, _ plan: FramePlan) {
+    private static func emitShadow(
+        _ input: LayerInput, _ target: RenderTarget, _ plan: inout FramePlan
+    ) {
         guard let shadow = input.layer.model.visualStyle?.shadow,
             shadow.color.a > 0, let visible = input.visibleRect,
             input.bounds.w > 0, input.bounds.h > 0,
@@ -457,14 +460,14 @@ package enum PresentationWalk {
                     layerId: input.layerId,
                     rasterWidth: rasterWidth, rasterHeight: rasterHeight,
                     shapeRect: PlanRect(x: padding, y: padding, w: shapeWidth, h: shapeHeight),
-                    cornerRadii: radii, blurSigma: sigma, color: float4(shadow.color, plan)),
+                    cornerRadii: radii, blurSigma: sigma, color: float4(shadow.color, &plan)),
                 dst: expanded,
                 src: PlanRect(x: 0, y: 0, w: Float(rasterWidth), h: Float(rasterHeight)),
                 alpha: input.combinedOpacity))
     }
 
     private static func emitVisualStyle(
-        _ input: LayerInput, _ target: RenderTarget, _ plan: FramePlan
+        _ input: LayerInput, _ target: RenderTarget, _ plan: inout FramePlan
     ) {
         guard let style = input.layer.model.visualStyle,
             let dst = physicalRect(input, target)
@@ -481,17 +484,17 @@ package enum PresentationWalk {
         plan.appendVisualStyle(
             VisualStyleQuad(
                 dst: dst,
-                backgroundColor: float4(style.backgroundColor, plan),
+                backgroundColor: float4(style.backgroundColor, &plan),
                 borderWidths: (
                     max(0, style.borderTop.width * scale),
                     max(0, style.borderRight.width * scale),
                     max(0, style.borderBottom.width * scale),
                     max(0, style.borderLeft.width * scale)
                 ),
-                borderTopColor: float4(style.borderTop.color, plan),
-                borderRightColor: float4(style.borderRight.color, plan),
-                borderBottomColor: float4(style.borderBottom.color, plan),
-                borderLeftColor: float4(style.borderLeft.color, plan),
+                borderTopColor: float4(style.borderTop.color, &plan),
+                borderRightColor: float4(style.borderRight.color, &plan),
+                borderBottomColor: float4(style.borderBottom.color, &plan),
+                borderLeftColor: float4(style.borderLeft.color, &plan),
                 cornerRadii: (
                     max(0, radii.0 * scale), max(0, radii.1 * scale),
                     max(0, radii.2 * scale), max(0, radii.3 * scale)
@@ -500,14 +503,14 @@ package enum PresentationWalk {
     }
 
     private static func tintComponents(
-        _ tint: Color, _ plan: FramePlan
+        _ tint: Color, _ plan: inout FramePlan
     ) -> (Float, Float, Float, Float) {
         if tint.isExtended { plan.noteExtendedRange() }
         return (tint.r, tint.g, tint.b, tint.a)
     }
 
     /// `color` as plan components, recording in `plan` a color beyond sRGB.
-    private static func float4(_ color: Color, _ plan: FramePlan) -> Float4 {
+    private static func float4(_ color: Color, _ plan: inout FramePlan) -> Float4 {
         if color.isExtended { plan.noteExtendedRange() }
         return (color.r, color.g, color.b, color.a)
     }

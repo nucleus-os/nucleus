@@ -12,7 +12,7 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
     nonisolated func signalRenderWork() {}
 }
 
-@safe final class TestFrameResourceResolver: FrameResourceResolver {
+@safe final class TestFrameResourceResolver: FrameResourceResolver, FrameContentSource {
     var paintContents: [PaintContentHandle: PaintContentStore.Content] = [:]
     var paintImages: [UInt64: nucleus.skia.Image] = unsafe [:]
     var textures: [PlanTextureReference: nucleus.skia.Image] = unsafe [:]
@@ -29,6 +29,8 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
         paintContents[handle]
     }
 
+    func runtimeEffect(for handle: UInt64) -> RuntimeEffectSource? { nil }
+
     func paintImage(
         for handle: UInt64,
         outputID: UInt64
@@ -42,6 +44,35 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
     ) -> nucleus.skia.Image? {
         textureCalls.append(reference)
         return unsafe textures[reference]
+    }
+}
+
+/// The steps a render core takes for one frame, over a driver alone.
+extension FrameDriver {
+    func prepare(
+        _ request: FramePlanRequest, content: some FrameContentSource,
+        colorPipeline: OutputColorPipeline? = nil, cursor: CursorComposition = .init()
+    ) -> PreparedFrame {
+        synchronize(with: request.snapshot)
+        let draft = draft(request, content: content)
+        return draft.prepared(
+            with: FrameDraft.Facts(
+                generations: FrameGenerations(), contentRange: contentRange(of: draft),
+                colorPipeline: colorPipeline,
+                history: compositionHistory(output: request.target.outputId), cursor: cursor))
+    }
+
+    /// Encode and submit `frame`. Nil when it could not be drawn.
+    func render(
+        _ frame: PreparedFrame, into surface: nucleus.skia.Surface,
+        resolver: any FrameResourceResolver,
+        submit: (nucleus.skia.Recording, [UInt64]) -> nucleus.skia.SubmissionResult
+    ) -> (encoded: EncodedFrame, submitted: Bool)? {
+        guard var encoded = unsafe encode(frame, into: surface, resolver: resolver) else {
+            return nil
+        }
+        let result = unsafe self.submit(&encoded, submit)
+        return (encoded, result.isOk())
     }
 }
 
@@ -111,7 +142,7 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
             rect: PhysicalRect(x: 30, y: 10, width: 20, height: 20),
             visualSignature: 2, structural: false)
 
-        let initialPlan = FramePlan()
+        var initialPlan = FramePlan()
         initialPlan.recordLayerSnapshot(7, old)
         let initial = FrameDamage.plan(
             plan: initialPlan, previous: nil, forceFull: false, width: 100, height: 100)
@@ -122,7 +153,7 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
             height: 100)
         #expect(!unchanged.full && unchanged.bounds == nil)
 
-        let movedPlan = FramePlan()
+        var movedPlan = FramePlan()
         movedPlan.recordLayerSnapshot(7, moved)
         let changed = FrameDamage.plan(
             plan: movedPlan, previous: initialPlan.layerSnapshots, forceFull: false, width: 100,
@@ -138,7 +169,7 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
     }
 
     @Test func acquireWaitsIncludeOnlyClientSurfacesSampledByThePlan() {
-        let plan = FramePlan()
+        var plan = FramePlan()
         plan.appendTextureQuad(
             TextureQuad(
                 role: .content, texture: PlanTextureHandle(raw: 41),
@@ -163,7 +194,7 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
     }
 
     @Test func textureResolutionKeepsEqualRawHandlesDistinctByRole() {
-        let plan = FramePlan()
+        var plan = FramePlan()
         plan.appendTextureQuad(
             TextureQuad(
                 role: .content, texture: PlanTextureHandle(raw: 1),
@@ -188,7 +219,7 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
 
     @Test @MainActor
     func missingTextureIsResolvedOncePerFrame() {
-        let plan = FramePlan()
+        var plan = FramePlan()
         let reference = PlanTextureReference(
             role: .content,
             handle: PlanTextureHandle(raw: 7))
@@ -249,7 +280,7 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
             rect: old.rect,
             visualSignature: 2,
             structural: false)
-        let plan = FramePlan()
+        var plan = FramePlan()
         plan.recordLayerSnapshot(1, changed)
         plan.appendBackdropExecSpec(
             ExecSpec(
@@ -372,15 +403,14 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
                 target: target,
                 frame: FrameInfo(outputId: 1, frameSerial: 1))
             let result = try unsafe requireValue(
-                driver.renderFrame(
-                    driver.planFrame(firstRequest, resolver: resolver), scanout: scanout,
+                driver.render(
+                    driver.prepare(firstRequest, content: resolver), into: scanout,
                     resolver: resolver
                 ) { recording, _ in
                     unsafe context.submitAsync(recording, firstRequest.frame.frameSerial)
                 },
                 "first end-to-end frame failed")
             resolveCalls += resolver.textureCalls.count
-            #expect(result.presented)
             #expect(result.submitted)
             _ = driver.producer.drainStats()
 
@@ -391,8 +421,8 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
                 target: target,
                 frame: FrameInfo(outputId: 1, frameSerial: 2))
             let second = try unsafe requireValue(
-                driver.renderFrame(
-                    driver.planFrame(secondRequest, resolver: resolver), scanout: scanout,
+                driver.render(
+                    driver.prepare(secondRequest, content: resolver), into: scanout,
                     resolver: resolver
                 ) { recording, _ in
                     unsafe context.submitAsync(recording, secondRequest.frame.frameSerial)
@@ -402,7 +432,6 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
             _ = driver.producer.drainStats()
 
             #expect(resolveCalls == 2)
-            #expect(second.presented)
             #expect(second.submitted)
             let submissionsCompleted = unsafe waitForGraphiteSerial(
                 context: context,

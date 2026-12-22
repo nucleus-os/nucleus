@@ -197,7 +197,7 @@ import WaylandProtocolTypes
 
     private var opaqueBacking = false
 
-    func prepareSurfaceHints(_ frame: PlannedOutputFrame) {
+    func prepareSurfaceHints(_ frame: PreparedFrame) {
         guard outputID == frame.outputID else { return }
         opaqueBacking = frame.isOpaque
     }

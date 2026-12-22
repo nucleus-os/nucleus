@@ -286,10 +286,6 @@ private final class Panel: FrameResourceResolver {
 
     func texture(for reference: PlanTextureReference) -> nucleus.skia.Image? { nil }
 
-    func paintContent(for handle: PaintContentHandle) -> PaintContentStore.Content? {
-        store.resourceHost.paintContents.content(handle)
-    }
-
     func paintImage(for handle: UInt64, outputID: UInt64) -> nucleus.skia.Image? {
         guard handle == badge.image.id, outputID == target.outputId,
             let source = store.resourceHost.images.source(handle)
@@ -516,7 +512,7 @@ private final class Panel: FrameResourceResolver {
         producer.retainOnly(liveLayerIds: ids)
         imageLookups = 0
         let (images, shadows) = FrameTexturePass(recorder: recorder, producer: producer).resolve(
-            summary: plan.resourceSummary, target: target, resolver: self,
+            summary: plan.resourceSummary, paints: paints, target: target, resolver: self,
             dependencies: { manager.dependencies(for: $0) },
             paintRange: { $0.needsExtendedRange ? .extended : .standard },
             resolvePaintEffect: { _ in nil })
@@ -540,8 +536,8 @@ private final class Panel: FrameResourceResolver {
             }
         }
         let stats = producer.drainStats()
-        let damage = plan.prepareDamage(
-            previous: previous, preservesContents: !accumulator.needsFullRedraw)
+        let damage = plan.damage(
+            since: previous, preservesContents: !accumulator.needsFullRedraw)
         var transparent = nucleus.skia.Color()
         transparent.a = 0
         let (drawn, backdrops) = accumulator.composite(

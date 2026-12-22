@@ -42,7 +42,9 @@ import Tracy
     let asyncRenderWakeSink: any AsyncRenderWakeSink
 
     var context: nucleus.skia.GraphiteContext { unsafe gpu.graphiteContext }
-    var frameDriver: FrameDriver?
+    var frameDriver: FrameDriver? {
+        didSet { deviceGeneration &+= 1 }
+    }
     /// Whoever keeps client content outside the core until something reads
     /// it.
     package weak var clientContentSource: (any ClientContentSource)?
@@ -196,6 +198,9 @@ import Tracy
     /// Whether the render device is lost. The core then admits no work, and
     /// stays so until its owner replaces the device.
     package internal(set) var isDeviceLost = false
+    /// Which frame driver the core records with. A frame prepared with one
+    /// names what no other holds.
+    var deviceGeneration: UInt64 = 0
     /// Called on the core's owner once for each device the core finds lost,
     /// after it stopped using it.
     package var onDeviceLost: (() -> Void)?

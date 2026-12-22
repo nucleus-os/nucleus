@@ -79,24 +79,25 @@ extension RenderCore {
                 fractionalScale: Double(request.width) / request.logicalWidth))
         target.headroom = outputHeadroom(request.outputID)
         let serial = allocateSubmissionSerial()
-        driver.scene.update(publication.scene, paints: resourceHost.paintContents)
-        let plan = driver.scene.buildFramePlan(
-            target: target,
-            frame: FrameInfo(
-                outputId: request.outputID, width: target.pixelSize.width,
-                height: target.pixelSize.height, scale: target.scale, frameSerial: serial,
-                fullDamage: true),
-            rootContexts: [ContextID(raw: request.contextID)],
-            rootLayerIDs: [request.rootLayerID])
+        driver.synchronize(with: publication.scene)
+        let draft = driver.draft(
+            FrameDriver.FramePlanRequest(
+                snapshot: publication.scene, target: target,
+                frame: FrameInfo(
+                    outputId: request.outputID, width: target.pixelSize.width,
+                    height: target.pixelSize.height, scale: target.scale, frameSerial: serial,
+                    fullDamage: true),
+                roots: ([ContextID(raw: request.contextID)], [request.rootLayerID])),
+            content: resourceHost)
         // The layers draw the client content committed so far, whether or not
         // an output frame has drawn it yet.
         clientContentSource?.provideClientContent(
-            plan.resourceSummary.clientSurfaceIDs, forOutput: nil)
+            draft.plan.resourceSummary.clientSurfaceIDs, forOutput: nil)
         submitPendingClientUploads()
         finishPipelineWarmup()
         guard
             let drawn = unsafe driver.renderOffscreen(
-                plan, target: target,
+                draft,
                 resolver: RenderCoreFrameResourceResolver(
                     owner: self, lease: publication.scene.lease))
         else { return false }

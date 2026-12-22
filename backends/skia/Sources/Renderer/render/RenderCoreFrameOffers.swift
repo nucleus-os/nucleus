@@ -3,12 +3,14 @@ package import NucleusRendering
 internal import RenderModel
 import SkiaGraphiteBridge
 
-/// One frame given to an output's display, by which the display names it in
-/// its answer.
+/// One frame given to an output's display: the token by which the display
+/// names it in its answer, and the scene it shows once accepted.
 package struct FrameOffer: Sendable, Hashable {
     package let outputID: UInt64
     /// For a composed frame, its GPU submission's serial.
     package let serial: UInt64
+    /// The scene revision the frame shows.
+    package let revision: UInt64
 }
 
 /// A frame recorded into the target its presenter acquired and submitted to
@@ -111,9 +113,9 @@ extension RenderCore {
         offeredFrames[outputID] = OfferedFrame(
             offer: offer, binding: binding, composed: composed, direct: direct,
             neededInitialFrame: outputsNeedingInitialFrame.remove(outputID) != nil,
-            directCopies: direct == nil ? [] : takeFrameCopies(outputID))
+            directCopies: direct == nil ? [] : takeFrameCopies(outputID, nil))
         outputPresentationLedger.offer(
-            binding, treeRevision: publication.scene.revision,
+            binding, treeRevision: offer.revision,
             lockGeneration: publication.scene.lockGeneration,
             resourceGeneration: resourceGeneration)
     }

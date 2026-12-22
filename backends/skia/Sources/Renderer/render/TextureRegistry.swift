@@ -248,6 +248,9 @@ enum TextureRegistryKey: Equatable, Hashable {
         entries[key]?.extendedRange ?? false
     }
 
+    /// The revision of `key`'s content, or nil if not registered.
+    func contentRevision(_ key: TextureRegistryKey) -> UInt64? { entries[key]?.contentRevision }
+
     /// The image to sample for `key`, or nil if not registered.
     func resolve(_ key: TextureRegistryKey) -> nucleus.skia.Image? { unsafe entries[key]?.image }
 

@@ -13,7 +13,7 @@ import VulkanC
 @Suite struct RendererModuleTests {
     @Test func framePlanAssembly() {
         // masked fill, a textured quad, and a shadow quad.
-        let plan = FramePlan()
+        var plan = FramePlan()
         plan.appendFillQuad(
             FillQuad(dst: PlanRect(x: 0, y: 0, w: 256, h: 128), color: (0.1, 0.1, 0.1, 1)))
         plan.appendFillQuad(
@@ -38,7 +38,7 @@ import VulkanC
     }
 
     @Test func gpuHeadless_renderOffscreen() throws {
-        let plan = FramePlan()
+        var plan = FramePlan()
         plan.appendFillQuad(
             FillQuad(dst: PlanRect(x: 0, y: 0, w: 256, h: 128), color: (0.1, 0.1, 0.1, 1)))
         plan.appendFillQuad(
@@ -102,7 +102,7 @@ import VulkanC
             // The richer composite: src-blend fill, a masked textured quad with a
             // source rect and a shadow with a resolvable texture. Each op type
             // lowers through the real path.
-            let rich = FramePlan()
+            var rich = FramePlan()
             rich.appendFillQuad(
                 FillQuad(
                     dst: PlanRect(x: 0, y: 0, w: 256, h: 128), color: (0.05, 0.05, 0.05, 1),

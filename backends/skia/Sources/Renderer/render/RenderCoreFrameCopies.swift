@@ -199,9 +199,27 @@ extension RenderCore {
             + offeredFrames.values.reduce(0) { $0 + $1.directCopies.count }
     }
 
-    /// Take `outputID`'s waiting copies for the frame it renders now.
-    func takeFrameCopies(_ outputID: UInt64) -> [PendingFrameCopy<GPU.FrameTarget>] {
-        pendingFrameCopies.removeValue(forKey: outputID) ?? []
+    /// Take `outputID`'s waiting copies for the frame that serves them: those
+    /// `named`, or all of them for nil, as far as `isServed` agrees. One
+    /// cancelled since the frame was prepared is gone, and one asked for since
+    /// waits for the next.
+    func takeFrameCopies(
+        _ outputID: UInt64, _ named: [UInt64]?,
+        where isServed: (FrameCopyRequest<GPU.FrameTarget>) -> Bool = { _ in true }
+    ) -> [PendingFrameCopy<GPU.FrameTarget>] {
+        guard let waiting = pendingFrameCopies.removeValue(forKey: outputID) else { return [] }
+        let names = named.map(Set.init)
+        var taken: [PendingFrameCopy<GPU.FrameTarget>] = []
+        var left: [PendingFrameCopy<GPU.FrameTarget>] = []
+        for copy in waiting {
+            if names?.contains(copy.id) != false, isServed(copy.request) {
+                taken.append(copy)
+            } else {
+                left.append(copy)
+            }
+        }
+        if !left.isEmpty { pendingFrameCopies[outputID] = left }
+        return taken
     }
 
     /// Take every copy not yet drawn: those waiting for a frame, and those
@@ -227,7 +245,7 @@ extension RenderCore {
 
     /// Fail `outputID`'s waiting copies: the output is gone.
     func failFrameCopies(outputID: UInt64) {
-        for copy in takeFrameCopies(outputID) { copy.completion(.failed) }
+        for copy in takeFrameCopies(outputID, nil) { copy.completion(.failed) }
     }
 
     // MARK: - Recording

@@ -5,7 +5,7 @@ import SkiaGraphiteBridge
 /// The single resource-resolution owner installed by `RenderCore`.
 ///
 /// It borrows the core so the core remains the lifetime root. Every lookup runs
-/// before `FrameDriver` begins recording.
+/// before `FrameDriver` draws anything.
 final class RenderCoreFrameResourceResolver<
     GPU: RenderDevice & GraphiteDrawing
 >: FrameResourceResolver {
@@ -21,12 +21,6 @@ final class RenderCoreFrameResourceResolver<
     func hasPendingAcquire(forClientSurfaceID surfaceID: UInt64) -> Bool {
         (owner.gpu as? any GraphiteImageExchange)?.hasPendingAcquire(forClientSurface: surfaceID)
             ?? false
-    }
-
-    func paintContent(
-        for handle: PaintContentHandle
-    ) -> PaintContentStore.Content? {
-        owner.resourceHost.paintContents.content(handle)
     }
 
     func paintImage(

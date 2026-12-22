@@ -204,7 +204,7 @@ import Testing
                 9, 31,
             ])
         #expect(plan.resourceSummary.shadowMaterials.map(\.layerId) == [4])
-        #expect(plan.resourceSummary.backdropBlurRegions.count == 1)
+        #expect(plan.resourceSummary.backdrops.count == 1)
 
         // op[0] = external content of layer 2, projected (10,10,100,100)→(20,20,200,200),
         // carrying a foreground-vibrancy reference to the ancestor backdrop group.

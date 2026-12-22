@@ -607,6 +607,14 @@ agrees with drawing on the borrowed target type. DRM also supplies a
 direct scanout decision paired with the device's ability to pin the
 accepted image for copies. Both paths share the same output ledger.
 
+Each output's frame is [prepared](../../backends/skia/Sources/Renderer/render/PreparedFrame.swift)
+as an immutable value before its target is acquired: the plan, the paint
+content it names, its colors, damage and cursor, and the copies it may
+serve. It holds no GPU object. Recording draws exactly that value and
+never reads the scene. It refuses a frame whose device, topology, lock,
+scene, resources or composition history has moved on, and leaves the
+copies the frame named waiting.
+
 Drawing a frame does not show it. The core [offers](../../backends/skia/Sources/Renderer/render/RenderCoreFrameOffers.swift)
 each composed frame or client buffer to its output's display, which
 accepts it, refuses it or decides later. Only that answer settles the
