@@ -61,11 +61,48 @@ import Testing
         return transaction
     }
 
+    /// The client's 16×16 image. Every pixel has a color of its own row and
+    /// column, and each edit gives one cell a new shade.
+    private struct ClientImage {
+        var shades = [UInt8](repeating: 40, count: 16 * 16)
+
+        var rgba: [UInt8] {
+            shades.enumerated().flatMap { index, shade in
+                [shade, shade &+ UInt8(index % 16 * 4), shade &+ UInt8(index / 16 * 4), 255]
+            }
+        }
+    }
+
+    /// Give two opposite cells of the client's image a new shade. Every layer
+    /// showing it hears where they are at its own size, with the neighbors
+    /// that filtering blends in.
+    private static func editCells(
+        _ image: inout ClientImage, sizes: [UInt64: Bounds], step: Int, _ random: inout Random
+    ) -> Transaction {
+        let x = Int(random.next(4))
+        let y = Int(random.next(4))
+        let cells = [(x, y), (15 - x, 15 - y)]
+        for (x, y) in cells { image.shades[y * 16 + x] = UInt8(60 + step * 3) }
+        var transaction = Transaction(contextId: compositorContextId)
+        transaction.propertyUpdates = ([3, 7, 11] as [UInt64]).map { layer in
+            let size = sizes[layer] ?? Bounds(w: 46, h: 40)
+            var update = LayerPropertyUpdate(nodeId: layer)
+            update.content = .external(ClientSurfaceID(raw: client))
+            update.contentDamage = cells.map { x, y in
+                RenderRect(
+                    x: Float(x - 1) * size.w / 16, y: Float(y - 1) * size.h / 16,
+                    w: 3 * size.w / 16, h: 3 * size.h / 16)
+            }
+            return update
+        }
+        return transaction
+    }
+
     private static func edit(_ step: Int, _ random: inout Random) -> Transaction {
         var transaction = Transaction(contextId: compositorContextId)
         let id = 1 + random.next(12)
         var update = LayerPropertyUpdate(nodeId: id)
-        switch random.next(6) {
+        switch random.next(5) {
         case 0, 1:
             update.position = Point2D(
                 x: Float(random.next(560)) / 4 - 10, y: Float(random.next(560)) / 4 - 10)
@@ -77,17 +114,8 @@ import Testing
                     nodeId: id, parentId: id > 9 ? id - 8 : 0,
                     index: random.next(2) == 0 ? 0 : .max)
             ]
-        case 4: update.bounds = Bounds(w: Float(8 + random.next(60)), h: Float(8 + random.next(50)))
         default:
-            // New pixels in the client surface, for every layer showing it.
-            transaction.propertyUpdates = ([3, 7, 11] as [UInt64]).map { layer in
-                var update = LayerPropertyUpdate(nodeId: layer)
-                update.content = .external(ClientSurfaceID(raw: client))
-                // The image fills the layer, whatever size it has now.
-                update.contentDamage = [RenderRect(x: 0, y: 0, w: 100, h: 100)]
-                return update
-            }
-            return transaction
+            update.bounds = Bounds(w: Float(8 + random.next(60)), h: Float(8 + random.next(50)))
         }
         transaction.propertyUpdates = [update]
         return transaction
@@ -116,12 +144,10 @@ import Testing
             defer { whole.shutdown() }
             var serial: UInt64 = 0
             func pixels(
-                _ driver: FrameDriver, _ snapshot: RenderSnapshot, gray: UInt8, full: Bool
+                _ driver: FrameDriver, _ snapshot: RenderSnapshot, image: ClientImage, full: Bool
             ) throws -> (pixels: [UInt8], damage: FrameDamage) {
                 serial += 1
-                let source = [UInt8](repeating: 255, count: 16 * 16 * 4).enumerated().map {
-                    $0.offset % 4 == 3 ? 255 : gray &+ UInt8($0.offset % 4 * 20)
-                }
+                let source = image.rgba
                 let resolver = TestFrameResourceResolver()
                 let decoded = nucleus.skia.makeRasterImageRGBA(16, 16, source.span)
                 unsafe resolver.textures[
@@ -152,21 +178,31 @@ import Testing
             }
 
             var random = Random(state: seed)
-            var gray: UInt8 = 40
+            var image = ClientImage()
+            var sizes: [UInt64: Bounds] = [:]
+            var sparse = 0
             var partial = 0
             for step in 0..<40 {
                 if step > 0 {
-                    let edit = Self.edit(step, &random)
-                    if edit.propertyUpdates.contains(where: { $0.contentDamage != nil }) {
-                        gray = UInt8(40 + step * 3)
+                    let edit =
+                        step % 3 == 0
+                        ? Self.editCells(&image, sizes: sizes, step: step, &random)
+                        : Self.edit(step, &random)
+                    for update in edit.propertyUpdates {
+                        if let bounds = update.bounds { sizes[update.nodeId] = bounds }
                     }
                     try store.ingest(edit).get()
                 }
                 let snapshot = try requireValue(store.publish(), "no room for the scene")
                 store.markPresented()
-                let repaired = try pixels(repairing, snapshot, gray: gray, full: false)
-                let expected = try pixels(whole, snapshot, gray: gray, full: true)
+                let repaired = try pixels(repairing, snapshot, image: image, full: false)
+                let expected = try pixels(whole, snapshot, image: image, full: true)
                 if !repaired.damage.full { partial += 1 }
+                if step % 3 == 0, !repaired.damage.full,
+                    repaired.damage.repair.rectangleCount > 1
+                {
+                    sparse += 1
+                }
                 let wrong = zip(repaired.pixels, expected.pixels).enumerated().filter {
                     abs(Int($0.element.0) - Int($0.element.1)) > 1
                 }.map(\.offset)
@@ -183,6 +219,7 @@ import Testing
                 }
             }
             #expect(partial > 20, "only \(partial) frames were repaired in part")
+            #expect(sparse > 5, "only \(sparse) client edits were repaired as separate areas")
         }
     }
 }

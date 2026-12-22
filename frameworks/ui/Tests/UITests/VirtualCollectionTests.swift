@@ -198,7 +198,42 @@ import Testing
         }
 
         #expect(grid.materializedCellCount < 12)
-        #expect(maximumPublished <= 13)
+        #expect(maximumPublished <= 15)
         #expect(publisher.retainedPaintRegistrationCount <= 1)
+    }
+
+    /// Rows that stay in view move with the list. Only rows that come into
+    /// view are drawn and registered again.
+    @Test func scrollingPublishesPaintOnlyForExposedRows() throws {
+        let list = ListView()
+        list.frame = Rect(x: 0, y: 0, width: 200, height: 100)
+        list.rowHeight = 20
+        list.overscan = 0
+        list.makeRow = { NumberedRow() }
+        list.configureRow = { row, _, index in (row as? NumberedRow)?.number = index }
+        list.applySnapshot(try CollectionSnapshot(ids: Array(0..<1_000)))
+        let publisher = ViewLayerPublisher(context: Application.makeInMemoryVisualContext())
+        _ = try publisher.publish(roots: [list])
+
+        // The row that touches the bottom edge is ready before it shows.
+        for (offset, exposed) in [(5.0, 0), (15, 0), (25, 1), (65, 2), (45, 1)] {
+            list.contentOffset.y = offset
+            _ = try publisher.publish(roots: [list])
+            #expect(
+                publisher.lastMetrics.registrationsCreated == UInt64(exposed),
+                "scrolled to \(offset)")
+        }
+    }
+}
+
+@MainActor
+private final class NumberedRow: View {
+    var number = 0 {
+        didSet { if number != oldValue { setNeedsDisplay() } }
+    }
+
+    override func draw(in context: GraphicsContext) {
+        context.fillColor = Color(0.2, 0.2, 0.2, 1)
+        context.fill(Rect(x: 0, y: 0, width: Double(number + 1), height: 10))
     }
 }

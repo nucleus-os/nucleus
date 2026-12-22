@@ -478,6 +478,9 @@ import Testing
         let start = Point(
             x: thumb.origin.x + thumb.size.width / 2,
             y: thumb.origin.y + thumb.size.height / 2)
+        #expect(
+            scroll.hitTest(scroll.verticalScrollIndicator.convert(start, to: scroll))
+                === scroll.verticalScrollIndicator)
         _ = scroll.verticalScrollIndicator.handleEvent(
             Event(
                 type: .pointerDown, location: start))

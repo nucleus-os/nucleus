@@ -26,25 +26,19 @@ public final class ScrollIndicator: View, ~Sendable {
     package var onEndInteraction: (() -> Void)?
 
     private var dragAnchor: Double?
+    /// Scrolling moves the thumb and draws nothing again.
+    private let thumb = ScrollThumb()
 
     package init(axis: ScrollAxis) {
         self.axis = axis
         super.init()
+        addSubview(thumb)
     }
 
     package func setThumbRect(_ rect: Rect) {
         guard rect != thumbRect else { return }
         thumbRect = rect
-        setNeedsDisplay()
-    }
-
-    public override func draw(in context: GraphicsContext) {
-        guard !thumbRect.isEmpty else { return }
-        var path = Path()
-        let radius = min(thumbRect.size.width, thumbRect.size.height) / 2
-        path.addRoundedRect(thumbRect, radius: radius)
-        context.fillColor = resolve(.role(.outline)).opacity(0.56)
-        context.fill(path)
+        thumb.frame = rect
     }
 
     public override func handleEvent(_ event: Event) -> EventHandling {
@@ -91,5 +85,24 @@ public final class ScrollIndicator: View, ~Sendable {
         default:
             return .notHandled
         }
+    }
+}
+
+@MainActor
+private final class ScrollThumb: View, ~Sendable {
+    override init() {
+        super.init()
+        // The indicator handles the pointer over its thumb and its track.
+        isHitTestingEnabled = false
+    }
+
+    isolated deinit {}
+
+    override func draw(in context: GraphicsContext) {
+        guard !bounds.isEmpty else { return }
+        var path = Path()
+        path.addRoundedRect(bounds, radius: min(bounds.size.width, bounds.size.height) / 2)
+        context.fillColor = resolve(.role(.outline)).opacity(0.56)
+        context.fill(path)
     }
 }

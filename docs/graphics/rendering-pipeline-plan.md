@@ -301,8 +301,9 @@ separate rectangles for shared memory and DMA-BUFs, through its scale and
 viewport; a commit whose damage cannot be placed, or that follows damage
 that was lost, changes the whole surface. A capture into a DMA-BUF its
 session filled before draws what the frame changed, what the client calls
-stale and the cursor. Open: a scrolled list, the policy comparison and the
-measured gate.
+stale and the cursor. A scrolled list rasterizes only the rows it exposes
+and its scroll thumb moves without being drawn again. Open: timing each
+pass on the physical display.
 
 - Project old and new footprints with clips, antialiasing and filter
   outsets. After a reorder revisit only overlapping ranges whose order
@@ -340,11 +341,22 @@ Carry bounded, disjoint regions across each boundary:
    framebuffer coordinates since the plane's previous flip, omitted when
    uncertain, and proves nothing about contents.
 
-Compare exact scissors, tiles, broader redraw and Smithay's hybrid
-`damage/shaper.rs` on corner edits, scattered glyphs, crossing strips and
-near-full updates. Bound region count and CPU work. wlroots
-`wlr_damage_ring.c` and `render/vulkan/pass.c` are references for keeping
-damage sparse to the last write.
+A region holds at most 16 disjoint rectangles, joined where that adds the
+fewest pixels. On simulated 3840×2160 edits, the share of the image drawn
+is:
+
+| Edit | Exact | At most 16 | At most 4 | 256-pixel tiles | Bounds |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Opposite corners | 0.1% | 0.1% | 0.1% | 1.1% | 100% |
+| 20 terminal lines | 9.7% | 11.4% | 25.5% | 37.1% | 31.6% |
+| 40 scattered glyphs | 0.5% | 18.8% | 58.3% | 31.0% | 92.1% |
+| 200 scattered glyphs | 2.3% | 96.0% | 96.0% | 82.7% | 96.0% |
+| Crossing strips | 2.9% | 2.9% | 2.9% | 28.8% | 100% |
+
+Exact coverage of 40 glyphs takes 108 rectangles and of 200 takes 1,433.
+These are areas, not times. Reopen the limit, or Smithay's hybrid
+`damage/shaper.rs`, if a physical trace shows a frame that scattered
+changes make late.
 
 **Removes** the per-frame layer snapshot union and the single bounding
 rectangle.
