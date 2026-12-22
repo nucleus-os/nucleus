@@ -150,6 +150,9 @@ implementation and qualification records.
   repetitive bulk transformations. The same fix the compiler names at
   many sites counts as a bulk transformation. Explain the exception
   before using it and inspect the resulting diff afterward.
+- A handful of different edits across several files is not a bulk
+  transformation, even when one script could make them all. If you have
+  already edited through the shell, stop and tell the user.
 - Shell commands remain appropriate for inspection, searching, builds,
   tests, diagnostics and capturing command output.
 
