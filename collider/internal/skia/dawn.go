@@ -42,15 +42,17 @@ const dawnLibrary = "webgpu_dawn.lib"
 // the HLSL Tint writes for it, the C runtime DLL Skia and Swift load, and
 // no exceptions or RTTI, as Skia compiles. Every path is the real one,
 // which the compiler maps out of its outputs.
-func dawnArguments(directories Directories, python string) []string {
+func dawnArguments(directories Directories, python, cmake string) []string {
 	path := filepath.ToSlash
 	compiler := path(filepath.Join(directories.LLVM, "bin", "clang-cl.exe"))
+	launcher := strings.Join([]string{path(cmake), "-P", path(filepath.Join(directories.Build, "..", "compiler.cmake")), "--"}, ";")
 	flags := strings.Join([]string{"/Brepro", "-D_HAS_EXCEPTIONS=0", "/w",
 		fmt.Sprintf("/clang:-ffile-prefix-map=%s=.", path(directories.Source)),
 		fmt.Sprintf("/clang:-ffile-prefix-map=%s=out", path(directories.Build))}, " ")
 	return []string{
 		"-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
 		"-DCMAKE_C_COMPILER=" + compiler, "-DCMAKE_CXX_COMPILER=" + compiler,
+		"-DCMAKE_C_COMPILER_LAUNCHER=" + launcher, "-DCMAKE_CXX_COMPILER_LAUNCHER=" + launcher,
 		// The action's root holds the Swift toolchain's LLVM and not the
 		// C++ toolset's programs, so lld-link archives, as it does for
 		// Skia's GN.
@@ -81,6 +83,27 @@ func dawnArguments(directories Directories, python string) []string {
 	}
 }
 
+// compilerLauncher keeps the spelling of a translation unit independent
+// of the build directory. On MSVC targets Clang hashes that spelling into
+// anonymous namespace symbols. The pinned Clang does so before applying
+// its file prefix maps. CMake runs this launcher in the Ninja build dir.
+const compilerLauncher = `cmake_minimum_required(VERSION 3.20)
+set(command)
+math(EXPR last "${CMAKE_ARGC}-1")
+foreach(i RANGE 4 ${last})
+  set(arg "${CMAKE_ARGV${i}}")
+  if(IS_ABSOLUTE "${arg}" AND arg MATCHES "\\.(c|cc|cpp|cxx)$")
+    file(RELATIVE_PATH arg "${CMAKE_CURRENT_BINARY_DIR}" "${arg}")
+  endif()
+  string(REPLACE ";" "\\;" arg "${arg}")
+  list(APPEND command "${arg}")
+endforeach()
+execute_process(COMMAND ${command} RESULT_VARIABLE result)
+if(NOT result STREQUAL "0")
+  message(FATAL_ERROR "Compiler failed: ${result}")
+endif()
+`
+
 // archiveRules make lld-link archive in place of the C++ toolset's lib.exe.
 // CMake reads them after its platform's rules.
 const archiveRules = `set(CMAKE_C_CREATE_STATIC_LIBRARY "<CMAKE_AR> /lib /nologo <LINK_FLAGS> /out:<TARGET> <OBJECTS>")
@@ -109,7 +132,7 @@ func Dawn() task.Task {
 				return identity.Inputs{}, err
 			}
 			return identity.Inputs{
-				Arguments: dawnArguments(Directories{Source: KeySource, Build: KeyBuild, LLVM: KeyLLVM}, "<python>"),
+				Arguments: dawnArguments(Directories{Source: KeySource, Build: KeyBuild, LLVM: KeyLLVM}, "<python>", "<cmake>"),
 				Sources:   sources,
 				Tools:     map[string]string{"cmake": WindowsCMake.SHA256, "python": WindowsPython.SHA256},
 			}, nil
@@ -165,6 +188,9 @@ func buildDawn(ctx context.Context, env *task.Env, directory string) (map[string
 	if err := os.WriteFile(filepath.Join(directory, "archive.cmake"), []byte(archiveRules), 0644); err != nil {
 		return nil, err
 	}
+	if err := os.WriteFile(filepath.Join(directory, "compiler.cmake"), []byte(compilerLauncher), 0644); err != nil {
+		return nil, err
+	}
 	command := func(path string, args ...string) process.Command {
 		return process.Command{Path: path, Args: args, Dir: source, Env: variables, Isolated: true, Root: root}
 	}
@@ -175,7 +201,7 @@ func buildDawn(ctx context.Context, env *task.Env, directory string) (map[string
 	// CMake finds the runner by name.
 	variables = winroot.Search(variables, filepath.Dir(runner))
 	dawn := filepath.Join(source, filepath.FromSlash(dawnDirectory))
-	configure := append([]string{"-S", dawn, "-B", directories.Build}, dawnArguments(directories, python)...)
+	configure := append([]string{"-S", dawn, "-B", directories.Build}, dawnArguments(directories, python, cmake)...)
 	err = env.Execute(ctx, []task.Action{
 		compileRunner,
 		{Name: DawnName + ".configure", After: []string{compileRunner.Name}, Class: task.Generate, Command: command(cmake, configure...)},

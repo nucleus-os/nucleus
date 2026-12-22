@@ -218,7 +218,19 @@ bounded runs and noninteractive crash diagnostics. The native compiler
 reported invalid-handle faults during Swift Build inside an AppContainer.
 The consumer runs SwiftPM in the host environment with its package,
 configuration, cache and security state staged separately, matching the
-macOS consumer’s use of the host build service.
+macOS consumer’s use of the host build service. The host build reached the
+consumer compiler, where Swift Build selected MSVC 14.52 and its STL
+rejected Clang 21. The Windows consumer explicitly selects the role’s
+MSVC 14.44 and Windows SDK when Swift Build discovers multiple installed
+toolsets. These are toolchain selection options. The package carries no
+compiler or linker settings specific to a consumer’s machine.
+
+The first native Dawn reproduction differed in 162 COFF object members.
+Each held a different anonymous-namespace symbol hash. The pinned Clang
+hashes the source path’s spelling before applying file-prefix maps.
+Dawn’s CMake compiler launcher uses source paths relative to the build
+directory. A COFF regression check builds from two checkout directories
+and compares the bytes. Native reproduction remains the release gate.
 
 Build the archive in the native Windows role with the `sdk` configuration
 and the dynamic Swift runtime. Package it as decided above. Publish the
