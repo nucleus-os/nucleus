@@ -31,8 +31,9 @@ struct OutputPresentationLedger {
 
     private var generation: UInt64 = 0
 
-    /// A frame handed to the display: what it shows once accepted, and the
-    /// damage it repairs, which a refusal leaves to repair.
+    /// A frame prepared for the display or handed to it: what it shows once
+    /// accepted, and the damage it repairs, which is left to repair where the
+    /// frame comes to nothing.
     struct Offer: Equatable {
         var treeRevision: UInt64
         var lockGeneration: UInt64
@@ -133,21 +134,9 @@ struct OutputPresentationLedger {
             lostDamageHistory: entries[outputID]?.fullRepair == true)
     }
 
-    /// The binding already shows these revisions: no frame needs to.
-    mutating func acknowledge(
-        _ binding: Binding?,
-        treeRevision: UInt64,
-        lockGeneration: UInt64,
-        resourceGeneration: UInt64
-    ) {
-        offer(
-            binding, treeRevision: treeRevision, lockGeneration: lockGeneration,
-            resourceGeneration: resourceGeneration)
-        settle(binding, accepted: true)
-    }
-
-    /// A frame of the latest publication goes to the binding's display. What
-    /// changes from now on is damage for the frame after it. A frame of any
+    /// A frame of the latest publication is prepared for the binding, and
+    /// takes its damage. What changes from now on is damage for the frame after
+    /// it. A frame of any
     /// other revision repairs no damage this ledger can name, so its offer
     /// proves nothing.
     mutating func offer(

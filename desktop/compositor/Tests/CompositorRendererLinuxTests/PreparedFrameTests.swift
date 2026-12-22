@@ -9,8 +9,9 @@ import Testing
 @testable import Renderer
 @testable import RendererVulkan
 
-/// A prepared frame is recorded only while everything it was prepared from
-/// still holds, and nothing else cancels it.
+/// A prepared frame is recorded only while what decides on its pixels still
+/// holds, and nothing else cancels it: what changes meanwhile is left for the
+/// frame after it.
 @MainActor
 @Suite(.serialized) struct PreparedFrameTests {
     private static let client: UInt64 = 5
@@ -127,9 +128,6 @@ import Testing
                 try requireValue(
                     lane.scene.store.publishScene(lockComposition: [:], lockGeneration: 1),
                     "no room for the locked scene"))
-        case .scene:
-            try move(to: 20, in: lane)
-            _ = try requireValue(lane.scene.publish(), "no room for the scene")
         case .resources:
             try lane.showClient(120)
         case .history:
@@ -143,6 +141,58 @@ import Testing
         #expect(core.lastSubmittedSerial == submitted)
         // The copy waits for a frame that shows something current.
         #expect(core.hasPendingFrameCopies(1) == (staleness != .history))
+    }
+
+    /// The red of the pixels at `places` in output 1's next frame, which it
+    /// shows whether or not anything changed.
+    private func nextFrame(
+        in lane: Lane, on display: ConvertingPresenter, at places: [(x: Int, y: Int)]
+    ) throws -> [UInt8] {
+        var pixels: [UInt8]?
+        try requireTrue(
+            lane.core.requestFrameCopy(
+                9, FrameCopyRequest(outputID: 1, width: 64, height: 64, destination: .pixels)
+            ) { if case .copied(let copied) = $0 { pixels = copied?.bytes() } },
+            "the copy was refused")
+        try requireTrue(lane.scene.renderReady(backend: display), "no frame was shown")
+        lane.core.waitForGpuIdle()
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while pixels == nil, ContinuousClock.now < deadline { lane.core.pollCaptureWork() }
+        let shown = try requireValue(pixels, "the copy did not finish")
+        return places.map { shown[($0.y * 64 + $0.x) * 4 + 2] }
+    }
+
+    /// The scene moves on while a frame is prepared. The frame shows the
+    /// scene it was asked for, and the next one shows the later scene whole.
+    /// Where a client's content moved on as well, the frame would mix the two,
+    /// so it comes to nothing and leaves its damage.
+    @Test(arguments: [false, true])
+    func gpuDRM_whatChangesDuringPreparationIsLeftForTheNextFrame(content: Bool) throws {
+        let lane = try makeLane()
+        let core = lane.core
+        let display = ConvertingPresenter(lane.presenter, converts: false)
+        #expect(lane.scene.renderReady(backend: display))
+        core.waitForGpuIdle()
+
+        try move(to: 14, in: lane)
+        let published = try requireValue(lane.scene.publish(), "no room for the scene")
+        let claim = try requireValue(
+            core.claimFrame(outputID: 1, adopted: published), "no frame was claimed")
+        #expect(lane.scene.renderReady(backend: display) == false, "two frames at once")
+        try move(to: 26, in: lane)
+        if content { try lane.showClient(200) }
+        _ = try requireValue(lane.scene.publish(), "no room for the scene")
+
+        let report = core.completeFrame(claim.draft(), of: claim, backend: display)
+        core.waitForGpuIdle()
+        #expect(report?.outcome == (content ? nil : .submitted))
+        #expect(!core.everyOutputShows(core.adoptedRevision))
+
+        let gray: UInt8 = content ? 200 : 90
+        let shown = try nextFrame(
+            in: lane, on: display, at: [(10, 20), (20, 20), (30, 20), (55, 20), (60, 20)])
+        #expect(shown == [0, 0, gray, gray, 0])
+        #expect(core.everyOutputShows(core.adoptedRevision))
     }
 
     /// A display that converts the colors itself skips a revision that changes

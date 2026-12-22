@@ -1,4 +1,4 @@
-package import NucleusGraphics
+internal import NucleusGraphics
 internal import NucleusRendering
 internal import FramePlanning
 import NucleusDiagnostics
@@ -34,94 +34,28 @@ extension RenderCore {
         for id in scene.changed {
             guard let layer = scene.tree.get(id) else {
                 frameDriver?.producer.evict(layerId: id)
+                for output in frameClaims.keys {
+                    frameClaims[output]?.droppedLayers.insert(id)
+                }
                 continue
             }
             if layer.model.visualStyle?.shadow == nil {
                 frameDriver?.producer.evictShadows(layerId: id)
+                for output in frameClaims.keys {
+                    frameClaims[output]?.droppedShadows.insert(id)
+                }
             }
         }
     }
 
-    /// Prepare `outputID`'s next frame of the adopted `publication`, before any
-    /// target exists. `cursor` is the pointer its output pass draws over the
-    /// scene, and `displayConverts` says whether the display converts a
-    /// composition of the colors it is given, in place of the output's final
-    /// pass.
-    package func prepareFrame(
-        outputID: UInt64, adopted publication: ScenePublication, forceFullDamage: Bool = false,
-        cursor: CursorComposition = .init(),
-        displayConverts: (ContentRange) -> Bool = { _ in false }
-    ) -> PreparedFrame? {
-        let scene = publication.scene
-        guard let driver = frameDriver, let topology = outputTopology(outputID),
-            let pending = outputPresentationLedger.entries[outputID]
-        else {
-            return nil
-        }
-        let renderTarget = topology.target
-        for handle in resourceHost.runtimeEffects.takeEvictedHandles() {
-            driver.evictCompiledEffect(handle)
-        }
-        releaseRetiredSnapshots()
-        driver.synchronize(with: scene)
-        let draft = FrameDraft(
-            FrameDriver.FramePlanRequest(
-                snapshot: scene, damage: pending.damage, target: renderTarget,
-                frame: FrameInfo(
-                    outputId: outputID, width: renderTarget.pixelSize.width,
-                    height: renderTarget.pixelSize.height, scale: renderTarget.scale,
-                    fullDamage: forceFullDamage || pending.fullRepair
-                        || outputsNeedingInitialFrame.contains(outputID)),
-                publicationNs: publication.elapsedNs,
-                history: driver.compositionHistory(output: outputID), cursor: cursor),
-            scene: driver.scene.view, content: resourceHost)
-        // The clients' content comes in only now that the frame named it, and
-        // before anything is decided from its colors.
-        let clients = draft.plan.resourceSummary.clientSurfaceIDs
-        clientContentSource?.provideClientContent(clients, forOutput: outputID)
-        let contentRange = driver.contentRange(of: draft)
-        return draft.prepared(
-            with: FrameDraft.Facts(
-                generations: FrameGenerations(
-                    scene: scene.revision, lock: scene.lockGeneration, topology: topology,
-                    images: driver.imageResourceRevision(outputID: outputID),
-                    clients: driver.clientGenerations(clients), device: deviceGeneration),
-                contentRange: contentRange,
-                colorPipeline: topology.colorPipeline.flatMap {
-                    displayConverts(contentRange) ? nil : $0
-                },
-                copies: pendingFrameCopies[outputID]?.map(\.id) ?? []))
-    }
-
-    /// How `outputID` shows its frames now; nil once it is gone.
-    private func outputTopology(_ outputID: UInt64) -> OutputTopology? {
-        guard var target = outputTargets[outputID] else { return nil }
-        target.headroom = outputHeadroom(outputID)
-        return OutputTopology(
-            binding: outputPresentationLedger.entries[outputID]?.binding, target: target,
-            colorPipeline: colorPipeline(outputID: outputID))
-    }
-
-    /// Why `frame` may no longer be recorded; nil while nothing it was
-    /// prepared from has moved on.
-    func staleness(of frame: PreparedFrame) -> FrameGenerations.Staleness? {
-        guard let driver = frameDriver else { return .device }
-        return frame.generations.staleness(
-            against: FrameGenerations(
-                scene: adoptedRevision, lock: lockCompositionGeneration,
-                topology: outputTopology(frame.outputID),
-                images: driver.imageResourceRevision(outputID: frame.outputID),
-                clients: driver.clientGenerations(frame.generations.clients.keys),
-                device: deviceGeneration,
-                history: driver.historyGeneration(output: frame.outputID)))
-    }
-
     /// Record `prepared` into `target`, which holds the frame's content range,
-    /// and submit it. Nil when nothing was submitted.
+    /// and submit it, for no display: its output still lacks what the frame
+    /// shows. Nil when nothing was submitted.
     package func recordFrame(
         _ prepared: PreparedFrame, target: GPU.FrameTarget
     ) -> RecordedFrame? {
-        recordFrame(prepared, target: target, finalPassTarget: nil)?.composed.frame
+        defer { releaseClaim(outputID: prepared.outputID) }
+        return recordFrame(prepared, target: target, finalPassTarget: nil)?.composed.frame
     }
 
     /// Record `prepared` into `target` with the copies it serves, and submit
@@ -416,7 +350,8 @@ extension RenderCore {
             OutputFrameReport(outputID: outputID, outcome: outcome)
         }
         guard let binding = outputPresentationLedger.entries[outputID]?.binding,
-            !hasOfferedFrame(outputID: outputID), backend.isReadyToPresent(outputID)
+            !hasOfferedFrame(outputID: outputID), frameClaims[outputID] == nil,
+            backend.isReadyToPresent(outputID)
         else { return report(.blocked) }
         // What changed since, and who may be seen, is known for the scene
         // adopted last alone.
@@ -462,30 +397,46 @@ extension RenderCore {
             }
         }
         guard
-            let prepared = prepareFrame(
+            let claim = claimFrame(
                 outputID: outputID, adopted: publication,
-                forceFullDamage: invalidation.forceFullDamage,
-                cursor: backend.cursorComposition(outputID),
-                displayConverts: {
-                    backend.convertsComposition(outputID, contentRange: $0)
-                })
+                forceFullDamage: invalidation.forceFullDamage, isForced: forced,
+                cursor: backend.cursorComposition(outputID))
         else { return report(.failed(.planning)) }
+        // Prepared here at once, it finds everything as the claim did.
+        return completeFrame(claim.draft(), of: claim, backend: backend)
+            ?? report(.failed(.planning))
+    }
+
+    /// Record the frame `claim` was given for, prepared as `draft`, and hand
+    /// it to its display. Nil when the frame came to nothing because what it
+    /// was prepared from moved on: its output claims another.
+    func completeFrame<Backend: PresentationBackend>(
+        _ draft: FrameDraft, of claim: FrameClaim, backend: Backend
+    ) -> OutputFrameReport? where Backend.DrawingTarget == GPU.FrameTarget {
+        let outputID = claim.outputID
+        func report(_ outcome: OutputRenderOutcome) -> OutputFrameReport {
+            OutputFrameReport(outputID: outputID, outcome: outcome)
+        }
+        guard frameClaims[outputID]?.id == claim.id else { return nil }
+        // Whatever ends the frame before it is offered leaves its damage.
+        defer { if frameClaims[outputID]?.id == claim.id { releaseClaim(outputID: outputID) } }
+        guard
+            let prepared = finishFrame(
+                draft, of: claim,
+                displayConverts: { backend.convertsComposition(outputID, contentRange: $0) })
+        else { return nil }
         // A revision that changed nothing this output shows (another
         // output's window drew) presents nothing here: the output keeps
         // its own pace. A present the backend asked for still happens.
-        if !forced, !outputsNeedingInitialFrame.contains(outputID),
-            !backend.wantsPresent(outputID),
-            prepared.drawsNothingNew
+        if !claim.isForced, !backend.wantsPresent(outputID), prepared.drawsNothingNew
         {
             frameDriver?.adoptUnchangedFrame(prepared)
             // The copies that asked for a frame show what the output
             // already shows; those waiting for a change keep waiting.
             let taken = takeFrameCopies(outputID, prepared.copies) { !$0.waitsForChange }
             copyShownFrame(taken, outputID: outputID)
-            outputPresentationLedger.acknowledge(
-                binding, treeRevision: publication.scene.revision,
-                lockGeneration: publication.scene.lockGeneration,
-                resourceGeneration: resourceGeneration)
+            outputPresentationLedger.settle(
+                endClaim(outputID: outputID)?.binding, accepted: true)
             finishPresentedRevision()
             return OutputFrameReport(
                 outputID: outputID, outcome: .unchanged,
@@ -520,9 +471,7 @@ extension RenderCore {
         telemetry.acquireTargetNs = elapsedNanoseconds(acquireStarted, recordStarted)
         telemetry.recordNs = elapsedNanoseconds(recordStarted, finalizeStarted)
         let frame = recorded.composed.frame
-        beginOffer(
-            frame.offer, binding: binding, composed: recorded.composed,
-            publication: publication, resourceGeneration: resourceGeneration)
+        beginOffer(frame.offer, composed: recorded.composed)
         backend.prepareSurfaceHints(prepared)
         let finalized = backend.didSubmitTarget(frame)
         let offered = telemetryClock.now

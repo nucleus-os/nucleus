@@ -22,6 +22,7 @@ extension RenderCore {
     func shutdownRenderResources() {
         failFrameCopies()
         offeredFrames.removeAll()
+        frameClaims.removeAll()
         directFrames.removeAll()
         snapshots.releaseAll()
         Trace.plot("swift.nucleus.renderer.live_snapshots", UInt64(0))

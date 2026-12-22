@@ -101,6 +101,9 @@ import Tracy
     var serialCompletedAtReplacement: UInt64 = 0
     /// The submissions the GPU has not been seen to finish.
     var unfinishedSubmissions = UnfinishedSubmissions()
+    /// The frame each output prepares.
+    var frameClaims: [UInt64: HeldClaim] = [:]
+    var claimSequence: UInt64 = 0
     /// The frame each output's display still decides on.
     var offeredFrames: [UInt64: OfferedFrame<GPU.FrameTarget>] = [:]
     let telemetryClock = ContinuousClock()

@@ -25,7 +25,7 @@ extension RenderCore {
             return false
         }
         // What an undecided frame would settle goes with the old context.
-        for outputID in Array(offeredFrames.keys) { withdrawOffer(outputID: outputID) }
+        for outputID in outputTargets.keys { withdrawFrame(outputID: outputID) }
         directFrames.removeAll()
         frameDriver?.shutdown()
         frameDriver = nil
@@ -142,7 +142,7 @@ extension RenderCore {
         // abandoned what was submitted, so a failed copy's destination is
         // no longer written.
         waitForGpuIdle()
-        for outputID in Array(offeredFrames.keys) { withdrawOffer(outputID: outputID) }
+        for outputID in outputTargets.keys { withdrawFrame(outputID: outputID) }
         directFrames.removeAll()
         failFrameCopies()
         frameDriver?.shutdown()

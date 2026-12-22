@@ -106,20 +106,31 @@ extension RenderCore {
     /// Whether `outputID`'s display still decides on a frame.
     package func hasOfferedFrame(outputID: UInt64) -> Bool { offeredFrames[outputID] != nil }
 
-    /// `offer`'s frame goes to its output's display. Until `settle`, the
-    /// output shows what it did, and what changes is damage for the frame
-    /// after this one.
+    /// The claimed frame `offer` goes to its output's display. Until
+    /// `settle`, the output shows what it did, and what changed since the
+    /// claim is damage for the frame after this one.
+    func beginOffer(_ offer: FrameOffer, composed: ComposedFrame) {
+        let outputID = offer.outputID
+        guard let claim = endClaim(outputID: outputID), let binding = claim.binding,
+            offeredFrames[outputID] == nil
+        else { preconditionFailure("an output decides on one frame at a time") }
+        offeredFrames[outputID] = OfferedFrame(
+            offer: offer, binding: binding, composed: composed, direct: nil,
+            neededInitialFrame: claim.neededInitialFrame)
+    }
+
+    /// A client's buffer goes to its output's display as `offer`'s frame of
+    /// `publication`, which nothing prepares.
     func beginOffer(
-        _ offer: FrameOffer, binding: OutputPresentationLedger.Binding,
-        composed: ComposedFrame? = nil, direct: DirectFrame? = nil,
+        _ offer: FrameOffer, binding: OutputPresentationLedger.Binding, direct: DirectFrame,
         publication: ScenePublication, resourceGeneration: UInt64
     ) {
         let outputID = offer.outputID
         precondition(offeredFrames[outputID] == nil, "an output decides on one frame at a time")
         offeredFrames[outputID] = OfferedFrame(
-            offer: offer, binding: binding, composed: composed, direct: direct,
+            offer: offer, binding: binding, composed: nil, direct: direct,
             neededInitialFrame: outputsNeedingInitialFrame.remove(outputID) != nil,
-            directCopies: direct == nil ? [] : takeFrameCopies(outputID, nil))
+            directCopies: takeFrameCopies(outputID, nil))
         outputPresentationLedger.offer(
             binding, treeRevision: offer.revision,
             lockGeneration: publication.scene.lockGeneration,
@@ -164,8 +175,10 @@ extension RenderCore {
     }
 
     /// Take `outputID`'s offered frame back: its display goes away, and no
-    /// answer to the frame counts anymore.
-    func withdrawOffer(outputID: UInt64) {
+    /// answer to the frame counts anymore. One still prepared comes to
+    /// nothing.
+    func withdrawFrame(outputID: UInt64) {
+        releaseClaim(outputID: outputID)
         guard let offer = offeredFrames[outputID]?.offer else { return }
         settle(offer, accepted: false)
     }

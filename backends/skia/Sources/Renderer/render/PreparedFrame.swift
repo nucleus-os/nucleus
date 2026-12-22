@@ -12,11 +12,13 @@ struct OutputTopology: Sendable, Equatable {
     var colorPipeline: OutputColorPipeline?
 }
 
-/// What a frame was prepared from. It may be recorded only while its core
-/// still holds every one of these: a frame of anything else could show what
-/// its output may no longer show, or repair less than its output lacks.
+/// What a frame was prepared from. Except for the scene, it may be recorded
+/// only while its core still holds every one of these: a frame of anything
+/// else could show what its output may no longer show, or repair less than
+/// its output lacks.
 struct FrameGenerations: Sendable, Equatable {
-    /// The scene revision it draws.
+    /// The scene revision it draws. The core's may be later: what changed
+    /// since is damage for the output's next frame.
     var scene: UInt64 = 0
     /// The lock composition that says what may be seen.
     var lock: UInt64 = 0
@@ -35,7 +37,7 @@ struct FrameGenerations: Sendable, Equatable {
     /// Why a frame of these generations may not be recorded, named by the
     /// generation that moved on.
     enum Staleness: Sendable, Equatable, CaseIterable {
-        case device, topology, lock, scene, resources, history
+        case device, topology, lock, resources, history
     }
 
     /// What separates these generations from `current`; nil while they are
@@ -44,7 +46,6 @@ struct FrameGenerations: Sendable, Equatable {
         if device != current.device { return .device }
         if topology != current.topology { return .topology }
         if lock != current.lock { return .lock }
-        if scene != current.scene { return .scene }
         if images != current.images || clients != current.clients { return .resources }
         if history != current.history { return .history }
         return nil
@@ -189,7 +190,7 @@ package struct PreparedFrame: Sendable {
 /// what its composition lacks of that and the passes that bring it up. It
 /// comes from values alone, so any thread makes it and it can be thrown away.
 /// The renderer then brings in the content the draft names and finishes it.
-struct FrameDraft: Sendable {
+package struct FrameDraft: Sendable {
     /// What a composition lacks to show the frame, and the passes that draw
     /// it.
     struct Repair: Sendable {

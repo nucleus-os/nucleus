@@ -42,7 +42,7 @@ extension RenderCore {
                 x: logicalX, y: logicalY, width: logicalWidth, height: logicalHeight),
             pixelSize: PixelSize(width: pixelWidth, height: pixelHeight),
             fractionalScale: fractionalScale)
-        withdrawOffer(outputID: outputID)
+        withdrawFrame(outputID: outputID)
         outputTargets[outputID] = RenderTargetAssembly.make(metadata)
         outputsNeedingInitialFrame.insert(outputID)
         outputPresentationLedger.attach(outputID)
@@ -145,7 +145,7 @@ extension RenderCore {
     /// Drop an output's geometry (the backend detached it) and its persistent GPU
     /// accumulator, so a removed output leaks neither.
     package func detachOutputGeometry(outputID: UInt64) {
-        withdrawOffer(outputID: outputID)
+        withdrawFrame(outputID: outputID)
         outputTargets[outputID] = nil
         outputColors[outputID] = nil
         outputHeadrooms[outputID] = nil

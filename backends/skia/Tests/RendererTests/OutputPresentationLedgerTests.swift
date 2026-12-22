@@ -347,3 +347,16 @@ import Testing
         #expect(store.presentDirty)
     }
 }
+
+extension OutputPresentationLedger {
+    /// The binding's display accepts a frame of these revisions.
+    fileprivate mutating func acknowledge(
+        _ binding: Binding?, treeRevision: UInt64, lockGeneration: UInt64,
+        resourceGeneration: UInt64
+    ) {
+        offer(
+            binding, treeRevision: treeRevision, lockGeneration: lockGeneration,
+            resourceGeneration: resourceGeneration)
+        settle(binding, accepted: true)
+    }
+}
