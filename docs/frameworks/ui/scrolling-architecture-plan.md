@@ -103,6 +103,25 @@ keep them as fixtures. Published reverse-engineered constants are a starting
 point and never the evidence. Record `NSScrollView` the same way for
 trackpads.
 
+[`record.sh`](../../../tools/scroll-reference/record.sh) made the first
+recordings on iOS 27.0 in the iPhone 17 simulator: 20 gestures at 60 Hz, with
+offsets rounded to a third of a point. For viewport length `h`, travel `x`
+past the edge, overscroll `z` and release velocity `v`:
+
+| Motion | Model | Largest error |
+| --- | --- | --- |
+| Pull past an edge | `h × (1 − 1 / (0.55 x / h + 1))`, after about 10 points that start the drag. The same at both ends, in both viewports and for short content | 0.3 points held at rest |
+| Return after a held pull | `(z + v t) e^(−w t)`, with `w` from 10.1 to 10.2 | 0.7 points |
+| Bounce of a fling | A critically damped spring entered at the edge with the glide's velocity there, `w` near 11 | 0.4 points |
+| Glide | Velocity falls by the deceleration rate each millisecond, 0.998 or 0.99 | 1.6 points in the first second |
+| End of a glide | Stops up to 5 points short of the model's limit | — |
+| Catch | Stops where it is shown. A new drag continues the same resistance from there | 3 points |
+
+`z` and `v` are positive outwards. Moving errors include up to a frame of
+uncertainty in time. Phase 3 settles the two spring constants, the drag's start
+and the glide's end against these recordings. The simulator shows the motion
+and says nothing about touch latency. `NSScrollView` is still to be recorded.
+
 **Elasticity** follows Apple's defaults per device. Touch and trackpads
 overscroll, and a wheel with detents stops at the edge. Each axis is
 automatic, always or never. Automatic bounces vertically when content is
@@ -201,7 +220,8 @@ the visible rows.
 
 Write the value type with tracking, glide, edges, steps and snapping, and
 run `ScrollView` on it in the UI. Add elasticity per axis and the named
-deceleration rates. Record the Apple references first.
+deceleration rates. Check the recordings in as fixtures with the tests that
+read them.
 
 **Removes** the timed ease-out glide, `ScrollMotion` and the velocity code
 in `ScrollView`.

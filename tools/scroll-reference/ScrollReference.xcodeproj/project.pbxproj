@@ -1,0 +1,22 @@
+// !$*UTF8*$!
+{ archiveVersion = 1; classes = {}; objectVersion = 77; rootObject = P0; objects = {
+P0 = {isa = PBXProject; buildConfigurationList = L0; compatibilityVersion = "Xcode 16.0"; mainGroup = G0; productRefGroup = G1; projectDirPath = ""; projectRoot = ""; targets = (T1, T2); attributes = {TargetAttributes = {T2 = {TestTargetID = T1; }; }; }; };
+G0 = {isa = PBXGroup; children = (S1, S2, G1); sourceTree = "<group>"; };
+G1 = {isa = PBXGroup; children = (F1, F2); name = Products; sourceTree = "<group>"; };
+S1 = {isa = PBXFileSystemSynchronizedRootGroup; path = App; sourceTree = "<group>"; };
+S2 = {isa = PBXFileSystemSynchronizedRootGroup; path = UITests; sourceTree = "<group>"; };
+F1 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = App.app; sourceTree = BUILT_PRODUCTS_DIR; };
+F2 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = UITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+B1 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+B2 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+T1 = {isa = PBXNativeTarget; name = App; productName = App; productType = "com.apple.product-type.application"; productReference = F1; buildConfigurationList = L1; buildPhases = (B1); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (S1); };
+T2 = {isa = PBXNativeTarget; name = UITests; productName = UITests; productType = "com.apple.product-type.bundle.ui-testing"; productReference = F2; buildConfigurationList = L2; buildPhases = (B2); buildRules = (); dependencies = (D1); fileSystemSynchronizedGroups = (S2); };
+D1 = {isa = PBXTargetDependency; target = T1; targetProxy = X1; };
+X1 = {isa = PBXContainerItemProxy; containerPortal = P0; proxyType = 1; remoteGlobalIDString = T1; remoteInfo = App; };
+C0 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 27.0; SWIFT_VERSION = 5.0; CODE_SIGNING_ALLOWED = NO; GENERATE_INFOPLIST_FILE = YES; TARGETED_DEVICE_FAMILY = "1,2"; PRODUCT_NAME = "$(TARGET_NAME)"; ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES; CLANG_ENABLE_OBJC_ARC = YES; }; };
+C1 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = dev.nucleus.scrollreference; INFOPLIST_KEY_UILaunchScreen_Generation = YES; INFOPLIST_KEY_CADisableMinimumFrameDurationOnPhone = YES; INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES; }; };
+C2 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = dev.nucleus.scrollreference.tests; TEST_TARGET_NAME = App; }; };
+L0 = {isa = XCConfigurationList; buildConfigurations = (C0); defaultConfigurationName = Debug; };
+L1 = {isa = XCConfigurationList; buildConfigurations = (C1); defaultConfigurationName = Debug; };
+L2 = {isa = XCConfigurationList; buildConfigurations = (C2); defaultConfigurationName = Debug; };
+}; }
