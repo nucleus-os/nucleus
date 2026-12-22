@@ -280,10 +280,10 @@ delivery starts here and has no NitroUI or engine dependency.
    checks, bundled resources, text editing and cold restoration. Android SDK
    Phase 3 extracted [shared Go operations](distribution/nucleus-command-line-tool-plan.md#shared-go-packages)
    from Collider. The CLI verifies and installs a local Android archive,
-   provisions build tools and checks presentation across updates. Local
-   [standalone CLI installation and rollback](distribution/nucleus-command-line-tool-plan.md#standalone-cli-distribution)
-   and the isolated Linux consumer passed with local candidates. Verify
-   public CLI and Android SDK delivery before migrating the sample.
+   provisions build tools and checks presentation across updates. Public
+   [CLI installation and update discovery](distribution/nucleus-command-line-tool-plan.md#standalone-cli-distribution)
+   passed on all three hosts. Qualify the published CLI with the public
+   Android SDK before migrating the sample.
 3. Move Cape Solis to the samples repository in Phase 4. Keep the
    internal qualification fixture independent. Qualify the shared app
    and extend public sample checks in Phases 5 and 6. Add Windows and

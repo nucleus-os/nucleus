@@ -3,11 +3,9 @@
 Status: active. Phase 1 still needs desktop first-frame reporting.
 Android presentation passed on the emulator and Pixel 7 Pro.
 [Android SDK delivery](android-sdk-and-samples-plan.md) extracted
-shared device operations. Local candidates support Android tool provisioning,
-build, device discovery and launch. Android SDK Phase 3 has a
-[standalone CLI candidate](#standalone-cli-distribution) with verified
-local installation. The installed Linux CLI passed isolated Android
-launch and two updates on the Pixel. Public distribution remains open.
+shared device operations. The [standalone CLI](#standalone-cli-distribution)
+is public. The Linux CLI passed isolated Android launch and two updates
+on the Pixel with a candidate SDK. Public Android SDK delivery remains open.
 The published Swift SDK supports macOS and Linux.
 
 ## Invariant
@@ -233,8 +231,11 @@ for pacing. Report unavailable tracks explicitly.
 [nucleus-os/cli](https://github.com/nucleus-os/cli) is the public
 distribution repository for installation instructions, bootstrap scripts
 and GitHub Releases. The Go implementation and candidate builds stay in
-Nucleus. The shell and PowerShell installers and update discovery need
-qualification against a signed public release.
+Nucleus. [CLI v0.0.1](https://github.com/nucleus-os/cli/releases/tag/v0.0.1)
+matched the local build byte for byte. The public installers verified
+the signed release and `nucleus update --check --json` reported the
+installed version as current on Linux x86_64, macOS arm64 and Windows
+x86_64. Verify an upgrade between public versions with the next release.
 
 Android SDK Phase 3 exercises the Linux candidate first. CLI Phase 3
 applies the same contract across hosts. Installing the executable and

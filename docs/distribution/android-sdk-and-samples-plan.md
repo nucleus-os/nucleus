@@ -2,8 +2,8 @@
 
 Status: active. Phase 3 provisions the Android toolchain and launches debug APKs.
 The emulator and Pixel passed. Local CLI installation and rollback passed.
-The isolated Linux consumer passed with local candidates. Public delivery
-and published-tool qualification remain open.
+The isolated Linux consumer passed with local candidates. The CLI is public.
+Android SDK publication and joint public qualification remain open.
 The published Swift SDK serves macOS and Linux today.
 
 ## Invariant
