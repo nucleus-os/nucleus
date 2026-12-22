@@ -444,7 +444,7 @@ import Testing
     /// scene shows nothing new.
     private static func request(for id: UInt64, _ generation: UInt64) -> ScanoutFrameRequest {
         ScanoutFrameRequest(
-            outputID: id, generation: generation, requestID: 2,
+            outputID: id, generation: generation, requestID: 2, targetNs: 0,
             cursor: CursorComposition(previous: nil, image: nil), wantsPresent: true,
             candidate: nil)
     }
@@ -634,7 +634,8 @@ import Testing
         try Self.addSquare(1, to: store)
         var result: OutputRenderResult?
         try presenter.renderOutput(id, of: store, cursor: cursor(0)) { result = $0 }
-        try await presenter.onRenderer { _ in }
+        // The display hears of the frame from the renderer once it is drawn.
+        while try await presenter.onRenderer({ $0.core.preparesFrame }) { sched_yield() }
         display.post { device in
             guard let binding = device.bindings[id], let waiting = binding.waiting,
                 case .composed(let reservation, let drawn) = waiting.offer.image

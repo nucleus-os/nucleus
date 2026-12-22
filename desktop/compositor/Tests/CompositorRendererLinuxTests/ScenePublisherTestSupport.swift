@@ -1,4 +1,5 @@
 internal import NucleusRendering
+import NucleusGraphics
 import RenderModel
 import Testing
 
@@ -54,7 +55,37 @@ extension DRMScanoutPresenter {
         let publication = try requireValue(
             store.publishScene(), "the store had no room for the scene")
         renderOutput(
-            id, generation: output.generation, requestID: 1, publication: publication,
+            id, generation: output.generation, requestID: 1, targetNs: 0, publication: publication,
             colorAdjustment: .init(), cursor: cursor, scanout: nil, reply: reply)
+    }
+}
+
+extension ScanoutRenderer {
+    /// Draw `request`'s frame of `publication` as a frame pass does, and
+    /// prepare it here.
+    func draw(
+        _ request: ScanoutFrameRequest, of publication: ScenePublication,
+        colorAdjustment: OutputColorAdjustment
+    ) -> ScanoutDrawing {
+        prepared(
+            start(request, of: publication, colorAdjustment: colorAdjustment), request,
+            of: publication)
+    }
+
+    /// Compose `request`'s frame after its display refused a client's buffer.
+    func composed(
+        _ request: ScanoutFrameRequest, of publication: ScenePublication
+    ) -> ScanoutDrawing {
+        prepared(compose(request, of: publication), request, of: publication)
+    }
+
+    private func prepared(
+        _ step: ScanoutStep, _ request: ScanoutFrameRequest, of publication: ScenePublication
+    ) -> ScanoutDrawing {
+        switch step {
+        case .drawn(let drawing): drawing
+        case .preparing(let frame):
+            complete(request, of: publication, frame, draft: frame.claim.draft())
+        }
     }
 }

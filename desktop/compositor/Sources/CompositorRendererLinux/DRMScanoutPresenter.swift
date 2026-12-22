@@ -248,6 +248,8 @@ struct PresentedDisplay {
     let closeNode: @Sendable (Int32) -> Void
     /// Reads display devices' connectors.
     let prober: ProbeOwner
+    /// Prepares every display's frames, whichever renderer draws them.
+    let preparation = PreparationPool()
     let answers: RenderAnswers
 
     var state: DrmBackendState = .resuming
@@ -401,7 +403,8 @@ struct PresentedDisplay {
     /// `reply` runs once: before this returns where the output takes no frame
     /// now, else when the display answered or the renderer had none to show.
     package func renderOutput(
-        _ id: UInt64, generation: UInt64, requestID: UInt64, publication: ScenePublication,
+        _ id: UInt64, generation: UInt64, requestID: UInt64, targetNs: UInt64,
+        publication: ScenePublication,
         colorAdjustment: OutputColorAdjustment, cursor: OutputCursor?, scanout: ScanoutCandidate?,
         reply: @escaping @MainActor (OutputRenderResult) -> Void
     ) {
@@ -457,7 +460,7 @@ struct PresentedDisplay {
         }
         FramePass(
             request: ScanoutFrameRequest(
-                outputID: id, generation: generation, requestID: requestID,
+                outputID: id, generation: generation, requestID: requestID, targetNs: targetNs,
                 cursor: CursorComposition(previous: output.cursor.composed, image: plan.composed),
                 wantsPresent: output.cursor.changesImage(plan) || output.capture != nil,
                 candidate: scanout),
@@ -465,7 +468,8 @@ struct PresentedDisplay {
             commit: FrameCommit(
                 cursor: plan, clientFillsOutput: scanout?.clientFillsOutput ?? false),
             decision: decision, copiesFrames: display(of: id).copiesFrames,
-            renderer: renderer(at: drawing).owner, display: display(of: id).display,
+            preparation: preparation, renderer: renderer(at: drawing).owner,
+            display: display(of: id).display,
             answer: answer
         ).start()
     }

@@ -612,8 +612,13 @@ as an immutable value before its target is acquired: the plan, the paint
 content it names, its colors, damage and cursor, and the copies it may
 serve. It holds no GPU object. Recording draws exactly that value and
 never reads the scene. It refuses a frame whose device, topology, lock,
-scene, resources or composition history has moved on, and leaves the
-copies the frame named waiting.
+resources or composition history has moved on, and leaves the copies the
+frame named waiting. Asking for a frame takes the output's damage, so a
+newer scene is damage for the next frame and never cancels one in
+preparation. What clients commit meanwhile waits in the
+[renderer](../../desktop/compositor/Sources/CompositorRendererLinux/CompositorRenderer.swift):
+a frame shows its clients as they were when it was asked for, which is what
+the desktop answers them for.
 
 Drawing a frame does not show it. The core [offers](../../backends/skia/Sources/Renderer/render/RenderCoreFrameOffers.swift)
 each composed frame or client buffer to its output's display, which
@@ -643,6 +648,12 @@ its thread, the desktop hears the one it was made with.
 - The renderer's thread draws, imports, uploads, copies and collects what
   the GPU finished, so a slow frame delays no input, client or flip. It
   sleeps until new work, a completion fence or the next poll.
+- The threads of the [preparation pool](../../desktop/compositor/Sources/CompositorRendererLinux/PreparationPool.swift)
+  decide what each frame draws and repairs, from values alone. All displays
+  share them, whichever GPU draws them, so one display's frame is prepared
+  while another's is prepared or drawn. The frame that has to start soonest
+  goes first, one thread is kept for a frame with little time left, and no
+  frame waits for one that came after it was due.
 - The display's thread commits, takes page flips and applies modesets. It
   sleeps until new work, an event of the DRM device or the fence of a
   capture its controller writes. Only a modeset blocks it.
@@ -653,7 +664,8 @@ at a time and hears what became of each, so it answers the desktop's
 questions from what it heard: whether an output takes a frame, whether a
 plane shows a cursor and which client layouts scan out. A
 [frame](../../desktop/compositor/Sources/CompositorRendererLinux/FramePass.swift)
-goes from the renderer to the display and its answer back to the renderer
+goes from the renderer to the pool, back to the renderer and to the display,
+and its answer back to the renderer
 without the desktop, so a frame once asked for reaches the screen even
 while the desktop stands still. When the display refuses a client buffer,
 the renderer draws the same frame composed.

@@ -94,17 +94,17 @@ import Testing
         /// display refused the client's buffer.
         @MainActor
         func compose(_ candidate: ScanoutCandidate?) throws -> ScanoutDrawing {
-            frames.compose(
+            frames.composed(
                 Self.request(candidate),
                 of: try requireValue(drawn.publication, "nothing was drawn to compose"))
         }
 
         @MainActor
-        private static func request(
+        static func request(
             _ candidate: ScanoutCandidate?, cursor: OutputCursor? = nil
         ) -> ScanoutFrameRequest {
             ScanoutFrameRequest(
-                outputID: outputID, generation: generation, requestID: 1,
+                outputID: outputID, generation: generation, requestID: 1, targetNs: 0,
                 cursor: CursorComposition(image: cursor), wantsPresent: true,
                 candidate: candidate)
         }
@@ -293,6 +293,75 @@ import Testing
             outputID: offer.outputID, outputGeneration: generation, submissionID: 1,
             frameSerial: offer.composedSerial, time: .init(timestampNs: 1, sequence: 1),
             variableRefresh: false, acceptedNs: 1, renderCompleteNs: nil, cursor: nil)
+    }
+
+    /// A client commits while a frame that shows it is prepared away from the
+    /// renderer. The frame shows the commit it was asked for, whole, and the
+    /// next one the later. Where something else read the later commit
+    /// meanwhile, the frame is drawn again and shows that.
+    @Test(arguments: [false, true])
+    func gpuDRM_aFrameShowsTheCommitItWasAskedFor(isReadMeanwhile: Bool) throws {
+        let lane = try makeLane()
+        let green = nucleus.skia.Color(r: 0, g: 1, b: 0, a: 1)
+        let blue = nucleus.skia.Color(r: 0, g: 0, b: 1, a: 1)
+        let buffers = try (0..<2).map { _ in try lane.makeBuffer() }
+        try attach(buffers[0], in: lane, color: green, content: 5)
+        try lane.commit()
+        var pixels: [UInt64: [UInt8]] = [:]
+        func copy(_ id: UInt64) throws {
+            try lane.copy(id) { outcome in
+                guard case .copied(let copied?) = outcome else { return }
+                pixels[id] = copied.bytes().map { Array($0.prefix(4)) }
+            }
+        }
+        func finish(_ id: UInt64) {
+            let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+            while pixels[id] == nil, ContinuousClock.now < deadline {
+                lane.renderer.core.pollCaptureWork()
+                sched_yield()
+            }
+        }
+        try copy(1)
+        let asked = try requireValue(lane.scene.publish(), "no room for the scene")
+        let request = Lane.request(nil)
+        guard
+            case .preparing(let frame) = lane.frames.start(
+                request, of: asked, colorAdjustment: .init())
+        else { throw VulkanLaneTestFailure.requirement("no frame to prepare") }
+        // The output takes no other frame meanwhile.
+        guard
+            case .drawn(let second) = lane.frames.start(
+                request, of: asked, colorAdjustment: .init())
+        else { throw VulkanLaneTestFailure.requirement("two frames at once") }
+        #expect(second.outcome == .blocked)
+
+        let draft = frame.claim.draft()
+        try attach(buffers[1], in: lane, color: blue, content: 6)
+        try lane.commit()
+        let later = try requireValue(lane.scene.publish(), "no room for the scene")
+        lane.frames.adopt(later)
+        if isReadMeanwhile {
+            try requireTrue(
+                lane.renderer.beginReadSurfaceTextureBGRA(
+                    7, clientSurfaceID: UInt32(Self.surfaceID)
+                ) { _ in },
+                "the surface was not read")
+        }
+        let drawing = lane.frames.complete(request, of: asked, frame, draft: draft)
+        let offer = try requireValue(drawing.offer, "no frame was offered")
+        #expect(offer.frame.revision == (isReadMeanwhile ? later : asked).scene.revision)
+        #expect(offer.contributions.map(\.content) == [isReadMeanwhile ? 6 : 5])
+        lane.frames.settle(offer, accepted: true)
+        finish(1)
+        #expect(pixels[1] == Self.bgra(isReadMeanwhile ? blue : green))
+
+        try copy(2)
+        let next = lane.frames.draw(request, of: later, colorAdjustment: .init())
+        lane.frames.settle(try requireValue(next.offer, "no next frame"), accepted: true)
+        finish(2)
+        #expect(pixels[2] == Self.bgra(blue))
+        #expect(lane.renderer.core.everyOutputShows(later.scene.revision))
+        lane.renderer.waitForGpuIdle()
     }
 
     /// The device imports a buffer once while it lives: its probe's import

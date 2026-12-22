@@ -278,7 +278,7 @@ import Testing
             var result: OutputRenderResult?
             let before = fixture.flips.count[output.id, default: 0]
             fixture.presenter.renderOutput(
-                output.id, generation: generation, requestID: 1,
+                output.id, generation: generation, requestID: 1, targetNs: 0,
                 publication: publication, colorAdjustment: .init(), cursor: nil, scanout: nil
             ) { result = $0 }
             serve { result != nil }

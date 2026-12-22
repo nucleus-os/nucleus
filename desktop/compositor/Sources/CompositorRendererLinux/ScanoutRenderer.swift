@@ -60,11 +60,16 @@ internal import VulkanC
         }
     }
 
-    /// The frame being drawn, until `draw` returns.
+    /// The request being served.
     private var request: ScanoutFrameRequest?
     private var scanoutReason = ""
-    /// The frame drawn last, until `draw` returns it.
+    /// The frame drawn last, until its step returns it.
     private(set) var offer: ScanoutOffer?
+
+    /// The scene adopted last while a frame is prepared or decided on. One
+    /// that comes to nothing, or a client's buffer that is refused, is drawn
+    /// again from it.
+    private var newest: ScenePublication?
 
     /// A write the GPU finished returned the buffer that the binding
     /// `generation` of `outputID` waited for.
@@ -115,62 +120,126 @@ internal import VulkanC
 
     /// Take `publication` as what frames show from now on, for a request that
     /// gets no frame: every output's damage needs each revision.
-    func adopt(_ publication: ScenePublication) { renderer.adopt(publication) }
+    func adopt(_ publication: ScenePublication) {
+        renderer.adopt(publication)
+        newest = core.awaitsFrame ? publication : nil
+    }
 
-    /// Take `publication` as what frames show from now on and draw `request`'s
-    /// frame of it in `colorAdjustment`'s colors, or offer its client's buffer
-    /// where that fills the output by itself.
-    func draw(
+    /// No frame needs the newest scene again, whose lease ends.
+    private func releaseNewest() { if !core.awaitsFrame { newest = nil } }
+
+    /// Take `publication` as what frames show from now on and start
+    /// `request`'s frame of it in `colorAdjustment`'s colors, or offer its
+    /// client's buffer where that fills the output by itself.
+    func start(
         _ request: ScanoutFrameRequest, of publication: ScenePublication,
         colorAdjustment: OutputColorAdjustment
-    ) -> ScanoutDrawing {
+    ) -> ScanoutStep {
         tracing(request) {
-            renderer.adopt(publication)
+            adopt(publication)
             if swapchains[request.outputID]?.generation == request.generation {
                 renderer.setColorAdjustment(colorAdjustment, outputID: request.outputID)
             }
             defer { renderer.recoverIfLost() }
-            return draw(request, adopted: publication, composing: false)
+            return start(request, adopted: publication, scansOut: true)
         }
     }
 
-    /// Draw `request`'s frame of `publication`, whose display refused the
-    /// client's buffer that `draw` offered. It fails once a later publication
+    /// Start `request`'s composed frame of `publication`, whose display
+    /// refused the client's buffer that `start` offered. It fails once a later publication
     /// is adopted.
     func compose(
         _ request: ScanoutFrameRequest, of publication: ScenePublication
-    ) -> ScanoutDrawing {
+    ) -> ScanoutStep {
         tracing(request) {
             defer { renderer.recoverIfLost() }
-            return draw(request, adopted: publication, composing: true)
+            defer { releaseNewest() }
+            return start(
+                request, adopted: newest ?? publication, scansOut: false, isWhole: true)
         }
     }
 
-    private func draw(
-        _ request: ScanoutFrameRequest, adopted publication: ScenePublication, composing: Bool
+    /// Record `request`'s frame of `publication`, prepared as `draft`, into
+    /// the output's next buffer. Where what the frame was prepared from moved
+    /// on, it is prepared again here from the newest scene, where nothing
+    /// moves on meanwhile.
+    func complete(
+        _ request: ScanoutFrameRequest, of publication: ScenePublication,
+        _ frame: PreparingFrame, draft: FrameDraft
     ) -> ScanoutDrawing {
+        let step = tracing(request) {
+            defer {
+                renderer.recoverIfLost()
+                releaseNewest()
+                renderer.settleClientChanges()
+            }
+            if let drawing = complete(request, frame, draft: draft) { return .drawn(drawing) }
+            Trace.plot("swift.renderer.prepare.restarted", request.outputID)
+            switch start(
+                request, adopted: newest ?? publication, scansOut: false, isWhole: true)
+            {
+            case .drawn(let drawing): return .drawn(drawing)
+            case .preparing(let again):
+                return .drawn(
+                    complete(request, again, draft: again.claim.draft())
+                        ?? ScanoutDrawing(outcome: .failed(.planning)))
+            }
+        }
+        guard case .drawn(let drawing) = step else { preconditionFailure("a frame is complete") }
+        return drawing
+    }
+
+    /// Have the output's callbacks serve `request` while `body` runs.
+    private func serving<Result>(
+        _ request: ScanoutFrameRequest, reason: String, _ body: (ScanoutSwapchain) -> Result
+    ) -> Result? {
         guard let swapchain = swapchains[request.outputID],
             swapchain.generation == request.generation
-        else { return ScanoutDrawing(outcome: .failed(.unavailable)) }
+        else { return nil }
         retireCompletedFrames()
-        swapchain.compositionColor = nil
         self.request = request
-        scanoutReason = "no-candidate"
+        scanoutReason = reason
         defer {
             self.request = nil
             offer = nil
         }
-        var report: OutputFrameReport?
-        if composing {
-            core.renderReady(
-                backend: self, outputs: [request.outputID], adopted: publication
-            ) { report = $0 }
-        } else {
-            core.renderWithScanout(
-                backend: self, outputs: [request.outputID], adopted: publication
-            ) { report = $0 }
-        }
-        guard let report else { preconditionFailure("each output asked for has a report") }
+        return body(swapchain)
+    }
+
+    private func start(
+        _ request: ScanoutFrameRequest, adopted publication: ScenePublication, scansOut: Bool,
+        isWhole: Bool = false
+    ) -> ScanoutStep {
+        serving(request, reason: "no-candidate") { swapchain in
+            swapchain.compositionColor = nil
+            switch core.startFrame(
+                request.outputID, backend: self, adopted: publication, scansOut: scansOut,
+                isWhole: isWhole)
+            {
+            case .reported(let report): return .drawn(drawing(report, on: swapchain))
+            case .claimed(let claim):
+                renderer.noteClaim(outputID: request.outputID)
+                return .preparing(PreparingFrame(claim: claim, scanoutReason: scanoutReason))
+            }
+        } ?? .drawn(ScanoutDrawing(outcome: .failed(.unavailable)))
+    }
+
+    /// Nil where the frame came to nothing because what it was prepared from
+    /// moved on.
+    private func complete(
+        _ request: ScanoutFrameRequest, _ frame: PreparingFrame, draft: FrameDraft
+    ) -> ScanoutDrawing? {
+        serving(request, reason: frame.scanoutReason) { swapchain in
+            core.completeFrame(draft, of: frame.claim, backend: self).map {
+                drawing($0, on: swapchain)
+            }
+        } ?? ScanoutDrawing(outcome: .failed(.unavailable))
+    }
+
+    /// What `report` says of the frame just drawn for `swapchain`'s output.
+    private func drawing(
+        _ report: OutputFrameReport, on swapchain: ScanoutSwapchain
+    ) -> ScanoutDrawing {
         swapchain.undecided?.telemetry = report.telemetry
         let waits = report.outcome == .failed(.acquisition) && swapchain.waitingForSlot
         return ScanoutDrawing(
@@ -181,25 +250,28 @@ internal import VulkanC
     /// Trace `body` as the renderer's work on `request`. What is plotted
     /// meanwhile is about that request.
     private func tracing(
-        _ request: ScanoutFrameRequest, _ body: () -> ScanoutDrawing
-    ) -> ScanoutDrawing {
+        _ request: ScanoutFrameRequest, _ body: () -> ScanoutStep
+    ) -> ScanoutStep {
         let zone = Trace.beginZone("renderer.output_request")
         defer { zone.end() }
         guard Trace.enabled else { return body() }
         Trace.plot("frame.request_id", request.requestID)
         Trace.plot("swift.renderer.request.output_id", request.outputID)
-        let drawing = body()
+        let step = body()
+        guard case .drawn(let drawing) = step else { return step }
         // Closed sets of outcomes and reasons, none of which names a client.
         Trace.plot("frame.attempt.\(drawing.outcome)", UInt64(1))
         Trace.plot("frame.reason.\(drawing.scanoutReason)", UInt64(1))
         drawing.telemetry?.traceDrawing(uploads: renderer.clientUploadStats)
-        return drawing
+        return step
     }
 
     /// The display's answer to `offer`. One about a frame whose buffers were
     /// replaced meanwhile changes nothing.
     func settle(_ offer: ScanoutOffer, accepted: Bool) {
         core.settle(offer.frame, accepted: accepted)
+        // A client's buffer that is refused is composed next.
+        if accepted || !offer.isClientBuffer { releaseNewest() }
         guard let swapchain = swapchains[offer.outputID],
             let undecided = swapchain.undecided, undecided.frame == offer.frame
         else { return }
@@ -775,6 +847,7 @@ internal import VulkanC
         guard swapchains.removeValue(forKey: outputID) != nil else { return }
         core.detachOutputGeometry(outputID: outputID)
         renderer.forgetDrawnSurfaces(of: outputID)
+        releaseNewest()
     }
 }
 

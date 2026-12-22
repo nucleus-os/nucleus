@@ -209,7 +209,8 @@ package final class DRMOutputBackend: OutputBackend {
         }
         presenter.renderOutput(
             outputID, generation: request.outputGeneration, requestID: request.id.serial,
-            publication: request.publication, colorAdjustment: request.colorAdjustment,
+            targetNs: request.targetNs, publication: request.publication,
+            colorAdjustment: request.colorAdjustment,
             cursor: request.cursor, scanout: request.scanout
         ) { [weak self] rendered in
             guard let self else { return }

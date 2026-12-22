@@ -33,6 +33,15 @@ package struct FrameClaim: Sendable {
     }
 }
 
+/// What starting an output's frame came to.
+package enum FrameStart {
+    /// The output takes no frame now, shows nothing new or shows a client's
+    /// buffer.
+    case reported(OutputFrameReport)
+    /// The frame has yet to be prepared and completed.
+    case claimed(FrameClaim)
+}
+
 /// What the renderer keeps of a claim until its frame goes to its display or
 /// comes to nothing.
 struct HeldClaim {
@@ -99,7 +108,9 @@ extension RenderCore {
     /// Nil once the claim came to nothing or what the frame may show moved
     /// on, and also where a client it draws has newer content than its scene
     /// knew: with less than all of that content's damage, the frame would mix
-    /// the two. Its output then claims another.
+    /// the two. Its output then claims another. The content source keeps
+    /// newer content back meanwhile, so only another reader of the same
+    /// client brings this about.
     func finishFrame(
         _ draft: FrameDraft, of claim: FrameClaim,
         displayConverts: (ContentRange) -> Bool = { _ in false }
@@ -108,17 +119,18 @@ extension RenderCore {
         guard let driver = frameDriver, frameClaims[outputID]?.id == claim.id else { return nil }
         let scene = claim.request.snapshot
         let clients = draft.plan.resourceSummary.clientSurfaceIDs
-        let isSettled = clients.allSatisfy { client in
-            let content =
-                pendingClientUploads[client]?.generation
+        func content(_ client: UInt64) -> UInt64? {
+            pendingClientUploads[client]?.generation
                 ?? driver.registry.contentRevision(.clientSurface(client))
-            return content.map { $0 < claim.nextContentGeneration }
-                ?? (scene.revision == adoptedRevision)
         }
-        guard isSettled else { return nil }
+        guard clients.allSatisfy({ (content($0) ?? 0) < claim.nextContentGeneration })
+        else { return nil }
         // The clients' content comes in only now that the frame named it, and
         // before anything is decided from its colors.
         clientContentSource?.provideClientContent(clients, forOutput: outputID)
+        // A client that has none may have gone since.
+        guard scene.revision == adoptedRevision || clients.allSatisfy({ content($0) != nil })
+        else { return nil }
         let contentRange = driver.contentRange(of: draft)
         let prepared = draft.prepared(
             with: FrameDraft.Facts(
@@ -148,6 +160,15 @@ extension RenderCore {
         else { return nil }
         return finishFrame(claim.draft(), of: claim, displayConverts: displayConverts)
     }
+
+    /// Whether an output's frame is being prepared.
+    package var preparesFrame: Bool { !frameClaims.isEmpty }
+
+    /// Whether `outputID`'s frame is being prepared.
+    package func preparesFrame(outputID: UInt64) -> Bool { frameClaims[outputID] != nil }
+
+    /// Whether an output's frame is being prepared or decided on.
+    package var awaitsFrame: Bool { !frameClaims.isEmpty || !offeredFrames.isEmpty }
 
     /// The claimed frame of `outputID` comes to nothing: its output still
     /// lacks what it was to show.

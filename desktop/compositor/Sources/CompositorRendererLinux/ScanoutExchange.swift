@@ -110,6 +110,8 @@ struct ScanoutFrameRequest: Sendable {
     /// The desktop's number for the request, which joins the traces of
     /// everyone who worked on its frame.
     let requestID: UInt64
+    /// When the frame should be seen, on `CLOCK_MONOTONIC`.
+    let targetNs: UInt64
     /// The pointer the frame must hold, because no plane shows it.
     let cursor: CursorComposition
     /// The display needs a frame even where the scene shows nothing new.
@@ -161,6 +163,21 @@ struct ScanoutDrawing: Sendable {
     var copies: TakenFrameCopies?
     /// How an offered composition was drawn.
     var telemetry: RenderFrameTelemetry?
+}
+
+/// How far the renderer got with a request for a frame.
+enum ScanoutStep: Sendable {
+    case drawn(ScanoutDrawing)
+    /// The frame has yet to be prepared, which any thread does.
+    case preparing(PreparingFrame)
+}
+
+/// A composed frame while it is prepared, with what its renderer goes on
+/// from.
+struct PreparingFrame: Sendable {
+    let claim: FrameClaim
+    /// Why the frame offers no client's buffer.
+    let scanoutReason: String
 }
 
 /// What the commit of a frame shows besides it, settled when the frame was

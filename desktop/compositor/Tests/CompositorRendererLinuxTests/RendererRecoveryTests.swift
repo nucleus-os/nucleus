@@ -267,7 +267,7 @@ import Testing
         let publication = try requireValue(lane.scene.publish(), "no room for the scene")
         let drawing = lane.frames.draw(
             ScanoutFrameRequest(
-                outputID: Self.outputID, generation: Self.generation, requestID: 1,
+                outputID: Self.outputID, generation: Self.generation, requestID: 1, targetNs: 0,
                 cursor: CursorComposition(image: nil), wantsPresent: true, candidate: nil),
             of: publication, colorAdjustment: .init())
         if let offer = drawing.offer { lane.frames.settle(offer, accepted: true) }

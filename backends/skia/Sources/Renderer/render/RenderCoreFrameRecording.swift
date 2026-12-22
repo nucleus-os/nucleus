@@ -298,13 +298,7 @@ extension RenderCore {
     ) -> Bool where Backend.DrawingTarget == GPU.FrameTarget, GPU: ScanoutImageExchange {
         renderOutputs(
             backend: backend, outputs: outputs, adopted: publication,
-            scanout: { [gpu] offer in
-                switch backend.tryDirectScanout(offer) {
-                case .compose: nil
-                case .accepted(let id): (id, gpu.scanoutSource(forClientSurface: id), .accepted)
-                case .pending(let id): (id, gpu.scanoutSource(forClientSurface: id), .pending)
-                }
-            }, report: report)
+            scanout: directScanout(over: backend), report: report)
     }
 
     /// The client surface a presenter took for an offer, its buffer, and
@@ -313,41 +307,110 @@ extension RenderCore {
         clientSurfaceID: UInt64, source: ScanoutSource?, answer: PresentationAnswer
     )
 
+    private func directScanout(
+        over backend: some DirectScanoutPresenter
+    ) -> (FrameOffer) -> DirectScanout? where GPU: ScanoutImageExchange {
+        { [gpu] offer in
+            switch backend.tryDirectScanout(offer) {
+            case .compose: nil
+            case .accepted(let id): (id, gpu.scanoutSource(forClientSurface: id), .accepted)
+            case .pending(let id): (id, gpu.scanoutSource(forClientSurface: id), .pending)
+            }
+        }
+    }
+
     private func renderOutputs<Backend: PresentationBackend>(
         backend: Backend, outputs: [UInt64]?, adopted publication: ScenePublication,
         scanout: ((FrameOffer) -> DirectScanout?)?, report: (OutputFrameReport) -> Void
     ) -> Bool where Backend.DrawingTarget == GPU.FrameTarget {
         let outputIDs = outputs ?? backend.presentableOutputIDs()
-        // A wait or a transfer can find the device lost between frames.
-        if gpu.isDeviceLost { loseDevice() }
-        guard frameDriver != nil else {
+        guard beginPass() else {
             for id in outputIDs {
                 report(OutputFrameReport(outputID: id, outcome: .failed(.unavailable)))
             }
             return false
         }
+        var any = false
+        for outputID in outputIDs {
+            let start = startOutput(
+                outputID, backend: backend, adopted: publication, scanout: scanout)
+            let frame: OutputFrameReport =
+                switch start {
+                case .reported(let frame): frame
+                case .claimed(let claim):
+                    // Prepared here at once, it finds everything as the claim
+                    // did.
+                    completeOutput(claim.draft(), of: claim, backend: backend)
+                        ?? OutputFrameReport(outputID: outputID, outcome: .failed(.planning))
+                }
+            if frame.outcome == .submitted { any = true }
+            report(frame)
+        }
+        endPass(backend, presented: any)
+        return any
+    }
+
+    /// Take what came in since the last pass. False while there is no
+    /// renderer to draw with.
+    private func beginPass() -> Bool {
+        // A wait or a transfer can find the device lost between frames.
+        if gpu.isDeviceLost { loseDevice() }
+        guard frameDriver != nil else { return false }
         // Client request dispatch only copies/converts SHM. `recordFrame`
         // materializes the latest generation after a composited target exists;
         // direct-scanout-only passes leave the CPU queue coalescing.
         frameDriver?.drainDecodedImages()
-        var any = false
-        for outputID in outputIDs {
-            let frame = renderOutput(
-                outputID, backend: backend, adopted: publication, scanout: scanout)
-            if frame.outcome == .submitted { any = true }
-            report(frame)
-        }
-        if any { backend.didPresentFrame() }
-        if !backend.defersGpuResourceRetirement { releaseRetiredGpuResources() }
-        return any
+        return true
     }
 
-    private func renderOutput<Backend: PresentationBackend>(
+    private func endPass(_ backend: some PresentationBackend, presented: Bool) {
+        if presented { backend.didPresentFrame() }
+        if !backend.defersGpuResourceRetirement { releaseRetiredGpuResources() }
+    }
+
+    /// Start `outputID`'s next frame of the adopted `publication`, which the
+    /// caller has prepared elsewhere: `FrameClaim.draft` runs on any thread,
+    /// and `completeFrame` takes what it made. `scansOut` offers a client's
+    /// buffer first where one may fill the output. `isWhole` draws all of the
+    /// frame, for one whose clients may hold newer content than its scene
+    /// knows.
+    package func startFrame<Backend: DirectScanoutPresenter>(
         _ outputID: UInt64, backend: Backend, adopted publication: ScenePublication,
-        scanout: ((FrameOffer) -> DirectScanout?)?
-    ) -> OutputFrameReport where Backend.DrawingTarget == GPU.FrameTarget {
-        func report(_ outcome: OutputRenderOutcome) -> OutputFrameReport {
-            OutputFrameReport(outputID: outputID, outcome: outcome)
+        scansOut: Bool, isWhole: Bool = false
+    ) -> FrameStart where Backend.DrawingTarget == GPU.FrameTarget, GPU: ScanoutImageExchange {
+        guard beginPass() else {
+            return .reported(
+                OutputFrameReport(outputID: outputID, outcome: .failed(.unavailable)))
+        }
+        let start = startOutput(
+            outputID, backend: backend, adopted: publication,
+            scanout: scansOut ? directScanout(over: backend) : nil, isWhole: isWhole)
+        if case .reported(let report) = start {
+            endPass(backend, presented: report.outcome == .submitted)
+        }
+        return start
+    }
+
+    /// Record the frame `claim` was given for, prepared as `draft`, and hand
+    /// it to its display. Nil when the frame came to nothing because what it
+    /// was prepared from moved on: its output starts another.
+    package func completeFrame<Backend: PresentationBackend>(
+        _ draft: FrameDraft, of claim: FrameClaim, backend: Backend
+    ) -> OutputFrameReport? where Backend.DrawingTarget == GPU.FrameTarget {
+        guard beginPass() else { return nil }
+        let report = completeOutput(draft, of: claim, backend: backend)
+        endPass(backend, presented: report?.outcome == .submitted)
+        return report
+    }
+
+    /// Decide what `outputID` shows next: nothing new, a client's buffer, or a
+    /// frame that has yet to be prepared.
+    private func startOutput<Backend: PresentationBackend>(
+        _ outputID: UInt64, backend: Backend, adopted publication: ScenePublication,
+        scanout: ((FrameOffer) -> DirectScanout?)?, isWhole: Bool = false
+    ) -> FrameStart where Backend.DrawingTarget == GPU.FrameTarget {
+        func report(_ outcome: OutputRenderOutcome) -> FrameStart {
+            .reported(OutputFrameReport(outputID: outputID, outcome: outcome))
         }
         guard let binding = outputPresentationLedger.entries[outputID]?.binding,
             !hasOfferedFrame(outputID: outputID), frameClaims[outputID] == nil,
@@ -393,24 +456,20 @@ extension RenderCore {
                     offer, binding: binding,
                     direct: unsafe DirectFrame(image: image, source: taken.source),
                     publication: publication, resourceGeneration: resourceGeneration)
-                return answered(offer, taken.answer, telemetry: nil)
+                return .reported(answered(offer, taken.answer, telemetry: nil))
             }
         }
         guard
             let claim = claimFrame(
                 outputID: outputID, adopted: publication,
-                forceFullDamage: invalidation.forceFullDamage, isForced: forced,
+                forceFullDamage: invalidation.forceFullDamage || isWhole, isForced: forced,
                 cursor: backend.cursorComposition(outputID))
         else { return report(.failed(.planning)) }
-        // Prepared here at once, it finds everything as the claim did.
-        return completeFrame(claim.draft(), of: claim, backend: backend)
-            ?? report(.failed(.planning))
+        return .claimed(claim)
     }
 
-    /// Record the frame `claim` was given for, prepared as `draft`, and hand
-    /// it to its display. Nil when the frame came to nothing because what it
-    /// was prepared from moved on: its output claims another.
-    func completeFrame<Backend: PresentationBackend>(
+    /// See `completeFrame`.
+    private func completeOutput<Backend: PresentationBackend>(
         _ draft: FrameDraft, of claim: FrameClaim, backend: Backend
     ) -> OutputFrameReport? where Backend.DrawingTarget == GPU.FrameTarget {
         let outputID = claim.outputID
@@ -428,8 +487,7 @@ extension RenderCore {
         // A revision that changed nothing this output shows (another
         // output's window drew) presents nothing here: the output keeps
         // its own pace. A present the backend asked for still happens.
-        if !claim.isForced, !backend.wantsPresent(outputID), prepared.drawsNothingNew
-        {
+        if !claim.isForced, !backend.wantsPresent(outputID), prepared.drawsNothingNew {
             frameDriver?.adoptUnchangedFrame(prepared)
             // The copies that asked for a frame show what the output
             // already shows; those waiting for a change keep waiting.
