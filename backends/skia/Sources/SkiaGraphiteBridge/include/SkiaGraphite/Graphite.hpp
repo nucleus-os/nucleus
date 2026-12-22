@@ -865,6 +865,16 @@ private:
 };
 
 #if defined(_WIN32)
+/// What Dawn asked of a device's pipeline cache since the device was made.
+struct DawnPipelineCacheUse {
+    /// Compiled shaders and pipelines the cache held.
+    uint64_t found = 0;
+    /// Those it did not hold, which Dawn compiled.
+    uint64_t missed = 0;
+    /// Those Dawn gave it to keep.
+    uint64_t stored = 0;
+};
+
 /// A Dawn device on one D3D12 adapter, through which Graphite draws on
 /// D3D12. Its D3D12 device is the one D3D12 drawing beside Graphite
 /// borrows, so the two share resources. Every Graphite context made on it
@@ -886,6 +896,10 @@ public:
     /// The errors Dawn's validation reported since the last call, which no
     /// error scope caught.
     std::vector<std::string> takeErrors() const noexcept;
+    DawnPipelineCacheUse pipelineCacheUse() const noexcept;
+    /// GPU memory Dawn's allocator holds for the device's textures and
+    /// buffers, in bytes.
+    uint64_t allocatedBytes() const noexcept;
 
 private:
     friend struct GraphiteInternalAccess;
@@ -896,7 +910,12 @@ private:
 /// never a software rasterizer, with validation, compiling shaders with
 /// FXC: no DXC ships with a Nucleus program. Invalid when no such adapter
 /// is present or Dawn cannot use it.
-DawnDevice makeDawnDevice() noexcept;
+///
+/// `pipelineCachePath` is the file the device loads its compiled shaders and
+/// pipelines from, and `GraphiteContext::syncPipelineData` stores them to.
+/// Its directory must exist. Null keeps nothing across devices. Read during
+/// the call only.
+DawnDevice makeDawnDevice(const char *pipelineCachePath) noexcept;
 #endif
 
 /// The Graphite context bound to a borrowed render device: a Swift-owned

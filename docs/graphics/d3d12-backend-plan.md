@@ -126,8 +126,19 @@ the development GPU. `test.dawn.proton.linux-x86_64` compares shapes, a
 path and text with Skia's CPU rasterizer, draws an uploaded image, checks
 completion order and Dawn's validation, and proves that a submission on a
 lost device fails. Dawn accepts and drops work for a lost device, so the
-bridge reports the loss itself. Shader translation, pipeline caching and
-memory remain, then the shared frame.
+bridge reports the loss itself.
+
+Graphite keeps no pipeline cache on Dawn. The bridge answers Dawn's own
+cache requests from one file per device, stored by the same
+`syncPipelineData` as on Vulkan. Those scenes made 26 compiled shaders and
+pipelines, 89,329 bytes; a second device found every one and compiled
+nothing. With the file damaged, Dawn compiled the 14 it could not verify
+and drew the same pixels. Dawn's allocator held 25,165,824 bytes after 32,
+64 and 96 frames of one scene. Shader translation is proven by those
+pixels and Dawn's validation, through FXC's `d3dcompiler_47.dll` as Proton
+supplies it. The memory of the Vulkan path is not yet measured beside it;
+compare the two in Phase 4, where both run the same application. The
+shared frame is next.
 
 Build the pinned Skia with Graphite and its matching Dawn dependency
 for the Windows target in isolation. The [Dawn context](https://skia.googlesource.com/skia/+/8545bf8ac90e133321053bad6cce3f8c33788984/include/gpu/graphite/dawn/DawnBackendContext.h)

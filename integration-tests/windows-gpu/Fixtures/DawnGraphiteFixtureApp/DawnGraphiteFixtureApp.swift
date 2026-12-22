@@ -6,23 +6,86 @@ import ucrt
 /// and exits 0 once every check passed. With no argument it draws the
 /// scenes a frame is made of (solid shapes, a path, an uploaded image and
 /// text), reads each back through Graphite and compares it with Skia's CPU
-/// rasterizer drawing the same scene, then submits in order. With `--loss`
-/// it loses the device and checks that drawing on it fails.
+/// rasterizer drawing the same scene, then submits in order. `--loss` loses
+/// the device and checks that drawing on it fails. `--pipelines` checks that
+/// a second device compiles nothing the first one stored, and that a damaged
+/// file costs only the compiles. `--memory` checks that repeated frames
+/// allocate nothing more.
 @main
 enum DawnGraphiteFixture {
     static func main() {
-        let device = unsafe nucleus.skia.makeDawnDevice()
-        guard unsafe device.isValid() else { finish(["Dawn opened no D3D12 hardware adapter"]) }
+        switch CommandLine.arguments.dropFirst().first {
+        case nil: finish(run { $0.scenes() })
+        case "--loss": finish(run { $0.loss() })
+        case "--pipelines": finish(pipelines())
+        case "--memory": finish(run { $0.memory() })
+        case let argument?: finish(["unknown argument \(argument)"])
+        }
+    }
+
+    /// Runs `body` on a device of its own, whose pipeline cache is at
+    /// `cache` when there is one.
+    static func run(cache: String? = nil, _ body: (inout Checks) -> [String]) -> [String] {
+        let device = unsafe nucleus.skia.makeDawnDevice(cache)
+        guard unsafe device.isValid() else { return ["Dawn opened no D3D12 hardware adapter"] }
         guard unsafe device.__d3d12DeviceUnsafe() != nil else {
-            finish(["the device lent no ID3D12Device"])
+            return ["the device lent no ID3D12Device"]
         }
         guard var checks = unsafe Checks(device: device) else {
-            finish(["Graphite rejected the Dawn device"])
+            return ["Graphite rejected the Dawn device"]
         }
-        let failures =
-            CommandLine.arguments.dropFirst().first == "--loss"
-            ? checks.loss() : checks.scenes()
-        finish(failures)
+        return body(&checks)
+    }
+
+    static func pipelines() -> [String] {
+        let path = "dawn-pipelines"
+        /// Draws every scene over the cache file, checks what the cache
+        /// answered and stores it.
+        func draw(
+            _ name: String, _ check: (nucleus.skia.DawnPipelineCacheUse, UInt64) -> Bool
+        ) -> [String] {
+            run(cache: path) { checks in
+                var failures = checks.scenes()
+                let use = unsafe checks.device.pipelineCacheUse()
+                let loaded = unsafe checks.context.loadedPipelineCacheBytes()
+                print(
+                    "\(name): loaded \(loaded) bytes, found \(use.found), "
+                        + "missed \(use.missed), stored \(use.stored)")
+                if !check(use, loaded) { failures.append("\(name): unexpected cache use") }
+                unsafe checks.context.syncPipelineData()
+                return failures.map { "\(name): \($0)" }
+            }
+        }
+        _ = unsafe remove(path)
+        var failures = draw("cold") { $0.missed > 0 && $0.stored == $0.missed && $1 == 0 }
+        failures += draw("warm") { $0.found > 0 && $0.missed == 0 && $1 > 0 }
+        guard damage(path) else { return failures + ["the cache file could not be damaged"] }
+        failures += draw("damaged") { $0.stored > 0 && $1 > 0 }
+        failures += draw("repaired") { $0.found > 0 && $0.missed == 0 && $1 > 0 }
+        _ = unsafe remove(path)
+        return failures
+    }
+
+    /// Inverts one byte in every 64 of the file's second half, which keeps
+    /// its size and damages compiled code and, where it falls on one, an
+    /// entry's length.
+    static func damage(_ path: String) -> Bool {
+        var opened: UnsafeMutablePointer<FILE>?
+        guard unsafe fopen_s(&opened, path, "r+b") == 0, let file = unsafe opened else {
+            return false
+        }
+        defer { unsafe fclose(file) }
+        guard unsafe fseek(file, 0, SEEK_END) == 0 else { return false }
+        let size = unsafe ftell(file)
+        guard size > 0 else { return false }
+        for offset in stride(from: size / 2, to: size, by: 64) {
+            guard unsafe fseek(file, offset, SEEK_SET) == 0 else { return false }
+            let byte = unsafe fgetc(file)
+            guard byte != EOF, unsafe fseek(file, offset, SEEK_SET) == 0,
+                unsafe fputc(byte ^ 0xFF, file) != EOF
+            else { return false }
+        }
+        return true
     }
 
     static func finish(_ failures: [String]) -> Never {
@@ -64,6 +127,25 @@ enum DawnGraphiteFixture {
         }
         failures += unsafe device.takeErrors().map { "Dawn: \(String($0))" }
         return failures
+    }
+
+    /// Frames that draw the same scene allocate only while the first few
+    /// fill Graphite's and Dawn's pools.
+    mutating func memory() -> [String] {
+        var held: [UInt64] = []
+        for frame in 1...96 {
+            let surface = unsafe recorder.makeOffscreenSurface(512, 512, .standard)
+            guard unsafe surface.isValid() else { return ["no offscreen surface"] }
+            let canvas = unsafe surface.getCanvas()
+            unsafe drawShapes(canvas)
+            unsafe drawPath(canvas)
+            unsafe drawText(canvas)
+            guard submit() else { return ["submission \(serial) did not complete"] }
+            if frame % 32 == 0 { unsafe held.append(device.allocatedBytes()) }
+        }
+        print("allocated after 32, 64 and 96 frames: \(held) bytes")
+        guard held[0] > 0 else { return ["Dawn reported no allocated memory"] }
+        return held[2] > held[1] ? ["frames 65 to 96 allocated \(held[2] - held[1]) bytes"] : []
     }
 
     /// A lost device fails later submissions, and makes no new context.

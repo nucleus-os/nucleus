@@ -162,7 +162,8 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 	local = append(local, testlane.ProtonLane{
 		Name: "test.dawn.proton." + role.Linux, Build: Windows(graph),
 		Executable: "DawnGraphiteFixtureApp", Seconds: 60, Direct3D12: true,
-		Runs: []testlane.ProtonRun{{Name: "scenes"}, {Name: "loss", Args: []string{"--loss"}}},
+		Runs: []testlane.ProtonRun{{Name: "scenes"}, {Name: "loss", Args: []string{"--loss"}},
+			{Name: "pipelines", Args: []string{"--pipelines"}}, {Name: "memory", Args: []string{"--memory"}}},
 	}.Task())
 	if test.Name == framework.Release.Name {
 		applemodule.Attach(tasks, framework.Build{Graph: graph, Role: role.MacOS, Configuration: test})
