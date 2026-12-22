@@ -97,7 +97,8 @@ func checkEnvironment(t *testing.T, baseline explain.Set) {
 	slices.Sort(hosted)
 	if want := []string{
 		"benchmark.wayland.linux-x86_64", "sdk.consumer.linux-x86_64", "test.LinuxSessionTests.linux-x86_64",
-		"test.gpu-drm.linux-x86_64", "test.session-kms.linux-x86_64", "test.session-seat.linux-x86_64",
+		"test.gpu-drm.linux-x86_64", "test.gpu-headless.linux-x86_64", "test.session-kms.linux-x86_64",
+		"test.session-seat.linux-x86_64",
 	}; !slices.Equal(hosted, want) {
 		t.Errorf("the tasks that name host packages are %v, want %v", hosted, want)
 	}

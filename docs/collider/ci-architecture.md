@@ -29,10 +29,11 @@ one version is promoted from them.
 - **Linux x86_64** runs on the standard `ubuntu-26.04` runner: every Linux
   and Android task, offline in a root of the [Linux environment's](collider-architecture.md#linux-environment)
   pinned trees. The runner's own compilers, SDKs, Java and Android NDK are
-  outside every root. The `gpu-loader` lane, `gpu-headless` on lavapipe and
-  the pinned libwayland lanes run there, against the test tree. The
-  `gpu-drm` and `session-kms` lanes need a GPU render node and the test seat
-  `collider setup --install` adds, and run by hand.
+  outside every root. The `gpu-loader` lane and the pinned libwayland lanes
+  run there, against the test tree. Nucleus never renders on a software
+  driver, so every lane that draws needs a GPU: `gpu-headless` needs a GPU
+  render node, and the `gpu-drm` and `session-kms` lanes also the test seat
+  `collider setup --install` adds. They run by hand.
 
 The [Linux role workflow](../../.github/workflows/linux-role.yml) prepares
 the role once the plan leaves it running, as two caches a job
@@ -712,7 +713,7 @@ The desktop's tests fall in the three tiers of the
   the suite: a behavior's test belongs here when the fixture can reach it.
 - **KMS** tests run `session-kms` and the `gpu-drm` lane where a GPU render
   node is, since the renderer's device contract needs
-  `VK_EXT_physical_device_drm`, which hosted runners' lavapipe lacks. A
+  `VK_EXT_physical_device_drm` on a GPU, which hosted runners lack. A
   behavior gets a KMS test when only the executables, DRM commits, the
   copy into a virtual display, libinput, or supervision reach it. Each
   session takes the test seat in turn, so a test takes only the samples its
