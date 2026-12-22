@@ -1,40 +1,45 @@
 package nucleusinstall
 
 import (
+	"fmt"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
 
-// POSIX rename keeps the running image mapped while new opens see the
-// replacement. Fail without moving the original if the filesystem refuses.
+var replaceFile = windows.NewLazySystemDLL("kernel32.dll").NewProc("ReplaceFileW")
+
+// Windows refuses to unlink a running image. Give ReplaceFileW a sibling
+// backup name so it can rename the mapped image instead. The next update
+// reuses that name after the previous process exits.
 func replace(src, dst string) error {
-	name, err := windows.UTF16PtrFromString(src)
+	current, err := windows.UTF16PtrFromString(dst)
 	if err != nil {
 		return err
 	}
-	h, err := windows.CreateFile(name, windows.DELETE, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, 0, 0)
+	staged, err := windows.UTF16PtrFromString(src)
 	if err != nil {
 		return err
 	}
-	defer windows.CloseHandle(h)
-	path, err := windows.UTF16FromString(dst)
+	backup := dst + ".previous"
+	previous, err := windows.UTF16PtrFromString(backup)
 	if err != nil {
 		return err
 	}
-	// FILE_RENAME_INFO has a variable-length UTF-16 tail. Keep the native
-	// handle alignment and count bytes excluding the terminating NUL.
-	type header struct {
-		flags  uint32
-		root   windows.Handle
-		length uint32
-		first  uint16
+	// ReplaceFileW consumes the three UTF-16 paths synchronously. Pass
+	// no flags and NULL for both reserved parameters.
+	ok, _, cause := replaceFile.Call(
+		uintptr(unsafe.Pointer(current)), uintptr(unsafe.Pointer(staged)),
+		uintptr(unsafe.Pointer(previous)), 0, 0, 0)
+	if ok != 0 {
+		return nil
 	}
-	n := 2 * (len(path) - 1)
-	buf := make([]byte, int(unsafe.Sizeof(header{}))+n)
-	p := (*header)(unsafe.Pointer(&buf[0]))
-	p.flags = windows.FILE_RENAME_REPLACE_IF_EXISTS | windows.FILE_RENAME_POSIX_SEMANTICS
-	p.length = uint32(n)
-	copy(unsafe.Slice(&p.first, len(path)), path)
-	return windows.SetFileInformationByHandle(h, windows.FileRenameInfoEx, &buf[0], uint32(len(buf)))
+	// This error leaves the old executable at the backup name. Restore
+	// it without overwriting anything created by a concurrent installer.
+	if cause == windows.ERROR_UNABLE_TO_MOVE_REPLACEMENT_2 {
+		if err := windows.MoveFile(previous, current); err != nil {
+			return fmt.Errorf("replace %s: %w; restore from %s: %w", dst, cause, backup, err)
+		}
+	}
+	return fmt.Errorf("replace %s: %w", dst, cause)
 }

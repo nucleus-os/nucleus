@@ -247,8 +247,9 @@ Choose an unused version or pass a fresh `-out` directory relative to
 `collider/`. The default output is `.nucleus/cli/<version>/` at the repository
 root. Repeated Linux builds produced identical executables and manifests.
 The Linux binary started in an empty offline sandbox. The Mac built and
-ran the same arm64 bytes as the Linux cross-build. Windows startup remains
-open. Local digests establish byte identity only. Release trust still
+ran the same arm64 bytes as the Linux cross-build. The hosted Windows
+runner started the installed x86_64 CLI and verified its identity.
+Local digests establish byte identity only. Release trust still
 requires verified provenance.
 
 Start from a trusted host executable and independently trusted SHA-256
@@ -265,10 +266,17 @@ nucleus update --rollback --manifest "$old/manifest.json" --sha256 "$old_digest"
 The installer verifies the manifest, host, size, digest and staged
 executable identity before switching. It prints the PATH change and
 leaves shell profiles alone. Local installation, update and explicit
-rollback passed on Linux and macOS. The offline Linux sandbox restored
+rollback passed on Linux, macOS and Windows. The offline Linux sandbox restored
 the original bytes. The lifecycle test covers cancellation, wrong
 targets, corrupt artifacts, identity mismatch and preservation of
 `Package.resolved`.
+
+Windows denied direct replacement of the running executable. Use
+`ReplaceFileW` with a sibling `nucleus.exe.previous` to retain the mapped
+image. Restore it if Windows moves the original but cannot activate the
+staged file. The next successful update reuses the backup path. Explicit
+rollback still verifies the selected older candidate against its pinned
+manifest.
 
 The [CLI candidate workflow](../../.github/workflows/cli-candidate.yml)
 stages the three executables, `manifest.json` and `provenance.json` for
