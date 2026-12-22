@@ -41,6 +41,11 @@ activated: it prefers `dbus-broker`, which activates services as units of the
 user's systemd manager, outside the session, where the registry finds the
 login's own accessibility bus instead.
 
+The service never waits for a bus on its host's loop. It registers only
+after the bus has named the connection, so a bus that accepts a connection
+and does not answer leaves the application running without accessibility.
+Closing writes what is queued for at most a quarter second.
+
 The native shell and the Linux application host each install one
 `AtSPIBridge` and `AtSPIService`. The bridge combines scene roots in
 attachment order, dispatches actions by semantic ID and removes a

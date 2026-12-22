@@ -623,6 +623,14 @@ struct SDBusEventLoopOperations {
         unsafe bus != nil || injectedEventLoop != nil
     }
 
+    /// Whether the peer has accepted the connection, and a bus has named it.
+    package var isReady: Bool {
+        guard let bus = unsafe bus else { return false }
+        return unsafe sd_bus_is_ready(bus) > 0
+    }
+
+    /// The name the bus gave this connection. Waits for the bus to answer
+    /// until the connection is ready.
     package var uniqueName: String? {
         guard let bus = unsafe bus else { return nil }
         var value: UnsafePointer<CChar>?
@@ -665,6 +673,10 @@ struct SDBusEventLoopOperations {
         return deadline > now ? deadline - now : 0
     }
 
+    /// Read, dispatch, and write what the socket takes now, without waiting.
+    /// Messages it does not take stay queued, and `pollEvents` asks to write.
+    /// A flush here would wait for a bus that accepts the connection and has
+    /// not answered yet.
     @discardableResult
     package func process(
         unhandled: (@MainActor (borrowing SDBusMessage) -> Void)? = nil
@@ -680,12 +692,6 @@ struct SDBusEventLoopOperations {
                 }
                 if result == 0 { break }
                 handled = true
-            }
-            let flushed = injectedEventLoop.flush()
-            if flushed < 0 {
-                throw DBusError(
-                    errno: flushed,
-                    while: "flushing D-Bus")
             }
             return handled
         }
@@ -721,11 +727,6 @@ struct SDBusEventLoopOperations {
             if result == 0 { break }
             handled = true
             if unsafe self.bus != bus { break }
-        }
-        guard unsafe self.bus == bus else { return handled }
-        let flushed = unsafe sd_bus_flush(processingBus)
-        if flushed < 0 {
-            throw DBusError(errno: flushed, while: "flushing D-Bus")
         }
         return handled
     }
@@ -884,7 +885,7 @@ struct SDBusEventLoopOperations {
         registrations.removeAll(keepingCapacity: false)
         for registration in liveRegistrations { registration.cancel() }
         if let bus = unsafe bus {
-            if flush { _ = unsafe sd_bus_flush(bus) }
+            if flush { unsafe Self.drainWrites(bus) }
             unsafe sd_bus_unref(bus)
         }
         unsafe bus = nil
@@ -892,6 +893,26 @@ struct SDBusEventLoopOperations {
             if flush { _ = injectedEventLoop.flush() }
             injectedEventLoop.close()
             self.injectedEventLoop = nil
+        }
+    }
+
+    /// Write what a closing connection still has queued, for at most a quarter
+    /// second: a bus that stopped reading must not keep its client from
+    /// exiting. A connection that never became ready has sent nothing.
+    private static func drainWrites(_ bus: OpaquePointer) {
+        guard unsafe sd_bus_is_ready(bus) > 0 else { return }
+        let deadline = monotonicMicroseconds() + 250_000
+        while true {
+            var queued: UInt64 = 0
+            guard unsafe sd_bus_get_n_queued_write(bus, &queued) >= 0, queued > 0
+            else { return }
+            let now = monotonicMicroseconds()
+            guard now < deadline else { return }
+            let processed = unsafe sd_bus_process(bus, nil)
+            guard processed >= 0 else { return }
+            if processed == 0 {
+                guard unsafe sd_bus_wait(bus, deadline - now) >= 0 else { return }
+            }
         }
     }
 

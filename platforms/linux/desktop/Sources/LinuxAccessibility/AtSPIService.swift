@@ -46,6 +46,7 @@ package final class AtSPIService: LinuxReactorSource {
     enum ConnectionPhase {
         case idle
         case discovering
+        case connecting
         case embedding
         case ready
     }
@@ -135,7 +136,14 @@ package final class AtSPIService: LinuxReactorSource {
         }
         guard let connection else { return changed }
         do {
-            return try connection.process() || changed
+            changed = try connection.process() || changed
+            if connectionPhase == .connecting, let accessibilityBus = self.connection,
+                accessibilityBus.isReady
+            {
+                try embedApplication(on: accessibilityBus)
+                changed = true
+            }
+            return changed
         } catch {
             transitionToReconnect(
                 after: serviceFailure(
@@ -244,6 +252,14 @@ package final class AtSPIService: LinuxReactorSource {
         connection = accessibilityConnection
         Self.liveResourceCounts.connections += 1
         busAddress = address
+        connectionPhase = .connecting
+    }
+
+    /// Register with the AT-SPI registry, once the bus has named the
+    /// connection the registry will call.
+    private func embedApplication(
+        on accessibilityConnection: SDBusConnection
+    ) throws(DBusError) {
         guard let name = accessibilityConnection.uniqueName else {
             throw DBusError(
                 name: "org.nucleus.DBus.Error.InvalidConnection",

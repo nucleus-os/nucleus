@@ -633,6 +633,53 @@ struct AtSPIServiceLiveTests {
         #expect(!bounds.contains("more-never-export"))
     }
 
+    /// A bus that accepts the connection and never answers leaves the service
+    /// connecting while its host's loop runs on, and does not hold up closing.
+    /// Waiting for that bus would end in a timeout, which reconnects and
+    /// reports a diagnostic.
+    @Test(arguments: ["AT_SPI_BUS_ADDRESS", "DBUS_SESSION_BUS_ADDRESS"])
+    func anUnansweringBusLeavesTheServiceConnecting(variable: String) throws {
+        let listener = socket(
+            AF_UNIX, Int32(SOCK_STREAM.rawValue) | Int32(SOCK_CLOEXEC.rawValue), 0)
+        try #require(listener >= 0)
+        defer { close(listener) }
+        // An abstract name follows a zero byte and leaves no file behind.
+        let name = "nucleus-unanswering-bus-\(getpid())-\(variable)"
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        withUnsafeMutableBytes(of: &address.sun_path) { path in
+            for (index, byte) in name.utf8.enumerated() { unsafe path[index + 1] = byte }
+        }
+        let length = socklen_t(MemoryLayout<sa_family_t>.size + 1 + name.utf8.count)
+        let bound = withUnsafePointer(to: &address) {
+            unsafe $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                unsafe bind(listener, $0, length)
+            }
+        }
+        try #require(bound == 0 && listen(listener, 4) == 0)
+
+        let accessibility = ScopedEnvironmentVariable(name: "AT_SPI_BUS_ADDRESS", value: "")
+        defer { accessibility.restore() }
+        let environment = ScopedEnvironmentVariable(
+            name: variable, value: "unix:abstract=\(name)")
+        defer { environment.restore() }
+
+        let baseline = AtSPIService.liveResourceCounts
+        let service = AtSPIService(applicationName: "UnansweringBusTests")
+        defer { service.close() }
+        var diagnostics: [AtSPIServiceError] = []
+        service.diagnosticHandler = { error, _ in diagnostics.append(error) }
+        for _ in 0..<20 { _ = service.process() }
+
+        #expect(diagnostics.isEmpty)
+        #expect(!service.isReady)
+        #expect(service.fileDescriptor >= 0, "it still waits for the bus")
+        #expect(service.pollEvents != 0)
+
+        service.close()
+        #expect(AtSPIService.liveResourceCounts == baseline)
+    }
+
     @Test func initialBusAbsenceRecoversWithoutRecreatingService() throws {
         let environment = ScopedEnvironmentVariable(
             name: "AT_SPI_BUS_ADDRESS",

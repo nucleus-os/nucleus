@@ -6,17 +6,12 @@ import Testing
 @MainActor
 private final class InjectedDBusEventLoop {
     var processResults: [Int32]
-    var flushResult: Int32
     var processCalls = 0
     var flushCalls = 0
     var closeCalls = 0
 
-    init(
-        processResults: [Int32],
-        flushResult: Int32 = 0
-    ) {
+    init(processResults: [Int32]) {
         self.processResults = processResults
-        self.flushResult = flushResult
     }
 
     var operations: SDBusEventLoopOperations {
@@ -31,7 +26,7 @@ private final class InjectedDBusEventLoop {
             },
             flush: { [self] in
                 flushCalls += 1
-                return flushResult
+                return 0
             },
             close: { [self] in closeCalls += 1 })
     }
@@ -66,7 +61,15 @@ private final class InjectedDBusEventLoop {
         for _ in 0..<50 {
             _ = try connection.process()
             if predicate() { return }
+            wait(connection.fileDescriptor, connection.pollEvents)
         }
+    }
+
+    /// Wait for a connection's own interest, as its host's loop does:
+    /// processing never waits. Bounded, since a quiet bus sends nothing.
+    private func wait(_ descriptor: Int32, _ events: Int16) {
+        var interest = pollfd(fd: descriptor, events: events, revents: 0)
+        _ = unsafe poll(&interest, 1, 20)
     }
 
     // MARK: - Connecting
@@ -154,6 +157,7 @@ private final class InjectedDBusEventLoop {
 
         for _ in 0..<100 where !completed {
             _ = try connection.process()
+            if !completed { wait(connection.fileDescriptor, connection.pollEvents) }
         }
         #expect(completed)
         #expect(!connection.isOpen)
@@ -174,17 +178,17 @@ private final class InjectedDBusEventLoop {
         #expect(connection.timeoutMicroseconds() == 11)
         #expect(try connection.process())
         #expect(eventLoop.processCalls == 3)
-        #expect(eventLoop.flushCalls == 1)
+        #expect(eventLoop.flushCalls == 0, "a flush can wait for the bus")
 
         connection.close()
         connection.close()
         #expect(!connection.isOpen)
         #expect(connection.fileDescriptor == -1)
-        #expect(eventLoop.flushCalls == 2)
+        #expect(eventLoop.flushCalls == 1)
         #expect(eventLoop.closeCalls == 1)
     }
 
-    @Test func injectedProcessAndFlushFailuresRemainTyped() {
+    @Test func anInjectedProcessFailureRemainsTyped() {
         let processFailure = InjectedDBusEventLoop(
             processResults: [-ECONNRESET])
         let processConnection = DBusConnection(
@@ -200,24 +204,6 @@ private final class InjectedDBusEventLoop {
         }
         #expect(processFailure.flushCalls == 0)
         processConnection.close()
-
-        let flushFailure = InjectedDBusEventLoop(
-            processResults: [0],
-            flushResult: -EPIPE)
-        let flushConnection = DBusConnection(
-            .session,
-            testing: SDBusConnection(
-                testing: flushFailure.operations))
-        do {
-            _ = try flushConnection.process()
-            Issue.record("injected flush failure unexpectedly succeeded")
-        } catch {
-            #expect(error.systemCode == -EPIPE)
-            #expect(error.message.contains("flushing D-Bus"))
-        }
-        #expect(flushFailure.processCalls == 1)
-        #expect(flushFailure.flushCalls == 1)
-        flushConnection.close()
     }
 
     // MARK: - Properties
@@ -328,6 +314,7 @@ private final class InjectedDBusEventLoop {
         for _ in 0..<100 where snapshot == nil {
             _ = try server.process()
             _ = try client.process()
+            wait(server.fileDescriptor, server.pollEvents)
         }
         #expect(
             snapshot
@@ -368,6 +355,7 @@ private final class InjectedDBusEventLoop {
         for _ in 0..<20 {
             _ = try server.process()
             _ = try client.process()
+            wait(server.fileDescriptor, server.pollEvents)
         }
         #expect(request.isFinished)
         #expect(!completed)
@@ -439,6 +427,7 @@ private final class InjectedDBusEventLoop {
         // one fails the expectation rather than hanging.
         for _ in 0..<50 where fired == 0 {
             _ = try connection.process()
+            if fired == 0 { wait(connection.fileDescriptor, connection.pollEvents) }
         }
         #expect(fired > 0, "the signal reached the handler")
     }
