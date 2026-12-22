@@ -147,6 +147,17 @@ func buildDawn(ctx context.Context, env *task.Env, directory string) (map[string
 	if err != nil {
 		return nil, fmt.Errorf("acquire Python: %w", err)
 	}
+	// The embeddable distribution's ._pth file fixes sys.path, leaving out
+	// a script's own directory, from which Dawn's generators import their
+	// shared modules. Without it Python finds its standard library in the
+	// zip beside it, as it does by default.
+	paths, err := filepath.Glob(filepath.Join(filepath.Dir(python), "python*._pth"))
+	if err != nil || len(paths) != 1 {
+		return nil, fmt.Errorf("Python's ._pth file: found %v: %v", paths, err)
+	}
+	if err := os.Remove(paths[0]); err != nil {
+		return nil, err
+	}
 	cmake, err := WindowsCMake.Unpack(ctx, filepath.Join(directory, "cmake"))
 	if err != nil {
 		return nil, fmt.Errorf("acquire CMake: %w", err)
