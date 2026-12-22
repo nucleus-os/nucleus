@@ -56,7 +56,7 @@ let package = Package(
     name: "WindowsConsumer",
     dependencies: [.package(path: "../sdk")],
     targets: [.executableTarget(name: "WindowsConsumer",
-        dependencies: [.product(name: "Nucleus", package: "sdk")],
+        dependencies: [.product(name: "Nucleus", package: "sdk"), .product(name: "NucleusGPUView", package: "sdk")],
         swiftSettings: [.interoperabilityMode(.Cxx)])],
     cxxLanguageStandard: .cxx20)
 `

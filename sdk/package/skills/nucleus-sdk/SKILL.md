@@ -243,7 +243,7 @@ Start here for content your app draws itself. Depend on the
 `NucleusGPUView` product, which includes `Nucleus` and `NucleusGPU`. It opens
 the window's device, prepares on a worker, reuses images, follows the view's
 size and asks for no frames while hidden or at rest. The same view code runs
-on Linux and macOS. Only the shaders differ.
+on Linux, macOS and Windows. Only the shaders differ.
 
 ```swift
 import Foundation
@@ -285,6 +285,10 @@ final class DiscView: View {
 - `GPUViewShaders(directory:)` loads the `.spv` files the `NucleusShaders`
   plugin makes on Linux, and `default.metallib` on macOS. Process the `.metal`
   files as resources there. Give entry points the same names in both.
+- On Windows it loads `.dxil` files, and no plugin makes them yet. Compile
+  each entry with `slangc file.slang -entry NAME -target dxil -profile sm_6_0
+  -o NAME.dxil`, with DXC beside it to sign the result, and add the files as
+  resources. The view draws with Direct3D 12 in Vulkan windows too.
 - For soft edges or translucency, return `encodeGPUViewOutput(color, coverage)`
   from the last fragment shader, with straight, linear color. Without it,
   edges come out too light. In Slang, `#include "NucleusGPUView.slangh"`, which

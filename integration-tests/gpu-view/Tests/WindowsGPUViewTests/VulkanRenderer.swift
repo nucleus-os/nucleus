@@ -58,7 +58,8 @@ final class VulkanRenderer: GPUViewTestRenderer {
 
     func capture() throws -> GPUViewTestPixels {
         var bytes: [UInt8]?
-        let request = FrameCopyRequest<VulkanFrameTarget>(outputID: 1, width: 64, height: 64, destination: .pixels)
+        let request = FrameCopyRequest<VulkanFrameTarget>(
+            outputID: 1, width: 64, height: 64, destination: .pixels)
         guard
             core.requestFrameCopy(
                 1, request,

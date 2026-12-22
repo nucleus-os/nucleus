@@ -1,7 +1,7 @@
 # GPU view plan
 
-Status: active. Linux and macOS are complete. `GPUView` is to work equally on
-every platform Nucleus supports, and [Windows](#phase-4--draw-on-windows) is next.
+Status: active. Linux, macOS and Windows draw. `GPUView` is to work equally on
+every platform Nucleus supports, and [Android](#phase-5--draw-on-android) is next.
 
 ## Invariant
 
@@ -141,8 +141,8 @@ init(mesh: Mesh, shaders: GPUViewShaders) {
 `NucleusGPU` must stay free of UI, and `Nucleus` must not link a GPU device
 that most applications never open. The `NucleusGPUView` product sits over both
 and re-exports them, so one import is enough.
-`GPUViewDevice` names `VulkanDevice` on Linux and `MetalDevice` on macOS, so
-backend features stay reachable.
+`GPUViewDevice` names `VulkanDevice` on Linux, `MetalDevice` on macOS and
+`D3D12Device` on Windows, so backend features stay reachable.
 
 `GPUViewShaders` holds what each device needs at creation: the SPIR-V modules
 and buffer slots on Linux, and the Metal library on macOS. One initializer
@@ -251,15 +251,25 @@ run `apple-gpu` suites on a Mac.
 
 ## Phase 4 — Draw on Windows
 
-`D3D12Device` can already draw for an application, but the window has no way to
-show the result. Add an external image service to the Windows host for both
-[launch paths](graphics-backend-architecture-plan.md#phase-3--select-a-path-at-launch):
-a shared texture and fence on Direct3D 12, and the same handles imported on the
-Vulkan path. Add `NucleusGPU` and `NucleusGPUView` to the Windows SDK, and DXIL
-to the shader build.
+Applications draw with `D3D12Device` on both
+[launch paths](graphics-backend-architecture-plan.md#phase-3--select-a-path-at-launch),
+opened on the adapter the window composites on. A Direct3D 12 window samples
+the shared texture directly. A Vulkan window imports the texture and its fence
+by NT handle. The window returns each image through a second fence. A lost
+device takes the view's own with it, because Windows opens no working one on
+that adapter while objects of the lost one remain.
 
-**Gate.** `GPUViewChecks` passes on both paths, under Proton where the GPU is
-needed.
+The Windows SDK carries `NucleusGPU` and `NucleusGPUView`, and an outside
+client draws with them on both paths. Without Direct3D 12 the view fails with
+the reason, and the window still shows everything else.
+
+Still to do: the SDK's shader plugin runs only on Linux, so an application
+compiles its `.dxil` files with `slangc` itself. Shipping the compiler for
+Windows needs a release asset with DXC and a Windows machine to prove it.
+
+**Gate.** `GPUViewChecks` passes on both paths under Proton, and the Windows
+host's own check loses the device twice under a live view on each. A run on
+Windows itself remains.
 
 ## Phase 5 — Draw on Android
 

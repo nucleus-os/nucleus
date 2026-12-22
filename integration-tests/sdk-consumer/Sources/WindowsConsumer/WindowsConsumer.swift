@@ -1,6 +1,7 @@
 #if os(Windows)
 import Dispatch
 import Nucleus
+import NucleusGPUView
 import WinSDK
 
 private let title = "Windows SDK consumer"
@@ -16,6 +17,45 @@ private final class Content: View {
     override init() {
         super.init()
         addArrangedSubview(Label(title))
+        let viewport = GPUView(shaders: GPUViewShaders(containers: [:])) { _ in ClearRenderer() }
+        viewport.frame = Rect(x: 0, y: 40, width: 64, height: 64)
+        viewport.update = { _ in GPUViewUpdate((), continues: false) }
+        viewport.didSubmit = { _ in
+            Self.hasDrawn = true
+            Self.settled.signal()
+        }
+        viewport.stateDidChange = { state in
+            guard case .failed(let error) = state else { return }
+            print("the view failed: \(error)")
+            Self.settled.signal()
+        }
+        addSubview(viewport)
+    }
+
+    static var hasDrawn = false
+    /// Signaled once the view drew or failed.
+    nonisolated static let settled = DispatchSemaphore(value: 0)
+}
+
+/// Draws a view's image without a shader.
+private struct ClearRenderer: GPUViewRenderer, ~Copyable {
+    final class Targets {
+        let size: GPUViewSize
+        init(size: GPUViewSize) { self.size = size }
+    }
+
+    func makeTargets(size: GPUViewSize, device: inout GPUViewDevice) throws -> Targets {
+        Targets(size: size)
+    }
+
+    func draw(
+        _ content: Void, targets: Targets, output: borrowing GPUTexture,
+        device: inout GPUViewDevice
+    ) throws {
+        let pass = RenderPassDescriptor(
+            width: targets.size.width, height: targets.size.height,
+            colors: [ColorAttachment(output.handle, load: .clear(SIMD4(0.1, 0.1, 0.1, 1)))])
+        device.frame { frame in frame.render("clear", pass) { _ in } }
     }
 }
 
@@ -57,6 +97,7 @@ enum WindowsConsumer {
             while true {
                 let window = title.withCString(encodedAs: UTF16.self) { FindWindowW(nil, $0) }
                 if let window, IsWindowVisible(window) {
+                    precondition(Content.settled.wait(timeout: .now() + 30) == .success)
                     presented.signal()
                     precondition(PostMessageW(window, UINT(WM_CLOSE), 0, 0))
                     return
@@ -66,6 +107,8 @@ enum WindowsConsumer {
         }
         Sample.main(windowsGraphics: graphics)
         precondition(presented.wait(timeout: .now()) == .success)
+        // The Vulkan run has no Direct3D 12 for the application to draw with.
+        precondition(Content.hasDrawn == (CommandLine.arguments.dropFirst().first != "vulkan"))
         precondition(title.withCString(encodedAs: UTF16.self) { FindWindowW(nil, $0) } == nil)
     }
 }
