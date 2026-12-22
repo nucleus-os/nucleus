@@ -20,8 +20,10 @@ import Testing
     ) -> [UInt64] {
         var nowNs = nowNs
         return (0..<count).map { _ in
-            nowNs = PlaneCursor().commitNs(
-                nowNs: nowNs, lastFlipNs: phase.lastNs, refreshNs: refresh, variableRefresh: false)
+            nowNs =
+                PlaneCursor().commitNs(
+                    nowNs: nowNs, lastFlipNs: phase.lastNs, refreshNs: refresh,
+                    variableRefresh: false)
                 + lateness
             let vblankNs = start + (nowNs - start + refresh - 1) / refresh * refresh
             let completedNs = completion(nowNs, vblankNs)
@@ -54,7 +56,10 @@ import Testing
         var phase = VblankPhase()
         phase.frameFlipped(atNs: Self.start)
         let shown = Self.presentations(200, of: &phase, from: Self.start + 100_000) { $1 + 2_000 }
-        #expect(shown.enumerated().allSatisfy { $1 == Self.start + UInt64($0 + 1) * Self.refresh + 2_000 })
+        #expect(
+            shown.enumerated().allSatisfy {
+                $1 == Self.start + UInt64($0 + 1) * Self.refresh + 2_000
+            })
         let last = Self.start + 200 * Self.refresh + 2_000
         let late = phase.cursorFlipped(
             atNs: last + Self.refresh, committedNs: last + Self.refresh - 200_000,
