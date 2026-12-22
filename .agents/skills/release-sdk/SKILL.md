@@ -18,8 +18,13 @@ own the rules. This is the procedure.
 
 Run these in an up-to-date checkout of `main`. `FILE` is a temporary path.
 
+For Android, add `--android` to `ci undelivered` and `ci publication`,
+and pass `-f android=true` to the workflow dispatch below. Keep that
+choice on retries and all releases after the first Android SDK. The
+newest desktop-qualified revision must also have its Android qualification.
+
 1. `collider ci undelivered --fetch FILE` names the revision a release would
-   take: the newest on `main` that passed on every platform. An absent
+   take: the newest on `main` that qualified for desktop. An absent
    `version` means it is already released.
 2. When that revision is older than the change the user wants out, read its
    hosted run. Wait for a run in progress, and fix a failed one first. A

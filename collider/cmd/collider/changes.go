@@ -42,7 +42,7 @@ func changesCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "changes ARCHIVE",
 		Short: "List what a release changes of the newest public SDK version",
-		Long: "Compare an sdk.release archive the checked-out revision exported with the " +
+		Long: "Compare an SDK release archive the checked-out revision exported with the " +
 			"newest version the public SDK repository publishes, and print that version, " +
 			"what the release breaks of it and the commits between them that changed " +
 			"what the SDK publishes. A break is a removed or changed declaration, a " +

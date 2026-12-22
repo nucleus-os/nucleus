@@ -157,11 +157,13 @@ the release. The [combined candidate](../../collider/internal/androidrelease/can
 adds both outputs to the sealed desktop release. The Android ZIP has no
 SwiftPM binary target. The publisher checks the SDK descriptor against
 the asset checksum and the inner manifest, then uploads and verifies the
-ZIP like every other download. The delivery selector still chooses
-`sdk.release`. Selecting `sdk.android-release` requires its own
-[qualification](../collider/ci-architecture.md#release-qualification).
+ZIP like every other download. The Android delivery input selects
+`sdk.android-release` and requires its own
+[qualification](../collider/ci-architecture.md#release-qualification)
+at the newest desktop-qualified revision. Once the latest public tag
+carries the descriptor, publication refuses a package that drops it.
 
-- The version's package is `sdk.release`: each platform's tested package,
+- The desktop base is `sdk.release`: each platform's tested package,
   `sdk.package.linux` and `sdk.package.macos`, joined
   under one manifest, with the documentation. Collider assembles it from
   the two package archives alone. Each platform's manifest section, tree

@@ -468,6 +468,9 @@ def publish_version(options, token):
         package, placeholder = bundle / "package", record["versionPlaceholder"]
         latest = latest_version(tags)
         if latest:
+            descriptor = "NucleusAndroid.json"
+            if not (package / descriptor).is_file() and repository.git("ls-tree", latest, "--", descriptor, capture=True):
+                raise SystemExit("the latest SDK includes Android, select Android delivery to retain it")
             repository.replace_tree(package, placeholder, latest)
         if latest and repository.tree_equals(latest):
             # The latest version already exposes this tree: an earlier

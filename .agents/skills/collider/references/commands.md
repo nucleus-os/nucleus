@@ -116,7 +116,7 @@ Subcommands:
 
 ## `collider ci changes`
 
-Compare an sdk.release archive the checked-out revision exported with the newest version the public SDK repository publishes, and print that version, what the release breaks of it and the commits between them that changed what the SDK publishes. A break is a removed or changed declaration, a removed module or a platform no longer supported, and a break of one platform alone names it. Each package carries the API and ABI measured of its own build for every platform, and one toolchain compares them all. An addition breaks nothing. The publisher advances the patch version, or from 0.1 on the minor version for a release that breaks anything, and writes the version's notes from the result. The checkout must hold the history back to the revision the newest version was made from. This runs the pinned toolchain of the Linux role, assembling it first when the account holds none.
+Compare an SDK release archive the checked-out revision exported with the newest version the public SDK repository publishes, and print that version, what the release breaks of it and the commits between them that changed what the SDK publishes. A break is a removed or changed declaration, a removed module or a platform no longer supported, and a break of one platform alone names it. Each package carries the API and ABI measured of its own build for every platform, and one toolchain compares them all. An addition breaks nothing. The publisher advances the patch version, or from 0.1 on the minor version for a release that breaks anything, and writes the version's notes from the result. The checkout must hold the history back to the revision the newest version was made from. This runs the pinned toolchain of the Linux role, assembling it first when the account holds none.
 
 Usage: `collider ci changes ARCHIVE`
 
@@ -175,22 +175,24 @@ Flags:
 
 ## `collider ci publication`
 
-Read from the product store, verifying each proof, the qualification of sdk.release at a revision and the publication of the package the qualification names, with the version that exposes it and the commit an application pins. Print them, and fail when no version of the package is recorded.
+Read from the product store, verifying each proof, the qualification of the selected SDK at a revision and the publication of the package the qualification names, with the version that exposes it and the commit an application pins. Print them, and fail when no version of the package is recorded.
 
 Usage: `collider ci publication REVISION [flags]`
 
 Flags:
 
+- `--android`: Use the combined Android SDK qualification and publication
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
 
 ## `collider ci published`
 
-Read the qualification of sdk.release at REVISION and require the public SDK repository to resolve VERSION to COMMIT. With --record, protected main's delivery records the publication in the product store: the version and the commit, bound to the package digest and the qualification. The record is named by the package, and the first one stands: a later revision that assembles the same bytes finds it, and one that names another commit fails. It is also recorded under the version's own name, so the store can be asked what stands behind any public version. The publication is the last record of a version: with it the release is delivered.
+Read the selected SDK qualification at REVISION and require the public SDK repository to resolve VERSION to COMMIT. With --record, protected main's delivery records the publication in the product store: the version and the commit, bound to the package digest and the qualification. The record is named by the package, and the first one stands: a later revision that assembles the same bytes finds it, and one that names another commit fails. It is also recorded under the version's own name, so the store can be asked what stands behind any public version. The publication is the last record of a version: with it the release is delivered.
 
 Usage: `collider ci published REVISION VERSION COMMIT [flags]`
 
 Flags:
 
+- `--android`: Use the combined Android SDK qualification and publication
 - `--record`: Record the publication in the product store, signed with the job's identity and written with the registry credentials in COLLIDER_REGISTRY_USER and COLLIDER_REGISTRY_TOKEN
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
 
@@ -223,6 +225,7 @@ Usage: `collider ci undelivered [flags]`
 
 Flags:
 
+- `--android`: Require the combined Android SDK at the newest desktop-qualified revision
 - `--fetch` `<string>`: Retrieve the undelivered package as this file
 - `--github-output`: Also write this step's outputs: the revision, the candidates' roles as a matrix, and the digest of the package, empty when no version is due
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)

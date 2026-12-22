@@ -324,7 +324,7 @@ delivered since: retry with the same command.
   key its qualification holds, requiring the digest the qualification names.
   It plans nothing and builds nothing. Every later job is skipped when the
   store records the package as published.
-- `candidate (RUNNER)` resolves `sdk.release`
+- `candidate (RUNNER)` resolves the selected SDK package
   in a fresh external application on each role before anything of the
   [version](../distribution/swift-sdk-distribution.md#publication-contract)
   is public. The release's package stands in
@@ -346,7 +346,8 @@ delivered since: retry with the same command.
 - `sdk-publication` reads the public version back on one Linux runner. A
   fresh external application selects the version from the public URL,
   which downloads the binaries its manifest names for Linux, and must pin
-  the publisher's commit. Nothing is built. The job then records the
+  the publisher's commit. For Android it also installs the public ZIP
+  using the descriptor from that commit. The job then records the
   [promotion](#release-qualification) and the release's publication in the
   store, which completes the release.
 - `tag` puts `sdk-VERSION` on the revision in this repository once all of
@@ -433,10 +434,8 @@ every job follows it:
   run produces. The registry budget and each job's waits cover the selected
   jobs alone, so none waits on a producer the policy removed.
 - **Releases.** The plan holds a release while the run leaves out anything
-  the release [requires](#release-qualification). A version is for every
-  native target and advances only from a revision that qualified
-  `sdk.release`. While either target lacks a check nothing qualifies, and a
-  delivery finds the newest revision that did.
+  the release [requires](#release-qualification). Both SDK packages require
+  the desktop targets. Only the combined package requires Android.
 - **Failures.** A suspension is no failure and a failure is no suspension.
   An enabled check that fails fails the run whatever else is suspended.
 - **Recovery.** Removing an entry restores normal scheduling at the next
@@ -465,8 +464,13 @@ entry resumes the role.
 A release is qualified on evidence for exactly what it requires.
 `sdk.release` covers the two desktop targets with the documentation site.
 `sdk.android-release` covers those targets and Android arm64. Each has
-its own signed qualification and package digest. Delivery currently
-selects the desktop qualification.
+its own signed qualification and package digest. Delivery selects the
+newest desktop-qualified revision first. With the Android workflow input,
+`ci undelivered --android` requires the combined qualification there.
+A missing proof stops delivery. The candidate jobs run once per host.
+Linux installs the Android ZIP against the SwiftPM pin before publication
+and again from the public release before `ci published --android` records
+the combined package. Both choices share one version promotion namespace.
 
 Each role builds and tests its own half. `sdk.package.linux` and
 `sdk.package.macos` are each the complete package for one target: its

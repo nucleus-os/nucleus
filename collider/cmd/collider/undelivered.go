@@ -21,7 +21,7 @@ import (
 func undeliveredCommand() *cobra.Command {
 	var trustedRoot, destination string
 	var within int
-	var githubOutput bool
+	var githubOutput, android bool
 	command := &cobra.Command{
 		Use:   "undelivered",
 		Short: "Find the newest qualified revision and what is left to deliver of it",
@@ -48,7 +48,7 @@ func undeliveredCommand() *cobra.Command {
 				return err
 			}
 			records := storeRecords{ctx: cmd.Context(), verifier: verifier, repository: repository}
-			next, err := cijobs.NextDelivery(records, revisions, catalog.SDKRelease, catalog.Hosts)
+			next, err := cijobs.NextDelivery(records, revisions, catalog.SDKRelease, sdkRelease(android), catalog.Hosts)
 			if err != nil {
 				return err
 			}
@@ -68,6 +68,7 @@ func undeliveredCommand() *cobra.Command {
 		},
 	}
 	flags := command.Flags()
+	flags.BoolVar(&android, "android", false, "Require the combined Android SDK at the newest desktop-qualified revision")
 	flags.StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
 	flags.StringVar(&destination, "fetch", "", "Retrieve the undelivered package as this file")
 	flags.IntVar(&within, "within", 50, "How many revisions to look back through")

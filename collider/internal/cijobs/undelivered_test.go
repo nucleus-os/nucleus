@@ -17,7 +17,7 @@ func TestADeliveryCompletesTheNewestQualifiedRevision(t *testing.T) {
 	}
 	expect := func(revision, pkg string, revisions ...string) {
 		t.Helper()
-		next, err := NextDelivery(store, revisions, release, hosts)
+		next, err := NextDelivery(store, revisions, release, release, hosts)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -49,6 +49,29 @@ func TestADeliveryCompletesTheNewestQualifiedRevision(t *testing.T) {
 	expect("same", "", "same", "old")
 	qualify("new", "two")
 	expect("new", "two", "new", "same", "old")
+	const combined = "sdk.android-release"
+	hosts["android-arm64"] = "linux-x86_64"
+	android := &Qualification{Release: combined, Targets: []string{"linux-x86_64", "macos-arm64", "android-arm64"},
+		Inputs: []Evidence{{Task: combined, Key: "combined key", Outputs: map[string]string{"release": "combined"}}}}
+	store.qualified[combined+"@old"] = android
+	selectAndroid := func() (*Undelivered, error) {
+		return NextDelivery(store, []string{"cancelled", "new", "old"}, release, combined, hosts)
+	}
+	if _, err := selectAndroid(); err == nil {
+		t.Fatal("selected a stale or desktop package without current Android qualification")
+	}
+	store.qualified[combined+"@new"] = android
+	store.published[release+"#two"] = &Publication{Release: release, Package: "two"}
+	next, err := selectAndroid()
+	if err != nil || next.Version == nil || *next.Version != (Qualified{combined, "combined", "combined key"}) ||
+		next.Revision != "new" || len(next.Candidates) != 2 {
+		t.Fatalf("combined delivery: %+v, %v", next, err)
+	}
+	store.published[combined+"#combined"] = &Publication{Release: combined, Package: "combined"}
+	if next, err := selectAndroid(); err != nil || next.Version != nil || next.Delivery.Publication == nil {
+		t.Fatalf("repeated combined delivery: %+v, %v", next, err)
+	}
 	delete(store.published, release+"#one")
+	delete(store.published, release+"#two")
 	expect("new", "two", "new", "same", "old")
 }

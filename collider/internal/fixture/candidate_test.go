@@ -121,11 +121,19 @@ func checkAndroidCandidate(t *testing.T, state, unpacked string, pin sdkPin) {
 	_, archiveErr := os.Stat(asset)
 	_, descriptorErr := os.Stat(filepath.Join(unpacked, "package", androidapp.DescriptorName))
 	if errors.Is(archiveErr, os.ErrNotExist) && errors.Is(descriptorErr, os.ErrNotExist) {
+		if os.Getenv("NUCLEUS_SDK_ANDROID") == "true" {
+			t.Fatal("Android delivery requires the SDK descriptor and archive")
+		}
 		return
 	}
 	if err := errors.Join(archiveErr, descriptorErr); err != nil {
 		t.Fatal(err)
 	}
+	installPinnedAndroid(t, state, asset, pin)
+}
+
+func installPinnedAndroid(t *testing.T, state, asset string, pin sdkPin) {
+	t.Helper()
 	checkout := filepath.Join(state, "build", "checkouts", "nucleus-sdk")
 	descriptor, err := nucleusbuild.DescriptorAt(t.Context(), checkout, pin.Revision)
 	if err != nil {

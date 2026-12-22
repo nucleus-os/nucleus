@@ -314,6 +314,19 @@ func TestPublication(t *testing.T) {
 	if git("show", "0.2.1:"+androidapp.DescriptorName) != string(desc) {
 		t.Fatal("SDK tag lost the Android descriptor")
 	}
+	record.PackageEntries = record.PackageEntries[:len(record.PackageEntries)-1]
+	record.Assets = record.Assets[:len(record.Assets)-1]
+	data, err = json.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write("stage/"+RecordFile, string(data))
+	for _, file := range []string{path, filepath.Join(root, descriptor)} {
+		if err := os.Remove(file); err != nil {
+			t.Fatal(err)
+		}
+	}
+	publish("", "select Android delivery", false)
 	for _, tag := range []string{"0.0.4", "0.0.11", "0.1.1", "0.2.0", "0.2.1"} {
 		if git("show", "gh-pages:"+tag+"/documentation/index.html") != "/"+tag+"/" {
 			t.Fatal("bad site", tag)

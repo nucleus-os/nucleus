@@ -10,8 +10,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nucleus-os/nucleus/collider/internal/androidapp"
 	"github.com/nucleus-os/nucleus/collider/internal/environmenttest"
 	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
+	"github.com/nucleus-os/nucleus/collider/internal/sdk"
 )
 
 // TestPublishedSDK resolves a public version as an application does. A fresh
@@ -53,8 +55,20 @@ func TestPublishedSDK(t *testing.T) {
 	// before it can select a specific version by identity.
 	swift("resolve")
 	swift("resolve", "nucleus-sdk", "--version", version)
-	if pin := resolvedSDK(t, dir); pin.Version != version || pin.Revision != commit {
+	pin := resolvedSDK(t, dir)
+	if pin.Version != version || pin.Revision != commit {
 		t.Fatalf("Package.resolved pins nucleus-sdk as %+v, want %s at %s", pin, version, commit)
+	}
+	if os.Getenv("NUCLEUS_SDK_ANDROID") == "true" {
+		name := androidapp.BundleName + ".zip"
+		asset := filepath.Join(state, name)
+		url := "https://github.com/" + sdk.Repository + "/releases/download/" + version + "/" + name
+		cmd := exec.CommandContext(t.Context(), "curl", "--fail", "--silent", "--show-error", "--location",
+			"--proto", "=https", "--retry", "3", "--output", asset, url)
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("download public Android SDK: %v: %s", err, output)
+		}
+		installPinnedAndroid(t, state, asset, pin)
 	}
 }
 
