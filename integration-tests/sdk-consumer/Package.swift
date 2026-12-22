@@ -20,6 +20,10 @@ let linuxTargets: [Target] = []
 let package = Package(
     name: "SDKConsumer",
     platforms: [.macOS("27")],
+    products: [
+        // A package can offer a library built on Nucleus.
+        .library(name: "PortableAuthoringClient", targets: ["PortableAuthoringClient"])
+    ],
     dependencies: [
         .package(url: "https://github.com/nucleus-os/nucleus-sdk", from: "0.0.1")
     ],

@@ -358,9 +358,11 @@ repository as macOS.
   target that imports the Swift modules whose libraries the archive needs.
   The SDK has no package dependencies.
 - **Archive.** `NucleusLinux.xcframework` holds the public modules' textual
-  interfaces and one x86_64 static library. The declared library is a linker
-  script. Its `DebugSymbolsPath` directory, whose contents Swift Build copies
-  beside the library, holds what the script names:
+  interfaces and one x86_64 static library. The declared library is an empty
+  archive, because SwiftPM unpacks it into every static library a client's
+  package builds. Its `DebugSymbolsPath` directory, whose contents Swift Build
+  copies beside the library, holds a linker script, which `NucleusLink` links,
+  and what the script names:
   - the archive of every module's `sdk` objects and the Skia objects they can
     reach, with debug information, so a crash trace names Nucleus files;
   - the toolchain's two C++ interoperability libraries, which a static

@@ -51,9 +51,11 @@ a client with plain `swift run`: no compiler or linker arguments, no
   Build copies that directory's contents beside the library. This is observed
   behavior, not a documented contract. Each role's consumer check holds it
   to the supported toolchain. End the use where upstream makes it unnecessary.
-  - Linux: the declared library is a linker script naming a `GROUP` of the
-    real archive and the Swift libraries it uses, because the default gold
-    linker resolves archives in order.
+  - Linux: an auxiliary linker script names a `GROUP` of the real archive
+    and the Swift libraries it uses, because the default gold linker resolves
+    archives in order. `NucleusLink` links the script. The declared library
+    is an empty archive: SwiftPM unpacks it into every static library a
+    client's package builds, and cannot unpack a script.
   - Windows: the declared library must end in `.a`, and the linker then asks
     for `.lib`. The declared library is an empty archive and the real
     `.lib` is the auxiliary file.

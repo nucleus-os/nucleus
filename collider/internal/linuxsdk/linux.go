@@ -32,12 +32,18 @@ const (
 	objcopy  = "/usr/bin/llvm-objcopy-21"
 	swiftLib = "usr/lib/swift/linux"
 
-	// library is the archive's link name. The manifest's binary target
-	// names a linker script, and code is the archive that script names.
-	library = "NucleusLinux"
+	// library is the link name of the manifest's binary target. SwiftPM
+	// unpacks it into every static library an application's package builds,
+	// so it is a real archive, and an empty one: the programs that link such
+	// a library link Nucleus themselves.
+	library      = "NucleusLinux"
+	emptyArchive = "!<arch>\n"
+	// linkage is the linker script that links Nucleus, and code the archive
+	// that script names.
+	linkage = "NucleusLinkage"
 	code    = "NucleusCode"
-	// linkTarget is the source target every product also lists. It imports
-	// the Swift modules whose libraries the archive needs.
+	// linkTarget is the source target every product also lists. It links the
+	// script and imports the Swift modules whose libraries the archive needs.
 	linkTarget = "NucleusLink"
 )
 
@@ -57,10 +63,10 @@ var runtimeLibraries = []string{
 	"swiftObservation", "swiftSynchronization", "Foundation", "FoundationEssentials", "FoundationInternationalization", "_FoundationICU",
 }
 
-// script is the linker script that is the declared library. The default
-// linker reads an archive once, so the group lets the archive and the
-// Swift libraries resolve each other whatever their order. An application
-// loads only the system libraries it reaches.
+// script is the linker script that links Nucleus. The default linker reads
+// an archive once, so the group lets the archive and the Swift libraries
+// resolve each other whatever their order. An application loads only the
+// system libraries it reaches.
 func script() string {
 	flags := func(names []string) string { return "-l" + strings.Join(names, " -l") }
 	var stubs []string
@@ -72,7 +78,7 @@ func script() string {
 }
 
 // info declares the library. Swift Build places what DebugSymbolsPath holds
-// beside it, which is how the archive the script names gets there.
+// beside it, which is how the script and the archive it names get there.
 const info = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -96,7 +102,7 @@ func section(products []string, binaries ...string) string {
 		declared = append(declared, fmt.Sprintf(".library(name: %q, targets: [%q, %q])", product, library, linkTarget))
 	}
 	targets := append(slices.Clone(binaries),
-		fmt.Sprintf(".target(name: %q, swiftSettings: [.interoperabilityMode(.Cxx)], linkerSettings: [.linkedLibrary(\"stdc++\")])", linkTarget),
+		fmt.Sprintf(".target(name: %q, swiftSettings: [.interoperabilityMode(.Cxx)], linkerSettings: [.linkedLibrary(%q), .linkedLibrary(\"stdc++\")])", linkTarget, linkage),
 		fmt.Sprintf(".plugin(name: \"NucleusShaders\", capability: .buildTool(), dependencies: [%q])", sdk.Slang.Target))
 	return fmt.Sprintf("let sdkProducts: [Product] = [%s]\nlet sdkDependencies: [Package.Dependency] = []\nlet sdkTargets: [Target] = [\n    %s\n]\n",
 		strings.Join(declared, ", "), strings.Join(targets, ",\n    "))
@@ -157,7 +163,7 @@ func Slice(build framework.Build, name, prebuilt string) task.Task {
 			if err := os.WriteFile(filepath.Join(bundle, "Info.plist"), []byte(info), 0644); err != nil {
 				return nil, err
 			}
-			if err := os.WriteFile(filepath.Join(contents, "lib"+library+".a"), []byte(script()), 0644); err != nil {
+			if err := os.WriteFile(filepath.Join(contents, "lib"+library+".a"), []byte(emptyArchive), 0644); err != nil {
 				return nil, err
 			}
 			for _, producer := range interfaces {
@@ -233,11 +239,14 @@ func systemLibrary(ctx context.Context, env *task.Env, name string) (string, err
 	return "", fmt.Errorf("the environment holds no %s", target)
 }
 
-// link writes what the linker script names into contents/link and links all
-// of it once with no symbol left over, so any part an application reaches
-// resolves.
+// link writes the linker script and what it names into contents/link and
+// links all of it once with no symbol left over, so any part an application
+// reaches resolves.
 func link(ctx context.Context, env *task.Env, name string, objects []sdkarchive.Object, directory, contents string) error {
 	staging, destination := filepath.Join(directory, "members"), filepath.Join(contents, "link")
+	if err := os.WriteFile(filepath.Join(destination, "lib"+linkage+".a"), []byte(script()), 0644); err != nil {
+		return err
+	}
 	if err := os.Mkdir(staging, 0755); err != nil {
 		return err
 	}
@@ -327,7 +336,7 @@ func link(ctx context.Context, env *task.Env, name string, objects []sdkarchive.
 	ready = append(ready, name+".interop")
 	actions = append(actions, task.Action{Name: name + ".check", After: ready, Command: command(clang,
 		"-shared", "-fuse-ld=lld", "-Wl,-z,defs", "-o", filepath.Join(directory, "check.so"),
-		"-L"+contents, "-L"+destination, "-L"+filepath.Join(linuxroot.SwiftRoot, swiftLib),
-		"-Wl,--whole-archive", "-l"+code, "-Wl,--no-whole-archive", "-l"+library)})
+		"-L"+destination, "-L"+filepath.Join(linuxroot.SwiftRoot, swiftLib),
+		"-Wl,--whole-archive", "-l"+code, "-Wl,--no-whole-archive", "-l"+linkage)})
 	return env.Execute(ctx, actions)
 }
