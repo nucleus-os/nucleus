@@ -71,7 +71,7 @@ func Slice(build framework.Build, name, prebuilt string) task.Task {
 	}
 	loader := build.CompileTask("VulkanC")
 	t := task.Task{
-		Name: name, Role: build.Role, Tools: build.RequiredTools(), Recipe: identity.Module + "/internal/windowssdk",
+		Name: name, Role: build.Role, Group: build.Configuration.Group, Configuration: build.Configuration.Name, Tools: build.RequiredTools(), Recipe: identity.Module + "/internal/windowssdk",
 		Needs: append(needs, prebuilt, loader), Outputs: []string{"package", "assets", "section"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			source, err := sources(ctx, env)

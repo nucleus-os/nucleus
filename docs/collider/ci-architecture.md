@@ -272,6 +272,11 @@ the added setup and product transfers cost, and keep portable work off
 the Mac runner where its inputs and consumers allow. A test-only
 miss still selects just the outstanding work. The independent Collider
 check and published SDK consumer check retain their own environments.
+Windows builds and checks its SDK in a separate job from the release tests.
+Each performs a whole-module compile of NucleusUI. Concurrent SDK and
+release compiles on one hosted Windows runner were still running after
+more than eleven minutes, while a previous release compile finished in
+about two minutes. Separate runners keep their compiler resource use independent.
 The [build role placement plan](ci-build-role-placement-plan.md) tracks
 portable work and measures how Mac provisioning affects independent jobs.
 
@@ -470,7 +475,7 @@ entry resumes the role.
 ### Release qualification
 
 A release is qualified on evidence for exactly what it requires.
-`sdk.release` covers the two desktop targets with the documentation site.
+`sdk.release` covers Linux, macOS and Windows with the documentation site.
 `web.release` extends the Android and desktop assembly `sdk.android-release`
 with the browser archive. Desktop and combined packages each have a
 signed qualification and digest. Delivery selects the newest desktop-qualified
@@ -480,14 +485,14 @@ Linux installs the Android ZIP and builds Counter for Web against the
 candidate SwiftPM pin. It verifies both public downloads against the
 resolved release before `ci published --combined` records the package.
 
-Each role builds and tests its own half. `sdk.package.linux` and
-`sdk.package.macos` are each the complete package for one target: its
+Each native role builds and tests its own slice. `sdk.package.linux`,
+`sdk.package.macos` and `sdk.package.windows` are each the complete package for one target: its
 slice, a manifest that names only that platform, the usage
 instructions and the SDK skill. Each passes that target's
 `sdk.release-check` and staged `sdk.consumer`. They are build products, and
 neither is published.
 
-`sdk.release` reads those two packages and the documentation, and nothing
+`sdk.release` reads those three packages and the documentation, and nothing
 else of the SDK. It joins each package's manifest section into one manifest,
 takes the union of their trees and keeps every binary as the package holds
 it. The assembly fails when a package's manifest does not download each
@@ -524,9 +529,9 @@ shared check, or an input for another target, is outstanding only when the
 store lacks its product and the run does not produce it: a product
 protected main published under the key this revision derives was verified
 for exactly these inputs, whichever role has since been suspended. A
-suspension of either native target or of either role holds `sdk.release`.
+suspension of any native target or its role holds `sdk.release`.
 Suspending `android-arm64` holds only `sdk.android-release`. Suspending
-either desktop target holds both. Suspending Wasm holds neither.
+any desktop target holds both. Suspending Wasm holds neither.
 
 A release qualifies when every gate succeeded in this attempt, the store
 holds a product under this revision's key for every check, and it holds a

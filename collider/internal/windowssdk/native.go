@@ -19,7 +19,7 @@ import (
 func NativeConsumer(name, slice string) task.Task {
 	const source = "integration-tests/sdk-consumer/Sources/WindowsConsumer/WindowsConsumer.swift"
 	return task.Task{
-		Name: name, Role: role.Windows, Needs: []string{slice},
+		Name: name, Role: role.Windows, Group: "sdk", Configuration: "sdk", Needs: []string{slice},
 		Recipe: identity.Module + "/internal/windowssdk", Tools: winroot.Tools, Outputs: []string{"record"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			pkg, err := env.Digest(slice, "package")

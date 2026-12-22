@@ -268,18 +268,28 @@ func TestTheCatalogDividesIntoJobs(t *testing.T) {
 		t.Fatal(err)
 	}
 	placed := make(map[string]bool)
+	owners := map[string]string{}
 	for _, job := range jobs {
 		for _, name := range strings.Fields(job.Tasks) {
 			if placed[name] {
 				t.Fatalf("%s is in two jobs", name)
 			}
 			placed[name] = true
+			owners[name] = job.Name
 		}
 	}
 	for _, task := range tasks {
 		if !placed[task.Name] && task.Hardware == "" {
 			t.Fatalf("%s is in no job", task.Name)
 		}
+	}
+	for _, name := range []string{"framework.NucleusUI.sdk.windows-x86_64", "sdk.slice.windows", "sdk.consumer.windows-x86_64", "sdk.surface.windows-x86_64", "sdk.release-check.windows-x86_64"} {
+		if owners[name] != "windows-x86_64-sdk" {
+			t.Errorf("%s belongs to %s, want the Windows SDK job", name, owners[name])
+		}
+	}
+	if got := owners["framework.NucleusUI.release.windows-x86_64"]; got != "windows-x86_64-tests" {
+		t.Errorf("Windows release NucleusUI belongs to %s, want the Windows tests job", got)
 	}
 }
 
