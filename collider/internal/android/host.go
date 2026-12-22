@@ -50,8 +50,11 @@ func Host(graph framework.Graph, name, prebuilt, bindings string) task.Task {
 }
 
 // SDK builds the Android archive independently of the qualification applications.
+// sdkProducts are the libraries an application may import.
+var sdkProducts = []string{"Nucleus", "NucleusGPU", "NucleusGPUView"}
+
 func SDK(graph framework.Graph, name, prebuilt, bindings string) task.Task {
-	return packageTask(graph, name, prebuilt, bindings, []string{"Nucleus", androidjni.Module}, "nucleus-sdk", "android-sdk", true)
+	return packageTask(graph, name, prebuilt, bindings, append(slices.Clone(sdkProducts), androidjni.Module), "nucleus-sdk", "android-sdk", true)
 }
 
 func packageTask(graph framework.Graph, name, prebuilt, bindings string, roots []string, product, work string, static bool) task.Task {

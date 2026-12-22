@@ -47,7 +47,7 @@ struct DiscRenderer: GPUViewRenderer, ~Copyable {
         pipeline = try device.makeRenderPipeline(
             RenderPipelineDescriptor(
                 "disc", vertexEntry: "disc_vertex", fragmentEntry: "disc_fragment",
-                colorFormats: [.bgra8UnormSrgb]))
+                colorFormats: [.gpuViewOutput]))
     }
 
     func makeTargets(size: GPUViewSize, device: inout GPUViewDevice) throws -> Targets {

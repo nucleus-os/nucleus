@@ -57,7 +57,7 @@ package struct FillRenderer: GPUViewRenderer, ~Copyable {
         pipeline = try device.makeRenderPipeline(
             RenderPipelineDescriptor(
                 "fill", vertexEntry: "fillVertex", fragmentEntry: "fillFragment",
-                colorFormats: [.bgra8UnormSrgb]))
+                colorFormats: [.gpuViewOutput]))
     }
 
     package func makeTargets(size: GPUViewSize, device: inout GPUViewDevice) throws -> Targets {

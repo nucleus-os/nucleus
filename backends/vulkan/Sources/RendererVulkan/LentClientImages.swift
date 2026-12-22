@@ -55,6 +55,12 @@ package import VulkanC
 /// that sampled them completes. The render thread owns it.
 @safe final class LentClientImages {
     static let usage: VK.ImageUsageFlags = [.sampledBit]
+    /// The owner of a lent image between the window's uses of it.
+    #if os(Android)
+    private static let lender = VK_QUEUE_FAMILY_FOREIGN_EXT
+    #else
+    private static let lender = VK_QUEUE_FAMILY_EXTERNAL
+    #endif
 
     /// An application's allocation as this device knows it. Importing one
     /// costs driver calls, and an application lends the same few in turn.
@@ -140,7 +146,7 @@ package import VulkanC
                     width: Int32(source.width), height: Int32(source.height),
                     format: source.format, tiling: VK_IMAGE_TILING_OPTIMAL,
                     initialLayout: VK_IMAGE_LAYOUT_GENERAL, usageFlags: Self.usage,
-                    queueFamilyIndex: VK_QUEUE_FAMILY_EXTERNAL, hasAlpha: true)))
+                    queueFamilyIndex: Self.lender, hasAlpha: true)))
         guard unsafe wrapped.isValid() else { return nil }
         unsafe source.sampled = unsafe wrapped
         return unsafe wrapped

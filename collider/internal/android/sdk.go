@@ -19,7 +19,7 @@ import (
 
 func stageSDK(ctx context.Context, env *task.Env, graph framework.Graph, b androidBuild, skia, imports, ndk string) (map[string]string, error) {
 	stage := filepath.Join(b.directory, "stage")
-	for _, name := range graph.Closure([]string{"Nucleus"}, framework.Android) {
+	for _, name := range graph.Closure(sdkProducts, framework.Android) {
 		if !graph.Module(name).Public {
 			continue
 		}

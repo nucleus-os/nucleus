@@ -1,4 +1,4 @@
-#if os(Linux)
+#if os(Linux) || os(Android)
 internal import Vulkan
 internal import VulkanC
 
@@ -44,7 +44,12 @@ internal import VulkanC
         unsafe self.vkCmdEndRendering = vkCmdEndRendering
         guard let vkCmdPipelineBarrier2 = unsafe table.vkCmdPipelineBarrier2 else { return nil }
         unsafe self.vkCmdPipelineBarrier2 = vkCmdPipelineBarrier2
-        guard let vkCmdPushDescriptorSet = unsafe table.vkCmdPushDescriptorSet else { return nil }
+        #if os(Android)
+        let push = unsafe table.vkCmdPushDescriptorSetKHR
+        #else
+        let push = unsafe table.vkCmdPushDescriptorSet
+        #endif
+        guard let vkCmdPushDescriptorSet = unsafe push else { return nil }
         unsafe self.vkCmdPushDescriptorSet = vkCmdPushDescriptorSet
         guard let vkCmdSetFrontFace = unsafe table.vkCmdSetFrontFace else { return nil }
         unsafe self.vkCmdSetFrontFace = vkCmdSetFrontFace

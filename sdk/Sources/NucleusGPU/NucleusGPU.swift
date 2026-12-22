@@ -6,7 +6,7 @@
 
 #if canImport(Metal)
 @_exported public import GPUMetal
-#elseif os(Linux)
+#elseif os(Linux) || os(Android)
 @_exported public import GPUVulkan
 #elseif os(Windows)
 @_exported public import GPUD3D12

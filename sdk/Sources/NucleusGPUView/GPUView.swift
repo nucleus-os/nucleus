@@ -11,6 +11,18 @@ internal import GPUViewLifecycle
 internal import WindowsImages
 #endif
 
+extension TextureFormat {
+    /// The format of the image a `GPUView` shows, for the pipelines that draw
+    /// it. Android's shareable images are RGBA, and other platforms' BGRA.
+    public static var gpuViewOutput: TextureFormat {
+        #if os(Android)
+        .rgba8UnormSrgb
+        #else
+        .bgra8UnormSrgb
+        #endif
+    }
+}
+
 /// A size in backing pixels.
 public typealias GPUViewSize = ExternalImageView.PixelSize
 
@@ -28,7 +40,7 @@ public protocol GPUViewRenderer: ~Copyable {
     mutating func makeTargets(size: GPUViewSize, device: inout GPUViewDevice) throws -> Targets
 
     /// Record and submit one frame whose last pass draws `output`, a
-    /// `.bgra8UnormSrgb` target. The window blends encoded, premultiplied
+    /// `.gpuViewOutput` target. The window blends encoded, premultiplied
     /// color. Pass translucent output through `encodeGPUViewOutput`, which the
     /// SDK ships in `NucleusGPUView.slangh` for Slang and `NucleusGPUView.h`
     /// for Metal. Opaque output needs no correction.

@@ -63,7 +63,8 @@ Products:
   `View(grid:)` with `setArrangedBody` for automatic layout. Read logical
   frames, insets, overflow and baselines from `view.layoutResult`.
 - `NucleusGPU` provides math, device interfaces, profiling, and direct drawing
-  with Metal 4, Vulkan 1.4 on Linux and Direct3D 12 on Windows. Use `RenderDevice` for shared triangle passes.
+  with Metal 4, Vulkan 1.4 on Linux, Vulkan 1.3 on Android and Direct3D 12 on
+  Windows. Use `RenderDevice` for shared triangle passes.
   The Linux `NucleusShaders` build plugin compiles annotated Slang entry
   points to SPIR-V. See the [SDK skill](skills/nucleus-sdk/SKILL.md#gpu-frames-in-a-window)
   for supported targets and buffer layouts.

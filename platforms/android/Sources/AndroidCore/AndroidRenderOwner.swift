@@ -44,6 +44,7 @@ private struct FrameRequest: Sendable {
     let target: FrameTarget
     let lease: WindowLease
     let publication: ScenePublication
+    let images: AndroidPublishedImages
     let stall: ReferenceStall
     let checkpoint: AndroidRenderChannel.Checkpoint?
 }
@@ -95,6 +96,7 @@ package final class AndroidRenderChannel: Sendable {
         var surfaceLoss: ReferenceHold?
     }
     let resources = SwiftResourceHost()
+    let images = AndroidImageStore()
     deinit { resources.invalidate() }
 
     func requestFrame() {
@@ -141,7 +143,8 @@ package final class AndroidRenderChannel: Sendable {
     func publish(_ publication: ScenePublication, generation: Int64, transitioning: Bool) {
         precondition(nucleus_android_current_thread_id() == uiThread)
         // Keep the displaced snapshot alive until the lock has been released.
-        let displaced = state.withLock { state -> (ScenePublication?, AndroidRenderWakeSink)? in
+        let displaced = state.withLock {
+            state -> (ScenePublication?, AndroidDisplacedImages, AndroidRenderWakeSink)? in
             guard state.generation == generation, let lease = state.lease else { return nil }
             let previous = state.publication
             if let previous, previous.scene.revision >= publication.scene.revision { return nil }
@@ -157,10 +160,10 @@ package final class AndroidRenderChannel: Sendable {
             }
             state.report.published = revision
             state.publication = publication
-            return (previous, lease.wake)
+            return (previous, images.publish(), lease.wake)
         }
-        if let (previous, wake) = displaced {
-            withExtendedLifetime(previous) { wake.signalRenderWork() }
+        if let (previous, replaced, wake) = displaced {
+            withExtendedLifetime((previous, replaced)) { wake.signalRenderWork() }
         }
     }
 
@@ -205,7 +208,7 @@ package final class AndroidRenderChannel: Sendable {
             }
             return FrameRequest(
                 id: $0.report.attempts + 1, generation: generation,
-                target: target, lease: lease, publication: publication,
+                target: target, lease: lease, publication: publication, images: images.published,
                 stall: $0.stall,
                 checkpoint: $0.interruptFirstSubmission || $0.surfaceLoss != nil
                     ? $0.checkpoint : nil)
@@ -312,14 +315,16 @@ package final class AndroidRenderOwner {
             engine = unsafe AndroidRenderEngine(
                 window: lease.window, cacheDirectory: lease.cache,
                 reference: lease.reference, validation: channel.validates,
-                resourceHost: channel.resources, asyncRenderWakeSink: wake)
+                resourceHost: channel.resources, images: channel.images,
+                asyncRenderWakeSink: wake)
         }
         _ = request.checkpoint?(channel, generation, .queued)
         let result =
             engine?.frame(
                 width: lease.width, height: lease.height, scale: lease.scale,
                 generation: UInt64(generation), target: target.presentationNanoseconds,
-                publication: request.publication, holdRetirement: request.stall == .retirement,
+                publication: request.publication, images: request.images,
+                holdRetirement: request.stall == .retirement,
                 current: { [channel, generation] in channel.generation == generation },
                 acceptSubmission: { [channel, generation, checkpoint = request.checkpoint] in
                     checkpoint?(channel, generation, .submitted)

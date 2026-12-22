@@ -1,7 +1,8 @@
 # GPU view plan
 
-Status: active. Linux, macOS and Windows draw. `GPUView` is to work equally on
-every platform Nucleus supports, and [Android](#phase-5--draw-on-android) is next.
+Status: active. Linux, macOS, Windows and Android draw. `GPUView` is to work
+equally on every platform Nucleus supports, and the
+[browser](#phase-6--draw-in-the-browser) is next.
 
 ## Invariant
 
@@ -273,12 +274,19 @@ Windows itself remains.
 
 ## Phase 5 — Draw on Android
 
-Build `GPUVulkan` for Android and lend images as hardware buffers with a sync
-fence. The device's minimum there is the Android renderer's, not desktop
-Vulkan 1.4. Pausing the application must release what the view holds.
+Applications draw with `VulkanDevice`, opened on the window's GPU by its device
+UUID. The minimum is the Android renderer's Vulkan 1.3, not desktop Vulkan 1.4.
+Images are RGBA8 hardware buffers, lent with a sync file. Pipelines name their
+format `gpuViewOutput`, which is BGRA8 everywhere else.
 
-**Gate.** `GPUViewChecks` passes on a device, and again after the surface is
-replaced.
+The window's images belong to its channel, not to its renderer. Android
+destroys the surface when an application leaves the screen, and the renderer
+that replaces it imports the same images again. The application's device and
+its view carry on without preparing twice.
+
+**Gate.** The outside client draws a `GPUView` in two windows on the emulator,
+through rotation, a revoked and restored surface, and a replaced window. A run
+of `GPUViewChecks` and of the client on a phone remains.
 
 ## Phase 6 — Draw in the browser
 

@@ -61,7 +61,7 @@ final class DeviceViewSession<Renderer: GPUViewRenderer & ~Copyable>: GPUViewSes
     func makeImage(size: GPUViewSize) throws -> Image {
         let texture = try device.makeLentTexture(
             TextureDescriptor(
-                "GPUView", width: size.width, height: size.height, format: .bgra8UnormSrgb,
+                "GPUView", width: size.width, height: size.height, format: .gpuViewOutput,
                 usage: [.renderTarget, .sampled]))
         let loan = try GPUViewLoan(of: texture, on: device)
         return Image(

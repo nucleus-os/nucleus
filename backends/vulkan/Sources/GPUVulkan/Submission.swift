@@ -1,5 +1,9 @@
-#if os(Linux)
+#if os(Linux) || os(Android)
+#if os(Android)
+internal import Android
+#else
 internal import Glibc
+#endif
 internal import Vulkan
 internal import VulkanC
 internal import GPUCore

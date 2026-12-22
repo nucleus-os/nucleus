@@ -3,6 +3,8 @@
 
 #if canImport(Darwin)
 internal import Darwin
+#elseif canImport(Android)
+internal import Android
 #elseif canImport(Glibc)
 internal import Glibc
 #elseif os(Windows)

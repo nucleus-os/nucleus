@@ -184,7 +184,8 @@ func RootPackage(graph framework.Graph, platform framework.Platform, roots []str
 	var evolving []string
 	if static {
 		kind = ".static"
-		evolving = graph.Closure([]string{"Nucleus"}, platform)
+		public := slices.DeleteFunc(slices.Clone(roots), func(root string) bool { return !graph.Module(root).Public })
+		evolving = graph.Closure(public, platform)
 	}
 	var targets []string
 	for _, module := range modules {

@@ -31,10 +31,12 @@ func SDKConsumer() task.Task {
 	const producer = "android.sdk"
 	const name = "test.android-sdk.linux-x86_64"
 	const fixture = "collider/internal/android/testdata/consumer"
+	// The renderer other platforms' tests draw their views with.
+	const scenes = "integration-tests/gpu-view/Sources/GPUViewScenes"
 	return androidjni.Environment.Reads(task.Task{
 		Name: name, Role: role.Linux, Recipe: recipe, Needs: []string{producer, "android.aar", "android.candidate"}, Outputs: []string{"tree"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
-			files, err := identity.GitSources(ctx, env.Workspace, []string{fixture, "LICENSE", javapackage.Source + "/LICENSE.txt", javapackage.Core + "/LICENSE.txt"})
+			files, err := identity.GitSources(ctx, env.Workspace, []string{fixture, scenes, "LICENSE", javapackage.Source + "/LICENSE.txt", javapackage.Core + "/LICENSE.txt"})
 			if err != nil {
 				return identity.Inputs{}, err
 			}
@@ -79,7 +81,7 @@ func SDKConsumer() task.Task {
 			if err != nil {
 				return nil, err
 			}
-			files, err := identity.GitSources(ctx, env.Workspace, []string{fixture})
+			files, err := identity.GitSources(ctx, env.Workspace, []string{fixture, scenes})
 			if err != nil {
 				return nil, err
 			}
@@ -91,9 +93,11 @@ func SDKConsumer() task.Task {
 				mode := strings.ToLower(configuration)
 				project := filepath.Join(dir, mode)
 				for _, file := range files {
-					rel, err := filepath.Rel(fixture, file.Path)
-					if err != nil {
-						return nil, err
+					rel, shared := strings.CutPrefix(file.Path, scenes+"/")
+					if shared {
+						rel = filepath.Join("Sources", "Probe", rel)
+					} else {
+						rel = strings.TrimPrefix(file.Path, fixture+"/")
 					}
 					if err := swiftpmstage.CopyFile(filepath.Join(env.Workspace, file.Path), filepath.Join(project, rel), 0644); err != nil {
 						return nil, err

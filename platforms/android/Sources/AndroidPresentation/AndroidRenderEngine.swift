@@ -1,4 +1,5 @@
 internal import AndroidC
+internal import AndroidImages
 internal import NucleusDiagnostics
 package import NucleusRendering
 package import RenderModel
@@ -30,6 +31,8 @@ package final class AndroidRenderEngine {
     /// Surface generation the swapchain was last configured for; .max = unconfigured.
     private var configuredGeneration: UInt64 = .max
     private var pendingTimings: [UInt64] = []
+    /// The frame each application's surface shows on this device.
+    private var shownImages: [UInt64: UInt64] = [:]
 
     package var heldSubmissions: Int { presenter.audit?.heldSubmissions ?? 0 }
     package var sampling: Bool { presenter.sampling }
@@ -47,6 +50,7 @@ package final class AndroidRenderEngine {
         reference: Bool,
         validation: Bool,
         resourceHost: SwiftResourceHost,
+        images: AndroidImageStore,
         asyncRenderWakeSink: any AsyncRenderWakeSink
     ) {
         guard
@@ -91,6 +95,27 @@ package final class AndroidRenderEngine {
         }
         self.core = core
         self.presenter = presenter
+        images.opened(
+            core.gpu.lentImageDeviceUUID.map { .opened(AndroidWindowDevice(uuid: $0)) }
+                ?? .unsupported)
+    }
+
+    /// Take the frames applications lent the scene about to be drawn.
+    private func adopt(_ images: AndroidPublishedImages) {
+        for surface in shownImages.keys where images.images[surface] == nil {
+            core.releaseSurfaceTexture(clientSurfaceID: surface)
+            shownImages[surface] = nil
+        }
+        for (surface, image) in images.images where shownImages[surface] != image.id {
+            // A frame that cannot be imported is not tried again. The core
+            // logs why, and the surface keeps its last one.
+            shownImages[surface] = image.id
+            _ = core.registerClientSurfaceImage(
+                clientSurfaceID: surface, image: image.client, width: UInt32(image.buffer.width),
+                height: UInt32(image.buffer.height),
+                contentGeneration: core.freshContentGeneration()
+            )
+        }
     }
 
     deinit { core.waitForGpuIdle() }
@@ -107,7 +132,9 @@ package final class AndroidRenderEngine {
     /// Record a leased publication into this generation's Vulkan surface.
     package func frame(
         width: Int32, height: Int32, scale: Double,
-        generation: UInt64, target: UInt64, publication: ScenePublication, holdRetirement: Bool,
+        generation: UInt64, target: UInt64, publication: ScenePublication,
+        images: AndroidPublishedImages,
+        holdRetirement: Bool,
         current: @escaping @Sendable () -> Bool,
         acceptSubmission: @escaping @Sendable () -> Bool
     ) -> OutputRenderOutcome {
@@ -132,6 +159,7 @@ package final class AndroidRenderEngine {
         let sample = publication.scene.samplingAnimations(at: target)
         let frame = sample.map { ScenePublication(scene: $0, elapsedNs: 0) } ?? publication
         presenter.sampling = sample != nil
+        adopt(images)
         core.adopt(frame)
         presenter.current = current
         presenter.acceptSubmission = acceptSubmission

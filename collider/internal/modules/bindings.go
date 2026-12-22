@@ -13,7 +13,8 @@ var bindingsModules = []Module{
 	// DataObject's initializer into the C++ host. Keep COM storage local.
 	{Name: "WindowsUI", Domain: "windows-binding", Kind: Library, HiddenStorage: true, Path: "bindings/windows/Sources/WindowsUI", Imports: Imports("WindowsCOM", "WindowsUIC"), Targets: []Platform{Windows}},
 	{Name: "VulkanC", Domain: "vulkan-binding", Kind: SystemLibrary, Path: "bindings/vulkan/Sources/VulkanC", Targets: []Platform{Linux, Android, Windows}},
-	{Name: "Vulkan", Domain: "vulkan-binding", Kind: Library, Path: "bindings/vulkan/Sources/Vulkan", Imports: Imports("VulkanC"), Experimental: []string{"Lifetimes"}, Targets: []Platform{Linux, Android, Windows}},
+	{Name: "HardwareBufferC", Domain: "vulkan-binding", Kind: CLibrary, Path: "bindings/vulkan/Sources/HardwareBufferC", Targets: []Platform{Android}},
+	{Name: "Vulkan", Domain: "vulkan-binding", Kind: Library, Path: "bindings/vulkan/Sources/Vulkan", Imports: []Import{{Name: "VulkanC"}, Only("HardwareBufferC", Android)}, Experimental: []string{"Lifetimes"}, Targets: []Platform{Linux, Android, Windows}},
 	{Name: "TracyTests", Domain: "validation", Kind: TestSuite, Path: "bindings/tracy/Tests/TracyTests", Imports: Imports("Tracy"), Platforms: []Platform{Linux}},
 	{Name: "VulkanProbeC", Domain: "validation", Kind: CLibrary, Path: "bindings/vulkan/Tests/VulkanProbeC", Imports: Imports("VulkanC")},
 	{Name: "VulkanDeviceLossLayer", Domain: "validation", Kind: CLibrary, Path: "bindings/vulkan/Tests/VulkanDeviceLossLayer", Imports: Imports("VulkanC")},

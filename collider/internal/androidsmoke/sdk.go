@@ -124,6 +124,14 @@ func exerciseSDK(ctx context.Context, g guest, apk string) (result error) {
 				if !near(got.R, want.R) || !near(got.G, want.G) || !near(got.B, want.B) {
 					return fmt.Errorf("view %d got %v want %v", i, got, want)
 				}
+				if want == copper {
+					continue
+				}
+				// The application's own drawing, which copper covers.
+				drawn := color.RGBAModel.Convert(frame.At(width*(1+2*i)/4, height*3/4)).(color.RGBA)
+				if !near(drawn.R, 255) || !near(drawn.G, 127) || !near(drawn.B, 0) {
+					return fmt.Errorf("GPU view %d got %v", i, drawn)
+				}
 			}
 			if stage == "editor launch" {
 				pixel := color.RGBAModel.Convert(frame.At(width*3/8, height/4)).(color.RGBA)

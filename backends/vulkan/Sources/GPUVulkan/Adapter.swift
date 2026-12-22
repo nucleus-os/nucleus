@@ -1,4 +1,4 @@
-#if os(Linux)
+#if os(Linux) || os(Android)
 internal import Vulkan
 internal import VulkanC
 internal import GPUCore
@@ -33,7 +33,12 @@ func checked(_ result: VkResult, _ operation: String) throws(GPUError) {
     }
 }
 
+/// Android's floor is its window renderer's.
+#if os(Android)
+private let minimumVersion: UInt32 = (1 << 22) | (3 << 12)
+#else
 private let minimumVersion: UInt32 = (1 << 22) | (4 << 12)
+#endif
 
 /// The process's one Vulkan instance, which every device opens on and which
 /// lives as long as the process. Destroying a process's last instance unloads
@@ -42,27 +47,58 @@ private let minimumVersion: UInt32 = (1 << 22) | (4 << 12)
 /// about ten devices, each on an instance of its own, could load no driver.
 private let processInstance = Result { () throws(GPUError) in try makeInstance() }
 
+private func physicalDevices(_ instance: VulkanInstanceLifetime) throws(GPUError)
+    -> [VkPhysicalDevice]
+{
+    guard let enumerate = unsafe instance.dispatch.vkEnumeratePhysicalDevices else {
+        throw .deviceUnavailable("Incomplete Vulkan dispatch")
+    }
+    do {
+        return unsafe try VkEnumerate.array(
+            VK.InstanceDispatch.Command.vkEnumeratePhysicalDevices.rawValue
+        ) { count, out in
+            unsafe enumerate(instance.handle, count, out)
+        }.compactMap { unsafe $0 }
+    } catch {
+        throw .deviceUnavailable("\(error)")
+    }
+}
+
+#if os(Android)
+/// Open the GPU the window draws on, by the identifier its driver gives it.
+func openAdapter(deviceUUID: [UInt8]) throws(GPUError) -> (
+    VulkanDeviceLifetime, VkPhysicalDeviceProperties
+) {
+    let instance = try processInstance.get()
+    guard
+        let vkGetPhysicalDeviceProperties2 = unsafe instance.dispatch.vkGetPhysicalDeviceProperties2
+    else { throw .deviceUnavailable("Incomplete Vulkan dispatch") }
+    for unsafe physical in unsafe try physicalDevices(instance) {
+        var identity = unsafe VkPhysicalDeviceIDProperties()
+        var props = unsafe VkPhysicalDeviceProperties2()
+        unsafe VK.withOutput(&props, &identity) {
+            unsafe vkGetPhysicalDeviceProperties2(physical, $0.pointer)
+        }
+        guard withUnsafeBytes(of: unsafe identity.deviceUUID, { unsafe Array($0) }) == deviceUUID
+        else { continue }
+        guard unsafe VK.supportsVersion(props.properties.apiVersion, minimum: minimumVersion) else {
+            throw .deviceUnavailable("The window's GPU requires Vulkan 1.3")
+        }
+        return (try unsafe createDevice(instance, physical), unsafe props.properties)
+    }
+    throw .deviceUnavailable("No Vulkan adapter matches the window's")
+}
+#else
 func openAdapter(renderDevice: UInt64) throws(GPUError) -> (
     VulkanDeviceLifetime, VkPhysicalDeviceProperties
 ) {
     let instance = try processInstance.get()
-    let api = instance.dispatch
-    guard let vkEnumeratePhysicalDevices = unsafe api.vkEnumeratePhysicalDevices,
-        let vkGetPhysicalDeviceProperties2 = unsafe api.vkGetPhysicalDeviceProperties2
+    guard
+        let vkGetPhysicalDeviceProperties2 = unsafe instance.dispatch.vkGetPhysicalDeviceProperties2
     else { throw .deviceUnavailable("Incomplete Vulkan dispatch") }
-    let devices: [VkPhysicalDevice?]
-    do {
-        unsafe devices = try VkEnumerate.array(
-            VK.InstanceDispatch.Command.vkEnumeratePhysicalDevices.rawValue
-        ) { count, out in
-            unsafe vkEnumeratePhysicalDevices(instance.handle, count, out)
-        }
-    } catch {
-        throw .deviceUnavailable("\(error)")
-    }
+    let devices = unsafe try physicalDevices(instance)
     var seen: [String] = []
-    for i in unsafe devices.indices {
-        guard let physical = unsafe devices[i] else { continue }
+    for unsafe physical in unsafe devices {
         var drm = unsafe VkPhysicalDeviceDrmPropertiesEXT()
         var props = unsafe VkPhysicalDeviceProperties2()
         unsafe VK.withOutput(&props, &drm) {
@@ -90,7 +126,26 @@ func openAdapter(renderDevice: UInt64) throws(GPUError) -> (
         """)
 }
 
-/// Create a Vulkan 1.4 instance with the entry points devices need.
+/// A device's name and its DRM nodes as major:minor, for an error that names
+/// the devices Vulkan listed.
+private func describe(
+    _ properties: VkPhysicalDeviceProperties, _ drm: VkPhysicalDeviceDrmPropertiesEXT
+) -> String {
+    let name = withUnsafeBytes(of: properties.deviceName) { bytes in
+        unsafe String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
+    }
+    var nodes = ""
+    if unsafe drm.hasPrimary != 0 {
+        unsafe nodes += " primary \(drm.primaryMajor):\(drm.primaryMinor)"
+    }
+    if unsafe drm.hasRender != 0 {
+        unsafe nodes += " render \(drm.renderMajor):\(drm.renderMinor)"
+    }
+    return name + nodes
+}
+#endif
+
+/// Create an instance with the entry points devices need.
 private func makeInstance() throws(GPUError) -> VulkanInstanceLifetime {
     let base = VK.loadBaseDispatch()
     if let missing = base.firstMissing {
@@ -102,7 +157,7 @@ private func makeInstance() throws(GPUError) -> VulkanInstanceLifetime {
     var version: UInt32 = 0
     try checked(unsafe vkEnumerateInstanceVersion(&version), "vkEnumerateInstanceVersion")
     guard VK.supportsVersion(version, minimum: minimumVersion) else {
-        throw .deviceUnavailable("Vulkan 1.4 loader required")
+        throw .deviceUnavailable("The Vulkan loader is older than the required version")
     }
     var app = unsafe VkApplicationInfo()
     unsafe app.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO
@@ -138,24 +193,6 @@ private func makeInstance() throws(GPUError) -> VulkanInstanceLifetime {
     return unsafe VulkanInstanceLifetime(adopting: handle, dispatch: api, destroy: destroyInstance)
 }
 
-/// A device's name and its DRM nodes as major:minor, for an error that names
-/// the devices Vulkan listed.
-private func describe(
-    _ properties: VkPhysicalDeviceProperties, _ drm: VkPhysicalDeviceDrmPropertiesEXT
-) -> String {
-    let name = withUnsafeBytes(of: properties.deviceName) { bytes in
-        unsafe String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
-    }
-    var nodes = ""
-    if unsafe drm.hasPrimary != 0 {
-        unsafe nodes += " primary \(drm.primaryMajor):\(drm.primaryMinor)"
-    }
-    if unsafe drm.hasRender != 0 {
-        unsafe nodes += " render \(drm.renderMajor):\(drm.renderMinor)"
-    }
-    return name + nodes
-}
-
 /// Keep requested bits separate from the device's writable query results.
 @safe private struct AdapterFeatures {
     var v11 = unsafe VkPhysicalDeviceVulkan11Features()
@@ -165,12 +202,24 @@ private func describe(
 
     mutating func withChain<R>(_ body: (inout VulkanFeatureChain) -> R) -> R {
         VulkanFeatureChain.withRoot { root in
+            #if os(Android)
+            unsafe Self.withCore(&root, &v11, &v12, &v13, body)
+            #else
             unsafe root.withNode(&v14) { chain in
-                unsafe chain.withNode(&v13) { chain in
-                    unsafe chain.withNode(&v12) { chain in
-                        unsafe chain.withNode(&v11, body)
-                    }
-                }
+                unsafe Self.withCore(&chain, &v11, &v12, &v13, body)
+            }
+            #endif
+        }
+    }
+
+    private static func withCore<R>(
+        _ chain: inout VulkanFeatureChain, _ v11: inout VkPhysicalDeviceVulkan11Features,
+        _ v12: inout VkPhysicalDeviceVulkan12Features,
+        _ v13: inout VkPhysicalDeviceVulkan13Features, _ body: (inout VulkanFeatureChain) -> R
+    ) -> R {
+        unsafe chain.withNode(&v13) { chain in
+            unsafe chain.withNode(&v12) { chain in
+                unsafe chain.withNode(&v11, body)
             }
         }
     }
@@ -198,33 +247,46 @@ private func describe(
     else {
         throw .deviceUnavailable("No graphics queue")
     }
+    #if os(Android)
+    let names = [
+        "VK_ANDROID_external_memory_android_hardware_buffer", "VK_EXT_queue_family_foreign",
+        "VK_KHR_external_semaphore_fd", "VK_KHR_push_descriptor",
+    ]
+    #else
     let names = [
         "VK_EXT_external_memory_dma_buf", "VK_EXT_image_drm_format_modifier",
         "VK_KHR_external_memory_fd", "VK_KHR_external_semaphore_fd",
         "VK_EXT_queue_family_foreign", "VK_EXT_physical_device_drm",
     ]
+    #endif
     var supported = AdapterFeatures()
     supported.withChain { chain in
         unsafe chain.query { unsafe vkGetPhysicalDeviceFeatures2(gpu, $0) }
     }
-    let required = unsafe [
+    var required = unsafe [
         ("shaderDrawParameters", supported.v11.shaderDrawParameters),
         ("timelineSemaphore", supported.v12.timelineSemaphore),
         ("bufferDeviceAddress", supported.v12.bufferDeviceAddress),
-        ("descriptorIndexing", supported.v12.descriptorIndexing),
         ("dynamicRendering", supported.v13.dynamicRendering),
         ("synchronization2", supported.v13.synchronization2),
+    ]
+    #if !os(Android)
+    unsafe required += [
+        ("descriptorIndexing", supported.v12.descriptorIndexing),
         ("pushDescriptor", supported.v14.pushDescriptor),
     ]
+    #endif
     for (name, value) in required where value == 0 { throw .deviceUnavailable("Missing \(name)") }
     var enabled = AdapterFeatures()
     unsafe enabled.v11.shaderDrawParameters = 1
     unsafe enabled.v12.timelineSemaphore = 1
     unsafe enabled.v12.bufferDeviceAddress = 1
-    unsafe enabled.v12.descriptorIndexing = 1
     unsafe enabled.v13.dynamicRendering = 1
     unsafe enabled.v13.synchronization2 = 1
+    #if !os(Android)
+    unsafe enabled.v12.descriptorIndexing = 1
     unsafe enabled.v14.pushDescriptor = 1
+    #endif
     var device: VkDevice?
     let priority: Float = 1
     let result = enabled.withChain { chain in
@@ -254,19 +316,28 @@ private func describe(
     guard let device = unsafe device else {
         throw .deviceUnavailable("vkCreateDevice returned no device")
     }
+    #if os(Android)
+    let sharing: [VK.DeviceDispatch.Command] = [
+        .vkGetAndroidHardwareBufferPropertiesANDROID, .vkCmdPushDescriptorSetKHR,
+    ]
+    #else
+    let sharing: [VK.DeviceDispatch.Command] = [
+        .vkGetImageDrmFormatModifierPropertiesEXT, .vkGetImageSubresourceLayout,
+        .vkGetMemoryFdKHR, .vkCmdPushDescriptorSet,
+    ]
+    #endif
     let dispatch = unsafe VK.DeviceDispatch(
         device,
-        commands: [
+        commands: sharing + [
             .vkDestroyDevice, .vkDeviceWaitIdle, .vkGetDeviceQueue, .vkQueueSubmit2,
             .vkAllocateMemory, .vkFreeMemory, .vkMapMemory, .vkUnmapMemory,
             .vkCreateBuffer, .vkDestroyBuffer, .vkGetBufferMemoryRequirements, .vkBindBufferMemory,
             .vkCreateImage, .vkDestroyImage, .vkGetImageMemoryRequirements, .vkBindImageMemory,
-            .vkCreateImageView, .vkDestroyImageView, .vkGetImageDrmFormatModifierPropertiesEXT,
-            .vkGetImageSubresourceLayout, .vkGetMemoryFdKHR, .vkGetSemaphoreFdKHR,
+            .vkCreateImageView, .vkDestroyImageView, .vkGetSemaphoreFdKHR,
             .vkCreateSemaphore, .vkDestroySemaphore, .vkGetSemaphoreCounterValue, .vkWaitSemaphores,
             .vkCreateCommandPool, .vkDestroyCommandPool, .vkAllocateCommandBuffers,
             .vkBeginCommandBuffer, .vkEndCommandBuffer, .vkCmdBeginRendering, .vkCmdEndRendering,
-            .vkCmdPipelineBarrier2, .vkCmdBindPipeline, .vkCmdPushDescriptorSet,
+            .vkCmdPipelineBarrier2, .vkCmdBindPipeline,
             .vkCmdSetFrontFace, .vkCmdSetPrimitiveTopology, .vkCmdSetScissor, .vkCmdSetViewport,
             .vkCmdBindIndexBuffer, .vkCmdDraw, .vkCmdDrawIndexed, .vkCreateGraphicsPipelines,
             .vkDestroyPipeline, .vkCreatePipelineLayout, .vkDestroyPipelineLayout,

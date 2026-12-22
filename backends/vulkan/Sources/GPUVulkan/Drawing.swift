@@ -1,4 +1,4 @@
-#if os(Linux)
+#if os(Linux) || os(Android)
 public import GPUCore
 internal import Vulkan
 internal import VulkanC

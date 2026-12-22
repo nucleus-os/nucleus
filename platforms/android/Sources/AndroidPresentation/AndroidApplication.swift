@@ -19,6 +19,7 @@ package final class AndroidApplication: PlatformAppHost {
     private let store: RetainedTreeStore
     private let hostBundle: NucleusAppHostBundle
     private let textSystem = TextSystem()
+    private let externalImages: AndroidExternalImages
     private let wake: @Sendable () -> Void
     private var scene: WindowScene?
     private var publishedRevision: UInt64?
@@ -26,12 +27,13 @@ package final class AndroidApplication: PlatformAppHost {
     private var generation: Int64 = 0
 
     package init(
-        entry: @MainActor () -> Void, resources: SwiftResourceHost,
+        entry: @MainActor () -> Void, resources: SwiftResourceHost, images: AndroidImageStore,
         filesDirectory: String?,
         wake: @escaping @Sendable () -> Void
     ) throws {
         self.filesDirectory = filesDirectory
         resourceHost = resources
+        externalImages = AndroidExternalImages(store: images)
         store = RetainedTreeStore(resourceHost: resources)
         store.publicationWake = wake
         hostBundle = NucleusAppHostBundle(resourceHost: resources)
@@ -63,7 +65,7 @@ package final class AndroidApplication: PlatformAppHost {
             textSystem: textSystem,
             pasteboard: Pasteboard(adapter: UnavailablePasteboardAdapter()),
             imageSourceResolver: .directResourcesOnly,
-            externalImages: nil,
+            externalImages: externalImages,
             diagnosticSink: { diagnostic in
                 NucleusLogger(subsystem: "android-host").error(
                     "scene \(sceneID) UI service failure: \(diagnostic)")

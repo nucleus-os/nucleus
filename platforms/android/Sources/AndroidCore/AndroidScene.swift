@@ -35,6 +35,7 @@ final class AndroidScene {
         do {
             let host = try AndroidApplication(
                 entry: registration.entry, resources: channel.resources,
+                images: channel.images,
                 filesDirectory: filesDirectory
             ) {
                 [weak channel] in channel?.requestFrame()

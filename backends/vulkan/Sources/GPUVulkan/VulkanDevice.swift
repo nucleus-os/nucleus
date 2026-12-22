@@ -1,4 +1,4 @@
-#if os(Linux)
+#if os(Linux) || os(Android)
 public import GPUCore
 internal import Vulkan
 internal import VulkanC
@@ -7,12 +7,15 @@ internal import Synchronization
 // Allocation identity must remain unique across simultaneous devices.
 private let allocationID = Atomic<UInt64>(1)
 
-/// Vulkan 1.4 direct rendering to shareable Linux images. Use the DRM device
+/// Direct rendering to images a window shows: DMA-BUFs with Vulkan 1.4 on Linux,
+/// and hardware buffers with Vulkan 1.3 on Android. On Linux use the DRM device
 /// and ARGB8888 modifiers advertised by the destination. SPIR-V modules use
 /// the entry point main, set zero and a shared buffer namespace across stages.
 public struct VulkanDevice: RenderDevice, ~Copyable {
+    #if !os(Android)
     /// DRM_FORMAT_ARGB8888 with B, G, R, A bytes on little-endian hosts.
     public static let argb8888: UInt32 = 0x34325241
+    #endif
     /// Driver-reported adapter name.
     public let adapterName: String
     let queue: Queue
@@ -26,6 +29,19 @@ public struct VulkanDevice: RenderDevice, ~Copyable {
     var targets: [TextureHandle: Target] = [:]
     var pipelines: [RenderPipelineHandle: Pipeline] = [:]
 
+    #if os(Android)
+    /// Open the window's GPU. The bindings are as on Linux.
+    package init(
+        deviceUUID: [UInt8], shaders: [String: [UInt32]], uniformBuffers: [Int: Int],
+        storageBuffers: Set<Int>
+    ) throws(GPUError) {
+        try Self.validate(uniformBuffers, storageBuffers)
+        let (device, properties) = try openAdapter(deviceUUID: deviceUUID)
+        try self.init(
+            device, properties, modifiers: [], shaders: shaders, uniformBuffers: uniformBuffers,
+            storageBuffers: storageBuffers)
+    }
+    #else
     /// Open only the specified device. Each uniform binding supplies its byte
     /// count. Storage buffers extend from the bound offset to the buffer end.
     /// Use offsets aligned to the adapter's uniform and storage requirements.
@@ -34,11 +50,7 @@ public struct VulkanDevice: RenderDevice, ~Copyable {
         renderDevice: UInt64, modifiers: [UInt64]? = nil, shaders: [String: [UInt32]],
         uniformBuffers: [Int: Int], storageBuffers: Set<Int>
     ) throws(GPUError) {
-        let slots = storageBuffers.union(uniformBuffers.keys)
-        guard storageBuffers.isDisjoint(with: uniformBuffers.keys),
-            slots.allSatisfy({ (0..<ArgumentTable.bufferSlots).contains($0) }),
-            uniformBuffers.values.allSatisfy({ (1...65536).contains($0) })
-        else { throw .invalidResource }
+        try Self.validate(uniformBuffers, storageBuffers)
         let (device, properties) = try openAdapter(renderDevice: renderDevice)
         let supported = VulkanDmaBuf.exportModifiers(
             device: device,
@@ -48,6 +60,27 @@ public struct VulkanDevice: RenderDevice, ~Copyable {
         // Prefer tiled images for depth-tested rendering. Keep linear only
         // when it is the sole compatible layout.
         let tiled = negotiated.filter { $0 != 0 }
+        try self.init(
+            device, properties, modifiers: tiled.isEmpty ? negotiated : tiled, shaders: shaders,
+            uniformBuffers: uniformBuffers, storageBuffers: storageBuffers)
+    }
+    #endif
+
+    private static func validate(_ uniformBuffers: [Int: Int], _ storageBuffers: Set<Int>)
+        throws(GPUError)
+    {
+        let slots = storageBuffers.union(uniformBuffers.keys)
+        guard storageBuffers.isDisjoint(with: uniformBuffers.keys),
+            slots.allSatisfy({ (0..<ArgumentTable.bufferSlots).contains($0) }),
+            uniformBuffers.values.allSatisfy({ (1...65536).contains($0) })
+        else { throw .invalidResource }
+    }
+
+    private init(
+        _ device: VulkanDeviceLifetime, _ properties: VkPhysicalDeviceProperties,
+        modifiers: [UInt64], shaders: [String: [UInt32]], uniformBuffers: [Int: Int],
+        storageBuffers: Set<Int>
+    ) throws(GPUError) {
         let submissions = try Queue(device)
         let limits = properties.limits
         guard uniformBuffers.count <= limits.maxPerStageDescriptorUniformBuffers,
@@ -61,7 +94,7 @@ public struct VulkanDevice: RenderDevice, ~Copyable {
             unsafe String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
         }
         queue = submissions
-        self.modifiers = tiled.isEmpty ? negotiated : tiled
+        self.modifiers = modifiers
         modules = shaders
         uniforms = uniformBuffers
         storage = storageBuffers
@@ -114,7 +147,7 @@ public struct VulkanDevice: RenderDevice, ~Copyable {
         }
     }
 
-    /// Allocate an exportable BGRA8 sRGB color target or private RGBA16F and D32 targets.
+    /// Allocate an exportable sRGB color target, BGRA8 or Android's RGBA8, or private RGBA16F and D32 targets.
     /// Include `.sampled` on private targets read by a later fragment shader.
     public mutating func makeTexture(_ d: TextureDescriptor) throws(GPUError) -> GPUTexture {
         guard d.depth == 1, d.width <= limits.maxImageDimension2D,
@@ -200,6 +233,19 @@ public struct VulkanDevice: RenderDevice, ~Copyable {
         collect()
     }
 
+    #if os(Android)
+    /// Borrow the most recent frame's `AHardwareBuffer` and the sync file its
+    /// drawing signals, if it is still under way. The consumer takes its own
+    /// references and tells the producer before this texture is drawn again.
+    package borrowing func withPresentationImage<R>(
+        _ texture: borrowing GPUTexture, _ body: (UnsafeMutableRawPointer, Int32?) throws -> R
+    ) throws -> R {
+        guard let target = targets[texture.handle], target === queue.output,
+            let image = target.external, queue.serial > 0, queue.current.serial == queue.serial
+        else { throw GPUError.invalidResource }
+        return try unsafe body(image.buffer.raw, queue.fd < 0 ? nil : queue.fd)
+    }
+    #else
     /// Borrow the most recent frame's DMA-BUF, plane layouts and sync_file.
     /// The consumer must duplicate descriptors before returning and notify
     /// the producer before this texture can be overwritten.
@@ -218,5 +264,6 @@ public struct VulkanDevice: RenderDevice, ~Copyable {
         }
         return try body(image.fileDescriptor, image.modifier, planes, queue.fd < 0 ? nil : queue.fd)
     }
+    #endif
 }
 #endif

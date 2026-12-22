@@ -1,4 +1,4 @@
-#if os(Linux)
+#if os(Linux) || os(Android)
 internal import Vulkan
 internal import VulkanC
 internal import GPUCore
@@ -81,6 +81,42 @@ extension VulkanDeviceLifetime {
     deinit { unsafe unmap(memory.device.handle, memory.handle.raw) }
 }
 
+/// The format of an image the window shows. Android's hardware buffers have no
+/// BGRA one.
+#if os(Android)
+let presentationFormat = TextureFormat.rgba8UnormSrgb
+let presentationVkFormat = VK_FORMAT_R8G8B8A8_SRGB
+typealias SharedImage = VulkanHardwareImage
+
+/// A hardware buffer and the image this device draws it through.
+@safe final class VulkanHardwareImage {
+    let buffer: HardwareBuffer
+    private let owner: VkOwnedImageBox
+    var image: VkBorrowed<VK.Image> { owner.borrowed }
+
+    init(_ gpu: VulkanDeviceLifetime, width: UInt32, height: UInt32) throws(GPUError) {
+        guard let buffer = HardwareBuffer(width: Int(width), height: Int(height)) else {
+            throw .allocationFailed(label: "hardware buffer", bytes: Int(width) * Int(height) * 4)
+        }
+        var detail = ""
+        // The buffer itself has no sRGB format, so a view gives it one.
+        guard
+            let owner = gpu.importHardwareBuffer(
+                buffer,
+                usage: VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT.rawValue
+                    | VK_IMAGE_USAGE_SAMPLED_BIT.rawValue,
+                flags: VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT.rawValue, report: { detail = $0 })
+        else { throw .surface(detail) }
+        self.buffer = buffer
+        self.owner = owner
+    }
+}
+#else
+let presentationFormat = TextureFormat.bgra8UnormSrgb
+let presentationVkFormat = VK_FORMAT_B8G8R8A8_SRGB
+typealias SharedImage = VulkanDmaBuf
+#endif
+
 @safe final class Target: SubmissionResource {
     var device: VulkanDeviceLifetime { view.device }
     var lastUse: UInt64 = 0
@@ -89,7 +125,7 @@ extension VulkanDeviceLifetime {
     let sampled: Bool
     let format: TextureFormat
     let allocation: VkOwned<VK.DeviceMemory>?
-    let external: VulkanDmaBuf?
+    let external: SharedImage?
     let image: VkImage
     let extent: VkExtent2D
     let range: VkImageSubresourceRange
@@ -109,9 +145,12 @@ extension VulkanDeviceLifetime {
         let format: VkFormat
         let aspect: VkImageAspectFlagBits
         switch desc.format {
-        case .bgra8UnormSrgb:
-            format = VK_FORMAT_B8G8R8A8_SRGB
+        case presentationFormat:
+            format = presentationVkFormat
             aspect = VK_IMAGE_ASPECT_COLOR_BIT
+            #if os(Android)
+            let shared = try VulkanHardwareImage(gpu, width: width, height: height)
+            #else
             var detail = ""
             guard
                 let shared = VulkanDmaBuf.allocate(
@@ -120,6 +159,7 @@ extension VulkanDeviceLifetime {
                         | VK_IMAGE_USAGE_SAMPLED_BIT.rawValue,
                     modifiers: modifiers, report: { detail = $0 })
             else { throw .surface(detail) }
+            #endif
             external = shared
             unsafe self.image = shared.image.handle.raw
             self.owned = nil

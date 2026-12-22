@@ -48,14 +48,22 @@ package enum VkRequirements {
             return selected
         }
 
-        /// What imports an image an application drew. Windows shows no such
-        /// image where they are absent.
+        /// What imports an image an application drew. The window shows no
+        /// such image where they are absent.
         #if os(Windows)
         private static let lentImages = [
             VK.Ext.khrExternalMemoryWin32, VK.Ext.khrExternalSemaphoreWin32,
         ]
         private static let lentImageCommands: [VK.DeviceDispatch.Command] = [
             .vkGetMemoryWin32HandlePropertiesKHR, .vkImportSemaphoreWin32HandleKHR,
+        ]
+        #elseif os(Android)
+        private static let lentImages = [
+            VK.Ext.androidExternalMemoryAndroidHardwareBuffer, VK.Ext.extQueueFamilyForeign,
+            VK.Ext.khrExternalSemaphoreFd,
+        ]
+        private static let lentImageCommands: [VK.DeviceDispatch.Command] = [
+            .vkGetAndroidHardwareBufferPropertiesANDROID, .vkImportSemaphoreFdKHR,
         ]
         #else
         private static let lentImages: [String] = []

@@ -20,9 +20,9 @@ public struct GPUViewShaders: Sendable {
     let storageBuffers: Set<Int>
 
     /// Shaders built into a resource directory, usually `Bundle.module`'s.
-    /// Linux reads each `.spv` file there as the module its name gives,
-    /// Windows each `.dxil` file, and macOS `default.metallib`. The view reads them while it prepares
-    /// and reports a failure as its state.
+    /// Linux and Android read each `.spv` file there as the module its name
+    /// gives, Windows each `.dxil` file, and macOS `default.metallib`. The view
+    /// reads them while it prepares and reports a failure as its state.
     ///
     /// `uniformBuffers` holds each uniform slot's byte count. Metal needs
     /// neither set of slots and ignores them.

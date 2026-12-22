@@ -1,4 +1,4 @@
-#if os(Linux)
+#if os(Linux) || os(Android)
 internal import Vulkan
 internal import VulkanC
 internal import GPUCore
@@ -49,14 +49,14 @@ private extension BlendOperation {
         modules: [String: [UInt32]], uniforms: [Int: Int], storage: Set<Int>, sampled: Set<Int>
     ) throws(GPUError) {
         guard d.mesh == nil, d.sampleCount == 1,
-            d.colorFormats == [.bgra8UnormSrgb] || d.colorFormats == [.rgba16Float],
+            d.colorFormats == [presentationFormat] || d.colorFormats == [.rgba16Float],
             d.depthStencil?.stencil == nil,
             let vertex = modules[d.vertexEntry], let fragment = modules[d.fragmentEntry]
         else {
             throw .pipeline(
                 name: d.label,
                 message:
-                    "Expected single-sample BGRA8 sRGB or RGBA16F and vertex/fragment SPIR-V"
+                    "Expected single-sample \(presentationFormat) or RGBA16F and vertex/fragment SPIR-V"
             )
         }
         colorFormat = d.colorFormats[0]
@@ -141,7 +141,7 @@ private extension BlendOperation {
         var format = unsafe VkPipelineRenderingCreateInfo()
         unsafe format.colorAttachmentCount = 1
         let color =
-            colorFormat == .rgba16Float ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_B8G8R8A8_SRGB
+            colorFormat == .rgba16Float ? VK_FORMAT_R16G16B16A16_SFLOAT : presentationVkFormat
         unsafe format.pColorAttachmentFormats = UnsafePointer(p.copy(color))
         if d.depthStencil != nil { unsafe format.depthAttachmentFormat = VK_FORMAT_D32_SFLOAT }
         var input = unsafe VkPipelineVertexInputStateCreateInfo()

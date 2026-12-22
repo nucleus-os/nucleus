@@ -243,7 +243,7 @@ Start here for content your app draws itself. Depend on the
 `NucleusGPUView` product, which includes `Nucleus` and `NucleusGPU`. It opens
 the window's device, prepares on a worker, reuses images, follows the view's
 size and asks for no frames while hidden or at rest. The same view code runs
-on Linux, macOS and Windows. Only the shaders differ.
+on Linux, macOS, Windows and Android. Only the shaders differ.
 
 ```swift
 import Foundation
@@ -289,6 +289,11 @@ final class DiscView: View {
   each entry with `slangc file.slang -entry NAME -target dxil -profile sm_6_0
   -o NAME.dxil`, with DXC beside it to sign the result, and add the files as
   resources. The view draws with Direct3D 12 in Vulkan windows too.
+- On Android it takes the same SPIR-V as Linux. Pass the modules in memory
+  with `GPUViewShaders(modules:)`, or name a directory that holds the `.spv`
+  files. Name the target's format `.gpuViewOutput` in pipelines, since Android
+  has no BGRA images. The view keeps its images while the app is paused and
+  shows them again when its surface returns.
 - For soft edges or translucency, return `encodeGPUViewOutput(color, coverage)`
   from the last fragment shader, with straight, linear color. Without it,
   edges come out too light. In Slang, `#include "NucleusGPUView.slangh"`, which
