@@ -247,6 +247,9 @@ class Surface;
 class Canvas;
 class RasterImage;
 class Image;
+#if defined(_WIN32)
+class DawnSharedTexture;
+#endif
 class ColorSpace;
 
 /// The color space an image's values are interpreted in: Skia converts an
@@ -856,6 +859,13 @@ public:
     /// image or its memory; the Swift owner outlives the surface. Invalid if the
     /// descriptor lacks `VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT`.
     Surface wrapBackendSurface(const VulkanImageDescriptor &descriptor) const noexcept;
+#if defined(_WIN32)
+    /// Wrap a shared texture as a render-target `Surface`, which keeps it
+    /// alive. What the surface records is submitted during the texture's
+    /// access. Invalid when the texture was imported by another Dawn device
+    /// than the recorder's, or retired.
+    Surface wrapSharedSurface(const DawnSharedTexture &texture) const noexcept;
+#endif
 #endif
     Recording snapRecording() const noexcept;
 
@@ -900,6 +910,57 @@ public:
     /// GPU memory Dawn's allocator holds for the device's textures and
     /// buffers, in bytes.
     uint64_t allocatedBytes() const noexcept;
+    /// Import `resource`, an `ID3D12Resource` of this device's
+    /// `ID3D12Device`, for Graphite to draw to in turns with its owner. It
+    /// must be a single-sampled BGRA8 render target with one level that
+    /// allows simultaneous access. Invalid for any other resource, one of
+    /// another device, or on a lost device: Dawn would lose the device over
+    /// some of these, so none reaches it.
+    DawnSharedTexture importTexture(void *resource) const noexcept;
+
+private:
+    friend struct GraphiteInternalAccess;
+    std::shared_ptr<Impl> impl_;
+};
+
+/// A value of an `ID3D12Fence`, which work on one queue signals and work on
+/// another waits for.
+struct DawnFencePoint {
+    /// Borrowed from whoever reports the point.
+    void *fence = nullptr;
+    uint64_t value = 0;
+};
+
+/// How Graphite's turn on a shared texture ended.
+struct DawnAccessEnd {
+    /// Whether the texture holds what was drawn before and during the turn.
+    /// False when the device was lost, which leaves its contents undefined.
+    bool intact = false;
+    /// What the next work on the texture waits for, submitted already. The
+    /// fences are borrowed while the device lives.
+    std::vector<DawnFencePoint> waits;
+};
+
+/// A D3D12 texture Graphite and its owner take turns drawing to. Graphite's
+/// turn is an access: `beginAccess`, any submissions that draw to the
+/// texture, `endAccess`.
+class DawnSharedTexture {
+public:
+    struct Impl;
+    NUCLEUS_SKIA_OWNED_VALUE(DawnSharedTexture)
+    explicit DawnSharedTexture(std::shared_ptr<Impl> impl) noexcept;
+    bool isValid() const noexcept;
+    /// Begin Graphite's turn. The GPU starts it once `after`, the owner's
+    /// last work on the texture, has completed; the CPU does not wait. False,
+    /// with nothing begun, when a turn is open, the texture was retired, the
+    /// device is lost, or the fence is not of its `ID3D12Device`.
+    bool beginAccess(DawnFencePoint after) const noexcept;
+    /// End Graphite's turn, which submits what it drew. A turn that drew
+    /// nothing answers with what it waited for.
+    DawnAccessEnd endAccess() const noexcept;
+    /// Refuse every later turn: the owner replaced the texture. An open turn
+    /// ends as usual.
+    void retire() const noexcept;
 
 private:
     friend struct GraphiteInternalAccess;

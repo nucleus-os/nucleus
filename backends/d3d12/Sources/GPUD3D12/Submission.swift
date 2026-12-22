@@ -34,6 +34,12 @@ internal import WindowsGraphics
     }
 }
 
+/// A fence of another queue, held while this one waits on it.
+@safe private final class ForeignFence {
+    let fence: D3D12.Fence
+    init(_ fence: consuming D3D12.Fence) { self.fence = fence }
+}
+
 @safe final class Queue {
     static let slotCount = 3
     static let tablesPerSlot = 1024
@@ -57,6 +63,9 @@ internal import WindowsGraphics
     /// every resource it held is released at once.
     private(set) var removal: HRESULT?
     var winding = Winding.counterClockwise
+    /// Fences of other queues this one waits on, kept until the next frame
+    /// takes them.
+    private var waits: [AnyObject] = []
 
     init(_ context: Context) throws(GPUError) {
         self.context = context
@@ -66,7 +75,7 @@ internal import WindowsGraphics
                     Type: D3D12_COMMAND_LIST_TYPE_DIRECT, Priority: 0,
                     Flags: D3D12_COMMAND_QUEUE_FLAG_NONE,
                     NodeMask: 0))
-            fence = try context.device.createFence(initialValue: 0, flags: D3D12_FENCE_FLAG_NONE)
+            fence = try context.device.createFence(initialValue: 0, flags: D3D12_FENCE_FLAG_SHARED)
             tables = try context.device.createDescriptorHeap(
                 descriptorHeapDesc: D3D12_DESCRIPTOR_HEAP_DESC(
                     Type: D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
@@ -181,9 +190,24 @@ internal import WindowsGraphics
         record { list in
             unsafe list.setDescriptorHeaps(numDescriptorHeaps: 1, descriptorHeaps: &heap)
         }
+        slot.uses.append(contentsOf: waits)
+        waits.removeAll(keepingCapacity: true)
         recording = true
         pipeline = nil
         winding = .counterClockwise
+    }
+
+    /// Holds every later submission until `fence` reaches `value`.
+    func wait(for fence: consuming D3D12.Fence, value: UInt64) {
+        precondition(!recording, "wait between frames")
+        guard removal == nil else { return }
+        let fence = ForeignFence(fence)
+        do {
+            try commands.wait(fence: fence.fence, value: value)
+        } catch {
+            failed("Queue wait", error)
+        }
+        waits.append(fence)
     }
 
     /// Runs the recorded frame. `presenting` runs before the frame's fence
@@ -205,6 +229,11 @@ internal import WindowsGraphics
             unsafe commands.executeCommandLists(numCommandLists: 1, commandLists: &list)
         } catch {
             failed("Submission", error)
+        }
+        // A texture that allows simultaneous access returns to the common
+        // state after each submission.
+        for case let target as Target in slot.uses where target.shared {
+            target.state = D3D12_RESOURCE_STATE_COMMON
         }
         presenting()
         do {

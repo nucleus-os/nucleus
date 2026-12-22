@@ -51,6 +51,8 @@ public struct D3D12PresentationStatus: Sendable {
     var buffers: [Target] = []
     /// The buffer handed out for the open frame.
     var acquired: Int?
+    /// The texture the open frame's image is copied from when it ends.
+    var source: Target?
     /// Nothing of the window showed at the last present.
     var hidden = false
     var status = D3D12PresentationStatus()
@@ -268,6 +270,17 @@ extension D3D12Device {
         try surface.takeBuffers()
     }
 
+    /// Fills the acquired image from `texture`, a shared texture the
+    /// surface's size, when the next frame ends: after what that frame
+    /// draws to the texture, and in place of anything it draws to the image.
+    package mutating func presentCopy(of texture: TextureHandle) throws(GPUError) {
+        precondition(!queue.recording, "choose the copy between frames")
+        guard let surface, surface.acquired != nil, let source = targets[texture], source.shared,
+            source.width == surface.width, source.height == surface.height
+        else { throw .invalidResource }
+        surface.source = source
+    }
+
     /// The surface's size in pixels, its pixels per point, and the host
     /// generation it belongs to, or nil without one.
     public var surfaceGeometry: (width: Int, height: Int, scale: Double, generation: UInt64)? {
@@ -305,6 +318,15 @@ extension D3D12Device {
         }
         let buffer = surface.buffers[index]
         queue.use(buffer)
+        if let source = surface.source {
+            queue.use(source)
+            queue.transition(source, to: D3D12_RESOURCE_STATE_COPY_SOURCE)
+            queue.transition(buffer, to: D3D12_RESOURCE_STATE_COPY_DEST)
+            queue.record { list in
+                list.copyResource(dstResource: buffer.resource, srcResource: source.resource)
+            }
+            surface.source = nil
+        }
         if surface.capture {
             surface.readback = try? Readback(buffer, queue: queue)
             surface.capture = false

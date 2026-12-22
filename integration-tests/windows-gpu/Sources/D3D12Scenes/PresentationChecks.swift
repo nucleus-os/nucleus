@@ -271,7 +271,7 @@ private struct Scene: ~Copyable {
 
 /// A top-level popup window that shows nothing of its own. A popup has no
 /// caption, so the system imposes no minimum size on it.
-@safe private final class Window {
+@safe final class Window {
     nonisolated(unsafe) private static var registered = false
     private static let className = Array("NucleusD3D12Check".utf16) + [0]
 

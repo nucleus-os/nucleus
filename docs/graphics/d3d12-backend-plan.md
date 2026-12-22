@@ -137,8 +137,34 @@ and drew the same pixels. Dawn's allocator held 25,165,824 bytes after 32,
 64 and 96 frames of one scene. Shader translation is proven by those
 pixels and Dawn's validation, through FXC's `d3dcompiler_47.dll` as Proton
 supplies it. The memory of the Vulkan path is not yet measured beside it;
-compare the two in Phase 4, where both run the same application. The
-shared frame is next.
+compare the two in Phase 4, where both run the same application.
+
+`GPUD3D12` and Graphite share one frame. `GPUD3D12` adopts Dawn's
+`ID3D12Device` with a queue of its own and allocates a BGRA8 texture that
+allows simultaneous access. The bridge imports that texture once, and the
+two take turns on it. A turn begins at a value of the other queue's fence
+and ends with a value the other waits for, on the GPU both ways; the CPU
+waits for neither. The same Proton lane proves:
+
+- 24 presented frames across three window sizes, with an opaque and a
+  blended rectangle over the triangle in every captured image.
+- With either queue held, the other's work does not finish first. Removing
+  the waits fails this check and draws 196 wrong pixels.
+- Refusal of unshareable textures, textures another Dawn device imported,
+  replaced textures, and turns out of order, on a device that then draws a
+  correct frame. Dawn itself reports and drops drawing outside a turn.
+- A cancelled turn leaves the scene intact. After a device loss with the
+  turn on the GPU, that turn reports its contents undefined, Direct3D 12
+  still draws, and a new device draws a whole frame.
+
+Sharing needs no copy between the drawers. Showing the frame needs one: a
+swap chain's buffers do not allow simultaneous access, which Dawn requires,
+so `GPUD3D12` copies the shared texture to the swap chain's image. Two
+limits remain. Direct3D 12 gives every device a process opens on one
+adapter the same `ID3D12Device`, so the refusal of a resource from another
+adapter is unexercised with one GPU in the sandbox. The time the copy and
+the queue handoffs take is unmeasured until a run on the physical display,
+and the drawing decision waits for it.
 
 Build the pinned Skia with Graphite and its matching Dawn dependency
 for the Windows target in isolation. The [Dawn context](https://skia.googlesource.com/skia/+/8545bf8ac90e133321053bad6cce3f8c33788984/include/gpu/graphite/dawn/DawnBackendContext.h)

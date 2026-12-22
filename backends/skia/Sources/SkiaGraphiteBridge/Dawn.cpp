@@ -9,7 +9,11 @@
 #include <iterator>
 #include <utility>
 
-#include "dawn/native/D3D12Backend.h"
+#include "include/core/SkColorSpace.h"
+#include "include/gpu/graphite/BackendTexture.h"
+#include "include/gpu/graphite/Recorder.h"
+#include "include/gpu/graphite/Surface.h"
+#include "include/gpu/graphite/dawn/DawnGraphiteTypes.h"
 
 namespace nucleus::skia {
 
@@ -37,7 +41,13 @@ constexpr wgpu::FeatureName preferredFeatures[] = {
     wgpu::FeatureName::RenderPassRenderArea,
 };
 
-// Dawn's own features Graphite reaches only on request.
+// Without both, the device imports no texture.
+constexpr wgpu::FeatureName sharingFeatures[] = {
+    wgpu::FeatureName::SharedTextureMemoryD3D12Resource,
+    wgpu::FeatureName::SharedFenceDXGISharedHandle,
+};
+
+// Dawn keeps its own features, and textures it did not make, behind this.
 constexpr const char *instanceToggles[] = {"allow_unsafe_apis"};
 // Graphite's shaders are its own, so the bounds checks robustness adds
 // guard nothing.
@@ -228,6 +238,11 @@ DawnDevice makeDawnDevice(const char *pipelineCachePath) noexcept {
     for (auto feature : preferredFeatures) {
         if (adapter.HasFeature(feature)) features.push_back(feature);
     }
+    impl->shares = true;
+    for (auto feature : sharingFeatures) impl->shares &= adapter.HasFeature(feature);
+    if (impl->shares) {
+        features.insert(features.end(), std::begin(sharingFeatures), std::end(sharingFeatures));
+    }
     wgpu::Limits limits;
     adapter.GetLimits(&limits);
     wgpu::DawnTogglesDescriptor toggles = adapterToggles();
@@ -264,6 +279,172 @@ DawnDevice makeDawnDevice(const char *pipelineCachePath) noexcept {
     impl->device = adapter.CreateDevice(&descriptor);
     if (!impl->device) return DawnDevice(nullptr);
     return DawnDevice(std::move(impl));
+}
+
+// MARK: - Shared textures
+
+namespace {
+
+/// Whether `child` was made by Dawn's `ID3D12Device`.
+template <typename Child>
+bool isOwned(const wgpu::Device &device, Child *child) {
+    Microsoft::WRL::ComPtr<ID3D12Device> owner;
+    return SUCCEEDED(child->GetDevice(IID_PPV_ARGS(&owner))) &&
+           owner == dawn::native::d3d12::GetD3D12Device(device.Get());
+}
+
+/// Whether Dawn imports a texture described so without losing the device.
+bool isShareable(const D3D12_RESOURCE_DESC &desc, uint32_t limit) {
+    constexpr auto flags =
+        D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET | D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS;
+    return desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D && desc.DepthOrArraySize == 1 &&
+           desc.MipLevels == 1 && desc.SampleDesc.Count == 1 &&
+           desc.Format == DXGI_FORMAT_B8G8R8A8_UNORM && (desc.Flags & flags) == flags &&
+           desc.Width <= limit && desc.Height <= limit;
+}
+
+}  // namespace
+
+wgpu::SharedFence DawnFences::import(const wgpu::Device &device, ID3D12Fence *fence) {
+    for (const auto &[native, shared] : fences_) {
+        if (native.Get() == fence) return shared;
+    }
+    if (fence == nullptr || !isOwned(device, fence)) return nullptr;
+    HANDLE handle = nullptr;
+    if (FAILED(dawn::native::d3d12::GetD3D12Device(device.Get())
+                   ->CreateSharedHandle(fence, nullptr, GENERIC_ALL, nullptr, &handle))) {
+        return nullptr;
+    }
+    wgpu::SharedFenceDXGISharedHandleDescriptor source;
+    source.handle = handle;
+    wgpu::SharedFenceDescriptor descriptor;
+    descriptor.nextInChain = &source;
+    wgpu::SharedFence shared = device.ImportSharedFence(&descriptor);
+    // Dawn keeps a handle of its own.
+    CloseHandle(handle);
+    if (shared) add(fence, shared);
+    return shared;
+}
+
+ID3D12Fence *DawnFences::native(const wgpu::Device &device, const wgpu::SharedFence &fence) {
+    for (const auto &[native, shared] : fences_) {
+        if (shared.Get() == fence.Get()) return native.Get();
+    }
+    // The fence owns the handle it exports.
+    wgpu::SharedFenceDXGISharedHandleExportInfo handle;
+    wgpu::SharedFenceExportInfo info;
+    info.nextInChain = &handle;
+    fence.ExportInfo(&info);
+    Native native;
+    if (info.type != wgpu::SharedFenceType::DXGISharedHandle || handle.handle == nullptr ||
+        FAILED(dawn::native::d3d12::GetD3D12Device(device.Get())
+                   ->OpenSharedHandle(handle.handle, IID_PPV_ARGS(&native)))) {
+        return nullptr;
+    }
+    add(native, fence);
+    return native.Get();
+}
+
+void DawnFences::add(Native native, wgpu::SharedFence shared) {
+    // One fence of Dawn's and one of each owner's queue are in use at once,
+    // and an owner's goes with its generation.
+    constexpr size_t limit = 8;
+    if (fences_.size() == limit) fences_.erase(fences_.begin());
+    fences_.emplace_back(std::move(native), std::move(shared));
+}
+
+DawnSharedTexture DawnDevice::importTexture(void *resource) const noexcept {
+    return interopOr(DawnSharedTexture(nullptr), [&] {
+        if (!isValid() || isLost() || !impl_->shares || resource == nullptr) {
+            return DawnSharedTexture(nullptr);
+        }
+        auto *texture = static_cast<ID3D12Resource *>(resource);
+        wgpu::Limits limits;
+        impl_->device.GetLimits(&limits);
+        if (!isOwned(impl_->device, texture) ||
+            !isShareable(texture->GetDesc(), limits.maxTextureDimension2D)) {
+            return DawnSharedTexture(nullptr);
+        }
+        dawn::native::d3d12::SharedTextureMemoryD3D12ResourceDescriptor source;
+        source.resource = texture;
+        wgpu::SharedTextureMemoryDescriptor descriptor;
+        descriptor.nextInChain = &source;
+        auto impl = std::make_shared<DawnSharedTexture::Impl>();
+        impl->device = impl_;
+        impl->memory = impl_->device.ImportSharedTextureMemory(&descriptor);
+        if (!impl->memory || isLost()) return DawnSharedTexture(nullptr);
+        impl->texture = impl->memory.CreateTexture();
+        if (!impl->texture) return DawnSharedTexture(nullptr);
+        return DawnSharedTexture(std::move(impl));
+    });
+}
+
+DawnSharedTexture::DawnSharedTexture(std::shared_ptr<Impl> impl) noexcept
+    : impl_(std::move(impl)) {}
+
+bool DawnSharedTexture::isValid() const noexcept { return impl_ != nullptr; }
+
+bool DawnSharedTexture::beginAccess(DawnFencePoint after) const noexcept {
+    return interopOr(false, [&] {
+        if (!impl_ || impl_->open || impl_->retired || impl_->device->lost) return false;
+        const wgpu::SharedFence fence = impl_->device->fences.import(
+            impl_->device->device, static_cast<ID3D12Fence *>(after.fence));
+        if (!fence) return false;
+        wgpu::SharedTextureMemoryBeginAccessDescriptor descriptor;
+        // The owner's last work drew the whole texture.
+        descriptor.initialized = true;
+        descriptor.fenceCount = 1;
+        descriptor.fences = &fence;
+        descriptor.signaledValueCount = 1;
+        descriptor.signaledValues = &after.value;
+        impl_->open =
+            impl_->memory.BeginAccess(impl_->texture, &descriptor) == wgpu::Status::Success;
+        return impl_->open;
+    });
+}
+
+DawnAccessEnd DawnSharedTexture::Impl::end() {
+    DawnAccessEnd result;
+    if (!open) return result;
+    open = false;
+    wgpu::SharedTextureMemoryEndAccessState state;
+    result.intact = memory.EndAccess(texture, &state) == wgpu::Status::Success &&
+                    state.initialized && !device->lost;
+    for (size_t index = 0; index < state.fenceCount; ++index) {
+        ID3D12Fence *fence = device->fences.native(device->device, state.fences[index]);
+        if (fence == nullptr) {
+            // The owner cannot wait for the turn, so it cannot use what it drew.
+            result.intact = false;
+            continue;
+        }
+        result.waits.push_back({fence, state.signaledValues[index]});
+    }
+    return result;
+}
+
+DawnAccessEnd DawnSharedTexture::endAccess() const noexcept {
+    return interopOr(DawnAccessEnd{}, [&] { return impl_ ? impl_->end() : DawnAccessEnd{}; });
+}
+
+void DawnSharedTexture::retire() const noexcept {
+    if (impl_) impl_->retired = true;
+}
+
+Surface Recorder::wrapSharedSurface(const DawnSharedTexture &texture) const noexcept {
+    return interopOr(Surface(nullptr), [&] {
+        DawnSharedTexture::Impl *shared = GraphiteInternalAccess::get(texture);
+        if (!isValid() || !shared || shared->retired || shared->device != impl_->dawn()) {
+            return Surface(nullptr);
+        }
+        auto impl = std::make_shared<Surface::Impl>();
+        impl->recorder = impl_;
+        impl->surface = SkSurfaces::WrapBackendTexture(
+            impl_->recorder.get(),
+            skgpu::graphite::BackendTextures::MakeDawn(shared->texture.Get()),
+            workingColorSpace(), /*props=*/nullptr);
+        if (!impl->surface) return Surface(nullptr);
+        return Surface(std::move(impl));
+    });
 }
 
 }  // namespace nucleus::skia

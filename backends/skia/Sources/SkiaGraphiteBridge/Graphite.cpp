@@ -465,6 +465,10 @@ void countOnDemandPipelines(
 
 }  // namespace
 
+#if defined(_WIN32)
+std::shared_ptr<DawnDevice::Impl> Recorder::Impl::dawn() const { return context->dawn; }
+#endif
+
 struct ColorSpace::Impl {
     sk_sp<SkColorSpace> space;
 };

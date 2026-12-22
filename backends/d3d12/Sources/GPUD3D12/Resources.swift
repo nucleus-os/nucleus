@@ -172,18 +172,26 @@ extension TextureFormat {
     let shaderView: Int?
     /// The format the resource stores, which copies name.
     let stored: DXGI_FORMAT
+    /// Whether another queue of the device also draws to it.
+    let shared: Bool
     var state = D3D12_RESOURCE_STATE_COMMON
 
-    init(_ context: Context, _ descriptor: TextureDescriptor) throws(GPUError) {
+    /// A shared target holds BGRA8 without an sRGB format, as a swap
+    /// chain's buffers do, and its views write and read it as sRGB.
+    init(_ context: Context, _ descriptor: TextureDescriptor, shared: Bool = false)
+        throws(GPUError)
+    {
         guard descriptor.dimension == .d2, descriptor.sampleCount == 1, descriptor.mipLevels == 1,
             descriptor.usage.contains(.renderTarget), !descriptor.usage.contains(.storage),
             !descriptor.cpuAccess, descriptor.width > 0, descriptor.height > 0,
             let resourceFormat = descriptor.format.resource(
                 sampled: descriptor.usage.contains(.sampled))
         else { throw .invalidResource }
+        guard !shared || descriptor.format == .bgra8UnormSrgb else { throw .invalidResource }
         self.context = context
+        self.shared = shared
         format = descriptor.format
-        stored = resourceFormat
+        stored = shared ? DXGI_FORMAT_B8G8R8A8_UNORM : resourceFormat
         sampled = descriptor.usage.contains(.sampled)
         width = descriptor.width
         height = descriptor.height
@@ -195,9 +203,13 @@ extension TextureFormat {
             flags = D3D12_RESOURCE_FLAGS(
                 flags.rawValue | D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE.rawValue)
         }
+        if shared {
+            flags = D3D12_RESOURCE_FLAGS(
+                flags.rawValue | D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS.rawValue)
+        }
         let desc = D3D12_RESOURCE_DESC(
             Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D, Alignment: 0, Width: UInt64(width),
-            Height: UInt32(height), DepthOrArraySize: 1, MipLevels: 1, Format: resourceFormat,
+            Height: UInt32(height), DepthOrArraySize: 1, MipLevels: 1, Format: stored,
             SampleDesc: DXGI_SAMPLE_DESC(Count: 1, Quality: 0),
             Layout: D3D12_TEXTURE_LAYOUT_UNKNOWN,
             Flags: flags)
@@ -227,8 +239,11 @@ extension TextureFormat {
             unsafe context.device.createDepthStencilView(
                 resource: resource.pointer, desc: &desc, destDescriptor: pool.handle(view))
         } else {
+            var desc = D3D12_RENDER_TARGET_VIEW_DESC()
+            desc.Format = format.target
+            desc.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2D
             unsafe context.device.createRenderTargetView(
-                resource: resource.pointer, desc: nil, destDescriptor: pool.handle(view))
+                resource: resource.pointer, desc: &desc, destDescriptor: pool.handle(view))
         }
         if let index = shaderIndex {
             var desc = D3D12_SHADER_RESOURCE_VIEW_DESC()
@@ -256,6 +271,7 @@ extension TextureFormat {
         format = .bgra8UnormSrgb
         stored = DXGI_FORMAT_B8G8R8A8_UNORM
         sampled = false
+        shared = false
         self.width = width
         self.height = height
         shaderView = nil

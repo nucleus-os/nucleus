@@ -36,13 +36,33 @@ public struct D3D12Device: RenderDevice, ~Copyable {
     public init(
         shaders: [String: [UInt8]], uniformBuffers: [Int: Int], storageBuffers: Set<Int>
     ) throws(GPUError) {
-        let slots = storageBuffers.union(uniformBuffers.keys)
-        guard storageBuffers.isDisjoint(with: uniformBuffers.keys),
-            slots.allSatisfy({ (0..<ArgumentTable.bufferSlots).contains($0) }),
-            uniformBuffers.values.allSatisfy({ (1...65536).contains($0) })
-        else { throw .invalidResource }
+        try requireSlots(uniformBuffers: uniformBuffers, storageBuffers: storageBuffers)
         var name = ""
-        let device = try open(name: &name)
+        try self.init(
+            on: try open(name: &name), named: name, shaders: shaders,
+            uniformBuffers: uniformBuffers, storageBuffers: storageBuffers)
+    }
+
+    /// Draw on `device`, an `ID3D12Device` another owner made, which this
+    /// one retains, so the two can share textures. The queue is this
+    /// device's own.
+    package init(
+        adopting device: UnsafeMutableRawPointer, shaders: [String: [UInt8]],
+        uniformBuffers: [Int: Int], storageBuffers: Set<Int>
+    ) throws(GPUError) {
+        try requireSlots(uniformBuffers: uniformBuffers, storageBuffers: storageBuffers)
+        let device = unsafe D3D12.Device(retaining: device)
+        try requireFeatureLevel12(device)
+        let name = try nameOfAdapter(device)
+        try self.init(
+            on: device, named: name, shaders: shaders, uniformBuffers: uniformBuffers,
+            storageBuffers: storageBuffers)
+    }
+
+    private init(
+        on device: consuming D3D12.Device, named name: String, shaders: [String: [UInt8]],
+        uniformBuffers: [Int: Int], storageBuffers: Set<Int>
+    ) throws(GPUError) {
         try requireShaderModel6(device)
         // Every step that can throw runs before a stored property is set.
         let context = try Context(device)
@@ -109,7 +129,12 @@ public struct D3D12Device: RenderDevice, ~Copyable {
         guard d.depth == 1, d.width <= 16384, d.height <= 16384 else { throw .invalidResource }
         let h: TextureHandle = register()
         targets[h] = try Target(context, d)
-        return GPUTexture(
+        return adopt(h, d)
+    }
+
+    /// The owner of the texture registered as `h`.
+    func adopt(_ h: TextureHandle, _ d: TextureDescriptor) -> GPUTexture {
+        GPUTexture(
             handle: h,
             info: TextureInfo(
                 dimension: .d2, format: d.format,
@@ -289,12 +314,7 @@ private func open(name: inout String) throws(GPUError) -> D3D12.Device {
         try check(unsafe CreateDXGIFactory2(0, &iid, &created))
         let factory = unsafe DXGI.Factory6(owning: created!)
         let adapter = try hardwareAdapter(factory)
-        var description = DXGI_ADAPTER_DESC3()
-        try unsafe adapter.getDesc3(desc: &description)
-        name = withUnsafeBytes(of: description.Description) { bytes in
-            let units = unsafe bytes.bindMemory(to: UInt16.self)
-            return unsafe String(decoding: units.prefix { $0 != 0 }, as: UTF16.self)
-        }
+        name = try describe(adapter)
         iid = D3D12.Device.iid
         var device: UnsafeMutableRawPointer? = nil
         let unknown = unsafe adapter.raw.assumingMemoryBound(to: IUnknown.self)
@@ -302,6 +322,38 @@ private func open(name: inout String) throws(GPUError) -> D3D12.Device {
         return unsafe D3D12.Device(owning: device!)
     } catch {
         throw .deviceUnavailable("Direct3D 12 at feature level 12.0: \(error)")
+    }
+}
+
+private func requireSlots(uniformBuffers: [Int: Int], storageBuffers: Set<Int>) throws(GPUError) {
+    let slots = storageBuffers.union(uniformBuffers.keys)
+    guard storageBuffers.isDisjoint(with: uniformBuffers.keys),
+        slots.allSatisfy({ (0..<ArgumentTable.bufferSlots).contains($0) }),
+        uniformBuffers.values.allSatisfy({ (1...65536).contains($0) })
+    else { throw .invalidResource }
+}
+
+private func describe(_ adapter: borrowing DXGI.Adapter4) throws(WindowsError) -> String {
+    var description = DXGI_ADAPTER_DESC3()
+    try unsafe adapter.getDesc3(desc: &description)
+    return withUnsafeBytes(of: description.Description) { bytes in
+        let units = unsafe bytes.bindMemory(to: UInt16.self)
+        return unsafe String(decoding: units.prefix { $0 != 0 }, as: UTF16.self)
+    }
+}
+
+/// The name of the adapter `device` runs on.
+private func nameOfAdapter(_ device: borrowing D3D12.Device) throws(GPUError) -> String {
+    do {
+        var iid = DXGI.Factory6.iid
+        var created: UnsafeMutableRawPointer? = nil
+        try check(unsafe CreateDXGIFactory2(0, &iid, &created))
+        let factory = unsafe DXGI.Factory6(owning: created!)
+        let adapter: DXGI.Adapter4 = try factory.enumAdapterByLuid(
+            adapterLuid: device.getAdapterLuid())
+        return try describe(adapter)
+    } catch {
+        throw .deviceUnavailable("The adopted device's adapter: \(error)")
     }
 }
 
@@ -318,6 +370,28 @@ private func hardwareAdapter(_ factory: borrowing DXGI.Factory6) throws(WindowsE
         if description.Flags.rawValue & DXGI_ADAPTER_FLAG3_SOFTWARE.rawValue == 0 { return adapter }
         index += 1
     }
+}
+
+/// A device opened here is created at feature level 12.0; an adopted one
+/// may have been created below it.
+private func requireFeatureLevel12(_ device: borrowing D3D12.Device) throws(GPUError) {
+    var requested = D3D_FEATURE_LEVEL_12_0
+    var supported = false
+    do {
+        try withUnsafePointer(to: &requested) { requested throws(WindowsError) in
+            var levels = unsafe D3D12_FEATURE_DATA_FEATURE_LEVELS()
+            unsafe levels.NumFeatureLevels = 1
+            unsafe levels.pFeatureLevelsRequested = requested
+            try unsafe device.checkFeatureSupport(
+                feature: D3D12_FEATURE_FEATURE_LEVELS, featureSupportData: &levels,
+                featureSupportDataSize: UInt32(
+                    MemoryLayout<D3D12_FEATURE_DATA_FEATURE_LEVELS>.size))
+            supported = unsafe levels.MaxSupportedFeatureLevel == D3D_FEATURE_LEVEL_12_0
+        }
+    } catch {
+        throw .deviceUnavailable("Feature level 12.0: \(error)")
+    }
+    guard supported else { throw .deviceUnavailable("Feature level 12.0") }
 }
 
 private func requireShaderModel6(_ device: borrowing D3D12.Device) throws(GPUError) {

@@ -10,7 +10,8 @@ import ucrt
 /// the device and checks that drawing on it fails. `--pipelines` checks that
 /// a second device compiles nothing the first one stored, and that a damaged
 /// file costs only the compiles. `--memory` checks that repeated frames
-/// allocate nothing more.
+/// allocate nothing more. The `--shared` checks draw one frame with
+/// Direct3D 12 and Graphite in turns; see ``SharedFrames``.
 @main
 enum DawnGraphiteFixture {
     static func main() {
@@ -19,8 +20,17 @@ enum DawnGraphiteFixture {
         case "--loss": finish(run { $0.loss() })
         case "--pipelines": finish(pipelines())
         case "--memory": finish(run { $0.memory() })
+        case "--shared-frames": finish(sharing(SharedFrames.frames))
+        case "--shared-fences": finish(sharing(SharedFrames.fences))
+        case "--shared-refusals": finish(sharing(SharedFrames.refusals))
+        case "--shared-cancel": finish(sharing(SharedFrames.cancel))
+        case "--shared-loss": finish(sharing(SharedFrames.loss))
         case let argument?: finish(["unknown argument \(argument)"])
         }
+    }
+
+    static func sharing(_ check: () throws -> [String]) -> [String] {
+        do { return try check() } catch { return ["failed: \(error)"] }
     }
 
     /// Runs `body` on a device of its own, whose pipeline cache is at
