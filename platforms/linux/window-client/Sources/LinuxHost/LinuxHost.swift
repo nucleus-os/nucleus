@@ -52,6 +52,9 @@ final class NucleusLinuxHost: PlatformAppHost {
     /// Every scene's clipboard: the one selection of the session.
     private let pasteboard: Pasteboard
     private var running = false
+    /// Whether the event loop is suspended in the reactor, where other
+    /// main-actor work runs.
+    private var isWaiting = false
     private var exitStatus: Int32 = 0
 
     init(
@@ -135,6 +138,7 @@ final class NucleusLinuxHost: PlatformAppHost {
                 scene: scene,
                 window: window,
                 applicationID: applicationID,
+                onFrameRequest: { [weak self] in self?.frameRequested() },
                 onClose: { [weak self] in self?.sceneDidClose($0) })
         } catch {
             throw .presentationFailed(
@@ -229,6 +233,8 @@ final class NucleusLinuxHost: PlatformAppHost {
 
         let batch: LinuxReactorBatch
         do {
+            isWaiting = true
+            defer { isWaiting = false }
             batch = try await desktop.reactor.wait(
                 interests: interests,
                 timeoutNanoseconds: deadlines.earliestNanoseconds)
@@ -287,6 +293,14 @@ final class NucleusLinuxHost: PlatformAppHost {
         renderFrameIfDue()
         if controllers.isEmpty { stop(status: 0, nil) }
         return running
+    }
+
+    /// End the loop's wait for a scene that gained work during it, such as a
+    /// view a task added: no event is coming to carry the change. A request
+    /// made during a pass is served by that pass or by the window's next
+    /// frame callback, so it wakes nothing and an animation keeps its pace.
+    private func frameRequested() {
+        if isWaiting { desktop.reactor.wake() }
     }
 
     /// Give every scene work: something global changed.

@@ -7,7 +7,9 @@
 // names the window it reports. With `NUCLEUS_FIXTURE_WIDE_GAMUT` set its
 // marker is Display P3 red, outside sRGB, from frame 40 to frame 100. A
 // display headroom above one is reported once per change, as
-// `headroom <value> window <name>`.
+// `headroom <value> window <name>`. With `NUCLEUS_FIXTURE_LATE_VIEW` set its
+// window draws once and goes idle until a task adds the reporting view, named
+// `late`, after printing `adding late view`.
 
 import Foundation
 import Nucleus
@@ -18,6 +20,8 @@ struct LinuxHostFixtureApp: App {
         WindowGroup("Linux host fixture") {
             if CommandLine.arguments.contains("--frame-response") {
                 FrameResponseView()
+            } else if ProcessInfo.processInfo.environment["NUCLEUS_FIXTURE_LATE_VIEW"] != nil {
+                LateContentView()
             } else {
                 FixtureRootView(name: "first")
             }
@@ -61,6 +65,28 @@ private final class FrameResponseView: View {
             context.fill(bounds, with: .color(color))
         }
     }
+}
+
+/// Loads its content the way an application does: from a task that finishes
+/// while the window is idle, with no event to carry the change.
+@MainActor
+private final class LateContentView: View {
+    private var loading: Task<Void, Never>?
+
+    override init() {
+        super.init()
+        backgroundColor = Color(0.1, 0.2, 0.3, 1)
+        loading = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard let self else { return }
+            FileHandle.standardOutput.write(Data("adding late view\n".utf8))
+            let content = uiContext.construct { FixtureRootView(name: "late") }
+            content.frame = bounds
+            addSubview(content)
+        }
+    }
+
+    isolated deinit { loading?.cancel() }
 }
 
 @MainActor

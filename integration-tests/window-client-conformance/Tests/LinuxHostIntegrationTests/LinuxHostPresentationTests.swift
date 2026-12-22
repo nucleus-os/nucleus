@@ -223,6 +223,42 @@ struct LinuxHostPresentationTests {
         try expectCleanExit(app, app.finish())
     }
 
+    /// A view a task adds to an idle window draws at once. No event reaches
+    /// the application then, so the request itself must end the host loop's
+    /// wait.
+    @Test func gpuDRM_aViewATaskAddsToAnIdleWindowDraws() throws {
+        let bus = try SilentSessionBus()
+        defer { withExtendedLifetime(bus) {} }
+        let app = try LaunchedApp(
+            test: self,
+            environment: [
+                "NUCLEUS_FIXTURE_LATE_VIEW=1", "AT_SPI_BUS_ADDRESS=",
+                "DBUS_SESSION_BUS_ADDRESS=\(bus.address)",
+            ])
+        // Show the window and complete its frame callbacks, then go quiet, as
+        // a compositor does with nothing to repaint.
+        app.run(until: { !app.fixture.desktop.server.windows.windows.isEmpty }) { app.serve() }
+        let settled = monotonicNanoseconds() + 500_000_000
+        app.run(until: { monotonicNanoseconds() >= settled }) { app.serve() }
+        try #require(!app.transcript.contains("adding late view"), "\(app.transcript)")
+        app.run(until: { app.transcript.contains("adding late view") }) {}
+        try #require(app.transcript.contains("adding late view"), "\(app.transcript)")
+
+        let drawnBy = monotonicNanoseconds() + 10_000_000_000
+        app.run(until: {
+            !frameLines(app.transcript, window: "late").isEmpty
+                || monotonicNanoseconds() >= drawnBy
+        }) {}
+        // Read before terminating: the signal would end the wait too.
+        let drew = !frameLines(app.transcript, window: "late").isEmpty
+
+        app.terminate()
+        app.run(until: { app.exitStatus != nil }) {}
+        let transcript = app.finish()
+        #expect(drew, "the added view never drew:\n\(transcript)")
+        try expectCleanExit(app, transcript)
+    }
+
     /// Each presentation permits at most one more frame. The first
     /// callback may already be pending at the start of observation.
     @Test func gpuDRM_presentationsBoundAnimatingFrames() throws {

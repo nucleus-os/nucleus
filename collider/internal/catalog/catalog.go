@@ -587,8 +587,9 @@ func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOS
 			Suites:    []string{"CompositorRendererLinuxTests", "CompositorRenderRuntimeTests", "GPUVulkanTests", "LinuxHostIntegrationTests"},
 			Selection: task.TestSelection{Filters: []string{"gpuDRM_"}}, RenderNode: true, VirtualDisplay: 2,
 			Hardware: "a GPU's DRM render node and the test seat's virtual displays",
-			// kitty is the real client window motion runs against.
-			Tools: []string{"mesa-vulkan-drivers", "vulkan-validationlayers", "kitty"},
+			// kitty is the real client window motion runs against, and
+			// dbus-daemon the bus an idle application waits on.
+			Tools: []string{"mesa-vulkan-drivers", "vulkan-validationlayers", "kitty", "dbus-daemon"},
 		},
 		// The session as it ships: nucomp session on the test seat's vkms
 		// displays, rendering on the GPU, driven through uinput devices and

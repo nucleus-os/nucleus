@@ -23,6 +23,7 @@ import WaylandClientDispatch
 @MainActor
 final class LinuxSceneController {
     private let renderer: NucleusWindowClientRenderEngine
+    private let onFrameRequest: () -> Void
     private let onClose: (LinuxSceneController) -> Void
     let request: ScenePresentationRequest
     let scene: WindowScene
@@ -42,7 +43,8 @@ final class LinuxSceneController {
     private(set) var needsFrame = true
     private var isClosed = false
 
-    /// A controller for `scene`'s window on `desktop`; `onClose` hears when
+    /// A controller for `scene`'s window on `desktop`; `onFrameRequest` hears
+    /// when the scene first has work for its next frame, and `onClose` when
     /// the scene closes.
     init(
         desktop: NucleusDesktopHost,
@@ -50,9 +52,11 @@ final class LinuxSceneController {
         scene: WindowScene,
         window: Window,
         applicationID: String,
+        onFrameRequest: @escaping () -> Void,
         onClose: @escaping (LinuxSceneController) -> Void
     ) throws(NucleusDesktopWindowError) {
         renderer = desktop.renderer
+        self.onFrameRequest = onFrameRequest
         self.onClose = onClose
         self.request = request
         self.scene = scene
@@ -66,7 +70,7 @@ final class LinuxSceneController {
             self?.handle(event)
         }
         scene.setFrameRequestHandler { [weak self] in
-            self?.needsFrame = true
+            self?.requestFrame()
         }
         window.requestFullScreen = { [weak self] active in
             guard let self, !self.isClosed else { return }
@@ -144,7 +148,7 @@ final class LinuxSceneController {
                 logicalWidth: width, logicalHeight: height, scale: scale)
         }
         applySurfaceAssociation()
-        needsFrame = true
+        requestFrame()
     }
 
     /// Tell the window which surface shows it, and at what backing scale.
@@ -159,7 +163,9 @@ final class LinuxSceneController {
 
     /// Give the scene work for its next frame.
     func requestFrame() {
+        guard !needsFrame else { return }
         needsFrame = true
+        onFrameRequest()
     }
 
     /// Run the scene's frame at `target` and route the window's root to its
