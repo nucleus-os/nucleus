@@ -84,7 +84,7 @@ import Testing
                 var update = LayerPropertyUpdate(nodeId: layer)
                 update.content = .external(ClientSurfaceID(raw: client))
                 // The image fills the layer, whatever size it has now.
-                update.contentDamage = RenderRect(x: 0, y: 0, w: 100, h: 100)
+                update.contentDamage = [RenderRect(x: 0, y: 0, w: 100, h: 100)]
                 return update
             }
             return transaction

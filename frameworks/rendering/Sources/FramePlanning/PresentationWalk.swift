@@ -296,23 +296,31 @@ package enum PresentationWalk {
         _ input: LayerInput, _ target: RenderTarget
     ) -> DrawnAppearance.ContentChange {
         guard input.layer.damage.flags.content else { return .none }
-        guard let damage = input.layer.damage.localContentRect, damage.w > 0, damage.h > 0
-        else { return .all }
-        let left = max(0, damage.x)
-        let top = max(0, damage.y)
-        let right = min(input.bounds.w, damage.x + damage.w)
-        let bottom = min(input.bounds.h, damage.y + damage.h)
-        guard right > left, bottom > top else { return .all }
-        let mapped = input.worldMatrix.mapRect(left, top, right - left, bottom - top)
-        guard
-            let clipped = clipLayerRect(
-                input.clip,
-                LogicalRect(
-                    x: Double(mapped.x), y: Double(mapped.y), width: Double(mapped.w),
-                    height: Double(mapped.h))),
-            let area = planRectFromLogicalRect(target, clipped).outwardRect
-        else { return .all }
-        return .within(area)
+        guard let damage = input.layer.damage.localContentRects else { return .all }
+        var areas: [RegionRect] = []
+        for rect in damage {
+            let left = max(0, rect.x)
+            let top = max(0, rect.y)
+            let right = min(input.bounds.w, rect.x + rect.w)
+            let bottom = min(input.bounds.h, rect.y + rect.h)
+            guard right > left, bottom > top else { continue }
+            let mapped = input.worldMatrix.mapRect(left, top, right - left, bottom - top)
+            // Damage the layer's clip hides changes nothing on the target.
+            guard
+                let clipped = clipLayerRect(
+                    input.clip,
+                    LogicalRect(
+                        x: Double(mapped.x), y: Double(mapped.y), width: Double(mapped.w),
+                        height: Double(mapped.h)))
+            else { continue }
+            guard let area = planRectFromLogicalRect(target, clipped).outwardRect else {
+                return .all
+            }
+            areas.append(area)
+        }
+        // Content that says it changed, and names nothing the layer shows, is
+        // not believed.
+        return areas.isEmpty ? .all : .within(areas)
     }
 
     private static func emitBackdrop(

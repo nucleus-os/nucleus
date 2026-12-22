@@ -17,6 +17,8 @@ final class ClientBufferSession {
     let graph = WaylandTestGraph()
     let renderer = RenderServiceSpy()
     let synchronization = ClientSynchronizationSpy()
+    /// What the surface's scene publishes.
+    let published = InMemoryCommitSink()
     private let runtime: WaylandRouterRuntime
     private let client: WaylandTestClient
 
@@ -33,7 +35,7 @@ final class ClientBufferSession {
         graph.server.renderService = renderer
         graph.server.renderDevices = [0: RenderServiceSpy.deviceFacts]
         graph.server.clientSynchronization = synchronization
-        let author = WindowSceneAuthor(commitSinkFactory: { InMemoryCommitSink() })
+        let author = WindowSceneAuthor(commitSinkFactory: { [published] in published })
         runtime = try #require(graph.routerRuntime(author: author))
         client = try #require(WaylandTestClient(display: runtime.router.display))
 
@@ -139,9 +141,12 @@ final class ClientBufferSession {
     }
 
     /// Commit a buffer with acquire point `acquire` and release point
-    /// `release` on the client's timeline.
-    func commit(_ buffer: UInt32, acquire: UInt32, release: UInt32) throws {
+    /// `release` on the client's timeline, saying it changed `damage`.
+    func commit(
+        _ buffer: UInt32, acquire: UInt32, release: UInt32, damage: [WlRect] = []
+    ) throws {
         var commit = WireBuilder()
+        add(damage, to: &commit)
         commit.request(object: surfaceObject, opcode: WlSurfaceRequestOpcode.attach) {
             $0.object(buffer)
             $0.int(0)
@@ -159,6 +164,25 @@ final class ClientBufferSession {
         }
         commit.request(object: surfaceObject, opcode: WlSurfaceRequestOpcode.commit) { _ in }
         try settle(commit)
+    }
+
+    /// Commit `damage` without a buffer.
+    func commit(damage: [WlRect]) throws {
+        var commit = WireBuilder()
+        add(damage, to: &commit)
+        commit.request(object: surfaceObject, opcode: WlSurfaceRequestOpcode.commit) { _ in }
+        try settle(commit)
+    }
+
+    private func add(_ damage: [WlRect], to commit: inout WireBuilder) {
+        for rect in damage {
+            commit.request(object: surfaceObject, opcode: WlSurfaceRequestOpcode.damageBuffer) {
+                $0.int(rect.x)
+                $0.int(rect.y)
+                $0.int(rect.width)
+                $0.int(rect.height)
+            }
+        }
     }
 
     /// Attach `buffer`, destroy it and only then commit.
@@ -203,6 +227,7 @@ final class ClientBufferSession {
     }
 
     var compositor: WlCompositor { runtime.compositor }
+    var feeder: SceneFeeder { runtime.feeder }
 
     /// The client's surface.
     var surface: WlSurface? {

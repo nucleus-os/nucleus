@@ -138,7 +138,7 @@ package struct LayerPropertyUpdate: Sendable {
     package var content: ContentDelta = .unchanged
     /// Layer-local logical damage for a paint replacement. `nil` means the
     /// replacement affects the complete layer bounds.
-    package var contentDamage: RenderRect?
+    package var contentDamage: [RenderRect]?
     package var backdropAttachment: BackdropAttachment??
     package var backdropGroupID: UInt64?
     package var contentSample: ContentSample?
@@ -685,7 +685,7 @@ package enum TransactionApplier: Sendable {
     /// renderer-owned).
     private static func applyContentDelta(
         _ delta: ContentDelta,
-        localDamage: RenderRect?,
+        localDamage: [RenderRect]?,
         to node: inout Layer
     ) {
         switch delta {

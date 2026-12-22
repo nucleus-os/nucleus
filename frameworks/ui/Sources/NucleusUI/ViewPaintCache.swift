@@ -114,7 +114,7 @@ extension ViewLayerPublisher {
             && state.paintHeight == height
             && !state.paintRecording.isEmpty
         if canLocalize, let damage = snapshot.paintDamage {
-            update.contentDamage = damage
+            update.contentDamage = [damage]
             metrics.localizedPaintUpdates &+= 1
             metrics.damageRegions &+= 1
         } else {
@@ -157,8 +157,10 @@ extension ViewLayerPublisher {
             // A new frame of the surface the layer already shows damages the
             // whole layer: the content itself names nothing new.
             if state.external?.surfaceID == external.surfaceID {
-                update.contentDamage = Rect(
-                    x: 0, y: 0, width: snapshot.frame.width, height: snapshot.frame.height)
+                update.contentDamage = [
+                    Rect(
+                        x: 0, y: 0, width: snapshot.frame.width, height: snapshot.frame.height)
+                ]
             }
         } else {
             update = LayerPropertyUpdate(content: LayerContent.none)

@@ -61,13 +61,16 @@ import Testing
         let area = RegionRect(x: 80, y: 60, width: 24, height: 18)
         #expect(
             Self.damage(
-                [Self.appearance(Self.window, drawing: 2, content: .within(area))],
+                [Self.appearance(Self.window, drawing: 2, content: .within([area]))],
                 since: [Self.appearance(Self.window)]
             ).repair == Region(area))
         // Not when the layer is also drawn differently.
         #expect(
             Self.damage(
-                [Self.appearance(Self.window, drawing: 2, composition: 2, content: .within(area))],
+                [
+                    Self.appearance(
+                        Self.window, drawing: 2, composition: 2, content: .within([area]))
+                ],
                 since: [Self.appearance(Self.window)]
             ).repair == Region(Self.window))
     }

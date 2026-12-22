@@ -117,7 +117,7 @@ extension VirtualDisplayTests {
                 paint = handle
                 update.content = .paint(handle)
                 if control == .sparse {
-                    update.contentDamage = RenderRect(x: 0, y: 0, w: 32, h: 32)
+                    update.contentDamage = [RenderRect(x: 0, y: 0, w: 32, h: 32)]
                 }
             }
             if control == .warm {

@@ -117,6 +117,10 @@ struct SurfaceCommit {
     let isInitialCommit: Bool
     let aux: SurfaceAuxState
     let changesContent: Bool
+    /// Whether the surface's image differs from the one it last applied only
+    /// where the commit's damage says so: the image keeps its size, colors and
+    /// place on the surface, and no commit's damage was lost in between.
+    let damageIsComplete: Bool
 }
 
 @MainActor

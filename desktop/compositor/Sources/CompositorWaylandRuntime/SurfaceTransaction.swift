@@ -59,7 +59,14 @@ struct SurfaceTransaction {
     func mergingCachedState(
         from previous: SurfaceTransaction
     ) -> SurfaceTransaction {
-        SurfaceTransaction(
+        // The earlier damage named places on a surface that showed its buffer
+        // another way.
+        let remaps =
+            previous.bufferScale != bufferScale || previous.bufferTransform != bufferTransform
+            || (auxViewportSourceSet && auxViewportSource != previous.auxViewportSource)
+            || (auxViewportDestinationSet
+                && auxViewportDestination != previous.auxViewportDestination)
+        return SurfaceTransaction(
             charges: previous.charges + charges,
             commitID: commitID,
             bufferAttached:
@@ -80,7 +87,9 @@ struct SurfaceTransaction {
             input:
                 input.isUnchanged ? previous.input : input,
             surfaceDamage:
-                SurfaceDamage.merging(previous.surfaceDamage, surfaceDamage),
+                remaps
+                ? [SurfaceDamage.whole]
+                : SurfaceDamage.merging(previous.surfaceDamage, surfaceDamage),
             bufferDamage:
                 SurfaceDamage.merging(previous.bufferDamage, bufferDamage),
             frameCallbacks:

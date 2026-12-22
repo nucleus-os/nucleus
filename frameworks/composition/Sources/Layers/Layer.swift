@@ -169,7 +169,7 @@ package struct LayerPropertyUpdate: Sendable, Equatable {
     /// when `content` is present; keeping it on the content update makes damage
     /// a per-layer publication fact rather than metadata baked into a reusable
     /// paint registration.
-    package var contentDamage: GeometryRect?
+    package var contentDamage: [GeometryRect]?
     package var contentSample: ContentSample?
     package var backgroundEffect: Bool?
     package var backgroundEffectRegions: BackgroundEffectRegions?
@@ -195,7 +195,7 @@ package struct LayerPropertyUpdate: Sendable, Equatable {
         borderBottom: BorderEdge? = nil,
         borderLeft: BorderEdge? = nil,
         content: LayerContent? = nil,
-        contentDamage: GeometryRect? = nil,
+        contentDamage: [GeometryRect]? = nil,
         contentSample: ContentSample? = nil,
         backgroundEffect: Bool? = nil,
         backgroundEffectRegions: BackgroundEffectRegions? = nil

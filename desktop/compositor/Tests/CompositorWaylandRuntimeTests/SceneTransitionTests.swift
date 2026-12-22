@@ -106,6 +106,37 @@ struct NucleusCompositorTransitionStressTests {
         #expect(author.scene(for: UInt64(surface.objectId))?.snapshotLayer == nil)
     }
 
+    /// A client that draws with the GPU changes only what it damaged. The
+    /// scene hears of all of it when a commit's damage named no image.
+    @MainActor
+    @Test func aBuffersDamageReachesTheScene() throws {
+        let session = try ClientBufferSession()
+        let fence = try ClientBufferSession.fence()
+        _ = try session.timeline(holding: fence.rawValue)
+        let buffers = ClientBufferSession.buffers
+        try session.commit(buffers[0], acquire: 1, release: 2)
+        let surface = try #require(session.surface)
+        _ = Self.mappedWindow(
+            graph: session.graph, feeder: session.feeder, id: 9008, surfaceID: surface.objectId)
+        /// What the latest commit published as changed.
+        func damage() throws -> [GeometryRect]? {
+            let updates = session.published.transactions.flatMap(\.propertyUpdates)
+            return try #require(updates.last { $0.properties.content != nil })
+                .properties.contentDamage
+        }
+        let corner = WlRect(x: 0, y: 0, width: 1, height: 1)
+        try session.commit(buffers[1], acquire: 3, release: 4, damage: [corner])
+        #expect(try damage() == [GeometryRect(x: 0, y: 0, width: 2, height: 2)])
+
+        try session.commit(damage: [WlRect(x: 3, y: 3, width: 1, height: 1)])
+        try session.commit(buffers[0], acquire: 5, release: 6, damage: [corner])
+        #expect(try damage() == nil)
+        try session.commit(buffers[1], acquire: 7, release: 8, damage: [corner])
+        #expect(try damage() == [GeometryRect(x: 0, y: 0, width: 2, height: 2)])
+        try session.commit(buffers[0], acquire: 9, release: 10)
+        #expect(try damage() == nil)
+    }
+
     @MainActor
     @Test func theSessionLockRemovesDepartingScenesAndTheirSnapshots() throws {
         let graph = WaylandTestGraph()

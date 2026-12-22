@@ -84,7 +84,7 @@ import Testing
         func commit() throws {
             var update = LayerPropertyUpdate(nodeId: 1)
             update.content = .external(ClientSurfaceID(raw: UInt32(surfaceID)))
-            update.contentDamage = RenderRect(x: 0, y: 0, w: Float(side), h: Float(side))
+            update.contentDamage = [RenderRect(x: 0, y: 0, w: Float(side), h: Float(side))]
             var transaction = Transaction(contextId: compositorContextId)
             transaction.propertyUpdates = [update]
             try scene.store.ingest(transaction).get()

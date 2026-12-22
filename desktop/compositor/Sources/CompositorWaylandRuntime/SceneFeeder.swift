@@ -666,7 +666,7 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
         surfaceID: UInt32,
         clientSurfaceID: UInt32,
         sample: ContentSample? = nil,
-        damage: GeometryRect? = nil
+        damage: [GeometryRect]? = nil
     ) {
         guard clientSurfaceID != 0 else { return }
         authoring("publish content", surfaceID: UInt64(surfaceID)) {
@@ -711,7 +711,8 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
     func subsurfaceCommitted(
         surfaceID: UInt32, parentSurfaceID: UInt32,
         x: Double, y: Double, width: Double, height: Double,
-        clientSurfaceID: UInt32, sample: ContentSample? = nil
+        clientSurfaceID: UInt32, sample: ContentSample? = nil,
+        damage: [GeometryRect]? = nil
     ) {
         guard clientSurfaceID != 0 else { return }
         let frame = GeometryRect(x: x, y: y, width: max(1, width), height: max(1, height))
@@ -723,7 +724,7 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
             try author.setContent(
                 surfaceID: UInt64(surfaceID),
                 content: .external(ClientSurfaceContent(handle: UInt64(clientSurfaceID))),
-                contentSample: sample)
+                contentDamage: damage, contentSample: sample)
         }
         windowContentChanged(surfaceID: UInt64(surfaceID))
     }
@@ -734,7 +735,8 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
     func popupCommitted(
         surfaceID: UInt32, parentSurfaceID: UInt32,
         x: Double, y: Double, width: Double, height: Double,
-        clientSurfaceID: UInt32, sample: ContentSample? = nil
+        clientSurfaceID: UInt32, sample: ContentSample? = nil,
+        damage: [GeometryRect]? = nil
     ) {
         guard clientSurfaceID != 0 else { return }
         let frame = GeometryRect(x: x, y: y, width: max(1, width), height: max(1, height))
@@ -746,7 +748,7 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
             try author.setContent(
                 surfaceID: UInt64(surfaceID),
                 content: .external(ClientSurfaceContent(handle: UInt64(clientSurfaceID))),
-                contentSample: sample)
+                contentDamage: damage, contentSample: sample)
         }
         windowContentChanged(surfaceID: UInt64(surfaceID))
     }

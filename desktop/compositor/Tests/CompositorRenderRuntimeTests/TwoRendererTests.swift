@@ -301,7 +301,7 @@ import Testing
         var update = LayerPropertyUpdate(nodeId: Self.node)
         update.position = Point2D(x: x, y: 0)
         update.content = .external(ClientSurfaceID(raw: surface))
-        update.contentDamage = RenderRect(x: 0, y: 0, w: Float(Self.side), h: Float(Self.side))
+        update.contentDamage = [RenderRect(x: 0, y: 0, w: Float(Self.side), h: Float(Self.side))]
         var transaction = Transaction(contextId: compositorContextId)
         transaction.propertyUpdates = [update]
         try fixture.store.ingest(transaction).get()

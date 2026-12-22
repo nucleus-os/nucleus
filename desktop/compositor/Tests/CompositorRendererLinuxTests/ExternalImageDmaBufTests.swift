@@ -324,7 +324,7 @@ private final class CopyLog {
             if let changedX {
                 var update = LayerPropertyUpdate(nodeId: 1)
                 update.content = .external(ClientSurfaceID(raw: 42))
-                update.contentDamage = RenderRect(x: changedX, y: 0, w: 32, h: 64)
+                update.contentDamage = [RenderRect(x: changedX, y: 0, w: 32, h: 64)]
                 transaction.propertyUpdates = [update]
             } else {
                 var layer = LayerCreated(

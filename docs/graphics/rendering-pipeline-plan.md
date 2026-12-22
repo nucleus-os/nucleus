@@ -296,8 +296,11 @@ match a complete redraw. A frame that changes no pixel presents nothing,
 and an animation then moves on to the next refresh. Linux applications
 repair the buffer they acquire and report what changed since their last
 commit, and the copy into a display without a GPU moves only what the
-frame wrote. Open: client buffer damage, capture, `FB_DAMAGE_CLIPS`, the
-policy comparison and the measured gate.
+frame wrote. A client's surface and buffer damage reaches the scene as
+separate rectangles for shared memory and DMA-BUFs, through its scale and
+viewport; a commit whose damage cannot be placed, or that follows damage
+that was lost, changes the whole surface. Open: capture,
+`FB_DAMAGE_CLIPS`, the policy comparison and the measured gate.
 
 - Project old and new footprints with clips, antialiasing and filter
   outsets. After a reorder revisit only overlapping ranges whose order

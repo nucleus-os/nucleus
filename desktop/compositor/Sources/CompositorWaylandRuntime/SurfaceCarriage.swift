@@ -62,6 +62,16 @@ struct SurfaceCarriage: Equatable {
         return blank
     }
 
+    /// Whether every GPU that held the buffer before this one, as `earlier`
+    /// says, takes this one in its place, so that each shows a change only
+    /// where the client drew one. An image carried from an older buffer, or a
+    /// GPU that heard of only one of the two, has more to change.
+    func followsEverywhere(_ earlier: SurfaceCarriage?) -> Bool {
+        guard let earlier else { return false }
+        return earlier.layout == layout && earlier.heard == heard && earlier.carried.isEmpty
+            && carried.isEmpty
+    }
+
     /// Whether the GPU at `place` holds the newest buffer: it heard of it and
     /// samples it.
     private func holds(_ place: Int, samples: (Int, RenderDmabufFormat) -> Bool) -> Bool {

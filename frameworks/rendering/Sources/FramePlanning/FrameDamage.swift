@@ -61,7 +61,7 @@ package struct FrameDamage: Sendable {
             if old.coverage == new.coverage, old.composition == new.composition {
                 switch new.content {
                 case .none where old.drawing == new.drawing: break
-                case .within(let area): changed.append(area)
+                case .within(let areas): changed += areas
                 case .none, .all: changed.append(new.coverage)
                 }
             } else {

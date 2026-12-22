@@ -162,7 +162,7 @@ import Testing
         ]
         var content = LayerPropertyUpdate(nodeId: 7)
         content.content = .paint(PaintContentHandle(raw: 9))
-        content.contentDamage = RenderRect(x: 5, y: 6, w: 10, h: 12)
+        content.contentDamage = [RenderRect(x: 5, y: 6, w: 10, h: 12)]
         transaction.propertyUpdates = [content]
         guard
             case .success = TransactionApplier.apply(
@@ -199,7 +199,7 @@ import Testing
 
         #expect(
             snapshot.content
-                == .within(RegionRect(x: 30, y: 52, width: 20, height: 24)))
+                == .within([RegionRect(x: 30, y: 52, width: 20, height: 24)]))
         #expect(
             quad.localPaintDamage
                 == RenderRect(

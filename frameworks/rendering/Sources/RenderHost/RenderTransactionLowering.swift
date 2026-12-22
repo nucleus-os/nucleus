@@ -354,7 +354,7 @@ package enum RenderTransactionLowering {
         }
         if let content = p.content {
             update.content = lowerContentDelta(content)
-            update.contentDamage = p.contentDamage.map {
+            update.contentDamage = p.contentDamage?.map {
                 RenderModel.RenderRect(
                     x: renderFloat($0.x),
                     y: renderFloat($0.y),

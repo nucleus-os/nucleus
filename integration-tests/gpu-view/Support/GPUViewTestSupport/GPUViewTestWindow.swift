@@ -135,7 +135,7 @@ final class GPUViewTestWindow {
             var update = LayerPropertyUpdate(nodeId: 2)
             update.bounds = bounds
             update.content = .external(content)
-            update.contentDamage = RenderRect(x: 0, y: 0, w: bounds.w, h: bounds.h)
+            update.contentDamage = [RenderRect(x: 0, y: 0, w: bounds.w, h: bounds.h)]
             transaction.propertyUpdates = [update]
         } else {
             renderer.attachOutput()

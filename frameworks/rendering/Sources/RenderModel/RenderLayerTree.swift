@@ -49,37 +49,55 @@ package struct InvalidationFlags: Equatable, Sendable {
 /// Per-node damage state. Mirrors `DamageState`.
 package struct DamageState: Equatable, Sendable {
     package var flags = InvalidationFlags()
-    /// Union of layer-local logical paint damage since the last presented
-    /// frame. `nil` while `flags.content` is true means full-bounds damage.
-    package var localContentRect: RenderRect?
+    /// Layer-local logical rectangles that cover what the content changed since
+    /// the last presented frame. `nil` while `flags.content` is true means
+    /// full-bounds damage.
+    package var localContentRects: [RenderRect]?
+
+    /// More rectangles than this are kept as the one around them.
+    package static let maximumContentRects = 16
 
     package init(
         flags: InvalidationFlags = InvalidationFlags(),
-        localContentRect: RenderRect? = nil
+        localContentRects: [RenderRect]? = nil
     ) {
         self.flags = flags
-        self.localContentRect = localContentRect
+        self.localContentRects = localContentRects
     }
 
-    package mutating func markContent(_ rect: RenderRect?) {
-        if flags.content {
-            guard let current = localContentRect, let rect else {
-                localContentRect = nil
-                return
-            }
-            let left = min(current.x, rect.x)
-            let top = min(current.y, rect.y)
-            let right = max(current.x + current.w, rect.x + rect.w)
-            let bottom = max(current.y + current.h, rect.y + rect.h)
-            localContentRect = RenderRect(
-                x: left,
-                y: top,
-                w: max(0, right - left),
-                h: max(0, bottom - top))
-        } else {
-            flags.content = true
-            localContentRect = rect
+    /// The rectangle around `localContentRects`.
+    package var localContentRect: RenderRect? {
+        guard let rects = localContentRects, var union = rects.first else { return nil }
+        for rect in rects.dropFirst() {
+            let right = max(union.x + union.w, rect.x + rect.w)
+            let bottom = max(union.y + union.h, rect.y + rect.h)
+            union.x = min(union.x, rect.x)
+            union.y = min(union.y, rect.y)
+            union.w = right - union.x
+            union.h = bottom - union.y
         }
+        return union
+    }
+
+    /// The content changed inside `rects`, or anywhere when nil.
+    package mutating func markContent(_ rects: [RenderRect]?) {
+        guard flags.content else {
+            flags.content = true
+            localContentRects = rects
+            bound()
+            return
+        }
+        guard let current = localContentRects, let rects else {
+            localContentRects = nil
+            return
+        }
+        localContentRects = current + rects.filter { !current.contains($0) }
+        bound()
+    }
+
+    private mutating func bound() {
+        guard let rects = localContentRects, rects.count > Self.maximumContentRects else { return }
+        localContentRects = localContentRect.map { [$0] }
     }
 }
 

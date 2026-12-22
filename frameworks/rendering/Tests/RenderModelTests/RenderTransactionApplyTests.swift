@@ -205,7 +205,7 @@ extension Result where Success == Void {
         var t14 = Transaction(contextId: ctx)
         var pu14 = LayerPropertyUpdate(nodeId: 50)
         pu14.content = .external(ClientSurfaceID(raw: 9))
-        pu14.contentDamage = RenderRect(x: 1, y: 2, w: 3, h: 4)
+        pu14.contentDamage = [RenderRect(x: 1, y: 2, w: 3, h: 4)]
         t14.propertyUpdates.append(pu14)
         TransactionApplier.apply(t14, to: &tree2)
         #expect(
@@ -214,7 +214,7 @@ extension Result where Success == Void {
             tree2.get(50)!.damage
                 == DamageState(
                     flags: InvalidationFlags(content: true),
-                    localContentRect: RenderRect(x: 1, y: 2, w: 3, h: 4)),
+                    localContentRects: [RenderRect(x: 1, y: 2, w: 3, h: 4)]),
             "pu-content-same-damages-content")
         // clearing content resets the content sample.
         var t15 = Transaction(contextId: ctx)
@@ -243,7 +243,9 @@ extension Result where Success == Void {
     @Test func surfaceContentDamageStaysLocalOnlyForAnUnmovedSample() {
         let ctx = ContextID(raw: 7)
         let surface = ClientSurfaceID(raw: 9)
-        let rows = RenderRect(x: 0, y: 10, w: 100, h: 4)
+        let rows = [
+            RenderRect(x: 0, y: 10, w: 100, h: 4), RenderRect(x: 90, y: 40, w: 4, h: 4),
+        ]
         func sample(height: Float) -> ContentSample {
             ContentSample(
                 sourceSurfaceId: 3, srcSize: (100, height),
@@ -252,7 +254,7 @@ extension Result where Success == Void {
         /// Damage after a frame of `surface` arrives carrying `damage` and
         /// `next`, on a layer of `bounds` that showed `shown`.
         func damage(
-            bounds: Bounds, shown: ContentSample, next: ContentSample, damage: RenderRect?
+            bounds: Bounds, shown: ContentSample, next: ContentSample, damage: [RenderRect]?
         ) -> DamageState {
             var tree = LayerTree()
             tree.insertLayer(Layer(id: 1, kind: .container))
@@ -277,12 +279,12 @@ extension Result where Success == Void {
         }
         /// Whether `state` damages all of the layer's content.
         func whole(_ state: DamageState) -> Bool {
-            state.flags.content && state.localContentRect == nil
+            state.flags.content && state.localContentRects == nil
         }
         let fitted = Bounds(w: 100, h: 50)
         let local = damage(
             bounds: fitted, shown: sample(height: 50), next: sample(height: 50), damage: rows)
-        #expect(local.flags.content && local.localContentRect == rows)
+        #expect(local.flags.content && local.localContentRects == rows)
         // No rows named: every pixel may have changed.
         #expect(
             whole(

@@ -151,6 +151,10 @@ import WaylandServerDispatch
         contentUploads.removeAll()
     }
 
+    /// A commit's damage never reached the scene, so the next image may differ
+    /// from the shown one anywhere.
+    private var damageWasLost = false
+
     /// The uploads handed to the renderer, oldest first, each with the
     /// attachment whose image it carried. Three cover the two attachments an
     /// update can name rows against.
@@ -794,6 +798,20 @@ import WaylandServerDispatch
             discardUnapplied(latch)
             return
         }
+        let damageIsComplete =
+            latch.bufferAttached && !damageWasLost
+            && current.bufferPixelSize == roleBufferPixelSize
+            && bufferScale == latch.bufferScale && bufferTransform == latch.bufferTransform
+            && (!latch.auxViewportSourceSet || latch.auxViewportSource == aux.viewportSource)
+            && (!latch.auxViewportDestinationSet
+                || latch.auxViewportDestination == aux.viewportDestination)
+            && (!latch.auxColorSpaceSet || latch.auxColorSpace == aux.colorSpace)
+        if latch.bufferAttached {
+            damageWasLost = false
+        } else if !latch.surfaceDamage.isEmpty || !latch.bufferDamage.isEmpty {
+            // It describes the next image, not the one the surface still shows.
+            damageWasLost = true
+        }
         if latch.bufferAttached {
             committedBufferGeneration &+= 1
             if committedBufferGeneration == 0 { committedBufferGeneration = 1 }
@@ -877,7 +895,8 @@ import WaylandServerDispatch
             bufferScale: bufferScale, bufferTransform: bufferTransform,
             surfaceDamage: latch.surfaceDamage, bufferDamage: latch.bufferDamage,
             opaqueRegion: opaqueRegion, inputRegion: inputRegion, isInitialCommit: latch.isInitial,
-            aux: aux, changesContent: changesPixels || opaqueChanged || latch.isInitial
+            aux: aux, changesContent: changesPixels || opaqueChanged || latch.isInitial,
+            damageIsComplete: damageIsComplete
         )
         compositor?.sceneDelegate?.surfaceCommitted(info)
 
@@ -885,6 +904,7 @@ import WaylandServerDispatch
         subsurfaceTopology.apply(latch.topology, owner: self)
         for descendant in latch.descendants {
             guard let child = descendant.surface.value, child.subsurfaceParent === self else {
+                descendant.surface.value?.damageWasLost = true
                 Self.discardUnapplied(descendant.update)
                 continue
             }
@@ -954,6 +974,7 @@ import WaylandServerDispatch
     }
 
     private func discardUnapplied(_ latch: SurfaceTransaction) {
+        damageWasLost = true
         Self.discardUnapplied(latch)
     }
 
@@ -961,6 +982,9 @@ import WaylandServerDispatch
     /// are released, its callbacks destroyed, and its feedback discarded,
     /// through its synchronized descendants.
     static func discardUnapplied(_ latch: SurfaceTransaction) {
+        for descendant in latch.descendants {
+            descendant.surface.value?.damageWasLost = true
+        }
         for update in latch.subtree {
             update.bufferUse?.finish()
             for callback in update.frameCallbacks {

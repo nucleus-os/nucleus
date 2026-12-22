@@ -337,8 +337,8 @@ package struct DrawnAppearance: Equatable, Sendable {
 
     package enum ContentChange: Sendable, Equatable {
         case none
-        /// Within one rectangle of the target.
-        case within(RegionRect)
+        /// Within these rectangles of the target.
+        case within([RegionRect])
         case all
     }
 

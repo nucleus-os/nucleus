@@ -153,7 +153,7 @@ private final class Producer {
         var transaction = Transaction(contextId: compositorContextId)
         var update = LayerPropertyUpdate(nodeId: 2)
         update.content = .external(ClientSurfaceID(raw: UInt32(surfaceID)))
-        update.contentDamage = RenderRect(x: 0, y: 0, w: Float(Self.size), h: Float(Self.size))
+        update.contentDamage = [RenderRect(x: 0, y: 0, w: Float(Self.size), h: Float(Self.size))]
         transaction.propertyUpdates = [update]
         guard case .success = scene.store.ingest(transaction) else {
             throw ExternalImageTestFailure.treeRejected

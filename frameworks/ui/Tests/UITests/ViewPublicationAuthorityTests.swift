@@ -346,11 +346,7 @@ private final class DamagePaintView: View {
             })
         #expect(
             update.properties.contentDamage
-                == GeometryRect(
-                    x: 10,
-                    y: 12,
-                    width: 20,
-                    height: 16))
+                == [GeometryRect(x: 10, y: 12, width: 20, height: 16)])
         #expect(publisher.lastMetrics.localizedPaintUpdates == 1)
         #expect(publisher.lastMetrics.damageRegions == 1)
     }

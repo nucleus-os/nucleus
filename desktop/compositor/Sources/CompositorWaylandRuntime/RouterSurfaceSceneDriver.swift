@@ -190,7 +190,7 @@ final class RouterSurfaceSceneDriver {
                 surfaceId: surfaceId,
                 width: UInt32(metadata.width),
                 height: UInt32(metadata.height))
-            publishContent(surface, commit: commit, changedRows: upload.rows)
+            publishContent(surface, commit: commit, partly: upload.rows != nil)
             return
         }
 
@@ -229,6 +229,7 @@ final class RouterSurfaceSceneDriver {
             }
             let id = clientSurfaceID(for: surface)
             let content = commit.bufferGeneration
+            let before = surface.carriage
             renderService.importDmabuf(
                 RenderDmabufImport(
                     clientSurfaceID: id, buffer: contents, content: content,
@@ -255,7 +256,9 @@ final class RouterSurfaceSceneDriver {
             }
             recordBufferSize(
                 surfaceId: surfaceId, width: contents.width, height: contents.height)
-            publishContent(surface, commit: commit)
+            publishContent(
+                surface, commit: commit,
+                partly: surface.carriage?.followsEverywhere(before) == true)
             return
         }
         importFailed(surface)
@@ -549,28 +552,11 @@ final class RouterSurfaceSceneDriver {
     /// a window/root surface publishes to its own backing layer. The author resolves
     /// the backing layer from its scene map and no-ops until the scene exists — so
     /// this is safe to call on every commit.
-    /// The part of a surface's layer that `rows` of its buffer cover, with
-    /// the neighbouring pixel that filtering blends them into. Nil, for all
-    /// of it, when every row changed or the surface shows its buffer other
-    /// than whole and upright.
-    private static func contentDamage(rows: [Range<Int>]?, commit: SurfaceCommit) -> GeometryRect? {
-        let logical = commit.logicalContentSize
-        let height = Double(commit.bufferPixelSize.height)
-        guard let rows, let first = rows.map(\.lowerBound).min(),
-            let last = rows.map(\.upperBound).max(), height > 0, logical.height > 0,
-            !surfaceRemapsBuffer(
-                pixels: commit.bufferPixelSize, bufferScale: commit.bufferScale,
-                bufferTransform: commit.bufferTransform,
-                viewportSource: commit.aux.viewportSource)
-        else { return nil }
-        let perRow = logical.height / height
-        let top = (Double(first) * perRow).rounded(.down) - 1
-        let bottom = (Double(last) * perRow).rounded(.up) + 1
-        return GeometryRect(x: 0, y: top, width: logical.width, height: bottom - top)
-    }
-
+    ///
+    /// `partly` says that what the surface showed before this commit differs
+    /// from it only where the commit's damage says so.
     private func publishContent(
-        _ surface: WlSurface, commit: SurfaceCommit, changedRows: [Range<Int>]? = nil
+        _ surface: WlSurface, commit: SurfaceCommit, partly: Bool = false
     ) {
         defer { publishAlpha(surface) }
         let bufferWidth = commit.bufferPixelSize.width
@@ -578,6 +564,17 @@ final class RouterSurfaceSceneDriver {
         // Stash the surface's own content extent (surface-local logical px) so the
         // router hit-test can bound a hit on this surface when it has no input region.
         let logicalSize = commit.logicalContentSize
+        /// The commit's damage where the surface shows at the size it drew.
+        func damage(at width: Double, _ height: Double) -> [GeometryRect]? {
+            guard partly, commit.damageIsComplete, abs(width - logicalSize.width) <= 0.5,
+                abs(height - logicalSize.height) <= 0.5
+            else { return nil }
+            return surfaceContentDamage(
+                surface: commit.surfaceDamage, buffer: commit.bufferDamage,
+                pixels: commit.bufferPixelSize, logical: logicalSize,
+                bufferScale: commit.bufferScale, bufferTransform: commit.bufferTransform,
+                viewportSource: commit.aux.viewportSource)
+        }
         surface.committedLogicalWidth = logicalSize.width
         surface.committedLogicalHeight = logicalSize.height
         // An X window's content is the size its surface committed. Nothing
@@ -600,7 +597,8 @@ final class RouterSurfaceSceneDriver {
                 clientSurfaceID: surface.renderClientSurfaceID,
                 sample: subsurfaceContentSample(
                     for: surface, bufferWidth: bufferWidth, bufferHeight: bufferHeight,
-                    logicalW: logicalW, logicalH: logicalH))
+                    logicalW: logicalW, logicalH: logicalH),
+                damage: damage(at: logicalW, logicalH))
             return
         }
         // An xdg popup composites under its parent window's popup layer at its
@@ -619,14 +617,18 @@ final class RouterSurfaceSceneDriver {
                 clientSurfaceID: surface.renderClientSurfaceID,
                 sample: subsurfaceContentSample(
                     for: surface, bufferWidth: bufferWidth, bufferHeight: bufferHeight,
-                    logicalW: logicalW, logicalH: logicalH))
+                    logicalW: logicalW, logicalH: logicalH),
+                damage: damage(at: logicalW, logicalH))
             return
         }
         // A zwlr layer surface is an independent, output-anchored window (panel /
         // wallpaper / overlay) at its arranged geometry and layer z-band.
         if let layerSurface = surface.role as? ZwlrLayerSurface {
             publishLayerSurfaceContent(
-                surface, layerSurface, bufferWidth: bufferWidth, bufferHeight: bufferHeight)
+                surface, layerSurface, bufferWidth: bufferWidth, bufferHeight: bufferHeight,
+                damage: damage(
+                    at: Double(layerSurface.configuredWidth),
+                    Double(layerSurface.configuredHeight)))
             return
         }
         // A session lock's surface is a window covering its output.
@@ -639,7 +641,7 @@ final class RouterSurfaceSceneDriver {
             surfaceID: surface.objectId,
             clientSurfaceID: surface.renderClientSurfaceID,
             sample: contentSample(for: surface),
-            damage: Self.contentDamage(rows: changedRows, commit: commit))
+            damage: damage(at: logicalSize.width, logicalSize.height))
     }
 
     private func publishAlpha(_ surface: WlSurface) {
@@ -657,7 +659,7 @@ final class RouterSurfaceSceneDriver {
     /// `applyLatch` publishes content before the role's `layerSurfaceMapped` fires).
     private func publishLayerSurfaceContent(
         _ surface: WlSurface, _ layerSurface: ZwlrLayerSurface,
-        bufferWidth: UInt32, bufferHeight: UInt32
+        bufferWidth: UInt32, bufferHeight: UInt32, damage: [GeometryRect]?
     ) {
         let wm = windowManager
         let windowID = wm.layerShellCreated(

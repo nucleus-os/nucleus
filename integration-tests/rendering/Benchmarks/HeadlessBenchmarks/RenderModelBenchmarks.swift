@@ -337,7 +337,7 @@ private func retainedTreeWorkload(layerCount: Int) -> BenchmarkWorkload {
             for id in 2...1_001 {
                 var update = LayerPropertyUpdate(nodeId: UInt64(id))
                 update.position = Point2D(x: Float(id), y: Float(id / 2))
-                update.contentDamage = RenderRect(x: 1, y: 2, w: 8, h: 9)
+                update.contentDamage = [RenderRect(x: 1, y: 2, w: 8, h: 9)]
                 updates.propertyUpdates.append(update)
             }
             guard case .success = store.ingest(updates) else {

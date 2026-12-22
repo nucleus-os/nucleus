@@ -205,7 +205,7 @@ import Testing
         let index = try requireValue(Self.surfaces.firstIndex(of: surface), "no such window")
         var update = LayerPropertyUpdate(nodeId: UInt64(index + 1))
         update.content = .external(ClientSurfaceID(raw: UInt32(surface)))
-        update.contentDamage = RenderRect(x: 0, y: 0, w: Float(Self.side), h: Float(Self.side))
+        update.contentDamage = [RenderRect(x: 0, y: 0, w: Float(Self.side), h: Float(Self.side))]
         var transaction = Transaction(contextId: compositorContextId)
         transaction.propertyUpdates = [update]
         try lane.scene.store.ingest(transaction).get()

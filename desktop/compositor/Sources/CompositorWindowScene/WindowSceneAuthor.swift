@@ -963,7 +963,7 @@ package final class WindowSceneAuthor {
     package func setContent(
         surfaceID: UInt64,
         content: LayerContent,
-        contentDamage: GeometryRect? = nil,
+        contentDamage: [GeometryRect]? = nil,
         contentSample: ContentSample? = nil
     ) throws {
         guard let context = contexts[surfaceID], let scene = scenes[surfaceID] else {

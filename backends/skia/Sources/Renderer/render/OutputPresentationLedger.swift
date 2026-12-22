@@ -61,7 +61,7 @@ struct OutputPresentationLedger {
                     damage[id, default: DamageState()].flags.structure = true
                 }
                 if next.flags.content {
-                    damage[id, default: DamageState()].markContent(next.localContentRect)
+                    damage[id, default: DamageState()].markContent(next.localContentRects)
                 }
             }
             // A stalled output keeps at most one rectangle per live

@@ -19,7 +19,7 @@ import Testing
             }
             var content = LayerPropertyUpdate(nodeId: 7)
             content.content = .external(ClientSurfaceID(raw: 41))
-            content.contentDamage = rect
+            content.contentDamage = rect.map { [$0] }
             transaction.propertyUpdates = [content]
             guard case .success = store.ingest(transaction) else {
                 Issue.record("The scene rejected a content update")
@@ -45,9 +45,7 @@ import Testing
         #expect(ledger.entries[1]?.damage[7]?.localContentRect == first)
         change(second)
         #expect(ledger.entries[2]?.damage[7]?.localContentRect == second)
-        #expect(
-            ledger.entries[1]?.damage[7]?.localContentRect == RenderRect(x: 10, y: 10, w: 60, h: 50)
-        )
+        #expect(ledger.entries[1]?.damage[7]?.localContentRects == [first, second])
         acknowledge(1)
         #expect(!ledger.everyOutputShows(store.revision))
         ledger.detach(2)
@@ -125,7 +123,7 @@ import Testing
             var transaction = Transaction(contextId: compositorContextId)
             var content = LayerPropertyUpdate(nodeId: 7)
             content.content = .external(ClientSurfaceID(raw: 41))
-            content.contentDamage = rect
+            content.contentDamage = [rect]
             transaction.propertyUpdates = [content]
             try store.ingest(transaction).get()
             ledger.publish(try #require(store.publish()))
@@ -144,7 +142,8 @@ import Testing
         offer()
         ledger.settle(binding, accepted: true)
 
-        try change(RenderRect(x: 10, y: 10, w: 10, h: 10))
+        let earlier = RenderRect(x: 10, y: 10, w: 10, h: 10)
+        try change(earlier)
         let offered = store.revision
         offer()
         #expect(ledger.entries[1]?.damage.isEmpty == true)
@@ -158,8 +157,8 @@ import Testing
         #expect(ledger.everyOutputShows(offered) == accepted)
         #expect(!ledger.everyOutputShows(store.revision))
         #expect(
-            ledger.entries[1]?.damage[7]?.localContentRect
-                == (accepted ? newer : RenderRect(x: 10, y: 10, w: 60, h: 50)))
+            ledger.entries[1]?.damage[7]?.localContentRects
+                == (accepted ? [newer] : [newer, earlier]))
         // The answer is given once.
         let settled = ledger.entries[1]
         ledger.settle(binding, accepted: true)
