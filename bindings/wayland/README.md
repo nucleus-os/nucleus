@@ -38,11 +38,12 @@ collider generate wayland
 ```
 
 It writes the generator's tree into the checkout, removing files it no longer
-generates, and `wayland.generated-check` then accepts it. The generator runs on
-the Linux role; a Mac fetches the tree CI built for the same inputs.
+generates, and `wayland.generated-check` then accepts it. It runs on Linux and on
+a Mac, and both write the same files.
 
-`SwiftWaylandGen` is its own package, [`generator`](generator): building it resolves only
-swift-syntax, never Nucleus's modules or system libraries. Its tests run there too.
+`SwiftWaylandGen` is its own package, [`generator`](generator). Collider stages it beside the
+swift-syntax revision its task pins, so building it reads no network, none of Nucleus's modules
+and no system libraries. Its tests run there too.
 
 ## Consumers
 

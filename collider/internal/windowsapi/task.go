@@ -14,7 +14,6 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/acquire"
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
-	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
@@ -150,7 +149,6 @@ func Outputs() []string {
 func Generate(name string) task.Task {
 	return task.Task{
 		Name:    name,
-		Role:    role.Linux,
 		Recipe:  recipe,
 		Outputs: []string{"tree"},
 		Inputs: func(context.Context, *task.Env) (identity.Inputs, error) {

@@ -86,6 +86,7 @@ var scopes = map[string]task.Scope{
 	"package.swift-argument-parser": everyTarget,
 	"package.swift-binary-parsing":  everyTarget,
 	"package.swift-collections":     everyTarget,
+	"package.swift-syntax":          everyTarget,
 	"package.swift-system":          everyTarget,
 	// Each slice and package is one target's, wherever its portable
 	// assembly runs.

@@ -64,8 +64,8 @@ and function pointer types still use the C importer for ABI fidelity.
 ## Generation and build cost
 
 Use [Collider generation](../collider/collider-architecture.md#generated-sources).
-The macOS role owns `collider generate vulkan`. Reproduce the committed
-tree twice from independent clean outputs. Check removal as well as
+`collider generate vulkan` runs on Linux and on a Mac. Reproduce the
+committed tree on each from a clean output. Check removal as well as
 addition of declarations. Exercise the generated-source check with stale
 output. Keep generated declarations free of host paths and timestamps.
 

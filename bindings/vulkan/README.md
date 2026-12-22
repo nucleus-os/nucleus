@@ -61,7 +61,7 @@ of other commands explicit at the call site.
 
 The generated `Sources/Vulkan/Vulkan.swift` is committed. Update the
 vendored headers, `third-party/vk.xml` and `third-party/VULKAN_HEADERS_VERSION`
-together. Regenerate on the macOS build role.
+together. Regenerate on either a Mac or Linux.
 
 ```sh
 collider generate vulkan

@@ -1311,9 +1311,13 @@ and Wayland bindings and the swift-cxx-interop skill's references. Each
 generator's generated-source check fails while the committed files differ
 from its tree, and `collider generate NAME` writes the tree into the
 checkout: it makes the committed files under the generator's roots exactly
-the tree and leaves untracked files alone. A host fetches the tree of a
-generator another role owns, so `collider generate wayland` on a Mac
-writes the Linux role's tree. The Collider skill renders from Collider's own command tree, so it
+the tree and leaves untracked files alone. Generators are portable: they
+belong to no role, and either host produces the same bytes under the same
+key. One that runs the Swift toolchain uses its host's pinned one and keys
+on both hosts' ([`hostswift`](../../collider/internal/hostswift/hostswift.go)).
+The Direct3D 12 shaders are the exception. Only Microsoft's DXC signs the
+DXIL, and it ships for Linux and Windows alone, so the Linux role compiles
+them and a Mac fetches their tree. The Collider skill renders from Collider's own command tree, so it
 is no task: `collider generate collider-skill` writes it, and a Go test fails
 while it differs. The swift-cxx-interop skill renders from a pinned commit
 of `swiftlang/swift-org-website`, and updating it moves the pin. No check

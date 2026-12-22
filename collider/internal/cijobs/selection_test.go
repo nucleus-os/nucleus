@@ -445,7 +445,7 @@ func TestEachSuspensionOfTheCatalogKeepsTheOtherTargetsChecks(t *testing.T) {
 			gone: func(d task.Task) bool {
 				return strings.HasSuffix(d.Name, ".macos-arm64") && strings.HasPrefix(d.Name, "test.")
 			},
-			runners: []string{"ubuntu-26.04", "windows-2025-vs2026", "xcode-27"},
+			runners: []string{"ubuntu-26.04", "windows-2025-vs2026"},
 		},
 		{
 			entry:   Suspension{Target: catalog.AndroidTarget},

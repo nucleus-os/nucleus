@@ -14,49 +14,49 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
-// One verified release supplies the client protocol scanner and the
-// independent current-library test lane. Applications use the system client.
+// One verified release supplies the client protocol scanner's sources and
+// the independent current-library test lane. Applications use the system
+// client.
 const (
 	currentVersion = "1.26.0"
 	currentSHA256  = "64176eaa46e4969903e286f8e5ef8331affc17fdf03ac9b58381d2b23162b7a3"
 )
 
 // Baseline exercises the supported distribution ABI even on hosts that
-// already provide a newer client. Only Current publishes a scanner.
+// already provide a newer client.
 func Baseline(name string) task.Task {
-	return buildRelease(name, "1.24.0", "82892487a01ad67b334eca83b54317a7c86a03a89cfadacfef5211f11a5d0536", false)
+	return buildRelease(name, "1.24.0", "82892487a01ad67b334eca83b54317a7c86a03a89cfadacfef5211f11a5d0536")
 }
 
 // SurfaceRelease covers the first per-commit release protocol, before
 // registry withdrawal acknowledgements were introduced.
 func SurfaceRelease(name string) task.Task {
-	return buildRelease(name, "1.25.0", "c065f040afdff3177680600f249727e41a1afc22fccf27222f15f5306faa1f03", false)
+	return buildRelease(name, "1.25.0", "c065f040afdff3177680600f249727e41a1afc22fccf27222f15f5306faa1f03")
 }
 
 func Current(name string) task.Task {
-	return buildRelease(name, currentVersion, currentSHA256, true)
+	return buildRelease(name, currentVersion, currentSHA256)
 }
 
-func buildRelease(name, version, checksum string, publishScanner bool) task.Task {
-	outputs := []string{"tree"}
-	if publishScanner {
-		outputs = append(outputs, "scanner")
-	}
+func releaseURL(version string) string {
+	return "https://gitlab.freedesktop.org/wayland/wayland/-/releases/" + version + "/downloads/wayland-" + version + ".tar.xz"
+}
+
+func buildRelease(name, version, checksum string) task.Task {
 	// The release builds with the distribution's Clang against its expat
 	// and libffi, under Meson and Ninja.
 	return linuxroot.System.Reads(task.Task{
 		Name:    name,
 		Role:    role.Linux,
 		Recipe:  recipe,
-		Outputs: outputs,
+		Outputs: []string{"tree"},
 		Inputs: func(context.Context, *task.Env) (identity.Inputs, error) {
 			return identity.Inputs{Arguments: []string{version, checksum}}, nil
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
 			release := "wayland-" + version
 			download := filepath.Join(directory, release+".tar.xz")
-			url := "https://gitlab.freedesktop.org/wayland/wayland/-/releases/" + version + "/downloads/" + release + ".tar.xz"
-			if err := acquire.Download(ctx, url, checksum, download); err != nil {
+			if err := acquire.Download(ctx, releaseURL(version), checksum, download); err != nil {
 				return nil, err
 			}
 			// The cursor library compiles its prefix in. Configure for the
@@ -84,12 +84,6 @@ func buildRelease(name, version, checksum string, publishScanner bool) task.Task
 				return nil, err
 			}
 			products := map[string]string{"tree": filepath.Join(directory, "tree.tar")}
-			if publishScanner {
-				products["scanner"] = filepath.Join(directory, "wayland-scanner")
-				if err := os.Rename(filepath.Join(prefix, "bin", "wayland-scanner"), products["scanner"]); err != nil {
-					return nil, err
-				}
-			}
 			// Only the libraries load in place of the system's.
 			for _, unused := range []string{"bin", "include", "share", filepath.Join("lib", "pkgconfig")} {
 				if err := os.RemoveAll(filepath.Join(prefix, unused)); err != nil {

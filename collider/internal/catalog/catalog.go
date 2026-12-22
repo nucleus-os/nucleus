@@ -63,10 +63,10 @@ import (
 
 // Generators are the generators whose trees the checkout commits.
 var Generators = []generated.Generator{
-	{Name: "vulkan", Producer: "vulkan.generate", Role: role.MacOS, Roots: []string{vulkan.Bindings}},
-	{Name: "wayland", Producer: "wayland.generate", Role: role.Linux, Roots: wayland.Roots},
+	{Name: "vulkan", Producer: "vulkan.generate", Roots: []string{vulkan.Bindings}},
+	{Name: "wayland", Producer: "wayland.generate", Roots: wayland.Roots},
 	{Name: "swift-cxx-interop", Producer: "swift-cxx-interop.generate", Roots: []string{cxxinterop.Root}},
-	{Name: "windows", Producer: "windows.generate", Role: role.Linux, Roots: windowsapi.Outputs()},
+	{Name: "windows", Producer: "windows.generate", Roots: windowsapi.Outputs()},
 	{Name: "d3d12-shaders", Producer: "d3d12-shaders.generate", Role: role.Linux, Roots: []string{dxil.Scenes.Output}},
 }
 
@@ -305,7 +305,8 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 		wayland.Baseline("wayland.libwayland-baseline"),
 		wayland.SurfaceRelease("wayland.libwayland-1.25"),
 		wayland.Current("wayland.libwayland-current"),
-		wayland.Generate("wayland.generate", "wayland.libwayland-current"),
+		wayland.Syntax(),
+		wayland.Generate("wayland.generate"),
 		Generators[1].Check(),
 		wayland.GeneratorTests("test.wayland-generator.linux-x86_64"),
 		winfixture.Task(),

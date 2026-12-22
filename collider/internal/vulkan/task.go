@@ -8,10 +8,8 @@ import (
 	"path/filepath"
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
+	"github.com/nucleus-os/nucleus/collider/internal/hostswift"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
-	"github.com/nucleus-os/nucleus/collider/internal/macroot"
-	"github.com/nucleus-os/nucleus/collider/internal/process"
-	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
@@ -28,15 +26,13 @@ const (
 )
 
 // Generate compiles the generator, runs it over the registry, and formats the
-// result under the repository's formatting contract. Its tree holds the
-// bindings at their checkout path.
+// result under the repository's formatting contract, on whichever host runs
+// it. Its tree holds the bindings at their checkout path.
 func Generate(name string) task.Task {
-	return task.Task{
+	return hostswift.Reads(task.Task{
 		Name:    name,
-		Role:    role.MacOS,
 		Recipe:  recipe,
 		Outputs: []string{"tree"},
-		Tools:   []string{"swift"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			sources, err := identity.GitSources(ctx, env.Workspace, []string{generator, registry, headers, version, format})
 			return identity.Inputs{Sources: sources}, err
@@ -52,50 +48,33 @@ func Generate(name string) task.Task {
 			if err := os.MkdirAll(filepath.Dir(bindings), 0755); err != nil {
 				return nil, err
 			}
-			// The role's compiler and formatter run by path under a profile
-			// that shows the checkout to read, and so does the generator
-			// they build.
-			xcode, err := macroot.Role(env.Baseline.MacOS.Xcode)
+			toolchain, err := hostswift.Open(ctx, env, directory)
 			if err != nil {
 				return nil, err
 			}
-			root, variables, err := xcode.Action(directory)
-			if err != nil {
-				return nil, err
-			}
-			root.Read(env.Workspace)
-			swiftc, err := xcode.Tool("swiftc")
-			if err != nil {
-				return nil, err
-			}
-			formatter, err := xcode.Tool("swift-format")
-			if err != nil {
-				return nil, err
-			}
-			command := func(path string, args ...string) process.Command {
-				return process.Command{Path: path, Args: args, Dir: env.Workspace, Env: variables, Isolated: true, Root: root}
-			}
-			compile := []string{
-				"-O", "-module-name", "VulkanGen", "-sdk", xcode.SDK,
+			compile, err := toolchain.Command(env.Workspace, "swiftc", append([]string{
+				"-O", "-module-name", "VulkanGen",
 				"-module-cache-path", filepath.Join(directory, "module-cache"), "-o", executable,
+			}, sources...)...)
+			if err != nil {
+				return nil, err
+			}
+			formatted, err := toolchain.Command(env.Workspace, "swift-format",
+				"format", "--in-place", "--configuration", filepath.Join(env.Workspace, format), bindings)
+			if err != nil {
+				return nil, err
 			}
 			err = env.Execute(ctx, []task.Action{
-				{
-					Name:    name + ".compile",
-					Command: command(swiftc, append(compile, sources...)...),
-				},
+				{Name: name + ".compile", Command: compile},
 				{
 					Name: name + ".fixtures", After: []string{name + ".compile"},
-					Command: command(executable, "--check", directory),
+					Command: toolchain.Run(env.Workspace, executable, "--check", directory),
 				},
 				{
 					Name: name + ".bindings", After: []string{name + ".fixtures"},
-					Command: command(executable, registry, bindings, version, filepath.Join(headers, "vulkan_core.h")),
+					Command: toolchain.Run(env.Workspace, executable, registry, bindings, version, filepath.Join(headers, "vulkan_core.h")),
 				},
-				{
-					Name: name + ".format", After: []string{name + ".bindings"},
-					Command: command(formatter, "format", "--in-place", "--configuration", filepath.Join(env.Workspace, format), bindings),
-				},
+				{Name: name + ".format", After: []string{name + ".bindings"}, Command: formatted},
 			})
 			if err != nil {
 				return nil, err
@@ -103,5 +82,5 @@ func Generate(name string) task.Task {
 			tree := filepath.Join(directory, "tree")
 			return map[string]string{"tree": tree}, archive.Write(stage, tree)
 		},
-	}
+	})
 }

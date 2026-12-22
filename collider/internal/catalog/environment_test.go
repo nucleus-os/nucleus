@@ -38,8 +38,11 @@ func checkEnvironment(t *testing.T, baseline explain.Set) {
 			}
 		}
 		slices.Sort(trees)
-		if len(trees) > 0 && task.Role != role.Linux {
-			t.Errorf("%s reads %v and is not a task of the Linux role", task.Name, trees)
+		// A portable task that runs the Swift toolchain runs on either
+		// host, so its key names both hosts' toolchains.
+		portable := task.Role == "" && inputs.Tools["xcode"] == declared.MacOS.Xcode
+		if len(trees) > 0 && task.Role != role.Linux && !portable {
+			t.Errorf("%s reads %v and is neither a task of the Linux role nor keyed on both hosts' toolchains", task.Name, trees)
 		}
 		if task.Role == role.MacOS {
 			// A Mac's key names the declared system and Xcode and nothing

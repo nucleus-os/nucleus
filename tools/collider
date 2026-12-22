@@ -62,8 +62,10 @@ link="$bin_dir/collider.link"
 mkdir -p "$bin_dir"
 CGO_ENABLED=0 GOMAXPROCS="${GOMAXPROCS:-8}" "$go_command" -C "$module" build -mod=readonly -buildvcs=false -p 8 -o "$link" ./cmd/collider
 if [[ ! -x "$bin" || ! "$link" -ef "$bin_dir/collider.cloned" ]]; then
-  cp -c "$link" "$bin.next" 2>/dev/null || cp --reflink=auto "$link" "$bin.next"
-  mv -f "$bin.next" "$bin"
+  # Launches started together each place a clone of their own.
+  next="$bin.next.$$"
+  cp -c "$link" "$next" 2>/dev/null || cp --reflink=auto "$link" "$next"
+  mv -f "$next" "$bin"
   ln -f "$link" "$bin_dir/collider.cloned"
 fi
 export NUCLEUS_WORKSPACE_ROOT="$root"

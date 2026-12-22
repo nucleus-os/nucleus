@@ -2,8 +2,8 @@
 //
 // The Wayland binding generator: it reads the vendored protocol XML and
 // writes the committed Swift and C sources Nucleus's Wayland frameworks
-// compile. Collider builds it as its own package, which resolves only
-// swift-syntax.
+// compile. Collider builds it as its own package, staged beside the
+// swift-syntax revision its task pins.
 
 import PackageDescription
 
@@ -18,7 +18,7 @@ let package = Package(
     platforms: [.macOS("27")],
     products: [.executable(name: "SwiftWaylandGen", targets: ["SwiftWaylandGen"])],
     dependencies: [
-        .package(url: "https://github.com/swiftlang/swift-syntax.git", exact: "604.0.0")
+        .package(path: "../swift-syntax")
     ],
     targets: [
         .target(name: "WaylandProtocolModel", swiftSettings: uniformSwiftSettings),

@@ -1483,7 +1483,8 @@ func (p *planner) inputs(ctx context.Context, t task.Task, env *task.Env) (ident
 	case role.Windows:
 		tools["system"] = baseline.Windows.System
 	case "":
-		// A portable task is Go over its inputs: it reads no system.
+		// A portable task reads no system. One that runs the Swift
+		// toolchain names both hosts' in its inputs (internal/hostswift).
 		if len(t.Tools) > 0 {
 			return inputs, fmt.Errorf("a task without a role reads no tools, but declares %v", t.Tools)
 		}
