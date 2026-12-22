@@ -95,7 +95,9 @@ knows no view, so the UI, the renderer and tests run the same code.
 - **Steps** from a wheel, a page or `setContentOffset(_:animated:)` ease to
   a target. A new step moves the target and keeps the velocity.
 
-**Touch matches `UIScrollView`.** Apple's reference names the deceleration
+**Scrolling feels identical to Apple's.** Touch matches `UIScrollView`, and
+trackpads and wheels match `NSScrollView`, on every host. Where Nucleus moves
+differently today, Apple's motion replaces it. Apple's reference names the deceleration
 rates and publishes no overscroll curve. Record the offset against time from
 a real `UIScrollView` for slow and long pulls, releases, flings into an edge
 and catches, at several viewport sizes. Fit the engine to the recordings and
@@ -229,8 +231,9 @@ in `ScrollView`.
 **Gate.** Deterministic tests cover a fling into an edge, a drag past one, a
 catch in mid-bounce, a step during a glide, snapping and content that
 changes size. Evaluation at any set of times gives the same path. Overscroll,
-bounce and deceleration stay within one point of the recorded
-`UIScrollView` offsets at every sample. The user accepts the feel on
+bounce, deceleration, catches and the end of a glide stay within one point of
+the recorded `UIScrollView` and `NSScrollView` offsets at every sample, once
+aligned to the recording's frames. The user accepts the feel on
 touch, a trackpad and a wheel before it reaches `main`.
 
 ## Phase 4 — Move the offset to a session
