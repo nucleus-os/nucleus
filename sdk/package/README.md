@@ -12,15 +12,14 @@ tags; `main` holds the newest. Changes go to the Nucleus repository, not here.
 Use the [latest version](https://github.com/nucleus-os/nucleus-sdk/releases/latest):
 
 ```swift
-.package(url: "https://github.com/nucleus-os/nucleus-sdk", .upToNextMinor(from: "<latest version>"))
+.package(url: "https://github.com/nucleus-os/nucleus-sdk", exact: "<latest version>")
 ```
 
-`swift package update` then takes only versions that keep the API you build
-against. A version that removes or changes public API raises the middle
-number, and you move to it by changing the requirement. Its
+Any version before 0.1 may remove or change public API, so name the one you
+build against and move to another by changing the requirement. Its
 [release](https://github.com/nucleus-os/nucleus-sdk/releases) lists what
-it breaks and what else changed. `from:` would accept every version below 1.0,
-the breaking ones included.
+it breaks and what else changed. `from:` and `.upToNextMinor(from:)` would
+accept breaking versions.
 
 Build and distribute the app with the runtime from the same resolved SDK.
 The package does not check the version of a separately installed runtime.

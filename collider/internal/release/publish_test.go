@@ -212,34 +212,35 @@ func TestPublication(t *testing.T) {
 		t.Fatal("a release compared with another version advanced the remote")
 	}
 	compared(`{"follows": "0.0.1", "breaks": ["class Spacer has been removed"], "commits": []}`)
+	// Before 0.1 a release that breaks the API advances the patch.
 	// A publication that stops after its tag is completed by the next,
 	// under the same version: the tree is exposed once.
 	refuse("refs/heads/gh-pages")
-	publish("", "published 0.1.0", false)
-	if git("show", "0.1.0:Package.swift") != manifest("second", "0.1.0") {
+	publish("", "published 0.0.2", false)
+	if git("show", "0.0.2:Package.swift") != manifest("second", "0.0.2") {
 		t.Fatal("version did not advance")
 	}
 	accept()
 	interrupted := git("for-each-ref", "refs/tags", "refs/heads/main")
-	completed, _ := publish("", "unchanged since 0.1.0", true)
-	exposes(completed, "0.1.0")
+	completed, _ := publish("", "unchanged since 0.0.2", true)
+	exposes(completed, "0.0.2")
 	if git("for-each-ref", "refs/tags", "refs/heads/main") != interrupted {
 		t.Fatal("completing an interrupted publication published again")
 	}
 	const broke = "Breaks 0.0.1:\n\n- class Spacer has been removed\n"
-	if message := git("cat-file", "-p", "refs/tags/0.1.0"); !strings.Contains(message, broke) {
+	if message := git("cat-file", "-p", "refs/tags/0.0.2"); !strings.Contains(message, broke) {
 		t.Fatalf("the version does not list what it breaks:\n%s", message)
 	}
-	// A release that breaks nothing advances the patch alone. A file or a
+	// A compatible release advances the patch too. A file or a
 	// directory it no longer carries leaves the version, and stays in the
 	// versions before it.
 	write("stage/package/Sources/Layout/Grid.swift", "grid")
 	write("stage/package/Sources/Layout.swift", "layout")
-	compared(`{"follows": "0.1.0", "breaks": [], "commits": [{"revision": "` + strings.Repeat("b", 40) + `", "title": "Add a grid"}]}`)
-	added, _ := publish("", "published 0.1.1", true)
-	exposes(added, "0.1.1")
-	const changed = "Changes since 0.1.0:\n\n- Add a grid (nucleus-os/nucleus@bbbbbbbbbbbb)\n"
-	if message := git("cat-file", "-p", "refs/tags/0.1.1"); strings.Contains(message, "Breaks") || !strings.Contains(message, changed) {
+	compared(`{"follows": "0.0.2", "breaks": [], "commits": [{"revision": "` + strings.Repeat("b", 40) + `", "title": "Add a grid"}]}`)
+	added, _ := publish("", "published 0.0.3", true)
+	exposes(added, "0.0.3")
+	const changed = "Changes since 0.0.2:\n\n- Add a grid (nucleus-os/nucleus@bbbbbbbbbbbb)\n"
+	if message := git("cat-file", "-p", "refs/tags/0.0.3"); strings.Contains(message, "Breaks") || !strings.Contains(message, changed) {
 		t.Fatalf("a compatible version does not list its changes alone:\n%s", message)
 	}
 	for _, path := range []string{"Sources/Layout", ".hidden"} {
@@ -252,22 +253,32 @@ func TestPublication(t *testing.T) {
 		t.Fatal(err)
 	}
 	write("stage/"+RecordFile, string(data))
-	compared(`{"follows": "0.1.1", "breaks": [], "commits": []}`)
-	removed, _ := publish("", "published 0.1.2", true)
-	exposes(removed, "0.1.2")
-	if files := git("ls-tree", "-r", "--name-only", "0.1.2"); files != "Package.swift\nSources/Layout.swift" {
+	compared(`{"follows": "0.0.3", "breaks": [], "commits": []}`)
+	removed, _ := publish("", "published 0.0.4", true)
+	exposes(removed, "0.0.4")
+	if files := git("ls-tree", "-r", "--name-only", "0.0.4"); files != "Package.swift\nSources/Layout.swift" {
 		t.Fatalf("the version still carries what its package removed:\n%s", files)
 	}
-	if git("show", "0.1.1:Sources/Layout/Grid.swift") != "grid" {
+	if git("show", "0.0.3:Sources/Layout/Grid.swift") != "grid" {
 		t.Fatal("a removal changed an earlier version")
 	}
-	// Versions are ordered by number: 0.1.10 follows 0.1.9.
-	git("update-ref", "refs/tags/0.1.9", git("rev-parse", "0.1.1^{commit}"))
-	git("update-ref", "refs/tags/0.1.10", git("rev-parse", "0.1.1^{commit}"))
-	compared(`{"follows": "0.1.10", "breaks": ["class Layout has been removed"], "commits": []}`)
-	next, _ := publish("", "published 0.2.0", true)
-	exposes(next, "0.2.0")
-	for _, tag := range []string{"0.0.1", "0.1.0", "0.1.1", "0.1.2", "0.2.0"} {
+	// Versions are ordered by number: 0.0.10 follows 0.0.9.
+	older := git("rev-parse", "0.0.3^{commit}")
+	git("update-ref", "refs/tags/0.0.9", older)
+	git("update-ref", "refs/tags/0.0.10", older)
+	compared(`{"follows": "0.0.10", "breaks": ["class Layout has been removed"], "commits": []}`)
+	next, _ := publish("", "published 0.0.11", true)
+	exposes(next, "0.0.11")
+	// From 0.1 on a break advances the minor, and nothing else does.
+	git("update-ref", "refs/tags/0.1.0", older)
+	compared(`{"follows": "0.1.0", "breaks": [], "commits": []}`)
+	compatible, _ := publish("", "published 0.1.1", true)
+	exposes(compatible, "0.1.1")
+	git("update-ref", "refs/tags/0.1.2", older)
+	compared(`{"follows": "0.1.2", "breaks": ["class Layout has been removed"], "commits": []}`)
+	breaking, _ := publish("", "published 0.2.0", true)
+	exposes(breaking, "0.2.0")
+	for _, tag := range []string{"0.0.3", "0.0.4", "0.0.11", "0.1.1", "0.2.0"} {
 		if git("show", "gh-pages:"+tag+"/documentation/index.html") != "/"+tag+"/" {
 			t.Fatal("bad site", tag)
 		}
@@ -355,6 +366,28 @@ else:
 		t.Errorf("a public release is published again by:\n%s", repeated)
 	}
 	released("publish", "", false)
+}
+
+// An application that follows a version's notes takes no version that may
+// break it: before 0.1 any may.
+func TestNotesRequireCompatibleVersions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Linux delivers the SDK")
+	}
+	const render = `import importlib.util, sys
+spec = importlib.util.spec_from_file_location("publisher", sys.argv[1])
+publisher = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(publisher)
+print(publisher.release_notes({"repository": "nucleus-os/nucleus-sdk"}, sys.argv[2], ""))`
+	for version, want := range map[string]string{
+		"0.0.2": `nucleus-sdk", exact: "0.0.2")`,
+		"0.1.0": `nucleus-sdk", .upToNextMinor(from: "0.1.0"))`,
+	} {
+		output, err := exec.CommandContext(t.Context(), "python3", "-I", "-c", render, "../../../tools/publish-nucleus-sdk.py", version).CombinedOutput()
+		if err != nil || !strings.Contains(string(output), want) {
+			t.Errorf("the notes of %s lack %s: %v\n%s", version, want, err, output)
+		}
+	}
 }
 
 // A release's download answers 404 for a moment after the release is

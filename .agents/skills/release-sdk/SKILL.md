@@ -25,11 +25,13 @@ Run these in an up-to-date checkout of `main`. `FILE` is a temporary path.
    hosted run. Wait for a run in progress, and fix a failed one first. A
    Markdown-only push has no run, so the revision before it is right.
 3. `collider ci changes FILE` lists what the release breaks and its commits
-   since the last version. Any break makes it `0.N+1.0`, and none makes it
-   `0.N.P+1`. Nobody chooses the number.
+   since the last version. Before 0.1 the next version is `0.0.P+1`,
+   whatever it breaks. From 0.1 on any break makes it `0.N+1.0`, and none
+   makes it `0.N.P+1`. Nobody chooses the number.
 
-Tell the user the revision, the number and the breaks. A break nobody
-intended is a reason to stop.
+Tell the user the revision, the number and the breaks. Before 0.1 a break
+holds nothing up. From 0.1 on one nobody intended is a reason to stop.
+Starting 0.1 is the user's decision and a change to the publisher.
 
 ## Release
 

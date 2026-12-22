@@ -23,8 +23,9 @@ until everything is in place:
    publishes no version: the latest is the release's.
 2. Otherwise the version is numbered from `--changes`, which names what
    `collider ci changes` found the release to change of the newest version:
-   `0.N+1.0` when it breaks anything and `0.N.P+1` when it does not. A
-   comparison made with any other version publishes nothing.
+   always `0.0.P+1` until 0.1, then `0.N+1.0` when it breaks anything and
+   `0.N.P+1` when it does not. A comparison made with any other version
+   publishes nothing.
 3. A draft release takes the notes and every asset. No consumer sees a draft,
    and one that an interrupted publication left is replaced.
 4. The commit on `main` and the annotated version tag are pushed as one
@@ -116,11 +117,17 @@ def latest_version(tags):
 
 
 def next_version(latest, breaks):
-    """Numbers the version after `latest`: a new minor when it breaks anything."""
+    """Numbers the version after `latest`: from 0.1 on, a new minor when it breaks anything."""
     if latest is None:
         return "0.0.1"
     minor, patch = version_key(latest)
-    return f"0.{minor + 1}.0" if breaks else f"0.{minor}.{patch + 1}"
+    return f"0.{minor + 1}.0" if breaks and minor else f"0.{minor}.{patch + 1}"
+
+
+def requirement(version):
+    """The SwiftPM requirement that takes no version that may break `version`'s API."""
+    minor, _ = version_key(version)
+    return f'.upToNextMinor(from: "{version}")' if minor else f'exact: "{version}"'
 
 
 def load_changes(path, latest):
@@ -159,7 +166,7 @@ def release_notes(record, version, message):
 
     body = re.sub(r"`[^`\n]*`|(?<!\w)@[\w.]+|[<*_]", literal, message.partition("\n\n")[2])
     url = f"https://github.com/{record['repository']}"
-    return (f"```swift\n.package(url: \"{url}\", .upToNextMinor(from: \"{version}\"))\n```\n\n{body}\n\n"
+    return (f"```swift\n.package(url: \"{url}\", {requirement(version)})\n```\n\n{body}\n\n"
             "SwiftPM downloads the binaries an application needs from this release.\n")
 
 

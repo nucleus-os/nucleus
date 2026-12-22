@@ -64,7 +64,7 @@ let package = Package(
     name: "MyApp",
     platforms: [.macOS("27")],
     dependencies: [
-        .package(url: "https://github.com/nucleus-os/nucleus-sdk", .upToNextMinor(from: "<latest version>"))
+        .package(url: "https://github.com/nucleus-os/nucleus-sdk", exact: "<latest version>")
     ],
     targets: [
         .executableTarget(
@@ -94,12 +94,10 @@ let package = Package(
 - On Linux, `App.main()` opens Wayland windows through any compositor with xdg-shell, viewporter,
   and fractional-scale support; the window renders with Vulkan at the compositor's preferred
   scale. Input, text input, the clipboard, and external images on Linux are still to come.
-- Depend with `.upToNextMinor(from:)`. A version that removes or changes public API raises the middle
-  number, `0.N.P` to `0.N+1.0`, and one that does not raises the last. `swift package update` then
-  takes compatible versions alone. `from:` accepts every version below 1.0, the breaking ones
-  included, and `exact:` takes no update at all.
-- To move to a version that breaks the API, read what it breaks in its release notes and in those of
-  each breaking version between, change the requirement, then fix the code:
+- Depend with `exact:`. Any version before 0.1 may remove or change public API, and `from:` and
+  `.upToNextMinor(from:)` would accept it on `swift package update`.
+- To move to a newer version, read what it breaks in its release notes and in those of each version
+  between, change the requirement, then fix the code:
   `gh release view <version> --repo nucleus-os/nucleus-sdk`.
 - On Linux `swift build -c release --static-swift-stdlib -Xswiftc -use-ld=lld` links the Swift
   runtime in as well, so the program runs without a Swift installation. Without LLD that link fails

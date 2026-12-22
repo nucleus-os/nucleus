@@ -313,7 +313,7 @@ and from `collider ci versions`:
 | --- | --- |
 | A push changes the SDK | The run qualifies `sdk.release` and starts no delivery. No version appears. |
 | A delivery is started and the newest qualified release is new | `candidate` passes on both roles while nothing is public, on macOS after the preceding version's executables ran beside the candidate. `publish-sdk` pushes exactly one version. `sdk-publication` resolves the version at the publisher's commit, then records the promotion and the publication. `tag` puts `sdk-VERSION` on the revision. |
-| The release removes or changes public API of the newest version | `collider ci changes` lists each break on the Linux candidate. The version is `0.N+1.0`, and its commit, tag and GitHub release list the same breaks. |
+| The release removes or changes public API of the newest version | `collider ci changes` lists each break on the Linux candidate. The version is `0.0.P+1` before 0.1 and `0.N+1.0` from then on, and its commit, tag and GitHub release list the same breaks. |
 | A version is published | Exactly one GitHub release appears, under its tag. It carries every platform's binaries, which the manifest downloads from it, and lists the commits since the version before. |
 | The release only adds API or changes implementation | The comparison lists nothing and the version is `0.N.P+1`. |
 | The comparison was made with another version than the newest | `publish-sdk` fails naming both and publishes nothing. |

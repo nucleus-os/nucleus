@@ -49,8 +49,8 @@ func changesCommand() *cobra.Command {
 			"removed module or a platform no longer supported, and a break of one " +
 			"platform alone names it. Each package carries the API and ABI measured of " +
 			"its own build for every platform, and one toolchain compares them all. An " +
-			"addition breaks nothing. The publisher advances the minor version for a " +
-			"release that breaks anything and the patch version for one that does not, " +
+			"addition breaks nothing. The publisher advances the patch version, or from " +
+			"0.1 on the minor version for a release that breaks anything, " +
 			"and writes the version's notes from the result. The checkout must hold the " +
 			"history back to the revision the newest version was made from. This runs " +
 			"the pinned toolchain of the Linux role, assembling it first when the " +

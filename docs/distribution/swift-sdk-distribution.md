@@ -174,11 +174,13 @@ the release. Current delivery does not yet publish these outputs.
   or directory the package no longer carries leaves the repository with it
   and stays in the versions before. The tag's message names the monorepo
   revision and the release digest.
-- The number says whether a version is safe to take. A release that breaks
-  the version it follows becomes `0.N+1.0`, and any other `0.N.P+1`. The
-  commit and the tag list each break. Applications require
-  `.upToNextMinor(from:)`, which SwiftPM holds below the next break. Before 1.0
-  a release may break anything, and its number always says so.
+- Every release before 0.1 is `0.0.P+1` and may break anything, so
+  applications require `exact:`. When 0.1 starts is a product decision, made
+  in the publisher. From then on the number says whether a version is safe to
+  take: a release that breaks the version it follows becomes `0.N+1.0`, and
+  any other `0.N.P+1`. Applications then require `.upToNextMinor(from:)`,
+  which SwiftPM holds below the next break. The commit and the tag list each
+  break of every version.
 - Breaks are found, never declared. Each package carries in `abi/` the API and
   ABI `sdk.surface` measured of its own build. `collider ci changes` compares
   them with the newest public version's for every platform: a removed or

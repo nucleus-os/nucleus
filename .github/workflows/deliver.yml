@@ -132,9 +132,9 @@ jobs:
   # role. This job alone writes to the SDK repository: it holds that
   # repository's token and no store credentials, runs no build, and receives
   # the release as its qualification named it. What the candidate's comparison
-  # found decides whether the minor or the patch version advances. A tree the
-  # latest version already exposes publishes none, and its version is this
-  # release's.
+  # found decides, from 0.1 on, whether the minor or the patch version
+  # advances. A tree the latest version already exposes publishes none, and
+  # its version is this release's.
   publish-sdk:
     needs: [select, candidate]
     runs-on: ubuntu-26.04
