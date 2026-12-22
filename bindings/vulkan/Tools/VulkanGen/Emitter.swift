@@ -209,6 +209,7 @@ final class Emitter {
                 "    @unsafe package mutating func linkFeature(_ next: UnsafeMutableRawPointer?) {\n"
             out += "        unsafe pNext = next\n    }\n}\n"
         }
+        renderEncoding()
         // Vulkan is reached only on Linux and Android, and a build for another
         // platform that still plans it must neither compile nor link it.
         out += "#endif\n"
@@ -345,7 +346,7 @@ final class Emitter {
 
     private enum DispatchLevel { case base, instance, device }
 
-    private func signature(_ start: String) -> Signature {
+    func signature(_ start: String) -> Signature {
         var name = start
         var seen = Set<String>()
         while seen.insert(name).inserted {
@@ -488,7 +489,7 @@ final class Emitter {
 
     // --- naming -------------------------------------------------------------
 
-    private func typeName(_ vkName: String) -> String {
+    func typeName(_ vkName: String) -> String {
         sanitize(Array(trimVkNamespace(bytes(vkName))))
     }
 

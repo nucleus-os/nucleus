@@ -154,15 +154,17 @@ import VulkanC
         if syncFiles {
             let renderSync = try requireValue(
                 DrmRenderSync(device: gpu.device), "could not create a render semaphore")
-            var signal: VkSemaphore? = unsafe renderSync.semaphore.handle.raw
-            let submitted = withUnsafePointer(to: &signal) { signalPointer in
-                var info = unsafe VkSubmitInfo()
-                unsafe info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO
-                unsafe info.signalSemaphoreCount = 1
-                unsafe info.pSignalSemaphores = signalPointer
-                return unsafe gpu.device.dispatch.vkQueueSubmit?(
-                    gpu.device.graphicsQueue.raw, 1, &info, nil) == VK_SUCCESS
-            }
+            let encoding = try requireValue(
+                VK.EncodingCommands(gpu.device.dispatch), "the device lacks its commands")
+            let signals: [1 of VkSemaphoreSubmitInfo] = unsafe [
+                VkSemaphoreSubmitInfo(
+                    semaphore: renderSync.semaphore.handle, value: 0, stageMask: .allCommandsBit,
+                    deviceIndex: 0)
+            ]
+            let submitted =
+                unsafe encoding.queueSubmit2(
+                    gpu.device.graphicsQueue, signalSemaphoreInfos: signals.span, fence: nil)
+                == VK_SUCCESS
             defer { gpu.waitForIdle() }
             try requireTrue(submitted, "could not signal the render semaphore")
             try requireTrue(renderSync.exportFence(), "could not export the render sync_file")

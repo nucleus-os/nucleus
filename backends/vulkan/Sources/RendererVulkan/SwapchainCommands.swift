@@ -5,19 +5,21 @@ import VulkanC
 /// A successful lookup binds these functions to one owner. Callers still
 /// serialize queue and pool access and retain the parent through each use.
 @safe internal final class SwapchainCommands {
+    let encoding: VK.EncodingCommands
     let vkDestroySwapchainKHR: PFN_vkDestroySwapchainKHR
     let vkGetSwapchainImagesKHR: PFN_vkGetSwapchainImagesKHR
     let vkGetFenceStatus: PFN_vkGetFenceStatus
     let vkCreateSwapchainKHR: PFN_vkCreateSwapchainKHR
     let vkAcquireNextImageKHR: PFN_vkAcquireNextImageKHR
     let vkResetFences: PFN_vkResetFences
-    let vkQueueSubmit: PFN_vkQueueSubmit
     let vkQueuePresentKHR: PFN_vkQueuePresentKHR
     let vkQueueWaitIdle: PFN_vkQueueWaitIdle
     let vkReleaseSwapchainImagesKHR: PFN_vkReleaseSwapchainImagesKHR
     let vkWaitForFences: PFN_vkWaitForFences
 
     init?(_ table: VK.DeviceDispatch) {
+        guard let encoding = VK.EncodingCommands(table) else { return nil }
+        self.encoding = encoding
         guard let vkDestroySwapchainKHR = unsafe table.vkDestroySwapchainKHR else { return nil }
         unsafe self.vkDestroySwapchainKHR = vkDestroySwapchainKHR
         guard let vkGetSwapchainImagesKHR = unsafe table.vkGetSwapchainImagesKHR else { return nil }
@@ -30,8 +32,6 @@ import VulkanC
         unsafe self.vkAcquireNextImageKHR = vkAcquireNextImageKHR
         guard let vkResetFences = unsafe table.vkResetFences else { return nil }
         unsafe self.vkResetFences = vkResetFences
-        guard let vkQueueSubmit = unsafe table.vkQueueSubmit else { return nil }
-        unsafe self.vkQueueSubmit = vkQueueSubmit
         guard let vkQueuePresentKHR = unsafe table.vkQueuePresentKHR else { return nil }
         unsafe self.vkQueuePresentKHR = vkQueuePresentKHR
         guard let vkQueueWaitIdle = unsafe table.vkQueueWaitIdle else { return nil }

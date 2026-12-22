@@ -65,7 +65,7 @@ import VulkanC
 /// once nothing else uses them, on any thread: its last holder frees them.
 @safe private final class StagingBuffer: @unchecked Sendable {
     private let storage: VkOwned<VK.Buffer>
-    var buffer: VkBuffer { unsafe storage.handle.raw }
+    var buffer: VK.Buffer { storage.handle }
 
     private init(storage: consuming VkOwned<VK.Buffer>) {
         self.storage = storage
@@ -358,7 +358,7 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
 @safe final class ClientTransfers {
     private let device: VulkanDeviceLifetime
     private let api: TransferCommands
-    private let copyImage: PFN_vkCmdCopyBufferToImage
+    private let encoding: VK.EncodingCommands
     /// The texture each client surface displays.
     private var textures: [UInt64: ClientTexture] = [:]
     /// Replaced or released textures a submitted frame may still sample.
@@ -385,7 +385,6 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
     @safe private final class Slot {
         let storage: VulkanCommandSlot
         let completion: VkOwned<VK.Fence>
-        var commands: VkCommandBuffer { unsafe storage.command.raw }
         var fence: VkFence { unsafe completion.handle.raw }
         var timestamps: TransferTimestamps?
 
@@ -420,11 +419,11 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
 
     init?(device: VulkanDeviceLifetime) {
         guard let api = TransferCommands(device.dispatch),
-            let copyImage = unsafe device.dispatch.vkCmdCopyBufferToImage
+            let encoding = VK.EncodingCommands(device.dispatch)
         else { return nil }
         self.device = device
         self.api = api
-        unsafe self.copyImage = copyImage
+        self.encoding = encoding
     }
 
     /// Staging of `byteCount` bytes a writer outside the renderer fills, or
@@ -559,92 +558,29 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
         guard !lost, let slot = idle.popLast() ?? Slot(device: device)
         else { return false }
         var fence: VkFence? = unsafe slot.fence
-        var beginInfo = unsafe VkCommandBufferBeginInfo()
-        unsafe beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO
-        unsafe beginInfo.flags = VkCommandBufferUsageFlags(
-            VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT.rawValue)
-        guard succeeded(unsafe api.vkResetFences(device.handle, 1, &fence)),
-            succeeded(unsafe api.vkBeginCommandBuffer(slot.commands, &beginInfo))
-        else {
+        guard succeeded(unsafe api.vkResetFences(device.handle, 1, &fence)) else {
+            idle.append(slot)
+            return false
+        }
+        if measure != nil, slot.timestamps == nil {
+            slot.timestamps = TransferTimestamps(device: device)
+        }
+        let timestamps = measure == nil ? nil : slot.timestamps
+        let recorded = slot.storage.record(with: encoding) { recording in
+            unsafe timestamps?.start(recording.commandBuffer.raw)
+            record(transfers, into: recording)
+            unsafe timestamps?.stop(recording.commandBuffer.raw)
+        }
+        guard succeeded(recorded) else {
             idle.append(slot)
             return false
         }
 
-        if measure != nil {
-            if slot.timestamps == nil { slot.timestamps = TransferTimestamps(device: device) }
-            unsafe slot.timestamps?.start(slot.commands)
-        }
-        let color = VkImageAspectFlags(VK_IMAGE_ASPECT_COLOR_BIT.rawValue)
-        let transferStage = VkPipelineStageFlags(VK_PIPELINE_STAGE_TRANSFER_BIT.rawValue)
-        let fragmentStage = VkPipelineStageFlags(VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT.rawValue)
-        let topOfPipe = VkPipelineStageFlags(VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT.rawValue)
-        let layers = VkImageSubresourceLayers(
-            aspectMask: color, mipLevel: 0, baseArrayLayer: 0, layerCount: 1)
-        var written: Set<ObjectIdentifier> = []
-        for transfer in transfers {
-            let texture = transfer.texture
-            // A texture a transfer wrote is in the layout Graphite samples;
-            // the rows outside this transfer survive.
-            let filled = texture.filled || !written.insert(ObjectIdentifier(texture)).inserted
-            var toTransfer = unsafe VkImageMemoryBarrier()
-            unsafe toTransfer.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER
-            unsafe toTransfer.srcAccessMask =
-                filled ? VkAccessFlags(VK_ACCESS_SHADER_READ_BIT.rawValue) : 0
-            unsafe toTransfer.dstAccessMask = VkAccessFlags(VK_ACCESS_TRANSFER_WRITE_BIT.rawValue)
-            unsafe toTransfer.oldLayout =
-                filled ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED
-            unsafe toTransfer.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
-            unsafe toTransfer.srcQueueFamilyIndex = UInt32.max
-            unsafe toTransfer.dstQueueFamilyIndex = UInt32.max
-            unsafe toTransfer.image = texture.image.handle.raw
-            unsafe toTransfer.subresourceRange = VkImageSubresourceRange(
-                aspectMask: color, baseMipLevel: 0, levelCount: 1, baseArrayLayer: 0,
-                layerCount: 1)
-            unsafe api.vkCmdPipelineBarrier(
-                slot.commands, filled ? fragmentStage : topOfPipe, transferStage, 0, 0,
-                nil, 0, nil, 1, &toTransfer)
-
-            let width = UInt32(texture.width)
-            withUnsafeTemporaryAllocation(of: VkBufferImageCopy.self, capacity: transfer.rows.count)
-            { regions in
-                for (index, rows) in transfer.rows.enumerated() {
-                    var region = VkBufferImageCopy()
-                    region.bufferOffset = VkDeviceSize(rows.lowerBound * transfer.stride)
-                    region.bufferRowLength = UInt32(transfer.stride / 4)
-                    region.imageSubresource = layers
-                    region.imageOffset = VkOffset3D(x: 0, y: Int32(rows.lowerBound), z: 0)
-                    region.imageExtent = VkExtent3D(
-                        width: width, height: UInt32(rows.count), depth: 1)
-                    unsafe regions.initializeElement(at: index, to: region)
-                }
-                unsafe copyImage(
-                    slot.commands, transfer.staging.buffer, texture.image.handle.raw,
-                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, UInt32(transfer.rows.count),
-                    regions.baseAddress)
-            }
-
-            var toSampled = unsafe toTransfer
-            unsafe toSampled.srcAccessMask = VkAccessFlags(VK_ACCESS_TRANSFER_WRITE_BIT.rawValue)
-            unsafe toSampled.dstAccessMask = VkAccessFlags(VK_ACCESS_SHADER_READ_BIT.rawValue)
-            unsafe toSampled.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
-            unsafe toSampled.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
-            unsafe api.vkCmdPipelineBarrier(
-                slot.commands, transferStage, fragmentStage, 0, 0, nil, 0, nil, 1, &toSampled)
-        }
-        if measure != nil { unsafe slot.timestamps?.stop(slot.commands) }
-        guard succeeded(unsafe api.vkEndCommandBuffer(slot.commands)) else {
-            idle.append(slot)
-            return false
-        }
-
-        var commands: VkCommandBuffer? = unsafe slot.commands
-        var info = unsafe VkSubmitInfo()
-        unsafe info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO
-        unsafe info.commandBufferCount = 1
-        let result = withUnsafePointer(to: &commands) { buffers in
-            unsafe info.pCommandBuffers = buffers
-            return unsafe api.vkQueueSubmit(device.graphicsQueue.raw, 1, &info, slot.fence)
-        }
+        let buffers: [1 of VkCommandBufferSubmitInfo] = unsafe [
+            VkCommandBufferSubmitInfo(commandBuffer: slot.storage.command, deviceMask: 0)
+        ]
+        let result = unsafe encoding.queueSubmit2(
+            device.graphicsQueue, commandBufferInfos: buffers.span, fence: slot.completion.handle)
         guard succeeded(result) else {
             idle.append(slot)
             return false
@@ -661,6 +597,73 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
         }
         submitted.append(Submission(slot: slot, transfers: transfers, measure: measure))
         return true
+    }
+
+    /// Copy each transfer's rows into its texture and leave the texture as
+    /// Graphite samples it.
+    private func record(_ transfers: [Transfer], into recording: borrowing VulkanRecording) {
+        let color = VK.ImageAspectFlags.colorBit.rawValue
+        let layers = VkImageSubresourceLayers(
+            aspectMask: color, mipLevel: 0, baseArrayLayer: 0, layerCount: 1)
+        func transition(
+            _ texture: ClientTexture, from source: (VK.PipelineStageFlags2, VK.AccessFlags2),
+            to destination: (VK.PipelineStageFlags2, VK.AccessFlags2),
+            layouts: (VkImageLayout, VkImageLayout), in recording: borrowing VulkanRecording
+        ) {
+            let barriers: [1 of VkImageMemoryBarrier2] = unsafe [
+                VkImageMemoryBarrier2(
+                    srcStageMask: source.0, srcAccessMask: source.1,
+                    dstStageMask: destination.0, dstAccessMask: destination.1,
+                    oldLayout: layouts.0, newLayout: layouts.1,
+                    // Every submission is on the graphics queue.
+                    srcQueueFamilyIndex: UInt32.max, dstQueueFamilyIndex: UInt32.max,
+                    image: texture.image.handle,
+                    subresourceRange: VkImageSubresourceRange(
+                        aspectMask: color, baseMipLevel: 0, levelCount: 1, baseArrayLayer: 0,
+                        layerCount: 1))
+            ]
+            unsafe recording.pipelineBarrier2(imageMemoryBarriers: barriers.span)
+        }
+        var written: Set<ObjectIdentifier> = []
+        for transfer in transfers {
+            let texture = transfer.texture
+            // A texture a transfer wrote is in the layout Graphite samples;
+            // the rows outside this transfer survive.
+            let filled = texture.filled || !written.insert(ObjectIdentifier(texture)).inserted
+            transition(
+                texture, from: filled ? (.fragmentShaderBit, .shaderSampledReadBit) : ([], []),
+                to: (.copyBit, .transferWriteBit),
+                layouts: (
+                    filled ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
+                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
+                ), in: recording)
+
+            let width = UInt32(texture.width)
+            withUnsafeTemporaryAllocation(of: VkBufferImageCopy.self, capacity: transfer.rows.count)
+            { regions in
+                for (index, rows) in transfer.rows.enumerated() {
+                    var region = VkBufferImageCopy()
+                    region.bufferOffset = VkDeviceSize(rows.lowerBound * transfer.stride)
+                    region.bufferRowLength = UInt32(transfer.stride / 4)
+                    region.imageSubresource = layers
+                    region.imageOffset = VkOffset3D(x: 0, y: Int32(rows.lowerBound), z: 0)
+                    region.imageExtent = VkExtent3D(
+                        width: width, height: UInt32(rows.count), depth: 1)
+                    unsafe regions.initializeElement(at: index, to: region)
+                }
+                unsafe recording.copyBufferToImage(
+                    srcBuffer: transfer.staging.buffer, dstImage: texture.image.handle,
+                    dstImageLayout: VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                    regions: UnsafeBufferPointer(regions).span)
+            }
+
+            transition(
+                texture, from: (.copyBit, .transferWriteBit),
+                to: (.fragmentShaderBit, .shaderSampledReadBit),
+                layouts: (
+                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+                ), in: recording)
+        }
     }
 
     /// See which submissions finished and release what their transfers read.

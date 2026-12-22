@@ -87,7 +87,7 @@ package enum VkRequirements {
             .vkCreateQueryPool, .vkDestroyQueryPool, .vkGetQueryPoolResults,
             .vkCmdResetQueryPool, .vkCmdWriteTimestamp,
             .vkAllocateCommandBuffers, .vkAllocateMemory, .vkBeginCommandBuffer,
-            .vkBindImageMemory, .vkBindImageMemory2, .vkCmdCopyImage, .vkCmdPipelineBarrier,
+            .vkBindImageMemory, .vkBindImageMemory2, .vkCmdCopyImage, .vkCmdPipelineBarrier2,
             .vkCreateBuffer, .vkCreateCommandPool, .vkCreateDescriptorPool,
             .vkCreateFence, .vkCreateImage, .vkCreateImageView,
             .vkCreatePipelineLayout, .vkCreateSemaphore, .vkDestroyBuffer,
@@ -96,7 +96,7 @@ package enum VkRequirements {
             .vkDestroyPipelineLayout, .vkDestroySemaphore, .vkEndCommandBuffer, .vkFreeMemory,
             .vkGetDeviceQueue,
             .vkGetFenceStatus, .vkGetImageMemoryRequirements,
-            .vkGetImageMemoryRequirements2, .vkQueueSubmit, .vkQueueWaitIdle,
+            .vkGetImageMemoryRequirements2, .vkQueueSubmit2, .vkQueueWaitIdle,
             .vkResetCommandPool, .vkResetFences, .vkWaitForFences,
         ]
         let commonInstanceEntryPoints: [VK.InstanceDispatch.Command] = [
@@ -134,8 +134,11 @@ package enum VkRequirements {
                 + (requiresWSI ? wsiInstanceEntryPoints : []),
             deviceCommands: commonDeviceEntryPoints + presentationEntryPoints,
             requested: requiresWSI
-                ? [.timelineSemaphore, .samplerYcbcrConversion, .swapchainMaintenance1]
-                : [.timelineSemaphore, .samplerYcbcrConversion])
+                ? [
+                    .timelineSemaphore, .synchronization2, .samplerYcbcrConversion,
+                    .swapchainMaintenance1,
+                ]
+                : [.timelineSemaphore, .synchronization2, .samplerYcbcrConversion])
     }
 
     /// The extensions that make a surface over the platform's native window,

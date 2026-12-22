@@ -98,6 +98,7 @@ package final class SwapchainAudit {
         private let acquire: VkOwned<VK.Semaphore>
         private let completion: VkOwned<VK.Fence>
         var acquireSemaphore: VkSemaphore { unsafe acquire.handle.raw }
+        var completionHandle: VK.Fence { completion.handle }
         var completionFence: VkFence { unsafe completion.handle.raw }
         // Only a successful queue operation arms this fence. A rejected
         // discard leaves a signaled acquire semaphore that cannot be reused.
@@ -618,8 +619,8 @@ package final class SwapchainAudit {
         acquired.rendererSubmitted = true
         self.acquired = acquired
         guard
-            unsafe commands.vkQueueSubmit(device.graphicsQueue.raw, 0, nil, slot.completionFence)
-                == VK_SUCCESS
+            unsafe commands.encoding.queueSubmit2(
+                device.graphicsQueue, fence: slot.completionHandle) == VK_SUCCESS
         else {
             lastStatus = .renderFailed
             return false
@@ -803,20 +804,15 @@ package final class SwapchainAudit {
             precondition(result == VK_SUCCESS || result == VK_ERROR_DEVICE_LOST)
             if result == VK_ERROR_DEVICE_LOST { slot.state = .failed }
         } else if !acquired.completionEnqueued {
-            var waitSemaphore: VkSemaphore? = unsafe slot.acquireSemaphore
-            var waitStage = VK.bits(VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT)
-            let submitted = withUnsafePointer(to: &waitSemaphore) { waitPointer in
-                withUnsafePointer(to: &waitStage) { stagePointer in
-                    var info = unsafe VkSubmitInfo()
-                    unsafe info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO
-                    unsafe info.waitSemaphoreCount = 1
-                    unsafe info.pWaitSemaphores = waitPointer
-                    unsafe info.pWaitDstStageMask = stagePointer
-                    return unsafe commands.vkQueueSubmit(
-                        device.graphicsQueue.raw, 1, &info, slot.completionFence)
-                        == VK_SUCCESS
-                }
-            }
+            let waits: [1 of VkSemaphoreSubmitInfo] = unsafe [
+                VkSemaphoreSubmitInfo(
+                    semaphore: slot.acquireBorrow.handle, value: 0, stageMask: .allCommandsBit,
+                    deviceIndex: 0)
+            ]
+            let submitted =
+                unsafe commands.encoding.queueSubmit2(
+                    device.graphicsQueue, waitSemaphoreInfos: waits.span,
+                    fence: slot.completionHandle) == VK_SUCCESS
             guard submitted else {
                 slot.state = .failed
                 releaseImage(acquired)

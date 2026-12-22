@@ -6,24 +6,12 @@ import VulkanC
 /// serialize queue and pool access and retain the parent through each use.
 @safe internal final class TransferCommands {
     let vkResetFences: PFN_vkResetFences
-    let vkBeginCommandBuffer: PFN_vkBeginCommandBuffer
-    let vkEndCommandBuffer: PFN_vkEndCommandBuffer
-    let vkCmdPipelineBarrier: PFN_vkCmdPipelineBarrier
-    let vkQueueSubmit: PFN_vkQueueSubmit
     let vkGetFenceStatus: PFN_vkGetFenceStatus
     let vkWaitForFences: PFN_vkWaitForFences
 
     init?(_ table: VK.DeviceDispatch) {
         guard let vkResetFences = unsafe table.vkResetFences else { return nil }
         unsafe self.vkResetFences = vkResetFences
-        guard let vkBeginCommandBuffer = unsafe table.vkBeginCommandBuffer else { return nil }
-        unsafe self.vkBeginCommandBuffer = vkBeginCommandBuffer
-        guard let vkEndCommandBuffer = unsafe table.vkEndCommandBuffer else { return nil }
-        unsafe self.vkEndCommandBuffer = vkEndCommandBuffer
-        guard let vkCmdPipelineBarrier = unsafe table.vkCmdPipelineBarrier else { return nil }
-        unsafe self.vkCmdPipelineBarrier = vkCmdPipelineBarrier
-        guard let vkQueueSubmit = unsafe table.vkQueueSubmit else { return nil }
-        unsafe self.vkQueueSubmit = vkQueueSubmit
         guard let vkGetFenceStatus = unsafe table.vkGetFenceStatus else { return nil }
         unsafe self.vkGetFenceStatus = vkGetFenceStatus
         guard let vkWaitForFences = unsafe table.vkWaitForFences else { return nil }

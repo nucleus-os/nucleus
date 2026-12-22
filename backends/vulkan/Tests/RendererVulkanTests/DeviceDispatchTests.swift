@@ -83,7 +83,7 @@ func deviceCreationThroughGeneratedDispatch(mode: VkRequirements.PresentationMod
             requested
         }
         let timed = requested && mode == .swapchain
-        for missing in [nil, timed ? "vkGetCalibratedTimestampsKHR" : "vkQueueSubmit"] {
+        for missing in [nil, timed ? "vkGetCalibratedTimestampsKHR" : "vkQueueSubmit2"] {
             var record = Recording(missing: missing)
             withUnsafeMutablePointer(to: &record) { pointer in
                 let handle = OpaquePointer(pointer)

@@ -123,7 +123,7 @@ struct VulkanRequirementsTests {
 
         #expect(contract.minimumApiVersion == VkVersion(major: 1, minor: 4))
         #expect(contract.requiresTimelineSemaphore)
-        #expect(!contract.requiresSynchronization2)
+        #expect(contract.requiresSynchronization2)
         #expect(contract.requiresSamplerYcbcrConversion)
         #expect(!contract.requiresSwapchainMaintenance1)
         #expect(!contract.instanceExtensions.contains("VK_KHR_surface"))
@@ -153,7 +153,7 @@ struct VulkanRequirementsTests {
         #expect(contract.presentation == .headless)
         #expect(contract.minimumApiVersion == VkVersion(major: 1, minor: 4))
         #expect(contract.requiresTimelineSemaphore)
-        #expect(!contract.requiresSynchronization2)
+        #expect(contract.requiresSynchronization2)
         #expect(contract.requiresSamplerYcbcrConversion)
         #expect(!contract.requiresSwapchainMaintenance1)
         #expect(contract.instanceExtensions == ["VK_KHR_get_physical_device_properties2"])
@@ -211,7 +211,7 @@ struct VulkanRequirementsTests {
                     unsafe maintenance.pointee.swapchainMaintenance1 = bits & 8 == 0 ? 0 : 1
                 }
             }
-            #expect(!missing.contains(.synchronization2))
+            #expect(missing.contains(.synchronization2) == (bits & 1 == 0))
             #expect(missing.contains(.timelineSemaphore) == (bits & 2 == 0))
             #expect(missing.contains(.samplerYcbcrConversion) == (bits & 4 == 0))
             #expect(missing.contains(.swapchainMaintenance1) == (swapchain && bits & 8 == 0))
@@ -251,7 +251,7 @@ struct VulkanRequirementsTests {
         // Only a contract that presents through a swapchain chains the
         // swapchain-maintenance features after the core ones.
         let chainEndsAtCore = !contract.requiresSwapchainMaintenance1
-        #expect(enabled?.0 == false)
+        #expect(enabled?.0 == true)
         #expect(enabled?.1 == true)
         #expect(enabled?.2 == true)
         #expect(enabled?.3 == chainEndsAtCore)

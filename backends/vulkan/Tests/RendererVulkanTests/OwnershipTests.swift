@@ -47,7 +47,8 @@ private final class Driver {
                 .vkCreateCommandPool, .vkDestroyCommandPool, .vkAllocateCommandBuffers,
                 .vkCreateFence, .vkDestroyFence, .vkCreateSemaphore, .vkDestroySemaphore,
                 .vkGetSemaphoreFdKHR, .vkResetCommandPool, .vkResetFences, .vkBeginCommandBuffer,
-                .vkCmdPipelineBarrier, .vkCmdCopyImage, .vkEndCommandBuffer, .vkQueueSubmit,
+                .vkCmdPipelineBarrier2, .vkCmdCopyImage, .vkCmdCopyBufferToImage,
+                .vkEndCommandBuffer, .vkQueueSubmit2,
                 .vkGetFenceStatus, .vkWaitForFences, .vkImportSemaphoreFdKHR,
             ], loader: lookup)
         return unsafe VulkanDeviceLifetime(
@@ -121,17 +122,20 @@ private final class Driver {
     case "vkBeginCommandBuffer":
         let command: PFN_vkBeginCommandBuffer = { _, _ in VK_SUCCESS }
         return unsafe unsafeBitCast(command, to: PFN_vkVoidFunction.self)
-    case "vkCmdPipelineBarrier":
-        let command: PFN_vkCmdPipelineBarrier = { _, _, _, _, _, _, _, _, _, _ in }
+    case "vkCmdPipelineBarrier2":
+        let command: PFN_vkCmdPipelineBarrier2 = { _, _ in }
         return unsafe unsafeBitCast(command, to: PFN_vkVoidFunction.self)
     case "vkCmdCopyImage":
         let command: PFN_vkCmdCopyImage = { _, _, _, _, _, _, _ in }
         return unsafe unsafeBitCast(command, to: PFN_vkVoidFunction.self)
+    case "vkCmdCopyBufferToImage":
+        let command: PFN_vkCmdCopyBufferToImage = { _, _, _, _, _, _ in }
+        return unsafe unsafeBitCast(command, to: PFN_vkVoidFunction.self)
     case "vkEndCommandBuffer":
         let command: PFN_vkEndCommandBuffer = { command in unsafe state(command).end }
         return unsafe unsafeBitCast(command, to: PFN_vkVoidFunction.self)
-    case "vkQueueSubmit":
-        let command: PFN_vkQueueSubmit = { queue, _, _, _ in
+    case "vkQueueSubmit2":
+        let command: PFN_vkQueueSubmit2 = { queue, _, _, _ in
             unsafe state(queue).submits += 1
             return unsafe state(queue).submit
         }

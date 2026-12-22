@@ -11,7 +11,7 @@ import Glibc
 /// created on, which outlives it.
 @safe final class ClientAcquireSemaphore {
     private let owned: VkOwned<VK.Semaphore>
-    var semaphore: VkSemaphore { unsafe owned.handle.raw }
+    var semaphore: VK.Semaphore { owned.handle }
 
     init?(device: VulkanDeviceLifetime, consumingSyncFd fd: Int32) {
         guard fd >= 0, let importFd = unsafe device.dispatch.vkImportSemaphoreFdKHR,

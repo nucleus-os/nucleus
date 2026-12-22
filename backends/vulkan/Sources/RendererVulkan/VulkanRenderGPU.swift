@@ -516,7 +516,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
     private func clientAcquireWaits(_ clientSurfaceIDs: [UInt64]) -> [UInt64] {
         clientSurfaceIDs.compactMap { id in
             guard let acquire = importedSurfaceImages[id]?.acquire else { return nil }
-            return unsafe UInt64(UInt(bitPattern: UnsafeMutableRawPointer(acquire.semaphore)))
+            return unsafe UInt64(UInt(bitPattern: UnsafeMutableRawPointer(acquire.semaphore.raw)))
         }
     }
 
@@ -841,7 +841,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
             var waits: [UInt64] = []
             if let acquire = backing.acquire {
                 waits.append(
-                    unsafe UInt64(UInt(bitPattern: UnsafeMutableRawPointer(acquire.semaphore))))
+                    unsafe UInt64(UInt(bitPattern: UnsafeMutableRawPointer(acquire.semaphore.raw))))
             }
             let result = unsafe graphiteContext.submitWithSemaphores(
                 recording, waits.span, 0, serial, false)

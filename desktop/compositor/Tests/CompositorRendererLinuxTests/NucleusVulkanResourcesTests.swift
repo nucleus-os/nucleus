@@ -28,7 +28,7 @@ import VulkanC
         let contract = VkRequirements.contract(for: .dmaBuf)
         #expect(contract.requiresTimelineSemaphore, "req-feature-timeline")
         #expect(contract.requiresSamplerYcbcrConversion, "req-feature-ycbcr")
-        #expect(!contract.requiresSynchronization2, "req-feature-synchronization2")
+        #expect(contract.requiresSynchronization2, "req-feature-synchronization2")
 
         // C-string array borrowing.
         unsafe withCStringArray(deviceExtensions) { ptr, count in
@@ -47,7 +47,7 @@ import VulkanC
     @Test func featureChain() {
         // Feature chain: FEATURES_2 -> VULKAN_1_3 -> VULKAN_1_2 -> VULKAN_1_1.
         let contract = VkRequirements.contract(for: .dmaBuf)
-        #expect(!contract.requiresSynchronization2, "chain-does-not-require-synchronization2")
+        #expect(contract.requiresSynchronization2, "chain-requires-synchronization2")
         unsafe withRequiredFeatureEnableChain(contract: contract) { head in
             let headSType = unsafe head.pointee.sType
             #expect(

@@ -11739,4 +11739,171 @@ extension VkPhysicalDeviceSwapchainMaintenance1FeaturesKHR: VulkanFeatureNode {
         unsafe pNext = next
     }
 }
+extension VK {
+    /// The functions that record and submit command buffers, resolved
+    /// once for one device. A call through it looks nothing up.
+    @safe package struct EncodingCommands: @unchecked Sendable {
+        package let vkBeginCommandBuffer: PFN_vkBeginCommandBuffer
+        package let vkEndCommandBuffer: PFN_vkEndCommandBuffer
+        package let vkCmdPipelineBarrier2: PFN_vkCmdPipelineBarrier2
+        package let vkCmdCopyImage: PFN_vkCmdCopyImage
+        package let vkCmdCopyBufferToImage: PFN_vkCmdCopyBufferToImage
+        package let vkQueueSubmit2: PFN_vkQueueSubmit2
+
+        /// Nil when `table` lacks any of the functions.
+        package init?(_ table: DeviceDispatch) {
+            guard let vkBeginCommandBuffer = unsafe table.vkBeginCommandBuffer else { return nil }
+            unsafe self.vkBeginCommandBuffer = vkBeginCommandBuffer
+            guard let vkEndCommandBuffer = unsafe table.vkEndCommandBuffer else { return nil }
+            unsafe self.vkEndCommandBuffer = vkEndCommandBuffer
+            guard let vkCmdPipelineBarrier2 = unsafe table.vkCmdPipelineBarrier2 else { return nil }
+            unsafe self.vkCmdPipelineBarrier2 = vkCmdPipelineBarrier2
+            guard let vkCmdCopyImage = unsafe table.vkCmdCopyImage else { return nil }
+            unsafe self.vkCmdCopyImage = vkCmdCopyImage
+            guard let vkCmdCopyBufferToImage = unsafe table.vkCmdCopyBufferToImage else {
+                return nil
+            }
+            unsafe self.vkCmdCopyBufferToImage = vkCmdCopyBufferToImage
+            guard let vkQueueSubmit2 = unsafe table.vkQueueSubmit2 else { return nil }
+            unsafe self.vkQueueSubmit2 = vkQueueSubmit2
+        }
+    }
+}
+extension VK.EncodingCommands {
+    /// `vkBeginCommandBuffer`. Every handle must be live and used as Vulkan requires.
+    @unsafe package func beginCommandBuffer(
+        _ commandBuffer: VK.CommandBuffer, flags: VK.CommandBufferUsageFlags = []
+    ) -> VkResult {
+        var info = unsafe VkCommandBufferBeginInfo()
+        unsafe info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO
+        unsafe info.flags = flags.rawValue
+        return unsafe vkBeginCommandBuffer(commandBuffer.raw, &info)
+    }
+}
+extension VK.EncodingCommands {
+    /// `vkEndCommandBuffer`. Every handle must be live and used as Vulkan requires.
+    @unsafe package func endCommandBuffer(_ commandBuffer: VK.CommandBuffer) -> VkResult {
+        return unsafe vkEndCommandBuffer(commandBuffer.raw)
+    }
+}
+extension VulkanRecording {
+    /// `vkCmdPipelineBarrier2`. Every handle must be live and used as Vulkan requires.
+    @unsafe package func pipelineBarrier2(
+        dependencyFlags: VK.DependencyFlags = [],
+        memoryBarriers: Span<VkMemoryBarrier2> = unsafe Span(),
+        bufferMemoryBarriers: Span<VkBufferMemoryBarrier2> = unsafe Span(),
+        imageMemoryBarriers: Span<VkImageMemoryBarrier2> = unsafe Span()
+    ) {
+        return memoryBarriers.withUnsafeBufferPointer { memoryBarriersStorage in
+            return bufferMemoryBarriers.withUnsafeBufferPointer { bufferMemoryBarriersStorage in
+                return imageMemoryBarriers.withUnsafeBufferPointer { imageMemoryBarriersStorage in
+                    var info = unsafe VkDependencyInfo()
+                    unsafe info.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO
+                    unsafe info.dependencyFlags = dependencyFlags.rawValue
+                    unsafe info.memoryBarrierCount = UInt32(memoryBarriers.count)
+                    unsafe info.pMemoryBarriers = memoryBarriersStorage.baseAddress
+                    unsafe info.bufferMemoryBarrierCount = UInt32(bufferMemoryBarriers.count)
+                    unsafe info.pBufferMemoryBarriers = bufferMemoryBarriersStorage.baseAddress
+                    unsafe info.imageMemoryBarrierCount = UInt32(imageMemoryBarriers.count)
+                    unsafe info.pImageMemoryBarriers = imageMemoryBarriersStorage.baseAddress
+                    return unsafe commands.vkCmdPipelineBarrier2(commandBuffer.raw, &info)
+                }
+            }
+        }
+    }
+}
+extension VulkanRecording {
+    /// `vkCmdCopyImage`. Every handle must be live and used as Vulkan requires.
+    @unsafe package func copyImage(
+        srcImage: VK.Image, srcImageLayout: VkImageLayout, dstImage: VK.Image,
+        dstImageLayout: VkImageLayout, regions: Span<VkImageCopy>
+    ) {
+        return regions.withUnsafeBufferPointer { regionsStorage in
+            return unsafe commands.vkCmdCopyImage(
+                commandBuffer.raw, srcImage.raw, srcImageLayout, dstImage.raw, dstImageLayout,
+                UInt32(regions.count), regionsStorage.baseAddress)
+        }
+    }
+}
+extension VulkanRecording {
+    /// `vkCmdCopyBufferToImage`. Every handle must be live and used as Vulkan requires.
+    @unsafe package func copyBufferToImage(
+        srcBuffer: VK.Buffer, dstImage: VK.Image, dstImageLayout: VkImageLayout,
+        regions: Span<VkBufferImageCopy>
+    ) {
+        return regions.withUnsafeBufferPointer { regionsStorage in
+            return unsafe commands.vkCmdCopyBufferToImage(
+                commandBuffer.raw, srcBuffer.raw, dstImage.raw, dstImageLayout,
+                UInt32(regions.count), regionsStorage.baseAddress)
+        }
+    }
+}
+extension VK.EncodingCommands {
+    /// `vkQueueSubmit2`. Every handle must be live and used as Vulkan requires.
+    @unsafe package func queueSubmit2(
+        _ queue: VK.Queue, flags: VK.SubmitFlags = [],
+        waitSemaphoreInfos: Span<VkSemaphoreSubmitInfo> = unsafe Span(),
+        commandBufferInfos: Span<VkCommandBufferSubmitInfo> = unsafe Span(),
+        signalSemaphoreInfos: Span<VkSemaphoreSubmitInfo> = unsafe Span(), fence: VK.Fence?
+    ) -> VkResult {
+        return waitSemaphoreInfos.withUnsafeBufferPointer { waitSemaphoreInfosStorage in
+            return commandBufferInfos.withUnsafeBufferPointer { commandBufferInfosStorage in
+                return signalSemaphoreInfos.withUnsafeBufferPointer { signalSemaphoreInfosStorage in
+                    var info = unsafe VkSubmitInfo2()
+                    unsafe info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2
+                    unsafe info.flags = flags.rawValue
+                    unsafe info.waitSemaphoreInfoCount = UInt32(waitSemaphoreInfos.count)
+                    unsafe info.pWaitSemaphoreInfos = waitSemaphoreInfosStorage.baseAddress
+                    unsafe info.commandBufferInfoCount = UInt32(commandBufferInfos.count)
+                    unsafe info.pCommandBufferInfos = commandBufferInfosStorage.baseAddress
+                    unsafe info.signalSemaphoreInfoCount = UInt32(signalSemaphoreInfos.count)
+                    unsafe info.pSignalSemaphoreInfos = signalSemaphoreInfosStorage.baseAddress
+                    return unsafe vkQueueSubmit2(queue.raw, 1, &info, fence?.raw)
+                }
+            }
+        }
+    }
+}
+extension VkImageMemoryBarrier2 {
+    package init(
+        srcStageMask: VK.PipelineStageFlags2, srcAccessMask: VK.AccessFlags2,
+        dstStageMask: VK.PipelineStageFlags2, dstAccessMask: VK.AccessFlags2,
+        oldLayout: VkImageLayout, newLayout: VkImageLayout, srcQueueFamilyIndex: UInt32,
+        dstQueueFamilyIndex: UInt32, image: VK.Image, subresourceRange: VkImageSubresourceRange
+    ) {
+        unsafe self.init()
+        unsafe self.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2
+        unsafe self.srcStageMask = srcStageMask.rawValue
+        unsafe self.srcAccessMask = srcAccessMask.rawValue
+        unsafe self.dstStageMask = dstStageMask.rawValue
+        unsafe self.dstAccessMask = dstAccessMask.rawValue
+        unsafe self.oldLayout = oldLayout
+        unsafe self.newLayout = newLayout
+        unsafe self.srcQueueFamilyIndex = srcQueueFamilyIndex
+        unsafe self.dstQueueFamilyIndex = dstQueueFamilyIndex
+        unsafe self.image = image.raw
+        unsafe self.subresourceRange = subresourceRange
+    }
+}
+extension VkSemaphoreSubmitInfo {
+    package init(
+        semaphore: VK.Semaphore, value: UInt64, stageMask: VK.PipelineStageFlags2,
+        deviceIndex: UInt32
+    ) {
+        unsafe self.init()
+        unsafe self.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO
+        unsafe self.semaphore = semaphore.raw
+        unsafe self.value = value
+        unsafe self.stageMask = stageMask.rawValue
+        unsafe self.deviceIndex = deviceIndex
+    }
+}
+extension VkCommandBufferSubmitInfo {
+    package init(commandBuffer: VK.CommandBuffer, deviceMask: UInt32) {
+        unsafe self.init()
+        unsafe self.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO
+        unsafe self.commandBuffer = commandBuffer.raw
+        unsafe self.deviceMask = deviceMask
+    }
+}
 #endif
