@@ -224,7 +224,7 @@ func TestAVersionIsExactlyThePackagesEachPlatformAssembles(t *testing.T) {
 	// It holds the interfaces measured of each platform's own build.
 	for _, owner := range []string{role.MacOS, role.Linux, role.Windows} {
 		for _, mode := range contracts {
-			measured, err := readContract(filepath.Join(release, "package", "abi", contractFile(owner, mode)))
+			measured, err := readContract(filepath.Join(release, "package", "abi", ContractFile(owner, mode)))
 			if err != nil || string(measured) != owner+" "+mode {
 				t.Errorf("the version records the %s %s as %q: %v", owner, mode, measured, err)
 			}
@@ -323,7 +323,7 @@ func TestAVersionIsExactlyThePackagesEachPlatformAssembles(t *testing.T) {
 
 	// A release that leaves a platform out says so and why, and carries
 	// nothing of it.
-	omission := Omission{Platform: "macOS", Reason: "no machine was available"}
+	omission := Omission{Platform: "macOS", Reason: "no machine was available", Newest: "0.0.2"}
 	fewer := slices.DeleteFunc(slices.Clone(order), func(name string) bool { return name == "sdk.package.macos" })
 	without, err := unify(t, packages, fewer, site, omission)
 	if err != nil {
@@ -336,8 +336,12 @@ func TestAVersionIsExactlyThePackagesEachPlatformAssembles(t *testing.T) {
 	if !slices.Equal(partial.Without, []Omission{omission}) || slices.ContainsFunc(partial.Assets, func(asset Asset) bool { return asset.Platform == "macOS" }) {
 		t.Errorf("the release without macOS records %+v", partial)
 	}
-	if strings.Contains(read(without, "package/Package.swift"), sdk.MacOS.Asset()) {
+	partialManifest := read(without, "package/Package.swift")
+	if strings.Contains(partialManifest, sdk.MacOS.Asset()) {
 		t.Error("the release without macOS downloads its binary")
+	}
+	if want := "#elseif os(macOS)\n#error(\"This version of the Nucleus SDK does not include macOS. The newest version that does is 0.0.2.\")\n"; !strings.Contains(partialManifest, want) {
+		t.Errorf("the manifest does not tell a Mac which version to use:\n%s", partialManifest)
 	}
 	if _, err := unify(t, packages, order, site, omission); err == nil || !strings.Contains(err.Error(), "the release leaves macOS out") {
 		t.Errorf("a release carries the platform it leaves out: %v", err)

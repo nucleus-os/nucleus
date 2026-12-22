@@ -118,7 +118,7 @@ Subcommands:
 
 Require protected main to have qualified the package of every platform at the checked-out commit, take those packages from the product store, render their documentation, join them into one release and write its archive to FILE. Each package must be the one its qualification names. Print the archive's digest with the packages it holds.
 
---without leaves a platform out as it does for collider ci undelivered, and needs a --reason, which the version's notes tell. This runs the pinned toolchain of the Linux role and builds nothing of a platform.
+--without leaves a platform out as it does for collider ci undelivered, and needs a --reason, which the version's notes tell. SwiftPM on that platform then names the newest version that carries it. This runs the pinned toolchain of the Linux role and builds nothing of a platform.
 
 Usage: `collider ci assemble FILE [flags]`
 
@@ -131,7 +131,7 @@ Flags:
 
 ## `collider ci changes`
 
-Compare an SDK release archive the checked-out revision exported with the newest version the public SDK repository publishes, and print that version, what the release breaks of it and the commits between them that changed what the SDK publishes. A break is a removed or changed declaration, a removed module or a platform no longer supported, and a break of one platform alone names it. Each package carries the API and ABI measured of its own build for every platform, and one toolchain compares them all. An addition breaks nothing. The publisher advances the patch version, or from 0.1 on the minor version for a release that breaks anything, and writes the version's notes from the result. The checkout must hold the history back to the revision the newest version was made from. This runs the pinned toolchain of the Linux role, assembling it first when the account holds none.
+Compare an SDK release archive the checked-out revision exported with the newest version the public SDK repository publishes, and print that version, what the release breaks of it and the commits between them that changed what the SDK publishes. A break is a removed or changed declaration, a removed module or a platform left out, and a break of one platform alone names it. Each package carries the API and ABI measured of its own build for every platform, and one toolchain compares them all. A platform the newest version leaves out is compared with the last one that carried it. An addition breaks nothing. The publisher advances the patch version, or from 0.1 on the minor version for a release that breaks anything, and writes the version's notes from the result. The checkout must hold the history back to the revision the newest version was made from. This runs the pinned toolchain of the Linux role, assembling it first when the account holds none.
 
 Usage: `collider ci changes ARCHIVE`
 

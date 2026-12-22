@@ -97,7 +97,7 @@ func TestCompatibility(t *testing.T) {
 				if mode == changed {
 					method = "distance"
 				}
-				if err := compress(filepath.Join(dir, method+"."+mode+".json"), filepath.Join(dir, Baselines, contractFile(owner, mode))); err != nil {
+				if err := compress(filepath.Join(dir, method+"."+mode+".json"), filepath.Join(dir, Baselines, ContractFile(owner, mode))); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -170,7 +170,7 @@ func TestBreaks(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, mode := range contracts {
-				if err := compress(plain, filepath.Join(dir, "abi", contractFile(owner, mode))); err != nil {
+				if err := compress(plain, filepath.Join(dir, "abi", ContractFile(owner, mode))); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -180,6 +180,7 @@ func TestBreaks(t *testing.T) {
 	both := func(functions ...string) map[string][]string {
 		return map[string][]string{role.Linux: functions, role.MacOS: functions}
 	}
+	owners := []string{role.Linux, role.MacOS}
 	previous := pkg("previous", both("area", "length"))
 	for name, test := range map[string]struct {
 		roles map[string][]string
@@ -189,20 +190,27 @@ func TestBreaks(t *testing.T) {
 		"addition": {both("area", "length", "width"), nil},
 		"removal":  {both("area"), []string{"func length() has been removed"}},
 		"one role": {map[string][]string{role.Linux: {"area"}, role.MacOS: {"area", "length"}}, []string{"func length() has been removed on linux-x86_64"}},
-		"platform": {map[string][]string{role.Linux: {"area", "length"}}, []string{"the platform is no longer supported on macos-arm64"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got, err := Breaks(t.Context(), digester, previous, pkg("candidate "+name, test.roles))
+			got, err := Breaks(t.Context(), digester, previous, pkg("candidate "+name, test.roles), owners)
 			if err != nil || !slices.Equal(got, test.want) {
 				t.Fatalf("got %q, %v, want %q", got, err, test.want)
 			}
 		})
 	}
 	changed := pkg("changed", both("area"))
-	if got, err := Breaks(t.Context(), "/usr/bin/false", previous, changed); err == nil {
+	// Only the roles asked for are compared, and each must have interfaces.
+	linuxAlone := pkg("linux alone", map[string][]string{role.Linux: {"area", "length"}})
+	if got, err := Breaks(t.Context(), digester, previous, linuxAlone, []string{role.Linux}); err != nil || len(got) > 0 {
+		t.Fatalf("the role that changed nothing breaks %q: %v", got, err)
+	}
+	if got, err := Breaks(t.Context(), digester, previous, linuxAlone, owners); err == nil {
+		t.Fatalf("a package without a role's interfaces was compared: %q", got)
+	}
+	if got, err := Breaks(t.Context(), "/usr/bin/false", previous, changed, owners); err == nil {
 		t.Fatalf("a digester that failed reported %q", got)
 	}
-	if got, err := Breaks(t.Context(), digester, t.TempDir(), changed); err == nil {
+	if got, err := Breaks(t.Context(), digester, t.TempDir(), changed, owners); err == nil {
 		t.Fatalf("a package without interfaces was compared: %q", got)
 	}
 }

@@ -453,17 +453,35 @@ def load_record(bundle):
     return record
 
 
-def require_platforms(repository, record, latest):
-    """Refuses to drop a platform `latest` has, unless the record says it is left out and why."""
-    entries = repository.git("ls-tree", "--name-only", latest, capture=True).splitlines()
-    manifest = repository.git("show", f"{latest}:Package.swift", capture=True)
-    held = {match.group(1) for match in map(DESCRIPTOR.match, entries) if match}
-    held |= set(re.findall(rf"/releases/download/{re.escape(latest)}/Nucleus([A-Za-z]+)\.", manifest))
-    # A file name spells macOS as a type does.
-    told = {asset["platform"].lower() for asset in record["assets"]}
-    told |= {omission["platform"].lower() for omission in record.get("without", [])}
+def platforms_of(repository, version):
+    """Returns the platforms a version carries, as its files name them: a type's name spells macOS MacOS."""
+    entries = repository.git("ls-tree", "--name-only", version, capture=True).splitlines()
+    manifest = repository.git("show", f"{version}:Package.swift", capture=True)
+    # A platform's binary is an XCFramework. The manifest downloads the
+    # shader compiler too, which is an artifact bundle.
+    return ({match.group(1) for match in map(DESCRIPTOR.match, entries) if match} |
+            set(re.findall(rf"/releases/download/{re.escape(version)}/Nucleus([A-Za-z]+)\.xcframework\.zip", manifest)))
+
+
+def describe_platforms(record, latest, held):
+    """Lists what the release carries, adds to `latest` and leaves out, whose platforms are `held`.
+
+    Refuses to drop a platform `latest` has, unless the record says it is
+    left out and why.
+    """
+    carried = list(dict.fromkeys(asset["platform"] for asset in record["assets"]))
+    omissions = record.get("without", [])
+    told = {name.lower() for name in carried + [omission["platform"] for omission in omissions]}
     if dropped := sorted(platform for platform in held if platform.lower() not in told):
         raise SystemExit(f"this release drops {', '.join(dropped)}, which the latest SDK includes, and does not say why")
+    lines = [", ".join(carried)]
+    had = {platform.lower() for platform in held}
+    if added := [platform for platform in carried if latest and platform.lower() not in had]:
+        lines.append(f"New since {latest}: {', '.join(added)}")
+    for omission in omissions:
+        newest = f"The newest version that includes it is {omission['newest']}" if omission.get("newest") else "No version includes it yet"
+        lines.append(f"Without {omission['platform']}: {omission['reason']}. {newest}")
+    return lines
 
 
 def require_digest(options):
@@ -500,8 +518,8 @@ def publish_version(options, token):
         tags = repository.fetch()
         package, placeholder = bundle / "package", record["versionPlaceholder"]
         latest = latest_version(tags)
+        platforms = describe_platforms(record, latest, platforms_of(repository, latest) if latest else set())
         if latest:
-            require_platforms(repository, record, latest)
             repository.replace_tree(package, placeholder, latest)
         if latest and repository.tree_equals(latest):
             # The latest version already exposes this tree: an earlier
@@ -512,7 +530,7 @@ def publish_version(options, token):
             breaks, commits = load_changes(options.changes, latest)
             version, state = next_version(latest, breaks), "published"
             repository.replace_tree(package, placeholder, version)
-            message = (f"Nucleus SDK {version}\n\n" + listing(f"Breaks {latest}", breaks) +
+            message = (f"Nucleus SDK {version}\n\n" + listing("Platforms", platforms) + listing(f"Breaks {latest}", breaks) +
                        listing(f"Changes since {latest}", commits) + f"Generated from {source}.")
             named = f"{message}\nRelease: {options.digest}"
             if not options.skip_releases:

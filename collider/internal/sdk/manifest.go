@@ -218,10 +218,19 @@ type Part struct {
 	Section string
 }
 
+// A LeftOut is a platform the SDK supports and this version does not carry.
+type LeftOut struct {
+	OS string
+	// Newest is the newest version that carries it, and empty when none
+	// does.
+	Newest string
+}
+
 // Manifest joins platform sections into the SDK package manifest: each
 // platform evaluates only its own section, so it reads only its own targets
-// and downloads only its own binary.
-func Manifest(parts []Part) string {
+// and downloads only its own binary. On a platform left out, SwiftPM stops
+// and names the version to use.
+func Manifest(parts []Part, left ...LeftOut) string {
 	var manifest strings.Builder
 	manifest.WriteString(manifestHeader)
 	var supported []string
@@ -232,6 +241,15 @@ func Manifest(parts []Part) string {
 		}
 		fmt.Fprintf(&manifest, "%s os(%s)\n%s", keyword, part.OS, part.Section)
 		supported = append(supported, part.OS)
+	}
+	for _, platform := range left {
+		told := "This version of the Nucleus SDK does not include " + platform.OS + ". "
+		if platform.Newest == "" {
+			told += "No version does yet."
+		} else {
+			told += "The newest version that does is " + platform.Newest + "."
+		}
+		fmt.Fprintf(&manifest, "#elseif os(%s)\n#error(%s)\n", platform.OS, strconv.Quote(told))
 	}
 	fmt.Fprintf(&manifest, "#else\n#error(%s)\n#endif\n", strconv.Quote("This Nucleus SDK supports "+strings.Join(supported, " and ")))
 	manifest.WriteString("let package = Package(name: \"NucleusSDK\", " + nativePlatforms + ", products: sdkProducts, dependencies: sdkDependencies, targets: sdkTargets, swiftLanguageModes: [.v6], cxxLanguageStandard: .cxx20)\n")

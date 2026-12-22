@@ -128,7 +128,10 @@ There are no pre-releases.
 
 A version covers every platform unless its delivery is told to leave one
 out, which is for a platform no machine was there to test. Its release
-record names the platform and why. A published version never changes, so a
+record and notes name the platform, why, and the newest version that carries
+it. On a Mac, SwiftPM stops at a version without macOS and names that
+version. The Nucleus CLI refuses Android or Web at a version without its
+descriptor. A published version never changes, so a
 later version adds the platform, which may be the same revision with that
 platform's package joined. Linux is in every version, because the CLI
 installs the Android and Web SDKs there and the documentation is rendered
@@ -200,9 +203,11 @@ naming it as left out.
   break of every version.
 - Breaks are found, never declared. Each package carries in `abi/` the API and
   ABI `sdk.surface` measured of its own build. `collider ci changes` compares
-  them with the newest public version's for every platform: a removed or
-  changed declaration, a removed module and a platform no longer supported
-  are breaks, and an addition is none. The publisher refuses a comparison
+  them for every platform with the newest public version that carries it,
+  which is an earlier one after a version that left the platform out: a
+  removed or changed declaration and a removed module are breaks, and an
+  addition is none. Leaving out a platform the newest version carries is a
+  break too, so from 0.1 on it takes a new minor version. The publisher refuses a comparison
   made with any version but the newest. The comparison reads interfaces
   alone. It does not see a product removed from the manifest while its
   modules remain, a raised deployment target or a change in behavior.
@@ -210,8 +215,9 @@ naming it as left out.
   publishes nothing: that version is the release's, and a retry, a rerun
   and a publication interrupted after its tag are reconciled with it. A
   release the store already records as published starts no publisher.
-- A version has one GitHub release, under its tag: every platform's binaries
-  and notes that list what it breaks and each monorepo commit since the
+- A version has one GitHub release, under its tag: its platforms' binaries
+  and notes that list the platforms it carries, adds and leaves out, what it
+  breaks and each monorepo commit since the
   version before that touched the SDK's sources or package files. The notes
   are the tag's message. Generated remote targets download from that release
   by checksum. Local paths stay in snapshots.

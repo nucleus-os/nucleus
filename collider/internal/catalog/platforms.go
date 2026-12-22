@@ -33,6 +33,21 @@ var Platforms = []Platform{
 	{Name: "web", Title: "Web", Target: WebTarget, Package: "sdk.package.web"},
 }
 
+// Installed reports whether the Nucleus CLI installs the platform's SDK.
+// SwiftPM builds for the others, whose packages hold modules.
+func (platform Platform) Installed() bool {
+	return platform.Target == AndroidTarget || platform.Target == WebTarget
+}
+
+// Witness is the file a version's tree holds when it carries the platform:
+// the descriptor of its download, or the interfaces measured of its build.
+func (platform Platform) Witness() string {
+	if platform.Installed() {
+		return "Nucleus" + platform.Title + ".json"
+	}
+	return "abi/" + release.ContractFile(platform.Target, "api")
+}
+
 // SDKRelease joins the packages a delivery selects with their
 // documentation. A version of the public SDK repository exposes it. Hosted
 // CI never runs it: it only qualifies the packages, so no platform waits
@@ -77,8 +92,7 @@ func Assembly(carried []Platform, omitted []release.Omission) []task.Task {
 	var all, desktop task.Scope
 	for _, platform := range carried {
 		members, all.Targets = append(members, platform.Package), append(all.Targets, platform.Target)
-		// The CLI's platforms ship no module of their own.
-		if platform.Target != AndroidTarget && platform.Target != WebTarget {
+		if !platform.Installed() {
 			documented, desktop.Targets = append(documented, platform.Package), append(desktop.Targets, platform.Target)
 		}
 	}

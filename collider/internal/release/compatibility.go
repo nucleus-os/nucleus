@@ -27,14 +27,14 @@ var contracts = []string{"api", "abi"}
 // package carries the interfaces its own build measured.
 const Baselines = "sdk/abi"
 
-// contractFile names a role's descriptor, among the baselines and in a
-// package's abi directory alike.
-func contractFile(owner, mode string) string { return owner + "." + mode + ".json.gz" }
+// ContractFile names a role's descriptor, among the baselines and in a
+// package's abi directory alike. mode is api or abi.
+func ContractFile(owner, mode string) string { return owner + "." + mode + ".json.gz" }
 
 func baselines(owner string) []string {
 	var paths []string
 	for _, mode := range contracts {
-		paths = append(paths, Baselines+"/"+contractFile(owner, mode))
+		paths = append(paths, Baselines+"/"+ContractFile(owner, mode))
 	}
 	return paths
 }
@@ -46,7 +46,7 @@ func baselines(owner string) []string {
 func compare(ctx context.Context, env *task.Env, tools swiftTools, name, owner, report, directory string) error {
 	var actions []task.Action
 	for _, mode := range contracts {
-		baseline := filepath.Join(env.Workspace, Baselines, contractFile(owner, mode))
+		baseline := filepath.Join(env.Workspace, Baselines, ContractFile(owner, mode))
 		data, err := readContract(baseline)
 		if err != nil {
 			return fmt.Errorf("read %s: %w", baseline, err)
@@ -86,40 +86,31 @@ func compare(ctx context.Context, env *task.Env, tools swiftTools, name, owner, 
 // reports an addition too, as a warning.
 var breakage = regexp.MustCompile(`(?m)^.*: error: (?:API|ABI) breakage: (.*) \[#api-digester-breaking-change\]$`)
 
-// Breaks lists what a package breaks of an earlier one, in words a client's
-// author reads. Each is an unpacked package whose abi directory holds every
-// role's interfaces, and digester is a swift-api-digester, which compares
-// the descriptors of any role. A break of one role alone names it.
-func Breaks(ctx context.Context, digester, previous, candidate string) ([]string, error) {
+// Breaks lists what a package breaks of an earlier one for the roles owners
+// names, in words a client's author reads. Each is an unpacked package whose
+// abi directory holds those roles' interfaces, and digester is a
+// swift-api-digester, which compares the descriptors of any role. A break of
+// some of the roles alone names them.
+func Breaks(ctx context.Context, digester, previous, candidate string, owners []string) ([]string, error) {
 	scratch, err := os.MkdirTemp("", "sdk-breaks-")
 	if err != nil {
 		return nil, err
 	}
 	defer os.RemoveAll(scratch)
-	descriptors, err := filepath.Glob(filepath.Join(previous, "abi", "*.json.gz"))
-	if err != nil {
-		return nil, err
-	}
-	if len(descriptors) == 0 {
-		return nil, fmt.Errorf("%s records no interfaces", previous)
-	}
-	owners, breaks := map[string]bool{}, map[string]map[string]bool{}
-	for _, descriptor := range descriptors {
-		file := filepath.Base(descriptor)
-		owner, mode, ok := strings.Cut(strings.TrimSuffix(file, ".json.gz"), ".")
-		if !ok || !slices.Contains(contracts, mode) {
-			return nil, fmt.Errorf("%s names no role's API or ABI", descriptor)
-		}
-		owners[owner] = true
-		found, err := contractBreaks(ctx, digester, mode, descriptor, filepath.Join(candidate, "abi", file), scratch)
-		if err != nil {
-			return nil, fmt.Errorf("compare %s: %w", file, err)
-		}
-		for _, text := range found {
-			if breaks[text] == nil {
-				breaks[text] = map[string]bool{}
+	breaks := map[string]map[string]bool{}
+	for _, owner := range owners {
+		for _, mode := range contracts {
+			file := ContractFile(owner, mode)
+			found, err := contractBreaks(ctx, digester, mode, filepath.Join(previous, "abi", file), filepath.Join(candidate, "abi", file), scratch)
+			if err != nil {
+				return nil, fmt.Errorf("compare %s: %w", file, err)
 			}
-			breaks[text][owner] = true
+			for _, text := range found {
+				if breaks[text] == nil {
+					breaks[text] = map[string]bool{}
+				}
+				breaks[text][owner] = true
+			}
 		}
 	}
 	var list []string
@@ -138,9 +129,6 @@ func contractBreaks(ctx context.Context, digester, mode, previous, candidate, sc
 		return nil, err
 	}
 	after, err := readContract(candidate)
-	if errors.Is(err, os.ErrNotExist) {
-		return []string{"the platform is no longer supported"}, nil
-	}
 	if err != nil || bytes.Equal(before, after) {
 		return nil, err
 	}

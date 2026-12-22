@@ -145,7 +145,8 @@ func assembleCommand() *cobra.Command {
 			"FILE. Each package must be the one its qualification names. Print the " +
 			"archive's digest with the packages it holds.\n\n" +
 			"--without leaves a platform out as it does for collider ci undelivered, and " +
-			"needs a --reason, which the version's notes tell. This runs the pinned " +
+			"needs a --reason, which the version's notes tell. SwiftPM on that platform " +
+			"then names the newest version that carries it. This runs the pinned " +
 			"toolchain of the Linux role and builds nothing of a platform.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -174,6 +175,20 @@ func assembleCommand() *cobra.Command {
 			}
 			if next.Revision == "" {
 				return unqualified(revisions[0], next)
+			}
+			if len(omissions) > 0 {
+				scratch, err := os.MkdirTemp("", "sdk-history-")
+				if err != nil {
+					return err
+				}
+				defer os.RemoveAll(scratch)
+				past, err := publicHistory(ctx, scratch, cmd.ErrOrStderr())
+				if err != nil {
+					return err
+				}
+				if err := past.tell(ctx, omissions); err != nil {
+					return err
+				}
 			}
 			digest, err := assemble(ctx, cmd.ErrOrStderr(), records, carried, omissions, next.Packages, args[0])
 			if err != nil {

@@ -61,6 +61,8 @@ func TestPublication(t *testing.T) {
 		for _, platform := range []sdk.Platform{sdk.MacOS, sdk.Linux} {
 			text += "\nhttps://github.com/" + sdk.Repository + "/releases/download/" + version + "/" + platform.Asset()
 		}
+		// Linux downloads the shader compiler too, which is no platform.
+		text += "\nhttps://github.com/" + sdk.Repository + "/releases/download/" + version + "/" + sdk.Slang.Asset()
 		return text
 	}
 	write("stage/package/Package.swift", manifest("first", "VERSION"))
@@ -69,7 +71,7 @@ func TestPublication(t *testing.T) {
 		t.Fatal(err)
 	}
 	record := Record{Repository: sdk.Repository, VersionPlaceholder: "VERSION", PackageEntries: []string{"Package.swift", ".hidden"}}
-	for _, platform := range []sdk.Platform{sdk.MacOS, sdk.Linux} {
+	for _, platform := range []sdk.Platform{sdk.MacOS, sdk.Linux, sdk.Slang} {
 		name := platform.Asset()
 		write("stage/"+name, name)
 		sum, err := sdk.SHA256File(filepath.Join(stage, name))
@@ -363,7 +365,11 @@ func TestPublication(t *testing.T) {
 	compared(`{"follows": "0.2.1", "breaks": [], "commits": []}`)
 	record.Without = []Omission{{Platform: "Android", Reason: "no machine"}, {Platform: "Web", Reason: "no machine"}}
 	record.Assets = slices.DeleteFunc(record.Assets, func(asset Asset) bool { return asset.Platform == sdk.MacOS.OS })
-	write("stage/package/Package.swift", "Linux alone\nhttps://github.com/"+sdk.Repository+"/releases/download/VERSION/"+sdk.Linux.Asset())
+	alone := "Linux alone"
+	for _, platform := range []sdk.Platform{sdk.Linux, sdk.Slang} {
+		alone += "\nhttps://github.com/" + sdk.Repository + "/releases/download/VERSION/" + platform.Asset()
+	}
+	write("stage/package/Package.swift", alone)
 	recorded := func() {
 		t.Helper()
 		data, err := json.Marshal(record)
@@ -374,10 +380,22 @@ func TestPublication(t *testing.T) {
 	}
 	recorded()
 	publish("", "this release drops MacOS, which the latest SDK includes", false)
-	record.Without = append(record.Without, Omission{Platform: sdk.MacOS.OS, Reason: "no machine"})
+	record.Without = append(record.Without, Omission{Platform: sdk.MacOS.OS, Reason: "no machine", Newest: "0.2.1"})
 	recorded()
 	without, _ := publish("", "published 0.2.2", true)
 	exposes(without, "0.2.2")
+	told := git("log", "-1", "--format=%B", "0.2.2")
+	for _, line := range []string{"Platforms:\n\n- Linux\n", "- Without macOS: no machine. The newest version that includes it is 0.2.1\n", "- Without Web: no machine. No version includes it yet\n"} {
+		if !strings.Contains(told, line) {
+			t.Errorf("the version's notes lack %q:\n%s", line, told)
+		}
+	}
+	if strings.Contains(git("log", "-1", "--format=%B", "0.2.1"), "Without") {
+		t.Error("a complete version names a platform it leaves out")
+	}
+	if added := git("log", "-1", "--format=%B", "0.2.1"); !strings.Contains(added, "- New since 0.2.0: Android, Web\n") {
+		t.Errorf("the version that adds platforms does not say so:\n%s", added)
+	}
 	// The site keeps the five newest versions.
 	for _, tag := range []string{"0.0.11", "0.1.1", "0.2.0", "0.2.1", "0.2.2"} {
 		if git("show", "gh-pages:"+tag+"/documentation/index.html") != "/"+tag+"/" {

@@ -46,10 +46,11 @@ func changesCommand() *cobra.Command {
 			"newest version the public SDK repository publishes, and print that version, " +
 			"what the release breaks of it and the commits between them that changed " +
 			"what the SDK publishes. A break is a removed or changed declaration, a " +
-			"removed module or a platform no longer supported, and a break of one " +
+			"removed module or a platform left out, and a break of one " +
 			"platform alone names it. Each package carries the API and ABI measured of " +
-			"its own build for every platform, and one toolchain compares them all. An " +
-			"addition breaks nothing. The publisher advances the patch version, or from " +
+			"its own build for every platform, and one toolchain compares them all. A " +
+			"platform the newest version leaves out is compared with the last one that " +
+			"carried it. An addition breaks nothing. The publisher advances the patch version, or from " +
 			"0.1 on the minor version for a release that breaks anything, " +
 			"and writes the version's notes from the result. The checkout must hold the " +
 			"history back to the revision the newest version was made from. This runs " +
@@ -63,40 +64,33 @@ func changesCommand() *cobra.Command {
 			} else if host != role.Linux {
 				return fmt.Errorf("the comparison runs the %s role's toolchain", role.Linux)
 			}
-			versions, err := publicVersions(ctx)
-			if err != nil {
-				return err
-			}
 			result := comparison{Breaks: []string{}, Commits: []commit{}}
-			if len(versions) == 0 {
-				return printJSON(cmd, result)
-			}
-			result.Follows = versions[len(versions)-1].Version
 			scratch, err := os.MkdirTemp("", "sdk-release-")
 			if err != nil {
 				return err
 			}
 			defer os.RemoveAll(scratch)
-			candidate, previous := filepath.Join(scratch, "release"), filepath.Join(scratch, "previous")
+			past, err := publicHistory(ctx, scratch, cmd.ErrOrStderr())
+			if err != nil {
+				return err
+			}
+			if result.Follows = past.latest(); result.Follows == "" {
+				return printJSON(cmd, result)
+			}
+			candidate := filepath.Join(scratch, "release")
 			if err := archive.Extract(args[0], candidate); err != nil {
 				return err
 			}
-			clone := exec.CommandContext(ctx, "git", "clone", "--quiet", "--depth=1", "--branch", result.Follows,
-				"-c", "advice.detachedHead=false", "https://github.com/"+sdk.Repository+".git", previous)
-			clone.Stderr = cmd.ErrOrStderr()
-			if err := clone.Run(); err != nil {
-				return fmt.Errorf("fetch %s: %w", result.Follows, err)
-			}
 			workspace := os.Getenv("NUCLEUS_WORKSPACE_ROOT")
-			message, err := exec.CommandContext(ctx, "git", "-C", previous, "log", "-1", "--format=%B").Output()
+			message, err := past.git(ctx, "log", "-1", "--format=%B", result.Follows)
 			if err != nil {
 				return fmt.Errorf("read the message of %s: %w", result.Follows, err)
 			}
-			source := madeFrom.FindSubmatch(message)
+			source := madeFrom.FindStringSubmatch(message)
 			if source == nil {
 				return fmt.Errorf("%s does not name the revision it was made from", result.Follows)
 			}
-			commits, err := commitsSince(ctx, workspace, string(source[1]))
+			commits, err := commitsSince(ctx, workspace, source[1])
 			if err != nil {
 				return err
 			}
@@ -107,7 +101,7 @@ func changesCommand() *cobra.Command {
 			}
 			defer toolchain.Release()
 			digester := filepath.Join(toolchain.Path, "usr", "bin", "swift-api-digester")
-			breaks, err := release.Breaks(ctx, digester, previous, filepath.Join(candidate, release.PackageDirectory))
+			breaks, err := past.breaks(ctx, digester, filepath.Join(candidate, release.PackageDirectory), scratch)
 			if err != nil {
 				return err
 			}
@@ -120,7 +114,7 @@ func changesCommand() *cobra.Command {
 // commitsSince lists the commits after revision, newest first, that changed
 // what the SDK publishes.
 func commitsSince(ctx context.Context, workspace, revision string) ([]commit, error) {
-	paths, err := sdk.Paths(catalog.Graph(), sdk.MacOS, sdk.Linux)
+	paths, err := sdk.Paths(catalog.Graph(), sdk.MacOS, sdk.Linux, sdk.Windows)
 	if err != nil {
 		return nil, err
 	}

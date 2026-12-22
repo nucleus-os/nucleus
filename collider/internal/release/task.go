@@ -53,6 +53,9 @@ type Record struct {
 type Omission struct {
 	Platform string `json:"platform"`
 	Reason   string `json:"reason"`
+	// Newest is the newest version that carries the platform, and empty
+	// when none does.
+	Newest string `json:"newest,omitempty"`
 }
 
 // Asset is one of a platform's binary downloads, which the version's GitHub
@@ -142,7 +145,7 @@ func Package(name string, slice Slice, report, symbols string) task.Task {
 				if err != nil {
 					return nil, err
 				}
-				if err := compress(measured, filepath.Join(pkg, "abi", contractFile(slice.Owner, mode))); err != nil {
+				if err := compress(measured, filepath.Join(pkg, "abi", ContractFile(slice.Owner, mode))); err != nil {
 					return nil, err
 				}
 			}

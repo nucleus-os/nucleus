@@ -47,7 +47,7 @@ func Unified(name string, packages []string, docs string, without []Omission) ta
 			}
 			arguments := []string{sdk.Repository}
 			for _, omission := range without {
-				arguments = append(arguments, "without", omission.Platform, omission.Reason)
+				arguments = append(arguments, "without", omission.Platform, omission.Reason, omission.Newest)
 			}
 			return identity.Inputs{Arguments: arguments, Consumed: consumed}, nil
 		},
@@ -71,8 +71,16 @@ func Unified(name string, packages []string, docs string, without []Omission) ta
 					return nil, fmt.Errorf("join %s: %w", member, err)
 				}
 			}
+			var left []sdk.LeftOut
+			for _, omission := range without {
+				for _, platform := range []sdk.Platform{sdk.MacOS, sdk.Linux, sdk.Windows} {
+					if platform.OS == omission.Platform {
+						left = append(left, sdk.LeftOut{OS: platform.OS, Newest: omission.Newest})
+					}
+				}
+			}
 			manifest := filepath.Join(stage, PackageDirectory, "Package.swift")
-			if err := os.WriteFile(manifest, []byte(sdk.Manifest(parts)), 0644); err != nil {
+			if err := os.WriteFile(manifest, []byte(sdk.Manifest(parts, left...)), 0644); err != nil {
 				return nil, err
 			}
 			site, err := env.Fetch(ctx, docs, "site")

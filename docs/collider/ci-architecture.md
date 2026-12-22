@@ -369,7 +369,7 @@ delivered since: retry with the same command.
   against the manifest. The application builds and runs.
   A failure on any role publishes no version. This is the version's only build. The Linux
   candidate also runs `collider ci changes`, which compares the release's
-  interfaces for every platform with those of the newest public version and
+  interfaces for each platform with those of the newest public version that carries it and
   lists the commits since it.
 - `publish-sdk` waits for every candidate and advances the version from the
   archive `assemble` named by its digest: the
