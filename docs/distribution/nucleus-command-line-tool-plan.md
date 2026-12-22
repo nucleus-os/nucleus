@@ -230,6 +230,12 @@ for pacing. Report unavailable tracks explicitly.
 
 ## Standalone CLI distribution
 
+[nucleus-os/cli](https://github.com/nucleus-os/cli) is the public
+distribution repository for installation instructions, bootstrap scripts
+and GitHub Releases. The Go implementation and candidate builds stay in
+Nucleus. The repository exists. The public installer and first release
+remain open.
+
 Android SDK Phase 3 exercises the Linux candidate first. CLI Phase 3
 applies the same contract across hosts. Installing the executable and
 building for a target have separate requirements. Android builds currently
@@ -395,7 +401,5 @@ Settle these before the phase that needs them.
   changes. It shortens the loop most after the first run and adds a file
   watcher on each platform.
 - **Phase 3.** Choose the installer address, signing and verification
-  policy and whether Linux also gets a distribution package. The proposed
-  GitHub Releases repository `nucleus-os/cli` would hold release artifacts
-  and installation infrastructure. Implementation stays in the Go module.
+  policy and whether Linux also gets a distribution package.
 - **Phase 5.** Whether the first Linux package is an archive or a Flatpak.
