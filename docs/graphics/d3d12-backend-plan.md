@@ -1,6 +1,6 @@
 # D3D12 backend plan
 
-Status: active. Phase 1 is complete; Phase 2 is in progress.
+Status: active. Phases 1 and 2 are complete; Phase 3 is next.
 [Graphics Phase 2](graphics-backend-architecture-plan.md#phase-2--qualify-two-complete-paths-on-one-host)
 runs this plan, and the first [Windows SDK slice](../platforms/windows/windows-vulkan-app-host-plan.md#phase-5--ship-the-windows-sdk-slice)
 waits for it. The [Linux experiments](native-render-qualification.md#windows-graphics-experiments)
@@ -82,8 +82,7 @@ alive through completion.
 
 ## Phase 2 — Qualify Win32 presentation
 
-Status: in progress. Presentation passes under Proton; the hosted WARP run
-with the debug layer is outstanding.
+Status: complete.
 
 Bind a swapchain to a host window generation. Track output format,
 color space, scale, occlusion and zero size. Reacquire the current buffer,
@@ -92,7 +91,7 @@ and measured visibility. Retire all references before resize or replacement.
 Prove pacing, loss, resize and teardown on Windows with validation enabled.
 Keep offscreen execution independent of Win32.
 
-### Progress
+### Achieved
 
 - `D3D12Device.makeSurface` binds a DXGI flip-discard swap chain of three
   BGRA8 buffers, drawn through sRGB views in the sRGB colour space, to a
@@ -108,7 +107,14 @@ Keep offscreen execution independent of Win32.
   submitted, accepted for a showing window, accepted while occluded, and
   displayed as the swap chain's statistics measure them, and records the
   loss that stopped presentation.
-- An opt-in debug layer validates every call; its errors fail the checks.
+- A frame's fence signals after DXGI presents it: `Present` queues the
+  presentation's own work on the frame's queue, so a wait that ends before
+  it would let resize and release drop buffers that work still reads. The
+  debug layer on WARP reported the earlier order as corruption, which
+  VKD3D-Proton does not check.
+- An opt-in debug layer validates every call and stores what it finds
+  rather than breaking, which would end a process no debugger watches; its
+  errors fail the checks, and each check names what it found.
 - `test.d3d12.proton.linux-x86_64` presents the triangle scene to a popup
   window on the RTX 4090 under VKD3D-Proton: the image DXGI was given
   matches the geometry pixel for pixel; it follows three resizes; a window
@@ -116,8 +122,9 @@ Keep offscreen execution independent of Win32.
   minimizing; sixty frames each wait on the latency object and DXGI
   accepts every one; a replaced generation gets no image, and released
   surfaces free the window and device. `test.GPUD3D12Tests.windows-x86_64`
-  runs the same checks on WARP with the debug layer, and device removal
-  while presenting.
+  passes the same checks on WARP on the hosted runner with the debug layer
+  reporting nothing, and device removal while presenting reports the loss
+  and tears down without blocking.
 
 ## Phase 3 — Decide the UI drawing path
 

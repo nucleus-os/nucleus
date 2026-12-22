@@ -186,12 +186,16 @@ internal import WindowsGraphics
         winding = .counterClockwise
     }
 
-    func submit() {
+    /// Runs the recorded frame. `presenting` runs before the frame's fence
+    /// signals, so the fence covers the work it queues: DXGI's `Present`
+    /// queues the presentation's own work on this queue.
+    func submit(presenting: () -> Void = {}) {
         precondition(recording && activePass == nil)
         let slot = current
         guard removal == nil else {
             recording = false
             slot.serial = serial
+            presenting()
             return
         }
         do {
@@ -199,9 +203,14 @@ internal import WindowsGraphics
             var list: UnsafeMutablePointer<ID3D12CommandList>? = unsafe slot.list.raw
                 .assumingMemoryBound(to: ID3D12CommandList.self)
             unsafe commands.executeCommandLists(numCommandLists: 1, commandLists: &list)
-            try commands.signal(fence: fence, value: serial)
         } catch {
             failed("Submission", error)
+        }
+        presenting()
+        do {
+            try commands.signal(fence: fence, value: serial)
+        } catch {
+            failed("Fence signal", error)
         }
         if completed == .max { noteRemoval() }
         recording = false
