@@ -35,6 +35,39 @@ func TestDocumentationFollowsPublicDependenciesThroughFacades(t *testing.T) {
 	}
 }
 
+// The extractor writes one interface's graph in different orders. Both settle
+// to the same bytes, with nothing lost and declarations unescaped.
+func TestSymbolGraphsSettleInOneOrder(t *testing.T) {
+	settled := func(symbols, relationships string) string {
+		t.Helper()
+		directory := t.TempDir()
+		path := filepath.Join(directory, "Shapes", "Shapes@Swift.symbols.json")
+		if err := os.Mkdir(filepath.Dir(path), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(`{"module":{"name":"Shapes"},"symbols":[`+symbols+`],"relationships":[`+relationships+`]}`), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if err := settle(directory); err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	first := settled(`{"id":"b"},{"id":"a<T>"}`, `{"source":"b","target":"a"},{"source":"a","target":"c"}`)
+	second := settled(`{"id":"a<T>"},{"id":"b"}`, `{"source":"a","target":"c"},{"source":"b","target":"a"}`)
+	want := `{"module":{"name":"Shapes"},"relationships":[{"source":"a","target":"c"},{"source":"b","target":"a"}],"symbols":[{"id":"a<T>"},{"id":"b"}]}` + "\n"
+	if first != want || second != want {
+		t.Fatalf("the graphs settle to\n%s%swant\n%s", first, second, want)
+	}
+	if _, err := ordered([]byte(`{"module":{}}`)); err == nil {
+		t.Fatal("a graph without symbols was settled")
+	}
+}
+
 func TestCoverageCountsDeclarationsPeopleWrite(t *testing.T) {
 	symbols := t.TempDir()
 	graph := `{"symbols": [

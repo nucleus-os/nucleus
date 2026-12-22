@@ -2,6 +2,7 @@ package surface
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -113,6 +114,9 @@ func Symbols(build framework.Build) task.Task {
 				actions = append(actions, task.Action{Name: name + "." + module, Command: command})
 			}
 			actions = append(actions, task.Action{Name: name + ".coverage", After: names(actions), Func: func(_ context.Context, log io.Writer) error {
+				if err := settle(output); err != nil {
+					return err
+				}
 				return report(output, slices.Sorted(maps.Keys(documented)), log)
 			}})
 			if err := env.Execute(ctx, actions); err != nil {
@@ -133,6 +137,60 @@ func Symbols(build framework.Build) task.Task {
 	}
 	symbols.Tools = build.RequiredTools()
 	return symbols
+}
+
+// settle rewrites every symbol graph under directory with its symbols and
+// relationships in one order. Both are sets, and the extractor writes a set
+// in an order that differs between two runs over the same interface.
+func settle(directory string) error {
+	graphs, err := filepath.Glob(filepath.Join(directory, "*", "*.symbols.json"))
+	if err != nil {
+		return err
+	}
+	for _, path := range graphs {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if data, err = ordered(data); err != nil {
+			return fmt.Errorf("read symbol graph %s: %w", filepath.Base(path), err)
+		}
+		if err := os.WriteFile(path, data, 0644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ordered is a symbol graph with its sets sorted by their members' text.
+func ordered(data []byte) ([]byte, error) {
+	var graph map[string]json.RawMessage
+	if err := json.Unmarshal(data, &graph); err != nil {
+		return nil, err
+	}
+	for _, name := range []string{"symbols", "relationships"} {
+		var members []json.RawMessage
+		if err := json.Unmarshal(graph[name], &members); err != nil {
+			return nil, fmt.Errorf("%s: %w", name, err)
+		}
+		slices.SortFunc(members, func(a, b json.RawMessage) int { return bytes.Compare(a, b) })
+		sorted, err := encode(members)
+		if err != nil {
+			return nil, err
+		}
+		graph[name] = sorted
+	}
+	return encode(graph)
+}
+
+// encode writes a value without escaping what only HTML reserves, which
+// declarations are full of.
+func encode(value any) ([]byte, error) {
+	var data bytes.Buffer
+	encoder := json.NewEncoder(&data)
+	encoder.SetEscapeHTML(false)
+	err := encoder.Encode(value)
+	return data.Bytes(), err
 }
 
 // catalog is where a module keeps its articles.
