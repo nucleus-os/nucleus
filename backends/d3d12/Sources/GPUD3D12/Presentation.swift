@@ -310,10 +310,9 @@ extension D3D12Device {
             surface.capture = false
         }
         queue.transition(buffer, to: D3D12_RESOURCE_STATE_PRESENT)
-        queue.submit()
+        queue.submit { surface.present(queue: queue) }
         targets[surface.handle] = nil
         surface.acquired = nil
-        surface.present(queue: queue)
     }
 }
 #endif
