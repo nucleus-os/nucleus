@@ -124,7 +124,9 @@ func plugin(w *webtools.Workspace) error {
 	for i, file := range files {
 		files[i] = "/work" + strings.TrimPrefix(file, d)
 	}
-	return w.Run(task.Compile, "/work/render", webframework.Compiler, append([]string{"-emit-library", "-module-name", "SwiftMacros", "-I", host, "-L",
+	// Collider always compiles the complete plugin. Incremental LLVM
+	// would vary .swift_modhash and the ELF build ID across clean builds.
+	return w.Run(task.Compile, "/work/render", webframework.Compiler, append([]string{"-emit-library", "-Xfrontend", "-disable-incremental-llvm-codegen", "-module-name", "SwiftMacros", "-I", host, "-L",
 		host, "-Xlinker", "-rpath", "-Xlinker", host, "-o", "libSwiftMacros.so"}, files...)...)
 }
 
