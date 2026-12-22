@@ -1,7 +1,7 @@
 # Rendering pipeline
 
-Status: active. Phases 1 and 2 are complete and Phase 3 is
-in progress. The owners this plan builds on are in
+Status: active. Phases 1 and 2 are complete. Phase 3 lacks only its timing
+on the physical display, and Phase 4 is in progress. The owners this plan builds on are in
 place: scene publications are immutable, the compositor's renderer and
 each display device run on threads of their own, applications present off
 their UI thread, client buffers keep their imports and windows survive a
@@ -396,7 +396,8 @@ Reuse storage only after every overlapping use retires.
 
 **Admit uploads by dependency.** Queue them by exact content generation
 and admit what the target needs, including backdrop and capture readers.
-Bound pending, resident and retiring storage by bytes and slots.
+A drawing already transfers only the client images it draws. Bound
+pending, resident and retiring storage by bytes and slots.
 
 Partition only where a result has defined meaning. A path mask can feed a
 fill. A custom blend that reads its destination keeps its whole group

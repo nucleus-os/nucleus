@@ -27,6 +27,9 @@ import VulkanC
     private struct Outcome: Sendable {
         var center: [UInt8] = []
         var upload = ClientUploadReceipt.State.pending
+        /// The upload of a surface the frame did not draw, after the frame and
+        /// after the surface went.
+        var hidden: [ClientUploadReceipt.State] = []
         var leaseReturned = false
         var snapshotResolved = false
         /// Textures the renderer held with the snapshot alive, after another
@@ -74,6 +77,9 @@ import VulkanC
         }
         #expect(outcome.center == Self.color)
         #expect(outcome.upload == .accepted)
+        #expect(
+            outcome.hidden == [.pending, .refused],
+            "a frame transfers only the images it draws")
         #expect(outcome.leaseReturned, "the transfer keeps the client's lease")
         #expect(outcome.snapshotResolved)
         let held = try #require(outcome.textures.first)
@@ -117,7 +123,10 @@ import VulkanC
 
         let returned = Lock(false)
         let receipt = ClientUploadReceipt()
-        try registerClientImage(core: core, receipt: receipt, returned: returned)
+        try registerClientImage(surface, core: core, receipt: receipt, returned: returned)
+        let hidden = ClientUploadReceipt()
+        try registerClientImage(
+            surface + 1, core: core, receipt: hidden, returned: Lock(false))
 
         core.attachOutputGeometry(
             outputID: 1, logicalX: 0, logicalY: 0, logicalWidth: Double(side),
@@ -155,6 +164,9 @@ import VulkanC
         let center = (side / 2 * side + side / 2) * 4
         outcome.center = Array(composed[center..<center + 4])
         outcome.upload = receipt.state
+        outcome.hidden = [hidden.state]
+        core.releaseSurfaceTexture(clientSurfaceID: surface + 1)
+        outcome.hidden.append(hidden.state)
 
         let snapshots = resourceHost.snapshots
         let snapshot = snapshots.reserve()
@@ -178,7 +190,8 @@ import VulkanC
     /// Have a client on another thread fill storage the renderer makes, and
     /// register what it staged.
     private static func registerClientImage(
-        core: RenderCore<VulkanRenderGPU>, receipt: ClientUploadReceipt, returned: Lock<Bool>
+        _ surface: UInt64, core: RenderCore<VulkanRenderGPU>, receipt: ClientUploadReceipt,
+        returned: Lock<Bool>
     ) throws {
         let staging = try requireValue(
             core.makeClientStaging(byteCount: side * side * 4), "the renderer stages no images")

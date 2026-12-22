@@ -169,7 +169,7 @@ extension RenderCore {
         // The transfers of staged client images go to the queue only once
         // the target is valid, and ahead of the frame, so the GPU copies them
         // while the frame records.
-        submitPendingClientUploads()
+        submitPendingClientUploads(for: prepared.plan.resourceSummary.clientSurfaceIDs)
         // A warm-up still compiling (just after the context came up, before
         // anything is on screen) finishes first, so the frame finds its
         // pipelines rather than compiling them one by one.

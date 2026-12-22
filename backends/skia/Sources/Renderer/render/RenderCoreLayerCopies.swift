@@ -91,9 +91,9 @@ extension RenderCore {
             content: resourceHost)
         // The layers draw the client content committed so far, whether or not
         // an output frame has drawn it yet.
-        clientContentSource?.provideClientContent(
-            draft.plan.resourceSummary.clientSurfaceIDs, forOutput: nil)
-        submitPendingClientUploads()
+        let clients = draft.plan.resourceSummary.clientSurfaceIDs
+        clientContentSource?.provideClientContent(clients, forOutput: nil)
+        submitPendingClientUploads(for: clients)
         finishPipelineWarmup()
         guard
             let drawn = unsafe driver.renderOffscreen(

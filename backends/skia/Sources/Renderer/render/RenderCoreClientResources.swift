@@ -119,15 +119,17 @@ extension RenderCore {
         return true
     }
 
-    /// Transfer the waiting uploads into their surfaces' textures in one
-    /// submission, ahead of the frame that samples them, and show those
-    /// textures. With `clientSurfaceID`, only that surface's upload: a transition
-    /// capture of one surface must not transfer every client's image.
+    /// Transfer the waiting uploads of `clientSurfaceIDs` into their
+    /// textures in one submission, ahead of the drawing that samples them, and
+    /// show those textures. Every other upload keeps waiting for a frame that
+    /// draws its surface, so none delays a frame that does not.
     ///
     /// A submitted transfer stands whatever becomes of the frame after it, so
     /// the surfaces show their new content from here on.
-    func submitPendingClientUploads(only clientSurfaceID: UInt64? = nil) {
-        guard !pendingClientUploads.isEmpty, let driver = frameDriver else { return }
+    func submitPendingClientUploads(for clientSurfaceIDs: [UInt64]) {
+        guard let driver = frameDriver,
+            clientSurfaceIDs.contains(where: { pendingClientUploads[$0] != nil })
+        else { return }
         let stage = Trace.beginZone("renderer.client_upload_batch")
         defer { stage.end() }
         // Only registerClientUpload can populate this queue.
@@ -135,14 +137,9 @@ extension RenderCore {
             preconditionFailure("Pending uploads require a transfer queue")
         }
         var uploads: [(id: UInt64, pending: PendingClientUpload)] = []
-        if let clientSurfaceID {
-            guard let pending = pendingClientUploads.removeValue(forKey: clientSurfaceID) else {
-                return
-            }
-            uploads.append((clientSurfaceID, pending))
-        } else {
-            uploads = pendingClientUploads.map { ($0.key, $0.value) }
-            pendingClientUploads.removeAll(keepingCapacity: true)
+        for id in clientSurfaceIDs {
+            guard let pending = pendingClientUploads.removeValue(forKey: id) else { continue }
+            uploads.append((id, pending))
         }
         // The previous content's last possible use is the most recent
         // submission, as for a GPU import.
