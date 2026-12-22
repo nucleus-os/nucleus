@@ -1384,7 +1384,8 @@ run, and each module compiles as its own task.
 One red run therefore shows every breakage at its revision. Interruption is
 not failure: the first interrupt stops the whole run, and its stopped tasks
 are cancelled, never failed or blocked. It stops a recipe's own work
-between actions, such as a download, as it stops the actions.
+between actions, such as a download, and a wait for another job's
+product, as it stops the actions.
 
 The run ends by naming each failed task with its reason and the
 `collider logs` command that prints its log, then counting the blocked

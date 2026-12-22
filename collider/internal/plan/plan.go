@@ -1368,8 +1368,17 @@ func (p *planner) repeats(t task.Task) bool {
 func (p *planner) runsHere(role string) bool { return role == "" || role == p.host }
 
 // wait awaits key's product as t's work: a span of the task's, which fails
-// unless the product arrived or the run's handoff came to hold it.
+// unless the product arrived or the run's handoff came to hold it. A signal
+// cancels the run and not the command's own context, so it ends with either.
 func (p *planner) wait(ctx context.Context, t task.Task, key string, limit time.Duration, watch bool, timing *Timing) (product.VerifiedProduct, error) {
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	p.mu.Lock()
+	session := p.session
+	p.mu.Unlock()
+	if session != nil {
+		defer context.AfterFunc(session.Context(), stop)()
+	}
 	awaiting := p.begin(t.Name, trace.SpanAwait, trace.Event{})
 	p.activity.change(0, 1)
 	counted, requests := product.MeasureRequests(ctx)
