@@ -5,8 +5,8 @@ Android presentation passed on the emulator and Pixel 7 Pro.
 [Android SDK delivery](android-sdk-and-samples-plan.md) extracted
 shared device operations. Local candidates support Android tool provisioning,
 build, device discovery and launch. Android SDK Phase 3 has a
-[standalone CLI candidate](#standalone-cli-distribution) and next needs
-verified user installation.
+[standalone CLI candidate](#standalone-cli-distribution) with verified
+local installation. Isolated Android consumer qualification remains open.
 The published Swift SDK supports macOS and Linux.
 
 ## Invariant
@@ -237,6 +237,25 @@ The Linux binary started in an empty offline sandbox. The Mac built and
 ran the same arm64 bytes as the Linux cross-build. Windows startup remains
 open. Local digests establish byte identity only. Release trust still
 requires verified provenance.
+
+Start from a trusted host executable and independently trusted SHA-256
+digest of each local manifest. Keep the older candidate for rollback.
+For example, on Linux with two candidate directories:
+
+```sh
+"$old/nucleus-linux-amd64" install --manifest "$old/manifest.json" --sha256 "$old_digest"
+export PATH="$HOME/.nucleus/bin:$PATH"
+nucleus update --manifest "$new/manifest.json" --sha256 "$new_digest"
+nucleus update --rollback --manifest "$old/manifest.json" --sha256 "$old_digest"
+```
+
+The installer verifies the manifest, host, size, digest and staged
+executable identity before switching. It prints the PATH change and
+leaves shell profiles alone. Local installation, update and explicit
+rollback passed on Linux and macOS. The offline Linux sandbox restored
+the original bytes. The lifecycle test covers cancellation, wrong
+targets, corrupt artifacts, identity mismatch and preservation of
+`Package.resolved`. Public bootstrap and update discovery remain open.
 
 1. **Package locally.** Give the CLI its own version. Report it, the source
    revision and host target through `nucleus --version` and its JSON form.

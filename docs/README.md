@@ -281,8 +281,8 @@ delivery starts here and has no NitroUI or engine dependency.
    Phase 3 extracted [shared Go operations](distribution/nucleus-command-line-tool-plan.md#shared-go-packages)
    from Collider. The CLI verifies and installs a local Android archive,
    provisions build tools and checks presentation across updates. Local
-   [standalone CLI packaging](distribution/nucleus-command-line-tool-plan.md#standalone-cli-distribution)
-   passed. Verify Linux installation with the Android SDK, then repeat
+   [standalone CLI installation and rollback](distribution/nucleus-command-line-tool-plan.md#standalone-cli-distribution)
+   passed. Qualify the isolated Linux consumer with the Android SDK, then repeat
    with published tools before migrating the sample.
 3. Move Cape Solis to the samples repository in Phase 4. Keep the
    internal qualification fixture independent. Qualify the shared app
