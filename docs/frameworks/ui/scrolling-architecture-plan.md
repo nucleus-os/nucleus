@@ -122,7 +122,25 @@ past the edge, overscroll `z` and release velocity `v`:
 `z` and `v` are positive outwards. Moving errors include up to a frame of
 uncertainty in time. Phase 3 settles the two spring constants, the drag's start
 and the glide's end against these recordings. The simulator shows the motion
-and says nothing about touch latency. `NSScrollView` is still to be recorded.
+and says nothing about touch latency.
+
+[`record-mac.sh`](../../../tools/scroll-reference/record-mac.sh) plays scripted
+trackpad and wheel events to an `NSScrollView` on the Mac's own display. The
+first 22 recordings, at 120 Hz, give a different motion from touch:
+
+| Motion | Model | Largest error |
+| --- | --- | --- |
+| Pull past an edge | The touch formula with 0.075 in place of 0.55, in whole points | 0.8 points |
+| Return | `(z + 0.31 v t) e^(−12.5 t)` | 2.3 points after a held pull, 0.8 after a moving one |
+| Bounce of a flick | The same, entered at the edge with the glide's velocity there | 1.5 points |
+| Glide | Speed falls by `41.6 × speed^0.685` points per second each second, and stops early if the glide's events end | 2.2 points |
+| Wheel | One notch of one line moves 10 points at once, with no animation, and stops at the edge without overscroll | — |
+
+The view computes the glide from the release speed: three different scripted
+glides after one release followed the same curve. The events are handed to the
+view directly, so its own scrolling thread and a real trackpad's timing stay
+unrecorded. A macOS host forwards the system's events. Hosts whose trackpads
+report only fingers, as on Linux, use this glide. Accept that feel by hand.
 
 **Elasticity** follows Apple's defaults per device. Touch and trackpads
 overscroll, and a wheel with detents stops at the edge. Each axis is
