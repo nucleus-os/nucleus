@@ -17,6 +17,8 @@ import (
 	"syscall"
 	"time"
 
+	"golang.org/x/mod/semver"
+
 	"github.com/nucleus-os/nucleus/collider/internal/androiddevice"
 	"github.com/nucleus-os/nucleus/collider/internal/nucleusbuild"
 	"github.com/nucleus-os/nucleus/collider/internal/nucleusdoctor"
@@ -44,6 +46,7 @@ func main() {
 const usage = `Usage:
   nucleus --version [--json]
   nucleus install --manifest FILE --sha256 DIGEST [--json]
+  nucleus update [--check] [--json]
   nucleus update --manifest FILE --sha256 DIGEST [--rollback] [--json]
   nucleus doctor --platform android [--device SERIAL] [--yes] [--json]
   nucleus devices [--json]
@@ -201,16 +204,18 @@ func manageCLI(ctx context.Context, command string, args []string) error {
 	path := flags.String("manifest", "", "local CLI manifest")
 	pin := flags.String("sha256", "", "trusted SHA-256 of the manifest")
 	machine := flags.Bool("json", false, "print JSON")
-	var rollback bool
+	var rollback, check bool
 	current := ""
 	if command == "update" {
 		current = version
+		flags.BoolVar(&check, "check", false, "verify the latest public CLI version without installing")
 		flags.BoolVar(&rollback, "rollback", false, "install an earlier pinned version")
 	}
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	if flags.NArg() != 0 || *path == "" || *pin == "" {
+	public := command == "update" && *path == "" && *pin == "" && !rollback
+	if flags.NArg() != 0 || !public && (*path == "" || *pin == "" || check) {
 		return fmt.Errorf("%s", usage)
 	}
 	home, err := os.UserHomeDir()
@@ -218,6 +223,22 @@ func manageCLI(ctx context.Context, command string, args []string) error {
 		return err
 	}
 	dir := filepath.Join(home, ".nucleus", "bin")
+	if public {
+		latest, err := nucleusinstall.Update(ctx, dir, current, sourceRevision(), check)
+		if err != nil {
+			return err
+		}
+		newer := semver.Compare(latest, current) > 0
+		if *machine {
+			return json.NewEncoder(os.Stdout).Encode(map[string]any{"current": current, "latest": latest, "updated": newer && !check})
+		}
+		if newer && !check {
+			fmt.Printf("Updated nucleus from %s to %s\n", current, latest)
+		} else {
+			fmt.Printf("Installed %s, latest stable %s\n", current, latest)
+		}
+		return nil
+	}
 	installed, err := nucleusinstall.Install(ctx, dir, *path, *pin, current, sourceRevision(), rollback)
 	if err != nil {
 		return err
