@@ -57,6 +57,9 @@ type Platform struct {
 	// Python runs a Windows build's scripts: a Windows action's root holds
 	// none.
 	Python *acquire.Tool
+	// Dawn builds Graphite's Dawn backend over the DawnName product, whose
+	// library the tree holds with Skia's.
+	Dawn bool
 }
 
 // Directories are the paths a build reads that differ between hosts.
@@ -218,8 +221,11 @@ var Windows = Platform{
 		"expat.lib", "harfbuzz.lib", "icu.lib", "libjpeg.lib", "libjpeg12.lib", "libjpeg16.lib",
 		"libpng.lib", "libwebp.lib", "libwebp_sse41.lib", "skcms.lib", "skia.lib", "skparagraph.lib",
 		"skresources.lib", "skshaper.lib", "skunicode_core.lib", "skunicode_icu.lib", "svg.lib",
-		"wuffs.lib", "zlib.lib",
+		"wuffs.lib", "zlib.lib", dawnLibrary,
 	},
+	// Graphite draws through Vulkan or, by Dawn, through D3D12, whichever
+	// the application selects at launch.
+	Dawn: true,
 	// Skia's Windows ICU maps its data from beside the program.
 	Runtime: []string{"icudtl.dat"},
 	GN:      WindowsGN,
@@ -250,7 +256,7 @@ var Windows = Platform{
 			"skia_use_gl=false", "skia_use_direct3d=false", "skia_use_xps=false",
 			`extra_cflags=[` + strings.Join(flags, ",") + `]`,
 			"skia_use_vulkan=true", "skia_use_freetype=false",
-		}, sharedGNArguments...)
+		}, replaced(sharedGNArguments, "skia_use_dawn=false", "skia_use_dawn=true")...)
 	},
 }
 
@@ -367,11 +373,19 @@ func Prebuilt(platform Platform) task.Task {
 			if platform.Python != nil {
 				tools["python"] = platform.Python.SHA256
 			}
-			return identity.Inputs{
+			inputs := identity.Inputs{
 				Arguments: platform.KeyArguments(),
 				Sources:   sources,
 				Tools:     tools,
-			}, nil
+			}
+			if platform.Dawn {
+				digest, err := env.Digest(DawnName, "tree")
+				if err != nil {
+					return identity.Inputs{}, err
+				}
+				inputs.Consumed = map[string]string{DawnName + ":tree": digest}
+			}
+			return inputs, nil
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
 			sources, err := identity.GitSources(ctx, env.Workspace, platform.gitlinks())
@@ -386,26 +400,20 @@ func Prebuilt(platform Platform) task.Task {
 			if err := StageSource(ctx, pinned, platform.Dependencies, source); err != nil {
 				return nil, fmt.Errorf("acquire Skia %s: %w", pinned, err)
 			}
+			if platform.Dawn {
+				if err := stageDawn(ctx, env, source, filepath.Join(directory, "out")); err != nil {
+					return nil, err
+				}
+			}
 			gn := filepath.Join(directory, "bin", platform.GN.Member)
 			if err := platform.GN.Install(ctx, gn); err != nil {
 				return nil, fmt.Errorf("acquire GN: %w", err)
 			}
-			// A build that compiles its Ninja stages the fork's sources here
-			// and compiles them in the build's own root, below.
-			var runner, runnerSource string
+			var runner string
 			if platform.Ninja != nil {
 				runner = filepath.Join(directory, "bin", platform.Ninja.Member)
 				if err := platform.Ninja.Install(ctx, runner); err != nil {
 					return nil, fmt.Errorf("acquire Ninja: %w", err)
-				}
-			} else {
-				fork, err := ninja.Commit(sources)
-				if err != nil {
-					return nil, err
-				}
-				runner, runnerSource = filepath.Join(directory, "bin", ninja.Executable), filepath.Join(directory, "ninja")
-				if err := ninja.Stage(ctx, fork, runnerSource); err != nil {
-					return nil, fmt.Errorf("acquire Ninja %s: %w", fork, err)
 				}
 			}
 			directories := Directories{Source: source, Build: filepath.Join(directory, "out"), NDK: platform.NDK}
@@ -468,6 +476,16 @@ func Prebuilt(platform Platform) task.Task {
 				return process.Command{Path: path, Args: args, Dir: source, Env: variables, Isolated: root != nil, Root: root}
 			}
 			name := "skia.prebuilt." + platform.Name
+			// A build without a released Ninja compiles the fork's in its
+			// own root first.
+			var compileRunner *task.Action
+			if platform.Ninja == nil {
+				var action task.Action
+				if runner, action, err = windowsNinja(ctx, sources, directory, name, directories.LLVM, command); err != nil {
+					return nil, err
+				}
+				compileRunner = &action
+			}
 			actions := []task.Action{
 				{
 					Name:    name + ".gn",
@@ -480,16 +498,9 @@ func Prebuilt(platform Platform) task.Task {
 					Command:   command(runner, append([]string{"-C", build}, NinjaTargets...)...),
 				},
 			}
-			if runnerSource != "" {
-				// clang-cl writes each object into the directory it runs in.
-				objects := filepath.Join(directory, "ninja-objects")
-				if err := os.MkdirAll(objects, 0755); err != nil {
-					return nil, err
-				}
-				compile := command(filepath.Join(directories.LLVM, "bin", "clang-cl.exe"), ninja.Arguments(runnerSource, runner)...)
-				compile.Dir = objects
-				actions = append(actions, task.Action{Name: name + ".ninja-runner", Command: compile})
-				actions[1].After = append(actions[1].After, name+".ninja-runner")
+			if compileRunner != nil {
+				actions = append(actions, *compileRunner)
+				actions[1].After = append(actions[1].After, compileRunner.Name)
 			}
 			err = env.Execute(ctx, actions)
 			if err != nil {
@@ -507,6 +518,9 @@ func Prebuilt(platform Platform) task.Task {
 			tree := filepath.Join(directory, "tree")
 			return map[string]string{"tree": tree}, archive.Write(stage, tree)
 		},
+	}
+	if platform.Dawn {
+		prebuilt.Needs = []string{DawnName}
 	}
 	if platform.Environment != nil {
 		return platform.Environment.Reads(prebuilt)
@@ -617,6 +631,44 @@ func packageTree(source, build string, archives, runtime []string, tree string) 
 		}
 	}
 	return nil
+}
+
+// windowsNinja stages the Ninja fork sources pin and returns where its
+// runner will be and the action that compiles it there, in the build's own
+// root, with the role's clang-cl in llvm.
+func windowsNinja(ctx context.Context, sources []identity.Source, directory, name, llvm string,
+	command func(string, ...string) process.Command) (string, task.Action, error) {
+	fork, err := ninja.Commit(sources)
+	if err != nil {
+		return "", task.Action{}, err
+	}
+	runner, source := filepath.Join(directory, "bin", ninja.Executable), filepath.Join(directory, "ninja")
+	if err := ninja.Stage(ctx, fork, source); err != nil {
+		return "", task.Action{}, fmt.Errorf("acquire Ninja %s: %w", fork, err)
+	}
+	// clang-cl writes each object into the directory it runs in.
+	objects := filepath.Join(directory, "ninja-objects")
+	if err := os.MkdirAll(objects, 0755); err != nil {
+		return "", task.Action{}, err
+	}
+	compile := command(filepath.Join(llvm, "bin", "clang-cl.exe"), ninja.Arguments(source, runner)...)
+	compile.Dir = objects
+	return runner, task.Action{Name: name + ".ninja-runner", Command: compile}, nil
+}
+
+// replaced is arguments with one argument replaced by another in its place.
+func replaced(arguments []string, old, new string) []string {
+	index := slices.Index(arguments, old)
+	if index < 0 {
+		panic("skia: no argument " + old)
+	}
+	arguments = slices.Clone(arguments)
+	arguments[index] = new
+	return arguments
+}
+
+func isHeader(path string) bool {
+	return slices.Contains(headerExtensions, filepath.Ext(path))
 }
 
 func copyFile(from, to string) error {

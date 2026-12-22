@@ -255,6 +255,7 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 		sdk.DocumentationSources(graph, "sdk.documentation-sources"),
 		docc.Site("sdk.docs", "sdk.documentation-sources"),
 		androidPrebuilt,
+		skia.Dawn(),
 		windowsPrebuilt,
 		swiftjava.Generator("android.generator"),
 		androidjni.Bindings(graph.Module(androidjni.Module).Path, "android.bindings", "android.generator"),
