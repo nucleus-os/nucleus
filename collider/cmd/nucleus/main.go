@@ -10,6 +10,8 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"syscall"
@@ -39,6 +41,7 @@ func main() {
 }
 
 const usage = `Usage:
+  nucleus --version [--json]
   nucleus doctor --platform android [--device SERIAL] [--yes] [--json]
   nucleus devices [--json]
   nucleus sdk install --platform android --archive FILE [--json]
@@ -176,7 +179,31 @@ func installSDK(ctx context.Context, args []string) error {
 
 var reported = fmt.Errorf("diagnostics reported")
 
+// Candidate builds set this independently of the application's SwiftPM SDK.
+var version = "dev"
+
 func execute(args []string) error {
+	if len(args) > 0 && args[0] == "--version" {
+		revision := "unknown"
+		if info, ok := debug.ReadBuildInfo(); ok {
+			for _, setting := range info.Settings {
+				if setting.Key == "vcs.revision" {
+					revision = setting.Value
+				}
+			}
+		}
+		target := runtime.GOOS + "/" + runtime.GOARCH
+		if slices.Equal(args[1:], []string{"--json"}) {
+			return json.NewEncoder(os.Stdout).Encode(map[string]string{
+				"version": version, "revision": revision, "target": target,
+			})
+		}
+		if len(args) != 1 {
+			return fmt.Errorf("%s", usage)
+		}
+		fmt.Printf("nucleus %s (%s, %s)\n", version, revision, target)
+		return nil
+	}
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
 		fmt.Println(usage)
 		return nil
