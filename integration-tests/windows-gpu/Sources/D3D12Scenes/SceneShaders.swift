@@ -2,7 +2,7 @@
 //
 // Signed DXIL containers, compiled by Slang and DXC at shader model 6.0.
 
-/// The DXIL containers of the scene shaders, by entry point.
+/// The DXIL containers of the shaders, by entry point.
 package enum SceneShaders {
     package static let dxil: [String: [UInt8]] = [
         "vertexMain": [

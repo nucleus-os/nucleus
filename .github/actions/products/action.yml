@@ -118,6 +118,10 @@ runs:
       if: runner.os == 'Windows' && steps.resolve.outputs.hit != 'true'
       with:
         close: ${{ inputs.mode == 'reproduce' }}
+    - uses: ./.github/actions/metal-toolchain
+      if: >-
+        runner.os == 'macOS' && steps.resolve.outputs.hit != 'true' &&
+        contains(inputs.tasks, 'sdk.consumer')
     - name: Run the runner user's systemd manager
       if: runner.os == 'Linux' && steps.resolve.outputs.hit != 'true'
       shell: bash

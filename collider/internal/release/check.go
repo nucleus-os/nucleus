@@ -22,9 +22,10 @@ import (
 )
 
 // The package entries that are not targets: the manifest, license terms, README
-// and agent skill a consumer reads, and the workflow that has the public
-// samples test each version the SDK repository tags.
-var documentation = []string{".claude-plugin", ".github", "Package.swift", "README.md", "skills", "LICENSE", "NOTICE", "THIRD-PARTY-NOTICES.txt"}
+// and agent skill a consumer reads, the headers an application's shaders
+// include, and the workflow that has the public samples test each version the
+// SDK repository tags.
+var documentation = []string{".claude-plugin", ".github", "Package.swift", "README.md", "Shaders", "skills", "LICENSE", "NOTICE", "THIRD-PARTY-NOTICES.txt"}
 
 // Check evaluates a platform's slice with its host's SwiftPM as the release
 // declares it, its binary a download, and records the paths its targets

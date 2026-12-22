@@ -184,12 +184,14 @@ switches a hosted runner to it. A host's selection changes nothing else.
 
 Xcode is installed under Apple's license and is never redistributed: it
 stays a locally provisioned input that its version and build identify. No
-task runs the Metal compiler, which belongs to a toolchain with a version
-of its own that no profile shows: an application compiles its shaders
-through the SDK's shader plugin or at run time. When the
-[shader plugin](../graphics/nucleus-gpu-plan.md) compiles Metal libraries
-on macOS, the consumer check's host needs that toolchain as an application
-developer's Mac does, and that work declares it for the host.
+build action runs the Metal compiler, which belongs to a toolchain that
+Xcode downloads separately and no profile shows. The SDK consumer check
+does: it compiles a client's `.metal` source through SwiftPM, as an
+application does. Its host needs the toolchain, as an application
+developer's Mac does, and the check names the command that installs it. A
+hosted runner gets it from the
+[Metal toolchain step](../../.github/actions/metal-toolchain/action.yml),
+in the jobs that build external clients.
 
 A guest system is not the design. `apple/container` runs Linux guests,
 which hold neither Xcode nor Metal. A macOS guest pins the whole system at

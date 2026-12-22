@@ -3,6 +3,7 @@
 package fixture
 
 import (
+	"bytes"
 	"context"
 	"debug/elf"
 	"debug/macho"
@@ -10,6 +11,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -203,6 +205,13 @@ func Consumer(name, owner, slice string) task.Task {
 					return nil, fmt.Errorf("%s builds with the Xcode this host selects, %s, and checks %s: sudo xcode-select -s %s", name, selection, xcode.Version, xcode.Developer)
 				}
 				variables = append(variables, "DEVELOPER_DIR="+xcode.Developer)
+				// SwiftPM reports a missing Metal compiler as a shader that
+				// fails to compile, and never says why.
+				metal := exec.CommandContext(ctx, "/usr/bin/xcrun", "metal", "--version")
+				metal.Env = append(slices.Clone(variables), "PATH=/usr/bin:/bin")
+				if out, err := metal.CombinedOutput(); err != nil {
+					return nil, fmt.Errorf("%s compiles an application's Metal shaders, and this host cannot run the Metal compiler: xcodebuild -downloadComponent MetalToolchain: %w: %s", name, err, bytes.TrimSpace(out))
+				}
 			}
 			variables = append(variables, "PATH="+filepath.Dir(swift)+":/usr/bin:/bin")
 			state := filepath.Join(directory, "swiftpm-state")

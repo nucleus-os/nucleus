@@ -1,0 +1,15 @@
+name: Install the Metal toolchain
+description: Give the selected Xcode its Metal compiler
+# Xcode ships without the Metal compiler, and the hosted image leaves it out.
+# Only the SDK's external clients compile Metal shaders, as an application
+# does, so only a job that builds them runs this. Apple serves the toolchain
+# that matches the selected Xcode.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        if ! xcrun metal --version 2> /dev/null; then
+          xcodebuild -downloadComponent MetalToolchain
+          xcrun metal --version
+        fi
