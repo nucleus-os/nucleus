@@ -558,6 +558,8 @@ and the following work independent of each other.
   5. Phase 7 of that plan: qualify public nightly enrollment, updates,
      recovery, downgrade, key transition, removal, and reinstallation.
   6. Phase 8 of that plan: qualify the artifact on physical x86_64 hardware.
+- The [GPU view](graphics/gpu-view-plan.md) waits for approval of its public
+  interface. Its first phase then needs only the current SDK.
 - The [CEF qualification](engine/cef-qualification-plan.md) waits until the Nucleus
   engine adopts CEF. The [shell media surface](desktop/shell/shell-media-surface-plan.md)
   requires qualified CEF and the completed native shell.
