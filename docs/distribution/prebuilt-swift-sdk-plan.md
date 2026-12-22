@@ -220,10 +220,15 @@ The consumer runs SwiftPM in the host environment with its package,
 configuration, cache and security state staged separately, matching the
 macOS consumer’s use of the host build service. The host build reached the
 consumer compiler, where Swift Build selected MSVC 14.52 and its STL
-rejected Clang 21. The Windows consumer explicitly selects the role’s
-MSVC 14.44 and Windows SDK when Swift Build discovers multiple installed
-toolsets. These are toolchain selection options. The package carries no
-compiler or linker settings specific to a consumer’s machine.
+rejected Clang 21. Selecting MSVC 14.44 with `-visualc-tools-root` did not
+help: the compiler does not pass it to the compiles that build modules from
+the SDK’s interfaces, which read `VCToolsInstallDir`, and Swift Build sets
+that to the newest toolset. Only C++ interoperability reads the STL, and
+the interfaces do not require it. The consumer and the package’s link
+target no longer enable it, and the consumer selects no toolset. The same
+client and interfaces compiled and linked against MSVC 14.52.37025 from
+Linux. The package carries no compiler or linker settings specific to a
+consumer’s machine.
 
 The first native Dawn reproduction differed in 162 COFF object members.
 Each held a different anonymous-namespace symbol hash. The pinned Clang

@@ -52,7 +52,7 @@ func section(products []string, binary string) string {
 	for _, name := range systemLibraries {
 		settings = append(settings, fmt.Sprintf(".linkedLibrary(%q)", name))
 	}
-	return fmt.Sprintf("let sdkProducts: [Product] = [%s]\nlet sdkDependencies: [Package.Dependency] = []\nlet sdkTargets: [Target] = [\n    %s,\n    .target(name: \"NucleusLink\", swiftSettings: [.interoperabilityMode(.Cxx)], linkerSettings: [%s])\n]\n",
+	return fmt.Sprintf("let sdkProducts: [Product] = [%s]\nlet sdkDependencies: [Package.Dependency] = []\nlet sdkTargets: [Target] = [\n    %s,\n    .target(name: \"NucleusLink\", linkerSettings: [%s])\n]\n",
 		strings.Join(declared, ", "), binary, strings.Join(settings, ", "))
 }
 

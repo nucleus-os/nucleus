@@ -63,7 +63,7 @@ func CrossConsumer(name, slice string) task.Task {
 			if err := sdk.CopyFile(filepath.Join(directory, link, "icudtl.dat"), filepath.Join(bin, "icudtl.dat")); err != nil {
 				return nil, err
 			}
-			args := append(layout.SwiftFlags(), "-swift-version", "6", "-cxx-interoperability-mode=default", "-Xcc", "-std=c++20",
+			args := append(layout.SwiftFlags(), "-swift-version", "6",
 				"-parse-as-library", "-I", contents, "-L", link, "-l"+library,
 				"-module-cache-path", "modules", "Consumer.swift", "-o", "tree/bin/WindowsConsumer.exe")
 			for _, lib := range systemLibraries {

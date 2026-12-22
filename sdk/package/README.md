@@ -11,12 +11,13 @@ tags; `main` holds the newest. Changes go to the Nucleus repository, not here.
 
 ## Windows support
 
-Windows x86_64 uses Swift 6.4.4, the MSVC 14.44.35207 build tools and the
-Windows 10.0.26100.0 SDK. Newer MSVC STL headers can require a newer Clang
-than the Swift toolchain supplies. When multiple toolsets are installed,
-select the compatible one with SwiftPM’s `-Xswiftc -visualc-tools-root`
-and `-Xswiftc -visualc-tools-version` options. Build and launch a SwiftPM
-application with `swift run` on the compatible toolchain. The Win32 host
+Windows x86_64 uses Swift 6.4.4, the Visual Studio C++ build tools and the
+Windows 10.0.26100.0 SDK. Build and launch a SwiftPM application with
+`swift run`, which builds with the newest build tools installed. Leave
+`.interoperabilityMode(.Cxx)` off a target without C++ of its own: it reads
+the build tools' C++ library, and 14.52 and newer refuse the Clang in Swift
+6.4.4 with error STL1000. A target that needs it builds where the newest
+build tools installed are 14.51 or older. The Win32 host
 chooses Vulkan 1.4 or Direct3D 12 through Dawn at launch. An application can
 require a path with `App.main(windowsGraphics:)`. Distribute the Swift
 runtime and `icudtl.dat` alongside the executable as required by the build.

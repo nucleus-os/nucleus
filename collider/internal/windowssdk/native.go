@@ -50,15 +50,17 @@ func NativeConsumer(name, slice string) task.Task {
 			if err := sdk.CopyFile(filepath.Join(env.Workspace, source), filepath.Join(sources, "WindowsConsumer.swift")); err != nil {
 				return nil, err
 			}
+			// The client has no C++ of its own, so it does not enable C++
+			// interoperability. Swift Build compiles against the newest
+			// toolset installed, whose C++ library can refuse the Clang
+			// that Swift carries, and only interoperability reads it.
 			const manifest = `// swift-tools-version: 6.4
 import PackageDescription
 let package = Package(
     name: "WindowsConsumer",
     dependencies: [.package(path: "../sdk")],
     targets: [.executableTarget(name: "WindowsConsumer",
-        dependencies: [.product(name: "Nucleus", package: "sdk"), .product(name: "NucleusGPUView", package: "sdk")],
-        swiftSettings: [.interoperabilityMode(.Cxx)])],
-    cxxLanguageStandard: .cxx20)
+        dependencies: [.product(name: "Nucleus", package: "sdk"), .product(name: "NucleusGPUView", package: "sdk")])])
 `
 			if err := os.WriteFile(filepath.Join(client, "Package.swift"), []byte(manifest), 0644); err != nil {
 				return nil, err
@@ -86,13 +88,6 @@ let package = Package(
 				Path: installation.Tool("swift"), Dir: client,
 				Env: append(variables, "SWIFT_BACKTRACE=enable=yes,interactive=no,color=no,threads=crashed"),
 			}
-			// Swift Build discovers the latest installed Visual Studio toolset,
-			// regardless of VCToolsInstallDir. Select the same compatible
-			// toolset as our compiler role, without any SDK-specific flags.
-			var toolset []string
-			for _, flag := range installation.Layout().SwiftToolsetFlags() {
-				toolset = append(toolset, "-Xswiftc", flag)
-			}
 			arguments := func(head []string, tail ...string) []string {
 				return slices.Concat(head, isolation, tail)
 			}
@@ -106,9 +101,9 @@ let package = Package(
 			for _, configuration := range []string{"debug", "release"} {
 				actions = append(actions,
 					consumerAction(name+".build-"+configuration, task.Compile, command, 10*time.Minute,
-						arguments([]string{"build"}, append(slices.Clone(toolset), "--verbose", "--configuration", configuration, "--product", "WindowsConsumer")...)...),
+						arguments([]string{"build"}, "--verbose", "--configuration", configuration, "--product", "WindowsConsumer")...),
 					consumerAction(name+".run-"+configuration, task.Test, command, time.Minute,
-						arguments([]string{"run"}, append(slices.Clone(toolset), "--skip-build", "--configuration", configuration, "WindowsConsumer", "--layout-check")...)...),
+						arguments([]string{"run"}, "--skip-build", "--configuration", configuration, "WindowsConsumer", "--layout-check")...),
 				)
 			}
 			for i := 1; i < len(actions); i++ {

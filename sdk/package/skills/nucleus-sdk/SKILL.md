@@ -110,10 +110,11 @@ let package = Package(
 
 ## An app
 
-On Windows x86_64, use Swift 6.4.4, MSVC 14.44.35207 and Windows SDK 10.0.26100.0.
-Swift Build can choose the newest installed toolset. Select the compatible
-one with `-Xswiftc -visualc-tools-root -Xswiftc <toolset-directory>` and
-`-Xswiftc -visualc-tools-version -Xswiftc 14.44.35207` when needed.
+On Windows x86_64, use Swift 6.4.4, the Visual Studio C++ build tools and
+Windows SDK 10.0.26100.0. Error STL1000 means a target enables
+`.interoperabilityMode(.Cxx)` with build tools 14.52 or newer. Remove it
+unless the target uses C++ of its own, which needs 14.51 or older as the
+newest build tools installed.
 `App.main()` selects a graphics path automatically.
 A custom entry point can call `MyApp.main(windowsGraphics: .automatic(preferences: [.direct3D12]))`
 to prefer Dawn, or `.required(.vulkan)` to disallow fallback. Parse overrides
