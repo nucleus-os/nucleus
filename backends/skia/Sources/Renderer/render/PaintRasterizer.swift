@@ -35,18 +35,21 @@ internal import FramePlanning
         return rect
     }
 
-    /// Draw a whole command list. The single entry point; `TextureProducer` calls
-    /// this after allocating its cache surface.
+    /// Draw a whole command list, into a texture of its own or where it is
+    /// shown. `alpha` fades each command, so it must be one for commands that
+    /// cover one another, and for text.
     static func draw(
         commands: [PaintCommand],
         payload: [UInt8],
         onto canvas: nucleus.skia.Canvas,
         scaleX sx: Float,
         scaleY sy: Float,
+        alpha: Float = 1,
         resolveImage: (UInt64) -> nucleus.skia.Image?,
         resolveEffect: (UInt64) -> nucleus.skia.RuntimeEffect?
     ) {
-        for command in commands {
+        for var command in commands {
+            command.alpha *= alpha
             unsafe drawPaintCommand(
                 command, payload: payload, onto: canvas, scaleX: sx, scaleY: sy,
                 resolveImage: resolveImage, resolveEffect: resolveEffect)

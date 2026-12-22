@@ -120,13 +120,21 @@ struct RenderResult {
     /// backdrop in it samples, so the backdrop itself needs no clip.
     static func draw(
         _ composition: FrameComposition, of plan: FramePlan, onto surface: nucleus.skia.Surface,
-        background: nucleus.skia.Color,
-        resolveTexture: (PlanTextureReference) -> nucleus.skia.Image?,
-        resolveShadow: (UInt64) -> nucleus.skia.Image?
+        background: nucleus.skia.Color, resources: FrameResources
     ) -> (drawn: Int, backdropDraws: Int) {
         let canvas = unsafe surface.getCanvas()
         var drawn = 0
         var backdropDraws = 0
+        unsafe canvas.setHeadroom(resources.headroom)
+        func compose(_ index: Int) -> Int {
+            if composition.direct.contains(index), case .textureQuad(let quad) = plan.ops[index] {
+                return unsafe paint(quad, onto: canvas, resources: resources)
+            }
+            return unsafe composite(
+                op: plan.ops[index], onto: canvas,
+                resolveTexture: { unsafe resources.textures[$0] },
+                resolveShadow: { unsafe resources.shadows[$0] })
+        }
         for pass in composition.passes {
             switch pass {
             case .clear(let region):
@@ -140,16 +148,14 @@ struct RenderResult {
             case .backdrop(let index, _):
                 backdropDraws +=
                     unsafe composite(
-                        ops: [plan.ops[index]], onto: surface, resolveTexture: resolveTexture,
-                        resolveShadow: resolveShadow
+                        ops: [plan.ops[index]], onto: surface, resolveTexture: { _ in nil },
+                        resolveShadow: { _ in nil }
                     ).backdropDraws
             case .draw(let operations):
                 for index in operations {
                     let op = plan.ops[index]
                     guard let repair = composition.repair, let footprint = op.footprint else {
-                        drawn += unsafe composite(
-                            op: op, onto: canvas, resolveTexture: resolveTexture,
-                            resolveShadow: resolveShadow)
+                        drawn += compose(index)
                         continue
                     }
                     var count = 0
@@ -158,15 +164,9 @@ struct RenderResult {
                         // Clipping an operation that ends inside changes
                         // nothing, and costs a state change.
                         if part == footprint {
-                            count = unsafe composite(
-                                op: op, onto: canvas, resolveTexture: resolveTexture,
-                                resolveShadow: resolveShadow)
+                            count = compose(index)
                         } else {
-                            unsafe clipped(canvas, to: rect) {
-                                count = unsafe composite(
-                                    op: op, onto: canvas, resolveTexture: resolveTexture,
-                                    resolveShadow: resolveShadow)
-                            }
+                            unsafe clipped(canvas, to: rect) { count = compose(index) }
                         }
                     }
                     drawn += count
@@ -174,6 +174,34 @@ struct RenderResult {
             }
         }
         return (drawn, backdropDraws)
+    }
+
+    /// Draw the commands of the painting `quad` shows where the quad lies,
+    /// among those of the operations around it.
+    static func paint(
+        _ quad: TextureQuad, onto canvas: nucleus.skia.Canvas, resources: FrameResources
+    ) -> Int {
+        guard let handle = quad.texture,
+            let painting = resources.paintings[PaintContentHandle(raw: handle.raw)]
+        else { return 0 }
+        let content = painting.content
+        let whole = quad.unclippedPaintDestination ?? quad.dst
+        unsafe canvas.save()
+        defer { unsafe canvas.restore() }
+        if quad.unclippedPaintDestination != nil || content.direct?.staysInside != true {
+            unsafe canvas.clipRect(rectF(quad.dst), false)
+        }
+        if let mask = quad.maskRRect, mask.cuts(quad.dst) {
+            unsafe canvas.clipRRect(rectF(mask.rect), radii(mask), true)
+        }
+        let place: [Float] = [1, 0, whole.x, 0, 1, whole.y, 0, 0, 1]
+        unsafe canvas.concat(place.span)
+        unsafe PaintRasterizer.draw(
+            commands: content.commands, payload: content.payload, onto: canvas,
+            scaleX: whole.w / content.width, scaleY: whole.h / content.height,
+            alpha: quad.alpha, resolveImage: { unsafe painting.images[$0] },
+            resolveEffect: { _ in nil })
+        return 1
     }
 
     /// Draw `image` stretched over `target`, replacing its pixels: the

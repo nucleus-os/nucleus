@@ -107,7 +107,7 @@ import VulkanC
             #expect(rounded != original)
             #expect(try render(2, 1) == rounded)
             #expect(producer.cachedTextureCount == 2)
-            producer.dropShadows(outputID: 2)
+            producer.dropOutput(2)
             #expect(registry.count == 1)
             producer.evict(layerId: 1)
             #expect(try render(2, 1) == rounded)
@@ -241,14 +241,14 @@ import VulkanC
                     commands: paintCommands, payload: linePayload, width: 24, height: 18),
                 scale: 2, localDamage: nil)
             let paintHandle = unsafe producer.producePaintCommands(
-                recorder: recorder, production: production, range: .standard,
+                recorder: recorder, outputID: 1, production: production, range: .standard,
                 resolveImage: { handle in
                     unsafe handle == 77 ? paintImage : nil
                 },
                 resolveEffect: { _ in nil })
             #expect(producer.drainStats().paintRepaint == 1)
             let paintHandle2 = unsafe producer.producePaintCommands(
-                recorder: recorder, production: production, range: .standard,
+                recorder: recorder, outputID: 1, production: production, range: .standard,
                 resolveImage: { handle in
                     unsafe handle == 77 ? paintImage : nil
                 },
@@ -270,7 +270,7 @@ import VulkanC
                         rect: RenderRect(x: 0, y: 0, w: 4, h: 4),
                         paintings: [PaintContentHandle(raw: since)]))
                 let painted = unsafe producer.producePaintCommands(
-                    recorder: recorder, production: changed, range: .standard,
+                    recorder: recorder, outputID: 1, production: changed, range: .standard,
                     resolveImage: { handle in
                         unsafe handle == 77 ? paintImage : nil
                     },

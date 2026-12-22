@@ -26,8 +26,27 @@ import Testing
         }
     }
 
-    /// Fills, shadows, client content, two kinds of blur and nested layers,
-    /// overlapping one another.
+    /// Paintings of layers 6 and 10: one that fades by its commands, and one
+    /// that is composed on its own to fade.
+    private nonisolated static let paintings: [PaintContentHandle: PaintContentStore.Content] = {
+        func rect(_ x: Float, _ y: Float, _ shade: Float, _ kind: PaintCommandKind) -> PaintCommand
+        {
+            PaintCommand(
+                kind: kind, x: x, y: y, w: 18, h: 15, radius: 5,
+                color: Color(r: 0.2, g: shade, b: 0.8, a: 0.9))
+        }
+        return [
+            PaintContentHandle(raw: 6): .init(
+                commands: [rect(1, 2, 0.3, .rect), rect(24, 20, 0.7, .roundedRect)],
+                width: 46, height: 40),
+            PaintContentHandle(raw: 10): .init(
+                commands: [rect(4, 3, 0.5, .roundedRect), rect(12, 9, 0.9, .roundedRect)],
+                width: 46, height: 40),
+        ]
+    }()
+
+    /// Fills, shadows, paintings, client content, two kinds of blur and nested
+    /// layers, overlapping one another.
     private static func scene() -> Transaction {
         var transaction = Transaction(contextId: compositorContextId)
         for id in layers {
@@ -50,6 +69,9 @@ import Testing
                         offsetX: 3, offsetY: 4, blurRadius: 6,
                         color: Color(r: 0, g: 0, b: 0, a: 0.6)))
                 style.cornerRadii = (6, 2, 9, 4)
+            case 2 where paintings[PaintContentHandle(raw: id)] != nil:
+                layer.initialContent = .paint(PaintContentHandle(raw: id))
+                if id == 10 { style.cornerRadii = (12, 12, 12, 12) }
             case 2:
                 layer.visualStyle = VisualStyle(
                     backgroundColor: Color(r: 0.9, g: Float(id) / 14, b: 0.3, a: 1))
@@ -166,6 +188,7 @@ import Testing
                 serial += 1
                 let source = image.rgba
                 let resolver = TestFrameResourceResolver()
+                resolver.paintContents = Self.paintings
                 let decoded = nucleus.skia.makeRasterImageRGBA(16, 16, source.span)
                 unsafe resolver.textures[
                     PlanTextureReference(

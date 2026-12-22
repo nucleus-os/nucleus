@@ -70,6 +70,8 @@ package struct RenderFrameTelemetry: Sendable, Equatable {
     package var fullDamage: Bool = false
     package var paintRepaintCount: UInt64 = 0
     package var partialPaintRepaintCount: UInt64 = 0
+    /// Paintings drawn where they are shown, with no texture of their own.
+    package var paintInPlaceCount: UInt64 = 0
     package var fullPaintRepaintCount: UInt64 = 0
     package var shadowRepaintCount: UInt64 = 0
     package var producerDrawCount: UInt64 = 0
@@ -341,7 +343,7 @@ func elapsedNanoseconds(
     /// GPU render target), so it does not leak for the process lifetime when an
     /// output is removed. No-op for an unknown output.
     func dropAccumulator(output: UInt64) {
-        producer.dropShadows(outputID: output)
+        producer.dropOutput(output)
         accumulators[output] = nil
         finalPass?.forget(output)
         previousLayerSnapshots[output] = nil
@@ -418,13 +420,11 @@ func elapsedNanoseconds(
     }
 
     private func resolveTextures(
-        _ composition: FrameComposition, content: FrameContent, target: RenderTarget,
-        resolver: any FrameResourceResolver
-    ) -> (
-        textures: [PlanTextureReference: nucleus.skia.Image], shadows: [UInt64: nucleus.skia.Image]
-    ) {
+        _ composition: FrameComposition, of plan: FramePlan, content: FrameContent,
+        target: RenderTarget, resolver: any FrameResourceResolver
+    ) -> FrameResources {
         unsafe FrameTexturePass(recorder: recorder, producer: producer).resolve(
-            composition, paints: content.paints, target: target, resolver: resolver,
+            composition, of: plan, paints: content.paints, target: target, resolver: resolver,
             dependencies: imageResources.dependencies, paintRange: paintRange,
             resolvePaintEffect: { handle in
                 content.effects[handle].flatMap { compiledEffect(handle: handle, source: $0) }
@@ -497,8 +497,9 @@ func elapsedNanoseconds(
         let acquired = composition.clientSurfaceIDs.filter {
             resolver.hasPendingAcquire(forClientSurfaceID: $0)
         }
-        let (resolved, shadows) = unsafe resolveTextures(
-            composition, content: draft.content, target: target, resolver: resolver)
+        let resources = resolveTextures(
+            composition, of: draft.plan, content: draft.content, target: target,
+            resolver: resolver)
         let surface = unsafe recorder.makeOffscreenSurface(
             Int32(clamping: target.pixelSize.width), Int32(clamping: target.pixelSize.height),
             .standard)
@@ -507,8 +508,7 @@ func elapsedNanoseconds(
         transparent.a = 0
         _ = unsafe FramePlanRenderer.draw(
             composition, of: draft.plan, onto: surface, background: transparent,
-            resolveTexture: { unsafe resolved[$0] },
-            resolveShadow: { unsafe shadows[$0] })
+            resources: resources)
         return unsafe (surface.imageView(), acquired)
     }
 
@@ -542,8 +542,8 @@ func elapsedNanoseconds(
         // Make and find what the passes sample, all of it before drawing. Each
         // is named once, so a missing one is attempted only once.
         let composition = frame.composition
-        let (resolved, resolvedShadows) = unsafe resolveTextures(
-            composition, content: frame.content, target: target, resolver: resolver)
+        let resources = resolveTextures(
+            composition, of: plan, content: frame.content, target: target, resolver: resolver)
         timings.resolveNs = elapsedNanoseconds(phaseStart, clock.now)
 
         phaseStart = clock.now
@@ -565,7 +565,7 @@ func elapsedNanoseconds(
         let contributions = plan.contributions.compactMap { view -> FrameContribution? in
             let reference = PlanTextureReference(
                 role: .content, handle: PlanTextureHandle(raw: view.clientSurfaceID))
-            if unsafe resolved[reference] != nil,
+            if unsafe resources.textures[reference] != nil,
                 damage.full
                     || PlanRect(
                         x: view.destination.x, y: view.destination.y, w: view.destination.w,
@@ -589,9 +589,9 @@ func elapsedNanoseconds(
         }
         var background = nucleus.skia.Color()
         background.a = 1
-        let (drawn, backdropDraws) = unsafe accumulator.composite(
+        let (drawn, backdropDraws) = accumulator.composite(
             composition, of: plan, background: background,
-            textures: resolved, shadows: resolvedShadows)
+            resources: resources)
         timings.compositeNs = elapsedNanoseconds(phaseStart, clock.now)
 
         // Present the composited accumulator into the scanout surface,

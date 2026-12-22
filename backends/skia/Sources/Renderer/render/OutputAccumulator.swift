@@ -108,12 +108,11 @@ struct AccumulatorState: Equatable {
     /// Draw `composition`'s passes, which bring the surface up to `plan`.
     func composite(
         _ composition: FrameComposition, of plan: FramePlan, background: nucleus.skia.Color,
-        textures: [PlanTextureReference: nucleus.skia.Image],
-        shadows: [UInt64: nucleus.skia.Image]
+        resources: FrameResources
     ) -> (drawn: Int, backdropDraws: Int) {
         let result = unsafe FramePlanRenderer.draw(
             composition, of: plan, onto: surface, background: background,
-            resolveTexture: { unsafe textures[$0] }, resolveShadow: { unsafe shadows[$0] })
+            resources: resources)
         if composition.repair == nil { markRedrawn() }
         return result
     }

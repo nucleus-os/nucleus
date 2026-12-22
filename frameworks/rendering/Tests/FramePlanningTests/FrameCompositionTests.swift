@@ -1,3 +1,4 @@
+import NucleusGraphics
 import RenderModel
 import Testing
 
@@ -236,5 +237,43 @@ import Testing
             layers.append(index)
         }
         return layers
+    }
+
+    /// A painting that qualifies is drawn in place. It takes a texture only
+    /// where commands that cover one another fade or meet a rounded edge.
+    @Test func aSimplePaintingNeedsNoTexture() throws {
+        func rect(_ x: Float) -> PaintCommand { PaintCommand(kind: .rect, x: x, w: 10, h: 10) }
+        let paints: [PaintContentHandle: PaintContentStore.Content] = [
+            PaintContentHandle(raw: 1): .init(
+                commands: [rect(0), rect(20)], width: 40, height: 10),
+            PaintContentHandle(raw: 2): .init(commands: [rect(0), rect(5)], width: 40, height: 10),
+        ]
+        func isDirect(
+            _ paint: UInt64, alpha: Float = 1, mask: RRectMask? = nil,
+            known: Bool = true
+        ) -> Bool {
+            var plan = FramePlan(FrameInfo(width: 100, height: 100))
+            plan.appendTextureQuad(
+                TextureQuad(
+                    layerId: paint, role: .paint, texture: PlanTextureHandle(raw: paint),
+                    dst: Self.rect(10, 10, 40, 10), src: PlanRect(), alpha: alpha,
+                    maskRRect: mask))
+            let composition = FrameComposition(
+                plan, output: Self.output, repair: nil, paints: known ? paints : [:])
+            #expect(composition.violation(in: plan) == nil)
+            #expect(composition.producers.isEmpty == composition.direct.contains(0))
+            return composition.direct.contains(0)
+        }
+        let around = RRectMask(rect: Self.rect(0, 0, 100, 100), radii: (12, 12, 12, 12))
+        let corner = RRectMask(rect: Self.rect(8, 8, 100, 100), radii: (12, 12, 12, 12))
+        for paint: UInt64 in [1, 2] {
+            #expect(isDirect(paint))
+            #expect(isDirect(paint, mask: around))
+            #expect(!isDirect(paint, known: false))
+        }
+        #expect(isDirect(1, alpha: 0.5))
+        #expect(isDirect(1, mask: corner))
+        #expect(!isDirect(2, alpha: 0.5))
+        #expect(!isDirect(2, mask: corner))
     }
 }

@@ -160,7 +160,11 @@ extension VirtualDisplayTests {
             #expect(image.rgb(x: 32, y: 32) == rgb)
             #expect(image.rgb(x: 100, y: 100) == rgb)
             #expect(cost.clientAcquireCount == (control == .acquire ? 1 : 0))
-            #expect(frame.paintRepaintCount == (control == .acquire ? 0 : 1))
+            // Only a painting of many commands takes a texture.
+            #expect(
+                frame.paintRepaintCount == (control == .producer || control == .gpu ? 1 : 0))
+            #expect(
+                frame.paintInPlaceCount + frame.paintRepaintCount == (control == .acquire ? 0 : 1))
             if control == .sparse { #expect(frame.damagePixelCount == 32 * 32) }
             if control == .full { #expect(frame.fullDamage) }
             if let acquired = cost.latestClientAcquireNs, let drawn = flip.renderCompleteNs {

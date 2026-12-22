@@ -10,6 +10,8 @@ struct ProducerWorkStats: Equatable {
     var paintRepaint: UInt64 = 0
     var paintPartialRepaint: UInt64 = 0
     var paintFullRepaint: UInt64 = 0
+    /// Paintings whose commands were drawn where they are shown.
+    var paintInPlace: UInt64 = 0
     var shadowRepaint: UInt64 = 0
     var drawQuad: UInt64 = 0
     var texturePass: UInt64 = 0
@@ -22,6 +24,7 @@ struct ProducerWorkStats: Equatable {
         paintRepaint += other.paintRepaint
         paintPartialRepaint += other.paintPartialRepaint
         paintFullRepaint += other.paintFullRepaint
+        paintInPlace += other.paintInPlace
         shadowRepaint += other.shadowRepaint
         drawQuad += other.drawQuad
         texturePass += other.texturePass
@@ -83,6 +86,9 @@ final class TextureProducer {
     private var handlesByKey: [PaintCacheKey: UInt64] = [:]
     private var keysByLayer: [UInt64: Set<PaintCacheKey>] = [:]
     private var failedKeys: Set<PaintCacheKey> = []
+    /// The outputs that show each layer through its texture. The last of them
+    /// to draw the layer's commands in place releases it.
+    private var outputsByLayer: [UInt64: Set<UInt64>] = [:]
     // One registry reference per layer and output. Resizing replaces that
     // reference while another output may still need its own scale variant.
     private var shadowHandles: [ShadowDecoration: UInt64] = [:]
@@ -121,12 +127,34 @@ final class TextureProducer {
     }
 
     func evictPaint(layerId: UInt64) {
+        outputsByLayer[layerId] = nil
         for key in keysByLayer.removeValue(forKey: layerId) ?? [] {
             if let handle = handlesByKey.removeValue(forKey: key) {
                 _ = registry.release(.renderer(handle))
             }
         }
         failedKeys = Set(failedKeys.filter { $0.layerId != layerId })
+    }
+
+    /// `outputID` draws the layer's commands where they are shown, and samples
+    /// no texture of it.
+    func drawsInPlace(layerId: UInt64, outputID: UInt64) {
+        stats.paintInPlace += 1
+        guard outputsByLayer[layerId]?.remove(outputID) != nil else { return }
+        if outputsByLayer[layerId]?.isEmpty == true { evictPaint(layerId: layerId) }
+    }
+
+    /// `outputID` is gone, and samples nothing.
+    func dropOutput(_ outputID: UInt64) {
+        for layer in shadowsByLayer.keys {
+            removeShadow(layerId: layer, outputID: outputID)
+        }
+        for layer in outputsByLayer.keys
+        where outputsByLayer[layer]?.remove(outputID) != nil
+            && outputsByLayer[layer]?.isEmpty == true
+        {
+            evictPaint(layerId: layer)
+        }
     }
 
     /// Reclaim cache textures for every layer no longer live in the retained tree.
@@ -323,13 +351,14 @@ final class TextureProducer {
 
     /// Encode a planned local visual on the current Graphite recorder.
     func producePaintCommands(
-        recorder: nucleus.skia.Recorder,
+        recorder: nucleus.skia.Recorder, outputID: UInt64,
         production: PaintProduction,
         imageDependencies: PaintImageDependencies = PaintImageDependencies(),
         range: ContentRange,
         resolveImage: (UInt64) -> nucleus.skia.Image?,
         resolveEffect: (UInt64) -> nucleus.skia.RuntimeEffect?
     ) -> UInt64? {
+        outputsByLayer[production.layerID, default: []].insert(outputID)
         let content = production.content
         let width = production.width
         let height = production.height
@@ -421,12 +450,6 @@ final class TextureProducer {
         guard let old = shadowsByLayer[layerId]?.removeValue(forKey: outputID) else { return }
         if shadowsByLayer[layerId]?.isEmpty == true { shadowsByLayer[layerId] = nil }
         releaseShadow(old)
-    }
-
-    func dropShadows(outputID: UInt64) {
-        for layer in shadowsByLayer.keys {
-            removeShadow(layerId: layer, outputID: outputID)
-        }
     }
 
     func produceShadow(

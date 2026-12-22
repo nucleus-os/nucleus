@@ -42,22 +42,30 @@ package struct FrameComposition: Sendable {
     /// Content others made, in the order it is first drawn.
     package let imports: [PlanTextureReference]
     package let producers: [Producer]
+    /// The operations that draw a painting's commands in place, sampling no
+    /// texture of it.
+    package let direct: Set<Int>
     package let passes: [Pass]
 
     package init(
         output: RegionRect, repair: Region?, imports: [PlanTextureReference],
-        producers: [Producer], passes: [Pass]
+        producers: [Producer], direct: Set<Int> = [], passes: [Pass]
     ) {
         self.output = output
         self.repair = repair
         self.imports = imports
         self.producers = producers
+        self.direct = direct
         self.passes = passes
     }
 
     /// What `plan` must draw to show `output`, where the composition already
-    /// shows it everywhere but in `repair`.
-    package init(_ plan: FramePlan, output: RegionRect, repair: Region?) {
+    /// shows it everywhere but in `repair`. `paints` are the paintings the plan
+    /// names; one not among them is drawn through a texture.
+    package init(
+        _ plan: FramePlan, output: RegionRect, repair: Region?,
+        paints: [PaintContentHandle: PaintContentStore.Content] = [:]
+    ) {
         let whole = Region(output)
         let repair = repair.map { $0.intersection(whole) }
         let started = repair ?? whole
@@ -82,6 +90,7 @@ package struct FrameComposition: Sendable {
 
         var imports: [PlanTextureReference] = []
         var producers: [Producer] = []
+        var direct: Set<Int> = []
         var passes: [Pass] = started.isEmpty ? [] : [.clear(started)]
         var known: Set<Content> = []
         var run: [Int] = []
@@ -101,6 +110,13 @@ package struct FrameComposition: Sendable {
             switch op {
             case .textureQuad(let quad):
                 guard let handle = quad.texture else { continue }
+                if quad.role == .paint,
+                    let painting = paints[PaintContentHandle(raw: handle.raw)]?.direct,
+                    quad.draws(painting)
+                {
+                    direct.insert(index)
+                    continue
+                }
                 let reference = PlanTextureReference(role: quad.role, handle: handle)
                 guard known.insert(.texture(reference)).inserted else { continue }
                 if quad.role == .paint {
@@ -128,7 +144,7 @@ package struct FrameComposition: Sendable {
         endRun()
         self.init(
             output: output, repair: repair, imports: imports, producers: producers,
-            passes: passes)
+            direct: direct, passes: passes)
     }
 
     private static func samples(of spec: ExecSpec, within output: Region) -> Region {
@@ -186,7 +202,7 @@ package struct FrameComposition: Sendable {
                 for index in operations {
                     guard index > last else { return .unorderedDraw(index) }
                     last = index
-                    for content in plan.ops[index].content {
+                    for content in plan.ops[index].content where !direct.contains(index) {
                         guard available.contains(content) else {
                             return .missingContent(index, content)
                         }
@@ -207,6 +223,43 @@ package struct FrameComposition: Sendable {
 extension Region {
     package var pixelCount: UInt64 {
         rectangles.reduce(0) { $0 + UInt64($1.width) * UInt64($1.height) }
+    }
+}
+
+extension TextureQuad {
+    /// Whether the quad shows `painting` by drawing its commands in place.
+    /// Commands that cover one another are composed on their own where the
+    /// quad fades them or a rounded edge cuts them, which takes a texture.
+    func draws(_ painting: DirectPainting) -> Bool {
+        guard blendMode == .srcOver, src.w <= 0, src.h <= 0 else { return false }
+        if painting.fadesByCommand { return true }
+        return alpha >= 1 && maskRRect?.cuts(dst) != true
+    }
+}
+
+extension RRectMask {
+    /// Whether the mask takes anything away from `area`.
+    package func cuts(_ area: PlanRect) -> Bool {
+        let right = area.x + area.w
+        let bottom = area.y + area.h
+        let maskRight = rect.x + rect.w
+        let maskBottom = rect.y + rect.h
+        if area.x < rect.x || area.y < rect.y || right > maskRight || bottom > maskBottom {
+            return true
+        }
+        // Inside the mask's rectangle, only its corners take anything away,
+        // and the area's own corner reaches farthest into each.
+        func cuts(_ x: Float, _ y: Float, _ radius: Float) -> Bool {
+            guard x < radius, y < radius else { return false }
+            // The curve's antialiased edge begins a pixel inside it.
+            let reach = max(radius - 1, 0)
+            return (radius - x) * (radius - x) + (radius - y) * (radius - y) > reach * reach
+        }
+        let left = area.x - rect.x
+        let top = area.y - rect.y
+        return cuts(left, top, radii.0) || cuts(maskRight - right, top, radii.1)
+            || cuts(maskRight - right, maskBottom - bottom, radii.2)
+            || cuts(left, maskBottom - bottom, radii.3)
     }
 }
 

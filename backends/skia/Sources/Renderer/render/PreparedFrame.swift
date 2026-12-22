@@ -200,7 +200,8 @@ package struct FrameDraft: Sendable {
         /// Over what `request`'s composition holds, or over nothing where it
         /// does not hold the frame's pixels.
         init(
-            _ plan: FramePlan, of request: FrameDriver.FramePlanRequest, preservesContents: Bool
+            _ plan: FramePlan, content: FrameContent, of request: FrameDriver.FramePlanRequest,
+            preservesContents: Bool
         ) {
             let size = request.target.pixelSize
             damage = plan.damage(
@@ -211,7 +212,7 @@ package struct FrameDraft: Sendable {
                 output: RegionRect(
                     x: 0, y: 0, width: Int32(clamping: size.width),
                     height: Int32(clamping: size.height)),
-                repair: damage.full ? nil : damage.repair)
+                repair: damage.full ? nil : damage.repair, paints: content.paints)
         }
     }
 
@@ -263,7 +264,7 @@ package struct FrameDraft: Sendable {
         self.planNs = planNs
         let size = request.target.pixelSize
         repair = Repair(
-            plan, of: request,
+            plan, content: content, of: request,
             preservesContents: request.history.preserves(
                 width: size.width, height: size.height, range: request.history.range))
         damageNs = elapsedNanoseconds(started, clock.now)
@@ -286,7 +287,7 @@ package struct FrameDraft: Sendable {
         // have it drawn whole.
         let repair =
             range == request.history.range
-            ? repair : Repair(plan, of: request, preservesContents: false)
+            ? repair : Repair(plan, content: content, of: request, preservesContents: false)
         var generations = facts.generations
         generations.history = request.history.generation
         return PreparedFrame(

@@ -228,6 +228,7 @@ extension RenderCore {
             telemetry.paintRepaintCount = work.paintRepaint
             telemetry.partialPaintRepaintCount = work.paintPartialRepaint
             telemetry.fullPaintRepaintCount = work.paintFullRepaint
+            telemetry.paintInPlaceCount = work.paintInPlace
             telemetry.shadowRepaintCount = work.shadowRepaint
             telemetry.producerDrawCount = work.drawQuad
             telemetry.producerTexturePassCount = work.texturePass
@@ -237,6 +238,7 @@ extension RenderCore {
         Trace.plot(
             "swift.nucleus.renderer.paint_partial_repaints", telemetry.partialPaintRepaintCount)
         Trace.plot("swift.nucleus.renderer.paint_full_repaints", telemetry.fullPaintRepaintCount)
+        Trace.plot("swift.nucleus.renderer.paints_in_place", telemetry.paintInPlaceCount)
         Trace.plot("swift.nucleus.renderer.shadow_repaints", telemetry.shadowRepaintCount)
         Trace.plot("swift.nucleus.renderer.producer_draws", telemetry.producerDrawCount)
         Trace.plot("swift.nucleus.renderer.texture_passes", telemetry.producerTexturePassCount)

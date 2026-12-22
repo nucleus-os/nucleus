@@ -49,20 +49,23 @@ import Testing
         return transaction
     }
 
-    private static func paint(_ shade: Float, width: Float, height: Float)
+    /// `commands` rectangles, one over another.
+    private static func paint(_ shade: Float, width: Float, height: Float, commands: Int = 1)
         -> PaintContentStore.Content
     {
         PaintContentStore.Content(
-            commands: [
-                PaintCommand(
+            commands: Array(
+                repeating: PaintCommand(
                     kind: .rect, x: 0, y: 0, w: width, h: height,
-                    color: Color(r: shade, g: 0.3, b: 0.4, a: 1))
-            ], width: width, height: height)
+                    color: Color(r: shade, g: 0.3, b: 0.4, a: 1)), count: commands),
+            width: width, height: height)
     }
 
-    /// Each scrolled frame rasterizes the rows it exposes and no others, draws
-    /// nothing outside the list, and shows what drawing it whole would.
-    @Test func gpuHeadless_aScrolledListPaintsOnlyItsExposedRows() throws {
+    /// Each scrolled frame rasterizes the dense rows it exposes and no others,
+    /// or no simple row at all, draws nothing outside the list, and shows what
+    /// drawing it whole would.
+    @Test(arguments: [false, true])
+    func gpuHeadless_aScrolledListPaintsOnlyItsExposedRows(dense: Bool) throws {
         let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
         try store.ingest(Self.scene()).get()
         let target = RenderTargetAssembly.make(
@@ -78,7 +81,8 @@ import Testing
             for row in 0..<Self.rowTotal {
                 resolver.paintContents[PaintContentHandle(raw: Self.rowID(row))] = Self.paint(
                     0.2 + Float(row) / 60, width: Float(Self.clip.width),
-                    height: Float(Self.rowHeight))
+                    height: Float(Self.rowHeight),
+                    commands: dense ? DirectPainting.maximumCommands + 1 : 1)
             }
             func makeDriver() throws -> FrameDriver {
                 try requireValue(
@@ -135,8 +139,10 @@ import Testing
                 let visible = Set((offset / Self.rowHeight)...last)
                 let exposed = visible.subtracting(shown)
                 #expect(
-                    frame.painted == UInt64(exposed.count + (step == 0 ? 1 : 0)),
-                    "scrolled to \(offset)")
+                    frame.painted == UInt64(dense ? exposed.count : 0), "scrolled to \(offset)")
+                #expect(
+                    scrolling.producer.cachedTextureCount
+                        == (dense ? shown.union(visible).count : 0))
                 if step > 0 {
                     #expect(!frame.damage.full)
                     #expect(

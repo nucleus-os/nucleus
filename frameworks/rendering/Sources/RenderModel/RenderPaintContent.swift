@@ -43,6 +43,8 @@ package final class PaintContentStore: Sendable {
         /// Whether a command draws a color beyond sRGB, directly or as a
         /// gradient stop.
         package let needsExtendedRange: Bool
+        /// How the drawing is drawn without a texture; nil where it keeps one.
+        package let direct: DirectPainting?
         /// What owns the resources the commands name by handle: whoever holds
         /// the content can draw them.
         private let resources: [any AnyObject & Sendable]
@@ -52,6 +54,7 @@ package final class PaintContentStore: Sendable {
             width: Float, height: Float, resources: [any AnyObject & Sendable] = []
         ) {
             self.resources = resources
+            direct = DirectPainting(commands, width: width, height: height)
             self.commands = commands
             replay = PaintReplayIndex(commands, payload: payload)
             self.imageDependencies = Array(

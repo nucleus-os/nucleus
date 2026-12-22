@@ -18,6 +18,22 @@ package protocol FrameResourceResolver: AnyObject {
     func texture(for reference: PlanTextureReference) -> nucleus.skia.Image?
 }
 
+/// What a composition's operations draw with, all of it found before the first
+/// of them draws.
+@safe struct FrameResources {
+    /// A painting whose commands are drawn in place, with its images.
+    @safe struct Painting {
+        let content: PaintContentStore.Content
+        let images: [UInt64: nucleus.skia.Image]
+    }
+
+    var textures: [PlanTextureReference: nucleus.skia.Image] = unsafe [:]
+    var shadows: [UInt64: nucleus.skia.Image] = unsafe [:]
+    var paintings: [PaintContentHandle: Painting] = [:]
+    /// The headroom images with a gain map draw at.
+    var headroom: Float = 1
+}
+
 /// Make and find what a composition samples, on the recorder that will draw
 /// it. No resource callbacks escape into the returned texture snapshot.
 @safe struct FrameTexturePass {
@@ -25,26 +41,37 @@ package protocol FrameResourceResolver: AnyObject {
     let producer: TextureProducer
 
     func resolve(
-        _ composition: FrameComposition,
+        _ composition: FrameComposition, of plan: FramePlan,
         paints: [PaintContentHandle: PaintContentStore.Content],
         target: RenderTarget,
         resolver: any FrameResourceResolver,
         dependencies: ([UInt64]) -> PaintImageDependencies,
         paintRange: (PaintContentStore.Content) -> ContentRange,
         resolvePaintEffect: (UInt64) -> nucleus.skia.RuntimeEffect?
-    ) -> (
-        textures: [PlanTextureReference: nucleus.skia.Image], shadows: [UInt64: nucleus.skia.Image]
-    ) {
-        var resolved: [PlanTextureReference: nucleus.skia.Image] = unsafe [:]
+    ) -> FrameResources {
+        var resources = FrameResources()
+        resources.headroom = target.headroom
         var resolvedPaintImages: [UInt64: nucleus.skia.Image] = unsafe [:]
         var attemptedPaintImages: Set<UInt64> = []
-        var shadows: [UInt64: nucleus.skia.Image] = unsafe [:]
+        for index in composition.direct {
+            guard case .textureQuad(let quad) = plan.ops[index], let handle = quad.texture else {
+                continue
+            }
+            producer.drawsInPlace(layerId: quad.layerId, outputID: target.outputId)
+            let paint = PaintContentHandle(raw: handle.raw)
+            guard resources.paintings[paint] == nil, let content = paints[paint] else { continue }
+            resources.paintings[paint] = unsafe FrameResources.Painting(
+                content: content,
+                images: Self.resolvePaintImages(
+                    content.imageDependencies, outputID: target.outputId, resolver: resolver,
+                    attempted: &attemptedPaintImages, resolved: &resolvedPaintImages))
+        }
         for production in composition.producers {
             let request: FramePaintRequest
             switch production {
             case .paint(let paint): request = paint
             case .shadow(let material):
-                unsafe shadows[material.layerId] = unsafe shadow(
+                unsafe resources.shadows[material.layerId] = unsafe shadow(
                     material, outputID: target.outputId)
                 continue
             }
@@ -63,7 +90,7 @@ package protocol FrameResourceResolver: AnyObject {
                 imageDependencies.headroom = target.headroom
             }
             let produced = unsafe producer.producePaintCommands(
-                recorder: recorder,
+                recorder: recorder, outputID: target.outputId,
                 production: request.production(
                     content: content, scale: Float(target.fractionalScale)),
                 imageDependencies: imageDependencies,
@@ -73,11 +100,12 @@ package protocol FrameResourceResolver: AnyObject {
             if let produced,
                 let image = unsafe producer.registry.resolve(.renderer(produced))
             {
-                unsafe resolved[request.reference] = unsafe image
+                unsafe resources.textures[request.reference] = unsafe image
             }
         }
-        unsafe Self.resolveImports(composition.imports, resolver: resolver, into: &resolved)
-        return unsafe (resolved, shadows)
+        unsafe Self.resolveImports(
+            composition.imports, resolver: resolver, into: &resources.textures)
+        return resources
     }
 
     static func resolvePaintImages(
