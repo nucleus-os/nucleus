@@ -281,10 +281,21 @@ staged file. The next successful update reuses the backup path. Explicit
 rollback still verifies the selected older candidate against its pinned
 manifest.
 
-The [CLI candidate workflow](../../.github/workflows/cli-candidate.yml)
-stages the three executables, `manifest.json` and `provenance.json` for
-explicit release approval. Publish all five unchanged under the manifest's
-version tag. The installers use GitHub CLI to verify the manifest and
+The [CLI delivery workflow](../../.github/workflows/cli-candidate.yml)
+stages the three executables, `manifest.json` and `provenance.json`.
+Preview with `gh workflow run cli-candidate.yml --ref main`. Review the
+run summary. The publisher reads the latest signed CLI manifest, advances
+the patch number within v0.0.x and lists commits touching the executable's
+Go packages across the three targets, its module files or its packaging
+command. Tests and Markdown alone do not advance the release.
+
+Only for an approved release, run
+`gh workflow run cli-candidate.yml --ref main -f publish=true`.
+The dispatch builds the current main revision. With no input changes
+it keeps the public version and checks its installation. Deliveries run
+one at a time. After a failure inspect the job log and start a fresh
+dispatch. An incomplete draft can resume. A public release stays immutable.
+The installers use GitHub CLI to verify the manifest and
 executable against the same workflow, GitHub-hosted runner, main ref and
 source revision before executing any downloaded code. The signed manifest
 binds the executable digest to the requested host.

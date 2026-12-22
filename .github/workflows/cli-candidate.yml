@@ -1,11 +1,15 @@
-name: CLI candidate
+name: CLI delivery
 on:
   workflow_dispatch:
     inputs:
-      version:
-        description: Canonical CLI version including the v prefix
-        required: true
-        type: string
+      publish:
+        description: Publish the next CLI version if its inputs changed
+        type: boolean
+        default: false
+
+concurrency:
+  group: nucleus-cli-delivery
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -17,19 +21,34 @@ jobs:
       github.workflow_ref == 'nucleus-os/nucleus/.github/workflows/cli-candidate.yml@refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 20
+    outputs:
+      previous: ${{ steps.plan.outputs.previous }}
+      version: ${{ steps.plan.outputs.version }}
+      base: ${{ steps.plan.outputs.base }}
+      changed: ${{ steps.plan.outputs.changed }}
     permissions:
       contents: read
-      id-token: write
       attestations: write
+      id-token: write
     steps:
+      - name: Require a fresh dispatch
+        if: github.run_attempt != 1
+        run: exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
+          fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
+      - name: Select the version and generate CLI changes
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/publish-nucleus-cli.py plan
       - name: Test and package the selected revision
         env:
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ steps.plan.outputs.version }}
         run: |
-          tools/collider --go-tool test ./cmd/nucleus ./cmd/nucleuspackage ./internal/nucleusinstall
+          tools/collider --go-tool test ./cmd/nucleus ./cmd/nucleuspackage ./internal/nucleusbuild ./internal/nucleusdoctor ./internal/nucleusinstall ./internal/nucleusrun
           tools/collider --go-tool run ./cmd/nucleuspackage -version "$VERSION"
           cd ".nucleus/cli/$VERSION"
           jq -e --arg sha "$GITHUB_SHA" '.revision == $sha' manifest.json
@@ -55,6 +74,54 @@ jobs:
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: nucleus-cli-${{ inputs.version }}
+          name: nucleus-cli-${{ steps.plan.outputs.version }}
           path: ${{ env.CANDIDATE }}
           if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: cli-notes
+          path: ${{ runner.temp }}/notes.md
+          if-no-files-found: error
+
+  publish:
+    needs: candidate
+    if: github.run_attempt == 1
+    runs-on: ubuntu-26.04
+    environment: nucleus-sdk
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          sparse-checkout: tools/publish-nucleus-cli.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: nucleus-cli-${{ needs.candidate.outputs.version }}
+          path: candidate
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: cli-notes
+          path: notes
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        id: publisher
+        with:
+          client-id: ${{ vars.NUCLEUS_SDK_PUBLISHER_CLIENT_ID }}
+          private-key: ${{ secrets.NUCLEUS_SDK_PUBLISHER_PRIVATE_KEY }}
+          repositories: cli
+          permission-contents: ${{ inputs.publish && needs.candidate.outputs.changed == 'true' && 'write' || 'read' }}
+      - name: Verify the candidate and publish only an approved change
+        env:
+          GH_TOKEN: ${{ steps.publisher.outputs.token }}
+          PREVIOUS: ${{ needs.candidate.outputs.previous }}
+          APPROVED: ${{ inputs.publish && needs.candidate.outputs.changed == 'true' }}
+          INSTALLER: dce95b007c5ed60a8ead9abaeda9fc69108e45ba
+        run: python3 tools/publish-nucleus-cli.py publish
+
+  verify:
+    needs: [candidate, publish]
+    uses: nucleus-os/cli/.github/workflows/verify.yml@dce95b007c5ed60a8ead9abaeda9fc69108e45ba
+    with:
+      installer: dce95b007c5ed60a8ead9abaeda9fc69108e45ba
+      version: ${{ inputs.publish && needs.candidate.outputs.changed == 'true' && needs.candidate.outputs.version || needs.candidate.outputs.previous }}
+      revision: ${{ inputs.publish && needs.candidate.outputs.changed == 'true' && github.sha || needs.candidate.outputs.base }}

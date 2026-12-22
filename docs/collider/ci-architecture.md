@@ -99,12 +99,19 @@ storage, integrity verification and compatibility with the runner OS.
 
 ## Events and trust
 
-The manually dispatched [CLI candidate workflow](../../.github/workflows/cli-candidate.yml)
+The manually dispatched [CLI delivery workflow](../../.github/workflows/cli-candidate.yml)
 builds the [standalone CLI](../distribution/nucleus-command-line-tool-plan.md#standalone-cli-distribution)
 on main. Its job signs a GitHub build provenance attestation over the
 executables and their manifest, checks the detached bundle and stages a
-workflow artifact. It has no product store or release write permission.
-Neither SDK delivery nor a push publishes CLI releases.
+workflow artifact. The build job has no product store or release write
+permission. A separate job in the `nucleus-sdk` environment uses the same
+publisher App as SDK delivery. Each job requests a token for its destination
+alone. CLI previews and unchanged inputs request read access only.
+The CLI publisher checks provenance, target identities and SHA-256 digests
+before uploading to a draft, checks the draft and reads back the public
+bytes. A pinned workflow from the CLI repository checks the expected
+public installation on all three hosts. Neither SDK delivery nor a push
+publishes CLI releases.
 
 `.github/workflows/ci.yml` runs for pushes to `main` and for pull requests.
 A Markdown-only change starts no run. Each branch or pull request has one
