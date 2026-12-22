@@ -33,14 +33,17 @@ struct AtSPILiveResourceCounts: Sendable, Equatable {
 ///
 /// The adapter connects to the dedicated accessibility bus, registers one
 /// fallback object subtree, and answers requests from its latest immutable
-/// export snapshot. `process()` never waits for I/O; actions are the only calls
-/// that cross back into NucleusUI, and they run on the UI actor.
+/// export snapshot. `process()` never waits for I/O. Actions, and questions
+/// about collection items the snapshot leaves out, cross back into NucleusUI
+/// on the UI actor.
 @MainActor
 package final class AtSPIService: LinuxReactorSource {
     private(set) static var liveResourceCounts =
         AtSPILiveResourceCounts()
 
     package var onAction: (@MainActor (AccessibilityActionRequest) -> Bool)?
+    /// Answers for the collection items the export leaves out.
+    weak var collections: AtSPIBridge?
     package var diagnosticHandler: (@MainActor @Sendable (AtSPIServiceError, UInt64) -> Void)?
 
     enum ConnectionPhase {

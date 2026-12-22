@@ -35,9 +35,7 @@ extension AtSPIService {
                 return invalidArguments(message)
             }
             let path =
-                object.childPaths.indices.contains(Int(index))
-                ? object.childPaths[Int(index)]
-                : AtSPIExportModel.nullPath
+                childPath(at: Int(index), of: object) ?? AtSPIExportModel.nullPath
             return reply(message) {
                 $0.objectReference(
                     busName: path == AtSPIExportModel.nullPath
@@ -47,19 +45,11 @@ extension AtSPIService {
         case "GetChildren":
             return reply(message) {
                 $0.objectReferenceArray(
-                    object.childPaths,
+                    childPaths(of: object),
                     busName: uniqueName)
             }
         case "GetIndexInParent":
-            let index: Int32
-            if let parentPath = object.parentPath,
-                let parent = model.objects[parentPath],
-                let found = parent.childPaths.firstIndex(of: object.path)
-            {
-                index = Int32(clamping: found)
-            } else {
-                index = -1
-            }
+            let index = Int32(clamping: indexInParent(of: object) ?? -1)
             return reply(message) { $0.int32(index) }
         default:
             return unknownMethod(

@@ -134,6 +134,19 @@ struct WindowsAccessibilityTests {
                 == .bool(true))
         // A property the projection leaves to UI Automation's default.
         #expect(WindowsAccessibility.property(30001, of: button) == nil)
+        var list = Self.node(6, role: .list, children: [7])
+        list.itemCount = 10_000
+        var item = Self.node(7, role: .listItem, parent: 6)
+        item.itemIndex = 41
+        #expect(
+            WindowsAccessibility.property(
+                WindowsAccessibility.positionInSetProperty, of: item, parent: list) == .int(42))
+        #expect(
+            WindowsAccessibility.property(
+                WindowsAccessibility.sizeOfSetProperty, of: item, parent: list) == .int(10_000))
+        #expect(
+            WindowsAccessibility.property(
+                WindowsAccessibility.positionInSetProperty, of: button, parent: list) == nil)
     }
 
     @Test("Navigation follows the tree and stops at the window's node")

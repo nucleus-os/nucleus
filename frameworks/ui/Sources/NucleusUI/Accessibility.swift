@@ -28,6 +28,15 @@ public struct AccessibilityID: Hashable, Sendable, Comparable {
     public var pathComponent: String {
         "\(String(context, radix: 16))_\(String(ordinal, radix: 16))"
     }
+
+    /// The identity a `pathComponent` names.
+    package init?(pathComponent: some StringProtocol) {
+        let parts = pathComponent.split(separator: "_", omittingEmptySubsequences: false)
+        guard parts.count == 2, let context = UInt32(parts[0], radix: 16),
+            let ordinal = UInt64(parts[1], radix: 16)
+        else { return nil }
+        self.init(context: context, ordinal: ordinal)
+    }
 }
 
 @MainActor
@@ -312,7 +321,15 @@ public struct AccessibilityNodeSnapshot: Sendable, Equatable {
     public var relationships: [AccessibilityRelationshipKind: [AccessibilityID]]
     public var frameInScene: Rect
     public var liveRegion: AccessibilityLiveRegion
+    /// How many items a virtualized collection holds. `childIDs` names only
+    /// the items around its viewport and the focused one. Nil for a node
+    /// whose children are all in `childIDs`.
+    public var itemCount: Int?
+    /// An item's zero-based position in its virtualized collection.
+    public var itemIndex: Int?
 
+    /// Describe one element. `itemCount` belongs to a virtualized collection
+    /// and `itemIndex` to an item of one.
     public init(
         id: AccessibilityID,
         parentID: AccessibilityID?,
@@ -330,7 +347,9 @@ public struct AccessibilityNodeSnapshot: Sendable, Equatable {
         relationships:
             [AccessibilityRelationshipKind: [AccessibilityID]],
         frameInScene: Rect,
-        liveRegion: AccessibilityLiveRegion
+        liveRegion: AccessibilityLiveRegion,
+        itemCount: Int? = nil,
+        itemIndex: Int? = nil
     ) {
         self.id = id
         self.parentID = parentID
@@ -348,6 +367,8 @@ public struct AccessibilityNodeSnapshot: Sendable, Equatable {
         self.relationships = relationships
         self.frameInScene = frameInScene
         self.liveRegion = liveRegion
+        self.itemCount = itemCount
+        self.itemIndex = itemIndex
     }
 }
 

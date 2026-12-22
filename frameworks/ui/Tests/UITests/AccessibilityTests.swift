@@ -259,12 +259,21 @@ import Testing
         list.layoutIfNeeded()
         let (scene, _) = makeScene(root: list)
         _ = scene.accessibilityTree.publish()
-        let itemNodes = scene.accessibilityTree.snapshot.nodes.values
-            .filter { $0.role == .listItem }
-        #expect(itemNodes.count == 100)
-        #expect(list.materializedRowCount < 100)
-        let itemFifty = try #require(
-            itemNodes.first { $0.label == "Result 50" })
+        let tree = scene.accessibilityTree
+        let described = tree.snapshot.nodes.values.filter { $0.role == .listItem }
+        #expect(described.count == list.materializedRowCount)
+        #expect(list.materializedRowCount < 50)
+        #expect(tree.snapshot.nodes[list.accessibilityID]?.itemCount == 100)
+        #expect(tree.itemIDs(of: list.accessibilityID).count == 100)
+        #expect(tree.itemID(at: 100, of: list.accessibilityID) == nil)
+
+        // An item the snapshot leaves out answers by its identity.
+        let fiftyID = try #require(tree.itemID(at: 50, of: list.accessibilityID))
+        #expect(tree.snapshot.nodes[fiftyID] == nil)
+        let itemFifty = try #require(tree.node(for: fiftyID))
+        #expect(itemFifty.label == "Result 50")
+        #expect(itemFifty.itemIndex == 50)
+        #expect(itemFifty.parentID == list.accessibilityID)
 
         let reordered = [50] + Array(0..<50) + Array(51..<100)
         try list.applySnapshot(CollectionSnapshot(ids: reordered))
@@ -274,6 +283,63 @@ import Testing
                 $0.label == "Result 0"
             })
         #expect(moved.id == itemFifty.id)
+        #expect(moved.itemIndex == 0)
+
+        // Acting on a distant item focuses it, which brings it into view.
+        let last = try #require(tree.itemID(at: 99, of: list.accessibilityID))
+        #expect(tree.perform(.init(target: last, action: .select)))
+        #expect(tree.selectedItemIDs(of: list.accessibilityID) == [last])
+        #expect(tree.perform(.init(target: last, action: .focus)))
+        _ = tree.publish()
+        #expect(tree.snapshot.nodes[last]?.label == "Result 99")
+
+        // The focused item stays described after it scrolls away.
+        list.contentOffset = .zero
+        _ = tree.publish()
+        #expect(tree.snapshot.nodes[last]?.itemIndex == 99)
+
+        try list.applySnapshot(CollectionSnapshot(ids: Array(0..<10)))
+        _ = tree.publish()
+        #expect(tree.node(for: last) == nil)
+        #expect(!tree.perform(.init(target: last, action: .select)))
+    }
+
+    @Test(arguments: [false, true])
+    func scrollingACollectionCostsWhatItsViewportShows(grid: Bool) throws {
+        func visited(items: Int) throws -> (UInt64, Int) {
+            let view: ScrollView
+            let snapshot = try CollectionSnapshot(ids: Array(0..<items))
+            var described = 0
+            let properties: (CollectionItem, Int) -> AccessibilityProperties = { _, index in
+                described += 1
+                return AccessibilityProperties(isElement: true, label: "Result \(index)")
+            }
+            if grid {
+                let grid = VirtualGridView()
+                grid.makeCell = { View() }
+                grid.accessibilityItemProperties = properties
+                view = grid
+            } else {
+                let list = ListView()
+                list.makeRow = { View() }
+                list.accessibilityItemProperties = properties
+                view = list
+            }
+            view.frame = Rect(x: 0, y: 0, width: 200, height: 84)
+            (view as? ListView)?.applySnapshot(snapshot)
+            (view as? VirtualGridView)?.applySnapshot(snapshot)
+            view.layoutIfNeeded()
+            let (scene, _) = makeScene(root: view)
+            _ = scene.accessibilityTree.publish()
+            described = 0
+            view.contentOffset = Point(x: 0, y: 1_000)
+            _ = scene.accessibilityTree.publish()
+            return (scene.accessibilityTree.lastMetrics.nodesVisited, described)
+        }
+        let small = try visited(items: 1_000)
+        let large = try visited(items: 20_000)
+        #expect(small == large)
+        #expect(large.1 > 0 && large.1 < 100)
     }
 
     @Test func secureTextIsRedactedFromEveryExportedTextSurface()

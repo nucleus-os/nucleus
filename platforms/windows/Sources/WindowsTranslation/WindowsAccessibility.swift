@@ -50,6 +50,8 @@ package enum WindowsAccessibility {
     package static let isOffscreenProperty: Int32 = 30022
     package static let frameworkIDProperty: Int32 = 30024
     package static let orientationProperty: Int32 = 30023
+    package static let positionInSetProperty: Int32 = 30152
+    package static let sizeOfSetProperty: Int32 = 30153
 
     /// The `UIA_*ControlTypeId` a role shows as.
     package static func controlType(_ role: AccessibilityRole) -> Int32 {
@@ -103,10 +105,11 @@ package enum WindowsAccessibility {
     }
 
     /// A property UI Automation asks a node for, or nil for one it leaves
-    /// to its default.
-    package static func property(_ id: Int32, of node: AccessibilityNodeSnapshot)
-        -> WindowsAccessibilityValue?
-    {
+    /// to its default. `parent` is the node's own, which holds the size of
+    /// the set an item belongs to.
+    package static func property(
+        _ id: Int32, of node: AccessibilityNodeSnapshot, parent: AccessibilityNodeSnapshot? = nil
+    ) -> WindowsAccessibilityValue? {
         switch id {
         case controlTypeProperty: .int(controlType(node.role))
         case nameProperty: node.label.map { .string($0) }
@@ -121,6 +124,9 @@ package enum WindowsAccessibility {
         case frameworkIDProperty: .string("Nucleus")
         // OrientationType: 1 horizontal, 2 vertical.
         case orientationProperty: node.orientation.map { .int($0 == .horizontal ? 1 : 2) }
+        case positionInSetProperty: node.itemIndex.map { .int(Int32(clamping: $0 + 1)) }
+        case sizeOfSetProperty:
+            node.itemIndex == nil ? nil : parent?.itemCount.map { .int(Int32(clamping: $0)) }
         default: nil
         }
     }

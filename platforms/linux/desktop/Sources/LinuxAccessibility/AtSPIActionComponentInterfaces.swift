@@ -169,9 +169,7 @@ extension AtSPIService {
         object: AtSPIExportedObject,
         member: String
     ) -> Int32 {
-        let selected = object.childPaths.filter {
-            model.objects[$0].map(isSelected) == true
-        }
+        let selected = selectedChildPaths(of: object)
         switch member {
         case "GetNSelectedChildren":
             return reply(message) {
@@ -193,9 +191,8 @@ extension AtSPIService {
             }
         case "SelectChild":
             guard let index = readInt32(message),
-                object.childPaths.indices.contains(Int(index)),
-                let child = model.objects[object.childPaths[Int(index)]],
-                let id = child.id
+                let path = childPath(at: Int(index), of: object),
+                let id = AtSPIExportModel.id(for: path)
             else { return invalidArguments(message) }
             let accepted =
                 onAction?(

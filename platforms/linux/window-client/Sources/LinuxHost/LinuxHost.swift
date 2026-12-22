@@ -332,7 +332,6 @@ final class NucleusLinuxHost: PlatformAppHost {
             controller.prepareFrame(
                 target: controller.presentedOutputID.flatMap { targets[$0] } ?? .immediate(now))
         }
-        accessibilityBridge.publish()
         // Retained-layer animations and external frames awaiting release
         // belong to no one scene.
         if renderer.externalImages.awaitingRelease || desktop.retainedStore.hasActiveAnimations {
@@ -341,6 +340,8 @@ final class NucleusLinuxHost: PlatformAppHost {
         let ticking = controllers.values.filter(\.needsFrame)
             .compactMap(\.presentedOutputID).map { Set([$0]) }
         renderer.renderDueSurfaces(targets: targets, ticking: ticking)
+        // After the frame, which no assistive technology may delay.
+        accessibilityBridge.publish()
     }
 
     private func stop(status: Int32, _ reason: String?) {

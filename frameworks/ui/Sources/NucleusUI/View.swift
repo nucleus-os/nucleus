@@ -250,6 +250,8 @@ open class View: Responder, Accessible, ~Sendable {
             }
         }
     }
+    /// This view as a virtualized collection, when it is one.
+    var accessibilityCollection: (any AccessibilityCollection)? { nil }
     var storedAccessibilityVirtualChildrenProvider:
         (@MainActor () -> [AccessibilityVirtualElement])?
     {

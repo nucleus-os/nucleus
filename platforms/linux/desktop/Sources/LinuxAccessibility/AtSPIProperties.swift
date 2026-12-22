@@ -54,7 +54,7 @@ extension AtSPIService {
                 busName: object.parentPath == nil ? "" : uniqueName,
                 path: object.parentPath ?? AtSPIExportModel.nullPath)
         case (AtSPIInterface.accessible, "ChildCount"):
-            .int32(Int32(clamping: object.childPaths.count))
+            .int32(Int32(clamping: childCount(of: object)))
         case (AtSPIInterface.accessible, "Locale"):
             .string(locale)
         case (AtSPIInterface.accessible, "AccessibleId"):

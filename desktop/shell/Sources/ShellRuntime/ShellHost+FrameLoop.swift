@@ -112,7 +112,6 @@ extension ShellHost {
                         refreshIntervalNanoseconds: target.refreshIntervalNanoseconds))
                 surfaceRegistry?.updatePublishedScene(frame.published)
                 engine.noteFrameInput(frame.inputTimestampsNanoseconds, forSurface: surface)
-                _ = accessibilityBridge?.publish()
                 if startupFrameDiagnosticsRemaining > 0 {
                     Self.log.info(
                         "nucleus-shell: scene published windows="
@@ -144,6 +143,8 @@ extension ShellHost {
             running = false
             return
         }
+        // After the frame, which no assistive technology may delay.
+        accessibilityBridge?.publish()
         counters.recordRenderedFrame()
     }
 

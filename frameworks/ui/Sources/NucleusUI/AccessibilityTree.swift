@@ -38,11 +38,21 @@ public final class AccessibilityTree: ~Sendable {
         var roots: [AccessibilityID]
         var nodes: [AccessibilityID: AccessibilityNodeSnapshot]
         var handlers: [AccessibilityID: ActionHandler]
+        var collections: [CollectionReference] = []
 
-        static let empty = SubtreeResult(
-            roots: [],
-            nodes: [:],
-            handlers: [:])
+        static var empty: SubtreeResult {
+            SubtreeResult(roots: [], nodes: [:], handlers: [:])
+        }
+    }
+
+    /// A collection the tree reached, for items the snapshot leaves out.
+    private struct CollectionReference {
+        weak var view: View?
+        var parentID: AccessibilityID?
+
+        @MainActor var collection: (any AccessibilityCollection)? {
+            view?.accessibilityCollection
+        }
     }
 
     private struct CacheRecord {
@@ -56,6 +66,7 @@ public final class AccessibilityTree: ~Sendable {
     private weak var scene: WindowScene?
     private var cache: [ViewID: CacheRecord] = [:]
     private var handlers: [AccessibilityID: ActionHandler] = [:]
+    private var collections: [CollectionReference] = []
     public private(set) var snapshot = AccessibilityTreeSnapshot()
     package private(set) var lastMetrics =
         AccessibilityPublicationMetrics()
@@ -68,6 +79,7 @@ public final class AccessibilityTree: ~Sendable {
     func disconnect() {
         cache.removeAll()
         handlers.removeAll()
+        collections.removeAll()
         // Retain the last snapshot until the adapter consumes its removals.
     }
 
@@ -79,6 +91,11 @@ public final class AccessibilityTree: ~Sendable {
     /// selection change does not walk clean sibling subtrees.
     @discardableResult
     public func publish() -> AccessibilityTreeUpdate {
+        #if canImport(Tracy)
+        let traceZone = Trace.beginZone(
+            "nucleus.accessibility.publish", color: Trace.Color.blue)
+        defer { traceZone.end() }
+        #endif
         currentMetrics = AccessibilityPublicationMetrics()
         guard let scene else {
             return AccessibilityTreeUpdate(
@@ -92,6 +109,7 @@ public final class AccessibilityTree: ~Sendable {
 
         var nextNodes: [AccessibilityID: AccessibilityNodeSnapshot] = [:]
         var nextHandlers: [AccessibilityID: ActionHandler] = [:]
+        var nextCollections: [CollectionReference] = []
         var rootIDs: [AccessibilityID] = []
         var contexts: [ObjectIdentifier: UIContext] = [:]
 
@@ -127,6 +145,7 @@ public final class AccessibilityTree: ~Sendable {
             nextNodes[windowParentID] = windowNode
             nextNodes.merge(content.nodes) { _, latest in latest }
             nextHandlers.merge(content.handlers) { _, latest in latest }
+            nextCollections += content.collections
             rootIDs.append(windowParentID)
         }
 
@@ -187,6 +206,7 @@ public final class AccessibilityTree: ~Sendable {
             rootIDs: rootIDs,
             nodes: nextNodes)
         handlers = nextHandlers
+        collections = nextCollections
         lastMetrics = currentMetrics
         publishMetrics(lastMetrics)
 
@@ -199,17 +219,69 @@ public final class AccessibilityTree: ~Sendable {
             notifications: notifications)
     }
 
+    /// The element `id` names, including a collection item the snapshot
+    /// leaves out.
+    package func node(for id: AccessibilityID) -> AccessibilityNodeSnapshot? {
+        if let node = snapshot.nodes[id] { return node }
+        guard let item = unpublishedItem(id) else { return nil }
+        return item.nodes[id]
+    }
+
+    /// The identities of every item of the virtualized collection `id`.
+    package func itemIDs(of id: AccessibilityID) -> [AccessibilityID] {
+        guard let collection = collection(id) else { return [] }
+        return (0..<collection.accessibilityItemCount).map(collection.accessibilityItemID)
+    }
+
+    /// The identity of item `index` of the virtualized collection `id`.
+    package func itemID(at index: Int, of id: AccessibilityID) -> AccessibilityID? {
+        guard let collection = collection(id),
+            (0..<collection.accessibilityItemCount).contains(index)
+        else { return nil }
+        return collection.accessibilityItemID(at: index)
+    }
+
+    /// The identities of the selected items of the virtualized collection `id`.
+    package func selectedItemIDs(of id: AccessibilityID) -> [AccessibilityID] {
+        guard let collection = collection(id) else { return [] }
+        return collection.selectedAccessibilityItems.map(collection.accessibilityItemID)
+    }
+
+    private func collection(_ id: AccessibilityID) -> (any AccessibilityCollection)? {
+        guard snapshot.nodes[id]?.itemCount != nil else { return nil }
+        return collections.first { $0.view?.accessibilityID == id }?.collection
+    }
+
+    /// Describe an item no snapshot holds, from the collection it is in now.
+    private func unpublishedItem(_ id: AccessibilityID) -> SubtreeResult? {
+        for reference in collections {
+            guard let collection = reference.collection, let window = collection.window,
+                window.isVisible, window.windowScene === scene,
+                let index = collection.accessibilityItemIndex(of: id)
+            else { continue }
+            return build(
+                virtual: collection.accessibilityElement(at: index), owner: collection,
+                parentID: reference.parentID, window: window, itemIndex: index)
+        }
+        return nil
+    }
+
     /// Invoke an action against the currently published semantic identity.
     ///
     /// Adapters marshal requests onto the main actor and call this method; stale
     /// IDs fail normally after their element leaves the latest snapshot.
     @discardableResult
     public func perform(_ request: AccessibilityActionRequest) -> Bool {
-        guard
-            let scene, scene.activationState != .disconnected,
-            snapshot.nodes[request.target]?.actions.contains(
-                request.action) == true,
-            let handler = handlers[request.target]
+        guard let scene, scene.activationState != .disconnected else { return false }
+        if let node = snapshot.nodes[request.target] {
+            guard node.actions.contains(request.action),
+                let handler = handlers[request.target]
+            else { return false }
+            return handler(request)
+        }
+        guard let item = unpublishedItem(request.target),
+            item.nodes[request.target]?.actions.contains(request.action) == true,
+            let handler = item.handlers[request.target]
         else { return false }
         return handler(request)
     }
@@ -282,10 +354,28 @@ public final class AccessibilityTree: ~Sendable {
                     window: window))
         }
 
+        let collection = view.accessibilityCollection
+        if let collection {
+            for index in collection.describedAccessibilityItems {
+                childResults.append(
+                    build(
+                        virtual: collection.accessibilityElement(at: index),
+                        owner: view,
+                        parentID: semanticParent,
+                        window: window,
+                        itemIndex: index))
+            }
+        }
+
         var result = SubtreeResult.empty
         for child in childResults {
             result.nodes.merge(child.nodes) { _, latest in latest }
             result.handlers.merge(child.handlers) { _, latest in latest }
+            result.collections += child.collections
+        }
+        if collection != nil {
+            result.collections.append(
+                CollectionReference(view: view, parentID: semanticParent))
         }
         let childRoots = childResults.flatMap(\.roots)
 
@@ -315,7 +405,8 @@ public final class AccessibilityTree: ~Sendable {
                     properties: properties),
                 relationships: properties.relationships,
                 frameInScene: sceneFrame(of: view, in: window),
-                liveRegion: properties.liveRegion)
+                liveRegion: properties.liveRegion,
+                itemCount: collection?.accessibilityItemCount)
             result.nodes[node.id] = node
             result.roots = [node.id]
             result.handlers[node.id] = attachedAction(for: view, actionHandler(for: view))
@@ -336,7 +427,8 @@ public final class AccessibilityTree: ~Sendable {
         virtual: AccessibilityVirtualElement,
         owner: View,
         parentID: AccessibilityID?,
-        window: Window
+        window: Window,
+        itemIndex: Int? = nil
     ) -> SubtreeResult {
         currentMetrics.nodesVisited &+= 1
         var childResults: [SubtreeResult] = []
@@ -377,7 +469,8 @@ public final class AccessibilityTree: ~Sendable {
                 : properties.textSelection,
             relationships: properties.relationships,
             frameInScene: window.sceneRect(fromWindow: localInWindow),
-            liveRegion: properties.liveRegion)
+            liveRegion: properties.liveRegion,
+            itemIndex: itemIndex)
         result.nodes[node.id] = node
         result.roots = [node.id]
         if let handler = virtual.actionHandler {

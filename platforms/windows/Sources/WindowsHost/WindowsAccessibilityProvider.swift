@@ -194,8 +194,9 @@ final class WindowsAccessibilityElement: Sendable,
     func getPropertyValue(propertyId: Int32, retVal: UnsafeMutablePointer<VARIANT>?) -> HRESULT {
         guard let retVal = unsafe retVal else { return E_POINTER }
         unsafe retVal.pointee = VARIANT()
-        guard let (_, _, node) = resolve(),
-            let value = WindowsAccessibility.property(propertyId, of: node)
+        guard let (state, _, node) = resolve(),
+            let value = WindowsAccessibility.property(
+                propertyId, of: node, parent: node.parentID.flatMap { state.snapshot.nodes[$0] })
         else { return S_OK }
         switch value {
         case .int(let value): unsafe retVal.pointee = .integer(value)

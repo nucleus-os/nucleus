@@ -17,7 +17,7 @@ public enum VirtualGridCellSizing: Sendable, Equatable {
 /// A row-major virtualized grid sharing list snapshot, revision, selection,
 /// focus, measurement, and retained recycling contracts.
 @MainActor
-open class VirtualGridView: ScrollView {
+open class VirtualGridView: ScrollView, AccessibilityCollection {
     public var makeCell: (() -> View)?
     public var configureCell: ((View, CollectionItem, Int) -> Void)?
     public var updateCellState: ((View, CollectionItemState) -> Void)?
@@ -147,7 +147,7 @@ open class VirtualGridView: ScrollView {
     private var activeCells: [Int: CellBinding] = [:]
     private var reusePool: [View] = []
     private var materializedRange: Range<Int> = 0..<0
-    private var accessibilityIDs: [CollectionItemID: AccessibilityID] = [:]
+    private var accessibilitySlots = AccessibilityItemSlots()
     private var measurementCache =
         CollectionMeasurementCache(capacity: 4_096)
     private var lastMeasurementContext: MeasurementContext?
@@ -173,9 +173,6 @@ open class VirtualGridView: ScrollView {
         }
         isAccessibilityElement = true
         accessibilityRole = .grid
-        accessibilityVirtualChildrenProvider = { [weak self] in
-            self?.accessibilityElements() ?? []
-        }
     }
 
     isolated deinit {
@@ -221,7 +218,7 @@ open class VirtualGridView: ScrollView {
         snapshot = newSnapshot
         advanceSnapshotGeneration()
         reconcileItemTokens()
-        reconcileAccessibilityIDs()
+        accessibilitySlots.reconcile(snapshot.items, in: uiContext)
         updateGeometry(fromItem: firstChanged)
         restoreScrollAnchor(anchor)
         reconcileSelection(previousFocusedIndex: oldFocusedIndex)
@@ -897,91 +894,95 @@ open class VirtualGridView: ScrollView {
 
     // MARK: - Accessibility
 
-    private func reconcileAccessibilityIDs() {
-        let valid = Set(snapshot.items.map(\.id))
-        accessibilityIDs = accessibilityIDs.filter {
-            valid.contains($0.key)
-        }
-        for item in snapshot.items where accessibilityIDs[item.id] == nil {
-            accessibilityIDs[item.id] = uiContext.allocateAccessibilityID()
-        }
+    override var accessibilityCollection: (any AccessibilityCollection)? { self }
+
+    var accessibilityItemCount: Int { snapshot.items.count }
+
+    var describedAccessibilityItems: [Int] {
+        accessibilitySlots.described(materializedRange, focused: focusedItemID)
     }
 
-    private func accessibilityElements()
-        -> [AccessibilityVirtualElement]
-    {
-        snapshot.items.enumerated().compactMap { index, item in
-            guard let id = accessibilityIDs[item.id],
-                let itemFrame = frameForItem(at: index)
-            else { return nil }
-            var properties =
-                accessibilityItemProperties?(item, index)
-                ?? AccessibilityProperties(
-                    isElement: true,
-                    label: "Item \(index + 1)",
-                    role: .gridCell)
-            properties.isElement = true
-            properties.role = properties.role ?? .gridCell
-            if selectedItemIDs.contains(item.id) {
-                properties.traits.insert(.selected)
-            } else {
-                properties.traits.remove(.selected)
-            }
-            var actions: Set<AccessibilityAction> = [.focus]
-            if selectionMode != .none { actions.insert(.select) }
-            if onActivateItem != nil { actions.insert(.press) }
-            if reordering != nil { actions.insert(.startDrag) }
-            return AccessibilityVirtualElement(
-                id: id,
-                properties: properties,
-                frame: Rect(
-                    x: clipView.frame.origin.x + itemFrame.origin.x,
-                    y: clipView.frame.origin.y + itemFrame.origin.y
-                        - contentOffset.y,
-                    width: itemFrame.size.width,
-                    height: itemFrame.size.height),
-                actions: actions
-            ) { [weak self] request in
-                guard let self,
-                    let current = self.snapshot.items.firstIndex(
-                        where: { $0.id == item.id })
-                else { return false }
-                switch request.action {
-                case .focus:
-                    self.focusedItemID = item.id
-                    self.updateAllVisibleStates()
-                    self.recordMutation(.accessibility)
-                    self.scrollItemToVisible(current)
-                    self.refreshAccessibleDragSource()
-                    _ = self.window?.makeFirstResponder(self)
-                    return true
-                case .select:
-                    self.select(
-                        index: current,
-                        extending: false,
-                        toggling: false)
-                    return true
-                case .press:
-                    guard let onActivateItem = self.onActivateItem else {
-                        return false
-                    }
-                    onActivateItem(self.snapshot.items[current], current)
-                    return true
-                case .startDrag:
-                    self.select(
-                        index: current,
-                        extending: false,
-                        toggling: false)
-                    self.installDragSource(for: current)
-                    guard let scene = self.window?.windowScene else {
-                        return false
-                    }
-                    return scene.beginDrag(
-                        from: self,
-                        at: scene.dragCenter(of: self)) != nil
-                default:
+    var selectedAccessibilityItems: [Int] {
+        accessibilitySlots.indexes(of: selectedItemIDs)
+    }
+
+    func accessibilityItemID(at index: Int) -> AccessibilityID {
+        accessibilitySlots.id(of: snapshot.items[index].id)
+    }
+
+    func accessibilityItemIndex(of id: AccessibilityID) -> Int? {
+        accessibilitySlots.index(of: id)
+    }
+
+    func accessibilityElement(at index: Int) -> AccessibilityVirtualElement {
+        let item = snapshot.items[index]
+        let itemFrame = frameForItem(at: index) ?? .zero
+        var properties =
+            accessibilityItemProperties?(item, index)
+            ?? AccessibilityProperties(
+                isElement: true,
+                label: "Item \(index + 1)",
+                role: .gridCell)
+        properties.isElement = true
+        properties.role = properties.role ?? .gridCell
+        if selectedItemIDs.contains(item.id) {
+            properties.traits.insert(.selected)
+        } else {
+            properties.traits.remove(.selected)
+        }
+        var actions: Set<AccessibilityAction> = [.focus]
+        if selectionMode != .none { actions.insert(.select) }
+        if onActivateItem != nil { actions.insert(.press) }
+        if reordering != nil { actions.insert(.startDrag) }
+        return AccessibilityVirtualElement(
+            id: accessibilitySlots.id(of: item.id),
+            properties: properties,
+            frame: Rect(
+                x: clipView.frame.origin.x + itemFrame.origin.x,
+                y: clipView.frame.origin.y + itemFrame.origin.y
+                    - contentOffset.y,
+                width: itemFrame.size.width,
+                height: itemFrame.size.height),
+            actions: actions
+        ) { [weak self] request in
+            guard let self,
+                let current = self.accessibilitySlots.index(of: item.id)
+            else { return false }
+            switch request.action {
+            case .focus:
+                self.focusedItemID = item.id
+                self.updateAllVisibleStates()
+                self.recordMutation(.accessibility)
+                self.scrollItemToVisible(current)
+                self.refreshAccessibleDragSource()
+                _ = self.window?.makeFirstResponder(self)
+                return true
+            case .select:
+                self.select(
+                    index: current,
+                    extending: false,
+                    toggling: false)
+                return true
+            case .press:
+                guard let onActivateItem = self.onActivateItem else {
                     return false
                 }
+                onActivateItem(self.snapshot.items[current], current)
+                return true
+            case .startDrag:
+                self.select(
+                    index: current,
+                    extending: false,
+                    toggling: false)
+                self.installDragSource(for: current)
+                guard let scene = self.window?.windowScene else {
+                    return false
+                }
+                return scene.beginDrag(
+                    from: self,
+                    at: scene.dragCenter(of: self)) != nil
+            default:
+                return false
             }
         }
     }

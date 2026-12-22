@@ -20,6 +20,14 @@ authority.
 stable IDs, roles, traits, state, values, text selection, relationships,
 announcements, focus, actions, and incremental subtree reuse.
 
+A virtualized collection's snapshot describes the items its viewport
+materializes and the focused one, and states how many items there are.
+Scrolling therefore costs what the viewport shows, whatever the collection
+holds. Every item keeps its identity while it stays in the collection. The
+tree describes any other item, and acts on it, when a bridge asks by identity
+or position. Hosts publish the tree after they submit a frame, so accessibility
+never delays one.
+
 `LinuxAccessibility` implements the AT-SPI2 application boundary over
 the accessibility bus. It owns:
 
@@ -27,6 +35,9 @@ the accessibility bus. It owns:
   selection, and relationship projections;
 - exact D-Bus signature validation and typed error replies;
 - incremental object publication and event encoding;
+- every item of a virtualized collection, by child index or object path, with
+  the manages-descendants state telling clients not to cache them. An item
+  that scrolls in or out of view raises no children event;
 - action dispatch into the NucleusUI tree;
 - bounded disconnected-event buffering and reconnect registration;
 - one reactor-integrated bus connection per UI host.
@@ -64,7 +75,11 @@ stable platform-neutral meaning.
 
 The macOS host implements NSAccessibility from the same snapshots and actions.
 The Android host projects them through Android accessibility nodes and actions.
-A future Windows host implements UI Automation. Each bridge is a separate
+The Windows host answers UI Automation from the published snapshot on any
+thread. A list there offers the items the snapshot describes, each with its
+position and the size of the set, and reaches the others by moving focus or
+scrolling. Offering them through the ItemContainer and VirtualizedItem
+patterns remains open. Each bridge is a separate
 platform target with conformance fixtures; none changes the NucleusUI tree
 contract to expose native object types.
 

@@ -109,15 +109,17 @@ final class WebDocument {
                 _ = document.syncEditor!(id, node.value ?? "", 0, 0)
             }
         }
-        // Keep the complete logical collection in Swift. Only intersecting
-        // options and the active selection need mounted DOM descendants.
+        // The snapshot holds a list's items around its viewport and the
+        // focused one. Only intersecting options and the active selection
+        // need mounted DOM descendants.
         for list in lists {
             guard let parent = snapshot.nodes[list], parent.role == .list else { continue }
             let bounds = parent.frameInScene
             let key = list.pathComponent
             var visible: [String] = []
-            for (index, child) in parent.childIDs.enumerated() {
+            for child in parent.childIDs {
                 guard let item = snapshot.nodes[child], item.role == .listItem,
+                    let index = item.itemIndex,
                     !item.state.contains(.secure)
                 else { continue }
                 let selected = item.state.contains(.selected)
@@ -129,7 +131,7 @@ final class WebDocument {
                 visible.append(child.pathComponent)
                 _ = document.option!(
                     key, child.pathComponent, item.label ?? "", selected,
-                    index + 1, parent.childIDs.count, top, frame.size.height)
+                    index + 1, parent.itemCount ?? 0, top, frame.size.height)
             }
             _ = document.options!(key, visible.joined(separator: " "))
         }

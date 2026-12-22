@@ -94,6 +94,33 @@ struct AtSPIExportModelTests {
         #expect(incremental.removedPaths == 0)
     }
 
+    @Test func onlyAChangeInACollectionsSizeReportsItsChildren() throws {
+        let list = ListView()
+        list.frame = Rect(x: 0, y: 0, width: 200, height: 84)
+        list.makeRow = { View() }
+        list.applySnapshot(try CollectionSnapshot(ids: Array(0..<100)))
+        list.layoutIfNeeded()
+        let scene = makeScene(root: list)
+        defer { withExtendedLifetime(scene) {} }
+        let tree = scene.accessibilityTree
+        var model = AtSPIExportModel(applicationName: "Test")
+        func childEvents() -> Int {
+            let update = tree.publish()
+            return model.apply(snapshot: tree.snapshot, update: update).events.count {
+                $0.kind == .childrenAdded || $0.kind == .childrenRemoved
+            }
+        }
+        _ = childEvents()
+
+        list.contentOffset = Point(x: 0, y: 1_000)
+        #expect(childEvents() == 0)
+        let states = try #require(model.object(for: list.accessibilityID)?.states)
+        #expect(states[0] & (1 << 31) != 0)
+
+        list.applySnapshot(try CollectionSnapshot(ids: Array(0..<2)))
+        #expect(childEvents() > 0)
+    }
+
     @Test func stablePathsRolesStatesAndActionsSurviveUpdates() throws {
         let root = View()
         let button = Button(title: "Apply")

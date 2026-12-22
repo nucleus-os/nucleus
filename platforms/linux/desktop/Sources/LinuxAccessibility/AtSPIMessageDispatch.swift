@@ -8,7 +8,7 @@ extension AtSPIService {
         let path = message.path
         let interface = message.interface
         let member = message.member
-        guard let object = model.objects[path] else {
+        guard let object = object(at: path) else {
             return replyError(
                 message,
                 name: "org.freedesktop.DBus.Error.UnknownObject",

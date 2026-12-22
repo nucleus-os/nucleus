@@ -29,6 +29,10 @@ struct AtSPIExportedObject: Sendable, Equatable {
     var textSelection: AccessibilityTextSelection?
     var relationships: [UInt32: [String]]
     var isSecure: Bool
+    /// Set for a virtualized collection, whose `childPaths` hold only the
+    /// items its viewport shows.
+    var itemCount: Int?
+    var itemIndex: Int?
 
     var text: String {
         guard !isSecure else { return "" }
@@ -209,8 +213,17 @@ package struct AtSPIExportModel: Sendable {
         var events: [AtSPIEvent] = []
 
         events.reserveCapacity(added.count + removed.count)
+        // An item that scrolls in or out of a collection's viewport was and
+        // remains its child. Only a change in the collection's size reports
+        // the items that came or went.
+        func isScrolledItem(_ object: AtSPIExportedObject) -> Bool {
+            guard object.itemIndex != nil, let parent = object.parentPath,
+                let count = objects[parent]?.itemCount
+            else { return false }
+            return changedObjects[parent].map { $0.itemCount == count } ?? true
+        }
         for path in added where path != Self.rootPath {
-            guard let object = objects[path] else { continue }
+            guard let object = objects[path], !isScrolledItem(object) else { continue }
             if Self.isWindowRole(object.role) {
                 events.append(
                     .init(
@@ -225,7 +238,7 @@ package struct AtSPIExportModel: Sendable {
                     detail: "add"))
         }
         for path in removed where path != Self.rootPath {
-            guard let object = removedObjects[path] else { continue }
+            guard let object = removedObjects[path], !isScrolledItem(object) else { continue }
             events.append(
                 .init(
                     kind: .childrenRemoved,
@@ -343,8 +356,20 @@ package struct AtSPIExportModel: Sendable {
         idToPath[id].flatMap { objects[$0] }
     }
 
+    private static let pathPrefix = "/org/a11y/atspi/accessible/"
+
     static func path(for id: AccessibilityID) -> String {
-        "/org/a11y/atspi/accessible/\(id.pathComponent)"
+        pathPrefix + id.pathComponent
+    }
+
+    static func id(for path: String) -> AccessibilityID? {
+        guard path.hasPrefix(pathPrefix) else { return nil }
+        return AccessibilityID(pathComponent: path.dropFirst(pathPrefix.count))
+    }
+
+    /// Project a collection item the snapshot leaves out, without keeping it.
+    func object(describing node: AccessibilityNodeSnapshot) -> AtSPIExportedObject {
+        object(for: node, path: Self.path(for: node.id), idToPath: idToPath)
     }
 
     private func applicationObject(
@@ -422,7 +447,7 @@ package struct AtSPIExportModel: Sendable {
             valueText: node.value ?? "",
             states: stateWords(
                 for: node.role, state: state, orientation: node.orientation,
-                text: text, secure: secure),
+                text: text, secure: secure, managesDescendants: node.itemCount != nil),
             interfaces: interfaces,
             actions: actions,
             frame: node.frameInScene,
@@ -435,7 +460,9 @@ package struct AtSPIExportModel: Sendable {
                         $0.value.compactMap { idToPath[$0] }
                     )
                 }),
-            isSecure: secure)
+            isSecure: secure,
+            itemCount: node.itemCount,
+            itemIndex: node.itemIndex)
     }
 
     // Resolve the UI flags once, then project each node directly into the
@@ -459,7 +486,8 @@ package struct AtSPIExportModel: Sendable {
         state: AccessibilityState,
         orientation: AccessibilityOrientation?,
         text: Bool,
-        secure: Bool
+        secure: Bool,
+        managesDescendants: Bool = false
     ) -> [UInt32] {
         let input = state.rawValue
         var bits: UInt64 = 0
@@ -473,6 +501,7 @@ package struct AtSPIExportModel: Sendable {
         if orientation == .horizontal { bits |= 1 << 14 }
         if orientation == .vertical { bits |= 1 << 29 }
         if isSelectableRole(role) { bits |= 1 << 22 }
+        if managesDescendants { bits |= 1 << 31 }
         switch role {
         case .checkBox, .radioButton, .switchControl, .toggleButton:
             bits |= 1 << 41

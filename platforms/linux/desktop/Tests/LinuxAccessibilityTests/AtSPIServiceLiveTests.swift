@@ -873,11 +873,10 @@ struct AtSPIServiceLiveTests {
         try privateBus.waitUntilReady(adapter)
 
         #expect(list.materializedRowCount < 100)
-        let item = try #require(
-            scene.accessibilityTree.snapshot.nodes.values.first {
-                $0.label == "Result 50"
-            })
-        let itemPath = AtSPIExportModel.path(for: item.id)
+        let itemID = try #require(
+            scene.accessibilityTree.itemID(at: 50, of: list.accessibilityID))
+        #expect(scene.accessibilityTree.snapshot.nodes[itemID] == nil)
+        let itemPath = AtSPIExportModel.path(for: itemID)
         let listPath = AtSPIExportModel.path(for: list.accessibilityID)
         let children = try privateBus.call(
             adapter: adapter,
@@ -898,6 +897,24 @@ struct AtSPIServiceLiveTests {
             arguments: [AtSPIInterface.accessible, "Name"])
         #expect(name.status == 0)
         #expect(name.standardOutput.contains("Result 50"))
+        let index = try privateBus.call(
+            adapter: adapter,
+            destination: adapter.applicationBusName,
+            path: itemPath,
+            interface: AtSPIInterface.accessible,
+            member: "GetIndexInParent")
+        #expect(index.status == 0)
+        #expect(index.standardOutput.contains("50"))
+        let count = try privateBus.call(
+            adapter: adapter,
+            destination: adapter.applicationBusName,
+            path: listPath,
+            interface: "org.freedesktop.DBus.Properties",
+            member: "Get",
+            signature: "ss",
+            arguments: [AtSPIInterface.accessible, "ChildCount"])
+        #expect(count.status == 0)
+        #expect(count.standardOutput.contains("100"))
 
         let reordered = [50] + Array(0..<50) + Array(51..<100)
         try list.applySnapshot(CollectionSnapshot(ids: reordered))

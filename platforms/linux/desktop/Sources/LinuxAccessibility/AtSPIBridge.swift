@@ -22,6 +22,7 @@ package final class AtSPIBridge {
         applyUpdate = { snapshot, update in
             service.apply(snapshot: snapshot, update: update)
         }
+        service.collections = self
     }
 
     init(
@@ -98,6 +99,30 @@ package final class AtSPIBridge {
 
     @discardableResult
     package func perform(_ request: AccessibilityActionRequest) -> Bool {
-        owners[request.target]?.perform(request) ?? false
+        if let owner = owners[request.target] { return owner.perform(request) }
+        return trees.contains { $0.perform(request) }
+    }
+
+    // MARK: Collections
+
+    /// A collection item the published snapshot leaves out.
+    func unpublishedNode(for id: AccessibilityID) -> AccessibilityNodeSnapshot? {
+        guard owners[id] == nil else { return nil }
+        for tree in trees {
+            if let node = tree.node(for: id) { return node }
+        }
+        return nil
+    }
+
+    func itemIDs(of collection: AccessibilityID) -> [AccessibilityID] {
+        owners[collection]?.itemIDs(of: collection) ?? []
+    }
+
+    func itemID(at index: Int, of collection: AccessibilityID) -> AccessibilityID? {
+        owners[collection]?.itemID(at: index, of: collection)
+    }
+
+    func selectedItemIDs(of collection: AccessibilityID) -> [AccessibilityID] {
+        owners[collection]?.selectedItemIDs(of: collection) ?? []
     }
 }
