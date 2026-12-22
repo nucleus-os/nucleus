@@ -14,12 +14,15 @@ enum WindowsMonitor {
         var hertz: UInt32 = 0
         if let monitor = unsafe MonitorFromWindow(window, DWORD(MONITOR_DEFAULTTOPRIMARY)) {
             var info = MONITORINFOEXW()
-            info.cbSize = DWORD(MemoryLayout<MONITORINFOEXW>.size)
             var mode = DEVMODEW()
             mode.dmSize = WORD(MemoryLayout<DEVMODEW>.size)
             let found = withUnsafeMutablePointer(to: &info) { pointer in
                 unsafe pointer.withMemoryRebound(to: MONITORINFO.self, capacity: 1) {
-                    unsafe GetMonitorInfoW(monitor, $0)
+                    // Initialize the common header through the same type
+                    // GetMonitorInfoW takes. Swift 6.4.4 crashes emitting the
+                    // inherited MONITORINFOEXW setter with library evolution.
+                    unsafe $0.pointee.cbSize = DWORD(MemoryLayout<MONITORINFOEXW>.size)
+                    return unsafe GetMonitorInfoW(monitor, $0)
                 }
             }
             if found {

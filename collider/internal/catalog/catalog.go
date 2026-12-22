@@ -57,6 +57,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/webthreads"
 	"github.com/nucleus-os/nucleus/collider/internal/windispatch"
 	"github.com/nucleus-os/nucleus/collider/internal/windowsapi"
+	"github.com/nucleus-os/nucleus/collider/internal/windowssdk"
 	"github.com/nucleus-os/nucleus/collider/internal/winfixture"
 	"github.com/nucleus-os/nucleus/collider/internal/winproton"
 )
@@ -103,6 +104,20 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 	local = Merge(local, Windows(graph).Tasks(slices.DeleteFunc(graph.Roots(framework.Windows), func(root string) bool {
 		return graph.Module(root).Kind == framework.TestSuite
 	})))
+	windowsSDK := Windows(graph)
+	windowsSDK.Configuration = sdkConfiguration
+	local = Merge(local, windowsSDK.Tasks(sdk.Products(graph, framework.Windows)))
+	slice := windowssdk.Slice(windowsSDK, "sdk.slice.windows.linux-x86_64", windowsSDK.Skia)
+	consumer := windowssdk.CrossConsumer("sdk.consumer.windows.linux-x86_64", slice.Name)
+	local = append(local, slice, consumer, testlane.ProtonLane{
+		Name: "test.windows-sdk.proton." + role.Linux, Build: windowsSDK, Consumer: consumer.Name,
+		Executable: "WindowsConsumer", Seconds: 120, Direct3D12: true,
+		Runs: []testlane.ProtonRun{
+			{Name: "automatic"},
+			{Name: "vulkan", WithoutD3D12: true, Args: []string{"vulkan"}},
+			{Name: "direct3d12", Args: []string{"direct3d12"}},
+		},
+	}.Task())
 	// The Windows host on the tests' GPU under Proton. The fixture checks
 	// itself and exits 0 only once its check passed and the application
 	// shut down: a click through the system's input queue reaches its
@@ -428,6 +443,10 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 		tasks = append(tasks,
 			applesdk.Slice(apple, macOSSlice.Task, macOSPrebuilt.Name), fixture.Consumer("sdk.consumer.macos-arm64", role.MacOS, macOSSlice.Task),
 			linuxsdk.Slice(linux, linuxSlice.Task, linuxPrebuilt.Name), fixture.Consumer("sdk.consumer.linux-x86_64", role.Linux, linuxSlice.Task))
+		windows := framework.Build{Graph: graph, Role: role.Windows, Configuration: sdkBuild, Skia: windowsPrebuilt.Name}
+		tasks = Merge(tasks, windows.Tasks(sdk.Products(graph, framework.Windows)))
+		tasks = append(tasks, windowssdk.Slice(windows, "sdk.slice.windows", windowsPrebuilt.Name),
+			windowssdk.NativeConsumer("sdk.consumer.windows-x86_64", "sdk.slice.windows"))
 		macOSReport := surface.Report(apple)
 		linuxReport := surface.Report(linux)
 		tasks = append(tasks,

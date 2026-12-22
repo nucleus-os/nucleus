@@ -12,10 +12,12 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/nucleus-os/nucleus/collider/internal/wincross"
 	"github.com/nucleus-os/nucleus/collider/internal/winproton"
 )
 
@@ -30,6 +32,9 @@ type ProtonLane struct {
 	Build      framework.Build
 	Executable string
 	Runs       []ProtonRun
+	// Consumer names a packaged SDK client's tree. Its runtime stays on
+	// this host and is visible only inside the test sandbox.
+	Consumer string
 	// Seconds bounds each run: a program that hangs fails the lane.
 	Seconds int
 	// Direct3D12 runs the program over the runner's VKD3D-Proton and DXVK,
@@ -52,7 +57,13 @@ type ProtonRun struct {
 // tree and the arguments, so it reruns when any of them changed.
 func (lane ProtonLane) Task() task.Task {
 	build := lane.Build
-	product := build.ProductTask(lane.Executable)
+	product := lane.Consumer
+	if product == "" {
+		product = build.ProductTask(lane.Executable)
+	}
+	runtime := func(env *task.Env) string {
+		return filepath.Join(env.Workspace, wincross.Directory, "runtime")
+	}
 	arguments := func() ([]string, error) {
 		described, err := json.Marshal(struct {
 			Lane, Executable, Proton string
@@ -71,6 +82,13 @@ func (lane ProtonLane) Task() task.Task {
 			consumed := map[string]string{}
 			if err := framework.Consume(env, consumed, "tree", product); err != nil {
 				return identity.Inputs{}, err
+			}
+			if lane.Consumer != "" {
+				digest, err := archive.Digest(runtime(env))
+				if err != nil {
+					return identity.Inputs{}, err
+				}
+				consumed["swift-runtime"] = digest
 			}
 			args, err := arguments()
 			return identity.Inputs{Arguments: args, Consumed: consumed}, err
@@ -121,6 +139,15 @@ func (lane ProtonLane) Task() task.Task {
 				// The program's directory holds what it loads beside it.
 				args := append([]string{"--kill-after=10", strconv.Itoa(lane.Seconds), bwrap},
 					winproton.Sandbox(lease.Path, filepath.Join(tree, "bin"))...)
+				if lane.Consumer != "" {
+					libraries, err := filepath.Glob(filepath.Join(runtime(env), "*.dll"))
+					if err != nil || len(libraries) == 0 {
+						return nil, fmt.Errorf("missing Windows runtime DLLs in %s", runtime(env))
+					}
+					for _, library := range libraries {
+						args = append(args, "--ro-bind", library, winproton.AppMount+"/"+filepath.Base(library))
+					}
+				}
 				env := append(winproton.Environment("-all"), chosen.deviceFilter())
 				if run.WithoutD3D12 {
 					env = append(env, "WINEDLLOVERRIDES=d3d12,d3d12core=")

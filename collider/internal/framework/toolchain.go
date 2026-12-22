@@ -74,7 +74,7 @@ func newToolchain(ctx context.Context, env *task.Env, v variant, writable ...str
 		return nativeWindowsToolchain(env, writable...)
 	}
 	if v.Target == Windows {
-		return windowsToolchain(ctx, env, writable...)
+		return windowsToolchain(ctx, env, v.DynamicWindowsRuntime, writable...)
 	}
 	root, err := linuxroot.Compile.Root(ctx, env)
 	if err != nil {
@@ -108,10 +108,10 @@ func newToolchain(ctx context.Context, env *task.Env, v variant, writable ...str
 
 // windowsToolchain builds for Windows on a Linux host: the Swift toolchain's
 // compilers and LLD in the same root as a Linux build, beside the trees
-// wincross holds. Windows programs hold the Swift runtime, so modules import
-// the SDK's static modules and compile as static libraries, whose symbols no
-// DLL exports.
-func windowsToolchain(ctx context.Context, env *task.Env, writable ...string) (toolchain, error) {
+// wincross holds. Deployed programs hold the Swift runtime.
+// The SDK uses the dynamic runtime, as SwiftPM clients do. Both link the
+// framework objects statically.
+func windowsToolchain(ctx context.Context, env *task.Env, dynamicRuntime bool, writable ...string) (toolchain, error) {
 	root, err := linuxroot.Compile.Root(ctx, env)
 	if err != nil {
 		return toolchain{}, err
@@ -119,10 +119,14 @@ func windowsToolchain(ctx context.Context, env *task.Env, writable ...string) (t
 	root.Read(env.Workspace).Write(writable...)
 	root.Binds = append(root.Binds, wincross.Bind(env.Workspace))
 	layout := wincross.Layout()
-	static := layout.SDK + "/usr/lib/swift_static/windows"
-	link, err := windowsStatic(filepath.Join(env.Workspace, wincross.Directory, strings.TrimPrefix(layout.SDK, wincross.Mount+"/")))
-	if err != nil {
-		return toolchain{}, err
+	target := layout.SwiftFlags()
+	var link []string
+	if !dynamicRuntime {
+		target = append(target, "-I", layout.SDK+"/usr/lib/swift_static/windows")
+		link, err = windowsStatic(filepath.Join(env.Workspace, wincross.Directory, strings.TrimPrefix(layout.SDK, wincross.Mount+"/")))
+		if err != nil {
+			return toolchain{}, err
+		}
 	}
 	swiftc := linuxroot.SwiftBin + "/swiftc"
 	return toolchain{
@@ -136,7 +140,7 @@ func windowsToolchain(ctx context.Context, env *task.Env, writable ...string) (t
 			"INCLUDE=" + strings.Join(layout.Headers(), ";"),
 			"LIB=" + strings.Join(layout.Libraries(), ";"),
 		},
-		swiftTarget:  append(layout.SwiftFlags(), "-I", static),
+		swiftTarget:  target,
 		clangTarget:  append(layout.ClangFlags(), "-gcodeview"),
 		swiftLibrary: []string{"-static"},
 		link:         append(link, "-Xlinker", "/Brepro", "-Xlinker", "/PDBALTPATH:%_PDB%", "-Xlinker", "/noimplib"),

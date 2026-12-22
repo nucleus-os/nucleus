@@ -66,8 +66,9 @@ The Windows render owner qualifies initial swapchains before accepting
 a device. `windows-launch.proton.linux-x86_64` checked a preferred Dawn
 device, refusal after swapchain creation, Vulkan fallback when D3D12
 was absent and terminal rejection of a required missing D3D12 path.
-The same executable passed all four checks on the RTX 4090. External
-consumer selection and the driver isolation checks remain open.
+The same executable passed all four checks on the RTX 4090. A packaged external consumer also presents with automatic selection and
+each required path under Proton. The native SwiftPM and remaining driver
+isolation checks are open.
 
 Resolve the packaged candidates once per application launch. Take the
 intersection of the product's allowed set, app requirements, available

@@ -1,4 +1,5 @@
 #if os(Windows)
+import NucleusApp
 import NucleusDiagnostics
 import NucleusRendering
 import RenderModel
@@ -9,19 +10,7 @@ import Vulkan
 import VulkanC
 import WinSDK
 
-/// The graphics API an application's windows draw and present through,
-/// chosen once for the life of its process.
-package enum WindowsGraphicsPath: String, Sendable {
-    case vulkan
-    case direct3D12 = "direct3d12"
-}
-
-/// A required path never falls back. Preferences reorder only the paths
-/// shipped by the product.
-package enum WindowsGraphicsRequest: Sendable {
-    case automatic(preferences: [WindowsGraphicsPath] = [])
-    case required(WindowsGraphicsPath)
-
+extension WindowsGraphicsRequest {
     func candidates(packaged: [WindowsGraphicsPath]) -> [WindowsGraphicsPath] {
         switch self {
         case .required(let path):

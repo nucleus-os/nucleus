@@ -110,6 +110,12 @@ let package = Package(
 
 ## An app
 
+On a Windows SDK build, `App.main()` selects a graphics path automatically.
+A custom entry point can call `MyApp.main(windowsGraphics: .automatic(preferences: [.direct3D12]))`
+to prefer Dawn, or `.required(.vulkan)` to disallow fallback. Parse overrides
+with `WindowsGraphicsPath(rawValue:)` and reject unknown values. This API
+requires a Windows slice and is unavailable in SDK 0.0.2.
+
 For Web, select an SDK with `NucleusWeb.json`. Check the resolved project
 with `nucleus doctor --platform web` and add `--yes` to fetch missing
 downloads. Run `nucleus run --platform web` for a loopback URL or

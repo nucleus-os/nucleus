@@ -1,6 +1,6 @@
 # Prebuilt Swift SDK plan
 
-Status: active. Phases 1 to 4 are complete. Phase 5 waits for Windows launch selection across Vulkan and Direct3D 12 through Dawn.
+Status: active. Phases 1 to 4 are complete. Phase 5 is in progress. The Windows archive carries Vulkan and Direct3D 12 through Dawn.
 The [published SDK](swift-sdk-distribution.md) ships prebuilt macOS and Linux archives in 0.0.2.
 
 ## Invariant
@@ -200,6 +200,13 @@ since a Windows SDK without a window host cannot run an application, and
 [graphics Phase 3](../graphics/graphics-backend-architecture-plan.md#phase-3--select-a-path-at-launch),
 since the first Windows archive carries the Vulkan and D3D12 paths.
 This phase is the packaging half of that plan's Phase 5.
+
+The local cross-build produces `sdk.slice.windows.linux-x86_64` and
+`sdk.consumer.windows.linux-x86_64`. The isolated consumer builds against
+the textual interfaces and archive alone and presents under Proton with
+automatic selection and each required path. The native Windows role builds
+`sdk.slice.windows` and runs `sdk.consumer.windows-x86_64` in both SwiftPM
+configurations.
 
 Build the archive in the native Windows role with the `sdk` configuration
 and the dynamic Swift runtime. Package it as decided above. Publish the

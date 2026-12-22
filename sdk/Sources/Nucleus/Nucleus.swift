@@ -42,9 +42,21 @@ extension App {
             LinuxApplicationAssembly.run(Self.self)
         }
         #elseif os(Windows)
-        NucleusAppRuntime.launch(Self.self, defaultHost: WindowsApplicationAssembly.makeHost)
+        main(windowsGraphics: .automatic())
         #else
         NucleusAppRuntime.launch(Self.self)
         #endif
     }
+
+    #if os(Windows)
+    /// Launch the Win32 host with one graphics policy for all windows.
+    /// The application owns argument parsing. A required path never falls
+    /// back to another API, including after device loss.
+    @MainActor
+    public static func main(windowsGraphics: WindowsGraphicsRequest) {
+        NucleusAppRuntime.launch(Self.self) {
+            WindowsApplicationAssembly.makeHost(graphics: windowsGraphics)
+        }
+    }
+    #endif
 }

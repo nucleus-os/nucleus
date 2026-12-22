@@ -306,7 +306,8 @@ func TestCatalogKeys(t *testing.T) {
 		for _, name := range names {
 			switch name {
 			case "web.release", "sdk.android-release", "sdk.release", "sdk.package.macos", "sdk.slice.macos", "sdk.release-check.macos-arm64", "sdk.consumer.macos-arm64", "sdk.surface.macos-arm64",
-				"sdk.package.linux", "sdk.slice.linux", "sdk.release-check.linux-x86_64", "sdk.consumer.linux-x86_64", "sdk.surface.linux-x86_64":
+				"sdk.package.linux", "sdk.slice.linux", "sdk.release-check.linux-x86_64", "sdk.consumer.linux-x86_64", "sdk.surface.linux-x86_64",
+				"sdk.slice.windows", "sdk.consumer.windows-x86_64":
 			default:
 				if !strings.Contains(name, ".sdk.") {
 					t.Errorf("the edit reached %s", name)

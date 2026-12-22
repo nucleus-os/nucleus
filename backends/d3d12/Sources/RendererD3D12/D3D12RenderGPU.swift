@@ -1,7 +1,7 @@
 #if os(Windows)
 import NucleusDiagnostics
 import NucleusRendering
-package import Renderer
+import Renderer
 import SkiaGraphiteBridge
 
 /// The image one frame records into: a window's shared texture, during the

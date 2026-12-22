@@ -1,10 +1,12 @@
 #if os(Windows)
+package import NucleusApp
 package import NucleusPresentation
 import NucleusRendering
 import NucleusDiagnostics
 import NucleusSynchronization
 import RenderModel
 import WinSDK
+import WindowsGraphicsLoader
 
 /// What a fixture sees of the render thread, and does to it. Every closure
 /// runs on that thread.
@@ -236,6 +238,7 @@ struct WindowsBatch: Sendable {
         /// Each attempt owns its device until rejection or final shutdown.
         /// Only the winning owner consumes the bridge's pending work.
         func run() {
+            nucleus_windows_graphics_loader()
             let log = NucleusLogger(subsystem: "windows-render")
             let candidates = graphics.candidates(packaged: [.vulkan, .direct3D12])
             guard !candidates.isEmpty else {

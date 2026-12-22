@@ -149,13 +149,17 @@ func platformOf(owner string) Platform {
 
 // variant names a configuration's tasks on a role.
 type variant struct {
-	Configuration string   `json:"configuration"`
-	Role          string   `json:"role"`
-	Target        Platform `json:"target,omitempty"`
+	DynamicWindowsRuntime bool     `json:"dynamicWindowsRuntime,omitempty"`
+	Configuration         string   `json:"configuration"`
+	Role                  string   `json:"role"`
+	Target                Platform `json:"target,omitempty"`
 }
 
 func (build Build) variant() variant {
-	return variant{Configuration: build.Configuration.Name, Role: build.Role, Target: build.Target}
+	return variant{
+		Configuration: build.Configuration.Name, Role: build.Role, Target: build.Target,
+		DynamicWindowsRuntime: build.Target == Windows && !slices.Contains(build.Configuration.Swift, "-static-stdlib"),
+	}
 }
 
 func (v variant) suffix() string {
