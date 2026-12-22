@@ -98,6 +98,13 @@ storage, integrity verification and compatibility with the runner OS.
 
 ## Events and trust
 
+The manually dispatched [CLI candidate workflow](../../.github/workflows/cli-candidate.yml)
+builds the [standalone CLI](../distribution/nucleus-command-line-tool-plan.md#standalone-cli-distribution)
+on main. Its job signs a GitHub build provenance attestation over the
+executables and their manifest, checks the detached bundle and stages a
+workflow artifact. It has no product store or release write permission.
+Neither SDK delivery nor a push publishes CLI releases.
+
 `.github/workflows/ci.yml` runs for pushes to `main` and for pull requests.
 A Markdown-only change starts no run. Each branch or pull request has one
 concurrency group, and a new push cancels the run in flight.

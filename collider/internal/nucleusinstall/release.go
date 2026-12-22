@@ -33,6 +33,9 @@ func download(ctx context.Context, url, path string, limit int64) error {
 		return err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound && strings.HasSuffix(url, "/latest/download/manifest.json") {
+		return fmt.Errorf("no stable Nucleus CLI manifest available at %s (HTTP 404)", url)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("download %s: %s", url, resp.Status)
 	}

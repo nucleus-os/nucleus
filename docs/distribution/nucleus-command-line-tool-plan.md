@@ -233,8 +233,8 @@ for pacing. Report unavailable tracks explicitly.
 [nucleus-os/cli](https://github.com/nucleus-os/cli) is the public
 distribution repository for installation instructions, bootstrap scripts
 and GitHub Releases. The Go implementation and candidate builds stay in
-Nucleus. The repository exists. The public installer and first release
-remain open.
+Nucleus. The shell and PowerShell installers and update discovery need
+qualification against a signed public release.
 
 Android SDK Phase 3 exercises the Linux candidate first. CLI Phase 3
 applies the same contract across hosts. Installing the executable and
@@ -268,7 +268,21 @@ leaves shell profiles alone. Local installation, update and explicit
 rollback passed on Linux and macOS. The offline Linux sandbox restored
 the original bytes. The lifecycle test covers cancellation, wrong
 targets, corrupt artifacts, identity mismatch and preservation of
-`Package.resolved`. Public bootstrap and update discovery remain open.
+`Package.resolved`.
+
+The [CLI candidate workflow](../../.github/workflows/cli-candidate.yml)
+stages the three executables, `manifest.json` and `provenance.json` for
+explicit release approval. Publish all five unchanged under the manifest's
+version tag. The installers use GitHub CLI to verify the manifest and
+executable against the same workflow, GitHub-hosted runner, main ref and
+source revision before executing any downloaded code. The signed manifest
+binds the executable digest to the requested host.
+
+`nucleus update --check --json` verifies the latest stable manifest and
+reports the installed and available versions. `nucleus update` fetches
+the selected executable from that exact tag only for a newer version.
+Both require `gh`. Verify public installation and discovery on Linux,
+macOS and Windows with the distribution repository's verification workflow.
 
 1. **Package locally.** Give the CLI its own version. Report it, the source
    revision and host target through `nucleus --version` and its JSON form.
@@ -400,6 +414,6 @@ Settle these before the phase that needs them.
 - **Phase 2.** Whether `run` also rebuilds and relaunches when a source file
   changes. It shortens the loop most after the first run and adds a file
   watcher on each platform.
-- **Phase 3.** Choose the installer address, signing and verification
-  policy and whether Linux also gets a distribution package.
+- **Phase 3.** Choose the installer address and whether Linux also gets
+  a distribution package.
 - **Phase 5.** Whether the first Linux package is an archive or a Flatpak.

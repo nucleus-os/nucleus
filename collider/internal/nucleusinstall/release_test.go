@@ -12,6 +12,15 @@ import (
 	"testing"
 )
 
+func TestMissingRelease(t *testing.T) {
+	server := httptest.NewServer(http.NotFoundHandler())
+	defer server.Close()
+	_, err := update(t.Context(), t.TempDir(), "v1.0.0", "", true, server.URL+"/", verifyProvenance)
+	if err == nil || !strings.Contains(err.Error(), "no stable Nucleus CLI manifest") {
+		t.Fatalf("missing release: %v", err)
+	}
+}
+
 func TestDiscoveryVerifiesBeforeDownloadingExecutable(t *testing.T) {
 	revision := strings.Repeat("a", 40)
 	var downloads atomic.Int32
