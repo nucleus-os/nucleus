@@ -18,6 +18,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/sdk"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/nucleus-os/nucleus/collider/internal/winroot"
 )
 
 // The package entries that are not targets: the manifest, license terms, README
@@ -128,6 +129,7 @@ func Check(slice Slice, report task.Task) task.Task {
 // the report's products are, to read and the task's directory to write.
 type swiftTools struct {
 	bin       string
+	suffix    string
 	variables []string
 	root      *process.Root
 	// unsandboxed is what SwiftPM takes to evaluate a manifest without a
@@ -143,6 +145,18 @@ func roleTools(ctx context.Context, env *task.Env, owner, directory string) (swi
 		}
 		root.Read(env.Workspace).Write(directory)
 		return swiftTools{bin: linuxroot.SwiftBin, variables: linuxroot.SwiftVariables(), root: root}, nil
+	}
+	if owner == role.Windows {
+		installation, err := winroot.Locate(env.Baseline)
+		if err != nil {
+			return swiftTools{}, err
+		}
+		root, variables, err := installation.Action(directory)
+		if err != nil {
+			return swiftTools{}, err
+		}
+		root.Read(env.Workspace)
+		return swiftTools{bin: filepath.Dir(installation.Tool("swift")), suffix: ".exe", variables: variables, root: root}, nil
 	}
 	xcode, err := macroot.Role(env.Baseline.MacOS.Xcode)
 	if err != nil {
@@ -161,7 +175,7 @@ func roleTools(ctx context.Context, env *task.Env, owner, directory string) (swi
 
 // command is one of the role's Swift programs in directory.
 func (tools swiftTools) command(tool, directory string, args ...string) process.Command {
-	return process.Command{Path: filepath.Join(tools.bin, tool), Args: args, Dir: directory, Env: tools.variables, Isolated: true, Root: tools.root}
+	return process.Command{Path: filepath.Join(tools.bin, tool+tools.suffix), Args: args, Dir: directory, Env: tools.variables, Isolated: true, Root: tools.root}
 }
 
 // declaredPaths lists the source and local binary paths of the manifest's
@@ -192,14 +206,14 @@ func declaredPaths(tools swiftTools, pkg, directory string) ([]string, error) {
 	for _, target := range manifest.Targets {
 		switch {
 		case target.Path != nil:
-			paths = append(paths, filepath.Clean(*target.Path))
+			paths = append(paths, filepath.ToSlash(filepath.Clean(*target.Path)))
 		case target.Type == "plugin":
-			paths = append(paths, filepath.Join("Plugins", target.Name))
+			paths = append(paths, "Plugins/"+target.Name)
 		case target.Type == "binary" && target.URL != nil:
 		case target.Type == "binary":
 			return nil, fmt.Errorf("binary target %s declares neither a path nor a URL", target.Name)
 		default:
-			paths = append(paths, filepath.Join("Sources", target.Name))
+			paths = append(paths, "Sources/"+target.Name)
 		}
 	}
 	slices.Sort(paths)
@@ -227,7 +241,7 @@ func carriesOnly(pkg string, declared []string) error {
 			return err
 		}
 		for _, entry := range sources {
-			if path := filepath.Join(root, entry.Name()); !slices.Contains(declared, path) {
+			if path := root + "/" + entry.Name(); !slices.Contains(declared, path) {
 				undeclared = append(undeclared, path)
 			}
 		}

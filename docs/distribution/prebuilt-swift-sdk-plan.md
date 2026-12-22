@@ -206,7 +206,9 @@ The local cross-build produces `sdk.slice.windows.linux-x86_64` and
 the textual interfaces and archive alone and presents under Proton with
 automatic selection and each required path. The native Windows role builds
 `sdk.slice.windows` and runs `sdk.consumer.windows-x86_64` in both SwiftPM
-configurations.
+configurations. The initial API and ABI baselines come from the
+Windows-target digester and the native role verifies them. The unified
+release requires the Windows package and both existing desktop packages.
 
 Build the archive in the native Windows role with the `sdk` configuration
 and the dynamic Swift runtime. Package it as decided above. Publish the

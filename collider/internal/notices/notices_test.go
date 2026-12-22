@@ -121,7 +121,7 @@ func (inv inventory) check(root string) error {
 			archives[archive] = name
 		}
 	}
-	for _, platform := range []skia.Platform{skia.Linux, skia.MacOS, skia.Android} {
+	for _, platform := range []skia.Platform{skia.Linux, skia.MacOS, skia.Android, skia.Windows} {
 		for _, dep := range platform.Dependencies {
 			if inv.Skia[filepath.Base(dep)].License == "" {
 				return fmt.Errorf("missing Skia dependency %s", dep)

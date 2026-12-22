@@ -9,6 +9,14 @@ The Swift package for building apps and games on [Nucleus](https://github.com/nu
 It is generated from a verified revision of the Nucleus repository and published as version
 tags; `main` holds the newest. Changes go to the Nucleus repository, not here.
 
+## Windows support
+
+Windows x86_64 uses Swift 6.4.4 and the Visual Studio Windows build tools.
+Build and launch a SwiftPM application with `swift run`. The Win32 host
+chooses Vulkan 1.4 or Direct3D 12 through Dawn at launch. An application can
+require a path with `App.main(windowsGraphics:)`. Distribute the Swift
+runtime and `icudtl.dat` alongside the executable as required by the build.
+
 ## Web support
 
 | Capability | Supported configuration |
@@ -74,7 +82,7 @@ device of the seat. `renderDevicePath` names only the GPU that renders for
 display devices without a GPU of their own, and a session with none of
 those refuses it. This change breaks source and binary compatibility.
 
-Swift 6.4.4 is the one supported version, on both platforms. Build with
+Swift 6.4.4 is the one supported version across platforms. Build with
 `swift build`. An application compiles none of Nucleus. A target needs `.interoperabilityMode(.Cxx)` only for C++
 of its own.
 

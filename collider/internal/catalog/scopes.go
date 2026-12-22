@@ -42,7 +42,7 @@ var (
 	forMacOS    = task.Scope{Targets: []string{MacOSTarget}}
 	forAndroid  = task.Scope{Targets: []string{AndroidTarget}}
 	// forRelease is what one SDK version for every native target needs.
-	forRelease = task.Scope{Targets: []string{LinuxTarget, MacOSTarget}}
+	forRelease = task.Scope{Targets: []string{LinuxTarget, MacOSTarget, WindowsTarget}}
 )
 
 // scopes declares the tasks that are not for the machine they run on, and
@@ -95,12 +95,14 @@ var scopes = map[string]task.Scope{
 	"sdk.slice.macos":    forMacOS,
 	linuxPackage:         forLinux,
 	macOSPackage:         forMacOS,
+	"sdk.slice.windows":  {Targets: []string{WindowsTarget}},
+	windowsPackage:       {Targets: []string{WindowsTarget}},
 	// The documentation is the unified release's, though a Mac builds it.
 	"sdk.documentation-sources": forRelease,
 	"sdk.docs":                  forRelease,
 	SDKRelease:                  forRelease,
-	AndroidRelease:              {Targets: []string{LinuxTarget, MacOSTarget, AndroidTarget}},
-	webapp.Release:              {Targets: []string{LinuxTarget, MacOSTarget, AndroidTarget, WebTarget}},
+	AndroidRelease:              {Targets: []string{LinuxTarget, MacOSTarget, WindowsTarget, AndroidTarget}},
+	webapp.Release:              {Targets: []string{LinuxTarget, MacOSTarget, WindowsTarget, AndroidTarget, WebTarget}},
 }
 
 // scope is what a task verifies or delivers. A task the catalog declares no

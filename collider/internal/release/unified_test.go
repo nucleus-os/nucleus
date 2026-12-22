@@ -134,12 +134,14 @@ func TestAVersionIsExactlyThePackagesEachPlatformAssembles(t *testing.T) {
 		map[string]string{sdk.MacOS.Asset(): "nucleus"})
 	linux := platformPackage(t, sdk.Linux, role.Linux, with(map[string]string{"Sources/Wayland/Client.swift": "// client\n"}),
 		map[string]string{sdk.Linux.Asset(): "skia", sdk.Slang.Asset(): "slang"})
+	windows := platformPackage(t, sdk.Windows, role.Windows, shared,
+		map[string]string{sdk.Windows.Asset(): "coff"})
 	site := filepath.Join(t.TempDir(), "site.tar")
 	if err := os.WriteFile(site, []byte("documentation"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	packages := map[string]string{"sdk.package.macos": macOS, "sdk.package.linux": linux}
-	order := []string{"sdk.package.macos", "sdk.package.linux"}
+	packages := map[string]string{"sdk.package.macos": macOS, "sdk.package.linux": linux, "sdk.package.windows": windows}
+	order := []string{"sdk.package.macos", "sdk.package.linux", "sdk.package.windows"}
 
 	release, err := unify(t, packages, order, site)
 	if err != nil {
@@ -172,14 +174,14 @@ func TestAVersionIsExactlyThePackagesEachPlatformAssembles(t *testing.T) {
 	// platform neither supports is told which ones are.
 	manifest := read(release, "package/Package.swift")
 	var sections []string
-	for _, pkg := range []string{macOS, linux} {
+	for _, pkg := range []string{macOS, linux, windows} {
 		part, err := section(read(unpack(pkg), "package/Package.swift"))
 		if err != nil {
 			t.Fatal(err)
 		}
 		sections = append(sections, part.Section)
 	}
-	wanted := "#if os(macOS)\n" + sections[0] + "#elseif os(Linux)\n" + sections[1] + "#else\n#error(\"This Nucleus SDK supports macOS and Linux\")\n#endif\n"
+	wanted := "#if os(macOS)\n" + sections[0] + "#elseif os(Linux)\n" + sections[1] + "#elseif os(Windows)\n" + sections[2] + "#else\n#error(\"This Nucleus SDK supports macOS and Linux and Windows\")\n#endif\n"
 	if !strings.Contains(manifest, wanted) {
 		t.Errorf("the version's manifest does not give each platform its package's section:\n%s", manifest)
 	}
@@ -193,7 +195,7 @@ func TestAVersionIsExactlyThePackagesEachPlatformAssembles(t *testing.T) {
 		}
 	}
 	// It holds the interfaces measured of each platform's own build.
-	for _, owner := range []string{role.MacOS, role.Linux} {
+	for _, owner := range []string{role.MacOS, role.Linux, role.Windows} {
 		for _, mode := range contracts {
 			measured, err := readContract(filepath.Join(release, "package", "abi", contractFile(owner, mode)))
 			if err != nil || string(measured) != owner+" "+mode {
@@ -201,7 +203,7 @@ func TestAVersionIsExactlyThePackagesEachPlatformAssembles(t *testing.T) {
 			}
 		}
 	}
-	for _, bundle := range []string{sdk.MacOS.Bundle, sdk.Linux.Bundle} {
+	for _, bundle := range []string{sdk.MacOS.Bundle, sdk.Linux.Bundle, sdk.Windows.Bundle} {
 		if _, err := os.Stat(filepath.Join(release, "package", bundle)); err == nil {
 			t.Errorf("the version carries the in-place binary %s", bundle)
 		}
@@ -209,7 +211,7 @@ func TestAVersionIsExactlyThePackagesEachPlatformAssembles(t *testing.T) {
 	// Every download is the file its package holds, in the packages' order.
 	joined := record(release)
 	var held []Asset
-	for _, pkg := range []string{macOS, linux} {
+	for _, pkg := range []string{macOS, linux, windows} {
 		root := unpack(pkg)
 		for _, asset := range record(root).Assets {
 			held = append(held, asset)
@@ -218,7 +220,7 @@ func TestAVersionIsExactlyThePackagesEachPlatformAssembles(t *testing.T) {
 			}
 		}
 	}
-	if !slices.Equal(joined.Assets, held) || len(held) != 3 {
+	if !slices.Equal(joined.Assets, held) || len(held) != 4 {
 		t.Errorf("the version records %v, and the packages hold %v", joined.Assets, held)
 	}
 	// Each comes from the version's own release, whose number the publisher
@@ -242,7 +244,7 @@ func TestAVersionIsExactlyThePackagesEachPlatformAssembles(t *testing.T) {
 		})
 	}
 	replacing := func(member, pkg string) map[string]string {
-		return map[string]string{"sdk.package.macos": macOS, "sdk.package.linux": linux, member: pkg}
+		return map[string]string{"sdk.package.macos": macOS, "sdk.package.linux": linux, "sdk.package.windows": windows, member: pkg}
 	}
 	write := func(path, text string) {
 		t.Helper()
@@ -253,7 +255,7 @@ func TestAVersionIsExactlyThePackagesEachPlatformAssembles(t *testing.T) {
 	refused("a shared path the packages disagree on", replacing("sdk.package.linux", altered(t, linux, func(root string) {
 		write(filepath.Join(root, "package/README.md"), "Nucleus for Linux\n")
 	})), order, site, "the packages disagree on README.md")
-	refused("a platform two packages declare", map[string]string{"sdk.package.macos": macOS, "sdk.package.linux": macOS}, order, site,
+	refused("a platform two packages declare", map[string]string{"sdk.package.macos": macOS, "sdk.package.linux": macOS, "sdk.package.windows": windows}, order, site,
 		"another package already declares macOS")
 	refused("a download that is not the bytes its record names", replacing("sdk.package.macos", altered(t, macOS, func(root string) {
 		write(filepath.Join(root, sdk.MacOS.Asset()), "another build")

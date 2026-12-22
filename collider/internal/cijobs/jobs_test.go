@@ -249,8 +249,8 @@ func TestTheReleaseDividesIntoReproductions(t *testing.T) {
 			placed[name] = true
 		}
 	}
-	// No release reads a Windows product yet.
-	if len(placed) != len(read) || len(jobs) != 2 {
+	// All three native roles supply release products.
+	if len(placed) != len(read) || len(jobs) != 3 {
 		t.Fatalf("%d jobs repeat %d of the release's %d tasks", len(jobs), len(placed), len(read))
 	}
 }

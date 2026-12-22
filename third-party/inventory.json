@@ -27,19 +27,27 @@
       "revision": "8545bf8ac90e133321053bad6cce3f8c33788984",
       "archives": [
         "libskia.a",
+        "skia.lib",
         "libskparagraph.a",
+        "skparagraph.lib",
         "libskresources.a",
+        "skresources.lib",
         "libskshaper.a",
+        "skshaper.lib",
         "libskunicode_core.a",
+        "skunicode_core.lib",
         "libskunicode_icu.a",
-        "libsvg.a"
+        "skunicode_icu.lib",
+        "libsvg.a",
+        "svg.lib"
       ]
     },
     "skcms": {
       "license": "BSD-3-Clause",
       "revision": "8545bf8ac90e133321053bad6cce3f8c33788984",
       "archives": [
-        "libskcms.a"
+        "libskcms.a",
+        "skcms.lib"
       ]
     },
     "dawn": {
@@ -65,7 +73,8 @@
       "license": "MIT",
       "revision": "6154446fccefbf3ca644894f598969113b0c7bcd",
       "archives": [
-        "libexpat.a"
+        "libexpat.a",
+        "expat.lib"
       ]
     },
     "freetype": {
@@ -79,14 +88,16 @@
       "license": "LicenseRef-HarfBuzz",
       "revision": "9cb1fee51069b206effb4736e443b038d230789d",
       "archives": [
-        "libharfbuzz.a"
+        "libharfbuzz.a",
+        "harfbuzz.lib"
       ]
     },
     "icu": {
       "license": "Unicode-3.0",
       "revision": "d578f2e8b7bd5938e21cfb6bf15c079e0aa5b738",
       "archives": [
-        "libicu.a"
+        "libicu.a",
+        "icu.lib"
       ]
     },
     "libjpeg-turbo": {
@@ -94,15 +105,19 @@
       "revision": "e14cbfaa85529d47f9f55b0f104a579c1061f9ad",
       "archives": [
         "libjpeg.a",
+        "libjpeg.lib",
         "libjpeg12.a",
-        "libjpeg16.a"
+        "libjpeg12.lib",
+        "libjpeg16.a",
+        "libjpeg16.lib"
       ]
     },
     "libpng": {
       "license": "libpng-2.0",
       "revision": "d5515b5b8be3901aac04e5bd8bd5c89f287bcd33",
       "archives": [
-        "libpng.a"
+        "libpng.a",
+        "libpng.lib"
       ]
     },
     "libwebp": {
@@ -110,7 +125,9 @@
       "revision": "845d5476a866141ba35ac133f856fa62f0b7445f",
       "archives": [
         "libwebp.a",
-        "libwebp_sse41.a"
+        "libwebp.lib",
+        "libwebp_sse41.a",
+        "libwebp_sse41.lib"
       ]
     },
     "piex": {
@@ -129,14 +146,16 @@
       "license": "Apache-2.0",
       "revision": "e3f919ccfe3ef542cfc983a82146070258fb57f8",
       "archives": [
-        "libwuffs.a"
+        "libwuffs.a",
+        "wuffs.lib"
       ]
     },
     "zlib": {
       "license": "Zlib",
       "revision": "646b7f569718921d7d4b5b8e22572ff6c76f2596",
       "archives": [
-        "libzlib.a"
+        "libzlib.a",
+        "zlib.lib"
       ]
     }
   },
@@ -277,6 +296,8 @@
     "sdk/abi/linux-x86_64.api.json.gz": "Apache-2.0",
     "sdk/abi/macos-arm64.abi.json.gz": "Apache-2.0",
     "sdk/abi/macos-arm64.api.json.gz": "Apache-2.0",
+    "sdk/abi/windows-x86_64.abi.json.gz": "Apache-2.0",
+    "sdk/abi/windows-x86_64.api.json.gz": "Apache-2.0",
     "platforms/android/gradle/gradle/wrapper/gradle-wrapper.jar": "Apache-2.0",
     "platforms/android/gradle/gradlew": "Apache-2.0",
     "platforms/android/gradle/gradlew.bat": "Apache-2.0",

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
@@ -18,6 +19,8 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/sdk"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/nucleus-os/nucleus/collider/internal/wincross"
+	"github.com/nucleus-os/nucleus/collider/internal/winroot"
 )
 
 // Report loads all public interfaces of a platform together. Passing the entire
@@ -35,6 +38,9 @@ func Report(build framework.Build) task.Task {
 		needs = append(needs, build.CompileTask(name))
 	}
 	name := "sdk.surface." + build.Role
+	if build.Target == framework.Windows && build.Role == role.Linux {
+		name = "sdk.surface.windows." + build.Role
+	}
 	report := task.Task{
 		Name: name, Role: build.Role, Group: build.Configuration.Group, Configuration: build.Configuration.Name,
 		Needs: needs, Recipe: identity.Module + "/internal/surface", Outputs: []string{"api", "abi"},
@@ -43,7 +49,15 @@ func Report(build framework.Build) task.Task {
 			if err := framework.Consume(env, consumed, "interface", needs...); err != nil {
 				return identity.Inputs{}, err
 			}
-			return identity.Inputs{Arguments: modules, Consumed: consumed}, nil
+			in := identity.Inputs{Arguments: modules, Consumed: consumed}
+			if build.Target == framework.Windows && build.Role == role.Linux {
+				digest, err := wincross.Digest(env.Workspace)
+				if err != nil {
+					return identity.Inputs{}, err
+				}
+				in.Tools = map[string]string{"windows-sdk": digest}
+			}
+			return in, nil
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
 			interfaces := filepath.Join(directory, "interfaces")
@@ -71,12 +85,29 @@ func Report(build framework.Build) task.Task {
 				}
 				digester = process.Command{Path: path, Dir: directory, Env: variables, Isolated: true, Root: root}
 				args = []string{"-target", macroot.Target, "-sdk", xcode.SDK}
+			} else if build.Role == role.Windows {
+				installation, err := winroot.Locate(env.Baseline)
+				if err != nil {
+					return nil, err
+				}
+				root, variables, err := installation.Action(directory)
+				if err != nil {
+					return nil, err
+				}
+				digester = process.Command{Path: installation.Tool("swift-api-digester"), Dir: directory, Env: variables, Isolated: true, Root: root}
+				args = []string{"-target", winroot.Target, "-sdk", installation.SDK()}
 			} else {
 				root, err := linuxroot.Compile.Root(ctx, env)
 				if err != nil {
 					return nil, err
 				}
 				digester.Root = root.Write(directory)
+				if build.Target == framework.Windows {
+					root.Binds = append(root.Binds, wincross.Bind(env.Workspace))
+					layout := wincross.Layout()
+					digester.Env = append(digester.Env, "INCLUDE="+strings.Join(layout.Headers(), ";"), "LIB="+strings.Join(layout.Libraries(), ";"))
+					args = []string{"-target", winroot.Target, "-sdk", layout.SDK, "-resource-dir", layout.Resources}
+				}
 			}
 			args = append(args, "-dump-sdk", "-abort-on-module-fail", "-avoid-location", "-avoid-tool-args", "-swift-version", "6", "-I", interfaces, "-module-cache-path", filepath.Join(directory, "cache"))
 			for i, module := range modules {

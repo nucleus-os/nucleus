@@ -109,7 +109,7 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 	local = Merge(local, windowsSDK.Tasks(sdk.Products(graph, framework.Windows)))
 	slice := windowssdk.Slice(windowsSDK, "sdk.slice.windows.linux-x86_64", windowsSDK.Skia)
 	consumer := windowssdk.CrossConsumer("sdk.consumer.windows.linux-x86_64", slice.Name)
-	local = append(local, slice, consumer, testlane.ProtonLane{
+	local = append(local, surface.Report(windowsSDK), slice, consumer, testlane.ProtonLane{
 		Name: "test.windows-sdk.proton." + role.Linux, Build: windowsSDK, Consumer: consumer.Name,
 		Executable: "WindowsConsumer", Seconds: 120, Direct3D12: true,
 		Runs: []testlane.ProtonRun{
@@ -288,6 +288,7 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 	windowsPrebuilt := skia.Prebuilt(skia.Windows)
 	macOSSlice := release.Slice{Owner: role.MacOS, Task: "sdk.slice.macos", Platform: sdk.MacOS}
 	linuxSlice := release.Slice{Owner: role.Linux, Task: "sdk.slice.linux", Platform: sdk.Linux}
+	windowsSlice := release.Slice{Owner: role.Windows, Task: "sdk.slice.windows", Platform: sdk.Windows}
 
 	bridges := skiasdk.Bridges{
 		Drawing: graph.Module("SkiaGraphiteBridge").Path,
@@ -445,16 +446,19 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 			linuxsdk.Slice(linux, linuxSlice.Task, linuxPrebuilt.Name), fixture.Consumer("sdk.consumer.linux-x86_64", role.Linux, linuxSlice.Task))
 		windows := framework.Build{Graph: graph, Role: role.Windows, Configuration: sdkBuild, Skia: windowsPrebuilt.Name}
 		tasks = Merge(tasks, windows.Tasks(sdk.Products(graph, framework.Windows)))
-		tasks = append(tasks, windowssdk.Slice(windows, "sdk.slice.windows", windowsPrebuilt.Name),
-			windowssdk.NativeConsumer("sdk.consumer.windows-x86_64", "sdk.slice.windows"))
+		tasks = append(tasks, windowssdk.Slice(windows, windowsSlice.Task, windowsPrebuilt.Name),
+			windowssdk.NativeConsumer("sdk.consumer.windows-x86_64", windowsSlice.Task))
+		windowsReport := surface.Report(windows)
 		macOSReport := surface.Report(apple)
 		linuxReport := surface.Report(linux)
 		tasks = append(tasks,
 			macOSReport, release.Check(macOSSlice, macOSReport),
 			linuxReport, release.Check(linuxSlice, linuxReport),
+			windowsReport, release.Check(windowsSlice, windowsReport),
 			release.Package(linuxPackage, linuxSlice, linuxReport.Name),
 			release.Package(macOSPackage, macOSSlice, macOSReport.Name),
-			release.Unified(SDKRelease, []string{macOSPackage, linuxPackage}, "sdk.docs"),
+			release.Package(windowsPackage, windowsSlice, windowsReport.Name),
+			release.Unified(SDKRelease, []string{macOSPackage, linuxPackage, windowsPackage}, "sdk.docs"),
 			androidrelease.Candidate(AndroidRelease, SDKRelease))
 		web := webframework.Resolve(modules.Declared())
 		tasks = append(tasks, websdk.Task(websdk.Name), webport.Task(), webruntime.Task(),
@@ -549,8 +553,9 @@ var sessionPackages = []string{"at-spi2-core", "dbus-daemon"}
 // platform and built from nothing of the other, and the release that joins
 // them with the documentation.
 const (
-	linuxPackage = "sdk.package.linux"
-	macOSPackage = "sdk.package.macos"
+	linuxPackage   = "sdk.package.linux"
+	macOSPackage   = "sdk.package.macos"
+	windowsPackage = "sdk.package.windows"
 
 	// SDKRelease is the release a version of the public SDK repository
 	// exposes.

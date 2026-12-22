@@ -128,7 +128,8 @@ No platform is published ahead of another, and there are no pre-releases.
 
 Starting with [0.0.2](https://github.com/nucleus-os/nucleus-sdk/releases/tag/0.0.2),
 each version requires Linux x86_64, macOS arm64, [Android arm64](android-sdk-and-samples-plan.md)
-and [Web](#web-distribution). A suspended or failed target leaves the
+and [Web](#web-distribution). The next release also requires Windows x86_64
+with Vulkan and Direct3D 12 through Dawn. A suspended or failed target leaves the
 last version in place. One SwiftPM selection pins every download.
 
 Android host qualification covers two in-tree applications. The
@@ -363,10 +364,11 @@ repository as macOS.
   SwiftPM and requires the slice to carry every path its targets declare
   and nothing beside them and its documentation.
 - **Manifest.** `sdk.release` joins the slices: one `Package.swift` whose
-  `#if os(macOS)` and `#elseif os(Linux)` sections are the slices' sections,
+  `#if os(macOS)`, `#elseif os(Linux)` and `#elseif os(Windows)` sections
+  are the slices’ sections,
   so each platform evaluates only its own targets and downloads only its own
   binary, and the joined sources, where a path two slices carry must hold the
-  same bytes. Each Linux product lists the archive and `NucleusLink`, a source
+  same bytes. Each Linux and Windows product lists the archive and `NucleusLink`, a source
   target that imports the Swift modules whose libraries the archive needs.
   The SDK has no package dependencies.
 - **Archive.** `NucleusLinux.xcframework` holds the public modules' textual
