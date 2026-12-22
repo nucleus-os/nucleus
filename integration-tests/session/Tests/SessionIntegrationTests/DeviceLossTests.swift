@@ -50,8 +50,14 @@ extension SessionTests {
         /// is not released and keyboard input still reaches the focused
         /// window. The held image is released once, when its client
         /// attaches the next.
+        ///
+        /// The session's shell draws nothing: the native bar redraws as its
+        /// clock's minute changes and can share one more image then, which
+        /// the compositor's open files would count.
         @Test func windowsKeepTheirContentWhenTheRenderDeviceIsLost() async throws {
-            try await TestSession.run(deviceLoss: true) { session in
+            let fixture = URL(fileURLWithPath: CommandLine.arguments[0])
+                .deletingLastPathComponent().appendingPathComponent("SessionFixture")
+            try await TestSession.run(shell: fixture.path, deviceLoss: true) { session in
                 let output = try #require(try session.outputs().first(where: \.enabled)?.id)
                 // The session centers each new window, so each is smaller
                 // than the one before and leaves a band of it in view.
