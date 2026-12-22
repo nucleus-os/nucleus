@@ -3,7 +3,8 @@
 Status: active. Phase 3 provisions the Android toolchain and launches debug APKs.
 The emulator and Pixel passed. Local CLI installation and rollback passed.
 The isolated Linux consumer passed with local candidates. The CLI is public.
-Android SDK publication and joint public qualification remain open.
+Linux and macOS passed combined candidate assembly and consumer checks.
+Delivery selection, Android SDK publication and public qualification remain open.
 The published Swift SDK serves macOS and Linux today.
 
 ## Invariant
@@ -229,7 +230,13 @@ or Collider. The candidate uses a synthetic pin for qualification only.
 separates immutable archive bytes from the SwiftPM selection. Beacon
 installs the ZIP with the same verifier as the CLI. Local Git tests cover
 a modified checkout, conflicting revisions, artifact substitution and
-side-by-side versions.
+side-by-side versions. Both hosts produced byte-identical
+`sdk.android-release` archives. The Linux SwiftPM consumer installed
+Android from the selected commit and both hosts ran the desktop consumers.
+Keep the [qualification procedure](../collider/collider-build-qualification.md)
+independent of SDK publication. Next, bind delivery selection and its
+publication record to the same Android qualification and verify the
+public asset from the released SDK tag.
 
 **Tool provisioning.** The [development CLI](nucleus-command-line-tool-plan.md#android-application-workflow)
 discovers local tools and installs missing dependencies with explicit

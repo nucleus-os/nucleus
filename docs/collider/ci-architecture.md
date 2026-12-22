@@ -218,7 +218,7 @@ the release for every platform once.
   job publishes what it executes.
 - `reproduce-linux-x86_64` and `reproduce-macos-arm64` gate what protected
   main releases. The catalog declares the tasks whose outputs leave the
-  product store, which is `sdk.release` alone. `plan` names the roles
+  product store, `sdk.release` and `sdk.android-release`. `plan` names the roles
   with something to repeat: what the run builds of what those releases
   read, and what it reuses while the store holds no
   [reproduction record](collider-architecture.md#product-store) of that
@@ -462,10 +462,11 @@ entry resumes the role.
 
 ### Release qualification
 
-A release is qualified on evidence for exactly what it requires. The
-catalog declares one, `sdk.release`: the SDK package for both native
-targets with the documentation site. Every platform must pass before any of
-it is released.
+A release is qualified on evidence for exactly what it requires.
+`sdk.release` covers the two desktop targets with the documentation site.
+`sdk.android-release` covers those targets and Android arm64. Each has
+its own signed qualification and package digest. Delivery currently
+selects the desktop qualification.
 
 Each role builds and tests its own half. `sdk.package.linux` and
 `sdk.package.macos` are each the complete package for one target: its
@@ -484,6 +485,12 @@ packages disagree on a shared file or declare the same platform, or when
 the documentation is absent. The version therefore carries exactly the
 bytes each role tested, and its qualification names each package's digest
 among its inputs.
+
+The [Android assembly](../../collider/internal/androidrelease/candidate.go)
+reads that sealed release and the descriptor and ZIP from
+`android.distribution`. It adds the descriptor to the package inventory
+and the ZIP to the downloads. Its checks include the isolated Android
+consumer. Changing Android packaging leaves the desktop release reusable.
 
 `collider ci jobs` gives each release the closed list of what it requires,
 which follows from its targets:
@@ -506,7 +513,8 @@ store lacks its product and the run does not produce it: a product
 protected main published under the key this revision derives was verified
 for exactly these inputs, whichever role has since been suspended. A
 suspension of either native target or of either role holds `sdk.release`.
-Suspending `android-arm64` or `wasm32-unknown-wasip1` does not.
+Suspending `android-arm64` holds only `sdk.android-release`. Suspending
+either desktop target holds both. Suspending Wasm holds neither.
 
 A release qualifies when every gate succeeded in this attempt, the store
 holds a product under this revision's key for every check, and it holds a
@@ -670,7 +678,7 @@ records nothing in it.
 
 The sweep also retrieves each candidate release as a consumer of the store
 does. A fresh runner of each available role, with no product cache,
-derives the plan's keys, fetches `sdk.release` in fetch-only mode against
+derives the plan's keys, fetches each eligible candidate in fetch-only mode against
 them and executes nothing. A release the store lacks, a key that differs
 from the plan's, a proof that does not verify and a download that differs
 from the stored digest each fail the job. The summary names the roles that

@@ -153,7 +153,13 @@ or descriptor. The installer reads the descriptor from that exact Git
 object. It verifies the ZIP before extraction, then the manifest, the
 complete native file set and the AAR before making the version visible.
 The local installation receipt and Beacon's synthetic pin stay outside
-the release. Current delivery does not yet publish these outputs.
+the release. The [combined candidate](../../collider/internal/androidrelease/candidate.go)
+adds both outputs to the sealed desktop release. The Android ZIP has no
+SwiftPM binary target. The publisher checks the SDK descriptor against
+the asset checksum and the inner manifest, then uploads and verifies the
+ZIP like every other download. The delivery selector still chooses
+`sdk.release`. Selecting `sdk.android-release` requires its own
+[qualification](../collider/ci-architecture.md#release-qualification).
 
 - The version's package is `sdk.release`: each platform's tested package,
   `sdk.package.linux` and `sdk.package.macos`, joined

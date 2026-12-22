@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/nucleus-os/nucleus/collider/internal/androidapp"
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/sdk"
 )
@@ -278,7 +279,42 @@ func TestPublication(t *testing.T) {
 	compared(`{"follows": "0.1.2", "breaks": ["class Layout has been removed"], "commits": []}`)
 	breaking, _ := publish("", "published 0.2.0", true)
 	exposes(breaking, "0.2.0")
-	for _, tag := range []string{"0.0.3", "0.0.4", "0.0.11", "0.1.1", "0.2.0"} {
+	// Android adds a Git descriptor and a download without introducing
+	// another SwiftPM binary target or changing the desktop manifest.
+	const android = androidapp.BundleName + ".zip"
+	const descriptor = "stage/package/" + androidapp.DescriptorName
+	write(androidapp.BundleName+"/android-sdk.json", "{}")
+	path := filepath.Join(stage, android)
+	if err := archive.WriteZip(filepath.Join(root, androidapp.BundleName), path); err != nil {
+		t.Fatal(err)
+	}
+	desc, err := androidapp.Describe(path, []byte("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum, err := sdk.SHA256File(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	compared(`{"follows": "0.2.0", "breaks": [], "commits": []}`)
+	write(descriptor, string(desc))
+	publish("", "one descriptor and one archive", false)
+	record.PackageEntries = append(record.PackageEntries, androidapp.DescriptorName)
+	record.Assets = append(record.Assets, Asset{android, sum})
+	data, err = json.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write("stage/"+RecordFile, string(data))
+	write(descriptor, "{}")
+	publish("", "Android descriptor does not match", false)
+	write(descriptor, string(desc))
+	withAndroid, _ := publish("", "published 0.2.1", true)
+	exposes(withAndroid, "0.2.1")
+	if git("show", "0.2.1:"+androidapp.DescriptorName) != string(desc) {
+		t.Fatal("SDK tag lost the Android descriptor")
+	}
+	for _, tag := range []string{"0.0.4", "0.0.11", "0.1.1", "0.2.0", "0.2.1"} {
 		if git("show", "gh-pages:"+tag+"/documentation/index.html") != "/"+tag+"/" {
 			t.Fatal("bad site", tag)
 		}
@@ -306,7 +342,9 @@ func TestAVersionHasOneRelease(t *testing.T) {
 spec = importlib.util.spec_from_file_location("publisher", sys.argv[1])
 publisher = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(publisher)
-record = {"repository": "nucleus-os/nucleus-sdk", "assets": [{"name": "NucleusMacOS.xcframework.zip"}, {"name": "NucleusLinux.xcframework.zip"}]}
+record = {"repository": "nucleus-os/nucleus-sdk", "assets": [
+    {"name": "NucleusMacOS.xcframework.zip"}, {"name": "NucleusLinux.xcframework.zip"},
+    {"name": "NucleusAndroid-arm64-v8a.zip"}]}
 if sys.argv[3] == "draft":
     publisher.draft_release(record, pathlib.Path("/bundle"), "0.2.0", sys.argv[2], "token")
 else:
@@ -344,7 +382,8 @@ else:
 		t.Errorf("a first draft replaces another:\n%s", created)
 	}
 	for _, want := range []string{
-		create + apple + linux, "--draft\n", `.upToNextMinor(from: "0.2.0")`,
+		create + apple + linux + "/bundle/NucleusAndroid-arm64-v8a.zip\n", "--draft\n",
+		`.upToNextMinor(from: "0.2.0")`, "nucleus doctor --platform android --yes",
 		`- func Grid.row\<Value>(\_:) has been removed`, "- Use `@inline` in `the_solver` (nucleus-os/nucleus@bbbbbbbbbbbb)\n",
 	} {
 		if !strings.Contains(created, want) {
@@ -378,7 +417,10 @@ func TestNotesRequireCompatibleVersions(t *testing.T) {
 spec = importlib.util.spec_from_file_location("publisher", sys.argv[1])
 publisher = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(publisher)
-print(publisher.release_notes({"repository": "nucleus-os/nucleus-sdk"}, sys.argv[2], ""))`
+record = {"repository": "nucleus-os/nucleus-sdk", "assets": [{"name": "NucleusLinux.xcframework.zip"}]}
+notes = publisher.release_notes(record, sys.argv[2], "")
+assert "nucleus doctor" not in notes
+print(notes)`
 	for version, want := range map[string]string{
 		"0.0.2": `nucleus-sdk", exact: "0.0.2")`,
 		"0.1.0": `nucleus-sdk", .upToNextMinor(from: "0.1.0"))`,

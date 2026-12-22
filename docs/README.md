@@ -282,8 +282,9 @@ delivery starts here and has no NitroUI or engine dependency.
    from Collider. The CLI verifies and installs a local Android archive,
    provisions build tools and checks presentation across updates. Public
    [CLI installation and update discovery](distribution/nucleus-command-line-tool-plan.md#standalone-cli-distribution)
-   passed on all three hosts. Qualify the published CLI with the public
-   Android SDK before migrating the sample.
+   passed on all three hosts. Linux and macOS qualified the combined SDK
+   locally. Connect delivery to its Android qualification, then verify the
+   published CLI and SDK together before migrating the sample.
 3. Move Cape Solis to the samples repository in Phase 4. Keep the
    internal qualification fixture independent. Qualify the shared app
    and extend public sample checks in Phases 5 and 6. Add Windows and

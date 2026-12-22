@@ -10,6 +10,7 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/android"
 	"github.com/nucleus-os/nucleus/collider/internal/androidjni"
+	"github.com/nucleus-os/nucleus/collider/internal/androidrelease"
 	"github.com/nucleus-os/nucleus/collider/internal/androidsmoke"
 	"github.com/nucleus-os/nucleus/collider/internal/androidstandalone"
 	"github.com/nucleus-os/nucleus/collider/internal/applecontract"
@@ -401,7 +402,8 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 			linuxReport, release.Check(linuxSlice, linuxReport),
 			release.Package(linuxPackage, linuxSlice, linuxReport.Name),
 			release.Package(macOSPackage, macOSSlice, macOSReport.Name),
-			release.Unified(SDKRelease, []string{macOSPackage, linuxPackage}, "sdk.docs"))
+			release.Unified(SDKRelease, []string{macOSPackage, linuxPackage}, "sdk.docs"),
+			androidrelease.Candidate(AndroidRelease, SDKRelease))
 	}
 	for index := range tasks {
 		if group, ok := groups[tasks[index].Name]; ok {
@@ -496,6 +498,10 @@ const (
 	// SDKRelease is the release a version of the public SDK repository
 	// exposes.
 	SDKRelease = "sdk.release"
+
+	// AndroidRelease qualifies the same desktop package with the Android
+	// descriptor and download under the additional Android checks.
+	AndroidRelease = "sdk.android-release"
 )
 
 // Releases are the tasks whose outputs protected main publishes beyond the
@@ -503,7 +509,7 @@ const (
 // and the shared ones. The SDK is for every native target, so a version
 // follows only from a revision that passes on all of them. A run reproduces
 // what a release reads before it publishes any.
-var Releases = []string{SDKRelease}
+var Releases = []string{SDKRelease, AndroidRelease}
 
 // EditorBuild is the build an editor on a host of the role works against:
 // the role's release frameworks, which CI publishes.

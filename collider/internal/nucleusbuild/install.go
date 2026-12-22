@@ -48,10 +48,19 @@ func ReleaseDescriptor(ctx context.Context, project string, pin Pin, store *cach
 		defer lease.Release()
 		checkout = lease.Path
 	}
-	cmd := exec.CommandContext(ctx, "git", "--no-replace-objects", "-C", checkout, "cat-file", "blob", pin.Revision+":"+androidapp.DescriptorName)
+	return DescriptorAt(ctx, checkout, pin.Revision)
+}
+
+// DescriptorAt reads the descriptor from a pinned Git object, including
+// when SwiftPM resolves the SDK through a local candidate mirror.
+func DescriptorAt(ctx context.Context, checkout, commit string) ([]byte, error) {
+	if !revision.MatchString(commit) {
+		return nil, fmt.Errorf("invalid SDK revision")
+	}
+	cmd := exec.CommandContext(ctx, "git", "--no-replace-objects", "-C", checkout, "cat-file", "blob", commit+":"+androidapp.DescriptorName)
 	desc, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("cannot read %s at %s, resolve SwiftPM dependencies and select a version with Android support: %w", androidapp.DescriptorName, pin.Revision, err)
+		return nil, fmt.Errorf("cannot read %s at %s, resolve SwiftPM dependencies and select a version with Android support: %w", androidapp.DescriptorName, commit, err)
 	}
 	return desc, nil
 }

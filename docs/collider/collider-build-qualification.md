@@ -330,6 +330,16 @@ and from `collider ci versions`:
 | `sdk-publication` stops after the promotion and before the publication | The release stays incomplete. The next delivery finds the promotion at the same commit and records the publication. |
 
 Export the release with `collider build --output sdk.release:release=FILE sdk.release`.
+For Android use `collider build --output sdk.android-release:release=FILE sdk.android-release`.
+Check that the two archives differ only in the inventory, Android
+descriptor and Android ZIP. In `collider ci jobs` verify that only
+`sdk.android-release` requires `android.distribution` and
+`test.android-standalone.linux-x86_64`. A change to the Android Gradle
+template must leave both desktop packages and `sdk.release` reusable.
+The Linux consumer reads the descriptor from the commit SwiftPM resolved
+and installs the ZIP with the CLI verifier. Check the signed APK separately
+with `collider test android-standalone.linux-x86_64`.
+
 From `collider/`, set `NUCLEUS_SDK_CANDIDATE` to that file and run
 `collider --go-tool test -v -count=1 -timeout 25m -run '^TestCandidateSDK$' ./internal/fixture`
 on each role: a fresh application resolves the package through a SwiftPM

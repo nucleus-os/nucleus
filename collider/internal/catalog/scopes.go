@@ -93,6 +93,7 @@ var scopes = map[string]task.Scope{
 	"sdk.documentation-sources": forRelease,
 	"sdk.docs":                  forRelease,
 	SDKRelease:                  forRelease,
+	AndroidRelease:              {Targets: []string{LinuxTarget, MacOSTarget, AndroidTarget}},
 }
 
 // scope is what a task verifies or delivers. A task the catalog declares no

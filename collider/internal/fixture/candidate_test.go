@@ -2,14 +2,18 @@ package fixture
 
 import (
 	"encoding/json"
+	"errors"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"testing"
 
+	"github.com/nucleus-os/nucleus/collider/internal/androidapp"
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
+	"github.com/nucleus-os/nucleus/collider/internal/nucleusbuild"
 	"github.com/nucleus-os/nucleus/collider/internal/sdk"
 	"github.com/nucleus-os/nucleus/collider/internal/sdkrepo"
 )
@@ -41,6 +45,9 @@ func cacheDownloads(t *testing.T, release, cache string) {
 		t.Fatal(err)
 	}
 	for _, asset := range record.Assets {
+		if asset.Name == androidapp.BundleName+".zip" {
+			continue
+		}
 		key := regexp.MustCompile(`[^A-Za-z0-9_]`).ReplaceAllString(sdk.DownloadURL(asset.Name), "_")
 		if err := os.Rename(filepath.Join(release, asset.Name), filepath.Join(artifacts, key)); err != nil {
 			t.Fatal(err)
@@ -96,8 +103,35 @@ func TestCandidateSDK(t *testing.T) {
 	mirror := (&url.URL{Scheme: "file", Path: filepath.Join(repository, "nucleus-sdk.git")}).String()
 	swift("package", "config", "set-mirror", "--original", sdkURL, "--mirror", mirror)
 	swift("package", "resolve")
-	if pin := resolvedSDK(t, dir); pin.Version != version {
+	pin := resolvedSDK(t, dir)
+	if pin.Version != version {
 		t.Fatalf("Package.resolved pins nucleus-sdk as %+v, want the candidate %s", pin, version)
 	}
+	if runtime.GOOS == "linux" {
+		checkAndroidCandidate(t, state, unpacked, pin)
+	}
 	buildAndRunClients(t, command)
+}
+
+// Resolve the descriptor through the commit SwiftPM actually chose. The
+// candidate uses a local mirror, so its source URL differs from a public pin.
+func checkAndroidCandidate(t *testing.T, state, unpacked string, pin sdkPin) {
+	t.Helper()
+	asset := filepath.Join(unpacked, androidapp.BundleName+".zip")
+	_, archiveErr := os.Stat(asset)
+	_, descriptorErr := os.Stat(filepath.Join(unpacked, "package", androidapp.DescriptorName))
+	if errors.Is(archiveErr, os.ErrNotExist) && errors.Is(descriptorErr, os.ErrNotExist) {
+		return
+	}
+	if err := errors.Join(archiveErr, descriptorErr); err != nil {
+		t.Fatal(err)
+	}
+	checkout := filepath.Join(state, "build", "checkouts", "nucleus-sdk")
+	descriptor, err := nucleusbuild.DescriptorAt(t.Context(), checkout, pin.Revision)
+	if err != nil {
+		t.Fatalf("read Android descriptor from selected SDK: %v", err)
+	}
+	if _, err := nucleusbuild.Install(filepath.Join(state, "android"), nucleusbuild.Pin{Version: pin.Version, Revision: pin.Revision}, descriptor, asset); err != nil {
+		t.Fatal(err)
+	}
 }

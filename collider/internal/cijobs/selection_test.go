@@ -501,7 +501,7 @@ func TestEachSuspensionOfTheCatalogKeepsTheOtherTargetsChecks(t *testing.T) {
 		}
 		// The SDK is for both native platforms, so its release waits on
 		// either target and either role, however warm the store is.
-		held := trial.entry.Role != "" || name == catalog.LinuxTarget || name == catalog.MacOSTarget
+		desktopHeld := trial.entry.Role != "" || name == catalog.LinuxTarget || name == catalog.MacOSTarget
 		releases, err := selection.Releases(catalog.Releases)
 		if err != nil {
 			t.Fatal(err)
@@ -513,6 +513,10 @@ func TestEachSuspensionOfTheCatalogKeepsTheOtherTargetsChecks(t *testing.T) {
 		}
 		reproduced := false
 		for index, release := range releases {
+			held := desktopHeld || release.Name == catalog.AndroidRelease && name == catalog.AndroidTarget
+			if slices.Contains(release.Checks, "test.android-standalone.linux-x86_64") != (release.Name == catalog.AndroidRelease) {
+				t.Errorf("unexpected Android consumer gate for %s", release.Name)
+			}
 			if (release.Held != "") != held {
 				t.Errorf("suspending %s: on a cold store %s is held for %q", name, release.Name, release.Held)
 			}
@@ -521,8 +525,8 @@ func TestEachSuspensionOfTheCatalogKeepsTheOtherTargetsChecks(t *testing.T) {
 			}
 			reproduced = reproduced || roots[release.Name].State == Selected
 		}
-		if len(releases) != 1 || releases[0].Name != catalog.SDKRelease {
-			t.Errorf("suspending %s: the releases are %+v", name, releases)
+		if len(releases) != 2 || releases[0].Name != catalog.SDKRelease || releases[1].Name != catalog.AndroidRelease {
+			t.Errorf("suspending %s: expected desktop and Android SDK qualifications", name)
 		}
 		// A run repeats what its selected releases read, and nothing of a
 		// release it leaves out.
