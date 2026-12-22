@@ -196,6 +196,56 @@ import Testing
         #expect(harness.requests == requestsBefore + 1)
     }
 
+    @Test func frameCallbacksRequestedDuringLayoutAskForTheNextFrame() throws {
+        final class LayoutStarter: View {
+            var delivered = 0
+            private var request: FrameRequest?
+            override func layout() {
+                request = request ?? requestFrames { [weak self] _ in self?.delivered += 1 }
+            }
+        }
+        let harness = makeHarness()
+        _ = try harness.scene.runFrame(frame(1))
+        let starter = LayoutStarter()
+        starter.frame = Rect(x: 0, y: 0, width: 10, height: 10)
+        harness.view.addSubview(starter)
+        let requestsBefore = harness.requests
+        _ = try harness.scene.runFrame(frame(2))
+        #expect(harness.requests == requestsBefore + 1)
+        _ = try harness.scene.runFrame(frame(3))
+        #expect(starter.delivered == 1)
+    }
+
+    @Test func aViewShownDuringLayoutResumesItsPausedFrames() throws {
+        final class Revealer: View {
+            let child = View()
+            override func layout() { child.isHidden = false }
+        }
+        let harness = makeHarness()
+        let revealer = Revealer()
+        revealer.child.isHidden = true
+        revealer.addSubview(revealer.child)
+        var resumes: [Bool] = []
+        let request = revealer.child.requestFramesWhileVisible { resumes.append($1) }
+        _ = try harness.scene.runFrame(frame(1))
+        #expect(resumes.isEmpty)
+
+        revealer.frame = Rect(x: 0, y: 0, width: 10, height: 10)
+        harness.view.addSubview(revealer)
+        let requestsBefore = harness.requests
+        _ = try harness.scene.runFrame(frame(2))
+        #expect(harness.requests == requestsBefore + 1)
+        _ = try harness.scene.runFrame(frame(3))
+        _ = try harness.scene.runFrame(frame(4))
+        #expect(resumes == [true, false])
+
+        harness.scene.windows[0].orderOut()
+        let requestsHidden = harness.requests
+        _ = try harness.scene.runFrame(frame(5))
+        #expect(harness.requests == requestsHidden, "a hidden window produces no frames")
+        request.cancel()
+    }
+
     // MARK: - Input
 
     @Test func motionBetweenFramesArrivesAsOneEventWithItsHistory() throws {

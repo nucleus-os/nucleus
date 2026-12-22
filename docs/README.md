@@ -472,7 +472,9 @@ Public builds require only platform sources and independent fixtures.
    backends, follow with launch selection in graphics Phase 3. Graphics Phase 4
    adds mixed SDK delivery after Windows Phase 7 and native SDK publication.
    Keep the first Vulkan SDK and the Web track independent of this work.
-5. After the intervening downstream stages, extend
+5. Follow the [GPU view plan](graphics/gpu-view-plan.md) from Phase 2, on Linux
+   first. It needs only the current SDK and is independent of the order above.
+6. After the intervening downstream stages, extend
    [platform reach](platforms/nucleus-platform-reach-plan.md) to mobile and arm64
    desktops. Private product qualification stays with the consumer.
 
@@ -558,8 +560,6 @@ and the following work independent of each other.
   5. Phase 7 of that plan: qualify public nightly enrollment, updates,
      recovery, downgrade, key transition, removal, and reinstallation.
   6. Phase 8 of that plan: qualify the artifact on physical x86_64 hardware.
-- The [GPU view](graphics/gpu-view-plan.md) waits for approval of its public
-  interface. Its first phase then needs only the current SDK.
 - The [CEF qualification](engine/cef-qualification-plan.md) waits until the Nucleus
   engine adopts CEF. The [shell media surface](desktop/shell/shell-media-surface-plan.md)
   requires qualified CEF and the completed native shell.

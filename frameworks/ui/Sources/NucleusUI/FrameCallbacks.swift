@@ -67,17 +67,30 @@ final class FrameCallbackRecord: ~Sendable {
     weak var owner: View?
     let ownerID: ObjectIdentifier
     let request: FrameRequest
-    let callback: @MainActor (FrameTime) -> Void
+    let pausesWhileInvisible: Bool
+    /// Whether delivery was withheld since the last callback.
+    var paused = false
+    let callback: @MainActor (FrameTime, _ resumed: Bool) -> Void
 
     init(
         owner: View,
         request: FrameRequest,
-        callback: @escaping @MainActor (FrameTime) -> Void
+        pausesWhileInvisible: Bool,
+        callback: @escaping @MainActor (FrameTime, _ resumed: Bool) -> Void
     ) {
         self.owner = owner
         self.ownerID = ObjectIdentifier(owner)
         self.request = request
+        self.pausesWhileInvisible = pausesWhileInvisible
         self.callback = callback
+    }
+
+    /// Whether the next frame would reach the callback. Withheld delivery
+    /// marks the record, so its callback learns that time went by.
+    func isDeliverable() -> Bool {
+        guard pausesWhileInvisible, let owner, !owner.isInVisibleWindow else { return true }
+        paused = true
+        return false
     }
 }
 
@@ -93,22 +106,60 @@ extension View {
     public func requestFrames(
         _ callback: @escaping @MainActor (FrameTime) -> Void
     ) -> FrameRequest {
-        uiContext.registerFrameCallback(owner: self, callback: callback)
+        uiContext.registerFrameCallback(owner: self, pausesWhileInvisible: false) { time, _ in
+            callback(time)
+        }
+    }
+
+    /// Call `callback` on every frame this view can appear in. While the view
+    /// is outside a visible window, or it or an ancestor is hidden, the
+    /// registration stays and keeps no host producing frames. The change that
+    /// shows the view asks for a frame itself. `resumed` marks the first
+    /// callback after such a pause.
+    package func requestFramesWhileVisible(
+        _ callback: @escaping @MainActor (FrameTime, _ resumed: Bool) -> Void
+    ) -> FrameRequest {
+        uiContext.registerFrameCallback(
+            owner: self, pausesWhileInvisible: true, callback: callback)
+    }
+
+    /// Whether this view and its ancestors are shown in a visible window.
+    var isInVisibleWindow: Bool {
+        var node: View? = self
+        while let current = node {
+            if current.isHidden { return false }
+            if let window = current.parentWindow { return window.isVisible }
+            node = current.superview
+        }
+        return false
     }
 }
 
 extension UIContext {
     func registerFrameCallback(
         owner: View,
-        callback: @escaping @MainActor (FrameTime) -> Void
+        pausesWhileInvisible: Bool,
+        callback: @escaping @MainActor (FrameTime, _ resumed: Bool) -> Void
     ) -> FrameRequest {
         let request = FrameRequest(id: allocateAnimationID(), context: self)
-        frameCallbackRecords[request.id] = FrameCallbackRecord(
+        let record = FrameCallbackRecord(
             owner: owner,
             request: request,
+            pausesWhileInvisible: pausesWhileInvisible,
             callback: callback)
-        requestFrame()
+        frameCallbackRecords[request.id] = record
+        if record.isDeliverable() { requestFrame() }
         return request
+    }
+
+    /// Whether a value animation or a deliverable callback needs another
+    /// frame. Visits every record, since each one withheld must be marked.
+    var needsAnotherFrame: Bool {
+        var deliverable = false
+        for record in frameCallbackRecords.values where record.isDeliverable() {
+            deliverable = true
+        }
+        return deliverable || !valueAnimationRecords.isEmpty
     }
 
     func removeFrameCallback(id: UInt64) {
@@ -138,7 +189,10 @@ extension UIContext {
                 record.request.markCancelled()
                 continue
             }
-            record.callback(time)
+            guard record.isDeliverable() else { continue }
+            let resumed = record.paused
+            record.paused = false
+            record.callback(time, resumed)
         }
     }
 }

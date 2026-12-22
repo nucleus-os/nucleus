@@ -62,7 +62,6 @@ extension WindowScene {
         }
         uiContext.isRunningFrame = true
         let published: PublishedScene
-        let animating: Bool
         do {
             defer {
                 uiContext.isRunningFrame = false
@@ -72,7 +71,7 @@ extension WindowScene {
             guard activationState != .disconnected else {
                 throw .invalidArgument(detail: "scene disconnected during input")
             }
-            animating = uiContext.advanceFrame(time)
+            uiContext.advanceFrame(time)
             published = try publish()
             do {
                 try visualContext.flushFrame()
@@ -82,7 +81,8 @@ extension WindowScene {
         }
         let timestamps = frameInputTimestamps
         frameInputTimestamps.removeAll(keepingCapacity: true)
-        if animating { uiContext.requestFrame() }
+        // Layout can start animation work or show a waiting view, so ask last.
+        if uiContext.needsAnotherFrame { uiContext.requestFrame() }
         return SceneFrame(published: published, inputTimestampsNanoseconds: timestamps)
     }
 

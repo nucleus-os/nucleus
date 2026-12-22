@@ -1,7 +1,7 @@
 # GPU view plan
 
-Status: deferred. Start Phase 1 once the [public interface](#public-interface)
-and its [open decisions](#open-decisions) are approved.
+Status: active. The [public interface](#public-interface) is approved and
+[Phase 1](#phase-1--extract-the-lifecycle) is complete. Phase 2 is next.
 
 ## Invariant
 
@@ -46,7 +46,7 @@ Reading them against the hosts also found four cases neither handles:
 
 ## Public interface
 
-The names below are proposals. No such API exists yet.
+This interface is approved. Phase 2 adds it.
 
 ```swift
 /// Draws one kind of content. `prepare` creates it on a worker, then only its
@@ -170,26 +170,24 @@ without an extra pass over every pixel.
   Phase 2 owns reporting it, and `retry()` is where it will surface.
 - Browser, Android and Windows views
 
-## Open decisions
-
-1. **Product.** The plan recommends a separate `NucleusGPUView`. Adding the
-   view to `NucleusGPU` would save an import but link UI into every GPU tool.
-2. **Transparent output.** The plan recommends the shader function. An option
-   on the view could run the extra pass instead, which costs more on every
-   frame and is harder to misuse.
-3. **Name of the frame callback.** `update` matches what it does. `draw` would
-   be more familiar but the drawing happens in the renderer.
-
 ## Phase 1 — Extract the lifecycle
 
-Write the state machine without a GPU: target, preparation, image ring,
-demand and failure, over a fake device and host. Test each case in
-[Why now](#why-now), plus:
+Complete. [`GPUViewLifecycle`](../../frameworks/gpu/Sources/GPUViewLifecycle/GPUViewLifecycle.swift)
+is the state machine without a GPU: target, preparation, image ring, demand
+and failure. It reaches the device through `GPUViewSession`. Its
+[tests](../../frameworks/gpu/Tests/GPUViewLifecycleTests/GPUViewLifecycleTests.swift)
+run it in a real window and scene, over a fake device and host. They cover
+each case in [Why now](#why-now), plus:
 
 - A release that arrives after a resize, a detach or the view's destruction
 - Preparation that finishes after the view has left or moved
 - New content while every image is held, then a rest before one returns
 - A failure in each callback, followed by `retry()`
+
+The phase changed two things in NucleusUI. `requestFramesWhileVisible` pauses
+a request while its view is hidden or outside a visible window, and says when
+delivery resumes. A scene now measures its demand after layout, so a request
+or animation that layout starts gets its frame.
 
 **Gate.** The tests cover every transition, and a view at rest or hidden
 holds no frame request.
@@ -198,8 +196,10 @@ holds no frame request.
 
 Connect the lifecycle to `VulkanDevice` and the DMA-BUF path. Give
 `VulkanDevice` a query for whether a frame can begin without waiting, and
-skip the opportunity when it cannot. Add the product, the shader loader and
-the shared pipeline declaration.
+skip the opportunity when it cannot. Give it another for whether a submission
+has finished: an image is free only once the host has returned it and the
+GPU has finished drawing it. Add the product, the shader loader and the
+shared pipeline declaration.
 
 **Gate.** The GPU lane reads back a first frame, a resize, an animation that
 rests, and a transparent edge against a reference. With the GPU held busy,
@@ -207,9 +207,8 @@ the UI actor still handles input. Vulkan validation reports nothing.
 
 ## Phase 3 — Draw on macOS
 
-Connect `MetalDevice` and the shared event, with the same query for a free
-frame. Run the same tests from the same
-source, with only the shaders differing.
+Connect `MetalDevice` and the shared event, with the same two queries. Run
+the same tests from the same source, with only the shaders differing.
 
 **Gate.** The viewport suite passes on a Metal 4 Mac, and the lifecycle tests
 pass without platform conditions.

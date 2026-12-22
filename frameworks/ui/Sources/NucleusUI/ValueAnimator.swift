@@ -118,11 +118,7 @@ extension UIContext {
         frameRequestScene = scene
         frameRequestHandler = handler
         frameRequestPending = false
-        if handler != nil,
-            !valueAnimationRecords.isEmpty || !frameCallbackRecords.isEmpty
-        {
-            requestFrame()
-        }
+        if handler != nil, needsAnotherFrame { requestFrame() }
     }
 
     /// Animate arbitrary scalar semantic state on the main actor.
@@ -254,8 +250,7 @@ extension UIContext {
             sample(record, id: id, elapsedNanoseconds: elapsed)
         }
         isRunningFrame = wasRunning
-        let remainsActive =
-            !valueAnimationRecords.isEmpty || !frameCallbackRecords.isEmpty
+        let remainsActive = needsAnotherFrame
         if remainsActive, !isRunningFrame {
             requestFrame()
         }

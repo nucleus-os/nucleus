@@ -1515,6 +1515,9 @@ everything in the frame is sampled at that presentation's time.
 - **A frame has one order.** A scene's frame runs input that arrived since
   its last frame, with pointer motion coalesced; frame callbacks; main-actor
   animations; layout; then one publication stamped with the frame's target.
+  The scene then asks for another frame if an animation or a frame request
+  remains, including one that layout started. A request that pauses while its
+  view is invisible asks for none until the view shows again.
   Input-to-presentation latency is measured from each event's timestamp to
   the presentation feedback of the frame that shows it.
 - **A window's motion is one animated value: its frame.** Layout changes
