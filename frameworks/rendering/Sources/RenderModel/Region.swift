@@ -13,6 +13,28 @@ package struct RegionRect: Equatable, Hashable, Sendable {
         self.height = height
     }
 
+    package func intersection(_ other: RegionRect) -> RegionRect? {
+        Self(
+            minX: max(minX, other.minX), minY: max(minY, other.minY),
+            maxX: min(maxX, other.maxX), maxY: min(maxY, other.maxY))
+    }
+
+    /// The box around both.
+    package func union(_ other: RegionRect) -> RegionRect {
+        Self(
+            minX: min(minX, other.minX), minY: min(minY, other.minY),
+            maxX: max(maxX, other.maxX), maxY: max(maxY, other.maxY)) ?? self
+    }
+
+    /// Nil when empty. A side longer than a rectangle can hold is cut there.
+    private init?(minX: Int64, minY: Int64, maxX: Int64, maxY: Int64) {
+        guard maxX > minX, maxY > minY else { return nil }
+        self.init(
+            x: Int32(clamping: minX), y: Int32(clamping: minY),
+            width: Int32(clamping: maxX - minX), height: Int32(clamping: maxY - minY))
+    }
+
+    fileprivate var area: Int64 { Int64(width) * Int64(height) }
     fileprivate var minX: Int64 { Int64(x) }
     fileprivate var minY: Int64 { Int64(y) }
     fileprivate var maxX: Int64 { Int64(x) + Int64(width) }
@@ -96,12 +118,40 @@ package struct Region: Equatable, Sendable {
         Self.combine(self, other, where: { $0 && $1 })
     }
 
-    /// Returns exact coverage unless it exceeds the caller's storage budget, in
-    /// which case the conservative bounding rectangle is returned. This is suitable
-    /// for damage, where overdraw is valid; input and opaque regions stay exact.
-    package func conservative(maxRectangles: Int) -> Region {
-        guard rectangles.count > maxRectangles, let bounds else { return self }
-        return Region(bounds)
+    /// Coverage of at most `count` disjoint rectangles that holds this one,
+    /// joining neighbors where that adds the fewest pixels. For damage, where
+    /// drawing more than changed is valid.
+    package func bounded(to count: Int) -> Region {
+        guard rectangles.count > count, count > 0, let bounds else { return self }
+        // Past this many, finding the best join costs more than it saves.
+        guard rectangles.count <= 256 else { return Region(bounds) }
+        var boxes = rectangles
+        while boxes.count > count {
+            var best = 0
+            var bestCost = Int64.max
+            for index in 0..<(boxes.count - 1) {
+                let joined = boxes[index].union(boxes[index + 1])
+                let cost = joined.area - boxes[index].area - boxes[index + 1].area
+                if cost < bestCost { (best, bestCost) = (index, cost) }
+            }
+            boxes[best] = boxes[best].union(boxes.remove(at: best + 1))
+        }
+        // A join can cover part of another box. Overlaps join too, so each
+        // pixel is in one rectangle.
+        var index = 0
+        while index < boxes.count {
+            if let other = boxes.indices.first(where: {
+                $0 > index && boxes[$0].intersection(boxes[index]) != nil
+            }) {
+                boxes[index] = boxes[index].union(boxes.remove(at: other))
+                index = 0
+            } else {
+                index += 1
+            }
+        }
+        var result = Region()
+        result.rectangles = boxes.sorted { ($0.minY, $0.minX) < ($1.minY, $1.minX) }
+        return result
     }
 
     /// Edit only when the entire exact result fits the caller's budget.

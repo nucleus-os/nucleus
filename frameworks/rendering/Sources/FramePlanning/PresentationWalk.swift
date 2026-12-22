@@ -126,29 +126,7 @@ package enum PresentationWalk {
             lockContexts.map { $0.contains(contextStack.last ?? compositorContextId) } ?? true
 
         if emitting {
-            let footprint = computeLayerFootprint(
-                LayerFootprintInput(
-                    layer: input.layer, bounds: input.bounds,
-                    layerRect: input.layerRect, clip: input.clip))
-            if let rect = footprint.physicalDamageRect(target) {
-                plan.recordLayerSnapshot(
-                    layerId,
-                    LayerFrameSnapshot(
-                        rect: rect,
-                        visualSignature: record?.visual.includingOpacity(input.combinedOpacity)
-                            ?? nativeLayerVisualSignature(
-                                input.layer, input.combinedOpacity),
-                        compositeSignature: record?.composite.includingOpacity(
-                            input.combinedOpacity)
-                            ?? nativeLayerCompositeSignature(
-                                input.layer,
-                                input.combinedOpacity),
-                        structural: input.layer.damage.flags.structure,
-                        contentDamaged: input.layer.damage.flags.content,
-                        localizedContentDamage: projectedContentDamage(
-                            input,
-                            target)))
-            }
+            plan.beginAppearance(of: layerId, content: contentChange(input, target))
         }
 
         var childStack = vibrancyStack
@@ -311,38 +289,30 @@ package enum PresentationWalk {
                     : nil))
     }
 
-    /// Project safe layer-local paint damage through the exact presentation
-    /// transform and accumulated clip used by the content draw.
-    private static func projectedContentDamage(
-        _ input: LayerInput,
-        _ target: RenderTarget
-    ) -> PhysicalRect? {
-        guard input.layer.damage.flags.content,
-            let damage = input.layer.damage.localContentRect,
-            damage.w > 0,
-            damage.h > 0
-        else {
-            return nil
-        }
+    /// What the layer's content changed on the target: its paint damage through
+    /// the transform and clip its content draws with, or all of it where that
+    /// is not known.
+    private static func contentChange(
+        _ input: LayerInput, _ target: RenderTarget
+    ) -> DrawnAppearance.ContentChange {
+        guard input.layer.damage.flags.content else { return .none }
+        guard let damage = input.layer.damage.localContentRect, damage.w > 0, damage.h > 0
+        else { return .all }
         let left = max(0, damage.x)
         let top = max(0, damage.y)
         let right = min(input.bounds.w, damage.x + damage.w)
         let bottom = min(input.bounds.h, damage.y + damage.h)
-        guard right > left, bottom > top else { return nil }
-        let mapped = input.worldMatrix.mapRect(
-            left,
-            top,
-            right - left,
-            bottom - top)
-        let logical = LogicalRect(
-            x: Double(mapped.x),
-            y: Double(mapped.y),
-            width: Double(mapped.w),
-            height: Double(mapped.h))
-        guard let clipped = clipLayerRect(input.clip, logical) else {
-            return nil
-        }
-        return physicalDamageRectFromLogicalRect(target, clipped)
+        guard right > left, bottom > top else { return .all }
+        let mapped = input.worldMatrix.mapRect(left, top, right - left, bottom - top)
+        guard
+            let clipped = clipLayerRect(
+                input.clip,
+                LogicalRect(
+                    x: Double(mapped.x), y: Double(mapped.y), width: Double(mapped.w),
+                    height: Double(mapped.h))),
+            let area = planRectFromLogicalRect(target, clipped).outwardRect
+        else { return .all }
+        return .within(area)
     }
 
     private static func emitBackdrop(

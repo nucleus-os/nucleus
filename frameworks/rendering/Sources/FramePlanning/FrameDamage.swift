@@ -1,4 +1,4 @@
-internal import struct NucleusPresentation.OutputPixelRect
+package import RenderModel
 
 /// A rectangle of an output's pixels.
 package struct FrameCopyRegion: Sendable, Equatable {
@@ -15,92 +15,133 @@ package struct FrameCopyRegion: Sendable, Equatable {
     }
 }
 
+/// What a target lacks to show a frame, as disjoint rectangles of whole pixels.
 package struct FrameDamage: Sendable {
-    package var rects: [PhysicalRect]
-    package var bounds: PhysicalRect?
+    /// What its composition must draw again. A backdrop that must draw at all
+    /// is in here with everything it samples, because the composition holds
+    /// the finished frame there and not the prefix the backdrop reads.
+    package var repair: Region
+    /// What differs once shown: the repair, and where a cursor drawn over the
+    /// composition was or is.
+    package var presented: Region
+    /// Whether the composition is drawn whole, whatever it holds.
     package var full: Bool
 
-    package static func plan(
-        plan: FramePlan, previous: [LayerAppearance: LayerFrameSnapshot]?,
-        forceFull: Bool, width: UInt32, height: UInt32, cursorDamage: [FrameCopyRegion] = []
-    ) -> FrameDamage {
-        let fullRect = PhysicalRect(x: 0, y: 0, width: width, height: height)
-        guard !forceFull, let previous else {
-            return FrameDamage(rects: [fullRect], bounds: fullRect, full: true)
+    /// More rectangles than this cost more to draw one by one than the pixels
+    /// between them.
+    package static let maximumRectangles = 16
+
+    /// The box around everything presented.
+    package var bounds: PhysicalRect? {
+        presented.bounds.map {
+            PhysicalRect(x: $0.x, y: $0.y, width: UInt32($0.width), height: UInt32($0.height))
         }
-        let accumulator = DamageAccumulator()
-        let allIDs = Set(previous.keys).union(plan.layerSnapshots.keys)
-        var structural = false
-        for id in allIDs {
-            let old = previous[id]
-            let new = plan.layerSnapshots[id]
-            // A structural change damages the frame that makes it: the
-            // previous frame's already drew its own.
-            structural = structural || new?.structural == true
-            // A Wayland surface deliberately retains one stable texture handle
-            // across buffer generations. Its geometry/signature can therefore be
-            // unchanged while the sampled pixels are new; the render-model content
-            // damage bit is the authoritative invalidation for that commit.
-            if old != new || new?.contentDamaged == true {
-                let canUseLocalizedContentDamage =
-                    old?.rect == new?.rect
-                    && old?.compositeSignature == new?.compositeSignature
-                    && old?.structural == false
-                    && new?.structural == false
-                    && new?.contentDamaged == true
-                if canUseLocalizedContentDamage,
-                    let localized = new?.localizedContentDamage
-                {
-                    accumulator.addRect(localized)
-                } else {
-                    if let old { accumulator.addRect(old.rect) }
-                    if let new { accumulator.addRect(new.rect) }
+    }
+
+    package static func plan(
+        drawn: [LayerAppearance: DrawnAppearance],
+        previous: [LayerAppearance: DrawnAppearance]?,
+        backdrops: [BackdropDependency] = [], forceFull: Bool, width: UInt32, height: UInt32,
+        cursorDamage: [FrameCopyRegion] = []
+    ) -> FrameDamage {
+        let target = Region(
+            RegionRect(x: 0, y: 0, width: Int32(clamping: width), height: Int32(clamping: height)))
+        let whole = FrameDamage(repair: target, presented: target, full: true)
+        guard !forceFull, let previous else { return whole }
+
+        var changed: [RegionRect] = []
+        for (id, old) in previous where drawn[id] == nil { changed.append(old.coverage) }
+        for (id, new) in drawn {
+            guard let old = previous[id] else {
+                changed.append(new.coverage)
+                continue
+            }
+            // A client surface keeps one texture handle across its buffers,
+            // so new pixels show only as a content change.
+            if old.coverage == new.coverage, old.composition == new.composition {
+                switch new.content {
+                case .none where old.drawing == new.drawing: break
+                case .within(let area): changed.append(area)
+                case .none, .all: changed.append(new.coverage)
                 }
+            } else {
+                changed.append(old.coverage)
+                changed.append(new.coverage)
             }
         }
-        if structural {
-            for snapshot in previous.values { accumulator.addRect(snapshot.rect) }
-            for snapshot in plan.layerSnapshots.values { accumulator.addRect(snapshot.rect) }
-        }
-        let blurRegions: [PhysicalRect] = plan.resourceSummary.backdrops.map {
-            let rect = $0.sampleRegion
-            return PhysicalRect(
-                x: Int32(rect.x.rounded(.down)), y: Int32(rect.y.rounded(.down)),
-                width: UInt32(max(0, (rect.x + rect.w).rounded(.up) - rect.x.rounded(.down))),
-                height: UInt32(max(0, (rect.y + rect.h).rounded(.up) - rect.y.rounded(.down))))
-        }
-        reconcileBackdropBlurDamage(accumulator, blurRegions)
-        // A cursor is above the backdrops. Its motion cannot change a
-        // blur input, even where the image overlaps the blur region.
-        for rect in cursorDamage {
-            accumulator.addRect(
-                PhysicalRect(
-                    x: rect.x, y: rect.y,
-                    width: UInt32(clamping: rect.width), height: UInt32(clamping: rect.height)))
-        }
-        let rects = accumulator.rects.compactMap { clampDamageRectToTarget($0, width, height) }
-        let bounds = DamageAccumulatorBounds.bounds(rects)
-        let full = bounds.map { damageBoundsCoverTarget($0, width, height) } ?? false
-        return FrameDamage(
-            rects: full ? [fullRect] : rects, bounds: full ? fullRect : bounds, full: full)
-    }
-}
+        changed += reordered(drawn, previous)
 
-private enum DamageAccumulatorBounds {
-    static func bounds(_ rects: [PhysicalRect]) -> PhysicalRect? {
-        guard let first = rects.first else { return nil }
-        var left = Int64(first.x)
-        var top = Int64(first.y)
-        var right = left + Int64(first.width)
-        var bottom = top + Int64(first.height)
-        for rect in rects.dropFirst() {
-            left = min(left, Int64(rect.x))
-            top = min(top, Int64(rect.y))
-            right = max(right, Int64(rect.x) + Int64(rect.width))
-            bottom = max(bottom, Int64(rect.y) + Int64(rect.height))
+        var repair = region(of: changed, within: target)
+        // Growing the repair can reach another backdrop, and bounding it can
+        // too, so both repeat until neither does. It only ever grows.
+        var samples = backdrops.compactMap { backdrop in
+            backdrop.sampleRegion.outwardRect.map { Region($0).intersection(target) }
+        }.filter { !$0.isEmpty }
+        while true {
+            repair = repair.bounded(to: maximumRectangles)
+            let reached = samples.filter { !$0.intersection(repair).isEmpty }
+            if reached.isEmpty { break }
+            samples.removeAll { !$0.intersection(repair).isEmpty }
+            for sample in reached { repair.formUnion(sample) }
         }
-        return PhysicalRect(
-            x: Int32(left), y: Int32(top),
-            width: UInt32(right - left), height: UInt32(bottom - top))
+        if repair == target { return whole }
+        // The cursor is above the composition, which stays as it is under it.
+        var presented = repair
+        presented.formUnion(
+            region(
+                of: cursorDamage.map {
+                    RegionRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
+                }, within: target))
+        return FrameDamage(
+            repair: repair, presented: presented.bounded(to: maximumRectangles), full: false)
+    }
+
+    /// The union of `rects` inside `target`.
+    private static func region(of rects: [RegionRect], within target: Region) -> Region {
+        rects.reduce(into: Region()) { result, rect in
+            // One rectangle's clipping keeps the union of many off-screen or
+            // overlapping ones small.
+            let visible = Region(rect).intersection(target)
+            if !visible.isEmpty { result.formUnion(visible) }
+        }
+    }
+
+    /// Where drawing order changed: the coverage of the fewest appearances
+    /// whose moves explain it. Two that swapped are never both left out.
+    private static func reordered(
+        _ drawn: [LayerAppearance: DrawnAppearance],
+        _ previous: [LayerAppearance: DrawnAppearance]
+    ) -> [RegionRect] {
+        let common = drawn.compactMap { id, new in
+            previous[id].map { (new: new, old: $0) }
+        }.sorted { $0.new.order < $1.new.order }
+        guard zip(common, common.dropFirst()).contains(where: { $0.old.order > $1.old.order })
+        else { return [] }
+        // The longest run still in its old order stays; the rest moved.
+        var tails: [Int] = []
+        var predecessors = [Int?](repeating: nil, count: common.count)
+        for (index, entry) in common.enumerated() {
+            var low = 0
+            var high = tails.count
+            while low < high {
+                let middle = (low + high) / 2
+                if common[tails[middle]].old.order < entry.old.order {
+                    low = middle + 1
+                } else {
+                    high = middle
+                }
+            }
+            if low > 0 { predecessors[index] = tails[low - 1] }
+            if low == tails.count { tails.append(index) } else { tails[low] = index }
+        }
+        var kept = Set<Int>()
+        var next = tails.last
+        while let index = next {
+            kept.insert(index)
+            next = predecessors[index]
+        }
+        return common.indices.filter { !kept.contains($0) }.flatMap {
+            [common[$0].new.coverage, common[$0].old.coverage]
+        }
     }
 }

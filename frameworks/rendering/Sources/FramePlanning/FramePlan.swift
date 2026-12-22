@@ -318,23 +318,33 @@ package struct LayerAppearance: Hashable, Sendable {
     package var index: Int = 0
 }
 
-package struct LayerFrameSnapshot: Equatable, Sendable {
-    package var rect: PhysicalRect
-    package var visualSignature: UInt64
-    package var compositeSignature: UInt64 = 0
-    /// Per-frame structural and content invalidation are excluded from
-    /// equality. Each damages the frame that carries it once, without making
-    /// the following frame look changed merely because RetainedTreeStore
-    /// cleared its flags.
-    package var structural: Bool
-    package var contentDamaged: Bool = false
-    /// Output-physical projection of a safe layer-local paint invalidation.
-    package var localizedContentDamage: PhysicalRect? = nil
+/// What one appearance of a layer drew: the record a later frame compares its
+/// own against to learn what changed.
+package struct DrawnAppearance: Equatable, Sendable {
+    /// The pixels its operations can reach.
+    package var coverage: RegionRect
+    /// Its operations, exactly as lowered for the target. Where a parent put
+    /// the layer, and how it was clipped, is part of them.
+    package var drawing: UInt64
+    /// Its operations but for which paint they draw.
+    package var composition: UInt64
+    /// Its place among the frame's appearances.
+    package var order: Int
+    /// What its content changed since the target last showed it. This belongs
+    /// to the frame that carries it, so it is no part of equality: the frame
+    /// after, which carries none, is not a change.
+    package var content = ContentChange.none
+
+    package enum ContentChange: Sendable, Equatable {
+        case none
+        /// Within one rectangle of the target.
+        case within(RegionRect)
+        case all
+    }
 
     package static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.rect == rhs.rect
-            && lhs.visualSignature == rhs.visualSignature
-            && lhs.compositeSignature == rhs.compositeSignature
+        lhs.coverage == rhs.coverage && lhs.drawing == rhs.drawing
+            && lhs.composition == rhs.composition && lhs.order == rhs.order
     }
 }
 
@@ -438,8 +448,14 @@ package struct FrameResourceSummary: Sendable {
 package struct FramePlan: Sendable {
     package private(set) var frame = FrameInfo()
     package private(set) var ops: [PlanOp] = []
-    package private(set) var layerSnapshots: [LayerAppearance: LayerFrameSnapshot] = [:]
-    private var appearances: [UInt64: Int] = [:]
+    /// Who drew each operation, as an index into `appearances`; nil for one
+    /// appended for no layer.
+    private var owners: [Int?] = []
+    private var appearances: [(id: LayerAppearance, content: DrawnAppearance.ContentChange)] = []
+    private var appearanceCounts: [UInt64: Int] = [:]
+    /// What each layer the frame shows drew. One that draws nothing, or is
+    /// hidden, has no entry.
+    package private(set) var drawn: [LayerAppearance: DrawnAppearance] = [:]
     package private(set) var resourceSummary = FrameResourceSummary()
     package private(set) var contributions: [FrameContribution] = []
     package private(set) var resourceSummaryConstructionNs: UInt64 = 0
@@ -462,18 +478,65 @@ package struct FramePlan: Sendable {
     /// no previous pixels, even if the same revision was submitted to the
     /// preceding one.
     package func damage(
-        since previous: [LayerAppearance: LayerFrameSnapshot]?, preservesContents: Bool,
+        since previous: [LayerAppearance: DrawnAppearance]?, preservesContents: Bool,
         cursorDamage: [FrameCopyRegion] = []
     ) -> FrameDamage {
         FrameDamage.plan(
-            plan: self, previous: previous, forceFull: frame.fullDamage || !preservesContents,
+            drawn: drawn, previous: previous, backdrops: resourceSummary.backdrops,
+            forceFull: frame.fullDamage || !preservesContents,
             width: frame.width, height: frame.height, cursorDamage: cursorDamage)
     }
 
-    mutating func recordLayerSnapshot(_ layerID: UInt64, _ snapshot: LayerFrameSnapshot) {
-        let appearance = LayerAppearance(layer: layerID, index: appearances[layerID, default: 0])
-        appearances[layerID] = appearance.index + 1
-        layerSnapshots[appearance] = snapshot
+    /// Attribute the operations that follow to an appearance of `layerID`.
+    mutating func beginAppearance(
+        of layerID: UInt64, content: DrawnAppearance.ContentChange = .none
+    ) {
+        let index = appearanceCounts[layerID, default: 0]
+        appearanceCounts[layerID] = index + 1
+        appearances.append((LayerAppearance(layer: layerID, index: index), content))
+    }
+
+    private mutating func append(_ op: PlanOp) {
+        ops.append(op)
+        owners.append(appearances.isEmpty ? nil : appearances.count - 1)
+    }
+
+    /// Record what each appearance drew, from the operations kept.
+    private mutating func recordAppearances() {
+        drawn.removeAll(keepingCapacity: true)
+        var order = 0
+        var start = 0
+        while start < ops.count {
+            let owner = owners[start]
+            var end = start + 1
+            while end < ops.count, owners[end] == owner { end += 1 }
+            defer { start = end }
+            guard let owner else { continue }
+            var coverage: RegionRect?
+            var drawing = DrawingHasher()
+            var composition = DrawingHasher()
+            for op in ops[start..<end] {
+                if let footprint = op.footprint {
+                    coverage = coverage.map { $0.union(footprint) } ?? footprint
+                }
+                drawing.combine(op, paint: true)
+                composition.combine(op, paint: false)
+            }
+            guard let coverage else { continue }
+            drawn[appearances[owner].id] = DrawnAppearance(
+                coverage: coverage, drawing: drawing.state, composition: composition.state,
+                order: order, content: appearances[owner].content)
+            order += 1
+        }
+    }
+
+    /// The resources of the operations that reach `repair`.
+    package func resources(in repair: Region) -> FrameResourceSummary {
+        var summary = FrameResourceSummary()
+        for (index, op) in ops.enumerated() where op.reaches(repair) {
+            summary.record(op, at: index)
+        }
+        return summary
     }
 
     /// Remove draws that fall wholly outside the output or whose complete pixel
@@ -491,10 +554,12 @@ package struct FramePlan: Sendable {
         contributions.removeAll(keepingCapacity: true)
         var kept: [PlanOp] = []
         kept.reserveCapacity(ops.count)
+        var keptOwners: [Int?] = []
+        keptOwners.reserveCapacity(ops.count)
         let frameWidth = Int64(frame.width)
         let frameHeight = Int64(frame.height)
-        for op in ops.reversed() {
-            let bounds = Self.bounds(of: op).flatMap(Self.outwardRect)
+        for (op, owner) in zip(ops.reversed(), owners.reversed()) {
+            let bounds = op.footprint
             if let bounds, frameWidth > 0, frameHeight > 0,
                 Int64(bounds.x) >= frameWidth || Int64(bounds.y) >= frameHeight
                     || Int64(bounds.x) + Int64(bounds.width) <= 0
@@ -527,12 +592,13 @@ package struct FramePlan: Sendable {
                     // A live prefix is sampled before later opaque draws.
                     // Preserve all potential taps until an earlier opaque
                     // draw proves they cannot reach this filter.
-                    if let taps = Self.outwardRect(effect.sampleRegion) {
+                    if let taps = effect.sampleRegion.outwardRect {
                         backdropInputs.formUnion(Region(taps))
                     }
                 }
             }
             kept.append(op)
+            keptOwners.append(owner)
             if let rect = Self.opaqueRect(of: op).flatMap(Self.inwardRect) {
                 opaque.formUnion(rect)
                 if !backdropInputs.isEmpty { backdropInputs.subtract(rect) }
@@ -540,6 +606,8 @@ package struct FramePlan: Sendable {
         }
         contributions.reverse()
         ops = kept.reversed()
+        owners = keptOwners.reversed()
+        recordAppearances()
         counters.textureQuads = 0
         counters.fillQuads = 0
         counters.shadowQuads = 0
@@ -561,16 +629,6 @@ package struct FramePlan: Sendable {
         }
     }
 
-    private static func bounds(of op: PlanOp) -> PlanRect? {
-        switch op {
-        case .textureQuad(let quad): return quad.dst
-        case .fillQuad(let quad): return quad.dst
-        case .visualStyle(let quad): return quad.dst
-        case .shadowQuad(let quad): return quad.dst
-        case .backdrop(let spec): return spec.region
-        }
-    }
-
     private static func opaqueRect(of op: PlanOp) -> PlanRect? {
         switch op {
         case .textureQuad(let quad): return quad.opaqueRect
@@ -587,61 +645,35 @@ package struct FramePlan: Sendable {
         }
     }
 
-    private static func outwardRect(_ rect: PlanRect) -> RegionRect? {
-        let x0 = rect.x.rounded(.down)
-        let y0 = rect.y.rounded(.down)
-        let x1 = (rect.x + rect.w).rounded(.up)
-        let y1 = (rect.y + rect.h).rounded(.up)
-        return integerRect(x0: x0, y0: y0, x1: x1, y1: y1)
-    }
-
     private static func inwardRect(_ rect: PlanRect) -> RegionRect? {
         let x0 = rect.x.rounded(.up)
         let y0 = rect.y.rounded(.up)
         let x1 = (rect.x + rect.w).rounded(.down)
         let y1 = (rect.y + rect.h).rounded(.down)
-        return integerRect(x0: x0, y0: y0, x1: x1, y1: y1)
-    }
-
-    private static func integerRect(x0: Float, y0: Float, x1: Float, y1: Float) -> RegionRect? {
-        let dx0 = Double(x0)
-        let dy0 = Double(y0)
-        let dx1 = Double(x1)
-        let dy1 = Double(y1)
-        let width = dx1 - dx0
-        let height = dy1 - dy0
-        guard dx0.isFinite, dy0.isFinite, dx1.isFinite, dy1.isFinite,
-            width > 0, height > 0,
-            dx0 >= Double(Int32.min), dy0 >= Double(Int32.min),
-            dx1 <= Double(Int32.max), dy1 <= Double(Int32.max),
-            width <= Double(Int32.max), height <= Double(Int32.max)
-        else { return nil }
-        return RegionRect(
-            x: Int32(dx0), y: Int32(dy0),
-            width: Int32(width), height: Int32(height))
+        return RegionRect(x0: x0, y0: y0, x1: x1, y1: y1)
     }
 
     mutating func appendTextureQuad(_ quad: TextureQuad) {
         let op = PlanOp.textureQuad(quad)
         resourceSummary.record(op, at: ops.count)
-        ops.append(op)
+        append(op)
         counters.textureQuads += 1
     }
 
     mutating func appendFillQuad(_ quad: FillQuad) {
-        ops.append(.fillQuad(quad))
+        append(.fillQuad(quad))
         counters.fillQuads += 1
     }
 
     mutating func appendVisualStyle(_ quad: VisualStyleQuad) {
-        ops.append(.visualStyle(quad))
+        append(.visualStyle(quad))
         counters.fillQuads += 1
     }
 
     mutating func appendShadowQuad(_ quad: ShadowQuad) {
         let op = PlanOp.shadowQuad(quad)
         resourceSummary.record(op, at: ops.count)
-        ops.append(op)
+        append(op)
         counters.shadowQuads += 1
     }
 
@@ -650,7 +682,7 @@ package struct FramePlan: Sendable {
     mutating func appendBackdropExecSpec(_ draw: ExecSpec) {
         let op = PlanOp.backdrop(draw)
         resourceSummary.record(op, at: ops.count)
-        ops.append(op)
+        append(op)
         counters.backdropDraws += 1
     }
 
@@ -658,4 +690,47 @@ package struct FramePlan: Sendable {
         Int(counters.backdropDraws)
     }
 
+}
+
+extension PlanOp {
+    /// Every pixel the operation can draw; nil when it draws none.
+    package var footprint: RegionRect? {
+        switch self {
+        case .textureQuad(let quad): quad.dst.outwardRect
+        case .fillQuad(let quad): quad.dst.outwardRect
+        case .visualStyle(let quad): quad.dst.outwardRect
+        case .shadowQuad(let quad): quad.dst.outwardRect
+        case .backdrop(let spec): spec.region.outwardRect
+        }
+    }
+
+    package func reaches(_ region: Region) -> Bool {
+        guard let footprint else { return false }
+        return region.rectangles.contains { $0.intersection(footprint) != nil }
+    }
+}
+
+extension PlanRect {
+    /// The whole pixels the rectangle touches; nil when it is empty or not
+    /// representable.
+    package var outwardRect: RegionRect? {
+        RegionRect(
+            x0: x.rounded(.down), y0: y.rounded(.down), x1: (x + w).rounded(.up),
+            y1: (y + h).rounded(.up))
+    }
+}
+
+extension RegionRect {
+    fileprivate init?(x0: Float, y0: Float, x1: Float, y1: Float) {
+        let (dx0, dy0, dx1, dy1) = (Double(x0), Double(y0), Double(x1), Double(y1))
+        let width = dx1 - dx0
+        let height = dy1 - dy0
+        guard dx0.isFinite, dy0.isFinite, dx1.isFinite, dy1.isFinite,
+            width > 0, height > 0,
+            dx0 >= Double(Int32.min), dy0 >= Double(Int32.min),
+            dx1 <= Double(Int32.max), dy1 <= Double(Int32.max),
+            width <= Double(Int32.max), height <= Double(Int32.max)
+        else { return nil }
+        self.init(x: Int32(dx0), y: Int32(dy0), width: Int32(width), height: Int32(height))
+    }
 }

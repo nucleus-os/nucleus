@@ -48,9 +48,22 @@ struct RegionTests {
             RegionRect(x: 0, y: 0, width: 2, height: 2),
             RegionRect(x: 10, y: 10, width: 2, height: 2),
         ])
-        let simplified = region.conservative(maxRectangles: 1)
+        let simplified = region.bounded(to: 1)
 
         #expect(simplified.rectangles == [RegionRect(x: 0, y: 0, width: 12, height: 12)])
+        #expect(region.bounded(to: 2) == region)
+    }
+
+    @Test("a bounded region joins neighbors, not opposite corners")
+    func boundedJoinsNeighbors() {
+        let near = [
+            RegionRect(x: 0, y: 0, width: 4, height: 4),
+            RegionRect(x: 6, y: 0, width: 4, height: 4),
+        ]
+        let far = RegionRect(x: 900, y: 900, width: 4, height: 4)
+        #expect(
+            Region(rectangles: near + [far]).bounded(to: 2).rectangles
+                == [RegionRect(x: 0, y: 0, width: 10, height: 4), far])
     }
 }
 

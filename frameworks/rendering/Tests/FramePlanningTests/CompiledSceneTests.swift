@@ -115,7 +115,7 @@ import Testing
         let scene = CompiledScene()
         scene.update(store.publish()!, paints: store.resourceHost.paintContents)
         var seed: UInt64 = 0xED17
-        var previous: [LayerAppearance: LayerFrameSnapshot]?
+        var previous: [LayerAppearance: DrawnAppearance]?
         for i in 0..<128 {
             seed = seed &* 6364136223846793005 &+ 1
             let id = 3 + seed % 98
@@ -153,7 +153,7 @@ import Testing
             let b = PresentationWalk.buildFramePlan(
                 tree: snapshot.tree, damage: snapshot.damage,
                 target: target, frame: frame)
-            #expect(a.layerSnapshots == b.layerSnapshots)
+            #expect(a.drawn == b.drawn)
             #expect(a.contributions == b.contributions)
             #expect(a.resourceSummary.textureReferences == b.resourceSummary.textureReferences)
             #expect(a.ops.count == b.ops.count)
@@ -169,10 +169,9 @@ import Testing
             let actual = a.damage(since: previous, preservesContents: true)
             let expected = b.damage(since: previous, preservesContents: true)
             #expect(
-                actual.full == expected.full && actual.bounds == expected.bounds
-                    && actual.rects.count == expected.rects.count
-                    && actual.rects.allSatisfy(expected.rects.contains))
-            previous = b.layerSnapshots
+                actual.full == expected.full && actual.repair == expected.repair
+                    && actual.presented == expected.presented)
+            previous = b.drawn
         }
     }
 }

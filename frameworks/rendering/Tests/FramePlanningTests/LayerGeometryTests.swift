@@ -129,9 +129,6 @@ import Testing
             overlayUsableArea: UsableArea(x: 0, y: 0, w: 100, h: 100))
         #expect(Self.approxD(logicalToTargetPhysicalX(target, 10), 20), "logical-to-physical-x")
         #expect(Self.approxD(logicalToTargetPhysicalY(target, 15), 30), "logical-to-physical-y")
-        let pr = physicalDamageRectFromLogicalRect(
-            target, LogicalRect(x: 10, y: 20, width: 30, height: 40))
-        #expect(pr == PhysicalRect(x: 20, y: 40, width: 60, height: 80), "logical-rect-to-physical")
         #expect(logicalRectIntersectsTarget(target, 50, 50, 10, 10), "rect-intersects-target")
         #expect(!logicalRectIntersectsTarget(target, 500, 500, 10, 10), "rect-misses-target")
     }

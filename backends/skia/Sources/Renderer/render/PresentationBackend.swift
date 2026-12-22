@@ -69,6 +69,11 @@ package protocol PresentationBackend: AnyObject {
     /// Any submitted GPU use independently retains the target to completion.
     func discardAcquiredTarget(_ outputID: UInt64)
 
+    /// Whether an animation is sampled for the output's next frame, so the frame
+    /// is prepared though its revision was already shown. It presents only if
+    /// the sample changed something.
+    func samplesAnimation(_ outputID: UInt64) -> Bool
+
     /// Whether the backend needs `outputID` to present this pass even though the
     /// retained tree has no pending damage — e.g. the hardware cursor plane moved and
     /// its new position must reach a commit. The core folds this into its per-output
@@ -92,6 +97,7 @@ extension PresentationBackend {
     /// A backend with no outstanding reservation has nothing to undo.
     package func discardAcquiredTarget(_ outputID: UInt64) {}
 
+    package func samplesAnimation(_ outputID: UInt64) -> Bool { false }
     /// Default: no extra present demand. The DRM backend overrides this to force a
     /// present when the hardware cursor moved with no tree damage.
     package func wantsPresent(_ outputID: UInt64) -> Bool { false }

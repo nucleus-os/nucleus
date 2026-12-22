@@ -188,7 +188,7 @@ import Testing
             tree: tree,
             target: target,
             frame: FrameInfo(outputId: 1))
-        let snapshot = try #require(plan.layerSnapshots[LayerAppearance(layer: 7)])
+        let snapshot = try #require(plan.drawn[LayerAppearance(layer: 7)])
         let quad = try #require(
             plan.ops.compactMap {
                 if case .textureQuad(let quad) = $0 {
@@ -198,12 +198,8 @@ import Testing
             }.first)
 
         #expect(
-            snapshot.localizedContentDamage
-                == PhysicalRect(
-                    x: 30,
-                    y: 52,
-                    width: 20,
-                    height: 24))
+            snapshot.content
+                == .within(RegionRect(x: 30, y: 52, width: 20, height: 24)))
         #expect(
             quad.localPaintDamage
                 == RenderRect(

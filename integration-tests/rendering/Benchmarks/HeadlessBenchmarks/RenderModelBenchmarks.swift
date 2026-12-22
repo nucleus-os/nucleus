@@ -503,7 +503,7 @@ private func damageRegionWorkload(
                     height: 8)
             }
             let exact = Region(rectangles: rectangles)
-            let conservative = exact.conservative(maxRectangles: 8)
+            let conservative = exact.bounded(to: 8)
             var failedCoverage: UInt64 = 0
             for rectangle in rectangles where !conservative.contains(rectangle) {
                 failedCoverage &+= 1

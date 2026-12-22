@@ -40,7 +40,7 @@ extension Result where Success == Void {
             n1?.damage.flags.content == true && n1?.damage.flags.structure == true, "created-damage"
         )
 
-        // --- created on existing node: bounds change bumps revision + damage ---
+        // --- created on existing node: bounds change damages ---
         var t2 = Transaction(contextId: ctx)
         var c2 = LayerCreated(nodeId: 1, kind: .container)
         c2.bounds = Bounds(w: 200, h: 80)  // changed
@@ -49,7 +49,6 @@ extension Result where Success == Void {
         TransactionApplier.apply(t2, to: &tree)
         let n1b = tree.get(1)
         #expect(n1b?.model.properties.bounds == Bounds(w: 200, h: 80), "recreate-bounds")
-        #expect(n1b?.model.visualRevision == 1, "recreate-revision-bump")
         #expect(n1b?.model.content == .paint(PaintContentHandle(raw: 7)), "recreate-keeps-content")
         #expect(n1b?.damage.flags.backingReallocate == true, "recreate-backing-realloc")
 
@@ -115,11 +114,9 @@ extension Result where Success == Void {
                 transform: .identity))
         pu8.bounds = Bounds(w: 300, h: 120)
         t8.propertyUpdates.append(pu8)
-        let revBefore = tree.get(1)!.model.visualRevision
         TransactionApplier.apply(t8, to: &tree)
         let clip = tree.get(1)!.model.properties.clip
         #expect(clip != nil && clip!.rect.2 == 300 && clip!.rect.3 == 120, "pu-bounds-resizes-clip")
-        #expect(tree.get(1)!.model.visualRevision == revBefore + 1, "pu-bounds-revision")
 
         // clip clear via double-optional .some(nil).
         var t9 = Transaction(contextId: ctx)
@@ -161,14 +158,16 @@ extension Result where Success == Void {
             tree.get(1)?.model.visualStyle?.borderTop
                 == BorderEdge(width: 2, color: .init(0.2, 0.4, 0.6, 0.8)))
 
-        // re-setting the identical style is suppressed (no revision bump).
-        let revBeforeNoop = tree.get(1)!.model.visualRevision
+        // re-setting the identical style changes nothing.
+        let beforeNoop = tree.get(1)!
         var t11 = Transaction(contextId: ctx)
         var pu11 = LayerPropertyUpdate(nodeId: 1)
         pu11.visualStyle = .set(tree.get(1)!.model.visualStyle!)
         t11.propertyUpdates.append(pu11)
         TransactionApplier.apply(t11, to: &tree)
-        #expect(tree.get(1)!.model.visualRevision == revBeforeNoop, "pu-style-noop-suppressed")
+        #expect(
+            tree.get(1)!.model == beforeNoop.model && tree.get(1)!.damage == beforeNoop.damage,
+            "pu-style-noop-suppressed")
 
         // shadow on a styleless layer creates a default style.
         var tree2 = LayerTree()
@@ -191,7 +190,7 @@ extension Result where Success == Void {
             tree2.get(50)?.model.content == .external(ClientSurfaceID(raw: 9))
                 && tree2.get(50)?.presentation.content == .external(ClientSurfaceID(raw: 9)),
             "pu-content-mirror")
-        let revAfterContent = tree2.get(50)!.model.visualRevision
+        let modelAfterContent = tree2.get(50)!.model
         // The same surface again changes nothing; with content damage it is
         // a new frame of the surface, damaged there.
         var presented = tree2.get(50)!
@@ -210,7 +209,7 @@ extension Result where Success == Void {
         t14.propertyUpdates.append(pu14)
         TransactionApplier.apply(t14, to: &tree2)
         #expect(
-            tree2.get(50)!.model.visualRevision == revAfterContent, "pu-content-same-keeps-model")
+            tree2.get(50)!.model == modelAfterContent, "pu-content-same-keeps-model")
         #expect(
             tree2.get(50)!.damage
                 == DamageState(

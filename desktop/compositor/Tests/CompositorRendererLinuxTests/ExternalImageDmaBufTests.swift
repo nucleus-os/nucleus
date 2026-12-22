@@ -500,10 +500,10 @@ private final class CopyLog {
         try requireTrue(core.copyShownFrame(3, request, completion: dropped.receive), "no copy")
         core.cancelFrameCopy(3)
         // Nothing else reaches that output until it answers; the other one
-        // draws both changes, within the box around them.
+        // draws both changes and nothing between them.
         try paint(3, green)
         #expect(render(1)?.outcome == .blocked)
-        #expect(render(2)?.telemetry?.damagePixelCount == 48 * 48)
+        #expect(render(2)?.telemetry?.damagePixelCount == 16 * 16 + 8 * 8)
         core.pollCaptureWork()
         #expect(!drawn.isDone && !shown.isDone)
         #expect(core.shownFrame(outputID: 1) == 1)

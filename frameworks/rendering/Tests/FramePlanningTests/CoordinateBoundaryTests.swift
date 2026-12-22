@@ -1,5 +1,6 @@
 import NucleusPresentation
 import NucleusWindowing
+import RenderModel
 import Testing
 
 @testable import FramePlanning
@@ -56,38 +57,13 @@ struct CoordinateBoundaryTests {
         #expect(rect.maxY == Int64(Int32.min) + Int64(UInt32.max))
     }
 
-    @Test func damageCoverageAndOverlapRemainTotalAtIntegerExtremes() throws {
-        let full = PhysicalRect(
-            x: 0,
-            y: 0,
-            width: .max,
-            height: .max)
-        #expect(damageBoundsCoverTarget(full, .max, .max))
-
-        let crossing = PhysicalRect(
-            x: Int32.max - 1,
-            y: Int32.max - 1,
-            width: 10,
-            height: 10)
-        let inner = PhysicalRect(
-            x: .max,
-            y: .max,
-            width: 1,
-            height: 1)
-        #expect(regionOverlapsRect([inner], crossing))
-
-        let clamped = try #require(
-            clampDamageRectToTarget(
-                PhysicalRect(
-                    x: .max,
-                    y: .max,
-                    width: .max,
-                    height: .max),
-                .max,
-                .max))
-        #expect(clamped.x == .max)
-        #expect(clamped.y == .max)
-        #expect(clamped.width == UInt32(Int32.max) + 1)
-        #expect(clamped.height == UInt32(Int32.max) + 1)
+    @Test func regionsRemainTotalAtIntegerExtremes() {
+        let corner = RegionRect(x: .max - 1, y: .max - 1, width: 10, height: 10)
+        let inner = RegionRect(x: .max, y: .max, width: 1, height: 1)
+        #expect(corner.intersection(inner) == inner)
+        let far = RegionRect(x: .min, y: .min, width: 1, height: 1)
+        #expect(far.union(inner).x == .min)
+        #expect(far.union(inner).width == .max)
+        #expect(far.intersection(inner) == nil)
     }
 }

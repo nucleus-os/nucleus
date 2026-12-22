@@ -265,7 +265,7 @@ extension RenderCore {
         telemetry.shadowMaterialCount = UInt64(summary.shadowMaterials.count)
         telemetry.backdropBlurRegionCount = UInt64(summary.backdrops.count)
         telemetry.changedSurfaceCount = UInt64(commitAges.count)
-        telemetry.damageRectCount = UInt64(prepared.damage.rects.count)
+        telemetry.damageRectCount = UInt64(prepared.damage.repair.rectangleCount)
         telemetry.damagePixelCount = prepared.damagePixelCount
         telemetry.fullDamage = prepared.damage.full
         if let work = frameDriver?.takeProducerWorkStats() {
@@ -418,7 +418,8 @@ extension RenderCore {
             OutputPresentationLedger.shouldRenderOutput(
                 hasPendingDamage: invalidation.treeRevisionChanged,
                 forced: forced,
-                wantsPresent: backend.wantsPresent(outputID) || hasPendingFrameCopies(outputID),
+                wantsPresent: backend.wantsPresent(outputID) || backend.samplesAnimation(outputID)
+                    || hasPendingFrameCopies(outputID),
                 needsInitialFrame: outputsNeedingInitialFrame.contains(outputID))
         else { return report(.unchanged) }
         // Direct scanout: if a fullscreen client buffer can go straight onto the

@@ -173,7 +173,7 @@ public func submitFrame() -> Int32 {
         return nil
     }
     precondition(order == [1, 2, 3])
-    let previous = first.layerSnapshots
+    let previous = first.drawn
     // Keep the first frame alive while two publications pass its reader.
     for i in 1...2 {
         var tx = Transaction(contextId: compositorContextId)

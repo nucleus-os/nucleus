@@ -61,7 +61,7 @@ struct CompositionHistory: Sendable {
     /// Whether every pixel is of the frame `layers` describes.
     var isIntact = false
     /// The layers of the frame accepted last; nil before the first.
-    var layers: [LayerAppearance: LayerFrameSnapshot]?
+    var layers: [LayerAppearance: DrawnAppearance]?
 
     /// Whether a frame of this size and range can repair the composition
     /// instead of drawing all of it.
@@ -161,11 +161,11 @@ package struct PreparedFrame: Sendable {
     }
 
     /// Whether the output already shows exactly what the frame draws.
-    var drawsNothingNew: Bool { !damage.full && damage.bounds == nil }
+    var drawsNothingNew: Bool { !damage.full && damage.presented.isEmpty }
 
-    /// The pixels of the rectangle recording redraws.
+    /// The pixels recording composes again.
     var damagePixelCount: UInt64 {
-        damage.bounds.map { UInt64($0.width) * UInt64($0.height) } ?? 0
+        damage.repair.rectangles.reduce(0) { $0 + UInt64($1.width) * UInt64($1.height) }
     }
 
     /// The accumulator clears to opaque black. Source-over, including

@@ -16,6 +16,8 @@ package struct RedrawReasons: OptionSet, Sendable, Equatable {
     /// Work due at a time, such as a layout transaction's timeout.
     package static let timer = Self(rawValue: 1 << 8)
     package static let frameCallback = Self(rawValue: 1 << 9)
+    /// A scene revision the output has not shown.
+    package static let scene = Self(rawValue: 1 << 10)
 }
 
 /// Names one frame a clock asked its backend for. The desktop issues each
@@ -155,6 +157,8 @@ package struct PresentationClock: Sendable {
     private var requestedNs: UInt64?
     /// When the last frame that committed nothing was composed.
     private var lastUnchangedNs: UInt64?
+    /// The presentation that frame aimed at.
+    private var lastUnchangedTargetNs: UInt64?
     /// The earliest time a timer wants a frame composed at or after.
     package private(set) var timerNs: UInt64?
     /// The armed frame: the presentation it aims at and when to compose it.
@@ -420,6 +424,7 @@ package struct PresentationClock: Sendable {
         composing = nil
         acknowledgedRevision = revision
         lastUnchangedNs = unchanged.latchNs
+        lastUnchangedTargetNs = unchanged.targetNs
         arm(nowNs: nowNs)
         return true
     }
@@ -633,6 +638,12 @@ package struct PresentationClock: Sendable {
         }
         var next = schedule(
             composingNoEarlierThan: notBefore, ready: !demand.isEmpty && !copiesOnly)
+        // An animation shows what its presentation time gives. One that changed
+        // nothing for a presentation has nothing more for it.
+        if demand == .animation, let settled = lastUnchangedTargetNs, next.targetNs <= settled {
+            next.targetNs = settled &+ refreshNs
+            next.tickNs = max(notBefore, next.targetNs - min(next.targetNs, leadNs))
+        }
         if copiesOnly {
             // Nothing to latch and no vblank to catch: compose now, at the
             // output's pace when the last frame also presented nothing.

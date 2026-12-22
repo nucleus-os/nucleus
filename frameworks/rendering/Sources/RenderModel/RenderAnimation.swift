@@ -1103,8 +1103,6 @@ extension Layer {
             var vs = model.visualStyle ?? VisualStyle(cornerRadii: (r, r, r, r))
             vs.cornerRadii = (r, r, r, r)
             model.visualStyle = vs
-            model.visualRevision &+= 1
-            model.compositeRevision &+= 1
         case .transformScaleX, .transformScaleY, .transformScaleZ,
             .transformRotationX, .transformRotationY, .transformRotationZ,
             .transformTranslationX, .transformTranslationY, .transformTranslationZ:

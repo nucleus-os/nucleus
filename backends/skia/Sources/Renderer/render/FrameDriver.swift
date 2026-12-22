@@ -105,7 +105,7 @@ func elapsedNanoseconds(
     let backdropDraws: Int
     var timings: RenderFrameTimings
     fileprivate let outputID: UInt64
-    fileprivate let layers: [LayerAppearance: LayerFrameSnapshot]
+    fileprivate let layers: [LayerAppearance: DrawnAppearance]
     fileprivate let finalPassTarget: FinalPassHistory.Target?
 }
 
@@ -136,8 +136,8 @@ func elapsedNanoseconds(
     /// The outputs whose accumulators were drawn into since the last
     /// recording was settled.
     private var unsubmittedAccumulators: Set<UInt64> = []
-    private var previousLayerSnapshots: [UInt64: [LayerAppearance: LayerFrameSnapshot]] = [:]
-    private var submittedLayerSnapshots: [UInt64: [LayerAppearance: LayerFrameSnapshot]] = [:]
+    private var previousLayerSnapshots: [UInt64: [LayerAppearance: DrawnAppearance]] = [:]
+    private var submittedLayerSnapshots: [UInt64: [LayerAppearance: DrawnAppearance]] = [:]
     /// Owns CPU decode, Graphite upload, resident images, dependency versions,
     /// and the exact outputs waiting on each resource.
     let imageResources: ImageResourceManager
@@ -378,7 +378,7 @@ func elapsedNanoseconds(
     /// Take `frame`, which draws nothing new, as its output's presented
     /// frame: the next frame's damage compares against its layers.
     func adoptUnchangedFrame(_ frame: PreparedFrame) {
-        previousLayerSnapshots[frame.outputID] = frame.plan.layerSnapshots
+        previousLayerSnapshots[frame.outputID] = frame.plan.drawn
         noteHistoryChange(frame.outputID)
     }
 
@@ -550,9 +550,10 @@ func elapsedNanoseconds(
         timings.damageNs = frame.damageNs
         timings.resourceSummaryNs = plan.resourceSummaryConstructionNs
 
-        let summary = plan.resourceSummary
-        // Resolve the complete summary before drawing. Ordered unique
-        // references guarantee that missing resources are attempted only once.
+        // Resolve what the repair draws, all of it before drawing. Ordered
+        // unique references guarantee that missing resources are attempted
+        // only once.
+        let summary = damage.full ? plan.resourceSummary : plan.resources(in: damage.repair)
         let (resolved, resolvedShadows) = unsafe resolveTextures(
             summary, content: frame.content, target: target, resolver: resolver)
         timings.resolveNs = elapsedNanoseconds(phaseStart, clock.now)
@@ -576,9 +577,19 @@ func elapsedNanoseconds(
         let contributions = plan.contributions.compactMap { view -> FrameContribution? in
             let reference = PlanTextureReference(
                 role: .content, handle: PlanTextureHandle(raw: view.clientSurfaceID))
-            guard unsafe resolved[reference] != nil else { return nil }
+            if unsafe resolved[reference] != nil,
+                damage.full
+                    || PlanRect(
+                        x: view.destination.x, y: view.destination.y, w: view.destination.w,
+                        h: view.destination.h
+                    ).outwardRect.map({ Region($0).intersection(damage.repair).isEmpty }) == false
+            {
+                return view
+            }
+            // The composition still shows what an earlier frame drew of it.
+            guard unsafe resolver.texture(for: reference) != nil else { return nil }
             var result = view
-            if frame.drawsNothingNew { result.path = .retained }
+            result.path = .retained
             return result
         }
         // Only the ordered resource set needs deduplication. Each
@@ -601,17 +612,11 @@ func elapsedNanoseconds(
         let presented: Bool
         let repair = finalPassTarget?.begin(
             pipeline: frame.colorPipeline,
-            damage: damage.full
-                ? nil
-                : damage.bounds.map {
-                    Region(
-                        RegionRect(
-                            x: $0.x, y: $0.y, width: Int32($0.width), height: Int32($0.height)))
-                } ?? Region())
+            damage: damage.full ? nil : damage.presented)
         if let colorPipeline = frame.colorPipeline {
             if Trace.enabled {
                 let pixels =
-                    repair.map { UInt64($0.width) * UInt64($0.height) }
+                    repair?.rectangles.reduce(0) { $0 + UInt64($1.width) * UInt64($1.height) }
                     ?? UInt64(target.pixelSize.width) * UInt64(target.pixelSize.height)
                 Trace.plot("swift.nucleus.renderer.final_pass_pixels", pixels)
             }
@@ -658,10 +663,8 @@ func elapsedNanoseconds(
             let changed: [FrameCopyRegion]? =
                 damage.full
                 ? nil
-                : damage.rects.map {
-                    FrameCopyRegion(
-                        x: $0.x, y: $0.y, width: Int32(clamping: $0.width),
-                        height: Int32(clamping: $0.height))
+                : damage.presented.rectangles.map {
+                    FrameCopyRegion(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
                 }
             unsafe copying(accumulator.snapshotImage(), changed)
         }
@@ -680,7 +683,7 @@ func elapsedNanoseconds(
             recording: recording, acquiredSurfaceIDs: acquiredSurfaceIDs,
             referencedSurfaceIDs: referencedSurfaceIDs, contributions: contributions,
             opsDrawn: drawn, backdropDraws: backdropDraws, timings: timings,
-            outputID: target.outputId, layers: plan.layerSnapshots,
+            outputID: target.outputId, layers: plan.drawn,
             finalPassTarget: finalPassTarget)
     }
 

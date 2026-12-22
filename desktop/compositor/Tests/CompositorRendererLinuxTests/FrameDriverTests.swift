@@ -134,40 +134,6 @@ extension FrameDriver {
         #expect(!ledger.needsResourceGeneration(5, outputID: 2))
     }
 
-    @Test func retainedDamageTracksOldAndNewPerOutputFootprints() {
-        let old = LayerFrameSnapshot(
-            rect: PhysicalRect(x: 10, y: 10, width: 20, height: 20),
-            visualSignature: 1, structural: false)
-        let moved = LayerFrameSnapshot(
-            rect: PhysicalRect(x: 30, y: 10, width: 20, height: 20),
-            visualSignature: 2, structural: false)
-
-        var initialPlan = FramePlan()
-        initialPlan.recordLayerSnapshot(7, old)
-        let initial = FrameDamage.plan(
-            plan: initialPlan, previous: nil, forceFull: false, width: 100, height: 100)
-        #expect(initial.full && initial.bounds == PhysicalRect(x: 0, y: 0, width: 100, height: 100))
-
-        let unchanged = FrameDamage.plan(
-            plan: initialPlan, previous: initialPlan.layerSnapshots, forceFull: false, width: 100,
-            height: 100)
-        #expect(!unchanged.full && unchanged.bounds == nil)
-
-        var movedPlan = FramePlan()
-        movedPlan.recordLayerSnapshot(7, moved)
-        let changed = FrameDamage.plan(
-            plan: movedPlan, previous: initialPlan.layerSnapshots, forceFull: false, width: 100,
-            height: 100)
-        #expect(!changed.full)
-        #expect(changed.bounds == PhysicalRect(x: 10, y: 10, width: 40, height: 20))
-
-        let otherOutput = FrameDamage.plan(
-            plan: initialPlan, previous: initialPlan.layerSnapshots, forceFull: false, width: 200,
-            height: 100)
-        #expect(
-            otherOutput.bounds == nil, "another output's unchanged snapshot remains independent")
-    }
-
     @Test func acquireWaitsIncludeOnlyClientSurfacesSampledByThePlan() {
         var plan = FramePlan()
         plan.appendTextureQuad(
@@ -268,42 +234,6 @@ extension FrameDriver {
         #expect(resolver.paintImageCalls == [88, 99])
         let resolvedIsEmpty = unsafe resolved.isEmpty
         #expect(resolvedIsEmpty)
-    }
-
-    @Test
-    func backdropDamageUsesTheFinalResourceSummary() {
-        let old = LayerFrameSnapshot(
-            rect: PhysicalRect(x: 45, y: 45, width: 2, height: 2),
-            visualSignature: 1,
-            structural: false)
-        let changed = LayerFrameSnapshot(
-            rect: old.rect,
-            visualSignature: 2,
-            structural: false)
-        var plan = FramePlan()
-        plan.recordLayerSnapshot(1, changed)
-        plan.appendBackdropExecSpec(
-            ExecSpec(
-                layerId: 2,
-                groupId: 2,
-                region: PlanRect(x: 40, y: 40, w: 20, h: 20),
-                shape: .rect((0, 0, 20, 20)),
-                mask: .none))
-
-        let damage = FrameDamage.plan(
-            plan: plan,
-            previous: [LayerAppearance(layer: 1): old],
-            forceFull: false,
-            width: 100,
-            height: 100)
-
-        #expect(
-            damage.bounds
-                == PhysicalRect(
-                    x: 40,
-                    y: 40,
-                    width: 20,
-                    height: 20))
     }
 
     static func layer(

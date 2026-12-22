@@ -195,3 +195,10 @@ package final class WaylandRouterTestFixture {
     /// The backend's time, on `CLOCK_MONOTONIC`.
     package var nowNs: UInt64 { desktop.backend.nowNs }
 }
+
+/// A failed expectation prints what its operands hold. The fixture holds a
+/// whole compositor, which takes minutes to print and says nothing.
+extension WaylandRouterTestFixture: CustomStringConvertible, CustomReflectable {
+    nonisolated package var description: String { "the compositor fixture" }
+    nonisolated package var customMirror: Mirror { Mirror(self, children: [:]) }
+}

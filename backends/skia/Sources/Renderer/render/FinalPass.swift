@@ -1,8 +1,10 @@
 import SkiaGraphiteBridge
+internal import FramePlanning
 internal import RenderModel
 
 /// One fixed pool per output generation. An absent slot needs a full draw.
-/// Keep one bounding box per image, even if it stays reserved for many frames.
+/// Each image keeps what it lacks as a bounded region, however long it stays
+/// reserved.
 package final class FinalPassHistory {
     private var pipeline: OutputColorPipeline?
     private var pending: [ObjectIdentifier: Region] = [:]
@@ -15,7 +17,7 @@ package final class FinalPassHistory {
 
         /// Consume the old contents before recording. Only a successful
         /// submission makes the new contents reusable.
-        func begin(pipeline: OutputColorPipeline?, damage: Region?) -> RegionRect? {
+        func begin(pipeline: OutputColorPipeline?, damage: Region?) -> Region? {
             guard let pipeline else {
                 history.invalidate()
                 return nil
@@ -27,14 +29,15 @@ package final class FinalPassHistory {
             }
             if !damage.isEmpty {
                 for id in history.pending.keys {
-                    history.pending[id] = history.pending[id]?.union(damage).conservative(
-                        maxRectangles: 1)
+                    history.pending[id] = history.pending[id]?.union(damage).bounded(
+                        to: FrameDamage.maximumRectangles)
                 }
             }
             guard let repair = history.pending.removeValue(forKey: slot) else { return nil }
             // A forced present still needs a real render submission to
             // signal the display fence, even on an already current image.
-            return repair.bounds ?? RegionRect(x: 0, y: 0, width: 1, height: 1)
+            return repair.isEmpty
+                ? Region(RegionRect(x: 0, y: 0, width: 1, height: 1)) : repair
         }
 
         func submitted() {
@@ -109,7 +112,7 @@ package final class FinalPassHistory {
     /// stay aligned on partial repairs. A nil repair covers the entire target.
     func draw(
         _ source: nucleus.skia.Image, onto target: nucleus.skia.Surface,
-        outputID: UInt64, pipeline: OutputColorPipeline, repair: RegionRect? = nil
+        outputID: UInt64, pipeline: OutputColorPipeline, repair: Region? = nil
     ) -> Bool {
         guard unsafe target.isValid(), unsafe source.isValid(),
             let (parameters, tables) = prepared(outputID, pipeline)
@@ -140,20 +143,20 @@ package final class FinalPassHistory {
             ]
         let shader = unsafe effect.makeShaderWithChildren(uniforms.span, children)
         guard unsafe shader.isValid() else { return false }
-        var rect = nucleus.skia.RectF()
-        if let repair {
-            rect.x = Float(repair.x)
-            rect.y = Float(repair.y)
-            rect.width = Float(repair.width)
-            rect.height = Float(repair.height)
-        } else {
-            rect.width = Float(unsafe target.width())
-            rect.height = Float(unsafe target.height())
-        }
+        let areas =
+            unsafe repair?.rectangles
+            ?? [RegionRect(x: 0, y: 0, width: target.width(), height: target.height())]
         var paint = nucleus.skia.Paint()
         paint.alpha = 1
         paint.blend = nucleus.skia.BlendMode.src
-        unsafe canvas.drawShaderRect(rect, shader, paint)
+        for area in areas {
+            var rect = nucleus.skia.RectF()
+            rect.x = Float(area.x)
+            rect.y = Float(area.y)
+            rect.width = Float(area.width)
+            rect.height = Float(area.height)
+            unsafe canvas.drawShaderRect(rect, shader, paint)
+        }
         return true
     }
 

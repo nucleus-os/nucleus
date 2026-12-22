@@ -21,7 +21,7 @@ import Testing
         // ModelState defaults + reset clears content.
         var ms = ModelState()
         #expect(
-            ms.content == .none && ms.visualStyle == nil && ms.visualRevision == 0,
+            ms.content == .none && ms.visualStyle == nil,
             "model-state-default")
         ms.content = .paint(PaintContentHandle(raw: 4))
         ms.reset()

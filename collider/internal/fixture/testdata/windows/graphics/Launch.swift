@@ -194,7 +194,7 @@ private final class Panel: FrameResourceResolver {
     let loop = WindowLoop()
     private var outputs = OutputPresentationLedger()
     private var accumulator: OutputAccumulator?
-    private var previous: [LayerAppearance: LayerFrameSnapshot]?
+    private var previous: [LayerAppearance: DrawnAppearance]?
     private var upload: nucleus.skia.Image?
     private var imageLookups = 0
     private let selection = View()
@@ -561,7 +561,8 @@ private final class Panel: FrameResourceResolver {
             "Panel cache", index, "drawn", drawn, "repaint", stats.paintRepaint,
             "registered", registry.count, "partial", stats.paintPartialRepaint)
         let expected: [UInt64] = [8, 2, 1, 1, 2, 0, 1, 2]
-        guard drawn == plan.ops.count, backdrops == 0, registry.count == requests.count,
+        guard damage.full ? drawn == plan.ops.count : drawn <= plan.ops.count, backdrops == 0,
+            registry.count == requests.count,
             textures.count == registry.count,
             replacements == [0, 1, 1, 1, 2, 0, 1, 2][index],
             stats.paintRepaint == expected[index],
@@ -587,7 +588,7 @@ private final class Panel: FrameResourceResolver {
     func accept(_ index: Int) -> Bool {
         guard let planned, let recorded, index == (retired + pending.count) % widths.count
         else { return false }
-        previous = planned.plan.layerSnapshots
+        previous = planned.plan.drawn
         outputs.acknowledge(
             planned.binding, treeRevision: planned.revision,
             lockGeneration: 0, resourceGeneration: planned.resourceRevision)

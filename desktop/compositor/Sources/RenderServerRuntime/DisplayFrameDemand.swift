@@ -75,10 +75,10 @@ package final class DisplayFrameDemand {
             store.hasActiveAnimations || store.presentDirty
         else { return }
         for display in server.layout.displays
-        where display.clock.composing == nil
-            && (store.hasActiveAnimations || display.clock.acknowledgedRevision != store.revision)
-        {
-            display.requestRedraw(.animation)
+        where display.clock.composing == nil {
+            var reasons: RedrawReasons = store.hasActiveAnimations ? .animation : []
+            if display.clock.acknowledgedRevision != store.revision { reasons.insert(.scene) }
+            if !reasons.isEmpty { display.requestRedraw(reasons) }
         }
     }
 

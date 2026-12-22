@@ -1,181 +1,108 @@
+import RenderModel
 import Testing
 
 @testable import FramePlanning
 
 @Suite struct FrameDamageTests {
-    @Test func movingOnlyTheFirstViewOfOneLayerRepairsBothBounds() {
-        func frame(firstX: Int32) -> FramePlan {
-            var plan = FramePlan()
-            for x: Int32 in [firstX, 80] {
-                plan.recordLayerSnapshot(
-                    7,
-                    LayerFrameSnapshot(
-                        rect: PhysicalRect(x: x, y: 0, width: 10, height: 10),
-                        visualSignature: 3, structural: false))
-            }
-            return plan
-        }
-        let damage = FrameDamage.plan(
-            plan: frame(firstX: 20), previous: frame(firstX: 0).layerSnapshots,
-            forceFull: false, width: 100, height: 100)
-        #expect(damage.bounds == PhysicalRect(x: 0, y: 0, width: 30, height: 10))
+    private static func appearance(
+        _ rect: RegionRect, drawing: UInt64 = 1, composition: UInt64 = 1, order: Int = 0,
+        content: DrawnAppearance.ContentChange = .none
+    ) -> DrawnAppearance {
+        DrawnAppearance(
+            coverage: rect, drawing: drawing, composition: composition, order: order,
+            content: content)
     }
 
-    @Test func stableTextureHandleWithNewContentDamagesItsVisibleFootprint() {
-        let rect = PhysicalRect(x: 40, y: 30, width: 320, height: 180)
-        let previous = [
-            LayerAppearance(layer: 7): LayerFrameSnapshot(
-                rect: rect, visualSignature: 99,
-                structural: false, contentDamaged: false)
-        ]
-        var plan = FramePlan(FrameInfo())
-        plan.recordLayerSnapshot(
-            7,
-            LayerFrameSnapshot(
-                rect: rect, visualSignature: 99,
-                structural: false, contentDamaged: true))
+    private static func damage(
+        _ drawn: [DrawnAppearance], since previous: [DrawnAppearance]?,
+        cursor: [FrameCopyRegion] = [], backdrops: [BackdropDependency] = []
+    ) -> FrameDamage {
+        func keyed(_ list: [DrawnAppearance]) -> [LayerAppearance: DrawnAppearance] {
+            Dictionary(
+                uniqueKeysWithValues: list.enumerated().map {
+                    (LayerAppearance(layer: UInt64($0.offset)), $0.element)
+                })
+        }
+        return FrameDamage.plan(
+            drawn: keyed(drawn), previous: previous.map(keyed), backdrops: backdrops,
+            forceFull: false, width: 1920, height: 1080, cursorDamage: cursor)
+    }
 
-        let damage = FrameDamage.plan(
-            plan: plan, previous: previous,
-            forceFull: false, width: 1920, height: 1080)
+    private static let window = RegionRect(x: 40, y: 30, width: 320, height: 180)
 
-        #expect(damage.rects == [rect])
-        #expect(damage.bounds == rect)
+    @Test func aTargetWithoutHistoryIsDrawnWhole() {
+        #expect(Self.damage([Self.appearance(Self.window)], since: nil).full)
+    }
+
+    @Test func anUnchangedAppearanceIsLeftAlone() {
+        // The content change belonged to the frame before.
+        let damage = Self.damage(
+            [Self.appearance(Self.window)], since: [Self.appearance(Self.window, content: .all)])
+        #expect(damage.repair.isEmpty && damage.presented.isEmpty && !damage.full)
+    }
+
+    @Test func aMoveRepairsWhereItWasAndWhereItIs() {
+        let old = RegionRect(x: 0, y: 0, width: 10, height: 10)
+        let new = RegionRect(x: 1900, y: 1060, width: 10, height: 10)
+        let damage = Self.damage(
+            [Self.appearance(new, drawing: 2, composition: 2)], since: [Self.appearance(old)])
+        // Opposite corners repair two corners, not everything between them.
+        #expect(damage.repair == Region(rectangles: [old, new]))
         #expect(!damage.full)
     }
 
-    @Test func clearedContentDamageDoesNotRedamageAnUnchangedLayer() {
-        let rect = PhysicalRect(x: 40, y: 30, width: 320, height: 180)
-        let previous = [
-            LayerAppearance(layer: 7): LayerFrameSnapshot(
-                rect: rect, visualSignature: 99,
-                structural: false, contentDamaged: true)
-        ]
-        var plan = FramePlan(FrameInfo())
-        plan.recordLayerSnapshot(
-            7,
-            LayerFrameSnapshot(
-                rect: rect, visualSignature: 99,
-                structural: false, contentDamaged: false))
-
-        let damage = FrameDamage.plan(
-            plan: plan, previous: previous,
-            forceFull: false, width: 1920, height: 1080)
-
-        #expect(damage.rects.isEmpty)
-        #expect(damage.bounds == nil)
-        #expect(!damage.full)
+    @Test func aStableSurfaceWithNewContentRepairsItsCoverage() {
+        let damage = Self.damage(
+            [Self.appearance(Self.window, content: .all)], since: [Self.appearance(Self.window)])
+        #expect(damage.repair == Region(Self.window))
     }
 
-    /// A frame that changed the tree's structure redraws everything once; the
-    /// frame after it, with nothing new, damages nothing.
-    @Test func aStructuralChangeDamagesOnlyTheFrameThatMadeIt() {
-        let background = PhysicalRect(x: 0, y: 0, width: 1920, height: 1080)
-        let window = PhysicalRect(x: 40, y: 30, width: 320, height: 180)
-        func plan(structural: Bool) -> FramePlan {
-            var plan = FramePlan(FrameInfo())
-            plan.recordLayerSnapshot(
-                1, LayerFrameSnapshot(rect: background, visualSignature: 1, structural: structural))
-            plan.recordLayerSnapshot(
-                7, LayerFrameSnapshot(rect: window, visualSignature: 99, structural: structural))
-            return plan
-        }
-        let structuralFrame = plan(structural: true)
-        let previous = [
-            LayerAppearance(layer: 1): LayerFrameSnapshot(
-                rect: background, visualSignature: 1, structural: false)
-        ]
+    @Test func aLocalContentChangeRepairsOnlyItsArea() {
+        let area = RegionRect(x: 80, y: 60, width: 24, height: 18)
         #expect(
-            FrameDamage.plan(
-                plan: structuralFrame, previous: previous,
-                forceFull: false, width: 1920, height: 1080
-            ).full)
-
-        let after = FrameDamage.plan(
-            plan: plan(structural: false), previous: structuralFrame.layerSnapshots,
-            forceFull: false, width: 1920, height: 1080)
-        #expect(after.rects.isEmpty)
-        #expect(after.bounds == nil)
-        #expect(!after.full)
+            Self.damage(
+                [Self.appearance(Self.window, drawing: 2, content: .within(area))],
+                since: [Self.appearance(Self.window)]
+            ).repair == Region(area))
+        // Not when the layer is also drawn differently.
+        #expect(
+            Self.damage(
+                [Self.appearance(Self.window, drawing: 2, composition: 2, content: .within(area))],
+                since: [Self.appearance(Self.window)]
+            ).repair == Region(Self.window))
     }
 
-    @Test func localizedPaintChangeDamagesOnlyItsProjectedRegion() {
-        let footprint = PhysicalRect(
-            x: 40,
-            y: 30,
-            width: 320,
-            height: 180)
-        let local = PhysicalRect(
-            x: 80,
-            y: 60,
-            width: 24,
-            height: 18)
-        let previous = [
-            LayerAppearance(layer: 7): LayerFrameSnapshot(
-                rect: footprint,
-                visualSignature: 100,
-                compositeSignature: 55,
-                structural: false)
-        ]
-        var plan = FramePlan()
-        plan.recordLayerSnapshot(
-            7,
-            LayerFrameSnapshot(
-                rect: footprint,
-                visualSignature: 101,
-                compositeSignature: 55,
-                structural: false,
-                contentDamaged: true,
-                localizedContentDamage: local))
-
-        let damage = FrameDamage.plan(
-            plan: plan,
-            previous: previous,
-            forceFull: false,
-            width: 1920,
-            height: 1080)
-
-        #expect(damage.rects == [local])
-        #expect(damage.bounds == local)
-        #expect(!damage.full)
+    /// Only the one that moved over the others is drawn again.
+    @Test func aReorderRepairsWhatMoved() {
+        let rects = (0..<4).map { RegionRect(x: Int32($0) * 5, y: 0, width: 20, height: 20) }
+        let before = rects.enumerated().map { Self.appearance($0.element, order: $0.offset) }
+        var after = before
+        for (index, order) in [3, 0, 1, 2].enumerated() { after[index].order = order }
+        #expect(Self.damage(after, since: before).repair == Region(rects[0]))
     }
 
-    @Test func simultaneousCompositeChangePromotesLocalPaintDamageToFullBounds() {
-        let footprint = PhysicalRect(
-            x: 40,
-            y: 30,
-            width: 320,
-            height: 180)
-        let previous = [
-            LayerAppearance(layer: 7): LayerFrameSnapshot(
-                rect: footprint,
-                visualSignature: 100,
-                compositeSignature: 55,
-                structural: false)
-        ]
-        var plan = FramePlan()
-        plan.recordLayerSnapshot(
-            7,
-            LayerFrameSnapshot(
-                rect: footprint,
-                visualSignature: 101,
-                compositeSignature: 56,
-                structural: false,
-                contentDamaged: true,
-                localizedContentDamage: PhysicalRect(
-                    x: 80,
-                    y: 60,
-                    width: 24,
-                    height: 18)))
+    /// The cursor is over the composition, which it leaves alone: drawing the
+    /// blur again there would read pixels that already hold the finished frame.
+    @Test func aCursorOverABackdropRepairsNothingUnderIt() {
+        let cursor = FrameCopyRegion(x: 50, y: 50, width: 24, height: 24)
+        let blur = BackdropDependency(
+            operation: 0, sampleRegion: PlanRect(x: 40, y: 40, w: 200, h: 200))
+        let damage = Self.damage([], since: [], cursor: [cursor], backdrops: [blur])
+        #expect(damage.repair.isEmpty)
+        #expect(damage.presented == Region(RegionRect(x: 50, y: 50, width: 24, height: 24)))
+    }
 
-        let damage = FrameDamage.plan(
-            plan: plan,
-            previous: previous,
-            forceFull: false,
-            width: 1920,
-            height: 1080)
-
-        #expect(damage.rects == [footprint])
-        #expect(damage.bounds == footprint)
+    @Test func scatteredChangesStayBoundedAndCovered() {
+        let rects = (0..<200).map {
+            RegionRect(x: Int32($0 * 37 % 1900), y: Int32($0 * 53 % 1060), width: 9, height: 9)
+        }
+        let damage = Self.damage(rects.map { Self.appearance($0) }, since: [])
+        #expect(damage.repair.rectangleCount <= FrameDamage.maximumRectangles)
+        #expect(rects.allSatisfy(damage.repair.contains))
+        for (index, rect) in damage.repair.rectangles.enumerated() {
+            for other in damage.repair.rectangles.dropFirst(index + 1) {
+                #expect(rect.intersection(other) == nil, "a pixel would be drawn twice")
+            }
+        }
     }
 }

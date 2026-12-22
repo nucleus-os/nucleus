@@ -92,6 +92,19 @@ struct LinuxHostPresentationTests {
         try expectCleanExit(app, transcript)
     }
 
+    /// An animation whose steps draw nothing new keeps its frames coming
+    /// while the application's own actor is held.
+    @Test func gpuDRM_anUnchangedAnimationKeepsTickingWithoutTheUI() throws {
+        let app = try LaunchedApp(
+            test: self, executable: "WindowClientReleaseFixture",
+            environment: ["NUCLEUS_RENDER_ROLE=still"])
+        app.run(until: { app.exitStatus != nil }) { app.serve() }
+        let transcript = app.finish()
+        let passed = transcript.contains("render gate passed")
+        #expect(passed, "\(transcript)")
+        try expectCleanExit(app, transcript)
+    }
+
     private func checkListNavigation(_ app: LaunchedApp) {
         guard
             let window = app.fixture.desktop.server.windows.windows.first(where: {

@@ -368,9 +368,10 @@ private final class RenderOwner {
             observe?(.retiring(publication.scene.revision))
             return
         }
-        if frame.retained { return }
         settle(publication.scene.revision)
-        if frame.ticking {
+        // A step of an animation can round to the pixels already shown. The
+        // next one still needs a tick, which a held UI cannot ask for.
+        if frame.ticking || sample != nil {
             do {
                 try presenter.frameClock.commit(
                     frame.state, use: nil, target: frame.target,
@@ -383,7 +384,7 @@ private final class RenderOwner {
                 return
             } catch { mailbox.uiWake.signalRenderWork() }
         }
-        mailbox.report(.idle(id))
+        if !frame.retained { mailbox.report(.idle(id)) }
     }
 }
 #endif

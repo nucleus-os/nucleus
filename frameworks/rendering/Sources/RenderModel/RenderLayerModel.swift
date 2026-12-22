@@ -126,24 +126,15 @@ package struct ModelState: Equatable, Sendable {
     package var visualStyle: VisualStyle?
     /// `none` for pure structural layers; otherwise paint/external/snapshot.
     package var content: LayerContent = .none
-    package var visualRevision: UInt64 = 0
-    /// Revision of visual state excluding the sampled content identity. This
-    /// lets output damage distinguish a localized paint replacement from a
-    /// simultaneous geometry/style change that requires old-and-new footprints.
-    package var compositeRevision: UInt64 = 0
 
     package init(
         properties: ModelProperties = ModelProperties(),
         visualStyle: VisualStyle? = nil,
-        content: LayerContent = .none,
-        visualRevision: UInt64 = 0,
-        compositeRevision: UInt64 = 0
+        content: LayerContent = .none
     ) {
         self.properties = properties
         self.visualStyle = visualStyle
         self.content = content
-        self.visualRevision = visualRevision
-        self.compositeRevision = compositeRevision
     }
 
     /// Releases content back to `none`. Mirrors `ModelState.deinit` (value-type

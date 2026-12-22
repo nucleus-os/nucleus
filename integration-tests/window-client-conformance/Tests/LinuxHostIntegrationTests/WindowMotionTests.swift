@@ -27,7 +27,10 @@ struct WindowMotionTests {
 
     /// A fixture with one 1920×1080 output and one shm window that opened,
     /// presented 400×300, and settled.
-    private struct Scene {
+    private struct Scene: CustomReflectable {
+        /// A failed expectation prints the scene's name, not its windows.
+        nonisolated var customMirror: Mirror { Mirror(self, children: [:]) }
+
         let fixture: WaylandRouterTestFixture
         let client: ShmClient
         let window: Window
@@ -81,6 +84,18 @@ struct WindowMotionTests {
         scene.client.pump(scene.fixture)
     }
 
+    /// Present the motion's frames until the window shows away from `x`,
+    /// where it starts. Its first step draws what the output already shows,
+    /// so the frame before the first submitted one may submit nothing.
+    private func startMoving(_ scene: Scene, from x: Double) throws -> Double {
+        var shown = x
+        for _ in 0..<3 where shown == x {
+            scene.fixture.presentFrame()
+            shown = try #require(author(scene).presentedFrame(surfaceID: scene.surfaceID)).x
+        }
+        return shown
+    }
+
     private func tile(_ scene: Scene, _ tile: Tile) {
         scene.fixture.desktop.wayland.executeDeferredAction(
             kind: Self.tileAction, value: tile.rawValue)
@@ -121,14 +136,12 @@ struct WindowMotionTests {
         #expect(!author(scene).isAnimating(surfaceID: scene.surfaceID))
 
         tile(scene, .topRight)
-        #expect(scene.fixture.presentFrame())
+        let shown = try startMoving(scene, from: 0)
+        #expect(shown > 0 && shown < 960, "shows at x \(shown) mid-motion")
         #expect(scene.window.frame.x == 960)
         #expect(scene.window.frame.width == left.width && scene.window.frame.height == left.height)
         #expect(author(scene).isAnimating(surfaceID: scene.surfaceID))
         #expect(liveSnapshots(scene) == 0, "a move takes no snapshot")
-        #expect(scene.fixture.presentFrame())
-        let shown = try #require(author(scene).presentedFrame(surfaceID: scene.surfaceID))
-        #expect(shown.x > 0 && shown.x < 960, "shows at x \(shown.x) mid-motion")
 
         // Motion keeps submitting without another client commit.
         var frames = 0
@@ -363,7 +376,8 @@ struct WindowMotionTests {
         try answer(scene)
         settle(scene)
         tile(scene, .topRight)
-        for _ in 0..<4 { #expect(scene.fixture.presentFrame()) }
+        _ = try startMoving(scene, from: 0)
+        for _ in 0..<2 { #expect(scene.fixture.presentFrame()) }
         let shown = try #require(author(scene).presentedFrame(surfaceID: scene.surfaceID))
         #expect(shown.x > 0 && shown.x < 960)
 

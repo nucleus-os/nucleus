@@ -10,7 +10,7 @@ var frameworkModules = []Module{
 	{Name: "NucleusTypography", Domain: "model", Kind: Library, Public: true, Path: "frameworks/typography/Sources/NucleusTypography", Imports: Imports("NucleusTextMetrics", "NucleusGeometry", "NucleusGraphics")},
 	{Name: "DmaBufLayout", Domain: "model", Kind: Library, Path: "frameworks/rendering/Sources/DmaBufLayout", Targets: []Platform{Linux}},
 	{Name: "FramePlanning", Domain: "model", Kind: Library, Path: "frameworks/rendering/Sources/FramePlanning", Imports: Imports("RenderModel", "NucleusGeometry", "NucleusGraphics", "NucleusPresentation", "NucleusWindowing")},
-	{Name: "FramePlanningTests", Domain: "validation", Kind: TestSuite, Path: "frameworks/rendering/Tests/FramePlanningTests", Imports: Imports("FramePlanning", "RenderModel", "NucleusComposition", "NucleusPresentation", "NucleusWindowing")},
+	{Name: "FramePlanningTests", Domain: "validation", Kind: TestSuite, Path: "frameworks/rendering/Tests/FramePlanningTests", Imports: Imports("FramePlanning", "RenderModel", "NucleusComposition", "NucleusGraphics", "NucleusPresentation", "NucleusWindowing")},
 	{Name: "NucleusAnimation", Domain: "model", Kind: Library, Public: true, Path: "frameworks/animation/Sources/NucleusAnimation"},
 	{Name: "NucleusApplicationEvents", Domain: "model", Kind: Library, Public: true, Path: "frameworks/input/Sources/NucleusApplicationEvents", Imports: Imports("NucleusGeometry", "NucleusInput", "NucleusWindowing")},
 	{Name: "NucleusComposition", Domain: "model", Kind: Library, Public: true, Path: "frameworks/composition/Sources/NucleusComposition", Imports: Imports("NucleusGraphics")},

@@ -1,7 +1,7 @@
 # Rendering pipeline
 
 Status: active. Phases 1 and 2 are complete and Phase 3 is
-next. The owners this plan builds on are in
+in progress. The owners this plan builds on are in
 place: scene publications are immutable, the compositor's renderer and
 each display device run on threads of their own, applications present off
 their UI thread, client buffers keep their imports and windows survive a
@@ -286,10 +286,17 @@ session tests pass.
 
 Delivers "visits what changed" in item 2 of the invariant.
 
-Planning now projects every compiled record before culling, resources
-resolve before damage is known, and composition clips to one bounding
-rectangle. Replace the union of layer snapshots with a per-target record
-of changed coverage.
+In progress. The compositor's own composition repairs disjoint regions:
+damage compares what each layer draws, repeats through backdrops until
+none is left half repaired, and selects the resources to resolve and the
+passes to replay. The cursor is damage of the presented image only. Each
+warm destination keeps its missing region through color conversion.
+[Randomized scenes](../../desktop/compositor/Tests/CompositorRendererLinuxTests/RepairPixelTests.swift)
+match a complete redraw. A frame that changes no pixel presents nothing,
+and an animation then moves on to the next refresh. Open: the
+application presenter's damage, client buffer damage, the copy into a
+display without a GPU, capture, `FB_DAMAGE_CLIPS`, the policy comparison
+and the measured gate.
 
 - Project old and new footprints with clips, antialiasing and filter
   outsets. After a reorder revisit only overlapping ranges whose order

@@ -7,8 +7,6 @@ internal import NucleusGraphics
 struct CompiledLayer {
     let local: ResolvedLayerGeometry?
     let translates: Bool
-    let visual: SceneHasher
-    let composite: SceneHasher
     let scroll: Point2D
     let group: UInt64?
 
@@ -19,9 +17,6 @@ struct CompiledLayer {
             local = nil
         }
         translates = layer.composedTransform().isTranslation
-        visual = localSignature(layer, revision: layer.model.visualRevision, includesContent: true)
-        composite = localSignature(
-            layer, revision: layer.model.compositeRevision, includesContent: false)
         scroll = layer.effectiveScrollOffset()
         group = layer.backdropAttachment.map { $0.groupId == 0 ? layer.id : $0.groupId }
     }

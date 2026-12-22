@@ -98,6 +98,65 @@ struct RenderResult {
         return (drawn, backdropDraws)
     }
 
+    /// Draw `ops` again inside `repair` alone, over `background`, leaving
+    /// every other pixel of `surface` as it is.
+    ///
+    /// Each operation finishes across the whole repair before the next
+    /// starts, so a backdrop finds its prefix complete. The repair holds all a
+    /// backdrop in it samples, so the backdrop itself needs no clip.
+    static func repair(
+        _ repair: Region, with ops: [PlanOp], onto surface: nucleus.skia.Surface,
+        background: nucleus.skia.Color,
+        resolveTexture: (PlanTextureReference) -> nucleus.skia.Image?,
+        resolveShadow: (UInt64) -> nucleus.skia.Image?
+    ) -> (drawn: Int, backdropDraws: Int) {
+        let canvas = unsafe surface.getCanvas()
+        func clipped(to rect: RegionRect, _ body: () -> Void) {
+            unsafe canvas.save()
+            unsafe canvas.clipRect(
+                rectF(
+                    PlanRect(
+                        x: Float(rect.x), y: Float(rect.y), w: Float(rect.width),
+                        h: Float(rect.height))), false)
+            body()
+            unsafe canvas.restore()
+        }
+        for rect in repair.rectangles { clipped(to: rect) { unsafe canvas.clear(background) } }
+        var drawn = 0
+        var backdropDraws = 0
+        for op in ops {
+            guard let footprint = op.footprint else { continue }
+            let reached = repair.rectangles.filter { $0.intersection(footprint) != nil }
+            if reached.isEmpty { continue }
+            if case .backdrop = op {
+                backdropDraws +=
+                    unsafe composite(
+                        ops: [op], onto: surface, resolveTexture: resolveTexture,
+                        resolveShadow: resolveShadow
+                    ).backdropDraws
+                continue
+            }
+            var count = 0
+            for rect in reached {
+                // Clipping an operation that ends inside changes nothing, and
+                // costs a state change.
+                if rect.intersection(footprint) == footprint {
+                    count = unsafe composite(
+                        op: op, onto: canvas, resolveTexture: resolveTexture,
+                        resolveShadow: resolveShadow)
+                } else {
+                    clipped(to: rect) {
+                        count = unsafe composite(
+                            op: op, onto: canvas, resolveTexture: resolveTexture,
+                            resolveShadow: resolveShadow)
+                    }
+                }
+            }
+            drawn += count
+        }
+        return (drawn, backdropDraws)
+    }
+
     /// Draw `image` stretched over `target`, replacing its pixels: the
     /// accumulator's present into an output's surface. Returns false if either
     /// side is unusable.

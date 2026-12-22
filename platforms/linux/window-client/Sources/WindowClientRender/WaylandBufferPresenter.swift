@@ -278,7 +278,7 @@ import WaylandProtocolTypes
 
     var defersGpuResourceRetirement: Bool { true }
     var sampling = false
-    func wantsPresent(_ outputID: UInt64) -> Bool { sampling && self.outputID == outputID }
+    func samplesAnimation(_ outputID: UInt64) -> Bool { sampling && self.outputID == outputID }
 
     func presentableOutputIDs() -> [UInt64] {
         failed ? [] : [outputID]

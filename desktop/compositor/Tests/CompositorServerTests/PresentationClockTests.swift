@@ -582,6 +582,27 @@ extension PresentationClock {
         #expect(clock.nextTickNs == later)
     }
 
+    /// An animation's first or last steps can round to the pixels already
+    /// shown. Its next frame aims at the next presentation: at the same one it
+    /// would draw the same step again. Whatever else arrives still makes the
+    /// first presentation it can.
+    @Test(arguments: [false, true])
+    func anAnimationThatChangedNothingMovesOnToTheNextPresentation(variable: Bool) throws {
+        var clock = Self.clock()
+        clock.setVariableRefresh(variable, nowNs: Self.flip)
+        clock.request(.animation, nowNs: Self.flip + 1_000_000)
+        let tick = try #require(clock.nextTickNs)
+        let aimed = clock.tick(nowNs: tick)
+        let target = try #require(aimed)
+        clock.unchanged(nowNs: tick)
+
+        clock.request(.animation, nowNs: tick)
+        #expect(clock.armed?.targetNs == target + Self.refresh)
+        #expect(clock.nextTickNs == target + Self.refresh - clock.leadNs)
+        clock.request(.scene, nowNs: tick)
+        #expect(clock.armed?.targetNs == target)
+    }
+
     @Test func suspensionHoldsDemandAndResumeRepaintsWithoutAGrid() {
         var clock = Self.clock()
         clock.request(.surfaceDamage, nowNs: Self.flip + 1_000_000)

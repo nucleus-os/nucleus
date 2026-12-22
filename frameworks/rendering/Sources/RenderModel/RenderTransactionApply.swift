@@ -473,10 +473,6 @@ package enum TransactionApplier: Sendable {
                 node.model.properties.clip = created.clip
                 node.model.properties.bounds = created.bounds
                 node.model.visualStyle = created.visualStyle
-                if boundsChanged {
-                    node.model.visualRevision &+= 1
-                    node.model.compositeRevision &+= 1
-                }
                 if case .none = initialContent {
                     // No content supplied; leave existing content untouched.
                 } else {
@@ -604,8 +600,6 @@ package enum TransactionApplier: Sendable {
             || node.presentation.backgroundEffectRegions
                 != priorBackgroundEffectRegions
         if compositeChanged {
-            node.model.visualRevision &+= 1
-            node.model.compositeRevision &+= 1
             node.damage.flags.property = true
         }
     }
@@ -699,7 +693,6 @@ package enum TransactionApplier: Sendable {
             if !handle.isNone {
                 node.model.content = .paint(handle)
                 node.presentation.content = .paint(handle)
-                node.model.visualRevision &+= 1
                 node.damage.markContent(localDamage)
             }
         case .external(let newId):
@@ -712,7 +705,6 @@ package enum TransactionApplier: Sendable {
             } else {
                 node.model.content = .external(newId)
                 node.presentation.content = .external(newId)
-                node.model.visualRevision &+= 1
                 node.damage.markContent(nil)
             }
         case .snapshot(let handle):
@@ -723,7 +715,6 @@ package enum TransactionApplier: Sendable {
             if !same {
                 node.model.content = .snapshot(handle)
                 node.presentation.content = .snapshot(handle)
-                node.model.visualRevision &+= 1
                 node.damage.markContent(nil)
             }
         case .none:
@@ -732,7 +723,6 @@ package enum TransactionApplier: Sendable {
             } else {
                 node.model.content = .none
                 node.presentation.content = .none
-                node.model.visualRevision &+= 1
             }
         case .unchanged:
             break

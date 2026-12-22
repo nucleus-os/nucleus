@@ -108,18 +108,23 @@ import VulkanC
                 let frame = min(index, 2)
                 let buffer = buffers[slot]
                 let target = history.target(for: buffer)
-                let damage = RegionRect(x: Int32(frame * 13), y: 7, width: 13, height: 35)
+                let damage = RegionRect(x: Int32(frame * 20), y: 7, width: 10, height: 35)
                 let repair = target.begin(
                     pipeline: pipeline, damage: index == 3 ? Region() : Region(damage))
                 if index == 3 {
-                    #expect(repair == RegionRect(x: 13, y: 7, width: 26, height: 35))
+                    #expect(
+                        repair
+                            == Region(rectangles: [
+                                RegionRect(x: 20, y: 7, width: 10, height: 35),
+                                RegionRect(x: 40, y: 7, width: 10, height: 35),
+                            ]))
                 } else {
                     #expect(repair == nil)
                 }
                 var halves = [UInt16]()
                 for y in 0..<64 {
                     for x in 0..<64 {
-                        let inside = x < (frame + 1) * 13 && (7..<42).contains(y)
+                        let inside = x < frame * 20 + 10 && x % 20 < 10 && (7..<42).contains(y)
                         let pixel: [Float16] = [
                             Float16(x) / 64, Float16(y) / 64, inside ? 1 : 0, 1,
                         ]

@@ -17,11 +17,23 @@ private final class Barriers: Sendable {
     let progress = DispatchSemaphore(value: 0)
     let commits = Lock<[UInt64]>([])
     let owner = Lock<pthread_t?>(nil)
+    /// Count the frames drawn and hold none of them.
+    let still: Bool
+
+    init(still: Bool) { self.still = still }
 
     func observe(_ event: WindowRenderMilestone) {
         owner.withLock { thread in
             if thread == nil { thread = pthread_self() }
             precondition(thread == pthread_self())
+        }
+        if still {
+            switch event {
+            case .committed(let revision): commits.withLock { $0.append(revision) }
+            case .recording: progress.signal()
+            case .retiring: break
+            }
+            return
         }
         switch event {
         case .committed(let revision):
@@ -46,7 +58,7 @@ private final class Receiver: NucleusDesktopSeatDelegate {
 }
 
 @MainActor
-func qualifyRendering(layer: Bool) async -> Int32 {
+func qualifyRendering(layer: Bool, still: Bool) async -> Int32 {
     guard let wake = NucleusDesktopRenderWakeSink(),
         let host = await NucleusDesktopHost(
             configuration: .init(enableVulkanValidation: true),
@@ -94,12 +106,18 @@ func qualifyRendering(layer: Bool) async -> Int32 {
             height: height, scale: 1, presentationContextID: 1)
     else { fail("output") }
     defer { withExtendedLifetime(output) {} }
-    let barriers = Barriers()
+    let barriers = Barriers(still: still)
     renderer.observeRendering { barriers.observe($0) }
     let store = host.retainedStore
     var transaction = RenderModel.Transaction(contextId: ContextID(raw: 1))
     transaction.created = [LayerCreated(nodeId: 1, kind: .container, bounds: Bounds(w: 64, h: 64))]
     transaction.inserted = [LayerInserted(nodeId: 1, parentId: 0, index: 0)]
+    if !still {
+        // The fade shows only on a layer that draws something.
+        var fill = LayerPropertyUpdate(nodeId: 1)
+        fill.backgroundColor = .init(0.3, 0.3, 0.3, 1)
+        transaction.propertyUpdates = [fill]
+    }
     _ = store.ingest(transaction)
     renderer.setSurfaceRoot(1, forSurface: output.id, label: "gate")
     func animate(_ id: UInt64) {
@@ -114,6 +132,25 @@ func qualifyRendering(layer: Bool) async -> Int32 {
     }
     animate(1)
     renderer.renderDueSurfaces(targets: renderer.frameTargets(), ticking: [[output.id]])
+    if still {
+        // The layer is empty, so no step of its fade changes a pixel. The
+        // renderer keeps sampling it while this actor never yields, and
+        // submits no image beyond those that first map the surface.
+        for frame in 1...60 {
+            guard barriers.progress.wait(timeout: .now() + 5) == .success else {
+                fail("the animation stopped after \(frame - 1) frames")
+            }
+        }
+        let images = barriers.commits.withLock { $0.count }
+        guard images <= 3 else { fail("\(images) images for 60 unchanged frames") }
+        renderer.stop()
+        await renderer.termination.wait()
+        guard renderer.validation?.errorCount == 0, roundtrip(client) == 0 else {
+            fail("shutdown")
+        }
+        print("render gate passed")
+        return 0
+    }
     for phase in ["recording", "retirement"] {
         guard barriers.entered.wait(timeout: .now() + 15) == .success else {
             fail(

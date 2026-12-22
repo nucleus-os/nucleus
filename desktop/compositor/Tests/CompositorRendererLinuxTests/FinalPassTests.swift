@@ -22,7 +22,7 @@ import Testing
         let left = RegionRect(x: 5, y: 7, width: 4, height: 6)
         let right = RegionRect(x: 29, y: 11, width: 2, height: 8)
         func draw(_ index: Int, _ damage: Region?, _ pipeline: OutputColorPipeline? = Self.sRGB8)
-            -> RegionRect?
+            -> Region?
         {
             let repair = targets[index].begin(pipeline: pipeline, damage: damage)
             targets[index].submitted()
@@ -31,22 +31,22 @@ import Testing
         #expect(draw(0, nil) == nil)
         #expect(draw(1, Region(left)) == nil)
         #expect(draw(2, Region(right)) == nil)
-        #expect(draw(0, Region()) == RegionRect(x: 5, y: 7, width: 26, height: 12))
-        #expect(draw(1, Region()) == right)
+        #expect(draw(0, Region()) == Region(rectangles: [left, right]))
+        #expect(draw(1, Region()) == Region(right))
         // A discarded recording cannot establish new contents.
         _ = targets[0].begin(pipeline: Self.sRGB8, damage: Region(left))
         #expect(draw(0, Region()) == nil)
-        #expect(draw(1, Region()) == left)
+        #expect(draw(1, Region()) == Region(left))
         var warm = Self.sRGB8
         warm.nightLightKelvin = 3400
         #expect(draw(1, Region(), warm) == nil)
         #expect(draw(0, Region(), warm) == nil)
-        #expect(draw(0, Region(right), warm) == right)
+        #expect(draw(0, Region(right), warm) == Region(right))
         #expect(draw(1, nil, warm) == nil)
         #expect(draw(0, Region(), warm) == nil)
         #expect(draw(1, Region(), nil) == nil)
         #expect(draw(0, Region(), warm) == nil)
-        #expect(draw(0, Region(), warm) == RegionRect(x: 0, y: 0, width: 1, height: 1))
+        #expect(draw(0, Region(), warm) == Region(RegionRect(x: 0, y: 0, width: 1, height: 1)))
         history.invalidate()
         #expect(draw(0, Region(right), warm) == nil)
     }
