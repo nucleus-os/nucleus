@@ -582,16 +582,6 @@ package struct PresentationClock: Sendable {
 
     // MARK: The cursor
 
-    /// When a frame presents that the output composes now, or has armed to
-    /// start within a refresh; nil where none is that close. A move of the
-    /// cursor alone can ride it rather than flip by itself first.
-    package func imminentFrameNs(nowNs: UInt64) -> UInt64? {
-        guard !suspended else { return nil }
-        if let composing { return composing.targetNs }
-        guard let armed, armed.tickNs <= nowNs &+ refreshNs else { return nil }
-        return armed.targetNs
-    }
-
     /// The display flipped its cursor plane alone at `presentationNs`, which
     /// phases the grid as a frame's flip does.
     package mutating func cursorPresented(atNs presentationNs: UInt64) {

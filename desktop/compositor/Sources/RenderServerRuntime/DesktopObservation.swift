@@ -255,6 +255,7 @@ package final class DesktopObservation: DesktopModelObserver {
         var shown = ControlPresentation(
             output: OutputID(rawValue: id), sequence: presentation.sequence,
             presentationNanoseconds: presentation.presentationNs)
+        shown.cursor = presentation.cursor.map { ControlCursorPlace(x: $0.x, y: $0.y) }
         if let timing, timing.presentationNs == presentation.presentationNs {
             shown.composition = ControlComposition(
                 requestedNanoseconds: timing.requestedNs, armedNanoseconds: timing.armedNs,
@@ -295,10 +296,12 @@ package final class DesktopObservation: DesktopModelObserver {
 
     /// `outputID` flipped a commit of its cursor plane alone: a presentation
     /// with no composed frame of its own, which shows no window event.
-    func noteCursorPresented(outputID: UInt64, sequence: UInt64, presentationNs: UInt64) {
-        let shown = ControlPresentation(
-            output: OutputID(rawValue: outputID), sequence: sequence,
-            presentationNanoseconds: presentationNs)
+    func noteCursorPresented(_ presentation: OutputCursorPresentation) {
+        let outputID = presentation.outputID
+        var shown = ControlPresentation(
+            output: OutputID(rawValue: outputID), sequence: presentation.sequence,
+            presentationNanoseconds: presentation.presentationNs)
+        shown.cursor = presentation.place.map { ControlCursorPlace(x: $0.x, y: $0.y) }
         var record = records[outputID] ?? OutputRecord()
         record.latest = shown
         record.path?.cursorPresented &+= 1

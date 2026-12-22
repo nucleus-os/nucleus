@@ -494,7 +494,10 @@ package final class SessionControlHost {
         for event in events {
             if event.kind == .framePresented {
                 guard interval > 0, let presentation = event.presentation else { continue }
+                // One timed before the last follows it all the same: the time
+                // of a cursor's move can be an estimate.
                 if let last = watcher.lastFrameNanoseconds[presentation.output],
+                    presentation.presentationNanoseconds >= last,
                     presentation.presentationNanoseconds < last &+ interval
                 {
                     continue

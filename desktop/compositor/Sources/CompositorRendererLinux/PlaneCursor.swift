@@ -5,18 +5,11 @@ package struct CursorAuthorization: Sendable {
     /// Where the cursor shows: on the plane, hidden, or in the frames the
     /// desktop asks for, which leave the plane to them.
     package let plan: CursorPlan
-    /// When the desktop expects a frame to present that can carry a move of
-    /// the cursor alone; nil to show it as soon as the display takes a
-    /// commit. The plane waits for it where it would commit at once, at
-    /// variable refresh or with no vblank to aim at, so that the frame does
-    /// not follow a commit of the plane alone by a refresh.
-    package let expectedFrameNs: UInt64?
     /// The desktop asked for a frame with this cursor, which carries it.
     package let withFrame: Bool
 
-    package init(plan: CursorPlan, expectedFrameNs: UInt64?, withFrame: Bool = false) {
+    package init(plan: CursorPlan, withFrame: Bool = false) {
         self.plan = plan
-        self.expectedFrameNs = expectedFrameNs
         self.withFrame = withFrame
     }
 }
@@ -40,9 +33,6 @@ package struct PlaneCursor: Sendable {
 
     /// The newest cursor the desktop authorized; nil before the first.
     package private(set) var authorized: CursorPlan?
-    /// See `CursorAuthorization.expectedFrameNs`, no later than a refresh
-    /// after the authorization.
-    private var expectedFrameNs: UInt64?
     /// A frame the desktop asked for with the cursor is yet to commit, until
     /// a refresh after the request at most. Where the plane would commit at
     /// once, with no vblank to aim at or at variable refresh, it waits for
@@ -69,7 +59,6 @@ package struct PlaneCursor: Sendable {
     ) {
         if due == nil { dueSinceNs = nowNs }
         authorized = authorization.plan
-        expectedFrameNs = authorization.expectedFrameNs.map { min($0, nowNs &+ refreshNs) }
         if authorization.withFrame { frameAskedUntilNs = nowNs &+ refreshNs }
     }
 
@@ -110,7 +99,6 @@ package struct PlaneCursor: Sendable {
     package mutating func committed(_ plan: CursorPlan) {
         shown = plan.isOnPlane ? plan.image : nil
         imageHoldsCursor = plan.composed != nil
-        expectedFrameNs = nil
         frameAskedUntilNs = nil
     }
 
@@ -125,14 +113,13 @@ package struct PlaneCursor: Sendable {
     /// display that wakes after the deadline commits at once, for the next
     /// vblank, rather than aim a refresh further at every wake. Without a
     /// grid it would commit now, and at variable refresh the panel flips as
-    /// soon as a commit reaches it: there the plane waits for a frame on its
-    /// way, which carries the cursor, until the frame should have presented
-    /// and within its bound. On a fixed grid a frame that makes the vblank
+    /// soon as a commit reaches it: there the plane waits for a frame asked
+    /// for with the cursor, which carries it, a refresh at most. On a fixed grid a frame that makes the vblank
     /// reaches the display before the deadline anyway.
     package func commitNs(
         nowNs: UInt64, lastFlipNs: UInt64?, refreshNs: UInt64, variableRefresh: Bool
     ) -> UInt64 {
-        let frameNs = max(frameAskedUntilNs ?? 0, expectedFrameNs ?? 0, nowNs)
+        let frameNs = max(frameAskedUntilNs ?? 0, nowNs)
         let freeNs = min(max(dueSinceNs ?? nowNs, lastFlipNs ?? 0), nowNs)
         guard
             let presentation = Self.presentationNs(

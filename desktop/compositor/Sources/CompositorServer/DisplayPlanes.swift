@@ -30,9 +30,7 @@ extension NucleusCompositorServer {
 
     /// Authorize `display` to show the cursor as it is now. Its display moves
     /// a cursor plane by itself; an output without one, or whose frame holds
-    /// the cursor, composes a frame at its deadline. A move of the cursor
-    /// alone may ride a frame due within a refresh, where the display waits
-    /// for one; a new image or hiding never waits.
+    /// the cursor, composes a frame at its deadline.
     package func updateCursor(on display: Display) {
         let image = outputCursor(on: display.id)
         let previous = display.cursor
@@ -41,11 +39,7 @@ extension NucleusCompositorServer {
             if image != previous { display.requestRedraw(.cursor) }
             return
         }
-        let moves = image != nil && image?.generation == previous?.generation
-        let expectedFrameNs = moves ? display.clock.imminentFrameNs(nowNs: display.now()) : nil
-        if displayPlanes.authorizeCursor(
-            image, expectedFrameNs: expectedFrameNs, outputID: display.id)
-        {
+        if displayPlanes.authorizeCursor(image, outputID: display.id) {
             display.requestRedraw(.cursor)
         }
     }
@@ -69,11 +63,8 @@ package protocol DisplayPlanes: AnyObject {
     /// Authorize `outputID` to show `cursor` from now on, the newest the
     /// desktop allows there; nil hides it. The display shows it on its cursor
     /// plane at the first vblank it can make, in the commit of a frame ready
-    /// by then or alone. `expectedFrameNs` is when a frame presents that the
-    /// output composes or is about to, which a move can ride at variable
-    /// refresh. Returns whether only a frame shows the cursor: the output has
-    /// no plane that takes it, or its frame holds a cursor to replace.
-    func authorizeCursor(
-        _ cursor: OutputCursor?, expectedFrameNs: UInt64?, outputID: UInt64
-    ) -> Bool
+    /// by then or alone. Returns whether only a frame shows the cursor: the
+    /// output has no plane that takes it, or its frame holds a cursor to
+    /// replace.
+    func authorizeCursor(_ cursor: OutputCursor?, outputID: UInt64) -> Bool
 }

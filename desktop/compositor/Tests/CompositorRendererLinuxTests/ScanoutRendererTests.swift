@@ -292,7 +292,7 @@ import Testing
         ScanoutFlip(
             outputID: offer.outputID, outputGeneration: generation, submissionID: 1,
             frameSerial: offer.composedSerial, time: .init(timestampNs: 1, sequence: 1),
-            variableRefresh: false, acceptedNs: 1, renderCompleteNs: nil)
+            variableRefresh: false, acceptedNs: 1, renderCompleteNs: nil, cursor: nil)
     }
 
     /// The device imports a buffer once while it lives: its probe's import

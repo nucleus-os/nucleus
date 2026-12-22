@@ -476,6 +476,24 @@ private func onGrid(_ ns: UInt64, period: UInt64, phase: UInt64) -> Bool {
         #expect(display.clock.missedFrames == 0)
     }
 
+    /// Where the display only estimates when its cursor plane shows a move,
+    /// the output's grid keeps the phase of its last frame.
+    @Test func anEstimatedCursorPresentationLeavesTheGridAlone() throws {
+        let clocks = try Clocks([
+            VirtualOutputBackend.Output(id: 1, pixelWidth: 1920, pixelHeight: 1080)
+        ])
+        let display = try clocks.display(1)
+        let phase = try #require(display.clock.lastFlipNs)
+        var presentation = OutputCursorPresentation(
+            outputID: 1, presentationNs: phase + 5_000_000, sequence: 100, isVblank: false,
+            place: nil)
+        clocks.fixture.desktop.outputCursorPresented(presentation)
+        #expect(display.clock.lastFlipNs == phase)
+        presentation.isVblank = true
+        clocks.fixture.desktop.outputCursorPresented(presentation)
+        #expect(display.clock.lastFlipNs == phase + 5_000_000)
+    }
+
     /// A plane that refuses the image leaves it to frames from then on.
     @Test func aRefusedPlaneLeavesTheCursorToAFrame() throws {
         let clocks = try Clocks([
@@ -497,10 +515,9 @@ private func onGrid(_ ns: UInt64, period: UInt64, phase: UInt64) -> Bool {
         #expect(clocks.backend.planeCursor(outputID: 1) == nil)
     }
 
-    /// At variable refresh a move rides a frame that is about to present
-    /// rather than flip first and push the frame back a refresh. A new image
-    /// does not wait.
-    @Test func aMoveRidesAnImminentFrameAtVariableRefresh() throws {
+    /// At variable refresh a move flips the plane at once, also with a frame
+    /// due. The frame follows it and shows the newest move.
+    @Test func aMoveWaitsForNoFrameAtVariableRefresh() throws {
         let clocks = try Clocks([
             VirtualOutputBackend.Output(
                 id: 1, pixelWidth: 1920, pixelHeight: 1080, adaptiveSyncCapable: true)
@@ -508,22 +525,18 @@ private func onGrid(_ ns: UInt64, period: UInt64, phase: UInt64) -> Bool {
         let display = try clocks.display(1)
         clocks.movePointer(toX: 300, y: 300)
         clocks.backend.advance(toNanoseconds: try #require(clocks.backend.nextFlipNs()))
-        #expect(clocks.backend.cursorCommits.count == 1)
         clocks.backend.advance(toNanoseconds: clocks.backend.nowNs + 3 * refresh60)
         try clocks.damage(1)
         clocks.fixture.desktop.armFrames()
+        let commits = clocks.backend.cursorCommits.count
         clocks.movePointer(toX: 400, y: 300)
-        _ = try clocks.flip(1)
-        #expect(clocks.backend.cursorCommits.count == 1)
-        #expect(clocks.backend.planeCursor(outputID: 1)?.x == 400)
-        clocks.backend.advance(toNanoseconds: clocks.backend.nowNs + 3 * refresh60)
-        try clocks.damage(1)
-        clocks.fixture.desktop.server.cursor.setImage(
-            pixels: [4, 5, 6, 255], width: 1, height: 1, hotSpotX: 0, hotSpotY: 0)
-        clocks.fixture.desktop.server.updateCursor()
-        #expect(clocks.backend.cursorCommits.count == 2)
+        #expect(clocks.backend.cursorCommits.count == commits + 1)
         #expect(clocks.backend.cursorCommits.last?.commitNs == clocks.backend.nowNs)
-        #expect(display.clock.hasDemand)
+        clocks.movePointer(toX: 500, y: 300)
+        let frames = display.clock.presentedSerial
+        for _ in 0..<3 where display.clock.presentedSerial == frames { _ = try clocks.flip(1) }
+        #expect(display.clock.presentedSerial == frames + 1)
+        #expect(clocks.backend.planeCursor(outputID: 1)?.x == 500)
     }
 
     @Test func anOutputWithoutACursorPlaneComposesTheCursorAtItsDeadline() throws {

@@ -515,29 +515,6 @@ extension PresentationClock {
         #expect(clock.nextTickNs! >= Self.flip + 150_000_000)
     }
 
-    /// A move of the cursor alone can ride a frame the output composes, or one
-    /// armed to start within a refresh.
-    @Test func aFrameDueWithinARefreshIsImminent() throws {
-        var clock = Self.clock()
-        let now = Self.flip + 2_000_000
-        #expect(clock.imminentFrameNs(nowNs: now) == nil)
-        clock.request(.surfaceDamage, nowNs: now)
-        let vblank = Self.flip + Self.refresh
-        #expect(clock.imminentFrameNs(nowNs: now) == vblank)
-        #expect(clock.tick(nowNs: try #require(clock.nextTickNs)) == vblank)
-        #expect(clock.imminentFrameNs(nowNs: vblank - Self.margin) == vblank)
-        clock.suspend()
-        #expect(clock.imminentFrameNs(nowNs: vblank - Self.margin) == nil)
-    }
-
-    /// A frame armed for a timer far ahead is no reason for the cursor to
-    /// wait.
-    @Test func aTimerFarAheadIsNotImminent() {
-        var clock = Self.clock()
-        clock.wake(atNs: Self.flip + 150_000_000, nowNs: Self.flip)
-        #expect(clock.imminentFrameNs(nowNs: Self.flip + 2_000_000) == nil)
-    }
-
     /// The display's flip of its cursor plane alone phases the grid as a
     /// frame's does; an older one changes nothing.
     @Test func aCursorFlipPhasesTheGrid() {

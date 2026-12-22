@@ -190,6 +190,15 @@ final class DeliveryClient {
         try deleted(params)
     }
 
+    /// Have the window fill its output, which its images are the size of. The
+    /// next image it presents shows it so.
+    func enterFullscreen() throws {
+        var request = WireBuilder()
+        request.message(object: 12, opcode: 11) { $0.object(0) }
+        try send(request)
+        _ = try event(11, 0)
+    }
+
     /// Replace the SHM allocation on the same surface. The preceding
     /// presentation already waited for wl_buffer.release. Both wire IDs
     /// must also come back before the next allocation can use them.

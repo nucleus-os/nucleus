@@ -154,16 +154,33 @@ package struct ControlDisplayPath: Codable, Equatable, Sendable {
     }
 }
 
+/// Where a cursor plane shows the top left corner of its image, in the
+/// output's pixels.
+package struct ControlCursorPlace: Codable, Equatable, Sendable {
+    package var x: Int32
+    package var y: Int32
+
+    package init(x: Int32, y: Int32) {
+        self.x = x
+        self.y = y
+    }
+}
+
 /// One presentation on one output.
 package struct ControlPresentation: Codable, Equatable, Sendable {
     package var output: OutputID
     /// The output's flip counter for this presentation.
     package var sequence: UInt64
-    /// When the frame became visible, on `CLOCK_MONOTONIC`.
+    /// When the frame became visible, on `CLOCK_MONOTONIC`. For a cursor move
+    /// it is an estimate where the display's driver tells no vblank, which the
+    /// frame after it can precede by microseconds.
     package var presentationNanoseconds: UInt64
     /// How the compositor composed the frame; nil for a presentation that
     /// showed no composed frame of its own, such as a cursor move.
     package var composition: ControlComposition?
+    /// Where the cursor plane shows the cursor from this presentation on; nil
+    /// where it shows none, as when the frame holds the cursor.
+    package var cursor: ControlCursorPlace?
 
     package init(output: OutputID, sequence: UInt64, presentationNanoseconds: UInt64) {
         self.output = output

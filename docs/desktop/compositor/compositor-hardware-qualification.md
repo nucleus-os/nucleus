@@ -868,6 +868,37 @@ fallback and hotspot error separately. Check that a cursor-only flip cannot
 complete a pending scene or capture. Profile DMA-BUF cursor readback before
 considering that optimization.
 
+`CursorMotionTests` in the seat lane moves the pointer a thousand times a
+second and reports when each position showed. The time of a cursor-only
+flip is an estimate where the driver completes the commit before the
+vblank, as NVIDIA's does: a display trace has to confirm when light changes.
+
+### Cursor motion on 2026-12-21
+
+One run on `HDMI-A-1` at 3840 × 2160 and 120 Hz, rendered and scanned out by
+the RTX 4090 with driver 620.73.04 under its default clock policy, near
+2535 MHz in P2. Collider kept other checkouts' lanes away. Each case took
+5,000 reports. Input to flip counts from each report to the first flip that
+shows it or a later one. All times are in milliseconds.
+
+| Content | Moves shown | Input to flip p50 / p95 / p99 / max | Between moves p50 / max | Frames missed |
+| --- | --- | --- | --- | --- |
+| Idle, plane alone | 600 | 5.3 / 8.9 / 9.3 / 9.3 | 8.33 / 8.33 | 0 |
+| Continuous composition | 602 | 6.4 / 10.1 / 10.9 / 11.4 | 8.33 / 9.15 | 0 |
+| Loaded GPU, 80 to 90 % busy | 601 | 7.2 / 13.5 / 15.3 / 16.3 | 8.33 / 8.46 | 0 |
+| Recording | 602 | 6.2 / 10.0 / 10.6 / 11.0 | 8.33 / 8.45 | 0 |
+
+At variable refresh a fullscreen client committed every 14 ms, at 9 to
+18 ms, and at 14 ms with pauses. The pointer moved every 8.33 ms at the
+median, with input to flip at 5.7 to 6.3 ms p50 and 13.4 to 14.1 ms p99.
+A cursor-only flip holds the display for a refresh, so while the pointer
+moves the client's frame intervals stray from the ones it drew at, by 2.7 ms
+p50 and 5.7 ms p95 at a steady 14 ms. Folding moves into frames the desktop
+expected changed none of this, which settled the
+[policy](../desktop-concurrency-plan.md#phase-5--keep-the-cursor-responsive-during-rendering).
+The client's frames were composed, so motion over a directly scanned out
+game is unmeasured.
+
 ## Reference observations and open evidence
 
 These measurements predate the next qualification. Bind new results to

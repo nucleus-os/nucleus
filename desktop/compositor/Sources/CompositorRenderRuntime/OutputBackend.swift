@@ -130,11 +130,14 @@ package struct OutputPresentation: Sendable, Equatable {
     /// When the frame was ready to flip: its commit, or the completion of
     /// its render if later. Nil when the backend cannot tell.
     package var readyNs: UInt64?
+    /// Where the cursor plane shows the cursor from this flip on; nil where
+    /// it shows none.
+    package var cursor: CursorPlace?
 
     package init(
         outputID: UInt64, outputGeneration: UInt64, submissionID: UInt64,
         presentationNs: UInt64, sequence: UInt64, variableRefresh: Bool, hardwareFlip: Bool,
-        readyNs: UInt64?
+        readyNs: UInt64?, cursor: CursorPlace? = nil
     ) {
         self.outputID = outputID
         self.outputGeneration = outputGeneration
@@ -144,6 +147,31 @@ package struct OutputPresentation: Sendable, Equatable {
         self.variableRefresh = variableRefresh
         self.hardwareFlip = hardwareFlip
         self.readyNs = readyNs
+        self.cursor = cursor
+    }
+}
+
+/// A commit of a cursor plane alone reaching the screen.
+package struct OutputCursorPresentation: Sendable, Equatable {
+    package var outputID: UInt64
+    /// When the plane shows it, on `CLOCK_MONOTONIC`.
+    package var presentationNs: UInt64
+    package var sequence: UInt64
+    /// `presentationNs` is the time of a vblank and phases the output's grid.
+    /// Otherwise it estimates one, and tells nothing about the grid.
+    package var isVblank: Bool
+    /// Where the plane shows the cursor; nil where it hides it.
+    package var place: CursorPlace?
+
+    package init(
+        outputID: UInt64, presentationNs: UInt64, sequence: UInt64, isVblank: Bool,
+        place: CursorPlace?
+    ) {
+        self.outputID = outputID
+        self.presentationNs = presentationNs
+        self.sequence = sequence
+        self.isVblank = isVblank
+        self.place = place
     }
 }
 
@@ -164,9 +192,8 @@ package protocol OutputPresentationSink: AnyObject {
     func outputPresented(_ presentation: OutputPresentation)
     func outputPresentationDiscarded(
         outputID: UInt64, outputGeneration: UInt64, submissionID: UInt64)
-    /// The output's display flipped its cursor plane alone at
-    /// `presentationNs`, as the output's presentation `sequence`.
-    func outputCursorPresented(outputID: UInt64, presentationNs: UInt64, sequence: UInt64)
+    /// The output's display flipped its cursor plane alone.
+    func outputCursorPresented(_ presentation: OutputCursorPresentation)
     /// The output's cursor plane refused the image the desktop authorized,
     /// which only a frame shows from now on.
     func outputCursorRefused(outputID: UInt64)

@@ -110,13 +110,13 @@ import Testing
     @Test func aRefusedPlaneLeavesTheCursorToFramesUntilTheNextImage() throws {
         var cursor = CursorPresentation(planeSize: .init(width: 64, height: 64))
         let first = Self.image(generation: 1)
-        let authorized = cursor.authorize(first, expectedFrameNs: nil)
+        let authorized = cursor.authorize(first)
         let authorization = try #require(authorized)
         #expect(authorization.plan == .plane(first))
         #expect(!cursor.needsFrame)
-        #expect(cursor.authorize(first, expectedFrameNs: nil) == nil)
+        #expect(cursor.authorize(first) == nil)
         let moved = Self.image(generation: 1, x: 9)
-        #expect(cursor.authorize(moved, expectedFrameNs: 7)?.expectedFrameNs == 7)
+        #expect(cursor.authorize(moved)?.plan == .plane(moved))
 
         // The plane refuses the image: from now on only frames show it.
         let refused = cursor.refusePlane(1)
@@ -136,12 +136,12 @@ import Testing
         #expect(!cursor.needsFrame)
         // A move is the frames' to show too.
         let further = Self.image(generation: 1, x: 12)
-        #expect(cursor.authorize(further, expectedFrameNs: nil)?.plan == .composed(further))
+        #expect(cursor.authorize(further)?.plan == .composed(further))
         #expect(cursor.needsFrame)
 
         // The next image is the plane's, and a frame takes the old one out.
         let second = Self.image(generation: 2, x: 12)
-        #expect(cursor.authorize(second, expectedFrameNs: nil)?.plan == .plane(second))
+        #expect(cursor.authorize(second)?.plan == .plane(second))
         #expect(cursor.needsFrame)
         #expect(
             CursorComposition(previous: cursor.composed, image: nil).damage == [moved.bounds])
@@ -151,7 +151,7 @@ import Testing
         #expect(cursor.composed == nil)
         #expect(!cursor.needsFrame)
         // Hiding the cursor takes no frame once the plane holds it.
-        #expect(cursor.authorize(nil, expectedFrameNs: nil)?.plan == .hidden)
+        #expect(cursor.authorize(nil)?.plan == .hidden)
         #expect(!cursor.needsFrame)
     }
 
@@ -163,14 +163,14 @@ import Testing
         let image = OutputCursor(
             pixels: Array(repeating: 255, count: 33 * 33 * 4), width: 33, height: 33, x: 0, y: 0,
             generation: 1)
-        let authorized = cursor.authorize(image, expectedFrameNs: nil)
+        let authorized = cursor.authorize(image)
         let authorization = try #require(authorized)
         #expect(authorization.plan == .composed(image))
         #expect(cursor.needsFrame)
         cursor.ask(authorization.plan)
         cursor.settle(authorization.plan, accepted: true)
         #expect(!cursor.needsFrame)
-        _ = cursor.authorize(nil, expectedFrameNs: nil)
+        _ = cursor.authorize(nil)
         #expect(cursor.needsFrame)
     }
 
@@ -181,10 +181,10 @@ import Testing
         var plane = PlaneCursor()
         #expect(plane.due == nil)
         let first = Self.image(generation: 1)
-        plane.authorize(.init(plan: .plane(first), expectedFrameNs: nil), nowNs: 0, refreshNs: 10)
+        plane.authorize(.init(plan: .plane(first)), nowNs: 0, refreshNs: 10)
         #expect(plane.due == .plane(first))
         let moved = Self.image(generation: 1, x: 9)
-        plane.authorize(.init(plan: .plane(moved), expectedFrameNs: nil), nowNs: 0, refreshNs: 10)
+        plane.authorize(.init(plan: .plane(moved)), nowNs: 0, refreshNs: 10)
         // A frame asked with the older cursor shows the newest.
         #expect(plane.plan(for: .plane(first)) == .plane(moved))
         #expect(plane.plan(for: .hidden) == .plane(moved))
@@ -198,7 +198,7 @@ import Testing
         #expect(plane.plan(for: .composed(composed)) == .composed(composed))
         plane.committed(.composed(composed))
         #expect(plane.imageHoldsCursor && plane.shown == nil)
-        plane.authorize(.init(plan: .hidden, expectedFrameNs: nil), nowNs: 0, refreshNs: 10)
+        plane.authorize(.init(plan: .hidden), nowNs: 0, refreshNs: 10)
         #expect(plane.due == nil)
         #expect(plane.plan(for: .hidden) == .hidden)
         plane.committed(.hidden)
@@ -211,10 +211,10 @@ import Testing
     @Test func aRefusedImageIsLeftToFrames() {
         var plane = PlaneCursor()
         let first = Self.image(generation: 1)
-        plane.authorize(.init(plan: .plane(first), expectedFrameNs: nil), nowNs: 0, refreshNs: 10)
+        plane.authorize(.init(plan: .plane(first)), nowNs: 0, refreshNs: 10)
         plane.committed(.plane(first))
         let second = Self.image(generation: 2)
-        plane.authorize(.init(plan: .plane(second), expectedFrameNs: nil), nowNs: 0, refreshNs: 10)
+        plane.authorize(.init(plan: .plane(second)), nowNs: 0, refreshNs: 10)
         #expect(!plane.refuses(.plane(second)))
         plane.refuse(.plane(second))
         #expect(plane.refuses(.plane(second)))
@@ -253,7 +253,7 @@ import Testing
         let margin = PlaneCursor.commitMarginNs
         var plane = PlaneCursor()
         plane.authorize(
-            .init(plan: .plane(Self.image(generation: 1)), expectedFrameNs: nil),
+            .init(plan: .plane(Self.image(generation: 1))),
             nowNs: 5_000_000, refreshNs: 16_000_000)
         func commitNs(_ now: UInt64, lastFlip: UInt64 = 1_000_000) -> UInt64 {
             plane.commitNs(
@@ -263,38 +263,11 @@ import Testing
         #expect(commitNs(16_300_000) == 16_300_000)
         // A later move aims no further while the first is due.
         plane.authorize(
-            .init(plan: .plane(Self.image(generation: 1, x: 9)), expectedFrameNs: nil),
+            .init(plan: .plane(Self.image(generation: 1, x: 9))),
             nowNs: 16_400_000, refreshNs: 16_000_000)
         #expect(commitNs(16_500_000) == 16_500_000)
         // After a flip the plane aims at the vblank that follows it.
         #expect(commitNs(17_200_000, lastFlip: 17_000_000) == 33_000_000 - margin)
-    }
-
-    /// At variable refresh, or with no vblank to aim at, a move waits for the
-    /// frame the desktop expects, at most a refresh after it was authorized.
-    /// On a fixed grid it commits at the vblank's deadline.
-    @Test func aMoveWaitsForTheExpectedFrameOnlyWhereItWouldCommitAtOnce() {
-        let margin = PlaneCursor.commitMarginNs
-        let image = Self.image(generation: 1)
-        func commitNs(
-            expected: UInt64?, variable: Bool, lastFlip: UInt64? = 1_000_000
-        ) -> UInt64 {
-            var plane = PlaneCursor()
-            plane.authorize(
-                .init(plan: .plane(image), expectedFrameNs: expected),
-                nowNs: 2_000_000, refreshNs: 16_000_000)
-            return plane.commitNs(
-                nowNs: 2_000_000, lastFlipNs: lastFlip, refreshNs: 16_000_000,
-                variableRefresh: variable)
-        }
-        #expect(commitNs(expected: 17_500_000, variable: true) == 17_500_000)
-        #expect(commitNs(expected: 40_000_000, variable: true) == 18_000_000)
-        #expect(commitNs(expected: 10_000_000, variable: true) == 17_000_000 - margin)
-        #expect(commitNs(expected: 25_000_000, variable: false) == 17_000_000 - margin)
-        #expect(commitNs(expected: nil, variable: true) == 17_000_000 - margin)
-        #expect(commitNs(expected: 10_000_000, variable: false, lastFlip: nil) == 10_000_000)
-        #expect(commitNs(expected: 40_000_000, variable: false, lastFlip: nil) == 18_000_000)
-        #expect(commitNs(expected: nil, variable: false, lastFlip: nil) == 2_000_000)
     }
 
     /// Where the plane would commit at once, a frame asked for with the cursor
@@ -309,7 +282,7 @@ import Testing
         let asked: UInt64 = 100_000_000
         let refresh: UInt64 = 16_000_000
         plane.authorize(
-            .init(plan: .plane(image), expectedFrameNs: nil, withFrame: true),
+            .init(plan: .plane(image), withFrame: true),
             nowNs: asked, refreshNs: refresh)
         func commitNs(_ now: UInt64, lastFlip: UInt64?) -> UInt64 {
             plane.commitNs(

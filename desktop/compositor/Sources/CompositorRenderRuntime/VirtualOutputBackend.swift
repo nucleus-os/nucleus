@@ -581,7 +581,7 @@ package final class VirtualOutputBackend: OutputBackend {
         guard applied.contains(id), attached[id]?.generation == request.outputGeneration
         else { return reply(.failed(.unavailable)) }
         // The frame's cursor is the newest the desktop authorized.
-        authorize(request.cursor, expectedFrameNs: nil, withFrame: true, on: id)
+        authorize(request.cursor, withFrame: true, on: id)
         guard var output = attached[id] else { preconditionFailure("the output went away") }
         output.blockedRequest = nil
         let interruption = interruptNextFrame.removeValue(forKey: id)
@@ -686,22 +686,17 @@ package final class VirtualOutputBackend: OutputBackend {
         attached[outputID]?.plane.shown
     }
 
-    package func authorizeCursor(
-        _ cursor: OutputCursor?, expectedFrameNs: UInt64?, outputID: UInt64
-    ) -> Bool {
-        authorize(cursor, expectedFrameNs: expectedFrameNs, withFrame: false, on: outputID)
+    package func authorizeCursor(_ cursor: OutputCursor?, outputID: UInt64) -> Bool {
+        authorize(cursor, withFrame: false, on: outputID)
         scheduleCursor(outputID)
         return attached[outputID]?.cursor.needsFrame ?? true
     }
 
     /// Authorize `cursor` on `outputID`, as a move or with a frame asked for
     /// with it, as a DRM presenter tells its display.
-    private func authorize(
-        _ cursor: OutputCursor?, expectedFrameNs: UInt64?, withFrame: Bool, on outputID: UInt64
-    ) {
+    private func authorize(_ cursor: OutputCursor?, withFrame: Bool, on outputID: UInt64) {
         guard var output = attached[outputID],
-            let authorization = output.cursor.authorize(
-                cursor, expectedFrameNs: expectedFrameNs, withFrame: withFrame)
+            let authorization = output.cursor.authorize(cursor, withFrame: withFrame)
         else { return }
         output.plane.authorize(authorization, nowNs: nowNs, refreshNs: output.periodNs)
         attached[outputID] = output
@@ -851,13 +846,14 @@ package final class VirtualOutputBackend: OutputBackend {
         output.sequence &+= 1
         attached[id] = output
         let sequence = output.sequence
+        let place = output.plane.shown.map { CursorPlace(x: $0.x, y: $0.y) }
         switch flip.commit {
         case .frame(let submissionID):
             let presentation = OutputPresentation(
                 outputID: id, outputGeneration: output.generation,
                 submissionID: submissionID, presentationNs: flip.presentationNs,
                 sequence: sequence, variableRefresh: flip.variableRefresh,
-                hardwareFlip: false, readyNs: flip.readyNs)
+                hardwareFlip: false, readyNs: flip.readyNs, cursor: place)
             report(on: id) { $0.outputPresented(presentation) }
         case .cursor:
             if let index = cursorCommits.lastIndex(where: {
@@ -867,7 +863,9 @@ package final class VirtualOutputBackend: OutputBackend {
             }
             report(on: id) {
                 $0.outputCursorPresented(
-                    outputID: id, presentationNs: flip.presentationNs, sequence: sequence)
+                    OutputCursorPresentation(
+                        outputID: id, presentationNs: flip.presentationNs, sequence: sequence,
+                        isVblank: true, place: place))
             }
             commitWaitingFrame(on: id)
         }

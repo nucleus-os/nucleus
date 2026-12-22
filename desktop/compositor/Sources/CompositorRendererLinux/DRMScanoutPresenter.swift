@@ -266,9 +266,10 @@ struct PresentedDisplay {
     /// A frame that was replied to as accepted flipped. Without a time the
     /// frame counts as discarded.
     package var onOutputFlipped: (@MainActor (ScanoutFlip) -> Void)?
-    /// A commit of the cursor plane alone flipped. Without a time nothing
-    /// tells when it showed.
-    package var onCursorFlipped: (@MainActor (_ outputID: UInt64, ScanoutFlip.Time?) -> Void)?
+    /// A commit of the cursor plane alone flipped, which shows the cursor at
+    /// the place given, or none. Without a time nothing tells when it showed.
+    package var onCursorFlipped:
+        (@MainActor (_ outputID: UInt64, ScanoutFlip.Time?, CursorPlace?) -> Void)?
     /// The cursor plane refused the image the desktop authorized, which only
     /// a frame shows from now on.
     package var onCursorRefused: (@MainActor (_ outputID: UInt64) -> Void)?
@@ -367,9 +368,9 @@ struct PresentedDisplay {
             land(flip.outputID, flip.outputGeneration)
             onOutputFlipped?(flip)
             onOutputReady?(flip.outputID, flip.outputGeneration)
-        case .cursorFlipped(let outputID, let generation, let time):
+        case .cursorFlipped(let outputID, let generation, let time, let place):
             guard outputs[outputID]?.generation == generation else { return }
-            onCursorFlipped?(outputID, time)
+            onCursorFlipped?(outputID, time, place)
         case .cursorRefused(let outputID, let generation, let image):
             guard outputs[outputID]?.generation == generation else { return }
             if let authorization = outputs[outputID]?.cursor.refusePlane(image) {
@@ -414,7 +415,7 @@ struct PresentedDisplay {
             && outputs[id]?.pipeline == .idle
         // The frame's cursor is the newest the desktop authorized, which the
         // display hears before the frame.
-        authorizeCursor(cursor, expectedFrameNs: nil, withFrame: takesFrame, outputID: id)
+        authorizeCursor(cursor, withFrame: takesFrame, outputID: id)
         guard let output = outputs[id] else { preconditionFailure("the output went away") }
         let decision = ScanoutDecision(linkLimit: output.linkLimit)
         guard takesFrame else {
@@ -492,25 +493,21 @@ struct PresentedDisplay {
 
     /// Authorize `outputID` to show `image` from now on; nil hides it. Its
     /// display shows it on the cursor plane by itself, at the first vblank it
-    /// can make. A move can ride a frame presenting at `expectedFrameNs`.
-    /// Returns whether only a frame shows the cursor: the plane does not take
+    /// can make. Returns whether only a frame shows the cursor: the plane does not take
     /// it, or the frame holds a cursor that has to go.
-    package func authorizeCursor(
-        _ image: OutputCursor?, expectedFrameNs: UInt64?, outputID: UInt64
-    ) -> Bool {
-        authorizeCursor(
-            image, expectedFrameNs: expectedFrameNs, withFrame: false, outputID: outputID)
+    package func authorizeCursor(_ image: OutputCursor?, outputID: UInt64) -> Bool {
+        authorizeCursor(image, withFrame: false, outputID: outputID)
         return outputs[outputID]?.cursor.needsFrame ?? true
     }
 
     /// Authorize `image` on `outputID`, as a move or with a frame asked for
     /// with it.
     private func authorizeCursor(
-        _ image: OutputCursor?, expectedFrameNs: UInt64?, withFrame: Bool, outputID: UInt64
+        _ image: OutputCursor?, withFrame: Bool, outputID: UInt64
     ) {
         guard let generation = outputs[outputID]?.generation,
             let authorization = outputs[outputID]?.cursor.authorize(
-                image, expectedFrameNs: expectedFrameNs, withFrame: withFrame)
+                image, withFrame: withFrame)
         else { return }
         tell(authorization, outputID: outputID, generation: generation)
     }

@@ -205,9 +205,11 @@ struct AcceptedScanout: Sendable {
 enum DisplayReport: Sendable {
     /// A frame it accepted is on the screen.
     case flipped(ScanoutFlip)
-    /// A commit of the cursor plane alone is on the screen. The time is nil
-    /// when the kernel reported none a presentation can carry.
-    case cursorFlipped(outputID: UInt64, generation: UInt64, time: ScanoutFlip.Time?)
+    /// A commit of the cursor plane alone is on the screen, with the cursor at
+    /// `place`. The time is nil when the kernel reported none a presentation
+    /// can carry.
+    case cursorFlipped(
+        outputID: UInt64, generation: UInt64, time: ScanoutFlip.Time?, place: CursorPlace?)
     /// The cursor plane does not take the authorized image of generation
     /// `image`, which a frame has to hold.
     case cursorRefused(outputID: UInt64, generation: UInt64, image: UInt64)
@@ -218,6 +220,18 @@ enum DisplayReport: Sendable {
     case lost
 }
 
+/// Where a cursor plane shows the top left corner of its image, in the
+/// output's pixels.
+package struct CursorPlace: Sendable, Equatable {
+    package let x: Int32
+    package let y: Int32
+
+    package init(x: Int32, y: Int32) {
+        self.x = x
+        self.y = y
+    }
+}
+
 /// The flip of an accepted frame.
 package struct ScanoutFlip: Sendable {
     package struct Time: Sendable {
@@ -225,6 +239,9 @@ package struct ScanoutFlip: Sendable {
         package let timestampNs: UInt64
         /// Which presentation of the output it is.
         package let sequence: UInt64
+        /// The kernel timed the vblank. Otherwise the time estimates it, for
+        /// a commit of the cursor plane alone that completed before it.
+        package var isVblank = true
     }
 
     package let outputID: UInt64
@@ -241,6 +258,9 @@ package struct ScanoutFlip: Sendable {
     /// When the GPU finished a composed frame; nil for a client's buffer, or
     /// where its fence tells no time.
     package let renderCompleteNs: UInt64?
+    /// Where the cursor plane shows the cursor from this flip on; nil where
+    /// it shows none.
+    package let cursor: CursorPlace?
     /// When the frame could flip: once committed, which waits for it to be
     /// drawn.
     package var readyNs: UInt64 { max(acceptedNs, renderCompleteNs ?? 0) }

@@ -350,7 +350,7 @@ extension SessionTests {
         }
 
         /// The names of the connectors with a display plugged in.
-        private static func connectedConnectors() -> [String] {
+        static func connectedConnectors() -> [String] {
             let entries =
                 (try? FileManager.default.contentsOfDirectory(atPath: "/sys/class/drm")) ?? []
             return entries.filter { entry in

@@ -44,17 +44,14 @@ package struct CursorPresentation: Sendable {
         return image.width <= planeSize.width && image.height <= planeSize.height
     }
 
-    /// Authorize `image`, which a move may show with a frame presenting at
-    /// `expectedFrameNs`, or which a frame asked for with it carries.
-    /// Returns what the display is to hear; nil where it has it already.
+    /// Authorize `image`, which a frame asked for with it carries. Returns what the display is to hear; nil where it has it already.
     package mutating func authorize(
-        _ image: OutputCursor?, expectedFrameNs: UInt64?, withFrame: Bool = false
+        _ image: OutputCursor?, withFrame: Bool = false
     ) -> CursorAuthorization? {
         let plan = plan(image)
         guard plan != authorized else { return nil }
         authorized = plan
-        return CursorAuthorization(
-            plan: plan, expectedFrameNs: expectedFrameNs, withFrame: withFrame)
+        return CursorAuthorization(plan: plan, withFrame: withFrame)
     }
 
     /// Whether only a frame shows the authorized cursor: the image holds, or
@@ -86,7 +83,7 @@ package struct CursorPresentation: Sendable {
         let plan = plan(image)
         guard plan != authorized else { return nil }
         authorized = plan
-        return CursorAuthorization(plan: plan, expectedFrameNs: nil)
+        return CursorAuthorization(plan: plan)
     }
 }
 

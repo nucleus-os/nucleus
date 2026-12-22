@@ -308,24 +308,23 @@ package final class DRMOutputBackend: OutputBackend {
                     outputID: flip.outputID, outputGeneration: flip.outputGeneration,
                     submissionID: flip.submissionID, presentationNs: time.timestampNs,
                     sequence: time.sequence, variableRefresh: flip.variableRefresh,
-                    hardwareFlip: true, readyNs: flip.readyNs))
+                    hardwareFlip: true, readyNs: flip.readyNs, cursor: flip.cursor))
         }
-        runtime.onCursorFlipped = { [weak self] outputID, time in
+        runtime.onCursorFlipped = { [weak self] outputID, time, place in
             // A flip without a usable time phases nothing and counts nowhere.
             guard let time else { return }
             self?.presentationSink?.outputCursorPresented(
-                outputID: outputID, presentationNs: time.timestampNs, sequence: time.sequence)
+                OutputCursorPresentation(
+                    outputID: outputID, presentationNs: time.timestampNs, sequence: time.sequence,
+                    isVblank: time.isVblank, place: place))
         }
         runtime.onCursorRefused = { [weak self] outputID in
             self?.presentationSink?.outputCursorRefused(outputID: outputID)
         }
     }
 
-    package func authorizeCursor(
-        _ cursor: OutputCursor?, expectedFrameNs: UInt64?, outputID: UInt64
-    ) -> Bool {
-        presenter?.authorizeCursor(cursor, expectedFrameNs: expectedFrameNs, outputID: outputID)
-            ?? true
+    package func authorizeCursor(_ cursor: OutputCursor?, outputID: UInt64) -> Bool {
+        presenter?.authorizeCursor(cursor, outputID: outputID) ?? true
     }
 
     package func scanoutTranche(outputID: UInt64) -> RenderDmabufScanoutTranche? {

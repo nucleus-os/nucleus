@@ -1,3 +1,4 @@
+import CxxStdlib
 @testable import FramePlanning
 import RenderModel
 import SkiaGraphiteBridge
@@ -17,6 +18,12 @@ import Testing
         logicalRect: LogicalRect(x: 0, y: 0, width: 64, height: 64),
         pixelSize: PixelSize(width: 64, height: 64),
         scale: 1, fractionalScale: 1, overlayUsableArea: UsableArea())
+
+    /// The compiler finds `String.init(_: std.string)` in this module or not
+    /// by how it batches the module's files, so this reads the bytes.
+    private static func text(_ label: std.string) -> String {
+        String(decoding: label.map(UInt8.init(bitPattern:)), as: UTF8.self)
+    }
 
     /// A rounded, translucent 48 × 48 layer with a border of two colors.
     private static func scene() -> Transaction {
@@ -150,7 +157,7 @@ import Testing
                 "the frame failed")
             #expect(result.submitted)
             let compiled = unsafe context.onDemandPipelineCount() - before
-            let labels = unsafe context.takeOnDemandPipelineLabels().map { String($0) }
+            let labels = unsafe context.takeOnDemandPipelineLabels().map(Self.text)
             #expect(
                 compiled == 0,
                 "the frame compiled \(compiled):\n\(labels.joined(separator: "\n"))")
@@ -244,7 +251,7 @@ import Testing
                     #expect(result.submitted)
                 }
                 let compiled = unsafe context.onDemandPipelineCount() - before
-                let labels = unsafe context.takeOnDemandPipelineLabels().map { String($0) }
+                let labels = unsafe context.takeOnDemandPipelineLabels().map(Self.text)
                 #expect(
                     compiled == 0,
                     "a buffer in \(space) compiled \(compiled):\n\(labels.joined(separator: "\n"))")

@@ -520,14 +520,15 @@ extension Desktop: OutputPresentationSink {
             submissionID: submissionID)
     }
 
-    package func outputCursorPresented(outputID: UInt64, presentationNs: UInt64, sequence: UInt64) {
+    package func outputCursorPresented(_ presentation: OutputCursorPresentation) {
         // A retirement waits for every flip of the outputs it disables.
         outputs.retryDraining()
-        guard let display = server.layout.display(id: outputID) else { return }
-        observation.noteCursorPresented(
-            outputID: outputID, sequence: sequence, presentationNs: presentationNs)
-        display.clock.cursorPresented(atNs: presentationNs)
-        wayland.noteCursorPresented(outputID: outputID)
+        guard let display = server.layout.display(id: presentation.outputID) else { return }
+        observation.noteCursorPresented(presentation)
+        if presentation.isVblank {
+            display.clock.cursorPresented(atNs: presentation.presentationNs)
+        }
+        wayland.noteCursorPresented(outputID: presentation.outputID)
     }
 
     package func outputCursorRefused(outputID: UInt64) {

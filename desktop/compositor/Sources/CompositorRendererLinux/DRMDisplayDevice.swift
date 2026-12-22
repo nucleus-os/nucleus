@@ -53,10 +53,13 @@ final class DisplayBinding {
     var cursor = PlaneCursor()
     /// A commit of the cursor plane alone is next to flip.
     var cursorFlipPending = false
+    /// When that commit was made.
+    var cursorCommittedNs: UInt64 = 0
     /// The kernel was busy with the last commit of the cursor plane alone,
     /// which waits until then to try again.
     var cursorHeldUntilNs: UInt64?
     var presentationEvents = DrmPresentationEventState()
+    var vblanks = VblankPhase()
     /// The capture that waits for a commit, the one whose commit awaits its
     /// flip, and the flipped one that the controller still writes.
     var waitingCapture: WritebackCapture?
@@ -77,7 +80,7 @@ final class DisplayBinding {
     /// When the cursor plane may commit alone, from `nowNs`.
     func cursorCommitNs(nowNs: UInt64) -> UInt64 {
         cursor.commitNs(
-            nowNs: nowNs, lastFlipNs: presentationEvents.lastTimestampNs, refreshNs: refreshNs,
+            nowNs: nowNs, lastFlipNs: vblanks.lastNs, refreshNs: refreshNs,
             variableRefresh: drm.vrr.enabled)
     }
 
@@ -417,7 +420,7 @@ final class DisplayBinding {
         if let fence = waiting.fence, !fence.hasSignaled,
             let deadline = PlaneCursor.presentationNs(
                 nowNs: rendererMonotonicNowNs(),
-                lastFlipNs: binding.presentationEvents.lastTimestampNs,
+                lastFlipNs: binding.vblanks.lastNs,
                 refreshNs: binding.refreshNs, variableRefresh: binding.drm.vrr.enabled)
         {
             // A commit would have the kernel give the fence the vblank it
@@ -595,6 +598,7 @@ final class DisplayBinding {
         if result == 0 {
             binding.cursor.committed(plan)
             binding.cursorFlipPending = true
+            binding.cursorCommittedNs = nowNs
         } else if result.map(Self.rejectsConfiguration) ?? true, let image = plan.image {
             binding.cursor.refuse(plan)
             report(
@@ -621,11 +625,24 @@ final class DisplayBinding {
         let time = binding.presentationEvents.accept(event, clock: clock).map {
             ScanoutFlip.Time(timestampNs: $0.timestampNs, sequence: $0.sequence)
         }
+        // One flip is in flight per output, so what the last commit shows is
+        // what this flip put on the screen.
+        let cursor = binding.cursor.shown.map { CursorPlace(x: $0.x, y: $0.y) }
         if binding.cursorFlipPending {
             binding.cursorFlipPending = false
-            report(.cursorFlipped(outputID: outputID, generation: generation, time: time))
+            let shown = time.map { time in
+                let (presentationNs, isVblank) = binding.vblanks.cursorFlipped(
+                    atNs: time.timestampNs, committedNs: binding.cursorCommittedNs,
+                    refreshNs: binding.refreshNs, variableRefresh: binding.drm.vrr.enabled)
+                return ScanoutFlip.Time(
+                    timestampNs: presentationNs, sequence: time.sequence, isVblank: isVblank)
+            }
+            report(
+                .cursorFlipped(
+                    outputID: outputID, generation: generation, time: shown, place: cursor))
             return
         }
+        if let time { binding.vblanks.frameFlipped(atNs: time.timestampNs) }
         if let capture = binding.committedCapture.take() {
             binding.writtenCapture = capture
             binding.finishWrittenCapture()
@@ -642,11 +659,9 @@ final class DisplayBinding {
                     outputID: outputID, outputGeneration: generation,
                     submissionID: pending.submissionID, frameSerial: pending.composedSerial,
                     time: time,
-                    // One flip is in flight per output, so the committed VRR
-                    // state is the completed flip's.
                     variableRefresh: binding.drm.vrr.enabled,
                     acceptedNs: pending.acceptedNs,
-                    renderCompleteNs: pending.drawn?.signalTimestampNs())))
+                    renderCompleteNs: pending.drawn?.signalTimestampNs(), cursor: cursor)))
     }
 
     // MARK: - Captures
