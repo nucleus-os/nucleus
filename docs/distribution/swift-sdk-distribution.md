@@ -297,12 +297,16 @@ site root redirecting to the newest version.
   symbol graph repeats re-exported symbols without their doc comments.
   Use its landing page and document modules reached through `@_exported`
   imports under their own names. NucleusUI defines and documents the layout values.
-- **Docs are built the way a game sees the SDK.** The SDK builds cleanly only
-  as a dependency, so `sdk.docs` builds a host package that
-  depends on the supported macOS products from the local snapshot, with the compiler
-  emitting public symbol graphs for every module. Nothing in the generated
-  manifest changes: there is no documentation plugin dependency for games to
-  inherit.
+- **Docs are built the way a game sees the SDK.** Each platform's
+  `sdk.symbols` task reads the public interfaces that platform's clients
+  compile against, with the doc comments the compiler wrote beside each
+  module, and extracts a symbol graph for every documented module. It
+  compiles nothing. The platform's package carries the result beside the
+  tree it publishes, and a version leaves it out.
+- **The site covers the platforms it is given.** `sdk.docs` renders on
+  Linux from the packages' symbols, so it needs no Mac. DocC gives a
+  declaration several platforms share one page that names them, and a module
+  only one platform has, such as `GPUMetal` or `GPUVulkan`, its own.
 - **Links cross modules.** Modules convert in dependency order, each with its
   dependencies' archives, so a `NucleusUI` declaration naming `Rect` links to
   `NucleusGeometry`. `docc merge` combines them under a synthesized "Nucleus SDK"
@@ -326,7 +330,7 @@ site root redirecting to the newest version.
   the repository does not grow with every publication. The App's contents
   permission covers the push; Pages serves the branch.
 - **Articles live beside the code.** A module's `<Module>.docc` catalog in the
-  monorepo carries its articles and overview into the site. Every docs build
+  monorepo carries its articles and overview into the site. Every extraction
   logs each module's documented and total public symbols, leaving out
   compiler-synthesized members; coverage is reported, never a gate. New or
   changed public API is documented in the same change, and a dedicated pass

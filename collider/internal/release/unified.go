@@ -145,7 +145,7 @@ func join(unpacked, stage string, record *Record, parts []sdk.Part) ([]sdk.Part,
 	}
 	for _, entry := range entries {
 		name := entry.Name()
-		if name != PackageDirectory && name != RecordFile && !slices.ContainsFunc(member.Assets, func(asset Asset) bool { return asset.Name == name }) {
+		if name != PackageDirectory && name != RecordFile && name != SymbolsDirectory && !slices.ContainsFunc(member.Assets, func(asset Asset) bool { return asset.Name == name }) {
 			return nil, fmt.Errorf("it carries %s, which its record does not name", name)
 		}
 	}
@@ -153,7 +153,7 @@ func join(unpacked, stage string, record *Record, parts []sdk.Part) ([]sdk.Part,
 		return nil, err
 	}
 	for _, asset := range member.Assets {
-		if asset.Name != filepath.Base(asset.Name) || asset.Name == PackageDirectory || asset.Name == RecordFile || asset.Name == DocsAsset {
+		if asset.Name != filepath.Base(asset.Name) || asset.Name == PackageDirectory || asset.Name == RecordFile || asset.Name == SymbolsDirectory || asset.Name == DocsAsset {
 			return nil, fmt.Errorf("its record names the download %q", asset.Name)
 		}
 		file := filepath.Join(unpacked, asset.Name)

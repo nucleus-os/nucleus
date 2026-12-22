@@ -783,7 +783,7 @@ GPUs, such as one reserved for compute, never take a test's work; a lane
 that needs a render node gets that GPU's. SwiftPM builds the SDK package and its consumer fixture.
 Collider renders the SDK manifest from the same declarations (`internal/sdk`).
 Use Swift tools 6.4 for first-party packages. Target macOS 27 in
-framework builds, the SDK, the documentation host
+framework builds, the SDK
 and their SwiftPM consumers. The deployment target controls access to
 the Swift runtime even with the same compiler.
 The catalog declares one `sdk` configuration for both native roles. Each

@@ -2,10 +2,6 @@
 // on. It holds only those names, so it changes only with the layout.
 package sdklayout
 
-// SkiaXCFramework is the macOS Skia library the documentation's package
-// declares.
-const SkiaXCFramework = "NucleusSkia.xcframework"
-
 // ProcessorCheck is the symbol of the check every Linux program that links
 // the SDK carries: on a processor below the one the SDK is compiled for it
 // says so and exits.

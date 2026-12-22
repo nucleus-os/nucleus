@@ -1,25 +1,17 @@
 package sdk
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strconv"
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
-	"github.com/nucleus-os/nucleus/collider/internal/identity"
-	"github.com/nucleus-os/nucleus/collider/internal/notices"
 	"github.com/nucleus-os/nucleus/collider/internal/sdklayout"
 	"github.com/nucleus-os/nucleus/collider/internal/slang"
-	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
-
-const recipe = identity.Module + "/internal/sdk"
 
 // Repository is the GitHub repository the SDK publishes to; its releases
 // hold each platform's binary.
@@ -37,13 +29,8 @@ type Platform struct {
 }
 
 // Platforms are the SDK's slices, and Slang the shader compiler the Linux
-// one downloads beside its own binary. Skia is the binary the
-// documentation's sources link, which no slice ships.
+// one downloads beside its own binary.
 var (
-	Skia = Platform{
-		Name: "macos", OS: "macOS", Platform: framework.MacOS,
-		Target: "NucleusSkia", Bundle: sdklayout.SkiaXCFramework,
-	}
 	Slang = Platform{Name: "linux", OS: "Linux", Platform: framework.Linux, Target: "slangc", Bundle: slang.Bundle}
 	MacOS = Platform{
 		Name: "macos", OS: "macOS", Platform: framework.MacOS,
@@ -58,10 +45,6 @@ var (
 		Target: "NucleusLinux", Bundle: "NucleusLinux.xcframework",
 	}
 )
-
-// MacOSSkia produces the macOS Skia binary the documentation's sources
-// compile against.
-const MacOSSkia = "sdk.skia-framework.macos"
 
 // Asset is the file name of the platform's binary download.
 func (platform Platform) Asset() string { return platform.Bundle + ".zip" }
@@ -83,70 +66,6 @@ func (platform Platform) RemoteBinary(checksum string) string {
 // LocalBinary declares an in-package binary for staged consumers.
 func (platform Platform) LocalBinary() string {
 	return ".binaryTarget(name: " + strconv.Quote(platform.Target) + ", path: " + strconv.Quote(platform.Bundle) + ")"
-}
-
-// DocumentationSources assembles the macOS SDK as a source package, which
-// DocC reads. No SDK ships it. It reads no tools, so any host derives the
-// same bytes.
-func DocumentationSources(graph framework.Graph, name string) task.Task {
-	sources := func(ctx context.Context, env *task.Env) (SourcePackage, error) {
-		products := Products(graph, MacOS.Platform)
-		if err := notices.CheckSDK(env.Workspace, graph, MacOS.Platform, products); err != nil {
-			return SourcePackage{}, err
-		}
-		return ResolveSourcePackage(ctx, env.Workspace, graph, MacOS.Platform, products, []string{PackageFiles})
-	}
-	return task.Task{
-		Name: name, Needs: []string{MacOSSkia},
-		Recipe:  recipe,
-		Outputs: []string{"package"},
-		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
-			source, err := sources(ctx, env)
-			if err != nil {
-				return identity.Inputs{}, err
-			}
-			terms, err := identity.GitSources(ctx, env.Workspace, notices.Inputs(notices.SDK))
-			if err != nil {
-				return identity.Inputs{}, err
-			}
-			binary, err := env.Digest(MacOSSkia, "framework")
-			if err != nil {
-				return identity.Inputs{}, err
-			}
-			section, err := section(graph, Skia)
-			return identity.Inputs{Arguments: []string{section}, Sources: append(source.Sources, terms...), Consumed: map[string]string{"binary": binary}}, err
-		},
-		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
-			source, err := sources(ctx, env)
-			if err != nil {
-				return nil, err
-			}
-			binary, err := env.Fetch(ctx, MacOSSkia, "framework")
-			if err != nil {
-				return nil, err
-			}
-			pkg := filepath.Join(directory, "package")
-			section, err := section(graph, Skia)
-			if err != nil {
-				return nil, err
-			}
-			if err := source.Stage(pkg, []byte(Manifest([]Part{{OS: MacOS.OS, Section: section}}))); err != nil {
-				return nil, err
-			}
-			if err := notices.Install(env.Workspace, pkg, notices.SDK); err != nil {
-				return nil, err
-			}
-			staging := filepath.Join(directory, "binary")
-			if err := archive.Extract(binary, staging); err != nil {
-				return nil, fmt.Errorf("unpack %s: %w", Skia.Bundle, err)
-			}
-			if err := os.Rename(filepath.Join(staging, Skia.Bundle), filepath.Join(pkg, Skia.Bundle)); err != nil {
-				return nil, err
-			}
-			output := pkg + ".tar"
-			return map[string]string{"package": output}, archive.Write(pkg, output)
-		},
-	}
 }
 
 // PackageOutputs archives a staged snapshot and its individual downloads.

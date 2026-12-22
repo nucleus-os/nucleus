@@ -1,15 +1,15 @@
-// Package docc builds the SDK's API documentation site from the macOS
-// slice of the SDK, as a consumer of the published package sees it.
+// Package docc renders the SDK's API documentation site from the symbols
+// each platform's package carries.
 package docc
 
 import (
-	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
+	"io/fs"
 	"maps"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,165 +17,108 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
-	"github.com/nucleus-os/nucleus/collider/internal/macroot"
+	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
+	"github.com/nucleus-os/nucleus/collider/internal/release"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/sdklayout"
-	"github.com/nucleus-os/nucleus/collider/internal/sdkrepo"
+	"github.com/nucleus-os/nucleus/collider/internal/surface"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
-
-const recipe = identity.Module + "/internal/docc"
-
-const sdkURL = "https://github.com/nucleus-os/nucleus-sdk"
 
 // The publisher fills the version into the site's HTML pages, so its
 // placeholder must appear nowhere else.
 const hostingBasePath = "nucleus-sdk/" + sdklayout.VersionPlaceholder
 
-// Site builds the documentation of every module the SDK's products reach
-// through @_exported imports on macOS, merges it under one landing page, and
-// writes the static site as a deterministic tar.
-func Site(name, slice string) task.Task {
-	return task.Task{
-		Name:    name,
-		Role:    role.MacOS,
-		Needs:   []string{slice},
-		Recipe:  recipe,
-		Outputs: []string{"site"},
-		Tools:   []string{"swift"},
+// Site renders the documentation of every module the packages document,
+// under one landing page, as a deterministic tar of the static site. DocC
+// merges what several platforms declare into one page, which names the
+// platforms, so the site is for exactly the platforms it is given. A
+// package without symbols adds nothing.
+func Site(name string, packages []string) task.Task {
+	return linuxroot.Compile.Reads(task.Task{
+		Name: name, Role: role.Linux, Needs: packages,
+		Recipe: identity.Module + "/internal/docc", Outputs: []string{"site"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
-			pkg, err := env.Digest(slice, "package")
-			return identity.Inputs{Arguments: []string{sdkURL, hostingBasePath}, Consumed: map[string]string{"package": pkg}}, err
+			consumed := map[string]string{}
+			for _, member := range packages {
+				digest, err := env.Digest(member, "release")
+				if err != nil {
+					return identity.Inputs{}, err
+				}
+				consumed[member] = digest
+			}
+			return identity.Inputs{Arguments: []string{hostingBasePath}, Consumed: consumed}, nil
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
-			snapshot, err := env.Fetch(ctx, slice, "package")
-			if err != nil {
-				return nil, err
-			}
-			repository := filepath.Join(directory, "sdk")
-			if _, err := sdkrepo.Materialize(ctx, snapshot, repository); err != nil {
-				return nil, err
-			}
-			sources := filepath.Join(directory, "package")
-			if err := archive.Extract(snapshot, sources); err != nil {
-				return nil, err
-			}
-			// SwiftPM and DocC of the role's Xcode run by path inside the
-			// action's root. SwiftPM starts Git by name alone.
-			xcode, err := macroot.Role(env.Baseline.MacOS.Xcode)
-			if err != nil {
-				return nil, err
-			}
-			root, variables, err := xcode.Action(directory)
-			if err != nil {
-				return nil, err
-			}
-			// DocC sorts the keys of the JSON it writes only when it pretty-prints
-			// it; otherwise every build orders them differently.
-			variables = append(variables, "DOCC_JSON_PRETTYPRINT=YES")
-			swift, err := xcode.Tool("swift")
-			if err != nil {
-				return nil, err
-			}
-			docc, err := xcode.Tool("docc")
-			if err != nil {
-				return nil, err
-			}
-			command := func(dir string, tool string, args ...string) process.Command {
-				return process.Command{Path: tool, Args: args, Dir: dir, Env: variables, Isolated: true, Root: root}
-			}
-			// SwiftPM compiles a manifest in a sandbox of its own, which
-			// cannot be applied inside the root's.
-			packaged := func(args ...string) []string {
-				return append([]string{"package", "--disable-sandbox"}, args...)
-			}
-			dump := command(sources, swift, packaged("dump-package")...).Exec()
-			manifest, err := dump.Output()
-			if err != nil {
-				return nil, fmt.Errorf("read the SDK manifest: %w", err)
-			}
-			sdk, err := readPackage(manifest, sources)
-			if err != nil {
-				return nil, err
-			}
-			modules, err := sdk.documented()
-			if err != nil {
-				return nil, err
-			}
-			order, err := sdk.conversionOrder(modules)
-			if err != nil {
-				return nil, err
-			}
-
-			host := filepath.Join(directory, "host")
-			graphs := filepath.Join(directory, "symbol-graphs")
-			archives := filepath.Join(directory, "archives")
-			site := filepath.Join(directory, "site")
-			for _, path := range []string{filepath.Join(host, "Sources", "DocsHost"), graphs, archives} {
-				if err := os.MkdirAll(path, 0755); err != nil {
+			symbols := filepath.Join(directory, "symbols")
+			modules := map[string][]string{}
+			for _, member := range packages {
+				tree, err := env.Fetch(ctx, member, "release")
+				if err != nil {
 					return nil, err
 				}
+				unpacked := filepath.Join(directory, member)
+				if err := archive.Extract(tree, unpacked); err != nil {
+					return nil, err
+				}
+				if err := collect(filepath.Join(unpacked, release.SymbolsDirectory), symbols, member, modules); err != nil {
+					return nil, fmt.Errorf("read the symbols of %s: %w", member, err)
+				}
 			}
-			if err := os.WriteFile(filepath.Join(host, "Package.swift"), []byte(hostManifest(sdk.products)), 0644); err != nil {
+			order, err := conversionOrder(modules)
+			if err != nil {
 				return nil, err
 			}
-			if err := os.WriteFile(filepath.Join(host, "Sources", "DocsHost", "DocsHost.swift"), nil, 0644); err != nil {
+			root, err := linuxroot.Compile.Root(ctx, env)
+			if err != nil {
 				return nil, err
 			}
-			state := filepath.Join(directory, "swiftpm-state")
-			isolation := []string{"--security-path", filepath.Join(state, "security"), "--cache-path", filepath.Join(state, "cache")}
-			mirror := (&url.URL{Scheme: "file", Path: filepath.Join(repository, "nucleus-sdk.git")}).String()
-			build := []string{"build", "--disable-sandbox", "--disable-dependency-cache"}
-			actions := []task.Action{
-				{Name: name + ".mirror", Command: command(host, swift, packaged("config", "set-mirror", "--original", sdkURL, "--mirror", mirror)...)},
-				{
-					Name: name + ".symbols", After: []string{name + ".mirror"}, Exclusive: true,
-					Command: command(host, swift, append(append(build, isolation...),
-						"-Xswiftc", "-emit-symbol-graph", "-Xswiftc", "-emit-symbol-graph-dir", "-Xswiftc", graphs)...),
-				},
-				{
-					Name: name + ".graphs", After: []string{name + ".symbols"},
-					Func: func(ctx context.Context, log io.Writer) error {
-						return sortGraphs(graphs, filepath.Join(directory, "module-graphs"), order, log)
-					},
-				},
+			root.Write(directory)
+			docc := func(args ...string) process.Command {
+				// DocC sorts the keys of the JSON it writes only when it
+				// pretty-prints it; otherwise every build orders them
+				// differently.
+				return process.Command{Path: linuxroot.SwiftBin + "/docc", Args: args, Dir: directory,
+					Env: append(linuxroot.SwiftVariables(), "DOCC_JSON_PRETTYPRINT=YES"), Isolated: true, Root: root}
 			}
-			previous := name + ".graphs"
+			archives := filepath.Join(directory, "archives")
+			if err := os.Mkdir(archives, 0755); err != nil {
+				return nil, err
+			}
+			archived := func(module string) string { return filepath.Join(archives, module+".doccarchive") }
+			var actions []task.Action
 			for _, module := range order {
 				arguments := []string{"convert"}
-				if catalog := sdk.catalog(module); catalog != "" {
+				if catalog := filepath.Join(symbols, module, module+".docc"); isDirectory(catalog) {
 					arguments = append(arguments, catalog)
 				}
 				arguments = append(arguments,
-					"--additional-symbol-graph-dir", filepath.Join(directory, "module-graphs", module),
+					"--additional-symbol-graph-dir", filepath.Join(symbols, module, "graphs"),
 					"--fallback-display-name", module,
 					"--fallback-bundle-identifier", "org.nucleus-os."+module,
-					"--output-path", filepath.Join(archives, module+".doccarchive"),
+					"--output-path", archived(module),
 					"--enable-experimental-external-link-support")
-				for _, dependency := range sdk.transitive(module) {
-					if modules[dependency] {
-						arguments = append(arguments, "--dependency", filepath.Join(archives, dependency+".doccarchive"))
-					}
+				step := task.Action{Name: name + ".convert." + module}
+				for _, dependency := range transitive(modules, module) {
+					arguments = append(arguments, "--dependency", archived(dependency))
+					step.After = append(step.After, name+".convert."+dependency)
 				}
-				step := name + ".convert." + module
-				actions = append(actions, task.Action{Name: step, After: []string{previous}, Command: command(directory, docc, arguments...)})
-				previous = step
+				step.Command = docc(arguments...)
+				actions = append(actions, step)
 			}
-			merged := filepath.Join(directory, "NucleusSDK.doccarchive")
+			merged, site := filepath.Join(directory, "NucleusSDK.doccarchive"), filepath.Join(directory, "site")
 			merge := []string{"merge"}
+			merging := task.Action{Name: name + ".merge"}
 			for _, module := range slices.Sorted(maps.Keys(modules)) {
-				merge = append(merge, filepath.Join(archives, module+".doccarchive"))
+				merge = append(merge, archived(module))
+				merging.After = append(merging.After, name+".convert."+module)
 			}
-			merge = append(merge, "--output-path", merged, "--synthesized-landing-page-name", "Nucleus SDK", "--synthesized-landing-page-kind", "SDK")
-			actions = append(actions,
-				task.Action{Name: name + ".merge", After: []string{previous}, Command: command(directory, docc, merge...)},
-				task.Action{
-					Name: name + ".site", After: []string{name + ".merge"},
-					Command: command(directory, docc, "process-archive", "transform-for-static-hosting", merged,
-						"--output-path", site, "--hosting-base-path", hostingBasePath),
-				},
-			)
+			merging.Command = docc(append(merge, "--output-path", merged, "--synthesized-landing-page-name", "Nucleus SDK", "--synthesized-landing-page-kind", "SDK")...)
+			actions = append(actions, merging, task.Action{
+				Name: name + ".site", After: []string{merging.Name},
+				Command: docc("process-archive", "transform-for-static-hosting", merged, "--output-path", site, "--hosting-base-path", hostingBasePath),
+			})
 			if err := env.Execute(ctx, actions); err != nil {
 				return nil, err
 			}
@@ -187,199 +130,141 @@ func Site(name, slice string) task.Task {
 					return nil, err
 				}
 			}
-			if err := validateSite(site, modules); err != nil {
+			if err := validateSite(site, order); err != nil {
 				return nil, err
 			}
 			output := filepath.Join(directory, "site.tar")
 			return map[string]string{"site": output}, archive.Write(site, output)
 		},
-	}
+	})
 }
 
-// pkg is the SDK package as its manifest declares it on macOS.
-type pkg struct {
-	root     string
-	products []string
-	// facades are the targets the products name directly.
-	facades []string
-	paths   map[string]string
-	// dependencies are each target's in-package dependencies on macOS.
-	dependencies map[string][]string
-}
-
-func readPackage(manifest []byte, root string) (pkg, error) {
-	var dump struct {
-		Products []struct {
-			Name    string   `json:"name"`
-			Targets []string `json:"targets"`
-		} `json:"products"`
-		Targets []struct {
-			Name         string                       `json:"name"`
-			Path         *string                      `json:"path"`
-			Dependencies []map[string]json.RawMessage `json:"dependencies"`
-		} `json:"targets"`
+// collect adds one package's symbols to those gathered under symbols, where
+// each module has every platform's graphs and its articles, and adds the
+// modules it documents, each with those it imports, to modules.
+func collect(from, symbols, member string, modules map[string][]string) error {
+	data, err := os.ReadFile(filepath.Join(from, surface.ModulesFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
 	}
-	if err := json.Unmarshal(manifest, &dump); err != nil {
-		return pkg{}, fmt.Errorf("decode the SDK manifest: %w", err)
+	if err != nil {
+		return err
 	}
-	result := pkg{root: root, paths: map[string]string{}, dependencies: map[string][]string{}}
-	for _, product := range dump.Products {
-		result.products = append(result.products, product.Name)
-		result.facades = append(result.facades, product.Targets...)
+	var documented map[string][]string
+	if err := json.Unmarshal(data, &documented); err != nil {
+		return err
 	}
-	for _, target := range dump.Targets {
-		path := filepath.Join("Sources", target.Name)
-		if target.Path != nil {
-			path = *target.Path
-		}
-		result.paths[target.Name] = filepath.Join(root, path)
-		edges, err := dependencies(target.Dependencies, "macos")
-		if err != nil {
-			return pkg{}, fmt.Errorf("target %s: %w", target.Name, err)
-		}
-		for _, dependency := range edges {
-			if dependency.Package == "" {
-				result.dependencies[target.Name] = append(result.dependencies[target.Name], dependency.Name)
+	for module, imports := range documented {
+		for _, name := range append([]string{module}, imports...) {
+			if _, known := documented[name]; !known || name != filepath.Base(name) {
+				return fmt.Errorf("%s names the module %q, which it does not document", surface.ModulesFile, name)
 			}
 		}
-	}
-	slices.Sort(result.products)
-	return result, nil
-}
-
-// documented returns the modules the products reach through @_exported
-// imports on macOS. Exclude the facade modules. A re-export counts only
-// where the importer depends on the module on macOS; any other import sits in
-// a branch macOS does not build.
-func (sdk pkg) documented() (map[string]bool, error) {
-	reached := map[string]bool{}
-	pending := slices.Clone(sdk.facades)
-	for len(pending) > 0 {
-		module := pending[len(pending)-1]
-		pending = pending[:len(pending)-1]
-		path, ok := sdk.paths[module]
-		if !ok {
+		if _, known := modules[module]; !known {
+			modules[module] = []string{}
+		}
+		for _, name := range imports {
+			if !slices.Contains(modules[module], name) {
+				modules[module] = append(modules[module], name)
+			}
+		}
+		// Every platform's graph of a module has one name, so each keeps a
+		// directory of its own. The articles are the module's.
+		graphs := filepath.Join(symbols, module, "graphs", member)
+		if err := os.MkdirAll(filepath.Dir(graphs), 0755); err != nil {
+			return err
+		}
+		if err := os.Rename(filepath.Join(from, module), graphs); err != nil {
+			return err
+		}
+		articles, kept := filepath.Join(graphs, module+".docc"), filepath.Join(symbols, module, module+".docc")
+		if !isDirectory(articles) {
 			continue
 		}
-		err := filepath.WalkDir(path, func(file string, entry os.DirEntry, err error) error {
-			if err != nil || entry.IsDir() || filepath.Ext(file) != ".swift" {
-				return err
-			}
-			data, err := os.ReadFile(file)
-			if err != nil {
-				return err
-			}
-			for _, exported := range reexports(string(data)) {
-				if _, known := sdk.paths[exported]; known && slices.Contains(sdk.dependencies[module], exported) && !reached[exported] {
-					reached[exported] = true
-					pending = append(pending, exported)
-				}
-			}
-			return nil
-		})
+		if isDirectory(kept) {
+			err = os.RemoveAll(articles)
+		} else {
+			err = os.Rename(articles, kept)
+		}
 		if err != nil {
-			return nil, err
+			return err
 		}
 	}
-	for _, facade := range sdk.facades {
-		delete(reached, facade)
-	}
-	return reached, nil
+	return nil
 }
 
-func reexports(source string) []string {
-	var modules []string
-	lines := bufio.NewScanner(strings.NewReader(source))
-	for lines.Scan() {
-		words := strings.Fields(lines.Text())
-		if len(words) < 3 || words[0] != "@_exported" {
-			continue
-		}
-		words = words[1:]
-		if words[0] == "public" {
-			words = words[1:]
-		}
-		if len(words) >= 2 && words[0] == "import" {
-			modules = append(modules, words[1])
-		}
-	}
-	return modules
+func isDirectory(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
 }
 
-func (sdk pkg) transitive(module string) []string {
+// transitive lists every documented module that module reaches through its
+// imports.
+func transitive(modules map[string][]string, module string) []string {
 	seen := map[string]bool{}
-	pending := slices.Clone(sdk.dependencies[module])
+	pending := slices.Clone(modules[module])
 	for len(pending) > 0 {
 		next := pending[len(pending)-1]
 		pending = pending[:len(pending)-1]
 		if !seen[next] {
 			seen[next] = true
-			pending = append(pending, sdk.dependencies[next]...)
+			pending = append(pending, modules[next]...)
 		}
 	}
 	return slices.Sorted(maps.Keys(seen))
 }
 
-// conversionOrder places dependencies before dependents, ties broken by name.
-func (sdk pkg) conversionOrder(modules map[string]bool) ([]string, error) {
+// conversionOrder places a module after those it imports, ties broken by
+// name.
+func conversionOrder(modules map[string][]string) ([]string, error) {
+	if len(modules) == 0 {
+		return nil, errors.New("no package documents a module")
+	}
 	var order []string
-	placed := map[string]bool{}
 	for len(order) < len(modules) {
 		next := ""
 		for _, module := range slices.Sorted(maps.Keys(modules)) {
-			if placed[module] {
-				continue
-			}
-			ready := true
-			for _, dependency := range sdk.transitive(module) {
-				ready = ready && (!modules[dependency] || placed[dependency])
-			}
-			if ready {
+			if !slices.Contains(order, module) && !slices.ContainsFunc(modules[module], func(name string) bool { return !slices.Contains(order, name) }) {
 				next = module
 				break
 			}
 		}
 		if next == "" {
-			return nil, fmt.Errorf("documented modules form a dependency cycle")
+			return nil, errors.New("the documented modules import each other in a cycle")
 		}
 		order = append(order, next)
-		placed[next] = true
 	}
 	return order, nil
 }
 
-func (sdk pkg) catalog(module string) string {
-	entries, err := os.ReadDir(sdk.paths[module])
-	if err != nil {
-		return ""
-	}
-	for _, entry := range entries {
-		if entry.IsDir() && strings.HasSuffix(entry.Name(), ".docc") {
-			return filepath.Join(sdk.paths[module], entry.Name())
+// validateSite requires a page for every documented module and keeps the
+// version placeholder to HTML, the only files of it the publisher rewrites.
+func validateSite(site string, modules []string) error {
+	for _, module := range modules {
+		page := filepath.Join(site, "documentation", strings.ToLower(module), "index.html")
+		if _, err := os.Stat(page); err != nil {
+			return fmt.Errorf("the site has no page for %s", module)
 		}
 	}
-	return ""
-}
-
-func hostManifest(products []string) string {
-	var dependencies []string
-	for _, product := range products {
-		dependencies = append(dependencies, fmt.Sprintf("                .product(name: %q, package: \"nucleus-sdk\"),", product))
+	placeholder := []byte(sdklayout.VersionPlaceholder)
+	var misplaced []string
+	err := filepath.WalkDir(site, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || filepath.Ext(path) == ".html" {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err == nil && bytes.Contains(data, placeholder) {
+			relative, _ := filepath.Rel(site, path)
+			misplaced = append(misplaced, relative)
+		}
+		return err
+	})
+	if err != nil {
+		return err
 	}
-	return `// swift-tools-version: 6.4
-import PackageDescription
-
-let package = Package(
-    name: "DocsHost",
-    platforms: [.macOS("27")],
-    dependencies: [.package(url: "` + sdkURL + `", from: "0.1.0")],
-    targets: [
-        .target(
-            name: "DocsHost",
-            dependencies: [
-` + strings.Join(dependencies, "\n") + `
-            ],
-            swiftSettings: [.interoperabilityMode(.Cxx)])
-    ])
-`
+	if len(misplaced) > 0 {
+		slices.Sort(misplaced)
+		return fmt.Errorf("the version placeholder appears outside HTML in %s", strings.Join(misplaced, ", "))
+	}
+	return nil
 }

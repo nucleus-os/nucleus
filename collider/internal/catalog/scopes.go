@@ -96,10 +96,9 @@ var scopes = map[string]task.Scope{
 	"sdk.slice.linux":    forLinux,
 	"sdk.slice.macos":    forMacOS,
 	"sdk.slice.windows":  {Targets: []string{WindowsTarget}},
-	// The documentation is for the platforms SwiftPM builds for, though a
-	// Mac builds it.
-	"sdk.documentation-sources": forDesktop,
-	"sdk.docs":                  forDesktop,
+	// The documentation is for the platforms SwiftPM builds for, though
+	// Linux renders it.
+	"sdk.docs": forDesktop,
 }
 
 // scope is what a task verifies or delivers. A task the catalog declares no

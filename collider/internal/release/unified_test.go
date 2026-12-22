@@ -59,7 +59,9 @@ func platformPackage(t *testing.T, platform sdk.Platform, owner string, sources,
 		strings.Join(binaries, ",\n    ") + "\n]\n"
 	write(dir, map[string]string{"section": section})
 	outputs := map[string]string{"section": filepath.Join(dir, "section")}
-	for slot, root := range map[string]string{"package": pkg, "assets": assets} {
+	symbols := filepath.Join(dir, "symbols")
+	write(symbols, map[string]string{"modules.json": "{}\n"})
+	for slot, root := range map[string]string{"package": pkg, "assets": assets, "symbols": symbols} {
 		outputs[slot] = filepath.Join(dir, slot+".tar")
 		if err := archive.Write(root, outputs[slot]); err != nil {
 			t.Fatal(err)
@@ -71,7 +73,7 @@ func platformPackage(t *testing.T, platform sdk.Platform, owner string, sources,
 	}
 	env := &task.Env{Fetch: func(_ context.Context, producer, slot string) (string, error) { return outputs[slot], nil }}
 	slice := Slice{Owner: owner, Task: "sdk.slice." + platform.Name, Platform: platform}
-	produced, err := Package("sdk.package."+platform.Name, slice, "sdk.surface."+owner).Run(t.Context(), env, filepath.Join(dir, "work"))
+	produced, err := Package("sdk.package."+platform.Name, slice, "sdk.surface."+owner, "sdk.symbols."+owner).Run(t.Context(), env, filepath.Join(dir, "work"))
 	if err != nil {
 		t.Fatal(err)
 	}

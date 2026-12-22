@@ -46,9 +46,9 @@ func closure(graph framework.Graph, platform framework.Platform, roots []string)
 	return modules, packages, nil
 }
 
-// render declares a module as a SwiftPM target on platform. Only a root
-// package's targets may carry linker flags SwiftPM has no setting for.
-func render(graph framework.Graph, module framework.Module, platform framework.Platform, root, evolution bool) (string, error) {
+// render declares a module as a target of a root package on platform. Only a
+// root package's targets may carry linker flags SwiftPM has no setting for.
+func render(graph framework.Graph, module framework.Module, platform framework.Platform, evolution bool) (string, error) {
 	quoted := strconv.Quote(module.Name)
 	if module.Kind == framework.SystemLibrary {
 		// SwiftPM reads the package's compiler and linker flags, which
@@ -66,17 +66,9 @@ func render(graph framework.Graph, module framework.Module, platform framework.P
 		if !slices.Contains(imported.Platforms, platform) && len(imported.Platforms) > 0 {
 			continue
 		}
-		dependency := graph.Module(imported.Name)
-		if dependency.Package == "" {
+		if dependency := graph.Module(imported.Name); dependency.Package == "" {
 			edges = append(edges, ".target(name: "+strconv.Quote(dependency.Name)+")")
-		} else if !root {
-			edges = append(edges, ".product(name: "+strconv.Quote(dependency.Name)+", package: "+strconv.Quote(dependency.Package)+")")
 		}
-	}
-	// The documentation's sources link Skia through a binary target; a root
-	// package links Skia's archives itself, so it has no such target.
-	if module.Unit == framework.SkiaUnit && !root {
-		edges = append(edges, ".target(name: "+strconv.Quote(Skia.Target)+")")
 	}
 	args := []string{"name: " + quoted, "dependencies: [" + strings.Join(edges, ", ") + "]"}
 	var excludes []string
@@ -117,7 +109,7 @@ func render(graph framework.Graph, module framework.Module, platform framework.P
 			}
 			swift = append(swift, ".unsafeFlags(["+QuotedList(flags)+"])")
 		}
-		if root && platform == framework.Android && module.AndroidEntry != "" {
+		if platform == framework.Android && module.AndroidEntry != "" {
 			// Android enters through JNI. Give each linked @main its own symbol.
 			swift = append(swift, ".unsafeFlags([\"-Xfrontend\", \"-entry-point-function-name\", \"-Xfrontend\", "+strconv.Quote(module.Name+"_main")+"])")
 		}
@@ -127,17 +119,12 @@ func render(graph framework.Graph, module framework.Module, platform framework.P
 		swift = append(swift, ".strictMemorySafety()", ".treatAllWarnings(as: .error)", `.treatWarning("StrictLanguageFeatures", as: .error)`)
 	}
 	flags := values(module.Link, platform)
-	if root && module.Unit == framework.SkiaUnit && module.Name == "SkiaGraphiteBridge" {
+	if module.Unit == framework.SkiaUnit && module.Name == "SkiaGraphiteBridge" {
 		flags = append(flags, framework.SkiaPackageLink()...)
-	}
-	// That binary carries Skia alone; its clients link the system libraries
-	// Skia calls.
-	if !root && module.Name == "SkiaGraphiteBridge" {
-		flags = append(flags, framework.SkiaSystemLink(platform)...)
 	}
 	for i := 0; i < len(flags); i++ {
 		switch {
-		case flags[i] == "-Xlinker" && i+1 < len(flags) && root:
+		case flags[i] == "-Xlinker" && i+1 < len(flags):
 			unsafe = append(unsafe, flags[i], flags[i+1])
 			i++
 		case flags[i] == "-framework" && i+1 < len(flags):
@@ -145,10 +132,8 @@ func render(graph framework.Graph, module framework.Module, platform framework.P
 			i++
 		case strings.HasPrefix(flags[i], "-l"):
 			linker = append(linker, ".linkedLibrary("+strconv.Quote(strings.TrimPrefix(flags[i], "-l"))+")")
-		case root:
-			unsafe = append(unsafe, flags[i])
 		default:
-			return "", fmt.Errorf("%s: SwiftPM cannot carry linker flag %q in a dependency", module.Name, flags[i])
+			unsafe = append(unsafe, flags[i])
 		}
 	}
 	if len(unsafe) > 0 {
@@ -169,10 +154,6 @@ func render(graph framework.Graph, module framework.Module, platform framework.P
 	return ".target(" + strings.Join(args, ", ") + ")", nil
 }
 
-func dependency(pkg framework.Package) string {
-	return ".package(url: " + strconv.Quote(pkg.URL) + ", exact: " + strconv.Quote(pkg.Version) + ")"
-}
-
 // RootPackage links prebuilt Android bindings supplied by Collider. The
 // application package has no plugin or network resolution step.
 func RootPackage(graph framework.Graph, platform framework.Platform, roots []string, product string, static bool) (string, error) {
@@ -189,7 +170,7 @@ func RootPackage(graph framework.Graph, platform framework.Platform, roots []str
 	}
 	var targets []string
 	for _, module := range modules {
-		target, err := render(graph, module, platform, true, slices.Contains(evolving, module.Name))
+		target, err := render(graph, module, platform, slices.Contains(evolving, module.Name))
 		if err != nil {
 			return "", err
 		}
@@ -229,40 +210,6 @@ func QuotedList(values []string) string {
 		quoted[i] = strconv.Quote(value)
 	}
 	return strings.Join(quoted, ", ")
-}
-
-// section renders a platform's SDK as source targets: the packages and
-// targets its SwiftPM evaluates, from Collider's declarations, beside the
-// Skia binary they link.
-func section(graph framework.Graph, platform Platform) (string, error) {
-	roots := Products(graph, platform.Platform)
-	modules, packages, err := closure(graph, platform.Platform, roots)
-	if err != nil {
-		return "", err
-	}
-	var targets []string
-	for _, module := range modules {
-		target, err := render(graph, module, platform.Platform, false, false)
-		if err != nil {
-			return "", err
-		}
-		targets = append(targets, target)
-	}
-	targets = append(targets, platform.LocalBinary())
-	var dependencies []string
-	for _, pkg := range packages {
-		if pkg.Local != "" {
-			return "", fmt.Errorf("the SDK cannot carry %s, a package the repository checks out", pkg.Name)
-		}
-		dependencies = append(dependencies, dependency(pkg))
-	}
-	var products []string
-	for _, name := range roots {
-		quoted := strconv.Quote(name)
-		products = append(products, ".library(name: "+quoted+", targets: ["+quoted+"])")
-	}
-	return fmt.Sprintf("let sdkProducts: [Product] = [%s]\nlet sdkDependencies: [Package.Dependency] = [%s]\nlet sdkTargets: [Target] = [\n    %s\n]\n",
-		strings.Join(products, ", "), strings.Join(dependencies, ", "), strings.Join(targets, ",\n    ")), nil
 }
 
 // A Part is one platform's section of a manifest, under its os() condition.

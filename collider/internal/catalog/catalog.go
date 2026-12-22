@@ -32,7 +32,6 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/sdk"
 	"github.com/nucleus-os/nucleus/collider/internal/skia"
-	"github.com/nucleus-os/nucleus/collider/internal/skiasdk"
 	"github.com/nucleus-os/nucleus/collider/internal/slang"
 	"github.com/nucleus-os/nucleus/collider/internal/spirv"
 	"github.com/nucleus-os/nucleus/collider/internal/surface"
@@ -310,18 +309,10 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 	linuxSlice := release.Slice{Owner: role.Linux, Task: "sdk.slice.linux", Platform: sdk.Linux}
 	windowsSlice := release.Slice{Owner: role.Windows, Task: "sdk.slice.windows", Platform: sdk.Windows}
 
-	bridges := skiasdk.Bridges{
-		Drawing: graph.Module("SkiaGraphiteBridge").Path,
-		Text:    graph.Module("TextBackendNative").Path,
-		Trace:   graph.Module("TracyBridge").Path,
-	}
 	tasks := []task.Task{
 		slang.Compiler(),
 		linuxPrebuilt,
 		macOSPrebuilt,
-		skiasdk.MacOSFramework(sdk.MacOSSkia, macOSPrebuilt.Name, bridges),
-		sdk.DocumentationSources(graph, "sdk.documentation-sources"),
-		docc.Site("sdk.docs", "sdk.documentation-sources"),
 		androidPrebuilt,
 		skia.Dawn(),
 		windowsPrebuilt,
@@ -480,20 +471,21 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 		windowsReport := surface.Report(windows)
 		macOSReport := surface.Report(apple)
 		linuxReport := surface.Report(linux)
-		tasks = append(tasks,
+		windowsSymbols, macOSSymbols, linuxSymbols := surface.Symbols(windows), surface.Symbols(apple), surface.Symbols(linux)
+		tasks = append(tasks, macOSSymbols, linuxSymbols, windowsSymbols,
 			macOSReport, release.Check(macOSSlice, macOSReport),
 			linuxReport, release.Check(linuxSlice, linuxReport),
 			windowsReport, release.Check(windowsSlice, windowsReport),
-			release.Package(packageOf(LinuxTarget), linuxSlice, linuxReport.Name),
-			release.Package(packageOf(MacOSTarget), macOSSlice, macOSReport.Name),
-			release.Package(packageOf(WindowsTarget), windowsSlice, windowsReport.Name),
+			release.Package(packageOf(LinuxTarget), linuxSlice, linuxReport.Name, linuxSymbols.Name),
+			release.Package(packageOf(MacOSTarget), macOSSlice, macOSReport.Name, macOSSymbols.Name),
+			release.Package(packageOf(WindowsTarget), windowsSlice, windowsReport.Name, windowsSymbols.Name),
 			androidrelease.Package(packageOf(AndroidTarget)))
 		web := webframework.Resolve(modules.Declared())
 		tasks = append(tasks, websdk.Task(websdk.Name), webport.Task(), webruntime.Task(),
 			webkitbindings.Task(), webskia.Task(), webcompiler.Task(),
 			web.Task(webframework.Frameworks), web.Task(webframework.Host),
 			webrender.Task(web), webapp.Task(web), webgpuview.Task(), webapp.Package(packageOf(WebTarget)),
-			release.Unified(SDKRelease, packages(), "sdk.docs"))
+			docc.Site("sdk.docs", []string{packageOf(LinuxTarget), packageOf(MacOSTarget), packageOf(WindowsTarget)}), release.Unified(SDKRelease, packages(), "sdk.docs"))
 	}
 	for index := range tasks {
 		// The unified release consumes products of every platform. Keep

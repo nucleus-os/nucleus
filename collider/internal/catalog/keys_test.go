@@ -305,7 +305,7 @@ func TestCatalogKeys(t *testing.T) {
 		t.Logf("changed %d of %d task keys", len(names), len(derived))
 		for _, name := range names {
 			switch name {
-			case "sdk.release", "sdk.package.macos", "sdk.slice.macos", "sdk.release-check.macos-arm64", "sdk.consumer.macos-arm64", "sdk.surface.macos-arm64",
+			case "sdk.release", "sdk.docs", "sdk.symbols.macos-arm64", "sdk.symbols.linux-x86_64", "sdk.symbols.windows-x86_64", "sdk.package.macos", "sdk.slice.macos", "sdk.release-check.macos-arm64", "sdk.consumer.macos-arm64", "sdk.surface.macos-arm64",
 				"sdk.package.linux", "sdk.slice.linux", "sdk.release-check.linux-x86_64", "sdk.consumer.linux-x86_64", "sdk.surface.linux-x86_64",
 				"sdk.slice.windows", "sdk.consumer.windows-x86_64", "sdk.surface.windows-x86_64", "sdk.release-check.windows-x86_64", "sdk.package.windows":
 			default:

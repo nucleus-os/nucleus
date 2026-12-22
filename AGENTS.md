@@ -108,8 +108,8 @@ implementation and qualification records.
   fit; failing clearly when one is missing is correct.
 - The Nucleus SDK supports one Swift version, 6.4.4. On macOS, use the macOS 27
   SDK or later and set the minimum deployment target to macOS 27. Keep
-  framework builds, SwiftPM manifests, documentation hosts and consumer
-  fixtures aligned with these minimums.
+  framework builds, SwiftPM manifests and consumer fixtures aligned with
+  these minimums.
 - Follow macOS patterns for compositor work and Apple platform patterns for
   application frameworks, then account for Linux constraints.
 - Internal contracts whose producer and consumer ship from the same build carry

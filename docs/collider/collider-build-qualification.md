@@ -280,8 +280,9 @@ one SwiftPM target's complete package. Export
 one with `collider build --output sdk.package.linux:release=FILE sdk.package.linux`.
 Its manifest names one platform and fails on any other with the platform it
 supports. It carries the products, usage instructions, SDK skill, notices
-and that target's measured API and ABI and its assets, and no documentation
-site. `sdk.package.android` and `sdk.package.web` hold one download, its
+and that target's measured API and ABI and its assets. Beside the package
+are the symbols its documentation is rendered from, and no site.
+`sdk.package.android` and `sdk.package.web` hold one download, its
 descriptor and the record, and no manifest.
 
 Read `releases` in `collider ci jobs` for the release's gates, checks and
@@ -291,8 +292,8 @@ task is built, so build the Linux package to see what the edit reaches.
 
 | Edit | Changes | Must keep its key |
 | --- | --- | --- |
-| A public member of a shared framework | Both slices, both surfaces, both release checks and consumers, the documentation | Both Skia prebuilts and the documentation's Skia framework |
-| A Linux implementation outside the public frameworks | `sdk.slice.linux`, its release check and consumer, `sdk.package.linux` | Every macOS task, the documentation and, once built, `sdk.surface.linux-x86_64` |
+| A public member of a shared framework | Both slices, both surfaces, both release checks and consumers, the documentation | Both Skia prebuilts |
+| A Linux implementation outside the public frameworks | `sdk.slice.linux`, its release check and consumer, `sdk.package.linux`, the documentation, which reads that package | Every macOS task and, once built, `sdk.surface.linux-x86_64` and `sdk.symbols.linux-x86_64` |
 | A role's baseline in `sdk/abi` | That role's release check | Both slices, both surfaces, the other role's release check and package |
 | The Android Gradle template | `android.distribution`, `sdk.package.android`, `sdk.release`, the isolated Android consumer | Every other platform's package |
 | The package README | Both slices, both release checks and consumers, both packages, the documentation | Every framework product and both surfaces |

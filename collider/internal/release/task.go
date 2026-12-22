@@ -34,6 +34,9 @@ const (
 	PackageDirectory = "package"
 	DocsAsset        = "docs.tar.gz"
 	RecordFile       = "release.json"
+	// SymbolsDirectory holds what a platform's package documents, from
+	// which the site is rendered. A version does not carry it.
+	SymbolsDirectory = "symbols"
 )
 
 // Record describes a release tree to the step that publishes it. The
@@ -72,13 +75,14 @@ func (slice Slice) check() string { return "sdk.release-check." + slice.Owner }
 // Package assembles one platform's complete SDK package from its slice: a
 // release tree whose manifest declares that platform alone, the slice's
 // sources, the interfaces report measured of the platform's build, and the
-// platform's binary as a download. It carries no site, which documents the
-// SDK of every platform. It reads no tools.
-func Package(name string, slice Slice, report string) task.Task {
+// platform's binary as a download. Beside the package it holds what symbols
+// extracted of the platform's documentation, from which a version's site is
+// rendered. It reads no tools.
+func Package(name string, slice Slice, report, symbols string) task.Task {
 	platform := slice.Platform
 	return task.Task{
 		Name:    name,
-		Needs:   []string{slice.Task, slice.check(), report},
+		Needs:   []string{slice.Task, slice.check(), report, symbols},
 		Recipe:  recipe,
 		Outputs: []string{"release"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
@@ -96,6 +100,9 @@ func Package(name string, slice Slice, report string) task.Task {
 				if consumed[platform.Name+"-"+mode], err = env.Digest(report, mode); err != nil {
 					return identity.Inputs{}, err
 				}
+			}
+			if consumed[platform.Name+"-symbols"], err = env.Digest(symbols, "symbols"); err != nil {
+				return identity.Inputs{}, err
 			}
 			return identity.Inputs{Arguments: []string{sdk.Repository}, Consumed: consumed}, nil
 		},
@@ -132,6 +139,13 @@ func Package(name string, slice Slice, report string) task.Task {
 				if err := compress(measured, filepath.Join(pkg, "abi", contractFile(slice.Owner, mode))); err != nil {
 					return nil, err
 				}
+			}
+			extracted, err := env.Fetch(ctx, symbols, "symbols")
+			if err != nil {
+				return nil, err
+			}
+			if err := archive.Extract(extracted, filepath.Join(stage, SymbolsDirectory)); err != nil {
+				return nil, err
 			}
 			assets, err := env.Fetch(ctx, slice.Task, "assets")
 			if err != nil {
