@@ -17,12 +17,24 @@ import (
 type Modules struct {
 	Graph          framework.Graph
 	Frame, UI, App []string
+	// GPU is what an application that draws its own content adds.
+	GPU []string
 }
 
 func Resolve(declared framework.Declarations) Modules {
 	// Extend only the Emscripten graph. JavaScriptKit and its executor are
 	// supplied by web.javascriptkit, independently of native product declarations.
+	declared.Modules = slices.Clone(declared.Modules)
+	for i, module := range declared.Modules {
+		if native, ok := browserImports[module.Name]; ok {
+			declared.Modules[i].Imports = append(slices.Clone(module.Imports), framework.Imports(native...)...)
+		}
+	}
 	declared.Modules = append(declared.Modules,
+		framework.Module{Name: "GPUWebGPU", Path: "backends/webgpu/Sources/GPUWebGPU", Imports: framework.Imports("GPUCore"),
+			Upcoming: []string{"InternalImportsByDefault", "ExistentialAny", "MemberImportVisibility"}, Experimental: []string{"Lifetimes"}},
+		framework.Module{Name: "WebImages", Path: "platforms/web/Sources/WebImages", Imports: framework.Imports("NucleusUI"),
+			Upcoming: []string{"InternalImportsByDefault"}},
 		framework.Module{Name: "JavaScriptKit"},
 		framework.Module{Name: "JavaScriptEventLoop", Imports: framework.Imports("JavaScriptKit")},
 		framework.Module{Name: "WebHost", Path: "platforms/web/Sources/WebHost",
@@ -45,10 +57,26 @@ func Resolve(declared framework.Declarations) Modules {
 			m.App = append(m.App, name)
 		}
 	}
+	built = append(built, m.App...)
+	for _, name := range graph.Closure([]string{"NucleusGPUView"}, "") {
+		if !slices.Contains(built, name) && name != "Nucleus" && graph.Module(name).Kind == framework.Library {
+			m.GPU = append(m.GPU, name)
+		}
+	}
 	return m
 }
 
 // The C modules NucleusUI imports, through one module map.
+// browserImports are what the public GPU modules stand on in a browser.
+var browserImports = map[string][]string{
+	"NucleusGPU":     {"GPUWebGPU"},
+	"NucleusGPUView": {"WebImages"},
+}
+
+// cxxDeclared modules enable C++ interoperability for a native dependency
+// the browser build replaces, and compile without it here.
+var cxxDeclared = []string{"GPUProfile", "NucleusGPU", "NucleusGPUView"}
+
 var cModules = []string{"SecureMemoryC", "ObjectLivenessC"}
 
 // Headers are the include directories a browser consumer of NucleusUI reads.
@@ -72,7 +100,7 @@ func (m Modules) Path(name string) string {
 
 func (m Modules) Sources(root, name string) ([]string, error) {
 	module := m.Graph.Module(name)
-	if module.Kind != framework.Library || len(module.Exclude)+len(module.SwiftDefines)+len(module.Flags) > 0 || module.Cxx {
+	if module.Kind != framework.Library || len(module.Exclude)+len(module.SwiftDefines)+len(module.Flags) > 0 || module.Cxx && !slices.Contains(cxxDeclared, name) {
 		return nil, fmt.Errorf("review browser compilation of %s after declaration change", name)
 	}
 	files, err := SwiftFiles(filepath.Join(root, module.Path))

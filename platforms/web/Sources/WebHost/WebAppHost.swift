@@ -14,6 +14,7 @@ package final class WebAppHost: PlatformAppHost {
     package let lifetime = ApplicationLifetime()
     package let store: RetainedTreeStore
     private let visual: Layers.Context
+    private let externalImages: any ExternalImageService
     private let makeText: @MainActor () -> TextSystem
     private var driver: JSObject?
     private var document: WebDocument?
@@ -23,15 +24,17 @@ package final class WebAppHost: PlatformAppHost {
 
     // Assembly selects typography and supplies a short-lived launch binding.
     // Capture the driver before App.main returns to the browser.
-    package static func install(makeText: @escaping @MainActor () -> TextSystem) throws
-        -> WebAppHost
-    {
+    package static func install(
+        externalImages: any ExternalImageService,
+        makeText: @escaping @MainActor () -> TextSystem
+    ) throws -> WebAppHost {
         JavaScriptEventLoop.installGlobalExecutor()
         JavaScriptEventLoop.shared.yieldInterval = .milliseconds(4)
         guard let driver = JSObject.global.nucleusLaunch.object else {
             throw PlatformAppHostError.presentationFailed("Missing browser driver")
         }
-        let host = try WebAppHost(driver: driver, makeText: makeText)
+        let host = try WebAppHost(
+            driver: driver, externalImages: externalImages, makeText: makeText)
         WebResources.lookup = { [weak host] name in
             host?.document?.binding.resource.function?(name).string
         }
@@ -39,7 +42,11 @@ package final class WebAppHost: PlatformAppHost {
         return host
     }
 
-    private init(driver: JSObject, makeText: @escaping @MainActor () -> TextSystem) throws {
+    private init(
+        driver: JSObject, externalImages: any ExternalImageService,
+        makeText: @escaping @MainActor () -> TextSystem
+    ) throws {
+        self.externalImages = externalImages
         self.driver = driver
         self.makeText = makeText
         document = driver.document.object.map { WebDocument($0) }
@@ -64,7 +71,8 @@ package final class WebAppHost: PlatformAppHost {
         }
         return UIHostServices(
             textSystem: makeText(), pasteboard: Pasteboard(adapter: adapter),
-            imageSourceResolver: .directResourcesOnly, diagnosticSink: { print("UI host", $0) })
+            imageSourceResolver: .directResourcesOnly, externalImages: externalImages,
+            diagnosticSink: { print("UI host", $0) })
     }
 
     package func present(_ scene: WindowScene, request: ScenePresentationRequest)

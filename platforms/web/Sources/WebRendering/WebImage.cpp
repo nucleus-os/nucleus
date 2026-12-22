@@ -1,7 +1,9 @@
 #include "GraphiteDevice.hpp"
 #include "DrawingPriv.hpp"
 #include "include/core/SkData.h"
+#include "include/gpu/graphite/BackendTexture.h"
 #include "include/gpu/graphite/Image.h"
+#include "include/gpu/graphite/dawn/DawnGraphiteTypes.h"
 #include "WebImage.hpp"
 #include "third_party/externals/libpng/png.h"
 
@@ -26,5 +28,21 @@ nucleus::skia::Image decodeWebPNG(std::span<const uint8_t> bytes) noexcept {
     auto impl = std::make_shared<Image::Impl>();
     auto recorder = web::currentRecorder();
     impl->image = recorder ? SkImages::TextureFromImage(recorder, raster) : std::move(raster);
+    return Image(std::move(impl));
+}
+
+void *webWindowDevice() noexcept { return web::currentDevice(); }
+
+nucleus::skia::Image wrapWebTexture(const void *texture, int width, int height) noexcept {
+    using nucleus::skia::Image;
+    auto recorder = web::currentRecorder();
+    if (!recorder)
+        return Image(nullptr);
+    auto handle = static_cast<WGPUTexture>(const_cast<void *>(texture));
+    auto backend = skgpu::graphite::BackendTextures::MakeDawn(handle);
+    if (backend.dimensions() != SkISize::Make(width, height))
+        return Image(nullptr);
+    auto impl = std::make_shared<Image::Impl>();
+    impl->image = SkImages::WrapTexture(recorder, backend, kPremul_SkAlphaType, nullptr);
     return Image(std::move(impl));
 }

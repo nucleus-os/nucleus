@@ -48,7 +48,7 @@ func Task(m webframework.Modules) task.Task {
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			bridge := webrender.Bridge(m)
 			files := []string{raster(m), bridge + "/include", bridge + "/DrawingPriv.hpp", rendering + "GraphiteDevice.cpp", rendering + "GraphiteDevice.hpp"}
-			files = append(files, assembly+"Launch.swift", assembly+"ApplicationScene.swift", assembly+"ApplicationFrame.cpp", assembly+"ApplicationFrame.hpp",
+			files = append(files, assembly+"Launch.swift", assembly+"ApplicationScene.swift", assembly+"WebExternalImages.swift", assembly+"ApplicationFrame.cpp", assembly+"ApplicationFrame.hpp",
 				rendering+"WebFrame.cpp", rendering+"WebFrame.hpp", rendering+"RetainedPaint.swift", rendering+"WebImage.hpp", rendering+"WebImage.cpp",
 				webrender.TextBridge(m)+"/include")
 			files = append(files, m.Headers()...)
@@ -128,7 +128,7 @@ func (a application) compile(ctx context.Context, env *task.Env, w *webtools.Wor
 		return err
 	}
 	mapping := "/work/Application.modulemap"
-	flags = append(flags, "/repo/"+assembly+"ApplicationScene.swift", "-Xcc", "-I/render/include")
+	flags = append(flags, "/repo/"+assembly+"ApplicationScene.swift", "/repo/"+assembly+"WebExternalImages.swift", "-Xcc", "-I/render/include")
 	flags = append(flags, "/repo/"+rendering+"RetainedPaint.swift")
 	return run(append(flags, "-module-name", "WebApplication", "-cxx-interoperability-mode=default", "-Xcc", "-std=c++20", "-Xcc", "-I"+webrender.Include, "-Xcc", "-fmodule-map-file="+mapping, "/repo/"+raster(a.Modules), "-o", "Paint.o"))
 }

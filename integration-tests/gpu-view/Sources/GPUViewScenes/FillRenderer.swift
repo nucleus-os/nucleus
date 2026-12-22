@@ -46,6 +46,9 @@ package struct FillRenderer: GPUViewRenderer, ~Copyable {
     package static let shaders = GPUViewShaders(
         containers: GPUViewShaderContainers.dxil,
         uniformBuffers: [0: MemoryLayout<Uniforms>.size])
+    #elseif arch(wasm32)
+    package static let shaders = GPUViewShaders(
+        modules: GPUViewShaderModules.wgsl, uniformBuffers: [0: MemoryLayout<Uniforms>.size])
     #else
     package static let shaders = GPUViewShaders(
         modules: GPUViewShaderModules.spirv, uniformBuffers: [0: MemoryLayout<Uniforms>.size])

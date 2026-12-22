@@ -243,7 +243,7 @@ Start here for content your app draws itself. Depend on the
 `NucleusGPUView` product, which includes `Nucleus` and `NucleusGPU`. It opens
 the window's device, prepares on a worker, reuses images, follows the view's
 size and asks for no frames while hidden or at rest. The same view code runs
-on Linux, macOS, Windows and Android. Only the shaders differ.
+on Linux, macOS, Windows, Android and the Web. Only the shaders differ.
 
 ```swift
 import Foundation
@@ -294,6 +294,10 @@ final class DiscView: View {
   files. Name the target's format `.gpuViewOutput` in pipelines, since Android
   has no BGRA images. The view keeps its images while the app is paused and
   shows them again when its surface returns.
+- On the Web, `GPUViewShaders(entries: ["NAME"], uniformBuffers:)` loads the
+  WGSL that the web build makes from the same `.slang` files. `Bundle` does not
+  exist there, so choose with `#if arch(wasm32)`. A page may not block, so
+  `WebGPUDevice` has no `.readback` buffers.
 - For soft edges or translucency, return `encodeGPUViewOutput(color, coverage)`
   from the last fragment shader, with straight, linear color. Without it,
   edges come out too light. In Slang, `#include "NucleusGPUView.slangh"`, which

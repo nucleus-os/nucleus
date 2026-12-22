@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
+	"github.com/nucleus-os/nucleus/collider/internal/slang"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 	"github.com/nucleus-os/nucleus/collider/internal/webcompiler"
 	"github.com/nucleus-os/nucleus/collider/internal/webframework"
@@ -22,8 +23,11 @@ import (
 const Distribution = "web.distribution"
 const packageRoot = "platforms/web/Package"
 
+// shaderHeaders are the headers applications include, in Shaders here too.
+const shaderHeaders = "sdk/package/Shaders"
+
 func distributionInputs() []string {
-	files := []string{packageRoot, "LICENSE", "NOTICE"}
+	files := []string{packageRoot, shaderHeaders, "LICENSE", "NOTICE"}
 	for _, name := range strings.Fields("skia skcms freetype harfbuzz icu libpng zlib swift tracy") {
 		files = append(files, "third-party/notices/"+name+".txt")
 	}
@@ -136,8 +140,11 @@ func (a application) distribute(ctx context.Context, env *task.Env, w *webtools.
 	}
 	for _, path := range distributionInputs() {
 		dest := out + "/licenses/" + filepath.Base(path)
-		if path == packageRoot {
+		switch path {
+		case packageRoot:
 			dest = out
+		case shaderHeaders:
+			dest = out + "/Shaders"
 		}
 		if err := stage(env.Workspace+"/"+path, dest); err != nil {
 			return err
@@ -162,10 +169,11 @@ func (a application) distribute(ctx context.Context, env *task.Env, w *webtools.
 		}
 	}
 	spec := struct {
-		Swift, Emscripten websdk.Input
-		Compiler, Linker  string
-		Compile, Link     []string
-	}{websdk.Swift, websdk.Emscripten, webframework.Compiler, webrender.Em, a.externalFlags(), link}
+		Swift, Emscripten  websdk.Input
+		Slang              slang.Release
+		Compiler, Linker   string
+		Compile, Link, GPU []string
+	}{websdk.Swift, websdk.Emscripten, slang.LinuxRelease, webframework.Compiler, webrender.Em, a.externalFlags(), link, a.gpuObjects()}
 	data, err := json.MarshalIndent(spec, "", "  ")
 	if err != nil {
 		return err

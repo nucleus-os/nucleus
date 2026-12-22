@@ -9,13 +9,15 @@
 internal import GPUViewLifecycle
 #if os(Windows)
 internal import WindowsImages
+#elseif arch(wasm32)
+internal import WebImages
 #endif
 
 extension TextureFormat {
     /// The format of the image a `GPUView` shows, for the pipelines that draw
-    /// it. Android's shareable images are RGBA, and other platforms' BGRA.
+    /// it: RGBA on Android and in a browser, and BGRA elsewhere.
     public static var gpuViewOutput: TextureFormat {
-        #if os(Android)
+        #if os(Android) || arch(wasm32)
         .rgba8UnormSrgb
         #else
         .bgra8UnormSrgb
@@ -177,6 +179,14 @@ public final class GPUView<Renderer: GPUViewRenderer & ~Copyable>: View, ~Sendab
         guard let service = viewport.d3d12Service, service !== observed else { return }
         observed = service
         service.whenDeviceChanges { [weak self, weak service] in
+            guard let self, let service, observed === service else { return false }
+            lifecycle.hostDeviceDidChange()
+            return true
+        }
+        #elseif arch(wasm32)
+        guard let service = viewport.webImageService, service !== observed else { return }
+        observed = service
+        service.whenDeviceIsLost { [weak self, weak service] in
             guard let self, let service, observed === service else { return false }
             lifecycle.hostDeviceDidChange()
             return true

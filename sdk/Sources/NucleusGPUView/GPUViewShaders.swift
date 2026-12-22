@@ -1,16 +1,25 @@
+#if arch(wasm32)
+internal import Nucleus
+#else
 public import Foundation
+#endif
 internal import NucleusGPU
 
 /// The compiled shaders a `GPUView`'s device loads, and the buffer slots they
 /// declare.
 public struct GPUViewShaders: Sendable {
     enum Source {
+        #if arch(wasm32)
+        case modules([String: String])
+        case missing(String)
+        #else
         case directory(URL)
+        #endif
         #if os(macOS)
         case metal(MetalDevice.ShaderSource)
         #elseif os(Windows)
         case containers([String: [UInt8]])
-        #else
+        #elseif !arch(wasm32)
         case modules([String: [UInt32]])
         #endif
     }
@@ -19,6 +28,7 @@ public struct GPUViewShaders: Sendable {
     let uniformBuffers: [Int: Int]
     let storageBuffers: Set<Int>
 
+    #if !arch(wasm32)
     /// Shaders built into a resource directory, usually `Bundle.module`'s.
     /// Linux and Android read each `.spv` file there as the module its name
     /// gives, Windows each `.dxil` file, and macOS `default.metallib`. The view
@@ -32,6 +42,7 @@ public struct GPUViewShaders: Sendable {
         self.init(
             .directory(directory), uniformBuffers: uniformBuffers, storageBuffers: storageBuffers)
     }
+    #endif
 
     private init(_ source: Source, uniformBuffers: [Int: Int], storageBuffers: Set<Int>) {
         self.source = source
@@ -86,6 +97,37 @@ public struct GPUViewShaders: Sendable {
                 throw GPUError.shaderLibrary("No DXIL containers in \(directory.path)")
             }
             return containers
+        }
+    }
+    #elseif arch(wasm32)
+    /// WGSL already in memory, by entry name.
+    public init(
+        modules: [String: String], uniformBuffers: [Int: Int] = [:],
+        storageBuffers: Set<Int> = []
+    ) {
+        self.init(
+            .modules(modules), uniformBuffers: uniformBuffers, storageBuffers: storageBuffers)
+    }
+
+    /// The application's own `.wgsl` resources, which the browser build makes
+    /// from the Slang files the `NucleusShaders` plugin compiles natively. The
+    /// view reports a missing one as its state.
+    @MainActor
+    public init(
+        entries: [String], uniformBuffers: [Int: Int] = [:], storageBuffers: Set<Int> = []
+    ) {
+        var modules: [String: String] = [:]
+        for entry in entries { modules[entry] = WebResources.text(named: entry + ".wgsl") }
+        let missing = entries.first { modules[$0] == nil }
+        self.init(
+            missing.map { .missing($0) } ?? .modules(modules), uniformBuffers: uniformBuffers,
+            storageBuffers: storageBuffers)
+    }
+
+    func load() throws -> [String: String] {
+        switch source {
+        case .modules(let modules): return modules
+        case .missing(let entry): throw GPUError.shaderLibrary("No \(entry).wgsl resource")
         }
     }
     #else

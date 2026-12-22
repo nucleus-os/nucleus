@@ -10,4 +10,6 @@
 @_exported public import GPUVulkan
 #elseif os(Windows)
 @_exported public import GPUD3D12
+#elseif arch(wasm32)
+@_exported public import GPUWebGPU
 #endif

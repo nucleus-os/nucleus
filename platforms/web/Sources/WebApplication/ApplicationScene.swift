@@ -4,6 +4,7 @@ import NucleusWindowing
 import RenderHost
 import RenderModel
 import SkiaGraphiteBridge
+import WebImages
 import WebHost
 
 // The scene outlives individual Graphite devices. Only decoded images
@@ -36,8 +37,17 @@ private final class ApplicationScene {
         self.window = window
     }
 
-    func render(_ canvas: nucleus.skia.Canvas, frame: Rect, time: UInt64) throws -> Int32 {
+    func render(_ canvas: nucleus.skia.Canvas, frame: Rect, scale: Double, time: UInt64) throws
+        -> Int32
+    {
         if window.frame != frame { window.setFrame(frame) }
+        // The canvas is the window's one surface.
+        window.setSurfaceAssociation(
+            WindowSurfaceAssociation(
+                surfaceID: PresentationSurfaceID(rawValue: 1),
+                transform: WindowSurfaceTransform(
+                    windowOriginInSurface: .zero, surfaceOriginInOutput: .zero,
+                    backingScaleFactor: BackingScaleFactor(Float(scale)))))
         let result = try unsafe painter.render(
             scene: scene, store: store, frame: frame, time: time, onto: canvas,
             prepareImages: {
@@ -48,7 +58,8 @@ private final class ApplicationScene {
                     }
                 }
             },
-            resolveImage: { self.image($0, source: $1) })
+            resolveImage: { self.image($0, source: $1) },
+            resolveSurface: { externalImages.image($0) })
         if result == 0 { application?.publish() }
         return result
     }
@@ -70,6 +81,7 @@ public func prepareUIFrame() -> Bool {
 public func releaseWebImages() {
     host?.textures.removeAll()
     host?.painter.reset()
+    externalImages.deviceWasLost()
 }
 
 @MainActor @c(closeUI)
@@ -83,14 +95,16 @@ public func closeUI() -> Int32 {
 // webEvent independently of frame submission.
 @MainActor @c(paintUI)
 public func paintUI(
-    _ target: UnsafeRawPointer, _ width: Double, _ height: Double, _ milliseconds: Double
+    _ target: UnsafeRawPointer, _ width: Double, _ height: Double, _ milliseconds: Double,
+    _ scale: Double
 ) -> Int32 {
     do {
         let frame = Rect(x: 0, y: 0, width: width, height: height)
         if host == nil { host = try ApplicationScene() }
         guard let host else { return -1 }
         let canvas = unsafe target.assumingMemoryBound(to: nucleus.skia.Canvas.self).pointee
-        return try unsafe host.render(canvas, frame: frame, time: UInt64(milliseconds * 1_000_000))
+        return try unsafe host.render(
+            canvas, frame: frame, scale: scale, time: UInt64(milliseconds * 1_000_000))
     } catch {
         print("Scene failed", error)
         return -1

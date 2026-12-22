@@ -49,6 +49,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/webapp"
 	"github.com/nucleus-os/nucleus/collider/internal/webcompiler"
 	"github.com/nucleus-os/nucleus/collider/internal/webframework"
+	"github.com/nucleus-os/nucleus/collider/internal/webgpuview"
 	"github.com/nucleus-os/nucleus/collider/internal/webkitbindings"
 	"github.com/nucleus-os/nucleus/collider/internal/webport"
 	"github.com/nucleus-os/nucleus/collider/internal/webrender"
@@ -492,7 +493,7 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 		tasks = append(tasks, websdk.Task(websdk.Name), webport.Task(), webruntime.Task(),
 			webkitbindings.Task(), webskia.Task(), webcompiler.Task(),
 			web.Task(webframework.Frameworks), web.Task(webframework.Host),
-			webrender.Task(web), webapp.Task(web), webapp.Candidate(AndroidRelease))
+			webrender.Task(web), webapp.Task(web), webgpuview.Task(), webapp.Candidate(AndroidRelease))
 	}
 	for index := range tasks {
 		// The unified release consumes products of every platform. Keep

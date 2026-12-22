@@ -9,6 +9,8 @@ internal import Android
 internal import Glibc
 #elseif os(Windows)
 internal import CRT
+#elseif arch(wasm32)
+internal import WasmLibc
 #endif
 
 /// A floating-point scalar with the transcendental functions the math needs (the platform's

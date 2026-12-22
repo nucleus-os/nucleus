@@ -29,7 +29,17 @@ func (a application) objects() []string {
 	names = append(names, a.UI...)
 	names = append(names, strings.Fields("Tracy TraceBridge SystemTraceMarkers Secure NucleusUI")...)
 	names = append(names, a.App...)
-	names = append(names, "Nucleus")
+	// The host composites application textures whether or not one draws any.
+	names = append(names, "Nucleus", "WebImages")
+	return frameworkObjects(names)
+}
+
+// gpuObjects are what only an application that uses the GPU products links.
+func (a application) gpuObjects() []string {
+	return frameworkObjects(slices.DeleteFunc(slices.Clone(a.GPU), func(name string) bool { return name == "WebImages" }))
+}
+
+func frameworkObjects(names []string) []string {
 	var objects []string
 	for _, name := range names {
 		objects = append(objects, "/frameworks/"+name+".o")

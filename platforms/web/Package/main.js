@@ -91,7 +91,7 @@ async function start() {
             return
         }
         const result = surface.submit(renderer.device, (target, width, height) =>
-            drawInto(app, target, () => app._uiFrame(width, height, time)))
+            drawInto(app, target, () => app._uiFrame(width, height, time, target.width / width)))
         if (result !== undefined && await renderer.fence() && !status.hidden) {
             // Publish the landmark only with the first visible frame.
             status.hidden = true

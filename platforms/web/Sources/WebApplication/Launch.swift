@@ -4,12 +4,13 @@ import TextBackend
 import WebHost
 
 @MainActor private(set) var application: WebAppHost?
+@MainActor let externalImages = WebExternalImages()
 
 @MainActor @c(installWebHost)
 public func installWebHost() -> Bool {
     guard application == nil else { return false }
     do {
-        application = try WebAppHost.install {
+        application = try WebAppHost.install(externalImages: externalImages) {
             let text = TextSystem()
             precondition(SkiaTextLayoutBackend.install(in: text))
             return text

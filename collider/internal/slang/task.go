@@ -24,6 +24,12 @@ const (
 	url      = "https://github.com/shader-slang/slang/releases/download/v" + Version + "/slang-" + Version + "-linux-x86_64-glibc-2.28.zip"
 )
 
+// Release is one pinned upstream archive.
+type Release struct{ URL, SHA256 string }
+
+// LinuxRelease is the archive the browser SDK's builder fetches itself.
+var LinuxRelease = Release{url, checksum}
+
 func Compiler() task.Task {
 	return task.Task{
 		Name: Linux, Recipe: identity.Module + "/internal/slang",

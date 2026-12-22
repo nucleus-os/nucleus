@@ -14,6 +14,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 	"github.com/nucleus-os/nucleus/collider/internal/webcompiler"
 	"github.com/nucleus-os/nucleus/collider/internal/webkitbindings"
+	"github.com/nucleus-os/nucleus/collider/internal/webport"
 	"github.com/nucleus-os/nucleus/collider/internal/websdk"
 	"github.com/nucleus-os/nucleus/collider/internal/webtools"
 )
@@ -31,6 +32,9 @@ func Flags(resources string) []string {
 
 // Trace is the directory of the trace bridge, whose headers the UI imports
 // and whose two portable units the browser compiles.
+// webGPUHeader is where every browser sandbox finds the port's C interface.
+const webGPUHeader = "/port/webgpu/include/webgpu/webgpu.h"
+
 func (m Modules) Trace() string { return m.Path("TracyBridge") }
 
 func (m Modules) UIImports(root, dir string) []string {
@@ -56,7 +60,8 @@ func Inputs(ctx context.Context, env *task.Env, needs, paths []string) (identity
 
 func (m Modules) Task(name string) task.Task {
 	needs := []string{webcompiler.Name, websdk.Name}
-	names := slices.Concat(m.Frame, []string{"Tracy"}, m.UI, []string{"NucleusUI"}, m.App, []string{"Nucleus"})
+	names := slices.Concat(m.Frame, []string{"Tracy"}, m.UI, []string{"NucleusUI"}, m.App, []string{"Nucleus"}, m.GPU)
+	needs = append(needs, webport.Name)
 	secure, trace := m.Path("SecureMemoryC"), m.Trace()
 	paths := append(m.Headers(), secure, trace)
 	if name == Host {
@@ -106,6 +111,9 @@ func (m Modules) Task(name string) task.Task {
 			if err = w.Mount(websdk.Name, "/sdk"); err != nil {
 				return nil, err
 			}
+			if err = w.Mount(webport.Name, "/port"); err != nil {
+				return nil, err
+			}
 			out := dir + "/modules"
 			if err = os.Mkdir(out, 0755); err != nil {
 				return nil, err
@@ -152,6 +160,7 @@ func (m Modules) compileBridges(w *webtools.Workspace) error {
 	for _, name := range cModules {
 		fmt.Fprintf(&moduleMap, "module %[1]s { header \"/repo/%[2]s/include/%[1]s.h\" export * }\n", name, m.Path(name))
 	}
+	fmt.Fprintf(&moduleMap, "module WebGPUC { header \"%s\" export * }\n", webGPUHeader)
 	if err := os.WriteFile(w.Dir+"/modules/C.modulemap", []byte(moduleMap.String()), 0644); err != nil {
 		return err
 	}

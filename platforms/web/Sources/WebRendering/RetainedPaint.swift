@@ -28,11 +28,16 @@ final class RetainedPaint {
         return effect.isValid() ? effect : nil
     }
 
+    private static func rect(_ rect: PlanRect) -> nucleus.skia.RectF {
+        nucleus.skia.RectF(x: rect.x, y: rect.y, width: rect.w, height: rect.h)
+    }
+
     func render(
         scene: WindowScene, store: RetainedTreeStore, frame: Rect, time: UInt64,
         onto canvas: nucleus.skia.Canvas,
         prepareImages: () -> Void,
-        resolveImage: (UInt64, ImageSource?) -> nucleus.skia.Image?
+        resolveImage: (UInt64, ImageSource?) -> nucleus.skia.Image?,
+        resolveSurface: (UInt64) -> nucleus.skia.Image?
     ) throws -> Int32 {
         _ = try scene.runFrame(FrameTime(targetPresentationNanoseconds: time))
         _ = store.evaluateAnimations(atPresentationNs: time)
@@ -72,6 +77,23 @@ final class RetainedPaint {
                     unsafe canvas.clipRRect(rect, radii, true)
                 }
                 unsafe canvas.blurBackdrop(sigma, spec.alpha)
+                unsafe canvas.restore()
+                continue
+            }
+            if case .textureQuad(let quad) = op, quad.role == .content {
+                // A surface whose frame went with a lost device shows nothing
+                // until its view draws again.
+                guard quad.alpha > 0, let handle = quad.texture,
+                    let image = resolveSurface(handle.raw)
+                else { continue }
+                unsafe canvas.save()
+                if let mask = quad.maskRRect {
+                    let radii = nucleus.skia.RRectRadii(
+                        topLeft: mask.radii.0, topRight: mask.radii.1, bottomRight: mask.radii.2,
+                        bottomLeft: mask.radii.3)
+                    unsafe canvas.clipRRect(Self.rect(mask.rect), radii, true)
+                }
+                unsafe canvas.drawImage(image, Self.rect(quad.dst), quad.alpha)
                 unsafe canvas.restore()
                 continue
             }

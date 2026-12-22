@@ -51,6 +51,97 @@ package enum GPUViewShaderModules {
             return encodeGPUViewOutput(fill.color.rgb + extra, fill.color.a);
         }
         """#
+    #elseif arch(wasm32)
+    /// WGSL modules by entry point.
+    package static let wgsl: [String: String] = [
+        "fillVertex": #"""
+            struct vertexOutput_0
+            {
+                @builtin(position) output_0 : vec4<f32>,
+            };
+
+            @vertex
+            fn fillVertex(@builtin(vertex_index) id_0 : u32) -> vertexOutput_0
+            {
+                var _S1 : i32;
+                if(id_0 == u32(1))
+                {
+                    _S1 = i32(3);
+                }
+                else
+                {
+                    _S1 = i32(-1);
+                }
+                var _S2 : f32 = f32(_S1);
+                if(id_0 == u32(2))
+                {
+                    _S1 = i32(3);
+                }
+                else
+                {
+                    _S1 = i32(-1);
+                }
+                var _S3 : vertexOutput_0 = vertexOutput_0( vec4<f32>(_S2, f32(_S1), 0.5f, 1.0f) );
+                return _S3;
+            }
+            """#,
+        "fillFragment": #"""
+            struct Fill_std140_0
+            {
+                @align(16) color_0 : vec4<f32>,
+                @align(16) work_0 : u32,
+            };
+
+            @binding(0) @group(0) var<uniform> fill_0 : Fill_std140_0;
+            fn encodeGPUViewOutput_0( color_1 : vec3<f32>,  coverage_0 : f32) -> vec4<f32>
+            {
+                var c_0 : vec3<f32> = saturate(color_1);
+                var a_0 : f32 = saturate(coverage_0);
+                var _S1 : vec3<f32> = vec3<f32>(12.920000076293945f);
+                var _S2 : vec3<f32> = vec3<f32>(1.0549999475479126f);
+                var _S3 : vec3<f32> = vec3<f32>(0.054999999701976776f);
+                var encoded_0 : vec3<f32> = select(_S2 * pow(max(c_0, vec3<f32>(9.99999997475242708e-07f)), vec3<f32>(0.4166666567325592f)) - _S3, c_0 * _S1, (c_0 <= vec3<f32>(0.0031308000907301903f))) * vec3<f32>(a_0);
+                return vec4<f32>(select(pow((encoded_0 + _S3) / _S2, vec3<f32>(2.4000000953674316f)), encoded_0 / _S1, (encoded_0 <= vec3<f32>(0.040449999272823334f))), a_0);
+            }
+
+            struct pixelOutput_0
+            {
+                @location(0) output_0 : vec4<f32>,
+            };
+
+            @fragment
+            fn fillFragment(@builtin(position) position_0 : vec4<f32>) -> pixelOutput_0
+            {
+                var x_0 : f32 = fract(position_0.x * 0.37000000476837158f + position_0.y * 0.61000001430511475f);
+                var i_0 : u32 = u32(0);
+                loop
+                {
+                    if((i_0 < (fill_0.work_0)))
+                    {
+                    }
+                    else
+                    {
+                        break;
+                    }
+                    var _S4 : f32 = fract(sin(x_0 + f32(i_0)) * 43758.546875f);
+                    var i_1 : u32 = i_0 + u32(1);
+                    x_0 = _S4;
+                    i_0 = i_1;
+                }
+                var _S5 : i32;
+                if((x_0 > 2.0f))
+                {
+                    _S5 = i32(1);
+                }
+                else
+                {
+                    _S5 = i32(0);
+                }
+                var _S6 : pixelOutput_0 = pixelOutput_0( encodeGPUViewOutput_0(fill_0.color_0.xyz + vec3<f32>(f32(_S5)), fill_0.color_0.w) );
+                return _S6;
+            }
+            """#,
+    ]
     #else
     /// SPIR-V modules by entry point.
     package static let spirv: [String: [UInt32]] = [

@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import urllib.request
+import zipfile
 
 ROOT = Path(__file__).resolve().parent
 ORIGIN = "https://github.com/nucleus-os/nucleus-sdk"
@@ -18,6 +19,11 @@ BUNDLER = {
     "URL": "https://registry.npmjs.org/@esbuild/linux-x64/-/linux-x64-0.25.12.tgz",
     "SHA256": "f7efc127658a108dcda9d4210b01804ee8f5d6b3acbd6d63f20aa51d3b50bd5f",
 }
+
+
+# What an application may import. Each includes the ones before it.
+PRODUCTS = ("Nucleus", "NucleusGPU", "NucleusGPUView")
+SHADER_PLUGIN = {"plugin": ["NucleusShaders", "nucleus-sdk"]}
 
 
 def require(condition, message):
@@ -54,12 +60,15 @@ def package(work, pin):
     require(len(targets) == 1, "Expected a single executable target")
     target = targets[0]
     name = target["name"]
-    require(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) and
-            target["dependencies"] == [{"product": ["Nucleus", "nucleus-sdk", None, None]}],
-            "Expected an executable importing the Nucleus product")
-    require(not target.get("exclude") and not target.get("path") and target.get("sources") is None and
-            not target.get("pluginUsages"),
-            "Use the default SwiftPM source layout")
+    products = [product for product in PRODUCTS
+                if {"product": [product, "nucleus-sdk", None, None]} in target["dependencies"]]
+    require(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) and products and
+            len(products) == len(target["dependencies"]),
+            "Expected an executable importing only " + ", ".join(PRODUCTS))
+    plugins = target.get("pluginUsages") or []
+    require(not target.get("path") and target.get("sources") is None and plugins in ([], [SHADER_PLUGIN]),
+            "Use the default SwiftPM source layout and no plugin but NucleusShaders")
+    excluded = [Path("Sources") / name / path for path in target.get("exclude") or []]
     for setting in target["settings"]:
         if setting.get("condition", {}).get("platformNames") == ["macos"]:
             continue
@@ -68,6 +77,8 @@ def package(work, pin):
     source = Path("Sources") / name
     files = []
     for path in sorted(source.rglob("*")):
+        if any(path.is_relative_to(entry) for entry in excluded):
+            continue
         require(not path.is_symlink(), f"Unexpected symlink {path}")
         if path.is_file() and path.suffix == ".swift":
             files.append(path)
@@ -77,14 +88,19 @@ def package(work, pin):
     resources = {}
     for item in target["resources"]:
         path = item["path"]
-        require(item["rule"] == {"copy": {}} and re.fullmatch(r"[A-Za-z0-9_-]+\.(txt|sksl)", path),
+        require(item["rule"] == {"copy": {}} and re.fullmatch(r"[A-Za-z0-9_-]+\.(txt|sksl|wgsl)", path),
                 "Only copied UTF-8 text resources are supported")
         require((source / path).stat().st_size <= 65536, "Text resources are limited to 64 KiB each")
         text = (source / path).read_text(encoding="utf-8")
         if path.endswith(".sksl"):
             require(text.strip() and "\0" not in text, f"Invalid shader resource {path}")
         resources[path] = text
-    return name, files, resources
+    shaders = []
+    if plugins:
+        shaders = sorted((source / "Shaders").rglob("*.slang"))
+        require(shaders and not any(path.is_symlink() for path in (source / "Shaders").rglob("*")),
+                "NucleusShaders needs .slang files under Shaders")
+    return name, files, resources, shaders, products != ["Nucleus"]
 
 
 def archive(spec, cache, offline):
@@ -110,27 +126,35 @@ def verify(path, spec):
                 f"Wrong SHA-256 for {path}")
 
 
-def tools(spec):
-    return (("Swift", spec["Swift"]), ("Emscripten", spec["Emscripten"]), ("esbuild", BUNDLER))
+def tools(spec, shaders):
+    return (("Swift", spec["Swift"]), ("Emscripten", spec["Emscripten"]), ("esbuild", BUNDLER)) + (
+        (("Slang", spec["Slang"]),) if shaders else ())
 
 
 def doctor(work, options):
     spec = json.loads((ROOT / "build.json").read_text())
-    package(work, {"version": options.sdk_version, "revision": options.sdk_revision})
+    *_, shaders, _ = package(work, {"version": options.sdk_version, "revision": options.sdk_revision})
     subprocess.run(["bwrap", "--unshare-all", "--ro-bind", "/usr", "/usr",
                     "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
                     "--", "/usr/bin/true"], check=True)
-    for _, pin in tools(spec):
+    for _, pin in tools(spec, shaders):
         archive(pin, options.cache, options.offline)
 
 
 def build(work, options):
     spec = json.loads((ROOT / "build.json").read_text())
-    name, files, resources = package(work, {"version": options.sdk_version, "revision": options.sdk_revision})
+    name, files, resources, shaders, gpu = package(
+        work, {"version": options.sdk_version, "revision": options.sdk_revision})
     compiler = Path(spec["Compiler"]).parts[2]
     prefix = compiler + "/usr/"
-    for tool, pin in tools(spec):
-        args = ["tar", "-xf", archive(pin, options.cache, options.offline)]
+    for tool, pin in tools(spec, shaders):
+        path = archive(pin, options.cache, options.offline)
+        if tool == "Slang":
+            with zipfile.ZipFile(path) as bundle:
+                bundle.extractall(work / "slang")
+            (work / "slang/bin/slangc").chmod(0o755)
+            continue
+        args = ["tar", "-xf", path]
         if tool == "Swift":
             args.append("--exclude=" + prefix + "lib/swift/embedded")
             args.extend(prefix + path for path in (
@@ -145,12 +169,16 @@ def build(work, options):
         "bwrap", "--unshare-all", "--die-with-parent", "--ro-bind", "/usr", "/usr",
         "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
         "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--ro-bind", node, "/tools/node",
-        "--bind", work, "/work", "--chdir", "/work",
+        "--bind", work, "/work", "--chdir", "/work", "--ro-bind", ROOT / "Shaders", "/shaders",
     ]
     for mount in ("repo", "frameworks", "sdk", "render", "host", "kit", "objects", "port", "skia"):
         sandbox.extend(["--ro-bind", ROOT / mount, "/" + mount])
     for file in files:
         sandbox.extend(["--ro-bind", file.resolve(), "/client/" + str(file)])
+
+    if shaders:
+        root = Path("Sources") / name / "Shaders"
+        sandbox.extend(["--ro-bind", root.resolve(), "/client/Shaders"])
 
     def run(*args):
         subprocess.run([*sandbox, *args], check=True, env={
@@ -163,7 +191,14 @@ def build(work, options):
     out.mkdir()
     run(spec["Compiler"], *spec["Compile"], "-module-name", name,
         *("/client/" + str(file) for file in files), "-o", "Client.o")
-    run(spec["Linker"], *spec["Link"])
+    for file in shaders:
+        # One annotated entry point each, as the plugin compiles them natively.
+        entry = file.stem
+        require(entry + ".wgsl" not in resources, f"Two shaders are named {entry}")
+        run("/work/slang/bin/slangc", "/client/Shaders/" + str(file.relative_to(root)), "-entry", entry,
+            "-target", "wgsl", "-matrix-layout-column-major", "-I", "/shaders", "-o", entry + ".wgsl")
+        resources[entry + ".wgsl"] = (work / (entry + ".wgsl")).read_text(encoding="utf-8")
+    run(spec["Linker"], *spec["Link"], *(spec["GPU"] if gpu else ()))
     assemble(out, name, resources, run, options.output)
 
 

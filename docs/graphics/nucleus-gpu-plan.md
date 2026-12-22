@@ -18,7 +18,7 @@ content outside the platform.
 
 Treat the [application drawing path](graphics-backend-architecture-plan.md)
 and a general GPU device as distinct choices. A renderer using Dawn
-does not publish a WebGPU or D3D12 device API. Require an explicit
+does not by itself publish a WebGPU or D3D12 device API. Require an explicit
 consumer, device and adapter identity, synchronization and lifetime
 evidence before sharing resources. Preserve backend-specific features
 and reject unmet mandatory requirements during launch selection.
@@ -32,8 +32,13 @@ a native provider without DOM or Wasm and browser WebGPU without native
 bindings. Use the same binding-layout and failure fixtures. Admit only
 capabilities with a demonstrated consumer. Keep explicit queues, external
 memory, synchronization and native shader tooling available on native
-devices. A future public WebGPU implementation needs its own standalone
-consumer, feature negotiation, loss, retirement and support matrix.
+devices.
+
+[GPUView](gpu-view-plan.md#phase-6--draw-in-the-browser) is the first
+consumer of a public `WebGPUDevice`. It covers what the view needs: render
+passes, buffers the CPU writes and sampled targets, on the page's device.
+Compute, readback, optional features and a device apart from the page still
+need a consumer.
 
 ## Phase 1 — Establish the general GPU surface
 

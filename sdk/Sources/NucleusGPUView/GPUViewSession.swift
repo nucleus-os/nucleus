@@ -23,6 +23,10 @@ func prepareGPUView<Renderer: ~Copyable>(
     // Building pipelines takes longest, and the view may have left by now.
     try Task.checkCancellation()
     let renderer = try prepare(&device)
+    #if arch(wasm32)
+    // The browser checks shaders and pipelines after creating them.
+    try await device.finishCreation()
+    #endif
     return PreparedGPUView(device: device, renderer: renderer)
 }
 

@@ -1,8 +1,7 @@
 # GPU view plan
 
-Status: active. Linux, macOS, Windows and Android draw. `GPUView` is to work
-equally on every platform Nucleus supports, and the
-[browser](#phase-6--draw-in-the-browser) is next.
+Status: active. `GPUView` draws on Linux, macOS, Windows, Android and in the
+browser. [Real applications](#phase-7--prove-it-outside) are next.
 
 ## Invariant
 
@@ -290,14 +289,25 @@ of `GPUViewChecks` and of the client on a phone remains.
 
 ## Phase 6 — Draw in the browser
 
-The Web has no public GPU device. This phase is the consumer that the
-[WebGPU review](nucleus-gpu-plan.md#webgpu-capability-review) asks for: a
-`RenderDevice` over the renderer's own WebGPU device, WGSL in the shader build,
-and textures shared directly because both sides use one device. The page may not
-block, so readiness queries must come from completion callbacks.
+Applications draw with `WebGPUDevice`, on the page's one WebGPU device and
+queue. The window samples the application's texture directly, and the browser
+runs both in the order they were submitted, so nothing needs a fence. The page
+never blocks: completion callbacks count the frames in flight, and there is no
+readback.
 
-**Gate.** `GPUViewChecks` passes in the supported browser, including recovery
-from a lost device.
+The browser reports a refused shader or pipeline after creating it. The view
+waits for those answers while it prepares, so they arrive as `failed`. A lost
+device ends every session drawn on it, and the page's next device prepares
+again.
+
+The browser build compiles the same `Shaders/*.slang` files to WGSL that the
+`NucleusShaders` plugin compiles natively, with the same slots and entry names.
+
+**Gate.** The [browser check](../../integration-tests/gpu-view/Web) runs the
+scenarios of `GPUViewChecks` in headless Chrome, built as an outside
+application, and loses the device twice. It repeats them because the browser's
+SDK has no Swift Testing. Run it with
+`collider test gpu-view.web.linux-x86_64`, on a machine with hardware WebGPU.
 
 ## Phase 7 — Prove it outside
 

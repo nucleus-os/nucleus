@@ -19,6 +19,7 @@ namespace web {
 using namespace skgpu::graphite;
 static std::unique_ptr<Context> context;
 static std::unique_ptr<Recorder> recorder;
+static wgpu::Device device;
 static int tileWidth;
 
 extern "C" EMSCRIPTEN_KEEPALIVE unsigned recorderBytes(unsigned limit) {
@@ -57,11 +58,14 @@ bool openDevice(bool analytic, int width) {
         context.reset();
         return false;
     }
+    device = backend.fDevice;
     tileWidth = width;
     return true;
 }
 
 Recorder *currentRecorder() { return recorder.get(); }
+
+WGPUDevice currentDevice() { return device.Get(); }
 
 bool tilingEnabled() { return tileWidth > 0; }
 
@@ -122,6 +126,7 @@ int pollDevice(bool close, void (*release)()) {
             release();
         recorder.reset();
         context.reset();
+        device = nullptr;
     }
     return 1;
 }

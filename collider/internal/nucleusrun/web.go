@@ -23,7 +23,7 @@ type browserReport struct {
 	err error
 }
 
-func siteHandler(root *os.Root, host string, reports chan<- browserReport, capture bool) (http.Handler, error) {
+func siteHandler(root *os.Root, host, script string, reports chan<- browserReport, capture bool) (http.Handler, error) {
 	index, err := root.ReadFile("index.html")
 	if err != nil {
 		return nil, err
@@ -90,7 +90,7 @@ func siteHandler(root *os.Root, host string, reports chan<- browserReport, captu
 		case "/check.js":
 			if reports != nil {
 				w.Header().Set("Content-Type", "text/javascript")
-				io.WriteString(w, checkScript)
+				io.WriteString(w, script)
 				return
 			}
 		}
@@ -126,6 +126,17 @@ func siteHandler(root *os.Root, host string, reports chan<- browserReport, captu
 // Web serves a private build until cancellation or checks its first frame
 // in a disposable headless Chromium profile. Only the check injects a probe.
 func Web(ctx context.Context, site string, check bool, capture string, ready func(string) error) error {
+	return serve(ctx, site, checkScript, check, capture, ready)
+}
+
+// Probe runs a private build in a disposable headless Chromium profile with
+// script loaded before it. The script posts text for a failure, or an empty
+// octet stream, to the address in its element's data-report attribute.
+func Probe(ctx context.Context, site, script string) error {
+	return serve(ctx, site, script, true, "", nil)
+}
+
+func serve(ctx context.Context, site, script string, check bool, capture string, ready func(string) error) error {
 	root, err := os.OpenRoot(site)
 	if err != nil {
 		return err
@@ -141,7 +152,7 @@ func Web(ctx context.Context, site string, check bool, capture string, ready fun
 	if check {
 		reports = make(chan browserReport, 1)
 	}
-	handler, err := siteHandler(root, host, reports, capture != "")
+	handler, err := siteHandler(root, host, script, reports, capture != "")
 	if err != nil {
 		return err
 	}

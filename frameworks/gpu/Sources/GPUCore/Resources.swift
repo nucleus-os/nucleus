@@ -6,7 +6,6 @@
 // the GPU may still read it therefore stays valid until then; there is no destroy call to
 // forget or to repeat.
 
-internal import Synchronization
 internal import NucleusSynchronization
 
 /// One retired resource and the frame after whose completion it may be released.
@@ -21,36 +20,39 @@ internal import NucleusSynchronization
 /// The queue between owners (which retire on `deinit`) and the device (which releases). The one
 /// shared object of the GPU layer: owners may be dropped on any thread.
 public final class Retirement: Sendable {
-    /// The frame being recorded, or the last one submitted between frames: any frame that can
-    /// still use a resource dropped now.
-    private let currentFrame = Atomic<UInt64>(0)
-    private let pending = Lock<UniqueArray<RetiredResource>>(UniqueArray())
+    private struct State: ~Copyable {
+        /// The frame being recorded, or the last one submitted between frames:
+        /// any frame that can still use a resource dropped now.
+        var frame: UInt64 = 0
+        var pending = UniqueArray<RetiredResource>()
+    }
+    private let state = Lock(State())
 
     public init() {}
 
     /// Called by owners.
     @usableFromInline func retire(_ kind: ResourceKind, index: UInt32, generation: UInt64) {
-        let frame = currentFrame.load(ordering: .acquiring)
-        pending.withLock {
-            $0.append(
-                RetiredResource(kind: kind, index: index, generation: generation, frame: frame))
+        state.withLock {
+            $0.pending.append(
+                RetiredResource(
+                    kind: kind, index: index, generation: generation, frame: $0.frame))
         }
     }
 
     /// The device announces each frame before recording it.
     public func beginFrame(_ frame: UInt64) {
-        currentFrame.store(frame, ordering: .releasing)
+        state.withLock { $0.frame = frame }
     }
 
     /// Hands every resource whose frame is at most `completed` to `release` and forgets it.
     public func drain(completed: UInt64, _ release: (RetiredResource) -> Void) {
-        pending.withLock { queue in
+        state.withLock { state in
             var i = 0
-            while i < queue.count {
-                if queue[i].frame <= completed {
-                    release(queue[i])
-                    queue.swapAt(i, queue.count - 1)
-                    queue.removeLast()
+            while i < state.pending.count {
+                if state.pending[i].frame <= completed {
+                    release(state.pending[i])
+                    state.pending.swapAt(i, state.pending.count - 1)
+                    state.pending.removeLast()
                 } else {
                     i += 1
                 }
@@ -59,7 +61,7 @@ public final class Retirement: Sendable {
     }
 
     /// Resources retired but not yet released.
-    public var pendingCount: Int { pending.withLock { $0.count } }
+    public var pendingCount: Int { state.withLock { $0.pending.count } }
 }
 
 /// The single owner of one GPU resource.
