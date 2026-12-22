@@ -464,14 +464,14 @@ entry resumes the role.
 
 A release is qualified on evidence for exactly what it requires.
 `sdk.release` covers the two desktop targets with the documentation site.
-`sdk.android-release` covers those targets and Android arm64. Each has
-its own signed qualification and package digest. Delivery selects the
-newest desktop-qualified revision first. With the Android workflow input,
-`ci undelivered --android` requires the combined qualification there.
+`web.release` extends the Android and desktop assembly `sdk.android-release`
+with the browser archive. Desktop and combined packages each have a
+signed qualification and digest. Delivery selects the newest desktop-qualified
+revision first. `ci undelivered --combined` requires the combined qualification there.
 A missing proof stops delivery. The candidate jobs run once per host.
-Linux installs the Android ZIP against the SwiftPM pin before publication
-and again from the public release before `ci published --android` records
-the combined package. Both choices share one version promotion namespace.
+Linux installs the Android ZIP and builds Counter for Web against the
+candidate SwiftPM pin. It verifies both public downloads against the
+resolved release before `ci published --combined` records the package.
 
 Each role builds and tests its own half. `sdk.package.linux` and
 `sdk.package.macos` are each the complete package for one target: its

@@ -181,7 +181,7 @@ Usage: `collider ci publication REVISION [flags]`
 
 Flags:
 
-- `--android`: Use the combined Android SDK qualification and publication
+- `--combined`: Use the combined desktop, Android and Web SDK qualification and publication
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
 
 ## `collider ci published`
@@ -192,7 +192,7 @@ Usage: `collider ci published REVISION VERSION COMMIT [flags]`
 
 Flags:
 
-- `--android`: Use the combined Android SDK qualification and publication
+- `--combined`: Use the combined desktop, Android and Web SDK qualification and publication
 - `--record`: Record the publication in the product store, signed with the job's identity and written with the registry credentials in COLLIDER_REGISTRY_USER and COLLIDER_REGISTRY_TOKEN
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
 
@@ -225,7 +225,7 @@ Usage: `collider ci undelivered [flags]`
 
 Flags:
 
-- `--android`: Require the combined Android SDK at the newest desktop-qualified revision
+- `--combined`: Require the combined desktop, Android and Web SDK at the newest desktop-qualified revision
 - `--fetch` `<string>`: Retrieve the undelivered package as this file
 - `--github-output`: Also write this step's outputs: the revision, the candidates' roles as a matrix, and the digest of the package, empty when no version is due
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)

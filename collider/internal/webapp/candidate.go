@@ -20,19 +20,22 @@ type descriptor struct {
 	SHA256 string `json:"sha256"`
 }
 
-// Candidate adds the browser download to an existing release for local
-// consumer qualification. Selecting a native release never selects Web.
+// Release names the unified desktop, Android and browser SDK.
+const Release = "web.release"
+
+// Candidate adds the browser download to the native SDK.
 func Candidate(base string) task.Task {
 	candidate := sdkasset.Addition{
 		Recipe:       identity.Module + "/internal/webapp",
 		Distribution: Distribution, Output: "archive",
-		Asset: assetName, Descriptor: descriptorName, Verify: verify,
-	}.Candidate("web.release", base)
+		Asset: assetName, Descriptor: descriptorName, Verify: Verify,
+	}.Candidate(Release, base)
 	candidate.Role = role.Linux
 	return candidate
 }
 
-func verify(path, meta string) (string, error) {
+// Verify binds a browser archive to its SwiftPM descriptor.
+func Verify(path, meta string) (string, error) {
 	data, err := os.ReadFile(meta)
 	if err != nil {
 		return "", err

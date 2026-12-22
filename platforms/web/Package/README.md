@@ -1,7 +1,7 @@
-# Nucleus browser SDK preview
+# Nucleus Web SDK
 
-This experimental Linux x86_64 build targets one Swift application window
-in modern Chromium with hardware WebGPU. Use at your own risk. Experimental
+This Linux x86_64 build targets one Swift application window
+in modern Chromium with hardware WebGPU. Use at your own risk. Early
 graphics builds can cause system instability or data loss. See licenses/LICENSE
 and licenses/NOTICE. Preserve the entire licenses directory when distributing
 an application.
@@ -10,7 +10,7 @@ an application.
 
 Use a trusted Swift package. SwiftPM executes its manifest.
 These instructions require a CLI with Web build support and a matching
-SDK commit containing `NucleusWeb.json`. Both are under qualification.
+SDK commit containing `NucleusWeb.json`.
 The tested build host has Ubuntu 26.10, Swift 6.4.4, Python 3.14, Node 25,
 GNU tar, xz and permission to create offline bubblewrap namespaces.
 

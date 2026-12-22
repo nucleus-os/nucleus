@@ -25,15 +25,29 @@ import (
 func TestBrowserCrossBuildSelectionAndReuse(t *testing.T) {
 	selectWeb := func(patterns ...string) []task.Task {
 		var selected []task.Task
-		for _, product := range Local(framework.Release, patterns) {
-			if strings.HasPrefix(product.Name, "web.") {
+		products := Local(framework.Release, patterns)
+		wanted := map[string]bool{}
+		for _, pattern := range patterns {
+			wanted[pattern] = true
+		}
+		for _, product := range slices.Backward(products) {
+			if wanted[product.Name] {
+				for _, need := range product.Needs {
+					wanted[need] = true
+				}
+			}
+		}
+		for _, product := range products {
+			if strings.HasPrefix(product.Name, "web.") && wanted[product.Name] {
 				selected = append(selected, product)
 			}
 		}
 		return selected
 	}
-	if len(selectWeb("*", "web.*")) != 0 {
-		t.Fatal("wildcard selected opt-in browser toolchain")
+	for _, product := range Local(framework.Release, []string{"*", "web.*"}) {
+		if product.Name == websdk.Threaded {
+			t.Fatal("wildcard selected threaded browser toolchain")
+		}
 	}
 	control := selectWeb(webthreads.Control)
 	if len(control) != 1 || control[0].Name != webthreads.Control {
@@ -291,7 +305,7 @@ func TestCatalogKeys(t *testing.T) {
 		t.Logf("changed %d of %d task keys", len(names), len(derived))
 		for _, name := range names {
 			switch name {
-			case "sdk.android-release", "sdk.release", "sdk.package.macos", "sdk.slice.macos", "sdk.release-check.macos-arm64", "sdk.consumer.macos-arm64", "sdk.surface.macos-arm64",
+			case "web.release", "sdk.android-release", "sdk.release", "sdk.package.macos", "sdk.slice.macos", "sdk.release-check.macos-arm64", "sdk.consumer.macos-arm64", "sdk.surface.macos-arm64",
 				"sdk.package.linux", "sdk.slice.linux", "sdk.release-check.linux-x86_64", "sdk.consumer.linux-x86_64", "sdk.surface.linux-x86_64":
 			default:
 				if !strings.Contains(name, ".sdk.") {

@@ -17,6 +17,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/cijobs"
 	"github.com/nucleus-os/nucleus/collider/internal/product"
 	"github.com/nucleus-os/nucleus/collider/internal/sdk"
+	"github.com/nucleus-os/nucleus/collider/internal/webapp"
 )
 
 var commitName = regexp.MustCompile(`^[0-9a-f]{40}$`)
@@ -52,9 +53,9 @@ func (s storeRecords) Published(release, pkg string) (*cijobs.Publication, strin
 	return decoded[cijobs.Publication]("the publication of "+release, evidence, descriptor, found, err)
 }
 
-func sdkRelease(android bool) string {
-	if android {
-		return catalog.AndroidRelease
+func sdkRelease(combined bool) string {
+	if combined {
+		return webapp.Release
 	}
 	return catalog.SDKRelease
 }
@@ -62,7 +63,7 @@ func sdkRelease(android bool) string {
 // delivered reads the SDK's delivery at a revision from the protected
 // store: the release's qualification and the publication of the package the
 // qualification names.
-func delivered(ctx context.Context, trustedRoot, revision string, android bool) (*cijobs.Delivery, storeRecords, error) {
+func delivered(ctx context.Context, trustedRoot, revision string, combined bool) (*cijobs.Delivery, storeRecords, error) {
 	if !commitName.MatchString(revision) {
 		return nil, storeRecords{}, fmt.Errorf("invalid revision %q", revision)
 	}
@@ -75,7 +76,7 @@ func delivered(ctx context.Context, trustedRoot, revision string, android bool) 
 		return nil, storeRecords{}, err
 	}
 	records := storeRecords{ctx: ctx, verifier: verifier, repository: repository}
-	delivery, err := cijobs.Delivered(records, sdkRelease(android), revision)
+	delivery, err := cijobs.Delivered(records, sdkRelease(combined), revision)
 	return delivery, records, err
 }
 
@@ -124,7 +125,7 @@ func printJSON(cmd *cobra.Command, value any) error {
 // publishedCommand records that a version exposes a qualified release.
 func publishedCommand() *cobra.Command {
 	var trustedRoot string
-	var record, android bool
+	var record, combined bool
 	command := &cobra.Command{
 		Use:   "published REVISION VERSION COMMIT",
 		Short: "Check a public SDK version and record its publication",
@@ -150,7 +151,7 @@ func publishedCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			delivery, records, err := delivered(cmd.Context(), trustedRoot, revision, android)
+			delivery, records, err := delivered(cmd.Context(), trustedRoot, revision, combined)
 			if err != nil {
 				return err
 			}
@@ -175,7 +176,7 @@ func publishedCommand() *cobra.Command {
 				if err := recordPublication(cmd.Context(), records, publication, delivery.Publication == nil); err != nil {
 					return err
 				}
-				if delivery, _, err = delivered(cmd.Context(), trustedRoot, revision, android); err != nil {
+				if delivery, _, err = delivered(cmd.Context(), trustedRoot, revision, combined); err != nil {
 					return err
 				}
 			}
@@ -184,7 +185,7 @@ func publishedCommand() *cobra.Command {
 	}
 	flags := command.Flags()
 	flags.StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
-	flags.BoolVar(&android, "android", false, "Use the combined Android SDK qualification and publication")
+	flags.BoolVar(&combined, "combined", false, "Use the combined desktop, Android and Web SDK qualification and publication")
 	flags.BoolVar(&record, "record", false, "Record the publication in the product store, signed with the job's identity and written with the registry credentials in COLLIDER_REGISTRY_USER and COLLIDER_REGISTRY_TOKEN")
 	return command
 }
@@ -231,7 +232,7 @@ func recordPublication(ctx context.Context, records storeRecords, publication *c
 
 // publicationCommand reads what the store holds for the SDK at a revision.
 func publicationCommand() *cobra.Command {
-	var android bool
+	var combined bool
 	var trustedRoot string
 	command := &cobra.Command{
 		Use:   "publication REVISION",
@@ -243,7 +244,7 @@ func publicationCommand() *cobra.Command {
 			"recorded.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			delivery, _, err := delivered(cmd.Context(), trustedRoot, args[0], android)
+			delivery, _, err := delivered(cmd.Context(), trustedRoot, args[0], combined)
 			if err != nil {
 				return err
 			}
@@ -256,7 +257,7 @@ func publicationCommand() *cobra.Command {
 			return nil
 		},
 	}
-	command.Flags().BoolVar(&android, "android", false, "Use the combined Android SDK qualification and publication")
+	command.Flags().BoolVar(&combined, "combined", false, "Use the combined desktop, Android and Web SDK qualification and publication")
 	command.Flags().StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
 	return command
 }

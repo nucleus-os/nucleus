@@ -10,6 +10,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/nucleus-os/nucleus/collider/internal/webapp"
 )
 
 // suspending is an availability with complete entries for the suspensions.
@@ -513,8 +514,8 @@ func TestEachSuspensionOfTheCatalogKeepsTheOtherTargetsChecks(t *testing.T) {
 		}
 		reproduced := false
 		for index, release := range releases {
-			held := desktopHeld || release.Name == catalog.AndroidRelease && name == catalog.AndroidTarget
-			if slices.Contains(release.Checks, "test.android-standalone.linux-x86_64") != (release.Name == catalog.AndroidRelease) {
+			held := desktopHeld || release.Name == webapp.Release && (name == catalog.AndroidTarget || name == catalog.WebTarget)
+			if slices.Contains(release.Checks, "test.android-standalone.linux-x86_64") != (release.Name == webapp.Release) {
 				t.Errorf("unexpected Android consumer gate for %s", release.Name)
 			}
 			if (release.Held != "") != held {
@@ -525,8 +526,8 @@ func TestEachSuspensionOfTheCatalogKeepsTheOtherTargetsChecks(t *testing.T) {
 			}
 			reproduced = reproduced || roots[release.Name].State == Selected
 		}
-		if len(releases) != 2 || releases[0].Name != catalog.SDKRelease || releases[1].Name != catalog.AndroidRelease {
-			t.Errorf("suspending %s: expected desktop and Android SDK qualifications", name)
+		if len(releases) != 2 || releases[0].Name != catalog.SDKRelease || releases[1].Name != webapp.Release {
+			t.Errorf("suspending %s: expected desktop and combined SDK qualifications", name)
 		}
 		// A run repeats what its selected releases read, and nothing of a
 		// release it leaves out.

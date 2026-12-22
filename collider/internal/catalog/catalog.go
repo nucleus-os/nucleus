@@ -199,10 +199,7 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 	}
 	if slices.ContainsFunc(patterns, func(pattern string) bool { return strings.HasPrefix(pattern, "web.") }) {
 		web := webframework.Resolve(modules.Declared())
-		local = append(local, websdk.Task(websdk.Name), websdk.Task(websdk.Threaded), webport.Task(), webruntime.Task(),
-			webkitbindings.Task(), webskia.Task(), webcompiler.Task(),
-			web.Task(webframework.Frameworks), web.Task(webframework.Host),
-			webrender.Task(web), webapp.Task(web), webapp.Candidate(AndroidRelease), webthreads.Probe(webthreads.Control, web),
+		local = append(local, websdk.Task(websdk.Threaded), webthreads.Probe(webthreads.Control, web),
 			webthreads.Probe(webthreads.Swift, web), webthreads.Probe(webthreads.Snapshot, web))
 	}
 	wanted := map[string]bool{}
@@ -414,6 +411,11 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 			release.Package(macOSPackage, macOSSlice, macOSReport.Name),
 			release.Unified(SDKRelease, []string{macOSPackage, linuxPackage}, "sdk.docs"),
 			androidrelease.Candidate(AndroidRelease, SDKRelease))
+		web := webframework.Resolve(modules.Declared())
+		tasks = append(tasks, websdk.Task(websdk.Name), webport.Task(), webruntime.Task(),
+			webkitbindings.Task(), webskia.Task(), webcompiler.Task(),
+			web.Task(webframework.Frameworks), web.Task(webframework.Host),
+			webrender.Task(web), webapp.Task(web), webapp.Candidate(AndroidRelease))
 	}
 	for index := range tasks {
 		if group, ok := groups[tasks[index].Name]; ok {
@@ -519,7 +521,7 @@ const (
 // and the shared ones. The SDK is for every native target, so a version
 // follows only from a revision that passes on all of them. A run reproduces
 // what a release reads before it publishes any.
-var Releases = []string{SDKRelease, AndroidRelease}
+var Releases = []string{SDKRelease, webapp.Release}
 
 // EditorBuild is the build an editor on a host of the role works against:
 // the role's release frameworks, which CI publishes.

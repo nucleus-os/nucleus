@@ -15,8 +15,9 @@ after device loss. The external effects client needs a published native
 SDK with the same graphics APIs.
 Shared SwiftPM selection and verified CLI builds passed locally with
 the [retained controls](web-platform-qualification.md#retained-controls).
-Combined hosted qualification and public delivery remain open.
-Keep supported publication gated on application equivalence.
+Protected CI now selects the browser archive and combined release.
+Hosted qualification and public delivery remain open. Qualify each
+additional browser and application capability before expanding support.
 The [headless Foundation client](web-platform-qualification.md#headless-foundation)
 passed the original portability checks. Browser, renderer and SDK
 qualification follow the [execution order](../../README.md#web-applications).

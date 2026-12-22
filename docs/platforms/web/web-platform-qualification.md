@@ -829,7 +829,7 @@ descriptor and verify the downloaded archive before repeating the test.
 
 Run applications directly using the [samples repository](https://github.com/nucleus-os/samples).
 That repository owns application source, SDK pins, build instructions and
-serving. No Nucleus command launches or drives the applications.
+serving. Use the Nucleus CLI for preview and headless inspection.
 
 ### Retained controls
 

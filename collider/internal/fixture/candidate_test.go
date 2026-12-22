@@ -1,6 +1,7 @@
 package fixture
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"net/url"
@@ -109,6 +110,9 @@ func TestCandidateSDK(t *testing.T) {
 	}
 	if runtime.GOOS == "linux" {
 		checkAndroidCandidate(t, state, unpacked, pin)
+		if os.Getenv("NUCLEUS_SDK_COMBINED") == "true" {
+			checkWebCandidate(t, state, dir, unpacked, pin)
+		}
 	}
 	buildAndRunClients(t, command)
 }
@@ -121,7 +125,7 @@ func checkAndroidCandidate(t *testing.T, state, unpacked string, pin sdkPin) {
 	_, archiveErr := os.Stat(asset)
 	_, descriptorErr := os.Stat(filepath.Join(unpacked, "package", androidapp.DescriptorName))
 	if errors.Is(archiveErr, os.ErrNotExist) && errors.Is(descriptorErr, os.ErrNotExist) {
-		if os.Getenv("NUCLEUS_SDK_ANDROID") == "true" {
+		if os.Getenv("NUCLEUS_SDK_COMBINED") == "true" {
 			t.Fatal("Android delivery requires the SDK descriptor and archive")
 		}
 		return
@@ -130,6 +134,45 @@ func checkAndroidCandidate(t *testing.T, state, unpacked string, pin sdkPin) {
 		t.Fatal(err)
 	}
 	installPinnedAndroid(t, state, asset, pin)
+}
+
+// Build the same Counter sources developers use, with the actual lock and
+// checkout resolved by the candidate consumer. Keep its mirror config out.
+func checkWebCandidate(t *testing.T, state, dir, unpacked string, pin sdkPin) {
+	t.Helper()
+	client := filepath.Join(state, "counter")
+	if err := os.CopyFS(client, os.DirFS("../../../integration-tests/web-client")); err != nil {
+		t.Fatal(err)
+	}
+	manifest := filepath.Join(client, "Package.swift")
+	data, err := os.ReadFile(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data = regexp.MustCompile(`exact: "[0-9.]+"`).ReplaceAll(data, []byte(`exact: "`+pin.Version+`"`))
+	if err := os.WriteFile(manifest, data, 0644); err != nil {
+		t.Fatal(err)
+	}
+	lock, err := os.ReadFile(filepath.Join(dir, "Package.resolved"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(client, "Package.resolved"), lock, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(state, "build"), filepath.Join(client, ".build")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", filepath.Dir(stockSwift(t).Path)+string(os.PathListSeparator)+os.Getenv("PATH"))
+	site := filepath.Join(state, "site")
+	result, err := nucleusbuild.BuildWeb(t.Context(), client, site, filepath.Join(unpacked, "NucleusWeb-wasm32.tar.gz"))
+	if err != nil || result.Revision != pin.Revision {
+		t.Fatalf("Web candidate %+v: %v", result, err)
+	}
+	index, err := os.ReadFile(filepath.Join(site, "index.html"))
+	if err != nil || !bytes.Contains(index, []byte("integrity=")) {
+		t.Fatalf("missing Web entry point or module integrity: %v", err)
+	}
 }
 
 func installPinnedAndroid(t *testing.T, state, asset string, pin sdkPin) {

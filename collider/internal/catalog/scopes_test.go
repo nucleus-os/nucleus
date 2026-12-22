@@ -62,6 +62,8 @@ func TestScopesFollowWhatATaskIsFor(t *testing.T) {
 		"sdk.docs":                                         {LinuxTarget, MacOSTarget},
 		"sdk.release":                                      {LinuxTarget, MacOSTarget},
 		"sdk.android-release":                              {LinuxTarget, MacOSTarget, AndroidTarget},
+		"web.release":                                      {LinuxTarget, MacOSTarget, AndroidTarget, WebTarget},
+		"web.distribution":                                 {WebTarget},
 		"vulkan.generated-check":                           nil,
 		"swift-cxx-interop.generated-check":                nil,
 		"package.swift-collections":                        nil,

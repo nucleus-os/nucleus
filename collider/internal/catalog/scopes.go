@@ -1,9 +1,12 @@
 package catalog
 
 import (
+	"strings"
+
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 	"github.com/nucleus-os/nucleus/collider/internal/wasm"
+	"github.com/nucleus-os/nucleus/collider/internal/webapp"
 )
 
 // The targets the catalog verifies and delivers for: an operating system and
@@ -14,6 +17,7 @@ const (
 	WindowsTarget = "windows-x86_64"
 	AndroidTarget = "android-arm64"
 	WasmTarget    = wasm.Target
+	WebTarget     = "wasm32-unknown-emscripten"
 )
 
 // Hosts names, for each target, the role whose hosted runners verify it.
@@ -26,6 +30,7 @@ var Hosts = map[string]string{
 	WindowsTarget: role.Windows,
 	AndroidTarget: role.Linux,
 	WasmTarget:    role.Linux,
+	WebTarget:     role.Linux,
 }
 
 // native is the target a role's own machine is.
@@ -94,6 +99,7 @@ var scopes = map[string]task.Scope{
 	"sdk.docs":                  forRelease,
 	SDKRelease:                  forRelease,
 	AndroidRelease:              {Targets: []string{LinuxTarget, MacOSTarget, AndroidTarget}},
+	webapp.Release:              {Targets: []string{LinuxTarget, MacOSTarget, AndroidTarget, WebTarget}},
 }
 
 // scope is what a task verifies or delivers. A task the catalog declares no
@@ -105,6 +111,9 @@ func scope(t task.Task) task.Scope {
 	}
 	if t.Target == WasmTarget {
 		return task.Scope{Targets: []string{WasmTarget}}
+	}
+	if strings.HasPrefix(t.Name, "web.") {
+		return task.Scope{Targets: []string{WebTarget}}
 	}
 	if target, ok := native[t.Role]; ok {
 		return task.Scope{Targets: []string{target}}

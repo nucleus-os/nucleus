@@ -121,9 +121,7 @@ func checkEnvironment(t *testing.T, baseline explain.Set) {
 		only(tree, "android.project", "android.aar", "android.sdk-project", "test.android-")
 	}
 	only(linuxroot.NDK, "test.android-", "android.", "skia.prebuilt.android-arm64")
-	// The browser cross-build's trees serve tasks a host selects by name,
-	// and no hosted job assembles them.
-	only(linuxroot.Node)
-	only(linuxroot.LLVMDevelopment)
-	only(linuxroot.Fonts)
+	only(linuxroot.Node, "web.")
+	only(linuxroot.LLVMDevelopment, "web.swift-sdk")
+	only(linuxroot.Fonts, "web.distribution")
 }

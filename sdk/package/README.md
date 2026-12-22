@@ -9,6 +9,23 @@ The Swift package for building apps and games on [Nucleus](https://github.com/nu
 It is generated from a verified revision of the Nucleus repository and published as version
 tags; `main` holds the newest. Changes go to the Nucleus repository, not here.
 
+## Web support
+
+| Capability | Supported configuration |
+| --- | --- |
+| Build host | Linux x86_64, Swift 6.4.4, Python 3.12+, Node, bubblewrap, GNU tar and xz |
+| Browser | Chromium with hardware WebGPU, one application window |
+| Application | SwiftPM executable using `Nucleus`, explicit model updates |
+| Deployment | Static site served over HTTPS or localhost |
+
+Swift Observation is unavailable in the browser runtime. Safari, Firefox
+and mobile browsers remain unqualified. With a Web-capable Nucleus CLI,
+run `swift package resolve`, then `nucleus doctor --platform web --yes`
+and `nucleus run --platform web` from the application directory.
+Produce a deployable site with `nucleus build --platform web --output site`.
+
+## Package selection
+
 Use the [latest version](https://github.com/nucleus-os/nucleus-sdk/releases/latest):
 
 ```swift

@@ -67,7 +67,7 @@ func TestWebRelease(t *testing.T) {
 			t.Fatalf("changed %s: %v", file, err)
 		}
 	}
-	checksum, err := verify(filepath.Join(stage, assetName), filepath.Join(stage, "package", descriptorName))
+	checksum, err := Verify(filepath.Join(stage, assetName), filepath.Join(stage, "package", descriptorName))
 	if err != nil {
 		t.Fatal(err)
 	}
