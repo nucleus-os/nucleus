@@ -85,6 +85,10 @@ private final class MacRenderer: GPUViewTestRenderer {
         try await GPUViewChecks.animationEndsOnItsLastFrame(on: MacRenderer())
     }
 
+    @Test func framesBindAnyNumberOfTimes() async throws {
+        try await GPUViewChecks.framesBindAnyNumberOfTimes(on: MacRenderer())
+    }
+
     @Test(arguments: GPUViewChecks.coverages)
     func softEdgesBlendAsTheWindowDoes(coverage: Float) async throws {
         try await GPUViewChecks.softEdgesBlendAsTheWindowDoes(

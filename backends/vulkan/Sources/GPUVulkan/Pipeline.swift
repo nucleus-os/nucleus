@@ -93,7 +93,6 @@ private extension BlendOperation {
         }
         var set = unsafe VkDescriptorSetLayoutCreateInfo()
         unsafe set.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO
-        unsafe set.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT.rawValue
         unsafe set.bindingCount = UInt32(slots.count)
         if unsafe !slots.isEmpty { unsafe set.pBindings = p.array(slots) }
         var descriptorSet: VkDescriptorSetLayout?

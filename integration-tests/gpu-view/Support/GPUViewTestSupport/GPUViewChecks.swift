@@ -45,6 +45,19 @@ package enum GPUViewChecks {
         #expect(!window.isAwake)
     }
 
+    /// Each frame binds hundreds of times, and more frames follow than can be
+    /// on the GPU at once, so what binding takes is used again.
+    package static func framesBindAnyNumberOfTimes(
+        on renderer: any GPUViewTestRenderer
+    ) async throws {
+        let window = GPUViewTestWindow(renderer)
+        let content = FillRenderer.Content(color: SIMD4(0, 1, 0, 1), covered: 300)
+        window.supply = { count in GPUViewUpdate(content, continues: count < 12) }
+        try await window.settle()
+        #expect(window.submitted.last == content)
+        #expect(try window.pixel(12, 12) == [0, 255, 0, 255])
+    }
+
     package nonisolated static let coverages: [Float] = [0.25, 0.5, 0.75]
 
     /// Half-covered pixels must match the window's own blending, which mixes

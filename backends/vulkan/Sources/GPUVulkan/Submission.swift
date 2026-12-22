@@ -24,12 +24,14 @@ protocol SubmissionResource: AnyObject {
     // Resource handles may leave the device registry while the GPU still
     // reads their storage. Keep one strong reference per distinct use.
     var uses: [AnyObject] = []
+    let descriptors: DescriptorSets
 
     init(_ gpu: VulkanDeviceLifetime, api: QueueCommands) throws(GPUError) {
         guard let storage = VulkanCommandSlot(device: gpu) else {
             throw .deviceUnavailable("Command pool and primary buffer")
         }
         self.storage = storage
+        descriptors = DescriptorSets(gpu, api: api)
 
         var export = unsafe VkExportSemaphoreCreateInfo()
         unsafe export.handleTypes = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT.rawValue
@@ -144,6 +146,7 @@ protocol SubmissionResource: AnyObject {
         let slot = current
         wait(through: slot.serial)
         slot.uses.removeAll(keepingCapacity: true)
+        slot.descriptors.reset()
         slot.serial = 0
         recording = true
         var info = unsafe VkCommandBufferBeginInfo()

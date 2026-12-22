@@ -177,6 +177,7 @@ private func makeInstance() throws(GPUError) -> VulkanInstanceLifetime {
         handle,
         commands: [
             .vkDestroyInstance, .vkCreateDevice, .vkGetDeviceProcAddr, .vkEnumeratePhysicalDevices,
+            .vkEnumerateDeviceExtensionProperties,
             .vkGetPhysicalDeviceProperties2,
             .vkGetPhysicalDeviceQueueFamilyProperties, .vkGetPhysicalDeviceMemoryProperties,
             .vkGetPhysicalDeviceFeatures2, .vkGetPhysicalDeviceFormatProperties2,
@@ -225,6 +226,29 @@ private func makeInstance() throws(GPUError) -> VulkanInstanceLifetime {
     }
 }
 
+@unsafe private func extensions(_ instance: VulkanInstanceLifetime, _ gpu: VkPhysicalDevice)
+    throws(GPUError) -> Set<String>
+{
+    guard let enumerate = unsafe instance.dispatch.vkEnumerateDeviceExtensionProperties else {
+        throw .deviceUnavailable("Incomplete Vulkan dispatch")
+    }
+    do {
+        let properties = unsafe try VkEnumerate.array(
+            VK.InstanceDispatch.Command.vkEnumerateDeviceExtensionProperties.rawValue
+        ) { count, out in
+            unsafe enumerate(gpu, nil, count, out)
+        }
+        return Set(
+            properties.map { property in
+                withUnsafeBytes(of: property.extensionName) { bytes in
+                    unsafe String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
+                }
+            })
+    } catch {
+        throw .deviceUnavailable("\(error)")
+    }
+}
+
 @unsafe private func createDevice(_ instance: VulkanInstanceLifetime, _ gpu: VkPhysicalDevice)
     throws(GPUError) -> VulkanDeviceLifetime
 {
@@ -250,7 +274,7 @@ private func makeInstance() throws(GPUError) -> VulkanInstanceLifetime {
     #if os(Android)
     let names = [
         "VK_ANDROID_external_memory_android_hardware_buffer", "VK_EXT_queue_family_foreign",
-        "VK_KHR_external_semaphore_fd", "VK_KHR_push_descriptor",
+        "VK_KHR_external_semaphore_fd",
     ]
     #else
     let names = [
@@ -259,6 +283,11 @@ private func makeInstance() throws(GPUError) -> VulkanInstanceLifetime {
         "VK_EXT_queue_family_foreign", "VK_EXT_physical_device_drm",
     ]
     #endif
+    let offered = unsafe try extensions(instance, gpu)
+    let absent = names.filter { !offered.contains($0) }
+    guard absent.isEmpty else {
+        throw .deviceUnavailable("Missing \(absent.joined(separator: ", "))")
+    }
     var supported = AdapterFeatures()
     supported.withChain { chain in
         unsafe chain.query { unsafe vkGetPhysicalDeviceFeatures2(gpu, $0) }
@@ -272,8 +301,7 @@ private func makeInstance() throws(GPUError) -> VulkanInstanceLifetime {
     ]
     #if !os(Android)
     unsafe required += [
-        ("descriptorIndexing", supported.v12.descriptorIndexing),
-        ("pushDescriptor", supported.v14.pushDescriptor),
+        ("descriptorIndexing", supported.v12.descriptorIndexing)
     ]
     #endif
     for (name, value) in required where value == 0 { throw .deviceUnavailable("Missing \(name)") }
@@ -285,7 +313,6 @@ private func makeInstance() throws(GPUError) -> VulkanInstanceLifetime {
     unsafe enabled.v13.synchronization2 = 1
     #if !os(Android)
     unsafe enabled.v12.descriptorIndexing = 1
-    unsafe enabled.v14.pushDescriptor = 1
     #endif
     var device: VkDevice?
     let priority: Float = 1
@@ -318,12 +345,12 @@ private func makeInstance() throws(GPUError) -> VulkanInstanceLifetime {
     }
     #if os(Android)
     let sharing: [VK.DeviceDispatch.Command] = [
-        .vkGetAndroidHardwareBufferPropertiesANDROID, .vkCmdPushDescriptorSetKHR,
+        .vkGetAndroidHardwareBufferPropertiesANDROID
     ]
     #else
     let sharing: [VK.DeviceDispatch.Command] = [
         .vkGetImageDrmFormatModifierPropertiesEXT, .vkGetImageSubresourceLayout,
-        .vkGetMemoryFdKHR, .vkCmdPushDescriptorSet,
+        .vkGetMemoryFdKHR,
     ]
     #endif
     let dispatch = unsafe VK.DeviceDispatch(
@@ -342,6 +369,8 @@ private func makeInstance() throws(GPUError) -> VulkanInstanceLifetime {
             .vkCmdBindIndexBuffer, .vkCmdDraw, .vkCmdDrawIndexed, .vkCreateGraphicsPipelines,
             .vkDestroyPipeline, .vkCreatePipelineLayout, .vkDestroyPipelineLayout,
             .vkCreateDescriptorSetLayout, .vkDestroyDescriptorSetLayout,
+            .vkCreateDescriptorPool, .vkDestroyDescriptorPool, .vkResetDescriptorPool,
+            .vkAllocateDescriptorSets, .vkUpdateDescriptorSets, .vkCmdBindDescriptorSets,
             .vkCreateShaderModule, .vkDestroyShaderModule,
         ], loader: vkGetDeviceProcAddr)
     if let missing = dispatch.firstMissing {

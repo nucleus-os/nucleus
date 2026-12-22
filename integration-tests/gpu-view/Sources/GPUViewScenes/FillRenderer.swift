@@ -6,10 +6,13 @@ package struct FillRenderer: GPUViewRenderer, ~Copyable {
         /// Straight, linear color and coverage.
         package var color: SIMD4<Float>
         package var work: UInt32
+        /// Fills drawn in black, each with a binding of its own, before it.
+        package var covered: Int
 
-        package init(color: SIMD4<Float>, work: UInt32 = 0) {
+        package init(color: SIMD4<Float>, work: UInt32 = 0, covered: Int = 0) {
             self.color = color
             self.work = work
+            self.covered = covered
         }
 
         package static let red = Content(color: SIMD4(1, 0, 0, 1))
@@ -36,7 +39,7 @@ package struct FillRenderer: GPUViewRenderer, ~Copyable {
 
         init(size: GPUViewSize, device: inout GPUViewDevice) throws {
             self.size = size
-            uniforms = try device.makeBuffer(BufferDescriptor("fill", size: 256))
+            uniforms = try device.makeBuffer(BufferDescriptor("fill", size: 512))
         }
     }
 
@@ -73,13 +76,19 @@ package struct FillRenderer: GPUViewRenderer, ~Copyable {
     ) throws {
         let uniforms = [Uniforms(color: content.color, work: SIMD4(content.work, 0, 0, 0))]
         device.write(uniforms.span, to: targets.uniforms, offset: 0)
+        let black = [Uniforms(color: SIMD4(0, 0, 0, 1), work: .zero)]
+        device.write(black.span, to: targets.uniforms, offset: 256)
         let table = ArgumentTable().buffer(targets.uniforms.handle, at: 0)
+        let under = ArgumentTable().buffer(targets.uniforms.handle, offset: 256, at: 0)
         let pass = RenderPassDescriptor(
             width: targets.size.width, height: targets.size.height,
             colors: [ColorAttachment(output.handle, load: .clear(.zero))])
         let fill = pipeline.handle
         device.frame { frame in
             frame.render("fill", pass) { encoder in
+                for _ in 0..<content.covered {
+                    encoder.draw(fill, geometry: under, fragment: under, vertexCount: 3)
+                }
                 encoder.draw(fill, geometry: table, fragment: table, vertexCount: 3)
             }
         }

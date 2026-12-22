@@ -26,6 +26,11 @@ enum WindowPath: CaseIterable {
         try await GPUViewChecks.animationEndsOnItsLastFrame(on: path.renderer())
     }
 
+    @Test(arguments: WindowPath.allCases)
+    func framesBindAnyNumberOfTimes(path: WindowPath) async throws {
+        try await GPUViewChecks.framesBindAnyNumberOfTimes(on: path.renderer())
+    }
+
     @Test(arguments: GPUViewChecks.coverages, WindowPath.allCases)
     func softEdgesBlendAsTheWindowDoes(coverage: Float, path: WindowPath) async throws {
         try await GPUViewChecks.softEdgesBlendAsTheWindowDoes(

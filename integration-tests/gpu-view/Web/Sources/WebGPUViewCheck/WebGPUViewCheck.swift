@@ -40,6 +40,7 @@ private final class Checks {
     func run() async {
         await drawsOnceFollowsItsSizeAndRests()
         await animationEndsOnItsLastFrame()
+        await framesBindAnyNumberOfTimes()
         await softEdgesBlendAsTheWindowDoes()
         await busyGPUNeverHoldsUpThePage()
         await refusedShadersFailOncePerAttempt()
@@ -80,6 +81,15 @@ private final class Checks {
         expect(test.submitted.last == .white, "ended on another frame")
         expect(test.opportunities == 12, "\(test.opportunities) opportunities")
         await expectPixel(20, 20, [255, 255, 255, 255])
+        end(test)
+    }
+
+    private func framesBindAnyNumberOfTimes() async {
+        let test = begin("many bindings")
+        let content = FillRenderer.Content(color: SIMD4(0, 1, 0, 1), covered: 300)
+        test.supply = { GPUViewUpdate(content, continues: $0 < 12) }
+        await settle(test)
+        await expectPixel(20, 20, [0, 255, 0, 255])
         end(test)
     }
 

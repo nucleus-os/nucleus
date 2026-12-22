@@ -13,6 +13,8 @@ var Owners = []Owner{
 	{Root: "bindings", OwnLayout: true, Modules: bindingsModules},
 	{Root: "bindings/wayland", OwnLayout: true, Modules: waylandModules},
 	{Root: "backends", Modules: backendModules},
+	// Only the browser build compiles it, and declares its module.
+	{Root: "backends/webgpu", OwnLayout: true},
 	{Root: "platforms/linux", Modules: linuxModules},
 	{Root: "platforms/linux/window-client", Modules: windowModules},
 	{Root: "platforms/macos", Modules: macosModules},

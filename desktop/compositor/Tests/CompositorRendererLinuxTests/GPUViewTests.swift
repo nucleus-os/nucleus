@@ -77,6 +77,10 @@ private final class LinuxRenderer: GPUViewTestRenderer {
         try await GPUViewChecks.animationEndsOnItsLastFrame(on: LinuxRenderer())
     }
 
+    @Test func gpuDRM_framesBindAnyNumberOfTimes() async throws {
+        try await GPUViewChecks.framesBindAnyNumberOfTimes(on: LinuxRenderer())
+    }
+
     @Test(arguments: GPUViewChecks.coverages)
     func gpuDRM_softEdgesBlendAsTheWindowDoes(coverage: Float) async throws {
         try await GPUViewChecks.softEdgesBlendAsTheWindowDoes(

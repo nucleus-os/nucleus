@@ -1,3 +1,4 @@
+import Android
 import Foundation
 import Nucleus
 internal import NucleusGPUView
@@ -44,9 +45,14 @@ private final class SwitchRoot: Control {
         addSubview(field)
         // Orange, which tells red from blue.
         drawn.update = { _ in
-            GPUViewUpdate(FillRenderer.Content(color: SIMD4(1, 0.2122, 0, 1)), continues: false)
+            GPUViewUpdate(
+                FillRenderer.Content(color: SIMD4(1, 0.2122, 0, 1), covered: 300),
+                continues: false)
         }
-        drawn.stateDidChange = { print("GPU view \($0)") }
+        drawn.stateDidChange = {
+            _ = __android_log_write(
+                Int32(ANDROID_LOG_INFO.rawValue), "Probe", "GPU view \($0)")
+        }
         addSubview(drawn)
         detail.backgroundColor = Color(0.7, 0.3, 0.1, 1)
         onPrimaryAction { [weak self] _ in

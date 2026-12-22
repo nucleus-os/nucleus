@@ -146,6 +146,7 @@ extension VulkanDevice {
                 && geometry.samplerMask | fragment.samplerMask == 0)
         unsafe api.vkCmdBindPipeline(
             cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, state.pipeline.handle.raw)
+        let set = unsafe queue.current.descriptors.allocate(state.bindings.handle.raw)
         var images = fragment.textureMask
         while images != 0 {
             let slot = images.trailingZeroBitCount
@@ -162,12 +163,12 @@ extension VulkanDevice {
             withUnsafePointer(to: &descriptor) { pointer in
                 var write = unsafe VkWriteDescriptorSet()
                 unsafe write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET
+                unsafe write.dstSet = set
                 unsafe write.dstBinding = UInt32(slot)
                 unsafe write.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE
                 unsafe write.descriptorCount = 1
                 unsafe write.pImageInfo = pointer
-                unsafe api.vkCmdPushDescriptorSet(
-                    cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, state.layout.handle.raw, 0, 1, &write)
+                unsafe api.vkUpdateDescriptorSets(queue.gpu.handle, 1, &write, 0, nil)
             }
         }
         var mask = geometry.bufferMask | fragment.bufferMask
@@ -202,15 +203,19 @@ extension VulkanDevice {
             withUnsafePointer(to: &descriptor) { pointer in
                 var write = unsafe VkWriteDescriptorSet()
                 unsafe write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET
+                unsafe write.dstSet = set
                 unsafe write.dstBinding = UInt32(slot)
                 unsafe write.descriptorType =
                     uniform == nil
                     ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER : VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER
                 unsafe write.descriptorCount = 1
                 unsafe write.pBufferInfo = pointer
-                unsafe api.vkCmdPushDescriptorSet(
-                    cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, state.layout.handle.raw, 0, 1, &write)
+                unsafe api.vkUpdateDescriptorSets(queue.gpu.handle, 1, &write, 0, nil)
             }
+        }
+        unsafe withUnsafePointer(to: Optional(set)) { sets in
+            unsafe api.vkCmdBindDescriptorSets(
+                cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, state.layout.handle.raw, 0, 1, sets, 0, nil)
         }
     }
 

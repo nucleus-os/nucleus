@@ -5,6 +5,12 @@ internal import VulkanC
 /// A successful lookup binds these functions to one owner. Callers still
 /// serialize queue and pool access and retain the parent through each use.
 @safe internal final class QueueCommands {
+    let vkAllocateDescriptorSets: PFN_vkAllocateDescriptorSets
+    let vkCmdBindDescriptorSets: PFN_vkCmdBindDescriptorSets
+    let vkCreateDescriptorPool: PFN_vkCreateDescriptorPool
+    let vkDestroyDescriptorPool: PFN_vkDestroyDescriptorPool
+    let vkResetDescriptorPool: PFN_vkResetDescriptorPool
+    let vkUpdateDescriptorSets: PFN_vkUpdateDescriptorSets
     let vkBeginCommandBuffer: PFN_vkBeginCommandBuffer
     let vkCmdBeginRendering: PFN_vkCmdBeginRendering
     let vkCmdBindIndexBuffer: PFN_vkCmdBindIndexBuffer
@@ -13,7 +19,6 @@ internal import VulkanC
     let vkCmdDrawIndexed: PFN_vkCmdDrawIndexed
     let vkCmdEndRendering: PFN_vkCmdEndRendering
     let vkCmdPipelineBarrier2: PFN_vkCmdPipelineBarrier2
-    let vkCmdPushDescriptorSet: PFN_vkCmdPushDescriptorSet
     let vkCmdSetFrontFace: PFN_vkCmdSetFrontFace
     let vkCmdSetPrimitiveTopology: PFN_vkCmdSetPrimitiveTopology
     let vkCmdSetScissor: PFN_vkCmdSetScissor
@@ -28,6 +33,20 @@ internal import VulkanC
     let vkWaitSemaphores: PFN_vkWaitSemaphores
 
     init?(_ table: VK.DeviceDispatch) {
+        guard let vkAllocateDescriptorSets = unsafe table.vkAllocateDescriptorSets else {
+            return nil
+        }
+        unsafe self.vkAllocateDescriptorSets = vkAllocateDescriptorSets
+        guard let vkCmdBindDescriptorSets = unsafe table.vkCmdBindDescriptorSets else { return nil }
+        unsafe self.vkCmdBindDescriptorSets = vkCmdBindDescriptorSets
+        guard let vkCreateDescriptorPool = unsafe table.vkCreateDescriptorPool else { return nil }
+        unsafe self.vkCreateDescriptorPool = vkCreateDescriptorPool
+        guard let vkDestroyDescriptorPool = unsafe table.vkDestroyDescriptorPool else { return nil }
+        unsafe self.vkDestroyDescriptorPool = vkDestroyDescriptorPool
+        guard let vkResetDescriptorPool = unsafe table.vkResetDescriptorPool else { return nil }
+        unsafe self.vkResetDescriptorPool = vkResetDescriptorPool
+        guard let vkUpdateDescriptorSets = unsafe table.vkUpdateDescriptorSets else { return nil }
+        unsafe self.vkUpdateDescriptorSets = vkUpdateDescriptorSets
         guard let vkBeginCommandBuffer = unsafe table.vkBeginCommandBuffer else { return nil }
         unsafe self.vkBeginCommandBuffer = vkBeginCommandBuffer
         guard let vkCmdBeginRendering = unsafe table.vkCmdBeginRendering else { return nil }
@@ -44,13 +63,6 @@ internal import VulkanC
         unsafe self.vkCmdEndRendering = vkCmdEndRendering
         guard let vkCmdPipelineBarrier2 = unsafe table.vkCmdPipelineBarrier2 else { return nil }
         unsafe self.vkCmdPipelineBarrier2 = vkCmdPipelineBarrier2
-        #if os(Android)
-        let push = unsafe table.vkCmdPushDescriptorSetKHR
-        #else
-        let push = unsafe table.vkCmdPushDescriptorSet
-        #endif
-        guard let vkCmdPushDescriptorSet = unsafe push else { return nil }
-        unsafe self.vkCmdPushDescriptorSet = vkCmdPushDescriptorSet
         guard let vkCmdSetFrontFace = unsafe table.vkCmdSetFrontFace else { return nil }
         unsafe self.vkCmdSetFrontFace = vkCmdSetFrontFace
         guard let vkCmdSetPrimitiveTopology = unsafe table.vkCmdSetPrimitiveTopology else {
