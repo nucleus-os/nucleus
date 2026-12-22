@@ -16,20 +16,9 @@ import (
 	"strings"
 
 	"golang.org/x/mod/semver"
+
+	"github.com/nucleus-os/nucleus/collider/internal/nucleusinstall"
 )
-
-type artifact struct {
-	Target string `json:"target"`
-	File   string `json:"file"`
-	Size   int64  `json:"size"`
-	SHA256 string `json:"sha256"`
-}
-
-type manifest struct {
-	Version   string     `json:"version"`
-	Revision  string     `json:"revision"`
-	Artifacts []artifact `json:"artifacts"`
-}
 
 func main() {
 	version := flag.String("version", "", "canonical CLI version, e.g. v0.1.0-dev.1")
@@ -59,7 +48,7 @@ func assemble(ctx context.Context, version, out string) error {
 		return err
 	}
 	defer os.RemoveAll(stage)
-	m := manifest{Version: version}
+	m := nucleusinstall.Manifest{Version: version}
 	for _, target := range []string{"linux/amd64", "darwin/arm64", "windows/amd64"} {
 		system, arch, _ := strings.Cut(target, "/")
 		name := "nucleus-" + system + "-" + arch
@@ -78,23 +67,12 @@ func assemble(ctx context.Context, version, out string) error {
 		if err != nil {
 			return err
 		}
-		if err := m.check(info, target); err != nil {
+		if err := check(&m, info, target); err != nil {
 			return err
 		}
 		if target == runtime.GOOS+"/"+runtime.GOARCH {
-			cmd := exec.CommandContext(ctx, path, "--version", "--json")
-			cmd.Dir = stage
-			cmd.Path, err = filepath.Abs(path)
-			if err != nil {
+			if err := nucleusinstall.VerifyIdentity(ctx, path, m); err != nil {
 				return err
-			}
-			data, err := cmd.Output()
-			if err != nil {
-				return fmt.Errorf("start %s: %w", target, err)
-			}
-			var id struct{ Version, Revision, Target string }
-			if json.Unmarshal(data, &id) != nil || id.Version != version || id.Revision != m.Revision || id.Target != target {
-				return fmt.Errorf("unexpected %s identity: %s", target, data)
 			}
 		}
 		a, err := describe(path, target)
@@ -113,7 +91,7 @@ func assemble(ctx context.Context, version, out string) error {
 	return os.Rename(stage, dest)
 }
 
-func (m *manifest) check(info *buildinfo.BuildInfo, target string) error {
+func check(m *nucleusinstall.Manifest, info *buildinfo.BuildInfo, target string) error {
 	settings := map[string]string{}
 	for _, s := range info.Settings {
 		settings[s.Key] = s.Value
@@ -133,13 +111,13 @@ func (m *manifest) check(info *buildinfo.BuildInfo, target string) error {
 	return nil
 }
 
-func describe(path, target string) (artifact, error) {
+func describe(path, target string) (nucleusinstall.Artifact, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return artifact{}, err
+		return nucleusinstall.Artifact{}, err
 	}
 	defer f.Close()
 	h := sha256.New()
 	n, err := io.Copy(h, f)
-	return artifact{target, filepath.Base(path), n, fmt.Sprintf("%x", h.Sum(nil))}, err
+	return nucleusinstall.Artifact{Target: target, File: filepath.Base(path), Size: n, SHA256: fmt.Sprintf("%x", h.Sum(nil))}, err
 }

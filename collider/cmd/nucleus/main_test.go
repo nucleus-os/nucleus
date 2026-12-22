@@ -48,7 +48,7 @@ func TestApplicationOnlyDependencies(t *testing.T) {
 			for _, path := range strings.Fields(string(out)) {
 				if relative, ok := strings.CutPrefix(path, prefix); ok {
 					switch relative {
-					case "internal/nucleusdoctor", "internal/toolarchive", "internal/acquire", "internal/maven", "internal/archive", "internal/androiddevice", "internal/cache", "internal/filelock", "internal/nucleusrun",
+					case "internal/nucleusinstall", "internal/nucleusdoctor", "internal/toolarchive", "internal/acquire", "internal/maven", "internal/archive", "internal/androiddevice", "internal/cache", "internal/filelock", "internal/nucleusrun",
 						"cmd/nucleus", "internal/nucleusbuild", "internal/androidapp", "internal/androidlink", "internal/swiftpmstage":
 					default:
 						t.Errorf("review new CLI dependency %s", relative)

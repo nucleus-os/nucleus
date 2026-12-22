@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"testing"
+
+	"github.com/nucleus-os/nucleus/collider/internal/nucleusinstall"
 )
 
 func TestCandidateIdentity(t *testing.T) {
@@ -17,17 +19,17 @@ func TestCandidateIdentity(t *testing.T) {
 			{Key: "vcs.modified", Value: "false"},
 		},
 	}
-	var m manifest
-	if err := m.check(info, "linux/amd64"); err != nil || m.Revision != "abc" {
+	var m nucleusinstall.Manifest
+	if err := check(&m, info, "linux/amd64"); err != nil || m.Revision != "abc" {
 		t.Fatalf("identity %v: %v", m, err)
 	}
-	if m.check(info, "windows/amd64") == nil {
+	if check(&m, info, "windows/amd64") == nil {
 		t.Fatal("accepted wrong target")
 	}
 	for key, value := range map[string]string{"vcs.modified": "true", "vcs.revision": "def", "CGO_ENABLED": "1"} {
 		other := *info
 		other.Settings = append(other.Settings, debug.BuildSetting{Key: key, Value: value})
-		if m.check(&other, "linux/amd64") == nil {
+		if check(&m, &other, "linux/amd64") == nil {
 			t.Errorf("accepted %s=%s", key, value)
 		}
 	}
@@ -39,7 +41,7 @@ func TestArtifactDigest(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := describe(path, "linux/amd64")
-	want := artifact{"linux/amd64", "nucleus-linux-amd64", 3, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}
+	want := nucleusinstall.Artifact{Target: "linux/amd64", File: "nucleus-linux-amd64", Size: 3, SHA256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}
 	if err != nil || got != want {
 		t.Fatalf("got %+v: %v", got, err)
 	}

@@ -20,6 +20,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/androiddevice"
 	"github.com/nucleus-os/nucleus/collider/internal/nucleusbuild"
 	"github.com/nucleus-os/nucleus/collider/internal/nucleusdoctor"
+	"github.com/nucleus-os/nucleus/collider/internal/nucleusinstall"
 	"github.com/nucleus-os/nucleus/collider/internal/nucleusrun"
 )
 
@@ -42,6 +43,8 @@ func main() {
 
 const usage = `Usage:
   nucleus --version [--json]
+  nucleus install --manifest FILE --sha256 DIGEST [--json]
+  nucleus update --manifest FILE --sha256 DIGEST [--rollback] [--json]
   nucleus doctor --platform android [--device SERIAL] [--yes] [--json]
   nucleus devices [--json]
   nucleus sdk install --platform android --archive FILE [--json]
@@ -182,16 +185,60 @@ var reported = fmt.Errorf("diagnostics reported")
 // Candidate builds set this independently of the application's SwiftPM SDK.
 var version = "dev"
 
-func execute(args []string) error {
-	if len(args) > 0 && args[0] == "--version" {
-		revision := "unknown"
-		if info, ok := debug.ReadBuildInfo(); ok {
-			for _, setting := range info.Settings {
-				if setting.Key == "vcs.revision" {
-					revision = setting.Value
-				}
+func sourceRevision() string {
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, setting := range info.Settings {
+			if setting.Key == "vcs.revision" {
+				return setting.Value
 			}
 		}
+	}
+	return "unknown"
+}
+
+func manageCLI(ctx context.Context, command string, args []string) error {
+	flags := flag.NewFlagSet(command, flag.ContinueOnError)
+	path := flags.String("manifest", "", "local CLI manifest")
+	pin := flags.String("sha256", "", "trusted SHA-256 of the manifest")
+	machine := flags.Bool("json", false, "print JSON")
+	var rollback bool
+	current := ""
+	if command == "update" {
+		current = version
+		flags.BoolVar(&rollback, "rollback", false, "install an earlier pinned version")
+	}
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 || *path == "" || *pin == "" {
+		return fmt.Errorf("%s", usage)
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	dir := filepath.Join(home, ".nucleus", "bin")
+	installed, err := nucleusinstall.Install(ctx, dir, *path, *pin, current, sourceRevision(), rollback)
+	if err != nil {
+		return err
+	}
+	if *machine {
+		return json.NewEncoder(os.Stdout).Encode(map[string]string{"version": installed, "bin": dir})
+	}
+	fmt.Printf("Installed nucleus %s in %s\n", installed, dir)
+	if command == "install" {
+		if runtime.GOOS == "windows" {
+			fmt.Println(`PowerShell: $env:Path = "$HOME\.nucleus\bin;$env:Path"`)
+		} else {
+			fmt.Println(`export PATH="$HOME/.nucleus/bin:$PATH"`)
+		}
+	}
+	return nil
+}
+
+func execute(args []string) error {
+	if len(args) > 0 && args[0] == "--version" {
+		revision := sourceRevision()
 		target := runtime.GOOS + "/" + runtime.GOARCH
 		if slices.Equal(args[1:], []string{"--json"}) {
 			return json.NewEncoder(os.Stdout).Encode(map[string]string{
@@ -210,6 +257,9 @@ func execute(args []string) error {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
+	if len(args) > 0 && (args[0] == "install" || args[0] == "update") {
+		return manageCLI(ctx, args[0], args[1:])
+	}
 	root, err := nucleusdoctor.Root()
 	if err != nil {
 		return err
