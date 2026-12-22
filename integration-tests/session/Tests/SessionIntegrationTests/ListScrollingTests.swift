@@ -123,10 +123,10 @@ extension SessionTests {
                 session.keyboard.strike(107)  // KEY_END
                 let jumped = try await rest(after: "jump") { $0.offset == $0.maximum }
 
-                // A viewport of rows, its overscan and one fling's reuse.
+                // The viewport's rows, two viewports behind and four ahead.
                 let viewport = Int(window.frame.height / 64) + 1
                 for rest in [dragged, flung, reversed, jumped] {
-                    #expect(rest.made <= 2 * viewport + 8, "\(rest) for \(viewport) rows shown")
+                    #expect(rest.made <= 7 * viewport + 8, "\(rest) for \(viewport) rows shown")
                 }
 
                 let display = try #require(try session.outputs().first { $0.id == output })

@@ -240,14 +240,14 @@ contents without rewriting child frames. Scroll views clip to bounds and keep
 logical offsets independent of backing scale. List and virtual-grid snapshots
 require unique stable `CollectionItemID` values. Moves preserve retained cell
 identity; a content `revision` controls reconfiguration independently of
-selection and focus. View and paint counts remain bounded to the viewport,
-overscan, and reuse pool.
+selection and focus. View and paint counts remain bounded to the prepared
+content and reuse pool.
 
 The UI owner decides whether to glide and where to stop. A
 [scroll intent](../../../frameworks/ui/Sources/NucleusUI/ScrollPresentation.swift)
 carries its motion identity, view and document attachments, geometry and
 offset revisions, travel limits and prepared viewport coverage. Lists and
-grids report the extent of materialized rows for the current snapshot.
+grids report the extent of prepared rows for the current snapshot.
 A sample within coverage can move the clip. Beyond that range it requests
 UI preparation. The current frame loop reconciles that range synchronously
 before notifying observers or publishing. Sampling reads no live UI state.
@@ -261,7 +261,15 @@ between UI frames, so a busy UI stops neither the content nor its
 indicator before that limit. A touch, drag or wheel first brings the offset
 to what the renderer shows at the event's time. The rest of
 [scrolling architecture](scrolling-architecture-plan.md)
-is open: rows prepared ahead of a glide and a UI that sleeps through it.
+is open: a UI that sleeps through a glide, and gestures tracked without it.
+
+A document that creates its content as needed declares it through
+`View.preparedContentRect` and creates it in `prepareContent(in:)`. The
+scroll view prepares the visible area at once. Each later UI frame adds half
+a viewport, until two viewports or 1,500 points are ready on each side, and
+twice that ahead of a motion. Content further behind is released. Lists
+and grids prepare their rows this way. `UIContext.handleMemoryPressure()`
+returns them to the visible rows until the next scroll.
 
 Scrollable content consumes continuous distance. Controls that step through
 discrete values use `ScrollDetentAccumulator` to accumulate fractional steps,
@@ -408,7 +416,7 @@ paint registrations and bytes, materialized collection cells, paragraph
 layouts, image requests, accessibility events, transition snapshots, native
 transport resources, and teardown baselines. Idle retained scenes author no
 transaction, and an unchanged output is not acquired or presented. Local
-changes remain proportional to dirty paths, viewport plus overscan, or the
+changes remain proportional to dirty paths, prepared content, or the
 specific resource generation.
 
 `View` remains the sole stored-state and virtual-dispatch owner; focused

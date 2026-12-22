@@ -224,7 +224,8 @@ extension UIContext {
     }
 
     /// Run the context's main-actor frame work at `time`: every per-frame view
-    /// callback, then every value animation, sampled at the frame's target.
+    /// callback, then every value animation, sampled at the frame's target, then
+    /// one step of preparing content that scroll views may show next.
     /// Returns whether animation work remains, in which case the context has
     /// asked for the next frame.
     @discardableResult
@@ -249,6 +250,7 @@ extension UIContext {
             let elapsed = now >= start ? now - start : 0
             sample(record, id: id, elapsedNanoseconds: elapsed)
         }
+        prepareContent()
         isRunningFrame = wasRunning
         let remainsActive = needsAnotherFrame
         if remainsActive, !isRunningFrame {

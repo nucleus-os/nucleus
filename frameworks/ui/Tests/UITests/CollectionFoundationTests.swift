@@ -6,7 +6,7 @@ import Testing
 @MainActor
 @Suite(.uiContext, .serialized)
 /// Release collection gate. Materialization, cache, and layer limits are
-/// functions of viewport/overscan, not elapsed time.
+/// functions of the viewport, not elapsed time.
 struct NucleusCollectionStressTests {
     private func makeList(
         count: Int = 100,
@@ -15,7 +15,6 @@ struct NucleusCollectionStressTests {
         let list = ListView()
         list.frame = Rect(x: 0, y: 0, width: 200, height: height)
         list.rowHeight = 20
-        list.overscan = 0
         list.makeRow = { View() }
         list.applySnapshot(
             try! CollectionSnapshot(ids: Array(0..<count)))

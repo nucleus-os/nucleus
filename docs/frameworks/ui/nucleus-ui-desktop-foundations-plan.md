@@ -278,7 +278,7 @@ Nucleus compositor the window that opens takes focus.
   with each row's level and expanded state as virtual elements.
 
 Gate: an outline of one million nodes with 100,000 rows expanded scrolls
-within the frame budget and materializes only the viewport, its overscan, and
+within the frame budget and materializes only its prepared rows and
 the reuse pool, and expanding a node updates only the rows it adds; a hidden
 tab's content records nothing; a tab dragged between two windows arrives with
 its model state while its source view is released; nested split views resize

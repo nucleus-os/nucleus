@@ -152,14 +152,14 @@ extension UIContext {
         return request
     }
 
-    /// Whether a value animation or a deliverable callback needs another
-    /// frame. Visits every record, since each one withheld must be marked.
+    /// Whether a value animation, a deliverable callback or content to
+    /// prepare needs another frame. Visits every record, since each one withheld must be marked.
     var needsAnotherFrame: Bool {
         var deliverable = false
         for record in frameCallbackRecords.values where record.isDeliverable() {
             deliverable = true
         }
-        return deliverable || !valueAnimationRecords.isEmpty
+        return deliverable || !valueAnimationRecords.isEmpty || needsPreparation
     }
 
     func removeFrameCallback(id: UInt64) {

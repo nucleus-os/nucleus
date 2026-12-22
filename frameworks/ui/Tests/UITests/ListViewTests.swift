@@ -10,7 +10,6 @@ import Testing
     private func makeList(rowCount: Int = 30) -> ListView {
         let list = ListView()
         list.frame = Rect(x: 0, y: 0, width: 200, height: 100)
-        list.overscan = 0
         list.makeRow = { View() }
         let heights = Dictionary(
             uniqueKeysWithValues: (0..<rowCount).map {
@@ -131,7 +130,6 @@ import Testing
         let list = ListView()
         list.frame = Rect(x: 0, y: 0, width: 100, height: 200)
         list.rowHeight = 20
-        list.overscan = 0
         list.makeRow = { View() }
         var configured: [String] = []
         list.configureRow = { _, _, index in
@@ -158,7 +156,6 @@ import Testing
         let list = ListView()
         list.frame = Rect(x: 0, y: 0, width: 100, height: 200)
         list.rowHeight = 20
-        list.overscan = 0
         list.makeRow = { View() }
         var configured: [CollectionItemID] = []
         list.configureRow = { _, item, _ in configured.append(item.id) }
@@ -189,7 +186,6 @@ import Testing
         let list = ListView()
         list.frame = Rect(x: 0, y: 0, width: 100, height: 200)
         list.rowHeight = 20
-        list.overscan = 0
         list.makeRow = { View() }
         list.configureRow = { _, _, _ in }
         list.applySnapshot(try! CollectionSnapshot(ids: items))

@@ -708,7 +708,6 @@ struct ImageRequestPipelineTests {
             let list = ListView()
             list.frame = Rect(x: 0, y: 0, width: 120, height: 96)
             list.rowHeight = 24
-            list.overscan = 1
             list.makeRow = { ImageView() }
             list.configureRow = { view, _, index in
                 guard let image = view as? ImageView else { return }
@@ -728,7 +727,8 @@ struct ImageRequestPipelineTests {
             context.imageRequests.inFlightRequestCount == 0
         }
 
-        #expect(list.materializedRowCount <= 7)
+        // The viewport's rows and those of the two viewports behind it.
+        #expect(list.materializedRowCount <= 13)
         #expect(list.reusePoolCount <= 16)
         #expect(context.imageRequests.cachedEntryCount <= 128)
         #expect(

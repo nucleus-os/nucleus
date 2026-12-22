@@ -1,6 +1,7 @@
 # Scrolling architecture
 
-Status: active. Phase 1 is implemented and Phase 2 is next. This plan owns
+Status: active. Phase 1 is implemented. Phase 2 is implemented except for the
+hosts' memory signals. This plan owns
 scrolling for every view and host: tracking, motion, prepared content,
 floating views and observers. The [rendering pipeline](../../graphics/rendering-pipeline-plan.md)
 owns animation in general, frame timing and late input sampling. The
@@ -36,7 +37,7 @@ and [WWDC 2013 session 215](https://nonstrict.eu/wwdcindex/wwdc2013/215/)
 | First event | Hit tested on the main thread | Same |
 | Later events of the gesture | Captured privately and handled on a background thread until the gesture and its animation end. A consecutive gesture continues the session without a hit test | Each goes through the UI |
 | Reported position | The main thread is asked to synchronize. The visible rectangle can differ from the screen meanwhile | The UI samples each frame, the renderer runs a glide between them |
-| Content beyond the visible area | [`prepareContent(in:)`](https://developer.apple.com/documentation/appkit/nsview/preparecontent(in:)) and [`preparedContentRect`](https://developer.apple.com/documentation/appkit/nsview/preparedcontentrect), grown in small steps when idle in every direction, and in the scroll's direction during one. Backing can be purged under pressure | Two spare rows |
+| Content beyond the visible area | [`prepareContent(in:)`](https://developer.apple.com/documentation/appkit/nsview/preparecontent(in:)) and [`preparedContentRect`](https://developer.apple.com/documentation/appkit/nsview/preparedcontentrect), grown in small steps when idle in every direction, and in the scroll's direction during one. Backing can be purged under pressure | Two viewports or 1,500 points on each side, twice that ahead of a motion |
 | Reaching unprepared content | Slows to what the main thread can do, never blank | Holds, then jumps to the curve |
 | Views that stay in step | [`addFloatingSubview`](https://developer.apple.com/documentation/appkit/nsscrollview/addfloatingsubview(_:for:)), synchronous with the document on the other axis | None |
 | Observers | Bounds changes and [live scroll notifications](https://developer.apple.com/documentation/appkit/nsscrollview/didlivescrollnotification) on the main thread. Consecutive gestures share one start and end, and the end waits for the bounce | `onScroll` and `onInteractionPhaseChange` |
@@ -177,6 +178,15 @@ replaces this path.
 
 Add the prepared rectangle, idle growth, growth along the motion, the budget
 and invalidation. Move `ListView` and `VirtualGridView` onto it.
+
+Implemented for lists, grids and any document that sets `preparedContentRect`.
+Each UI frame prepares at most half a viewport, after its input and motion.
+A changed snapshot starts again from the visible rows.
+[`ScrollPreparationTests`](../../../frameworks/rendering/Tests/RuntimeGraphTests/ScrollPreparationTests.swift)
+covers rest, the 500 ms stall, the bound on rows, memory pressure and a custom
+document. No host calls `UIContext.handleMemoryPressure()` yet: connect
+Android's trim callback, macOS's memory pressure source, Windows's low-memory
+notification and Linux's pressure stall information.
 
 **Removes** `overscan`, `overscanRows` and `ScrollCoverage`'s dependence on
 them.

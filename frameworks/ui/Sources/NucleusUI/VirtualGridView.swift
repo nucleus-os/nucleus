@@ -75,17 +75,6 @@ open class VirtualGridView: ScrollView, AccessibilityCollection {
         }
     }
 
-    public var overscanRows: Int = 1 {
-        didSet {
-            let value = max(0, overscanRows)
-            if value != overscanRows {
-                overscanRows = value
-            } else if value != oldValue {
-                reconcileVisibleCells(forceGeometry: true)
-            }
-        }
-    }
-
     public var selectionMode: CollectionSelectionMode = .single {
         didSet {
             guard selectionMode != oldValue else { return }
@@ -139,7 +128,7 @@ open class VirtualGridView: ScrollView, AccessibilityCollection {
         case down
     }
 
-    private let document = View()
+    private let document = CollectionDocument()
     private var geometry: Geometry = .empty
     private var cellHeights: [Double]?
     private var rowOffsets: [Double]?
@@ -147,11 +136,15 @@ open class VirtualGridView: ScrollView, AccessibilityCollection {
     private var activeCells: [Int: CellBinding] = [:]
     private var reusePool: [View] = []
     private var materializedRange: Range<Int> = 0..<0
+    private var forcesGeometry = false
+    /// The most cells prepared at once, which bounds the reuse pool.
+    private var mostCells = 0
+    /// The visible cells the accessibility tree last described.
+    private var describedRange: Range<Int> = 0..<0
     private var accessibilitySlots = AccessibilityItemSlots()
     private var measurementCache =
         CollectionMeasurementCache(capacity: 4_096)
     private var lastMeasurementContext: MeasurementContext?
-    private var isReconcilingGeometry = false
 
     private var typeAhead = ""
     private var typeAheadTask: Task<Void, Never>?
@@ -168,8 +161,11 @@ open class VirtualGridView: ScrollView, AccessibilityCollection {
         scrollableAxes = .vertical
         documentView = document
         onInternalScroll = { [weak self] _ in
-            guard let self, !self.isReconcilingGeometry else { return }
-            self.reconcileVisibleCells(forceGeometry: false)
+            self?.describeVisibleCells()
+        }
+        document.prepare = { [weak self] rect in
+            guard let self else { return rect }
+            return self.prepareCells(in: rect)
         }
         isAccessibilityElement = true
         accessibilityRole = .grid
@@ -222,7 +218,7 @@ open class VirtualGridView: ScrollView, AccessibilityCollection {
         updateGeometry(fromItem: firstChanged)
         restoreScrollAnchor(anchor)
         reconcileSelection(previousFocusedIndex: oldFocusedIndex)
-        reconcileVisibleCells(forceGeometry: true)
+        reconcileVisibleCells(keepingRest: false)
         refreshAccessibleDragSource()
         setNeedsLayout()
         recordMutation(.accessibility)
@@ -241,17 +237,19 @@ open class VirtualGridView: ScrollView, AccessibilityCollection {
         let anchor = captureScrollAnchor()
         updateGeometry(fromItem: 0)
         restoreScrollAnchor(anchor)
-        reconcileVisibleCells(forceGeometry: true)
+        reconcileVisibleCells()
         setNeedsLayout()
         recordMutation(.accessibility)
     }
 
     open override func layout() {
         let anchor = captureScrollAnchor()
+        isReconcilingGeometry = true
         super.layout()
+        isReconcilingGeometry = false
         updateGeometry(fromItem: 0)
         restoreScrollAnchor(anchor)
-        reconcileVisibleCells(forceGeometry: true)
+        reconcileVisibleCells()
     }
 
     // MARK: - Geometry
@@ -481,36 +479,28 @@ open class VirtualGridView: ScrollView, AccessibilityCollection {
         return geometry.rowCount - 1
     }
 
-    override var preparedCoverage: ScrollCoverage {
-        guard let last = materializedRange.last else {
-            return ScrollCoverage(snapshot: snapshotGeneration, top: 0, bottom: 0)
-        }
-        let firstRow = materializedRange.lowerBound / geometry.columnCount
-        let lastRow = last / geometry.columnCount
-        return ScrollCoverage(
-            snapshot: snapshotGeneration,
-            top: offset(forRow: firstRow),
-            bottom: offset(forRow: lastRow) + height(forGridRow: lastRow))
+    override var contentGeneration: UInt64 { snapshotGeneration }
+
+    /// The items in rows at least partly on screen.
+    public func visibleItemRange() -> Range<Int> {
+        guard
+            let rows = rows(
+                from: contentOffset.y, to: contentOffset.y + clipView.frame.size.height)
+        else { return 0..<0 }
+        return items(in: rows)
     }
 
-    public func visibleItemRange() -> Range<Int> {
-        guard itemCount > 0,
-            clipView.frame.size.height > 0,
-            contentHeight > 0
-        else { return 0..<0 }
-        let top = max(0, contentOffset.y)
-        let bottom = min(
-            contentHeight.nextDown,
-            contentOffset.y + clipView.frame.size.height)
-        let firstVisibleRow = nearestRow(atDocumentY: top)
-        let lastVisibleRow = nearestRow(atDocumentY: bottom)
-        let firstRow = max(0, firstVisibleRow - overscanRows)
-        let lastRow = min(
-            geometry.rowCount - 1,
-            lastVisibleRow + overscanRows)
-        let start = firstRow * geometry.columnCount
-        let end = min(itemCount, (lastRow + 1) * geometry.columnCount)
-        return start..<max(start, end)
+    private func rows(from top: Double, to bottom: Double) -> ClosedRange<Int>? {
+        let top = max(0, top)
+        let bottom = min(contentHeight, bottom)
+        guard itemCount > 0, geometry.rowCount > 0, bottom > top else { return nil }
+        let first = nearestRow(atDocumentY: top)
+        return first...max(first, nearestRow(atDocumentY: bottom.nextDown))
+    }
+
+    private func items(in rows: ClosedRange<Int>) -> Range<Int> {
+        let start = min(itemCount, rows.lowerBound * geometry.columnCount)
+        return start..<min(itemCount, (rows.upperBound + 1) * geometry.columnCount)
     }
 
     private func captureScrollAnchor() -> ScrollAnchor? {
@@ -545,15 +535,51 @@ open class VirtualGridView: ScrollView, AccessibilityCollection {
         clampScrollPosition()
     }
 
-    private func reconcileVisibleCells(forceGeometry: Bool) {
-        let wanted = visibleItemRange()
+    private func reconcileVisibleCells(keepingRest: Bool = true) {
+        forcesGeometry = true
+        prepareVisibleContent(refreshing: true, keepingRest: keepingRest)
+        forcesGeometry = false
+        describeVisibleCells()
+    }
+
+    private func describeVisibleCells() {
+        let visible = visibleItemRange()
+        guard visible != describedRange else { return }
+        describedRange = visible
+        recordMutation(.accessibility)
+    }
+
+    override func releasePreparedContent() {
+        super.releasePreparedContent()
+        for cell in reusePool { cell.removeFromSuperview() }
+        reusePool.removeAll()
+        mostCells = materializedRange.count
+    }
+
+    private func prepareCells(in rect: Rect) -> Rect {
+        let width = document.frame.size.width
+        guard let rows = rows(from: rect.origin.y, to: rect.origin.y + rect.size.height) else {
+            materializeCells(0..<0)
+            return Rect(x: 0, y: max(0, rect.origin.y), width: width, height: 0)
+        }
+        materializeCells(items(in: rows))
+        let top = offset(forRow: rows.lowerBound)
+        // The gap below the last row is as ready as the row.
+        let bottom =
+            rows.upperBound + 1 < geometry.rowCount
+            ? offset(forRow: rows.upperBound + 1) : contentHeight
+        return Rect(x: 0, y: top, width: width, height: bottom - top)
+    }
+
+    private func materializeCells(_ wanted: Range<Int>) {
         let identitiesMatch =
             wanted == materializedRange
             && wanted.allSatisfy { index in
                 activeCells[index]?.item == snapshot.items[index]
             }
-        guard forceGeometry || !identitiesMatch else { return }
+        guard forcesGeometry || !identitiesMatch else { return }
         materializedRange = wanted
+        mostCells = max(mostCells, wanted.count)
 
         var available: [CollectionItemID: CellBinding] = [:]
         for binding in activeCells.values {
@@ -617,11 +643,7 @@ open class VirtualGridView: ScrollView, AccessibilityCollection {
 
     private func recycle(_ cell: View) {
         cell.isHidden = true
-        let limit = max(
-            16,
-            materializedRange.count
-                + overscanRows * geometry.columnCount * 2)
-        if reusePool.count < limit {
+        if reusePool.count < max(16, mostCells) {
             reusePool.append(cell)
         } else {
             cell.removeFromSuperview()
@@ -899,7 +921,7 @@ open class VirtualGridView: ScrollView, AccessibilityCollection {
     var accessibilityItemCount: Int { snapshot.items.count }
 
     var describedAccessibilityItems: [Int] {
-        accessibilitySlots.described(materializedRange, focused: focusedItemID)
+        accessibilitySlots.described(visibleItemRange(), focused: focusedItemID)
     }
 
     var selectedAccessibilityItems: [Int] {

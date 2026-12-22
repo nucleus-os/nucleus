@@ -181,6 +181,17 @@ open class ScrollView: View {
         var to: Double
     }
     private var indicatorFadeGeneration: UInt64 = 0
+    /// The last movement of the offset, whose sign decides which side is
+    /// prepared first.
+    private var scrollDirection: Point = .zero
+    private var isPreparing = false
+    /// Set when the document declines more or memory is short.
+    private var isPreparationPaused = false
+    /// Whether the document's geometry is changing under a held offset, so
+    /// that a scroll must not prepare content by the old one.
+    var isReconcilingGeometry = false
+    /// Names the content a coverage was reported for.
+    var contentGeneration: UInt64 { 0 }
 
     public override init() {
         super.init()
@@ -225,6 +236,7 @@ open class ScrollView: View {
         kineticHandle?.cancel()
         uiContext.cancelAnimations(owner: verticalScrollIndicator)
         uiContext.cancelAnimations(owner: horizontalScrollIndicator)
+        uiContext.preparingScrollViews[ObjectIdentifier(self)] = nil
     }
 
     /// End direct and animated interaction before the same view can be reused.
@@ -251,9 +263,10 @@ open class ScrollView: View {
         set {
             let clamped = clampedOffset(newValue)
             guard clamped != clipView.boundsOrigin else { return }
+            let before = clipView.boundsOrigin
             clipView.boundsOrigin = clamped
             updateIndicatorGeometry()
-            notifyScroll(clamped)
+            notifyScroll(from: before, to: clamped)
         }
     }
 
@@ -325,13 +338,17 @@ open class ScrollView: View {
     public func clampScrollPosition() {
         let clamped = clampedOffset(clipView.boundsOrigin)
         if clamped != clipView.boundsOrigin {
+            let before = clipView.boundsOrigin
             clipView.boundsOrigin = clamped
-            notifyScroll(clamped)
+            notifyScroll(from: before, to: clamped)
         }
         updateIndicatorGeometry()
     }
 
-    private func notifyScroll(_ offset: Point) {
+    private func notifyScroll(from before: Point, to offset: Point) {
+        scrollDirection = Point(x: offset.x - before.x, y: offset.y - before.y)
+        isPreparationPaused = false
+        prepareVisibleContent()
         onInternalScroll?(offset)
         onScroll?(offset)
     }
@@ -381,6 +398,101 @@ open class ScrollView: View {
             height: min(hit, bounds.size.height))
 
         clampScrollPosition()
+        prepareVisibleContent()
+    }
+
+    // MARK: - Prepared content
+
+    /// The visible part of the document, in its coordinates.
+    private var visibleContent: Rect {
+        let content = Rect(origin: .zero, size: contentSize)
+        let shown = Rect(origin: contentOffset, size: clipView.frame.size)
+        func clip(_ span: PreparedSpan, to limit: PreparedSpan) -> PreparedSpan {
+            let low = min(max(limit.low, span.low), limit.high)
+            return PreparedSpan(low: low, high: max(low, min(limit.high, span.high)))
+        }
+        return Rect(
+            horizontal: clip(shown.horizontalSpan, to: content.horizontalSpan),
+            vertical: clip(shown.verticalSpan, to: content.verticalSpan))
+    }
+
+    private var motionDirection: Point {
+        interactionPhase == .idle ? .zero : scrollDirection
+    }
+
+    /// Prepare the visible area, which cannot wait, and release what has
+    /// fallen too far behind. `keepingRest` decides whether content prepared
+    /// beyond the visible area stays.
+    func prepareVisibleContent(refreshing: Bool = false, keepingRest: Bool = true) {
+        guard !isReconcilingGeometry, let document = documentView,
+            let prepared = document.preparedContentRect
+        else { return }
+        let visible = visibleContent
+        let direction = motionDirection
+        let wanted =
+            keepingRest && !prepared.isEmpty
+            ? Rect(
+                horizontal: prepared.horizontalSpan.kept(
+                    around: visible.horizontalSpan, moving: direction.x),
+                vertical: prepared.verticalSpan.kept(
+                    around: visible.verticalSpan, moving: direction.y))
+            : visible
+        if refreshing || wanted != prepared { prepare(wanted, in: document) }
+        if nextPreparation != nil { uiContext.requestPreparation(for: self) }
+    }
+
+    private func prepare(_ rect: Rect, in document: View) {
+        isPreparing = true
+        document.prepareContent(in: rect)
+        isPreparing = false
+    }
+
+    /// What one more step would prepare, or `nil` with nothing left to do.
+    private var nextPreparation: Rect? {
+        guard !isPreparationPaused, let prepared = documentView?.preparedContentRect,
+            !clipView.frame.isEmpty
+        else { return nil }
+        let visible = visibleContent
+        let content = Rect(origin: .zero, size: contentSize)
+        let vertical = prepared.verticalSpan.grown(
+            around: visible.verticalSpan, within: content.verticalSpan,
+            moving: motionDirection.y)
+        let horizontal = prepared.horizontalSpan.grown(
+            around: visible.horizontalSpan, within: content.horizontalSpan,
+            moving: motionDirection.x)
+        guard vertical != nil || horizontal != nil else { return nil }
+        return Rect(
+            horizontal: horizontal ?? prepared.horizontalSpan,
+            vertical: vertical ?? prepared.verticalSpan)
+    }
+
+    /// Prepare one more step. Returns whether more remains.
+    func prepareAhead() -> Bool {
+        guard let document = documentView, let next = nextPreparation else { return false }
+        let before = document.preparedContentRect
+        prepare(next, in: document)
+        guard document.preparedContentRect != before else {
+            isPreparationPaused = true
+            return false
+        }
+        // The renderer may now go further without the UI.
+        if motion != nil { presentMotion() }
+        return nextPreparation != nil
+    }
+
+    /// Keep only what is visible, until the next scroll.
+    func releasePreparedContent() {
+        guard let document = documentView, document.preparedContentRect != nil else { return }
+        isPreparationPaused = true
+        prepare(visibleContent, in: document)
+    }
+
+    /// The document's owner changed what is prepared.
+    func preparedContentDidChange(of document: View) {
+        guard !isPreparing, document === documentView else { return }
+        isPreparationPaused = false
+        setNeedsLayout()
+        if nextPreparation != nil { uiContext.requestPreparation(for: self) }
     }
 
     // MARK: - Events
@@ -643,7 +755,9 @@ open class ScrollView: View {
     }
 
     var preparedCoverage: ScrollCoverage {
-        ScrollCoverage(snapshot: 0, top: 0, bottom: contentSize.height)
+        ScrollCoverage(
+            snapshot: contentGeneration,
+            rect: documentView?.preparedContentRect ?? Rect(origin: .zero, size: contentSize))
     }
 
     var presentationIntent: ScrollPresentationIntent? {
@@ -663,8 +777,8 @@ open class ScrollView: View {
     }
 
     /// Recheck the grant before any callback. A sample outside the prepared
-    /// range requests a synchronous UI update. The collection reconciles its
-    /// rows in onInternalScroll before observers or publication see the move.
+    /// range requests a synchronous UI update. Moving the offset prepares the
+    /// visible area before observers or publication see the move.
     @discardableResult
     func applyPresentation(_ result: ScrollPresentationIntent.Result) -> Bool {
         guard result.intent == presentationIntent, result.progress > appliedProgress else {

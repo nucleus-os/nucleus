@@ -1,7 +1,7 @@
 import NucleusGeometry
 /// A vertically scrolling, stable-identity virtualized collection.
 ///
-/// Only rows intersecting the viewport plus `overscan` are materialized.
+/// Only rows in the prepared part of the document are materialized.
 /// Snapshot identity, not index, owns a retained row while it remains visible
 /// across insertions, removals, and moves.
 @MainActor
@@ -56,18 +56,6 @@ open class ListView: ScrollView, AccessibilityCollection {
         didSet { invalidateRowHeights() }
     }
 
-    /// Rows retained beyond each viewport edge.
-    public var overscan: Int = 2 {
-        didSet {
-            let canonical = max(0, overscan)
-            if canonical != overscan {
-                overscan = canonical
-            } else if overscan != oldValue {
-                reconcileVisibleRows(forceGeometry: true)
-            }
-        }
-    }
-
     private struct RowBinding {
         var item: CollectionItem
         var index: Int
@@ -86,18 +74,22 @@ open class ListView: ScrollView, AccessibilityCollection {
         var backingScaleBits: UInt32
     }
 
-    private let document = View()
+    private let document = CollectionDocument()
     private var rowOffsets: [Double]?
     private var activeRows: [Int: RowBinding] = [:]
     /// Pooled rows remain hidden children of `document`; reuse never destroys
     /// and recreates their visual layers.
     private var reusePool: [View] = []
     private var materializedRange: Range<Int> = 0..<0
+    private var forcesGeometry = false
+    /// The most rows prepared at once, which bounds the reuse pool.
+    private var mostRows = 0
+    /// The visible rows the accessibility tree last described.
+    private var describedRange: Range<Int> = 0..<0
     private var accessibilitySlots = AccessibilityItemSlots()
     private var measurementCache =
         CollectionMeasurementCache(capacity: 2_048)
     private var lastMeasurementContext: MeasurementContext?
-    private var isReconcilingGeometry = false
 
     private var typeAhead = ""
     private var typeAheadTask: Task<Void, Never>?
@@ -114,8 +106,11 @@ open class ListView: ScrollView, AccessibilityCollection {
         scrollableAxes = .vertical
         documentView = document
         onInternalScroll = { [weak self] _ in
-            guard let self, !self.isReconcilingGeometry else { return }
-            self.reconcileVisibleRows(forceGeometry: false)
+            self?.describeVisibleRows()
+        }
+        document.prepare = { [weak self] rect in
+            guard let self else { return rect }
+            return self.prepareRows(in: rect)
         }
         isAccessibilityElement = true
         accessibilityRole = .list
@@ -174,7 +169,7 @@ open class ListView: ScrollView, AccessibilityCollection {
         restoreScrollAnchor(anchor)
         reconcileSelectionAfterSnapshot(
             previousFocusedIndex: oldFocusedIndex)
-        reconcileVisibleRows(forceGeometry: true)
+        reconcileVisibleRows(keepingRest: false)
         refreshAccessibleDragSource()
         setNeedsLayout()
         recordMutation(.accessibility)
@@ -199,7 +194,7 @@ open class ListView: ScrollView, AccessibilityCollection {
         rebuildRowOffsets(from: 0)
         resizeDocument()
         restoreScrollAnchor(anchor)
-        reconcileVisibleRows(forceGeometry: true)
+        reconcileVisibleRows()
         setNeedsLayout()
         recordMutation(.accessibility)
     }
@@ -319,7 +314,9 @@ open class ListView: ScrollView, AccessibilityCollection {
 
     open override func layout() {
         let anchor = captureScrollAnchor()
+        isReconcilingGeometry = true
         super.layout()
+        isReconcilingGeometry = false
         if lastMeasurementContext != measurementContext {
             rebuildRowOffsets(from: 0)
         }
@@ -329,42 +326,28 @@ open class ListView: ScrollView, AccessibilityCollection {
             resizeDocument()
             restoreScrollAnchor(anchor)
         }
-        reconcileVisibleRows(forceGeometry: true)
+        reconcileVisibleRows()
     }
 
-    override var preparedCoverage: ScrollCoverage {
-        ScrollCoverage(
-            snapshot: snapshotGeneration,
-            top: offset(forRow: materializedRange.lowerBound),
-            bottom: offset(forRow: materializedRange.upperBound))
-    }
+    override var contentGeneration: UInt64 { snapshotGeneration }
 
+    /// The rows at least partly on screen.
     public func visibleRowRange() -> Range<Int> {
-        guard rowCount > 0, clipView.frame.size.height > 0 else {
-            return 0..<0
-        }
+        rows(from: contentOffset.y, to: contentOffset.y + clipView.frame.size.height)
+    }
 
+    private func rows(from top: Double, to bottom: Double) -> Range<Int> {
+        let top = max(0, top)
+        let bottom = min(contentHeight, bottom)
+        guard rowCount > 0, bottom > top else { return 0..<0 }
         if rowOffsets == nil {
-            let first =
-                Int((contentOffset.y / rowHeight).rounded(.down)) - overscan
-            let visibleCount =
-                Int(
-                    (clipView.frame.size.height / rowHeight).rounded(.up))
-                + overscan * 2 + 1
-            let start = max(0, first)
-            let end = min(rowCount, start + visibleCount)
-            return start..<max(start, end)
+            let first = min(rowCount, Int((top / rowHeight).rounded(.down)))
+            let end = min(rowCount, Int((bottom / rowHeight).rounded(.up)))
+            return first..<max(first, end)
         }
-
-        let top = max(0, contentOffset.y)
-        let bottom = min(
-            max(0, contentHeight.nextDown),
-            contentOffset.y + clipView.frame.size.height)
         let first = rowIndex(atDocumentY: top) ?? 0
-        let last = rowIndex(atDocumentY: bottom) ?? max(0, rowCount - 1)
-        let start = max(0, first - overscan)
-        let end = min(rowCount, last + overscan + 1)
-        return start..<max(start, end)
+        let last = rowIndex(atDocumentY: bottom.nextDown) ?? rowCount - 1
+        return first..<max(first, last + 1)
     }
 
     private func captureScrollAnchor() -> ScrollAnchor? {
@@ -397,15 +380,45 @@ open class ListView: ScrollView, AccessibilityCollection {
         clampScrollPosition()
     }
 
-    private func reconcileVisibleRows(forceGeometry: Bool) {
-        let wanted = visibleRowRange()
+    private func reconcileVisibleRows(keepingRest: Bool = true) {
+        forcesGeometry = true
+        prepareVisibleContent(refreshing: true, keepingRest: keepingRest)
+        forcesGeometry = false
+        describeVisibleRows()
+    }
+
+    private func describeVisibleRows() {
+        let visible = visibleRowRange()
+        guard visible != describedRange else { return }
+        describedRange = visible
+        recordMutation(.accessibility)
+    }
+
+    override func releasePreparedContent() {
+        super.releasePreparedContent()
+        for row in reusePool { row.removeFromSuperview() }
+        reusePool.removeAll()
+        mostRows = materializedRange.count
+    }
+
+    private func prepareRows(in rect: Rect) -> Rect {
+        let wanted = rows(from: rect.origin.y, to: rect.origin.y + rect.size.height)
+        materializeRows(wanted)
+        let top = offset(forRow: wanted.lowerBound)
+        return Rect(
+            x: 0, y: top, width: document.frame.size.width,
+            height: offset(forRow: wanted.upperBound) - top)
+    }
+
+    private func materializeRows(_ wanted: Range<Int>) {
         let identitiesMatch =
             wanted == materializedRange
             && wanted.allSatisfy { index in
                 activeRows[index]?.item == snapshot.items[index]
             }
-        guard forceGeometry || !identitiesMatch else { return }
+        guard forcesGeometry || !identitiesMatch else { return }
         materializedRange = wanted
+        mostRows = max(mostRows, wanted.count)
 
         var availableByID: [CollectionItemID: RowBinding] = [:]
         for binding in activeRows.values {
@@ -474,8 +487,7 @@ open class ListView: ScrollView, AccessibilityCollection {
 
     private func recycle(_ row: View) {
         row.isHidden = true
-        let limit = max(16, materializedRange.count + overscan * 2)
-        if reusePool.count < limit {
+        if reusePool.count < max(16, mostRows) {
             reusePool.append(row)
         } else {
             row.removeFromSuperview()
@@ -691,7 +703,7 @@ open class ListView: ScrollView, AccessibilityCollection {
     var accessibilityItemCount: Int { snapshot.items.count }
 
     var describedAccessibilityItems: [Int] {
-        accessibilitySlots.described(materializedRange, focused: focusedItemID)
+        accessibilitySlots.described(visibleRowRange(), focused: focusedItemID)
     }
 
     var selectedAccessibilityItems: [Int] {

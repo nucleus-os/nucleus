@@ -59,6 +59,7 @@ open class View: Responder, Accessible, ~Sendable {
         var storedMutationActionPolicies: [ViewDirtyDomain: ActionPolicy] = [:]
         var interaction: Interaction?
         var storedDropDestinationGeneration: UInt64 = 1
+        var preparedContentRect: Rect?
         var animations: Animations?
         #if canImport(Observation)
         var ownedObservationTokens: [ObjectIdentifier: RetainedObservationToken] = [:]
@@ -1349,6 +1350,36 @@ open class View: Responder, Accessible, ~Sendable {
     }
 
     open func layout() {}
+
+    /// The part of this view, in its own coordinates, whose content is ready
+    /// to show, or `nil` when all of it is, as for an ordinary view.
+    ///
+    /// A scroll view's document that creates its content as it is needed sets
+    /// this, first to `.zero`. The scroll view then keeps the visible area
+    /// prepared, and prepares further around it and ahead of a motion, a step
+    /// at a time. Scrolling never shows what lies outside this rectangle.
+    /// Assign the visible rectangle to discard the rest and have it prepared
+    /// again.
+    public final var preparedContentRect: Rect? {
+        get { extras?.preparedContentRect }
+        set {
+            guard newValue != extras?.preparedContentRect else { return }
+            activeExtras.preparedContentRect = newValue
+            (superview?.superview as? ScrollView)?.preparedContentDidChange(of: self)
+        }
+    }
+
+    /// Make the content in `rect` ready to show, and release what lies
+    /// outside it.
+    ///
+    /// `rect` always includes the visible area and usually most of what is
+    /// prepared already. An override creates what is missing and calls
+    /// `super`, passing a larger rectangle if its content reaches past `rect`.
+    /// Leaving the prepared rectangle as it was stops preparation until the
+    /// next scroll.
+    open func prepareContent(in rect: Rect) {
+        preparedContentRect = rect
+    }
 
     open func draw(in context: GraphicsContext) {
         _ = context

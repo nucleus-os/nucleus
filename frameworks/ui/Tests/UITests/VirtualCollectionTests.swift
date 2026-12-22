@@ -95,7 +95,7 @@ import Testing
 
     @Test func gridMotionUsesTheMaterializedRowExtentIncludingGaps() throws {
         let grid = makeGrid(count: 501)
-        grid.overscanRows = 1
+        while grid.prepareAhead() {}
         grid.setContentOffset(Point(x: 0, y: 1_050), animated: true)
         let intent = try #require(grid.presentationIntent)
         #expect(intent.sample(progress: 0.1)?.sample == .covered(Point(x: 0, y: 105)))
@@ -128,7 +128,7 @@ import Testing
         #expect(grid.resolvedCellSize.width == 100)
     }
 
-    @Test func onlyViewportAndOverscanAreMaterializedAndReused() {
+    @Test func onlyTheViewportIsMaterializedAndReused() {
         var built = 0
         let grid = makeGrid(count: 10_000)
         grid.makeCell = {
@@ -153,7 +153,7 @@ import Testing
     }
 
     @Test func movedItemKeepsItsCellAndRevisionChangesReconfigureIt() {
-        let grid = makeGrid(count: 4)
+        let grid = makeGrid(count: 4, height: 210)
         var configured: [CollectionItemID] = []
         grid.configureCell = { _, item, _ in configured.append(item.id) }
         grid.reloadVisibleCells()
@@ -198,25 +198,24 @@ import Testing
         }
 
         #expect(grid.materializedCellCount < 12)
-        #expect(maximumPublished <= 15)
+        // The viewport's cells and those of the two viewports behind it.
+        #expect(maximumPublished <= 20)
         #expect(publisher.retainedPaintRegistrationCount <= 1)
     }
 
     /// Rows that stay in view move with the list. Only rows that come into
-    /// view are drawn and registered again.
+    /// view are drawn and registered, and rows just left behind stay ready.
     @Test func scrollingPublishesPaintOnlyForExposedRows() throws {
         let list = ListView()
         list.frame = Rect(x: 0, y: 0, width: 200, height: 100)
         list.rowHeight = 20
-        list.overscan = 0
         list.makeRow = { NumberedRow() }
         list.configureRow = { row, _, index in (row as? NumberedRow)?.number = index }
         list.applySnapshot(try CollectionSnapshot(ids: Array(0..<1_000)))
         let publisher = ViewLayerPublisher(context: Application.makeInMemoryVisualContext())
         _ = try publisher.publish(roots: [list])
 
-        // The row that touches the bottom edge is ready before it shows.
-        for (offset, exposed) in [(5.0, 0), (15, 0), (25, 1), (65, 2), (45, 1)] {
+        for (offset, exposed) in [(5.0, 1), (15, 0), (25, 1), (65, 2), (45, 0)] {
             list.contentOffset.y = offset
             _ = try publisher.publish(roots: [list])
             #expect(

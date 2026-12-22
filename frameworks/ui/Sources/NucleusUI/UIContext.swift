@@ -201,6 +201,7 @@ public final class UIContext: ~Sendable {
     var isRunningFrame = false
     package var valueAnimationLastPresentationNanoseconds: UInt64?
     var frameCallbackRecords: [UInt64: FrameCallbackRecord] = [:]
+    var preparingScrollViews: [ObjectIdentifier: PreparingScrollView] = [:]
 
     package var pendingAccessibilityNotifications: [AccessibilityNotification] = []
 

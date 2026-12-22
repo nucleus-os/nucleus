@@ -278,10 +278,10 @@ import Testing
         let reordered = [50] + Array(0..<50) + Array(51..<100)
         try list.applySnapshot(CollectionSnapshot(ids: reordered))
         _ = scene.accessibilityTree.publish()
-        let moved = try #require(
-            scene.accessibilityTree.snapshot.nodes.values.first {
-                $0.label == "Result 0"
-            })
+        // The list holds its place, so the item now lies above the visible rows.
+        let movedID = try #require(tree.itemID(at: 0, of: list.accessibilityID))
+        let moved = try #require(tree.node(for: movedID))
+        #expect(moved.label == "Result 0")
         #expect(moved.id == itemFifty.id)
         #expect(moved.itemIndex == 0)
 

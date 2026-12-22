@@ -724,6 +724,7 @@ private final class PressRecordingView: View {
         let parent = View()
         parent.addSubview(list)
         let target = Point(x: 0, y: 2_000)
+        #expect(list.prepareAhead())
         list.setContentOffset(target, animated: true)
         let initial = try #require(list.presentationIntent)
         #expect(initial.sample(progress: 0.01)?.sample == .covered(Point(x: 0, y: 20)))
@@ -757,7 +758,7 @@ private final class PressRecordingView: View {
     @Test func onlyVisibleRowsAreMaterialized() {
         let (list, built) = makeList(rows: 10_000)
         #expect(list.rowCount == 10_000)
-        // 200pt viewport / 20pt rows = 10, plus overscan either side.
+        // A 200pt viewport of 20pt rows, before any frame prepares more.
         #expect(list.materializedRowCount < 20)
         #expect(built() < 20, "and only that many were ever built")
     }
@@ -799,7 +800,6 @@ private final class PressRecordingView: View {
         list.contentOffset = Point(x: 0, y: 400)
         let scrolled = list.visibleRowRange()
         #expect(scrolled.lowerBound > atTop.lowerBound)
-        // 400 / 20 = row 20, less the overscan.
         #expect(scrolled.contains(20))
     }
 

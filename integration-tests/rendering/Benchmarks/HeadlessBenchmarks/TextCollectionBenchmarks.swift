@@ -131,8 +131,8 @@ private func collectionWorkload(itemCount: Int) -> BenchmarkWorkload {
             .exact("list_rows", UInt64(itemCount)),
             .exact("grid_items", UInt64(itemCount)),
             .maximum("list_maximum_materialized", 32),
-            // Six adaptive columns, the viewport rows, and one overscan row on
-            // each edge cap the retained cell set well below one hundred.
+            // Six adaptive columns, and the viewport's rows cap
+            // the retained cell set well below one hundred.
             .maximum("grid_maximum_materialized", 80),
             .maximum("list_measurement_cache", 2_048),
             .maximum("grid_measurement_cache", 4_096),
@@ -148,7 +148,6 @@ private func collectionWorkload(itemCount: Int) -> BenchmarkWorkload {
                 var listMeasurements: UInt64 = 0
                 let list = ListView()
                 list.frame = Rect(x: 0, y: 0, width: 360, height: 480)
-                list.overscan = 2
                 list.makeRow = { View() }
                 list.measureRow = { item, _ in
                     listMeasurements &+= 1
@@ -185,7 +184,6 @@ private func collectionWorkload(itemCount: Int) -> BenchmarkWorkload {
                 grid.frame = Rect(x: 0, y: 0, width: 640, height: 480)
                 grid.columns = .adaptive(minimumWidth: 96, maximumCount: 8)
                 grid.cellSizing = .fixedHeight(72)
-                grid.overscanRows = 1
                 grid.makeCell = { View() }
                 grid.measureCellHeight = { item, _ in
                     gridMeasurements &+= 1
