@@ -472,6 +472,12 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 			webrender.Task(web), webapp.Task(web), webapp.Candidate(AndroidRelease))
 	}
 	for index := range tasks {
+		// The unified release consumes products of every platform. Keep
+		// that wait off the platform producers' jobs.
+		if slices.Contains([]string{SDKRelease, AndroidRelease, webapp.Release}, tasks[index].Name) {
+			tasks[index].Role = role.Linux
+			tasks[index].Group = release.AssemblyGroup
+		}
 		if group, ok := groups[tasks[index].Name]; ok {
 			tasks[index].Group = group
 		}

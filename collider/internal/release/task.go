@@ -26,6 +26,9 @@ import (
 
 const recipe = identity.Module + "/internal/release"
 
+// AssemblyGroup identifies the job that joins independently built SDK packages.
+const AssemblyGroup = "release-assembly"
+
 // The release tree's entries beside the package.
 const (
 	PackageDirectory = "package"

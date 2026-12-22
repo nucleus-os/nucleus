@@ -20,6 +20,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/cijobs"
 	"github.com/nucleus-os/nucleus/collider/internal/cirun"
 	"github.com/nucleus-os/nucleus/collider/internal/product"
+	"github.com/nucleus-os/nucleus/collider/internal/role"
 )
 
 // jobsCommand plans a hosted run: which jobs have work, and the key of every
@@ -395,6 +396,19 @@ func writeOutputs(output io.Writer, decided hostedPlan) error {
 		}
 	}
 	for _, host := range cijobs.Roles() {
+		if host == role.Linux {
+			own := []cijobs.Job{}
+			for _, job := range decided.Reproduce {
+				if job.Role == host {
+					own = append(own, job)
+				}
+			}
+			text.WriteString(cijobs.ReproduceJob(host) + "=")
+			if err := json.NewEncoder(&text).Encode(own); err != nil {
+				return err
+			}
+			continue
+		}
 		tasks := ""
 		for _, job := range decided.Reproduce {
 			if job.Role == host {

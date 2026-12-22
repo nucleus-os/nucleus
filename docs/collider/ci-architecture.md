@@ -492,6 +492,12 @@ instructions and the SDK skill. Each passes that target's
 `sdk.release-check` and staged `sdk.consumer`. They are build products, and
 neither is published.
 
+The unified release assembly and its reproduction have their own Linux
+runner jobs. A platform build or reproduction can finish and publish its
+products without waiting for the other platforms. The assembly job waits
+for all of its required products, and release qualification still requires
+all the platform checks and reproduction records.
+
 `sdk.release` reads those three packages and the documentation, and nothing
 else of the SDK. It joins each package's manifest section into one manifest,
 takes the union of their trees and keeps every binary as the package holds

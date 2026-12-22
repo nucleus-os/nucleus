@@ -67,7 +67,7 @@ func TestTheCoverageReportNamesWhatIsOutstandingAndWhy(t *testing.T) {
 func TestThePlanOutputsNameChecksProbesAndFetches(t *testing.T) {
 	decided := hostedPlan{
 		Jobs:      []cijobs.Job{{Name: "linux-x86_64", Role: "linux-x86_64", Runner: "ubuntu-26.04", Tasks: "library", RequestsPerMinute: 1800}},
-		Reproduce: []cijobs.Job{{Name: "reproduce-linux-x86_64", Role: "linux-x86_64", Runner: "ubuntu-26.04", Tasks: "library package"}},
+		Reproduce: []cijobs.Job{{Name: "reproduce-linux-x86_64", Role: "linux-x86_64", Runner: "ubuntu-26.04", Tasks: "library package"}, {Name: "reproduce-linux-x86_64-release-assembly", Role: "linux-x86_64", Runner: "ubuntu-26.04", Tasks: "sdk.release"}},
 		Checks:    []cijobs.Host{{Role: "linux-x86_64", Runner: "ubuntu-26.04"}},
 		Probes:    []cijobs.Probe{{Host: cijobs.Host{Role: "macos-arm64", Runner: "xcode-27"}, Owner: "an owner", Reason: "a reason", Resume: "a condition"}},
 		Releases: []cijobs.Release{
@@ -99,7 +99,7 @@ func TestThePlanOutputsNameChecksProbesAndFetches(t *testing.T) {
 		"jobs-macos-arm64":  `[]`,
 		// What a role's reproduction job repeats is the task names it
 		// resolves, and nothing for a role with none.
-		"reproduce-linux-x86_64": `library package`,
+		"reproduce-linux-x86_64": `[{"name":"reproduce-linux-x86_64","role":"linux-x86_64","runner":"ubuntu-26.04","tasks":"library package","shared":"","requestsPerMinute":0},{"name":"reproduce-linux-x86_64-release-assembly","role":"linux-x86_64","runner":"ubuntu-26.04","tasks":"sdk.release","shared":"","requestsPerMinute":0}]`,
 		"reproduce-macos-arm64":  ``,
 	} {
 		if outputs[name] != want {
@@ -166,7 +166,7 @@ func TestHostedKeysFitOneEnvironmentVariable(t *testing.T) {
 	if err := writeOutputs(&output, hostedPlan{Keys: keys}); err != nil {
 		t.Fatal(err)
 	}
-	line, ok := strings.CutPrefix(output.String(), "shares={}\nsweep=[]\nchecks=[]\nprobes=[]\nfetches=[]\njobs-linux-x86_64=[]\njobs-macos-arm64=[]\njobs-windows-x86_64=[]\nreproduce-linux-x86_64=\nreproduce-macos-arm64=\nreproduce-windows-x86_64=\nkeys=")
+	line, ok := strings.CutPrefix(output.String(), "shares={}\nsweep=[]\nchecks=[]\nprobes=[]\nfetches=[]\njobs-linux-x86_64=[]\njobs-macos-arm64=[]\njobs-windows-x86_64=[]\nreproduce-linux-x86_64=[]\nreproduce-macos-arm64=\nreproduce-windows-x86_64=\nkeys=")
 	if !ok || strings.Count(line, "\n") != 1 || len("KEYS=")+len(line) > 128*1024 {
 		t.Fatalf("invalid job output or oversized environment entry (%d bytes)", output.Len())
 	}

@@ -239,7 +239,7 @@ func TestTheReleaseDividesIntoReproductions(t *testing.T) {
 	}
 	placed := map[string]bool{}
 	for _, job := range jobs {
-		if Runners[job.Role] != job.Runner || job.Name != "reproduce-"+job.Role {
+		if Runners[job.Role] != job.Runner || (job.Name != "reproduce-"+job.Role && job.Name != "reproduce-linux-x86_64-release-assembly") {
 			t.Fatalf("job %+v", job)
 		}
 		for name := range strings.FieldsSeq(job.Tasks) {
@@ -249,8 +249,8 @@ func TestTheReleaseDividesIntoReproductions(t *testing.T) {
 			placed[name] = true
 		}
 	}
-	// All three native roles supply release products.
-	if len(placed) != len(read) || len(jobs) != 3 {
+	// All three native roles supply products, and the assembly has its own job.
+	if len(placed) != len(read) || len(jobs) != 4 {
 		t.Fatalf("%d jobs repeat %d of the release's %d tasks", len(jobs), len(placed), len(read))
 	}
 }
@@ -281,6 +281,11 @@ func TestTheCatalogDividesIntoJobs(t *testing.T) {
 	for _, task := range tasks {
 		if !placed[task.Name] && task.Hardware == "" {
 			t.Fatalf("%s is in no job", task.Name)
+		}
+	}
+	for _, release := range []string{catalog.SDKRelease, catalog.AndroidRelease, "web.release"} {
+		if owners[release] != "linux-x86_64-release-assembly" {
+			t.Errorf("%s belongs to %s, want the release assembly job", release, owners[release])
 		}
 	}
 	for _, name := range []string{"framework.NucleusUI.sdk.windows-x86_64", "sdk.slice.windows", "sdk.consumer.windows-x86_64", "sdk.surface.windows-x86_64", "sdk.release-check.windows-x86_64"} {

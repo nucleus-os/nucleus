@@ -304,8 +304,12 @@ jobs:
     if: >-
       !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.protected == 'true' &&
       needs.linux-role.result == 'success' &&
-      needs.plan.outputs.reproduce-linux-x86_64 != ''
-    name: reproduce-linux-x86_64
+      needs.plan.outputs.reproduce-linux-x86_64 != '[]'
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.reproduce-linux-x86_64) }}
     # The record is written to the product store and signed.
     permissions:
       contents: read
@@ -329,9 +333,9 @@ jobs:
       - name: Rebuild and compare this role's share
         uses: ./.github/actions/products
         with:
-          name: reproduce-linux-x86_64
+          name: ${{ matrix.name }}
           mode: reproduce
-          tasks: ${{ needs.plan.outputs.reproduce-linux-x86_64 }}
+          tasks: ${{ matrix.tasks }}
           keys: ${{ needs.plan.outputs.keys }}
           directory: reproduction
           token: ${{ secrets.GITHUB_TOKEN }}
@@ -339,7 +343,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: reproduce-linux-x86_64
+          name: ${{ matrix.name }}
           path: ${{ runner.temp }}/results.json
           if-no-files-found: ignore
           retention-days: 14

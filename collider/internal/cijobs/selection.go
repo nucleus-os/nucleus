@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
+	"github.com/nucleus-os/nucleus/collider/internal/release"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
@@ -347,14 +348,21 @@ func (s *Selection) Reproduce(releases []string, proven map[string]bool) ([]Job,
 		if s.planned[t.Name] == plan.StateHit && proven[t.Name] {
 			continue
 		}
-		owner := s.home(t).Role
+		placement := s.home(t)
+		owner := placement.Role
+		name := ReproduceJob(owner)
+		// Reproduction of the portable unified package also waits for
+		// every platform. Do not hold any platform reproduction open.
+		if placement.Group == release.AssemblyGroup {
+			name += "-" + placement.Group
+		}
 		runner, ok := Runners[owner]
 		if !ok {
 			return nil, fmt.Errorf("%s: no available hosted runner runs it", t.Name)
 		}
-		at := slices.IndexFunc(jobs, func(job Job) bool { return job.Role == owner })
+		at := slices.IndexFunc(jobs, func(job Job) bool { return job.Name == name })
 		if at < 0 {
-			at, jobs = len(jobs), append(jobs, Job{Name: ReproduceJob(owner), Role: owner, Runner: runner})
+			at, jobs = len(jobs), append(jobs, Job{Name: name, Role: owner, Runner: runner})
 		}
 		jobs[at].Tasks = strings.TrimSpace(jobs[at].Tasks + " " + t.Name)
 	}
