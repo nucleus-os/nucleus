@@ -71,6 +71,7 @@ var Generators = []generated.Generator{
 	{Name: "windows", Producer: "windows.generate", Roots: windowsapi.Outputs()},
 	{Name: "d3d12-shaders", Producer: "d3d12-shaders.generate", Role: role.Linux, Roots: []string{dxil.Scenes.Output}},
 	{Name: "gpu-view-shaders", Producer: "gpu-view-shaders.generate", Role: role.Linux, Roots: []string{spirv.GPUView.Output}},
+	{Name: "gpu-view-d3d12-shaders", Producer: "gpu-view-d3d12-shaders.generate", Role: role.Linux, Roots: []string{dxil.GPUView.Output}},
 }
 
 // Graph is the graph of the checkout's declarations. They are constants,
@@ -207,6 +208,16 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 			{Name: "shared-frames", Args: []string{"--shared-frames"}}, {Name: "shared-fences", Args: []string{"--shared-fences"}},
 			{Name: "shared-refusals", Args: []string{"--shared-refusals"}}, {Name: "shared-cancel", Args: []string{"--shared-cancel"}},
 			{Name: "shared-loss", Args: []string{"--shared-loss"}}},
+	}.Task())
+	// GPUView on the tests' GPU: an application draws on Direct3D 12 and the
+	// window's renderer composes the images.
+	windowsTests := Windows(graph)
+	windowsTests.Configuration = framework.WindowsTests()
+	local = Merge(local, windowsTests.Tasks([]string{"WindowsGPUViewTests"}))
+	local = append(local, testlane.ProtonLane{
+		Name: "test.gpu-view.proton." + role.Linux, Build: windowsTests,
+		Executable: "WindowsGPUViewTests", Suite: true, Seconds: 120, Direct3D12: true,
+		Runs: []testlane.ProtonRun{{Name: "direct3d12"}},
 	}.Task())
 	if test.Name == framework.Release.Name {
 		applemodule.Attach(tasks, framework.Build{Graph: graph, Role: role.MacOS, Configuration: test})
@@ -347,6 +358,8 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 		Generators[4].Check(),
 		spirv.Generate("gpu-view-shaders.generate", spirv.GPUView),
 		Generators[5].Check(),
+		dxil.Generate("gpu-view-d3d12-shaders.generate", dxil.GPUView),
+		Generators[6].Check(),
 	}
 	lanes := Lanes(graph, test, linuxPrebuilt.Name, macOSPrebuilt.Name)
 	// The builds the lanes run, then the default development runtime, so a
@@ -630,6 +643,10 @@ func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOS
 	windowsTests.Static = true
 	windows := framework.Build{Graph: graph, Configuration: windowsTests, Role: role.Windows}
 	for _, suite := range suites(graph, framework.Windows) {
+		// It draws through Skia, which this build lacks. A Linux host runs it.
+		if suite == "WindowsGPUViewTests" {
+			continue
+		}
 		lanes = append(lanes, testlane.Lane{
 			Name: "test." + suite + "." + role.Windows, Build: windows, Suites: []string{suite},
 		})

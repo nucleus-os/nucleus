@@ -865,6 +865,10 @@ public:
     /// access. Invalid when the texture was imported by another Dawn device
     /// than the recorder's, or retired.
     Surface wrapSharedSurface(const DawnSharedTexture &texture) const noexcept;
+    /// Wrap a shared texture as a premultiplied image in the working color
+    /// space, to draw during one of Graphite's turns. Invalid when the
+    /// texture was retired or another device imported it.
+    Image wrapSharedImage(const DawnSharedTexture &texture) const noexcept;
 #endif
 #endif
     Recording snapRecording() const noexcept;

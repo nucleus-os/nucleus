@@ -5,8 +5,10 @@ import NucleusRendering
 import NucleusDiagnostics
 import NucleusSynchronization
 import RenderModel
+import RendererD3D12
 import WinSDK
 import WindowsGraphicsLoader
+import WindowsImages
 
 /// What a fixture sees of the render thread, and does to it. Every closure
 /// runs on that thread.
@@ -54,6 +56,19 @@ package struct WindowsReplies: Sendable {
     package var drawn: Set<UInt64> = []
     package var stopped = false
     var settled: UInt64?
+    /// The device windows composite on, when it changed.
+    var device: DeviceChange?
+
+    enum DeviceChange: Sendable {
+        case lost
+        case opened(D3D12WindowDevice)
+    }
+}
+
+/// What an application does with a view's content.
+enum WindowsImageCommand: Sendable {
+    case show(UInt64, D3D12ClientImage, from: D3D12WindowDevice)
+    case release(UInt64)
 }
 
 struct WindowsBatch: Sendable {
@@ -68,6 +83,8 @@ struct WindowsBatch: Sendable {
     var publication: ScenePublication?
     var animated = false
     var release = false
+    /// In the order the UI sent them.
+    var images: [WindowsImageCommand] = []
     var stopping = false
 }
 
@@ -135,6 +152,23 @@ struct WindowsBatch: Sendable {
 
     var stopping: Bool { state.withLock { $0.batch.stopping } }
 
+    /// Queue `command`, unless the render thread takes no more.
+    func send(_ command: WindowsImageCommand) -> Bool {
+        let accepted = state.withLock {
+            guard !$0.batch.stopping else { return false }
+            $0.batch.images.append(command)
+            return true
+        }
+        if accepted { notify() }
+        return accepted
+    }
+
+    /// Tell the UI which device windows composite on from now.
+    func deviceChanged(_ change: WindowsReplies.DeviceChange) {
+        state.withLock { $0.replies.device = change }
+        deliver()
+    }
+
     func current(_ id: UInt64, _ generation: UInt64) -> Bool {
         state.withLock { !$0.batch.stopping && $0.batch.windows[id]?.generation == generation }
     }
@@ -172,6 +206,7 @@ struct WindowsBatch: Sendable {
             state.batch.removed.removeAll()
             state.batch.publication = nil
             state.batch.release = false
+            state.batch.images.removeAll()
             for id in batch.windows.keys {
                 state.batch.windows[id]?.requested = false
                 state.batch.windows[id]?.frame = nil

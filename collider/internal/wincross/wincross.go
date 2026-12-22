@@ -45,6 +45,10 @@ func Layout() winroot.Layout {
 	}
 }
 
+// Testing is Swift Testing for Windows, as the Swift installer lays it out,
+// relative to Directory. bin64 holds its DLLs.
+const Testing = "platform/LocalApp/Programs/Swift/Platforms/6.4.4/Windows.platform/Developer/Library/Testing-6.4.4/usr"
+
 // Bind shows the checkout's trees to an action at Mount, read-only.
 func Bind(workspace string) process.Bind {
 	return process.Bind{Source: filepath.Join(workspace, Directory), Target: Mount}

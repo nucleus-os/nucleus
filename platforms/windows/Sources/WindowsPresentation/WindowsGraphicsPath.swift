@@ -54,6 +54,25 @@ protocol WindowsGraphicsDevice: AnyObject {
     func replaceLostDevice() -> Bool
     /// A swapchain on the window of `geometry`, which outlives it.
     func makeSwapchain(output: UInt64, on geometry: WindowsGeometry, audited: Bool) -> Swapchain?
+
+    /// The adapter applications draw their views' images on, or nil when
+    /// this device cannot show them.
+    var imageAdapter: UInt64? { get }
+    /// Show `image` as the content of client surface `surface`. False when
+    /// the device did not take it.
+    func show(_ image: D3D12ClientImage, on surface: UInt64) -> Bool
+    func releaseImages(of surface: UInt64)
+}
+
+extension WindowsGraphicsDevice
+where GPU: GraphiteImageExchange, GPU.ClientImage == D3D12ClientImage {
+    func show(_ image: D3D12ClientImage, on surface: UInt64) -> Bool {
+        core.registerClientSurfaceImage(
+            clientSurfaceID: surface, image: image, width: UInt32(image.width),
+            height: UInt32(image.height), contentGeneration: core.freshContentGeneration())
+    }
+
+    func releaseImages(of surface: UInt64) { core.releaseSurfaceTexture(clientSurfaceID: surface) }
 }
 
 final class WindowsVulkanDevice: WindowsGraphicsDevice {
@@ -91,6 +110,10 @@ final class WindowsVulkanDevice: WindowsGraphicsDevice {
         self.bootstrap = bootstrap
         self.core = core
     }
+
+    var imageAdapter: UInt64? { nil }
+    func show(_ image: D3D12ClientImage, on surface: UInt64) -> Bool { false }
+    func releaseImages(of surface: UInt64) {}
 
     /// Vulkan frames always do.
     func timeSubmissions() {}
@@ -158,6 +181,8 @@ final class WindowsDirect3D12Device: WindowsGraphicsDevice {
     }
 
     func timeSubmissions() { core.gpu.timesSubmissions = true }
+
+    var imageAdapter: UInt64? { core.gpu.adapterIdentifier }
 
     func replaceLostDevice() -> Bool {
         core.gpu.releaseLostDevice()

@@ -9,7 +9,7 @@ struct Fill {
     /// Iterations each pixel spends.
     uint work;
 };
-[[vk::binding(0)]] ConstantBuffer<Fill> fill;
+[[vk::binding(0)]] ConstantBuffer<Fill> fill : register(b0);
 
 [shader("vertex")]
 float4 fillVertex(uint id : SV_VertexID) : SV_Position {

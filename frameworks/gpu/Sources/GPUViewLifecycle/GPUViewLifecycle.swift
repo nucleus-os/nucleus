@@ -125,6 +125,17 @@ package final class GPUViewLifecycle<Session: GPUViewSession, Target: Equatable>
         setNeedsUpdate()
     }
 
+    /// The host lost its device or opened another. Release everything made on
+    /// the old one now, even at rest, since the host may need that before it
+    /// can open the next. A failure ends too: it was the old device's.
+    package func hostDeviceDidChange() {
+        abandonSession()
+        needsUpdate = true
+        isEmpty = false
+        if case .waiting = phase {} else { change(to: .waiting) }
+        requestFramesIfNeeded()
+    }
+
     /// Discard a failure and prepare again.
     package func retry() {
         guard case .failed = phase else { return }

@@ -4,8 +4,10 @@ import NucleusPresentation
 import NucleusRendering
 import RenderModel
 import Renderer
+import RendererD3D12
 import SkiaGraphiteBridge
 import WinSDK
+import WindowsImages
 
 @safe final class WindowsRenderOwner<Device: WindowsGraphicsDevice> {
     private let bridge: WindowsRenderBridge
@@ -17,6 +19,9 @@ import WinSDK
     private var latest: ScenePublication?
     /// The newest submission whose GPU time the probe has seen.
     private var timedSubmission: UInt64 = 0
+    /// The device applications may draw for, once windows present from it.
+    private var shared: D3D12WindowDevice?
+    private var generation: UInt64 = 0
     private let log = NucleusLogger(subsystem: "windows-render")
 
     init?(bridge: WindowsRenderBridge, device: Device) {
@@ -87,6 +92,7 @@ import WinSDK
 
     func run() {
         if bridge.probe.gpuFinished != nil { device.timeSubmissions() }
+        announceDevice()
         while true {
             precondition(thread == GetCurrentThreadId())
             if core.checkForDeviceLoss(), !recover() {
@@ -94,6 +100,7 @@ import WinSDK
                 return
             }
             let batch = bridge.take()
+            take(batch.images)
             if batch.stopping { return }
             for id in batch.removed {
                 core.detachOutputGeometry(outputID: id)
@@ -183,16 +190,40 @@ import WinSDK
         }
     }
 
+    /// Tell the UI which device to draw on, when windows can show its images.
+    private func announceDevice() {
+        guard let adapter = device.imageAdapter else { return }
+        generation += 1
+        let opened = D3D12WindowDevice(adapter: adapter, generation: generation)
+        shared = opened
+        bridge.deviceChanged(.opened(opened))
+    }
+
+    private func take(_ commands: [WindowsImageCommand]) {
+        for command in commands {
+            switch command {
+            case .show(let surface, let image, let origin):
+                // An image of a lost device goes back with the rest of it.
+                if origin != shared || !device.show(image, on: surface) { image.giveBack() }
+            case .release(let surface): device.releaseImages(of: surface)
+            }
+        }
+    }
+
     /// Replace the lost device, then draw every window again on swapchains
     /// of the new one. A driver that restarted may need a moment before it
     /// opens a device.
     private func recover() -> Bool {
         for id in outputs.keys { core.detachOutputGeometry(outputID: id) }
         outputs.removeAll()
+        // Applications must let go of the lost device too.
+        if shared != nil { bridge.deviceChanged(.lost) }
+        shared = nil
         for attempt in 0..<20 {
             if bridge.stopping { return true }
             if attempt > 0 { Sleep(250) }
             if device.replaceLostDevice() {
+                announceDevice()
                 if let latest { core.adopt(latest) }
                 bridge.signalRenderWork()
                 return true

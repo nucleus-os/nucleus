@@ -81,6 +81,16 @@ func DeployedTests(testing string) Configuration {
 	return c
 }
 
+// WindowsTests is Deployed for the test suites a Linux host builds for
+// Windows: with test access, and over the Swift runtime's DLLs, which Swift
+// Testing's own DLL loads.
+func WindowsTests() Configuration {
+	c := Deployed
+	c.Name, c.DisableTesting = "deployed-tests", false
+	c.Swift = slices.DeleteFunc(slices.Clone(c.Swift), func(flag string) bool { return flag == "-static-stdlib" })
+	return c
+}
+
 // PackageOptimization lets first-party libraries inline and lay out each
 // other's package declarations while clients outside the package keep
 // resilient boundaries. The driver drops either flag, without a diagnostic,

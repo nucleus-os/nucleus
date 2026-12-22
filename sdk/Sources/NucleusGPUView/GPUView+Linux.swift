@@ -23,6 +23,12 @@ extension VulkanDevice {
     borrowing func checkHealth() throws {}
 }
 
+extension VulkanDevice {
+    mutating func makeLentTexture(_ descriptor: TextureDescriptor) throws -> GPUTexture {
+        try makeTexture(descriptor)
+    }
+}
+
 /// Lends an image to the window as a DMA-BUF.
 @MainActor
 final class GPUViewLoan {

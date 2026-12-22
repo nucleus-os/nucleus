@@ -17,7 +17,7 @@ import (
 // beside its tests and executables.
 var Products = []Import{
 	{Name: "Nucleus"}, {Name: "NucleusGPU"}, {Name: "NucleusFoundation"},
-	Only("NucleusGPUView", Linux, MacOS), Only("NucleusDesktop", Linux), Only("NucleusSessionProtocol", Linux),
+	Only("NucleusGPUView", Linux, MacOS, Windows), Only("NucleusDesktop", Linux), Only("NucleusSessionProtocol", Linux),
 }
 
 // Declared is everything declared: Nucleus's modules after the third-party

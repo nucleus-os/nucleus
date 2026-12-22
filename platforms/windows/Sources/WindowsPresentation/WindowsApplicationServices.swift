@@ -19,6 +19,7 @@ package final class WindowsApplicationServices {
     private let textSystem = TextSystem()
     let bridge: WindowsRenderBridge
     private let graphics: WindowsGraphicsRequest
+    private let externalImages: WindowsExternalImages
     private var contexts: [UInt64: [RenderModel.ContextID]] = [:]
     private var roots: [UInt64: [UInt64]] = [:]
     private var frames: [UInt64: WindowsTick] = [:]
@@ -32,6 +33,7 @@ package final class WindowsApplicationServices {
         else { return nil }
         self.bridge = bridge
         self.graphics = graphics
+        externalImages = WindowsExternalImages(bridge: bridge)
         store = RetainedTreeStore(resourceHost: resourceHost)
         store.publicationWake = { bridge.signalRenderWork() }
         hostBundle = NucleusAppHostBundle(resourceHost: resourceHost)
@@ -48,6 +50,7 @@ package final class WindowsApplicationServices {
 
     package func receive() -> WindowsReplies {
         let replies = bridge.receive()
+        if let change = replies.device { externalImages.receive(change) }
         if replies.settled == store.revision { store.markPresented() }
         return replies
     }
@@ -115,7 +118,7 @@ package final class WindowsApplicationServices {
             textSystem: textSystem,
             pasteboard: Pasteboard(adapter: pasteboard),
             imageSourceResolver: .directResourcesOnly,
-            externalImages: nil,
+            externalImages: externalImages,
             diagnosticSink: { diagnostic in
                 NucleusLogger(subsystem: "windows-host").error(
                     "scene \(sceneID) UI service failure: \(diagnostic)")

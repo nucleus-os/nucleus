@@ -20,6 +20,12 @@ func openDevice(for target: GPUViewTarget, shaders: GPUViewShaders) throws -> GP
     try MetalDevice(device: target.device, shaders: shaders.load())
 }
 
+extension MetalDevice {
+    mutating func makeLentTexture(_ descriptor: TextureDescriptor) throws -> GPUTexture {
+        try makeTexture(descriptor)
+    }
+}
+
 /// Lends an image to the window, ordered by a shared event.
 @MainActor
 final class GPUViewLoan {

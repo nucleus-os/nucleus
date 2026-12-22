@@ -85,7 +85,7 @@ var grants = map[string]string{
 	"client":               "foundation model wayland-client wayland-types platform ui",
 	"mac-presentation":     "foundation model ui drawing metal surface text",
 	"android-presentation": "foundation model ui drawing vulkan vulkan-binding text skia platform",
-	"windows-presentation": "windows-binding foundation model ui drawing d3d12 vulkan vulkan-binding text skia platform",
+	"windows-presentation": "windows-binding foundation model ui drawing d3d12 surface vulkan vulkan-binding text skia platform",
 	"presentation":         "foundation model text client wayland-client wayland-types surface ui drm gbm drawing vulkan vulkan-binding instrumentation platform",
 	"host":                 "foundation model ui client platform wayland-client accessibility presentation mac-presentation android-presentation windows-presentation windows-binding",
 	"display-backend":      "foundation model drm drawing vulkan vulkan-binding instrumentation package",

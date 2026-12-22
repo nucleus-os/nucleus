@@ -4,7 +4,8 @@ import . "github.com/nucleus-os/nucleus/collider/internal/framework"
 
 var windowsModules = []Module{
 	{Name: "WindowsHostC", Domain: "platform", Kind: CLibrary, Path: "platforms/windows/Sources/WindowsHostC", Targets: []Platform{Windows}},
-	{Name: "WindowsPresentation", Domain: "windows-presentation", Kind: Library, HiddenStorage: true, Path: "platforms/windows/Sources/WindowsPresentation", Imports: Imports("WindowsGraphicsLoader", "NucleusGraphics", "NucleusSynchronization", "NucleusPresentation", "NucleusRendering", "NucleusApp", "AppHostBundle", "Layers", "RenderHost", "RenderModel", "Renderer", "RendererD3D12", "RendererVulkan", "SkiaGraphiteBridge", "Vulkan", "VulkanC", "TextBackend", "NucleusUI", "NucleusDiagnostics"), Upcoming: []string{"InternalImportsByDefault"}, Cxx: true, Targets: []Platform{Windows}},
+	{Name: "WindowsImages", Domain: "surface", Kind: Library, Path: "platforms/windows/Sources/WindowsImages", Imports: Imports("NucleusUI"), Upcoming: []string{"InternalImportsByDefault"}, Targets: []Platform{Windows}},
+	{Name: "WindowsPresentation", Domain: "windows-presentation", Kind: Library, HiddenStorage: true, Path: "platforms/windows/Sources/WindowsPresentation", Imports: Imports("WindowsImages", "WindowsGraphicsLoader", "NucleusGraphics", "NucleusSynchronization", "NucleusPresentation", "NucleusRendering", "NucleusApp", "AppHostBundle", "Layers", "RenderHost", "RenderModel", "Renderer", "RendererD3D12", "RendererVulkan", "SkiaGraphiteBridge", "Vulkan", "VulkanC", "TextBackend", "NucleusUI", "NucleusDiagnostics"), Upcoming: []string{"InternalImportsByDefault"}, Cxx: true, Targets: []Platform{Windows}},
 	// Win32 values to and from NucleusUI: input messages, cursors, the
 	// system appearance, clipboard text, IME composition and the
 	// accessibility projection. Each is pure over what the host reads of

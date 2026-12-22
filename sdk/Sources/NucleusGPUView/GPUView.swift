@@ -7,6 +7,9 @@
 @_exported public import NucleusGPU
 
 internal import GPUViewLifecycle
+#if os(Windows)
+internal import WindowsImages
+#endif
 
 /// A size in backing pixels.
 public typealias GPUViewSize = ExternalImageView.PixelSize
@@ -89,7 +92,8 @@ public final class GPUView<Renderer: GPUViewRenderer & ~Copyable>: View, ~Sendab
         lifecycle = Lifecycle(
             owner: self,
             host: { [weak viewport] in viewport?.gpuViewHost ?? .empty },
-            prepare: { [weak viewport] target in
+            prepare: { [weak self, weak viewport] target in
+                self?.observeDevice()
                 let prepared = try await prepareGPUView(
                     target: target, shaders: shaders, prepare: prepare)
                 return DeviceViewSession(prepared, viewport: viewport)
@@ -151,6 +155,21 @@ public final class GPUView<Renderer: GPUViewRenderer & ~Copyable>: View, ~Sendab
     public override func retainedHierarchyWillDetach() {
         lifecycle.ownerWillDetach()
         super.retainedHierarchyWillDetach()
+    }
+
+    /// The service the view watches, which changes with its window.
+    private weak var observed: AnyObject?
+
+    private func observeDevice() {
+        #if os(Windows)
+        guard let service = viewport.d3d12Service, service !== observed else { return }
+        observed = service
+        service.whenDeviceChanges { [weak self, weak service] in
+            guard let self, let service, observed === service else { return false }
+            lifecycle.hostDeviceDidChange()
+            return true
+        }
+        #endif
     }
 
     /// Other layout leaves a resting view at rest.

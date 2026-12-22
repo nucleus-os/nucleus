@@ -132,6 +132,12 @@ internal import WindowsGraphics
     }
     var completed: UInt64 { fence.getCompletedValue() }
 
+    /// Whether the slot the next frame takes has left the GPU.
+    var hasFreeSlot: Bool {
+        precondition(!recording)
+        return slots[Int(serial % UInt64(slots.count))].serial <= completed
+    }
+
     /// A recording has no signal yet. Only accepted submissions participate
     /// in an explicit drain or a slot reuse wait.
     func waitForSubmittedWork() {

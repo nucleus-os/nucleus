@@ -47,6 +47,21 @@ extension D3D12Device {
             fence: queue.fence.raw, value: queue.recording ? queue.serial - 1 : queue.serial)
     }
 
+    /// Whether `beginFrame()` would find a free slot, so it returns at once.
+    /// Always true on a removed device, whose frames complete at once.
+    package var canBeginFrameWithoutWaiting: Bool { queue.hasFreeSlot }
+
+    /// The frame submitted last, for ``hasCompleted(frame:)``.
+    package var submittedFrame: UInt64 { queue.recording ? queue.serial - 1 : queue.serial }
+
+    /// Whether the GPU has finished frame `frame` and all before it.
+    package func hasCompleted(frame: UInt64) -> Bool { queue.completed >= frame }
+
+    /// Throws once Direct3D 12 has removed the device.
+    package func checkHealth() throws(GPUError) {
+        if let removal { throw removal }
+    }
+
     /// Whether the GPU has finished every submitted frame.
     package var isIdle: Bool {
         queue.completed >= (queue.recording ? queue.serial - 1 : queue.serial)

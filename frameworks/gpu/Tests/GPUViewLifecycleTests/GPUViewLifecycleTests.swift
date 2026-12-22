@@ -502,6 +502,45 @@ extension GPUViewPhase {
         #expect(!harness.isAwake)
     }
 
+    /// The host may open its next device only once the old one is let go.
+    @Test func aRestingViewLetsGoOfALostHostDeviceAtOnce() async throws {
+        let harness = Harness.make()
+        weak var lost: FakeSession?
+        do {
+            try harness.settle()
+            lost = try await harness.prepared()
+            try harness.settle()
+        }
+        #expect(lost != nil && !harness.isAwake)
+
+        harness.host = .pending
+        harness.lifecycle.hostDeviceDidChange()
+        #expect(lost == nil, "released without waiting for a frame")
+        #expect(harness.phases.last == "waiting")
+        #expect(harness.isAwake)
+
+        harness.host = .ready(2, PixelSize(width: 80, height: 60))
+        try harness.settle()
+        let next = try await harness.prepared(2)
+        try harness.settle()
+        #expect(next.device == 2)
+        #expect(next.presented.count == 1)
+    }
+
+    @Test func aDeviceChangeEndsAFailure() async throws {
+        let (harness, session) = try await Harness.showing()
+        session.drawFailure = Fault(name: "draw")
+        harness.lifecycle.setNeedsUpdate()
+        try harness.settle()
+        #expect(harness.phases.last == "failed draw")
+
+        harness.lifecycle.hostDeviceDidChange()
+        try harness.settle()
+        try await harness.prepared(2)
+        try harness.settle()
+        #expect(harness.submitted.count == 2)
+    }
+
     @Test func aViewCanRetryFromItsFailureHandler() async throws {
         let (harness, session) = try await Harness.showing()
         let lifecycle = harness.lifecycle

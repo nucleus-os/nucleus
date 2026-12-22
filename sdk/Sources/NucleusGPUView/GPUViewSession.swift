@@ -1,7 +1,7 @@
 // A renderer on its device, the same on every platform. Each platform supplies
-// four things beside it: `GPUViewDevice`, a `GPUViewTarget` that names the
+// what differs beside it: `GPUViewDevice`, a `GPUViewTarget` that names the
 // window's device, `openDevice(for:shaders:)`, and a `GPUViewLoan` that lends
-// an image to the window.
+// an image to the window, with `makeLentTexture(_:)` for the image itself.
 
 internal import GPUViewLifecycle
 internal import NucleusGPU
@@ -59,7 +59,7 @@ final class DeviceViewSession<Renderer: GPUViewRenderer & ~Copyable>: GPUViewSes
     var canBeginFrame: Bool { device.canBeginFrameWithoutWaiting }
 
     func makeImage(size: GPUViewSize) throws -> Image {
-        let texture = try device.makeTexture(
+        let texture = try device.makeLentTexture(
             TextureDescriptor(
                 "GPUView", width: size.width, height: size.height, format: .bgra8UnormSrgb,
                 usage: [.renderTarget, .sampled]))

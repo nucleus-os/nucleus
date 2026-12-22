@@ -11,6 +11,7 @@
 
 #include "include/core/SkColorSpace.h"
 #include "include/gpu/graphite/BackendTexture.h"
+#include "include/gpu/graphite/Image.h"
 #include "include/gpu/graphite/Recorder.h"
 #include "include/gpu/graphite/Surface.h"
 #include "include/gpu/graphite/dawn/DawnGraphiteTypes.h"
@@ -475,6 +476,21 @@ Surface Recorder::wrapSharedSurface(const DawnSharedTexture &texture) const noex
             workingColorSpace(), /*props=*/nullptr);
         if (!impl->surface) return Surface(nullptr);
         return Surface(std::move(impl));
+    });
+}
+
+Image Recorder::wrapSharedImage(const DawnSharedTexture &texture) const noexcept {
+    return interopOr(Image(nullptr), [&] {
+        DawnSharedTexture::Impl *shared = GraphiteInternalAccess::get(texture);
+        if (!isValid() || !shared || shared->retired || shared->device != impl_->dawn()) {
+            return Image(nullptr);
+        }
+        return wrapImage(
+            SkImages::WrapTexture(
+                impl_->recorder.get(),
+                skgpu::graphite::BackendTextures::MakeDawn(shared->texture.Get()),
+                kBGRA_8888_SkColorType, kPremul_SkAlphaType, workingColorSpace()),
+            impl_);
     });
 }
 

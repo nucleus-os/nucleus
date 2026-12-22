@@ -44,6 +44,25 @@ public struct D3D12Device: RenderDevice, ~Copyable {
             uniformBuffers: uniformBuffers, storageBuffers: storageBuffers)
     }
 
+    /// Open the adapter with this locally unique identifier, which
+    /// ``adapterIdentifier(of:)`` reports.
+    package init(
+        adapter: UInt64, shaders: [String: [UInt8]], uniformBuffers: [Int: Int],
+        storageBuffers: Set<Int>
+    ) throws(GPUError) {
+        try requireSlots(uniformBuffers: uniformBuffers, storageBuffers: storageBuffers)
+        var name = ""
+        try self.init(
+            on: try open(adapter: adapter, name: &name), named: name, shaders: shaders,
+            uniformBuffers: uniformBuffers, storageBuffers: storageBuffers)
+    }
+
+    /// The locally unique identifier of the adapter an `ID3D12Device` runs on.
+    package static func adapterIdentifier(of device: UnsafeMutableRawPointer) -> UInt64 {
+        let luid = unsafe D3D12.Device(retaining: device).getAdapterLuid()
+        return UInt64(UInt32(bitPattern: luid.HighPart)) << 32 | UInt64(luid.LowPart)
+    }
+
     /// Draw on `device`, an `ID3D12Device` another owner made, which this
     /// one retains, so the two can share textures. The queue is this
     /// device's own.
@@ -307,15 +326,25 @@ final class Readback {
     }
 }
 
-/// Opens a device on the highest-performance hardware adapter, and names
-/// the adapter.
-private func open(name: inout String) throws(GPUError) -> D3D12.Device {
+/// Opens a device on `adapter`, or on the highest-performance hardware one,
+/// and names it.
+private func open(adapter identifier: UInt64? = nil, name: inout String) throws(GPUError)
+    -> D3D12.Device
+{
     do {
         var iid = DXGI.Factory6.iid
         var created: UnsafeMutableRawPointer? = nil
         try check(unsafe CreateDXGIFactory2(0, &iid, &created))
         let factory = unsafe DXGI.Factory6(owning: created!)
-        let adapter = try hardwareAdapter(factory)
+        let adapter: DXGI.Adapter4
+        if let identifier {
+            adapter = try factory.enumAdapterByLuid(
+                adapterLuid: LUID(
+                    LowPart: DWORD(truncatingIfNeeded: identifier),
+                    HighPart: LONG(truncatingIfNeeded: identifier >> 32)))
+        } else {
+            adapter = try hardwareAdapter(factory)
+        }
         name = try describe(adapter)
         iid = D3D12.Device.iid
         var device: UnsafeMutableRawPointer? = nil

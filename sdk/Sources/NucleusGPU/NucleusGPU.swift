@@ -8,4 +8,6 @@
 @_exported public import GPUMetal
 #elseif os(Linux)
 @_exported public import GPUVulkan
+#elseif os(Windows)
+@_exported public import GPUD3D12
 #endif

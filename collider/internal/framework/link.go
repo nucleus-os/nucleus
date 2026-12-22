@@ -626,7 +626,7 @@ func programModule(module string) string { return strings.ReplaceAll(module, "-"
 // backtracesAbort reports whether a test runner on the role carries its
 // own abort, which its link exports over libc's.
 func backtracesAbort(v variant, sanitizer string) bool {
-	return v.Role == role.Linux && sanitizer == ""
+	return v.Target == "" && v.Role == role.Linux && sanitizer == ""
 }
 
 func (p program) exportsAbort() bool { return backtracesAbort(p.variant, p.Sanitizer) }

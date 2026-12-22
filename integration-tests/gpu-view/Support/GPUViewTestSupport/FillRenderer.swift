@@ -42,6 +42,10 @@ package struct FillRenderer: GPUViewRenderer, ~Copyable {
 
     #if os(macOS)
     package static let shaders = GPUViewShaders(.source(GPUViewShaderModules.metal))
+    #elseif os(Windows)
+    package static let shaders = GPUViewShaders(
+        containers: GPUViewShaderContainers.dxil,
+        uniformBuffers: [0: MemoryLayout<Uniforms>.size])
     #else
     package static let shaders = GPUViewShaders(
         modules: GPUViewShaderModules.spirv, uniformBuffers: [0: MemoryLayout<Uniforms>.size])

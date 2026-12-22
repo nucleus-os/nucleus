@@ -35,6 +35,9 @@ type ProtonLane struct {
 	// Consumer names a packaged SDK client's tree. Its runtime stays on
 	// this host and is visible only inside the test sandbox.
 	Consumer string
+	// Suite is set when Executable is a Swift Testing suite. It loads Swift
+	// Testing and the runtime as a Consumer does, and takes no selection.
+	Suite bool `json:",omitempty"`
 	// Seconds bounds each run: a program that hangs fails the lane.
 	Seconds int
 	// Direct3D12 runs the program over the runner's VKD3D-Proton and DXVK,
@@ -64,6 +67,10 @@ func (lane ProtonLane) Task() task.Task {
 	runtime := func(env *task.Env) string {
 		return filepath.Join(env.Workspace, wincross.Directory, "runtime")
 	}
+	dynamic := lane.Consumer != "" || lane.Suite
+	testing := func(env *task.Env) string {
+		return filepath.Join(env.Workspace, wincross.Directory, wincross.Testing, "bin64")
+	}
 	arguments := func() ([]string, error) {
 		described, err := json.Marshal(struct {
 			Lane, Executable, Proton string
@@ -83,7 +90,14 @@ func (lane ProtonLane) Task() task.Task {
 			if err := framework.Consume(env, consumed, "tree", product); err != nil {
 				return identity.Inputs{}, err
 			}
-			if lane.Consumer != "" {
+			if lane.Suite {
+				digest, err := archive.Digest(testing(env))
+				if err != nil {
+					return identity.Inputs{}, err
+				}
+				consumed["swift-testing"] = digest
+			}
+			if dynamic {
 				digest, err := archive.Digest(runtime(env))
 				if err != nil {
 					return identity.Inputs{}, err
@@ -139,10 +153,17 @@ func (lane ProtonLane) Task() task.Task {
 				// The program's directory holds what it loads beside it.
 				args := append([]string{"--kill-after=10", strconv.Itoa(lane.Seconds), bwrap},
 					winproton.Sandbox(lease.Path, filepath.Join(tree, "bin"))...)
-				if lane.Consumer != "" {
+				if dynamic {
 					libraries, err := filepath.Glob(filepath.Join(runtime(env), "*.dll"))
 					if err != nil || len(libraries) == 0 {
 						return nil, fmt.Errorf("missing Windows runtime DLLs in %s", runtime(env))
+					}
+					if lane.Suite {
+						own, err := filepath.Glob(filepath.Join(testing(env), "*.dll"))
+						if err != nil || len(own) == 0 {
+							return nil, fmt.Errorf("missing Swift Testing's DLLs in %s", testing(env))
+						}
+						libraries = append(libraries, own...)
 					}
 					for _, library := range libraries {
 						args = append(args, "--ro-bind", library, winproton.AppMount+"/"+filepath.Base(library))

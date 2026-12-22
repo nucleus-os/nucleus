@@ -129,6 +129,14 @@ func windowsToolchain(ctx context.Context, env *task.Env, dynamicRuntime bool, w
 		}
 	}
 	swiftc := linuxroot.SwiftBin + "/swiftc"
+	testing := []string{"-plugin-path", plugins(swiftc)}
+	var testingLink []string
+	if dynamicRuntime {
+		// Swift Testing ships as a DLL over the runtime's own.
+		modules := wincross.Mount + "/" + wincross.Testing + "/lib/swift/windows"
+		testing = append(testing, "-I", modules)
+		testingLink = []string{"-L", modules + "/x86_64"}
+	}
 	return toolchain{
 		swiftc: swiftc, clang: linuxroot.SwiftBin + "/clang", linker: linuxroot.SwiftBin + "/lld-link",
 		variables: []string{
@@ -145,7 +153,8 @@ func windowsToolchain(ctx context.Context, env *task.Env, dynamicRuntime bool, w
 		swiftLibrary: []string{"-static"},
 		link:         append(link, "-Xlinker", "/Brepro", "-Xlinker", "/PDBALTPATH:%_PDB%", "-Xlinker", "/noimplib"),
 		include:      linuxroot.SwiftRoot + "/usr/include",
-		testing:      []string{"-plugin-path", plugins(swiftc)},
+		testing:      testing,
+		testingLink:  testingLink,
 		isolated:     true,
 		root:         root,
 		trees:        linuxroot.Compile.Trees(),
