@@ -72,6 +72,8 @@ protocol SubmissionResource: AnyObject {
             unsafe api.vkGetSemaphoreCounterValue(gpu.handle, timeline.handle.raw, &value))
         return value
     }
+    /// Whether the slot the next frame takes has left the GPU.
+    var hasFreeSlot: Bool { slots[Int(serial % UInt64(slots.count))].serial <= completed }
     private(set) var fd: Int32 = -1
     var output: Target?
     var colorAttachment: Target?

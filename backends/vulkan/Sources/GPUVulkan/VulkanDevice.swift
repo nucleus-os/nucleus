@@ -157,6 +157,17 @@ public struct VulkanDevice: RenderDevice, ~Copyable {
         return RenderPipeline(handle: h, info: .init(isMeshPipeline: false), retirement: retirement)
     }
 
+    /// Whether `beginFrame` would find a free slot now. When every slot is
+    /// still on the GPU it waits for the oldest.
+    package var canBeginFrameWithoutWaiting: Bool { queue.hasFreeSlot }
+
+    /// Whether every submitted frame that used `texture` has finished on the
+    /// GPU, so its memory and what was recorded with it can be written again.
+    package func hasCompletedWork(on texture: borrowing GPUTexture) -> Bool {
+        guard let target = targets[texture.handle] else { return false }
+        return target.lastUse <= queue.completed
+    }
+
     /// Open a frame and retire completed resources.
     public mutating func beginFrame() {
         queue.begin()

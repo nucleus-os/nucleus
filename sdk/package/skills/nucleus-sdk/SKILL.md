@@ -237,8 +237,59 @@ and use successive targets for elapsed time. `deadlineNanoseconds` is optional.
 Only use a deadline when the platform supplies one. A missing refresh interval
 can indicate variable refresh or missing feedback. Do not add a display timer.
 
+### GPUView, on Linux
+
+Start here for content your app draws itself. Depend on the
+`NucleusGPUView` product, which includes `Nucleus` and `NucleusGPU`. It opens
+the window's device, prepares on a worker, reuses images, follows the view's
+size and asks for no frames while hidden or at rest. macOS does not have it
+yet, so use `ExternalImageView` there as described below.
+
+```swift
+import Foundation
+import NucleusGPUView
+
+@MainActor
+final class DiscView: View {
+    private let viewport: GPUView<DiscRenderer>
+    private var energy = 1.0
+
+    override init() {
+        viewport = GPUView(
+            shaders: GPUViewShaders(
+                directory: Bundle.module.resourceURL!, uniformBuffers: [0: 16])
+        ) { try DiscRenderer(device: &$0) }
+        super.init()
+        addSubview(viewport)
+        viewport.update = { [weak self] frame in
+            guard let self else { return nil }
+            energy *= exp(-4 * min(frame.elapsed, 0.05))
+            return GPUViewUpdate(Float(energy), continues: energy > 0.001)
+        }
+    }
+
+    override func layout() { viewport.frame = bounds }
+}
+```
+
+- Keep `GPUView` as a child and handle input in its parent.
+- `DiscRenderer` conforms to `GPUViewRenderer`. Declare a struct that holds
+  pipelines or buffers `~Copyable`. `makeTargets` creates what one image
+  needs, such as uniforms and depth. Return a class if it holds resources.
+  `draw` records one frame whose last pass draws `output`.
+- `update` returns the values to draw and whether to continue. After
+  `continues: false` the view rests until `setNeedsDraw()` or a new size.
+  `elapsed` is zero after a rest and is not clamped after a stall.
+- Declare every uniform slot with its byte count and every storage slot.
+- For soft edges or translucency, `#include "NucleusGPUView.slangh"` and
+  return `encodeGPUViewOutput(color, coverage)` from the last fragment
+  shader, with straight, linear color. The `NucleusShaders` plugin finds the
+  header. Without it, edges come out too light.
+- Watch `stateDidChange` for `.failed`, and call `retry()` to start over.
+
 ### Linux
 
+Use `ExternalImageView` directly for a producer with its own device.
 Use `RenderDevice & ~Copyable` for direct drawing shared between Metal and
 Vulkan. The Linux backend currently accepts opaque single-sample triangle
 lists and strips with a cleared BGRA8 sRGB target and optional cleared D32

@@ -1282,7 +1282,7 @@ private final class CopyLog {
         #expect(pixel(image, x: 30, y: 30) == [0, 0, 255, 255])
     }
 
-    private func captureComposition(
+    func captureComposition(
         scene: ScenePublisher<VulkanRenderGPU>, target: VulkanFrameTarget
     ) throws -> RenderCorePixelCapture {
         let core = scene.core
@@ -1315,7 +1315,7 @@ private final class CopyLog {
         return image
     }
 
-    private func pixel(_ image: RenderCorePixelCapture, x: Int, y: Int) -> [UInt8] {
+    func pixel(_ image: RenderCorePixelCapture, x: Int, y: Int) -> [UInt8] {
         let offset = (y * image.width + x) * 4
         return Array(image.pixels[offset..<(offset + 4)])
     }

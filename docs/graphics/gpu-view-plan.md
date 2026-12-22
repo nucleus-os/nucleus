@@ -1,7 +1,7 @@
 # GPU view plan
 
-Status: active. The [public interface](#public-interface) is approved and
-[Phase 1](#phase-1--extract-the-lifecycle) is complete. Phase 2 is next.
+Status: active. Phases 1 and 2 are complete: Linux ships `NucleusGPUView`.
+[Phase 3](#phase-3--draw-on-macos) is next.
 
 ## Invariant
 
@@ -46,12 +46,13 @@ Reading them against the hosts also found four cases neither handles:
 
 ## Public interface
 
-This interface is approved. Phase 2 adds it.
+The [module](../../sdk/Sources/NucleusGPUView/GPUView.swift) holds the
+current declarations. In outline:
 
 ```swift
 /// Draws one kind of content. `prepare` creates it on a worker, then only its
 /// view uses it.
-public protocol GPUViewRenderer {
+public protocol GPUViewRenderer: ~Copyable {
     /// The values one frame needs, taken on the UI actor.
     associatedtype Content
     /// Resources of one image: its depth, intermediate targets and uniforms.
@@ -65,7 +66,7 @@ public protocol GPUViewRenderer {
 }
 
 @MainActor
-public final class GPUView<Renderer: GPUViewRenderer>: View {
+public final class GPUView<Renderer: GPUViewRenderer & ~Copyable>: View {
     public init(
         shaders: GPUViewShaders,
         prepare: @escaping @Sendable (inout GPUViewDevice) throws -> sending Renderer)
@@ -116,6 +117,8 @@ init(mesh: Mesh, shaders: GPUViewShaders) {
 - **Composition over subclassing.** A Swift subclass would expose its generic
   renderer in the application's own API. An application keeps `GPUView` as a
   private child and handles input in the parent.
+- **A renderer may be noncopyable.** Pipelines and buffers are, so a struct
+  that holds them must be too.
 - **`update` decides demand.** Returning `continues: false` cancels the frame
   request. `setNeedsDraw()`, a new size and a new device each resume it. This
   covers continuous, invalidated and one-shot drawing without a mode.
@@ -136,7 +139,8 @@ init(mesh: Mesh, shaders: GPUViewShaders) {
 ### Module and product
 
 `NucleusGPU` must stay free of UI, and `Nucleus` must not link a GPU device
-that most applications never open. Add a `NucleusGPUView` product over both.
+that most applications never open. The `NucleusGPUView` product sits over both
+and re-exports them, so one import is enough.
 `GPUViewDevice` names `VulkanDevice` on Linux and `MetalDevice` on macOS, so
 backend features stay reachable.
 
@@ -158,7 +162,9 @@ Opaque content is unaffected.
 
 Ship the correction, premultiplying after encoding and then decoding, as one
 documented function in both shader languages. The view cannot apply it
-without an extra pass over every pixel.
+without an extra pass over every pixel. Slang has it as `encodeGPUViewOutput`
+in [`NucleusGPUView.slangh`](../../sdk/package/Shaders/NucleusGPUView.slangh),
+which the SDK's shader plugin puts on the include path. Phase 3 adds Metal's.
 
 ## Out of scope
 
@@ -168,6 +174,9 @@ without an extra pass over every pixel.
 - One device shared by several views. Each view opens its own, as today.
 - Recovery from a lost device. `VulkanDevice` currently traps on it. GPU
   Phase 2 owns reporting it, and `retry()` is where it will surface.
+- Closing a device without waiting. Dropping one still waits for its submitted
+  frames, so a view that fails, closes or changes device on a busy GPU holds
+  up the UI actor for that long.
 - Browser, Android and Windows views
 
 ## Phase 1 — Extract the lifecycle
@@ -194,16 +203,22 @@ holds no frame request.
 
 ## Phase 2 — Draw on Linux
 
-Connect the lifecycle to `VulkanDevice` and the DMA-BUF path. Give
-`VulkanDevice` a query for whether a frame can begin without waiting, and
-skip the opportunity when it cannot. Give it another for whether a submission
-has finished: an image is free only once the host has returned it and the
-GPU has finished drawing it. Add the product, the shader loader and the
-shared pipeline declaration.
+Complete. `VulkanViewSession` connects the lifecycle to `VulkanDevice` and the
+DMA-BUF path. `VulkanDevice` tells it whether a frame can begin without
+waiting, and whether the GPU has finished with an image. An image is free only
+once the host has returned it too.
+
+The [tests](../../desktop/compositor/Tests/CompositorRendererLinuxTests/GPUViewTests.swift)
+draw through the public interface and read pixels back from the window
+renderer's composition. `collider generate gpu-view-shaders` compiles their
+shaders. The SDK consumer's `GPUViewConsumer` builds a translucent, animated
+view against the packaged SDK, with its shaders compiled by the plugin.
 
 **Gate.** The GPU lane reads back a first frame, a resize, an animation that
 rests, and a transparent edge against a reference. With the GPU held busy,
-the UI actor still handles input. Vulkan validation reports nothing.
+the UI actor keeps running frames. One run of the tests under the Khronos
+validation layer reported nothing, beside a deliberate error it did report.
+The lane does not enable the layer for `VulkanDevice`.
 
 ## Phase 3 — Draw on macOS
 

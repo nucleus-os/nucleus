@@ -502,6 +502,14 @@ public struct MetalDevice: GPUDevice, ~Copyable {
             retirement: retirement)
     }
 
+    /// Compile a render pipeline. Metal needs no texture slots declared, so
+    /// `sampledTextures` changes nothing.
+    public mutating func makeRenderPipeline(
+        _ descriptor: RenderPipelineDescriptor, sampledTextures: Set<Int>
+    ) throws(GPUError) -> RenderPipeline {
+        try makeRenderPipeline(descriptor)
+    }
+
     public mutating func makeRenderPipeline(_ descriptor: RenderPipelineDescriptor) throws(GPUError)
         -> RenderPipeline
     {

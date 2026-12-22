@@ -79,7 +79,9 @@ qualification proceed on their existing gates.
   Forgejo or a managed Cloudsmith registry replaces the generated repository;
   only the publication step changes.
 - **Product scope.** Both platforms expose `Nucleus`, `NucleusFoundation`
-  and `NucleusGPU`. Linux adds `NucleusDesktop` and `NucleusSessionProtocol`.
+  and `NucleusGPU`. Linux adds `NucleusDesktop`, `NucleusSessionProtocol` and
+  `NucleusGPUView`, which joins macOS with Phase 3 of the
+  [GPU view plan](../graphics/gpu-view-plan.md#phase-3--draw-on-macos).
   Verify the [layout consumer](../frameworks/ui/native-layout-qualification.md#public-module-boundaries)
   through `Nucleus`. See the [source and ABI migration](../../sdk/package/README.md)
   for former standalone consumers.

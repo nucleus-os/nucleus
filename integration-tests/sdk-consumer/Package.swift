@@ -10,7 +10,12 @@ let linuxTargets: [Target] = [
             "Renderer",
             .product(name: "NucleusDesktop", package: "nucleus-sdk"),
             .product(name: "NucleusSessionProtocol", package: "nucleus-sdk"),
-        ])
+        ]),
+    .target(
+        name: "GPUViewConsumer",
+        dependencies: [.product(name: "NucleusGPUView", package: "nucleus-sdk")],
+        exclude: ["Shaders"],
+        plugins: shaderPlugins),
 ]
 #else
 let shaderPlugins: [Target.PluginUsage] = []

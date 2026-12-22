@@ -34,6 +34,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/skia"
 	"github.com/nucleus-os/nucleus/collider/internal/skiasdk"
 	"github.com/nucleus-os/nucleus/collider/internal/slang"
+	"github.com/nucleus-os/nucleus/collider/internal/spirv"
 	"github.com/nucleus-os/nucleus/collider/internal/surface"
 	"github.com/nucleus-os/nucleus/collider/internal/swiftjava"
 	"github.com/nucleus-os/nucleus/collider/internal/swifttesting"
@@ -69,6 +70,7 @@ var Generators = []generated.Generator{
 	{Name: "swift-cxx-interop", Producer: "swift-cxx-interop.generate", Roots: []string{cxxinterop.Root}},
 	{Name: "windows", Producer: "windows.generate", Roots: windowsapi.Outputs()},
 	{Name: "d3d12-shaders", Producer: "d3d12-shaders.generate", Role: role.Linux, Roots: []string{dxil.Scenes.Output}},
+	{Name: "gpu-view-shaders", Producer: "gpu-view-shaders.generate", Role: role.Linux, Roots: []string{spirv.GPUView.Output}},
 }
 
 // Graph is the graph of the checkout's declarations. They are constants,
@@ -343,6 +345,8 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 		Generators[3].Check(),
 		dxil.Generate("d3d12-shaders.generate", dxil.Scenes),
 		Generators[4].Check(),
+		spirv.Generate("gpu-view-shaders.generate", spirv.GPUView),
+		Generators[5].Check(),
 	}
 	lanes := Lanes(graph, test, linuxPrebuilt.Name, macOSPrebuilt.Name)
 	// The builds the lanes run, then the default development runtime, so a

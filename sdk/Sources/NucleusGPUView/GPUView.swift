@@ -1,0 +1,177 @@
+// A view whose content an application draws on the GPU. The application
+// supplies a renderer and the values each frame needs. The view opens the
+// window renderer's device, prepares off the UI actor, reuses images, follows
+// the view's size and stops asking for frames when nothing moves.
+
+@_exported public import Nucleus
+@_exported public import NucleusGPU
+
+internal import GPUViewLifecycle
+
+/// The device a `GPUView` draws with: the platform's own, so its features stay
+/// in reach.
+public typealias GPUViewDevice = VulkanDevice
+
+/// A size in backing pixels.
+public typealias GPUViewSize = ExternalImageView.PixelSize
+
+/// Draws one kind of content. `GPUView`'s `prepare` creates it on a worker.
+/// Then only its view uses it, on the UI actor. A struct that holds pipelines or
+/// buffers is `~Copyable`, as they are.
+public protocol GPUViewRenderer: ~Copyable {
+    /// The values one frame needs, taken on the UI actor.
+    associatedtype Content
+    /// Resources of one image, such as its depth, intermediate targets and
+    /// uniforms. The view never lends them again while the GPU or the window
+    /// uses them, so `draw` can write them at once.
+    associatedtype Targets
+
+    mutating func makeTargets(size: GPUViewSize, device: inout GPUViewDevice) throws -> Targets
+
+    /// Record and submit one frame whose last pass draws `output`, a
+    /// `.bgra8UnormSrgb` target. The window blends encoded, premultiplied
+    /// color. Pass translucent output through `encodeGPUViewOutput` from
+    /// `NucleusGPUView.slangh`. Opaque output needs no correction.
+    mutating func draw(
+        _ content: Content, targets: Targets, output: borrowing GPUTexture,
+        device: inout GPUViewDevice) throws
+}
+
+/// One opportunity to supply content.
+public struct GPUViewFrame {
+    /// The presentation this frame aims at.
+    public let time: FrameTime
+    /// Seconds since the last update, or zero for the first after a rest. A
+    /// stall is not clamped.
+    public let elapsed: Double
+    public let size: GPUViewSize
+}
+
+/// The content of a frame, and whether another should follow it.
+public struct GPUViewUpdate<Content> {
+    public var content: Content
+    /// Whether to update again at the next opportunity. False lets the view
+    /// rest until `setNeedsDraw()`, a new size or a new device.
+    public var continues: Bool
+
+    public init(_ content: Content, continues: Bool) {
+        self.content = content
+        self.continues = continues
+    }
+}
+
+public enum GPUViewState {
+    /// The view is not in a window that can show it yet.
+    case waiting
+    /// `prepare` is running.
+    case preparing
+    case ready
+    /// Drawing stopped. `GPUView.retry()` starts over.
+    case failed(any Error)
+}
+
+/// Shows what a `GPUViewRenderer` draws.
+///
+/// Keep it as a child of the view that owns the content and handles its input.
+/// A hidden or resting view asks for no frames.
+public final class GPUView<Renderer: GPUViewRenderer & ~Copyable>: View, ~Sendable {
+    private typealias Lifecycle = GPUViewLifecycle<VulkanViewSession<Renderer>, DmaBufTarget>
+
+    private let viewport = ExternalImageView()
+    private var lifecycle: Lifecycle!
+    private var laidOutSize: GPUViewSize?
+
+    /// `prepare` creates the renderer on a worker, once the view reaches a
+    /// window and again if it moves to one on another device.
+    public init(
+        shaders: GPUViewShaders,
+        prepare: @escaping @Sendable (inout GPUViewDevice) throws -> sending Renderer
+    ) {
+        super.init()
+        addSubview(viewport)
+        lifecycle = Lifecycle(
+            owner: self,
+            host: { [weak viewport] in viewport?.gpuViewHost ?? .empty },
+            prepare: { [weak viewport] target in
+                let prepared = try await prepareVulkanView(
+                    target: target, shaders: shaders, prepare: prepare)
+                return VulkanViewSession(prepared, viewport: viewport)
+            })
+    }
+
+    isolated deinit {}
+
+    /// Supplies the content for each opportunity. Nil draws nothing and rests.
+    ///
+    /// Opportunities continue while the GPU or the window is busy. The view
+    /// then keeps only the newest content and draws it when it can.
+    public var update: ((GPUViewFrame) -> GPUViewUpdate<Renderer.Content>?)? {
+        didSet {
+            guard let update else { return lifecycle.update = nil }
+            lifecycle.update = { opportunity in
+                update(
+                    GPUViewFrame(
+                        time: opportunity.time, elapsed: opportunity.elapsed,
+                        size: opportunity.size)
+                ).map { ($0.content, $0.continues) }
+            }
+        }
+    }
+
+    /// Ask for a frame. `update` runs at the next opportunity.
+    public func setNeedsDraw() { lifecycle.setNeedsUpdate() }
+
+    public var state: GPUViewState { GPUViewState(lifecycle.phase) }
+
+    /// Runs after each change of `state`. It may call `retry()`.
+    public var stateDidChange: ((GPUViewState) -> Void)? {
+        didSet {
+            guard let stateDidChange else { return lifecycle.phaseDidChange = nil }
+            lifecycle.phaseDidChange = { stateDidChange(GPUViewState($0)) }
+        }
+    }
+
+    /// Receives the content of each frame handed to the window, for picking
+    /// against what is on screen.
+    public var didSubmit: ((Renderer.Content) -> Void)? {
+        get { lifecycle.didSubmit }
+        set { lifecycle.didSubmit = newValue }
+    }
+
+    /// Discard a failure and prepare again.
+    public func retry() { lifecycle.retry() }
+
+    public override func layout() {
+        viewport.frame = bounds
+        drawIfResized()
+    }
+
+    public override func viewDidChangeBackingScaleFactor() {
+        super.viewDidChangeBackingScaleFactor()
+        drawIfResized()
+    }
+
+    public override func retainedHierarchyWillDetach() {
+        lifecycle.ownerWillDetach()
+        super.retainedHierarchyWillDetach()
+    }
+
+    /// Other layout leaves a resting view at rest.
+    private func drawIfResized() {
+        let size = viewport.pixelSize
+        guard size != laidOutSize else { return }
+        laidOutSize = size
+        lifecycle.setNeedsUpdate()
+    }
+}
+
+extension GPUViewState {
+    fileprivate init(_ phase: GPUViewPhase) {
+        switch phase {
+        case .waiting: self = .waiting
+        case .preparing: self = .preparing
+        case .ready: self = .ready
+        case .failed(let error): self = .failed(error)
+        }
+    }
+}

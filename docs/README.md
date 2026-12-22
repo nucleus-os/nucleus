@@ -472,8 +472,8 @@ Public builds require only platform sources and independent fixtures.
    backends, follow with launch selection in graphics Phase 3. Graphics Phase 4
    adds mixed SDK delivery after Windows Phase 7 and native SDK publication.
    Keep the first Vulkan SDK and the Web track independent of this work.
-5. Follow the [GPU view plan](graphics/gpu-view-plan.md) from Phase 2, on Linux
-   first. It needs only the current SDK and is independent of the order above.
+5. Follow the [GPU view plan](graphics/gpu-view-plan.md) from Phase 3, on macOS.
+   Linux is complete. The plan is independent of the order above.
 6. After the intervening downstream stages, extend
    [platform reach](platforms/nucleus-platform-reach-plan.md) to mobile and arm64
    desktops. Private product qualification stays with the consumer.

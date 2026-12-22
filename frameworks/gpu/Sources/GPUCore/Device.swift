@@ -34,6 +34,12 @@ public protocol RenderDevice: ~Copyable {
     /// Compile the shader stages and attachment state for a draw.
     mutating func makeRenderPipeline(_ descriptor: RenderPipelineDescriptor) throws(GPUError)
         -> RenderPipeline
+    /// Compile a pipeline whose fragment stage reads the textures bound at
+    /// `sampledTextures`. Vulkan and Direct3D 12 declare those slots when they
+    /// compile. Metal ignores them.
+    mutating func makeRenderPipeline(
+        _ descriptor: RenderPipelineDescriptor, sampledTextures: Set<Int>
+    ) throws(GPUError) -> RenderPipeline
 
     /// Waits until a frame slot is free and opens a frame. `frame(_:)` pairs it with `endFrame`.
     mutating func beginFrame()
