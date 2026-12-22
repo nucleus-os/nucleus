@@ -93,7 +93,7 @@ extension RenderCore {
         // an output frame has drawn it yet.
         let clients = draft.plan.resourceSummary.clientSurfaceIDs
         clientContentSource?.provideClientContent(clients, forOutput: nil)
-        submitPendingClientUploads(for: clients)
+        guard submitPendingClientUploads(for: clients) else { return false }
         finishPipelineWarmup()
         guard
             let drawn = unsafe driver.renderOffscreen(

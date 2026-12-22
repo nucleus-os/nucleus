@@ -291,6 +291,14 @@ response. Using the last flip would have reported 107.145 ms.
   establish when the fence signaled. Join `nucleus_imports` by `upid`
   and use. Count the probe once per storage identity. The first
   observed import need not be the first actual use in a partial trace.
+- Read a frame's graph in its `nucleus_stages` row. `damage_pixels`,
+  `damage_rects` and `full_damage` are what it repaired,
+  `drawn_operations` what the walk back from the repair kept,
+  `paint_requests`, `shadow_materials` and `unique_textures` what those
+  operations read, `passes` the passes that composed the frame and took it
+  to its target and copies, and `intermediate_bytes` what backdrops and a
+  blended pointer copied aside. A direct frame composes nothing and has
+  none of these.
 - Inspect request attempts even without an accepted frame. The renderer
   draws a frame, the display commits it and the desktop accepts it in three
   separate intervals, so `nucleus_stages` joins them by request

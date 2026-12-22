@@ -166,9 +166,7 @@ package struct PreparedFrame: Sendable {
     var drawsNothingNew: Bool { !damage.full && damage.presented.isEmpty }
 
     /// The pixels recording composes again.
-    var damagePixelCount: UInt64 {
-        damage.repair.rectangles.reduce(0) { $0 + UInt64($1.width) * UInt64($1.height) }
-    }
+    var damagePixelCount: UInt64 { damage.repair.pixelCount }
 
     /// The accumulator clears to opaque black. Source-over, including
     /// masked textures and shadows, preserves that alpha. A replacement

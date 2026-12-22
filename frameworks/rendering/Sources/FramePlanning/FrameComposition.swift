@@ -140,6 +140,24 @@ package struct FrameComposition: Sendable {
         imports.filter { $0.role == .content }.map(\.handle.raw)
     }
 
+    package var drawnOperationCount: Int {
+        passes.reduce(0) { count, pass in
+            switch pass {
+            case .clear: count
+            case .draw(let operations): count + operations.count
+            case .backdrop: count + 1
+            }
+        }
+    }
+
+    /// The pixels the backdrops copy aside to filter.
+    package var intermediatePixelCount: UInt64 {
+        passes.reduce(0) { count, pass in
+            guard case .backdrop(_, let samples) = pass else { return count }
+            return count + samples.pixelCount
+        }
+    }
+
     package enum Violation: Error, Equatable {
         /// Pixels the repair names do not start from the background.
         case unclearedRepair
@@ -183,6 +201,12 @@ package struct FrameComposition: Sendable {
         }
         if !(repair ?? Region(output)).subtracting(cleared).isEmpty { return .unclearedRepair }
         return unused.first.map(Violation.unusedContent)
+    }
+}
+
+extension Region {
+    package var pixelCount: UInt64 {
+        rectangles.reduce(0) { $0 + UInt64($1.width) * UInt64($1.height) }
     }
 }
 

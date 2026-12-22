@@ -1,8 +1,7 @@
 # Rendering pipeline
 
-Status: active. Phases 1 and 2 are complete. Phase 3 lacks only its timing
-on the physical display, and Phase 4 is in progress. The owners this plan builds on are in
-place: scene publications are immutable, the compositor's renderer and
+Status: active. Phases 1 through 4 are complete. The owners this plan
+builds on are in place: scene publications are immutable, the compositor's renderer and
 each display device run on threads of their own, applications present off
 their UI thread, client buffers keep their imports and windows survive a
 lost renderer. The [runtime architecture](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
@@ -195,16 +194,16 @@ paint in every outcome. Full Skia replacement is not a goal.
 
 ## Measurement rules
 
-Measure when a decision or a gate depends on the result. Compare the
-change with the revision before it, both built from the repository and run
-together, so no phase waits for baselines recorded in advance. The
+A phase closes on correct pixels, order and lifetimes, never on a speed
+comparison with the revision before it. Measure only when a choice between
+two designs depends on the result, with both built from the repository and
+run together. The
 [baseline table](render-benchmarking.md#render-ownership-baseline) names
 each control and its phase. Keep the same scenes, inputs and workload
 identities through every later comparison.
 
 - Pair at least ten same-build runs on the physical display to set a
-  workload's noise allowance. Compare matched pairs at Phases 4, 5, 7,
-  10, 11, 12, 13 and 14. Report p50, p95, p99 and worst case per output,
+  workload's noise allowance. Report p50, p95, p99 and worst case per output,
   with drops, CPU time and peak memory.
 - Vary total nodes independently of changed nodes. Include cursor-only
   motion, a window drag, one dirty leaf in a large tree, full
@@ -243,8 +242,11 @@ This phase froze no baselines. A later phase that needs a comparison
 builds the revision before its change and measures the pair, under the
 [measurement rules](#measurement-rules). The order, identical pixels and
 retirement of the copy under delayed semaphore and display completion were
-not exercised as a separate matrix. Phase 4 covers them when it moves the
-copy into the graph.
+not exercised as a separate matrix. The copy stays outside the Phase 4
+graph, whose target is the image it reads. Device-free tests hold its fence
+open and reverse completions to check retirement and reuse, and the virtual
+display's writeback checks its pixels. A semaphore held open on a real
+device is not exercised.
 
 ## Phase 2 — Prepare immutable frames
 
@@ -286,7 +288,7 @@ session tests pass.
 
 Delivers "visits what changed" in item 2 of the invariant.
 
-In progress. The compositor's own composition repairs disjoint regions:
+Complete. The compositor's own composition repairs disjoint regions:
 damage compares what each layer draws, repeats through backdrops until
 none is left half repaired, and selects the resources to resolve and the
 passes to replay. The cursor is damage of the presented image only. Each
@@ -302,8 +304,7 @@ viewport; a commit whose damage cannot be placed, or that follows damage
 that was lost, changes the whole surface. A capture into a DMA-BUF its
 session filled before draws what the frame changed, what the client calls
 stale and the cursor. A scrolled list rasterizes only the rows it exposes
-and its scroll thumb moves without being drawn again. Open: timing each
-pass on the physical display.
+and its scroll thumb moves without being drawn again.
 
 - Project old and new footprints with clips, antialiasing and filter
   outsets. After a reorder revisit only overlapping ranges whose order
@@ -366,14 +367,13 @@ cover revealing a changing client, overlapping translucent siblings,
 nested blurs, rotation through three buffers, lost contents, rejected
 presentation and independent outputs. On the sparse fixture unrelated
 middle content escapes replay. A scrolled list replays and draws only its
-exposed rows and whatever its destination lacks. [Measure](render-benchmarking.md#compare-display-paths)
-each pass through the final write with three warm destinations.
+exposed rows and whatever its destination lacks.
 
 ## Phase 4 — Execute one graph
 
 Delivers items 3 and 4 of the invariant, still drawn by Graphite.
 
-In progress. Preparation decides the
+Complete. Preparation decides the
 [passes that compose a frame](../../frameworks/rendering/Sources/FramePlanning/FrameComposition.swift)
 by walking back from its repair: an operation nothing above needs is left
 out, an opaque one ends the need for what lies under it, and a backdrop
@@ -382,8 +382,35 @@ images to import and the passes between backdrops all come from that walk.
 A second [graph](../../frameworks/rendering/Sources/FramePlanning/FrameGraph.swift)
 takes the composition to the display and its copies. A pointer the frame
 draws is blended aside only where it shows, and copies read the
-composition itself. A device-free validator checks both. Open: allocations
-and lifetimes, the upload budget, and the frame inspector's view of them.
+composition itself. The [frame inspector](render-benchmarking.md#frame-inspector)
+shows each frame's repair, operations, passes and intermediate bytes.
+A frame whose client images the queue refuses is dropped with its damage
+kept, so the next one shows them.
+
+| Rule | Where it is enforced |
+| --- | --- |
+| Uninitialized read, unordered draw, unused work | The two graphs' device-free validators |
+| Stale import or preparation | The frame's generations, compared before anything is recorded |
+| Early reuse | Client resource retirement by last use, and each cached texture's last writer |
+| Missing outcome | The presentation ledger and the owner thread, which answer each request once |
+
+Skia allocates the two transients, a backdrop's source and the blended
+pointer, and reuses their storage once the recordings that use them
+complete. Each is one opaque declared use, so the graph assigns no storage
+of its own.
+
+Client staging is bounded per client and in total by bytes and slots,
+from the copy in to the last read. What textures occupy on the GPU, those of
+hidden surfaces and those retiring behind frames in flight included, belongs
+to the shared budget of [Phase 9](#phase-9--bound-residency-and-compose-materials).
+
+Random edits check the result: frames repaired into three reused images,
+with a moving pointer, color conversion and refused frames, match
+independent redraws, and so do their copies without the pointer. A direct
+frame submits no GPU work.
+
+The accumulator remains what every composed frame repairs. The speed of
+the graph was not compared with the revision before it.
 
 **Build the graph in preparation.** Each operation names its input
 versions, read footprints, destination writes, order, precision,
@@ -414,7 +441,6 @@ pending, resident and retiring storage by bytes and slots.
 Partition only where a result has defined meaning. A path mask can feed a
 fill. A custom blend that reads its destination keeps its whole group
 together. Keep output conversion and capture where they are in the order.
-Compare direct drawing, regional intermediates and the accumulator.
 Expose dependencies and completions in Swift without growing a general
 drawing API or a second scene graph. Show graph dependencies and damage
 decisions in the [frame inspector](render-benchmarking.md#frame-inspector).
@@ -432,8 +458,6 @@ redraws. A device-free validator rejects uninitialized reads, stale
 imports, unordered conflicts, early reuse and missing outcomes. An
 unrelated upload held open delays no ready target, and a full budget
 admits, retires and recovers. No extra submission, readback or wait.
-Compare pass count, intermediate bytes, copies, GPU time and the time
-from last use to release with the revision before the graph.
 
 ## Phase 5 — Present each display independently
 

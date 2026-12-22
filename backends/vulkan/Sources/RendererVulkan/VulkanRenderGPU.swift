@@ -270,7 +270,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         [(serial: UInt64, semaphore: ClientAcquireSemaphore)] = []
     /// The transfers of staged client images into their textures, made with
     /// the first upload.
-    private var clientTransfers: ClientTransfers?
+    private(set) var clientTransfers: ClientTransfers?
     /// Copies of client images into memory a GPU that does not sample their
     /// layouts reads, each until it completes. A copy keeps what it reads and
     /// writes, and `owner` keeps the client's buffer lent.

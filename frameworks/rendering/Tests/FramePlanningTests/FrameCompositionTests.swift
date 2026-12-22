@@ -69,6 +69,8 @@ import Testing
             composition.passes == [
                 .clear(repair), .draw([0]), .backdrop(1, samples: repair), .draw([2]),
             ])
+        #expect(composition.drawnOperationCount == 3)
+        #expect(composition.intermediatePixelCount == 32 * 32)
         #expect(composition.violation(in: plan) == nil)
         // One that lies elsewhere, or is off, is left out.
         let corner = Self.region(0, 0, 10, 10)

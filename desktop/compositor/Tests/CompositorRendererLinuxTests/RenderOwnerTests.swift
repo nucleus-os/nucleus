@@ -112,13 +112,7 @@ import VulkanC
         let core = try makeRenderCore(
             on: drm, applicationName: "RenderOwnerTests", resourceHost: resourceHost)
         device = core.gpu.device
-        let target = try requireValue(
-            ScanoutBuffer.allocate(
-                gbm: gbm, drmFormat: DrmFourcc.argb8888, width: UInt32(side), height: UInt32(side),
-                modifiers: core.gpu.renderTargetDmaBufFormats
-                    .filter { $0.format == DrmFourcc.argb8888 }.map(\.modifier),
-                usage: .renderableOnly, device: core.gpu.device),
-            "could not allocate the output's buffer")
+        let target = try outputBuffer(gbm: gbm, core: core)
         defer { core.waitForGpuIdle() }
 
         let returned = Lock(false)
@@ -128,41 +122,10 @@ import VulkanC
         try registerClientImage(
             surface + 1, core: core, receipt: hidden, returned: Lock(false))
 
-        core.attachOutputGeometry(
-            outputID: 1, logicalX: 0, logicalY: 0, logicalWidth: Double(side),
-            logicalHeight: Double(side), pixelWidth: UInt32(side), pixelHeight: UInt32(side),
-            fractionalScale: 1)
+        attachOutput(core)
         core.adopt(publication)
-        var pixels: [UInt8]?
-        var failed = false
-        try requireTrue(
-            core.requestFrameCopy(
-                1,
-                FrameCopyRequest(
-                    outputID: 1, width: Int32(side), height: Int32(side), destination: .pixels)
-            ) { event in
-                if case .copied(let copied) = event { pixels = copied?.bytes() }
-                if case .failed = event { failed = true }
-            }, "could not ask for a frame copy")
-        let presenter = DmaBufTestPresenter(
-            target: VulkanFrameTarget(
-                image: target.imageHandle, width: Int32(side), height: Int32(side),
-                format: vulkanFormatForDrm(target.drmFormat),
-                tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
-                initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
-                usageFlags: DmaBufImageUse.renderTarget.usage,
-                queueFamily: core.gpu.device.graphicsQueueFamily, hasAlpha: true,
-                kind: .clientBackingStore))
-        try requireTrue(
-            core.renderReady(backend: presenter, adopted: publication), "the frame was refused")
-        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
-        while pixels == nil, !failed, ContinuousClock.now < deadline {
-            core.pollCaptureWork()
-            sched_yield()
-        }
-        let composed = try requireValue(pixels, "the frame copy did not finish")
-        let center = (side / 2 * side + side / 2) * 4
-        outcome.center = Array(composed[center..<center + 4])
+        outcome.center = try shownCenter(
+            of: publication, core: core, presenter: presenter(target, core: core))
         outcome.upload = receipt.state
         outcome.hidden = [hidden.state]
         core.releaseSurfaceTexture(clientSurfaceID: surface + 1)
@@ -185,6 +148,112 @@ import VulkanC
         core.waitForGpuIdle()
         core.releaseRetiredGpuResources()
         outcome.leaseReturned = returned.withLock { $0 }
+    }
+
+    /// A frame whose client images the queue refuses would show old pixels as
+    /// repaired. It is dropped, and the next one shows them. Neither waits for
+    /// the image of a surface it does not show.
+    @MainActor
+    @Test func gpuDRM_aRefusedTransferLeavesItsFrameToRepeat() throws {
+        let side = Self.side
+        let renderNode = try requireProvisionedDrmRenderNode()
+        let scene = try Scene()
+        try withExclusiveVulkan {
+            let drm = try requireValue(
+                DrmDeviceLifetime(openingNode: renderNode), "could not open \(renderNode)")
+            let gbm = try requireValue(GbmDeviceLifetime(drm: drm), "GBM rejected \(renderNode)")
+            let core = try makeRenderCore(
+                on: drm, applicationName: "RenderOwnerTests", resourceHost: scene.resourceHost)
+            let target = try Self.outputBuffer(gbm: gbm, core: core)
+            defer { core.waitForGpuIdle() }
+            let presenter = Self.presenter(target, core: core)
+            let receipt = ClientUploadReceipt()
+            try Self.registerClientImage(
+                Self.surface, core: core, receipt: receipt, returned: Lock(false))
+            let unrelated = ClientUploadReceipt()
+            try Self.registerClientImage(
+                Self.surface + 1, core: core, receipt: unrelated, returned: Lock(false))
+            let imageBytes = UInt64(side * side * 4)
+            Self.attachOutput(core)
+            core.adopt(scene.publication)
+
+            let transfers = try requireValue(core.gpu.clientTransfers, "nothing was staged")
+            let reset = unsafe transfers.api.vkResetFences
+            unsafe transfers.api.vkResetFences = { _, _, _ in VK_ERROR_OUT_OF_HOST_MEMORY }
+            #expect(!core.renderReady(backend: presenter, adopted: scene.publication))
+            #expect(receipt.state == .pending)
+            #expect(!core.isDeviceLost)
+            #expect(core.clientUploadStats.pendingBytes == 2 * imageBytes)
+
+            unsafe transfers.api.vkResetFences = reset
+            #expect(
+                try Self.shownCenter(
+                    of: scene.publication, core: core, presenter: presenter) == Self.color)
+            #expect(receipt.state == .accepted)
+            #expect(unrelated.state == .pending)
+            #expect(core.clientUploadStats.pendingBytes == imageBytes)
+        }
+    }
+
+    private static func outputBuffer(
+        gbm: GbmDeviceLifetime, core: RenderCore<VulkanRenderGPU>
+    ) throws -> ScanoutBuffer {
+        try requireValue(
+            ScanoutBuffer.allocate(
+                gbm: gbm, drmFormat: DrmFourcc.argb8888, width: UInt32(side), height: UInt32(side),
+                modifiers: core.gpu.renderTargetDmaBufFormats
+                    .filter { $0.format == DrmFourcc.argb8888 }.map(\.modifier),
+                usage: .renderableOnly, device: core.gpu.device),
+            "could not allocate the output's buffer")
+    }
+
+    private static func attachOutput(_ core: RenderCore<VulkanRenderGPU>) {
+        core.attachOutputGeometry(
+            outputID: 1, logicalX: 0, logicalY: 0, logicalWidth: Double(side),
+            logicalHeight: Double(side), pixelWidth: UInt32(side), pixelHeight: UInt32(side),
+            fractionalScale: 1)
+    }
+
+    private static func presenter(
+        _ target: ScanoutBuffer, core: RenderCore<VulkanRenderGPU>
+    ) -> DmaBufTestPresenter {
+        DmaBufTestPresenter(
+            target: VulkanFrameTarget(
+                image: target.imageHandle, width: Int32(side), height: Int32(side),
+                format: vulkanFormatForDrm(target.drmFormat),
+                tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
+                initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
+                usageFlags: DmaBufImageUse.renderTarget.usage,
+                queueFamily: core.gpu.device.graphicsQueueFamily, hasAlpha: true,
+                kind: .clientBackingStore))
+    }
+
+    /// Show `publication` and return the pixel in the middle of the frame.
+    private static func shownCenter(
+        of publication: ScenePublication, core: RenderCore<VulkanRenderGPU>,
+        presenter: DmaBufTestPresenter
+    ) throws -> [UInt8] {
+        var pixels: [UInt8]?
+        var failed = false
+        try requireTrue(
+            core.requestFrameCopy(
+                1,
+                FrameCopyRequest(
+                    outputID: 1, width: Int32(side), height: Int32(side), destination: .pixels)
+            ) { event in
+                if case .copied(let copied) = event { pixels = copied?.bytes() }
+                if case .failed = event { failed = true }
+            }, "could not ask for a frame copy")
+        try requireTrue(
+            core.renderReady(backend: presenter, adopted: publication), "the frame was refused")
+        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+        while pixels == nil, !failed, ContinuousClock.now < deadline {
+            core.pollCaptureWork()
+            sched_yield()
+        }
+        let composed = try requireValue(pixels, "the frame copy did not finish")
+        let center = (side / 2 * side + side / 2) * 4
+        return Array(composed[center..<center + 4])
     }
 
     /// Have a client on another thread fill storage the renderer makes, and

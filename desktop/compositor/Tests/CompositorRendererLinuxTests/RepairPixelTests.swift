@@ -1,14 +1,17 @@
 import FramePlanning
 import NucleusGraphics
+internal import NucleusRendering
 import RenderModel
 import SkiaGraphiteBridge
 import Testing
 
 @testable import Renderer
 
-/// A composition repaired frame after frame holds what drawing each frame
-/// whole gives, through moves, reorders, fades, new client content and
-/// backdrops over backdrops.
+/// Frames repaired one after another, into display images reused in any order,
+/// hold what drawing each frame whole gives, and so do their copies, which
+/// leave the pointer out. That stands through moves, reorders, fades, new
+/// client content, backdrops over backdrops, a pointer that comes and goes,
+/// color conversion and frames the display refuses.
 @MainActor
 @Suite struct RepairPixelTests {
     private nonisolated static let side: UInt32 = 160
@@ -142,10 +145,24 @@ import Testing
             defer { repairing.shutdown() }
             let whole = try makeDriver()
             defer { whole.shutdown() }
+            func makeSurface(_ driver: FrameDriver) -> nucleus.skia.Surface {
+                unsafe driver.recorder.makeOffscreenSurface(
+                    Int32(Self.side), Int32(Self.side), .standard)
+            }
+            // The images one display cycles through, and what each lacks.
+            final class Slot {}
+            let slots = [Slot(), Slot(), Slot()]
+            let images = unsafe slots.map { _ in unsafe makeSurface(repairing) }
+            let wholeImage = unsafe makeSurface(whole)
+            let copies = unsafe (repairing: makeSurface(repairing), whole: makeSurface(whole))
+            let history = FinalPassHistory()
+            let pipeline = seed % 2 == 0 ? FinalPassTests.sRGB8 : nil
             var serial: UInt64 = 0
+            /// Draw a frame whole, or repair the display's image `slot`.
             func pixels(
-                _ driver: FrameDriver, _ snapshot: RenderSnapshot, image: ClientImage, full: Bool
-            ) throws -> (pixels: [UInt8], damage: FrameDamage) {
+                _ driver: FrameDriver, _ snapshot: RenderSnapshot, image: ClientImage,
+                cursor: CursorComposition, slot: Int?
+            ) throws -> (shown: [UInt8], copied: [UInt8], damage: FrameDamage, written: Region?) {
                 serial += 1
                 let source = image.rgba
                 let resolver = TestFrameResourceResolver()
@@ -154,26 +171,34 @@ import Testing
                     PlanTextureReference(
                         role: .content, handle: PlanTextureHandle(raw: UInt64(Self.client)))] =
                     unsafe driver.recorder.makeTextureImage(decoded)
-                let surface = unsafe driver.recorder.makeOffscreenSurface(
-                    Int32(Self.side), Int32(Self.side), .standard)
+                let surface = unsafe slot.map { unsafe images[$0] } ?? wholeImage
+                let copy = unsafe slot == nil ? copies.whole : copies.repairing
                 let frame = driver.prepare(
                     FrameDriver.FramePlanRequest(
                         snapshot: snapshot, damage: snapshot.damage, target: target,
-                        frame: FrameInfo(outputId: 1, frameSerial: serial, fullDamage: full)),
-                    content: resolver)
+                        frame: FrameInfo(outputId: 1, frameSerial: serial, fullDamage: slot == nil)),
+                    content: resolver, colorPipeline: pipeline, cursor: cursor)
                 let result = try unsafe requireValue(
-                    driver.render(frame, into: surface, resolver: resolver) { recording, _ in
+                    driver.render(
+                        frame, into: surface, resolver: resolver,
+                        finalPassTarget: slot.map { history.target(for: slots[$0]) },
+                        copying: { composed, _ in
+                            _ = unsafe FramePlanRenderer.present(composed, source: nil, onto: copy)
+                        }
+                    ) { recording, _ in
                         unsafe context.submitAsync(recording, serial)
                     }, "frame \(serial) failed")
                 try requireTrue(result.submitted, "frame \(serial) was not submitted")
-                driver.commitSubmittedSnapshot(output: 1)
                 try requireTrue(
                     unsafe waitForGraphiteSerial(context: context, serial: serial),
                     "frame \(serial) did not complete")
                 return (
                     try requireValue(
                         unsafe readGraphiteSurfaceRGBA(context: context, surface: surface),
-                        "no readback"), frame.damage
+                        "no readback"),
+                    try requireValue(
+                        unsafe readGraphiteSurfaceRGBA(context: context, surface: copy),
+                        "no readback of the copy"), frame.damage, result.encoded.written
                 )
             }
 
@@ -182,6 +207,9 @@ import Testing
             var sizes: [UInt64: Bounds] = [:]
             var sparse = 0
             var partial = 0
+            var reused = 0
+            var pointer: OutputCursor?
+            let arrow = [[UInt8]](repeating: [16, 96, 32, 128], count: 12 * 12).flatMap { $0 }
             for step in 0..<40 {
                 if step > 0 {
                     let edit =
@@ -195,29 +223,53 @@ import Testing
                 }
                 let snapshot = try requireValue(store.publish(), "no room for the scene")
                 store.markPresented()
-                let repaired = try pixels(repairing, snapshot, image: image, full: false)
-                let expected = try pixels(whole, snapshot, image: image, full: true)
+                let next =
+                    random.next(4) == 0
+                    ? nil
+                    : OutputCursor(
+                        pixels: arrow, width: 12, height: 12, x: Int32(random.next(170)) - 10,
+                        y: Int32(random.next(170)) - 10, generation: 1)
+                let slot = Int(random.next(3))
+                let repaired = try pixels(
+                    repairing, snapshot, image: image,
+                    cursor: CursorComposition(previous: pointer, image: next), slot: slot)
+                let expected = try pixels(
+                    whole, snapshot, image: image, cursor: CursorComposition(image: next),
+                    slot: nil)
+                whole.commitSubmittedSnapshot(output: 1)
+                if random.next(10) == 0 {
+                    repairing.discardSubmittedSnapshot(output: 1)
+                } else {
+                    repairing.commitSubmittedSnapshot(output: 1)
+                    pointer = next
+                }
+                if repaired.written != nil { reused += 1 }
                 if !repaired.damage.full { partial += 1 }
                 if step % 3 == 0, !repaired.damage.full,
                     repaired.damage.repair.rectangleCount > 1
                 {
                     sparse += 1
                 }
-                let wrong = zip(repaired.pixels, expected.pixels).enumerated().filter {
-                    abs(Int($0.element.0) - Int($0.element.1)) > 1
-                }.map(\.offset)
-                if let first = wrong.first {
+                for (name, actual, wanted) in [
+                    ("shown", repaired.shown, expected.shown),
+                    ("copied", repaired.copied, expected.copied),
+                ] where actual != wanted {
+                    let wrong = zip(actual, wanted).enumerated().filter {
+                        abs(Int($0.element.0) - Int($0.element.1)) > 1
+                    }.map(\.offset)
+                    guard let first = wrong.first else { continue }
                     let pixel = first / 4
                     Issue.record(
                         """
-                        seed \(seed) step \(step): \(wrong.count) channels differ, first at \
-                        (\(pixel % Int(Self.side)), \(pixel / Int(Self.side))): \
-                        \(repaired.pixels[first]) for \(expected.pixels[first]); repaired \
+                        seed \(seed) step \(step): \(wrong.count) \(name) channels differ, first \
+                        at (\(pixel % Int(Self.side)), \(pixel / Int(Self.side))): \
+                        \(actual[first]) for \(wanted[first]); repaired \
                         \(repaired.damage.repair.rectangles)
                         """)
                     return
                 }
             }
+            #expect(reused > 10, "only \(reused) frames repaired an image shown before")
             #expect(partial > 20, "only \(partial) frames were repaired in part")
             #expect(sparse > 5, "only \(sparse) client edits were repaired as separate areas")
         }

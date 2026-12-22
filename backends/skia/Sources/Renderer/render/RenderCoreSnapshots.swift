@@ -33,8 +33,7 @@ extension RenderCore {
             // was ready, or none of the core's shows it. Transfer it before
             // resolving the transition boundary.
             clientContentSource?.provideClientContent([clientSurfaceID], forOutput: nil)
-            submitPendingClientUploads(for: [clientSurfaceID])
-            guard clientSurfaceID != 0,
+            guard submitPendingClientUploads(for: [clientSurfaceID]), clientSurfaceID != 0,
                 let driver = frameDriver,
                 let source = unsafe driver.registry.resolve(.clientSurface(clientSurfaceID)),
                 unsafe source.isValid()

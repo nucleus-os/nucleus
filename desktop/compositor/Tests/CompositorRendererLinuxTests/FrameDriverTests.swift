@@ -66,11 +66,13 @@ extension FrameDriver {
     func render(
         _ frame: PreparedFrame, into surface: nucleus.skia.Surface,
         resolver: any FrameResourceResolver, finalPassTarget: FinalPassHistory.Target? = nil,
+        copying: ((nucleus.skia.Image, [FrameCopyRegion]?) -> Void)? = nil,
         submit: (nucleus.skia.Recording, [UInt64]) -> nucleus.skia.SubmissionResult
     ) -> (encoded: EncodedFrame, submitted: Bool)? {
         guard
             var encoded = unsafe encode(
-                frame, into: surface, resolver: resolver, finalPassTarget: finalPassTarget)
+                frame, into: surface, resolver: resolver, finalPassTarget: finalPassTarget,
+                copying: copying)
         else {
             return nil
         }

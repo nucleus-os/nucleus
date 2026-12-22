@@ -5,7 +5,7 @@ import VulkanC
 /// A successful lookup binds these functions to one owner. Callers still
 /// serialize queue and pool access and retain the parent through each use.
 @safe internal final class TransferCommands {
-    let vkResetFences: PFN_vkResetFences
+    var vkResetFences: PFN_vkResetFences
     let vkGetFenceStatus: PFN_vkGetFenceStatus
     let vkWaitForFences: PFN_vkWaitForFences
 

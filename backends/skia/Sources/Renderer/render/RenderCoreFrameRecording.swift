@@ -169,7 +169,13 @@ extension RenderCore {
         // The transfers of staged client images go to the queue only once
         // the target is valid, and ahead of the frame, so the GPU copies them
         // while the frame records.
-        submitPendingClientUploads(for: prepared.plan.resourceSummary.clientSurfaceIDs)
+        // A frame without them would show old content as repaired, so it
+        // is dropped, and its output keeps its damage for another.
+        guard submitPendingClientUploads(for: prepared.plan.resourceSummary.clientSurfaceIDs)
+        else {
+            for copy in copies { copy.completion(.failed) }
+            return nil
+        }
         // A warm-up still compiling (just after the context came up, before
         // anything is on screen) finishes first, so the frame finds its
         // pipelines rather than compiling them one by one.
@@ -260,16 +266,26 @@ extension RenderCore {
         of prepared: PreparedFrame, encoded: borrowing EncodedFrame, serial: UInt64,
         commitAges: [UInt64]
     ) -> RenderFrameTelemetry {
-        let summary = prepared.plan.resourceSummary
+        let composition = prepared.composition
         var telemetry = RenderFrameTelemetry()
         telemetry.outputID = prepared.outputID
         telemetry.frameSerial = serial
         telemetry.operationCount = UInt64(prepared.plan.ops.count)
         telemetry.referencedSurfaceCount = UInt64(encoded.referencedSurfaceIDs.count)
-        telemetry.uniqueTextureCount = UInt64(summary.textureReferences.count)
-        telemetry.paintRequestCount = UInt64(summary.paintRequests.count)
-        telemetry.shadowMaterialCount = UInt64(summary.shadowMaterials.count)
-        telemetry.backdropBlurRegionCount = UInt64(summary.backdrops.count)
+        telemetry.drawnOperationCount = UInt64(composition.drawnOperationCount)
+        telemetry.passCount = UInt64(composition.passes.count + encoded.graph.passes.count)
+        telemetry.intermediateBytes =
+            (composition.intermediatePixelCount + encoded.graph.intermediatePixelCount)
+            * (prepared.compositionRange == .extended ? 8 : 4)
+        for producer in composition.producers {
+            switch producer {
+            case .paint: telemetry.paintRequestCount += 1
+            case .shadow: telemetry.shadowMaterialCount += 1
+            }
+        }
+        telemetry.uniqueTextureCount =
+            UInt64(composition.imports.count) + telemetry.paintRequestCount
+        telemetry.backdropBlurRegionCount = UInt64(encoded.backdropDraws)
         telemetry.changedSurfaceCount = UInt64(commitAges.count)
         telemetry.damageRectCount = UInt64(prepared.damage.repair.rectangleCount)
         telemetry.damagePixelCount = prepared.damagePixelCount

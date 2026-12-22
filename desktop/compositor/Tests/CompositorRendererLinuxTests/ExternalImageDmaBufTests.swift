@@ -667,8 +667,10 @@ private final class CopyLog {
         try attach("shown", red: true)
         presenter.answer = answer
         let unshown = core.shownFrame(outputID: 1)
+        let drawn = core.lastSubmittedSerial
         let accepted = scene.renderWithScanout(backend: presenter)
         #expect(accepted == (answer == .accepted))
+        #expect(core.lastSubmittedSerial == drawn, "a direct frame drew")
         if answer == .pending {
             // A refused buffer was never shown, and the next frame offers it
             // again.

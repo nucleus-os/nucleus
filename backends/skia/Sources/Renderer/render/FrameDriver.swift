@@ -52,7 +52,13 @@ package struct RenderFrameTimings: Sendable, Equatable {
 package struct RenderFrameTelemetry: Sendable, Equatable {
     package var outputID: UInt64 = 0
     package var frameSerial: UInt64 = 0
+    /// The operations of the whole plan, and those the frame drew.
     package var operationCount: UInt64 = 0
+    package var drawnOperationCount: UInt64 = 0
+    /// The passes that composed the frame and took it to its target and
+    /// copies, and the storage they filled for this frame alone.
+    package var passCount: UInt64 = 0
+    package var intermediateBytes: UInt64 = 0
     package var referencedSurfaceCount: UInt64 = 0
     package var uniqueTextureCount: UInt64 = 0
     package var paintRequestCount: UInt64 = 0
@@ -111,6 +117,8 @@ func elapsedNanoseconds(
     /// What was written into the target; nil when it was drawn whole.
     let written: Region?
     fileprivate let finalPassTarget: FinalPassHistory.Target?
+    /// The passes that took the composition to its target and copies.
+    let graph: FrameGraph
 }
 
 /// Owns the per-frame GPU state — the Graphite context + recorder, the texture
@@ -654,7 +662,7 @@ func elapsedNanoseconds(
             opsDrawn: drawn, backdropDraws: backdropDraws, timings: timings,
             outputID: target.outputId, layers: plan.drawn,
             changed: damage.full ? nil : damage.presented, written: repair,
-            finalPassTarget: finalPassTarget)
+            finalPassTarget: finalPassTarget, graph: graph)
     }
 
     /// Record `graph`'s passes. Returns whether all of them drew; the
@@ -678,8 +686,8 @@ func elapsedNanoseconds(
         if Trace.enabled, frame.convertsThroughFinalPass {
             Trace.plot(
                 "swift.nucleus.renderer.final_pass_pixels",
-                graph.passes.filter { $0.work == .convert }.flatMap(\.write.region.rectangles)
-                    .reduce(0) { $0 + UInt64($1.width) * UInt64($1.height) })
+                graph.passes.filter { $0.work == .convert }
+                    .reduce(0) { $0 + $1.write.region.pixelCount })
         }
         for pass in graph.passes {
             let region = pass.write.region

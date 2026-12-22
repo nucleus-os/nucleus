@@ -23,8 +23,7 @@ extension RenderCore {
         }
         // No frame need have drawn the surface, as none draws a cursor's.
         clientContentSource?.provideClientContent([clientSurfaceID], forOutput: nil)
-        submitPendingClientUploads(for: [clientSurfaceID])
-        guard let driver = frameDriver,
+        guard submitPendingClientUploads(for: [clientSurfaceID]), let driver = frameDriver,
             let image = unsafe driver.registry.resolve(.clientSurface(clientSurfaceID)),
             unsafe image.isValid()
         else { return false }

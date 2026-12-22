@@ -102,6 +102,12 @@ package struct FrameGraph: Sendable, Equatable {
         self.init(output: request.output, passes: passes)
     }
 
+    /// The pixels the passes keep aside for this frame alone.
+    package var intermediatePixelCount: UInt64 {
+        passes.filter { $0.work == .copy && $0.write.resource == .pointerBlend }
+            .reduce(0) { $0 + $1.write.region.pixelCount }
+    }
+
     package enum Violation: Error, Equatable {
         /// A pass reads pixels nothing wrote.
         case unwrittenRead(pass: Int, Resource)

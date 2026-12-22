@@ -59,7 +59,10 @@ import Testing
     /// The pointer is blended aside only where it shows, and the rest of the
     /// frame converts straight from the composition.
     @Test func aConvertedPointerBlendsOnlyWhereItShows() {
-        let passes = Self.graph(converts: true, pointer: Self.pointer).passes
+        let graph = Self.graph(converts: true, pointer: Self.pointer)
+        #expect(graph.intermediatePixelCount == 16 * 16)
+        #expect(Self.graph(pointer: Self.pointer).intermediatePixelCount == 0)
+        let passes = graph.passes
         #expect(passes.map(\.work) == [.copy, .blendPointer, .convert, .convert])
         #expect(passes[0].write.region == Region(Self.pointer))
         #expect(passes[2].reads.map(\.resource) == [.composition])

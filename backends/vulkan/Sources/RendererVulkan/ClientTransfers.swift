@@ -357,7 +357,7 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
 /// wrote it.
 @safe final class ClientTransfers {
     private let device: VulkanDeviceLifetime
-    private let api: TransferCommands
+    let api: TransferCommands
     private let encoding: VK.EncodingCommands
     /// The texture each client surface displays.
     private var textures: [UInt64: ClientTexture] = [:]

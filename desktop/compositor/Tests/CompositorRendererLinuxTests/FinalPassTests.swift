@@ -12,7 +12,7 @@ import Testing
 /// the shader is checked on the GPU against `FinalPassParameters.evaluate`,
 /// the same steps evaluated on the CPU.
 @Suite struct FinalPassTests {
-    private static let sRGB8 = OutputColorPipeline(color: .sRGBDefault, targetBits: 8)
+    static let sRGB8 = OutputColorPipeline(color: .sRGBDefault, targetBits: 8)
 
     @Test func finalPassRepairsFromEachImagesLastSubmission() {
         final class Slot {}

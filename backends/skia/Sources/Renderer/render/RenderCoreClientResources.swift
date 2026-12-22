@@ -124,12 +124,16 @@ extension RenderCore {
     /// show those textures. Every other upload keeps waiting for a frame that
     /// draws its surface, so none delays a frame that does not.
     ///
+    /// Returns false when the queue refused the transfers, which then wait for
+    /// the next frame while every surface shows what it did. An upload that is
+    /// refused itself does not hold up the frame.
+    ///
     /// A submitted transfer stands whatever becomes of the frame after it, so
     /// the surfaces show their new content from here on.
-    func submitPendingClientUploads(for clientSurfaceIDs: [UInt64]) {
+    func submitPendingClientUploads(for clientSurfaceIDs: [UInt64]) -> Bool {
         guard let driver = frameDriver,
             clientSurfaceIDs.contains(where: { pendingClientUploads[$0] != nil })
-        else { return }
+        else { return true }
         let stage = Trace.beginZone("renderer.client_upload_batch")
         defer { stage.end() }
         // Only registerClientUpload can populate this queue.
@@ -160,7 +164,7 @@ extension RenderCore {
             unsafe staged.append(
                 StagedClientUpload(clientSurfaceID: id, pending: pending, image: image))
         }
-        guard !staged.isEmpty else { return }
+        guard !staged.isEmpty else { return true }
         var measure: ((UInt64?) -> Void)?
         if Trace.enabled {
             // The first image's sequence identifies this batch even when
@@ -184,7 +188,9 @@ extension RenderCore {
                 clientUploadStats.pendingBytes &+= entry.pending.upload.transferBytes
                 clientUploadStats.failed &+= 1
             }
-            return
+            // No frame is submitted after this to notice.
+            if gpu.isDeviceLost { loseDevice() }
+            return false
         }
         for entry in staged {
             let id = entry.clientSurfaceID
@@ -203,6 +209,7 @@ extension RenderCore {
             clientUploadStats.stagedBytes &+= upload.transferBytes
             clientUploadStats.uploaded &+= 1
         }
+        return true
     }
 
     /// Forget `clientSurfaceID`'s waiting upload: the surface is gone or shows
