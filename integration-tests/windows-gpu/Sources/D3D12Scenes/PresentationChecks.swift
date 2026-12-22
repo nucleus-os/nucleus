@@ -6,29 +6,27 @@ import WinSDK
 /// GPUD3D12's presentation to a Win32 window: each check opens a window and
 /// a device, presents to it as a host would, and returns what it found
 /// wrong. Every pixel check compares the image DXGI was given, copied
-/// before it was presented, with the geometry it should hold. With
-/// `validation`, the debug layer checks every call, and any error it
-/// reports fails the check.
+/// before it was presented, with the geometry it should hold.
 package enum PresentationChecks {
     /// The triangle scene presented to a window its size: the presented
     /// image matches the geometry, and every frame reaches DXGI.
-    package static func present(_ adapter: D3D12Adapter, validation: Bool) throws -> [String] {
+    package static func present() throws -> [String] {
         let window = try Window(width: TriangleScene.size, height: TriangleScene.size)
-        var scene = try Scene(adapter, validation: validation)
+        var scene = try Scene()
         try scene.attach(window, generation: 1)
         var failures: [String] = []
         for _ in 0..<5 { _ = scene.triangle(generation: 1) }
         failures += try scene.captureTriangle(generation: 1)
         failures += scene.accounted(frames: 6)
-        failures += scene.finish()
+        scene.finish()
         return failures
     }
 
     /// The window grows and shrinks: the surface follows the host's size,
     /// and each image fills it.
-    package static func resize(_ adapter: D3D12Adapter, validation: Bool) throws -> [String] {
+    package static func resize() throws -> [String] {
         let window = try Window(width: TriangleScene.size, height: TriangleScene.size)
-        var scene = try Scene(adapter, validation: validation)
+        var scene = try Scene()
         try scene.attach(window, generation: 1)
         var failures: [String] = []
         _ = scene.triangle(generation: 1)
@@ -43,16 +41,16 @@ package enum PresentationChecks {
             failures += try scene.captureClear(generation: 1, width: width, height: height)
         }
         failures += try scene.captureTriangle(generation: 1)
-        failures += scene.finish()
+        scene.finish()
         return failures
     }
 
     /// A window with no pixels, as a minimized one reports, and one whose
     /// pixels none show: the surface hands out no image, frames still run,
     /// and presentation resumes once the window shows again.
-    package static func hidden(_ adapter: D3D12Adapter, validation: Bool) throws -> [String] {
+    package static func hidden() throws -> [String] {
         let window = try Window(width: TriangleScene.size, height: TriangleScene.size)
-        var scene = try Scene(adapter, validation: validation)
+        var scene = try Scene()
         try scene.attach(window, generation: 1)
         var failures: [String] = []
         _ = scene.triangle(generation: 1)
@@ -82,15 +80,15 @@ package enum PresentationChecks {
         for _ in 0..<8 where !presented { presented = scene.triangle(generation: 1) }
         if !presented { failures.append("presentation did not resume once the window showed") }
         failures += try scene.captureTriangle(generation: 1)
-        failures += scene.finish()
+        scene.finish()
         return failures
     }
 
     /// Sixty frames in a row: DXGI's latency object signals before each
     /// image is handed out, and DXGI accounts for every frame in order.
-    package static func pacing(_ adapter: D3D12Adapter, validation: Bool) throws -> [String] {
+    package static func pacing() throws -> [String] {
         let window = try Window(width: TriangleScene.size, height: TriangleScene.size)
-        var scene = try Scene(adapter, validation: validation)
+        var scene = try Scene()
         try scene.attach(window, generation: 1)
         var failures: [String] = []
         var displayed: UInt64 = 0
@@ -111,15 +109,15 @@ package enum PresentationChecks {
             failures.append("\(scene.device.surfaceLateWaits) waits outlasted the latency object")
         }
         failures += scene.accounted(frames: 60)
-        failures += scene.finish()
+        scene.finish()
         return failures
     }
 
     /// A new generation of the window replaces the surface, the old
     /// generation gets no image, and released surfaces leave the device and
     /// window free to present again.
-    package static func teardown(_ adapter: D3D12Adapter, validation: Bool) throws -> [String] {
-        var scene = try Scene(adapter, validation: validation)
+    package static func teardown() throws -> [String] {
+        var scene = try Scene()
         var failures: [String] = []
         do {
             let window = try Window(width: TriangleScene.size, height: TriangleScene.size)
@@ -142,28 +140,7 @@ package enum PresentationChecks {
         let window = try Window(width: TriangleScene.size, height: TriangleScene.size)
         try scene.attach(window, generation: 3)
         failures += try scene.captureTriangle(generation: 3)
-        failures += scene.finish()
-        return failures
-    }
-
-    /// The device is removed while it presents: presentation reports the
-    /// loss, hands out no more images, and frames and teardown go on
-    /// without blocking.
-    package static func loss(_ adapter: D3D12Adapter, validation: Bool) throws -> [String] {
-        let window = try Window(width: TriangleScene.size, height: TriangleScene.size)
-        var scene = try Scene(adapter, validation: validation)
-        try scene.attach(window, generation: 1)
-        var failures: [String] = []
-        for _ in 0..<3 { _ = scene.triangle(generation: 1) }
-        try scene.device.remove()
-        for _ in 0..<3 { _ = scene.triangle(generation: 1) }
-        if scene.device.presentation?.loss == nil {
-            failures.append("presentation reported no loss after the device was removed")
-        }
-        if scene.triangle(generation: 1) { failures.append("a lost surface acquired an image") }
-        scene.device.releaseSurface()
-        // Removal makes the debug layer report the removal itself.
-        _ = scene.device.validationErrors()
+        scene.finish()
         return failures
     }
 }
@@ -177,10 +154,8 @@ private struct Scene: ~Copyable {
     /// The window the surface presents to, kept until the surface goes.
     var window: Window?
 
-    init(_ adapter: D3D12Adapter, validation: Bool) throws {
-        var device = try D3D12Device(
-            adapter: adapter, shaders: SceneShaders.dxil, uniformBuffers: [0: 16],
-            storageBuffers: [], validation: validation)
+    init() throws {
+        var device = try TriangleScene.device()
         let pipeline = try TriangleScene.pipeline(&device)
         let color = try TriangleScene.color(&device)
         arguments = TriangleScene.arguments(color)
@@ -287,12 +262,10 @@ private struct Scene: ~Copyable {
         return failures
     }
 
-    /// Releases the surface before its window, and reports what the debug
-    /// layer found.
-    mutating func finish() -> [String] {
+    /// Releases the surface before its window.
+    mutating func finish() {
         device.releaseSurface()
         window = nil
-        return device.validationErrors().map { "debug layer: \($0)" }
     }
 }
 

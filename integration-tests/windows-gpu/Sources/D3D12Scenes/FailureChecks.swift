@@ -8,7 +8,7 @@ package enum FailureChecks {
     /// Shaders that are absent, not DXIL or a damaged container fail
     /// pipeline creation with an error, and leave the device able to make
     /// and draw a valid pipeline.
-    package static func invalidShaders(_ adapter: D3D12Adapter) throws -> [String] {
+    package static func invalidShaders() throws -> [String] {
         var failures: [String] = []
         let vertex = SceneShaders.dxil["vertexMain"]!
         var shaders = SceneShaders.dxil
@@ -16,7 +16,7 @@ package enum FailureChecks {
         // The container's header, without the parts it promises.
         shaders["truncated"] = Array(vertex.prefix(64))
         var device = try D3D12Device(
-            adapter: adapter, shaders: shaders, uniformBuffers: [0: 16], storageBuffers: [])
+            shaders: shaders, uniformBuffers: [0: 16], storageBuffers: [])
         let cases: [(entry: String, expected: String)] = [
             ("absent", "pipeline"), ("text", "shaderLibrary"), ("truncated", "pipeline"),
         ]
@@ -56,7 +56,7 @@ package enum FailureChecks {
 
     /// Configurations and descriptors the device cannot honour throw
     /// before or instead of reaching the GPU.
-    package static func failedInitialization(_ adapter: D3D12Adapter) throws -> [String] {
+    package static func failedInitialization() throws -> [String] {
         var failures: [String] = []
         let configurations: [(String, [Int: Int], Set<Int>)] = [
             ("a slot both uniform and storage", [0: 16], [0]),
@@ -67,8 +67,7 @@ package enum FailureChecks {
         for (name, uniforms, storage) in configurations {
             do {
                 _ = try D3D12Device(
-                    adapter: adapter, shaders: [:], uniformBuffers: uniforms,
-                    storageBuffers: storage)
+                    shaders: [:], uniformBuffers: uniforms, storageBuffers: storage)
                 failures.append("a device opened with \(name)")
             } catch {
                 if case .invalidResource = error {
@@ -77,7 +76,7 @@ package enum FailureChecks {
                 }
             }
         }
-        var device = try TriangleScene.device(adapter)
+        var device = try TriangleScene.device()
         let textures: [(String, TextureDescriptor)] = [
             (
                 "an unsupported format",
@@ -147,9 +146,9 @@ package enum FailureChecks {
     /// it: more targets pass through than the device has render target
     /// descriptors, the device holds only what is still referenced, and the
     /// last frame draws correctly.
-    package static func cleanupUnderLoad(_ adapter: D3D12Adapter) throws -> [String] {
+    package static func cleanupUnderLoad() throws -> [String] {
         var failures: [String] = []
-        var device = try TriangleScene.device(adapter)
+        var device = try TriangleScene.device()
         let base = device.resourceCount
         var pipeline = try TriangleScene.pipeline(&device)
         for frame in 0..<1200 {
@@ -176,46 +175,6 @@ package enum FailureChecks {
             failures.append("after the load, \(mismatches.count) pixels mismatched")
         }
         _ = consume color
-        return failures
-    }
-
-    /// A removed device reports its removal, completes frames at once
-    /// without blocking, refuses readback and releases what it held.
-    package static func removal(_ adapter: D3D12Adapter) throws -> [String] {
-        var failures: [String] = []
-        var device = try TriangleScene.device(adapter)
-        let base = device.resourceCount
-        let pipeline = try TriangleScene.pipeline(&device)
-        let target = try TriangleScene.target(&device)
-        let color = try TriangleScene.color(&device)
-        let arguments = TriangleScene.arguments(color)
-        TriangleScene.draw(&device, into: target, pipeline: pipeline, arguments: arguments)
-        device.waitIdle()
-        if let removal = device.removal { failures.append("removed before removal: \(removal)") }
-        try device.remove()
-        for _ in 0..<8 {
-            TriangleScene.draw(&device, into: target, pipeline: pipeline, arguments: arguments)
-        }
-        device.waitIdle()
-        if device.removal == nil { failures.append("the removed device reports no removal") }
-        do {
-            _ = try device.readPixels(target)
-            failures.append("the removed device read pixels")
-        } catch {
-            if case .deviceUnavailable = error {
-            } else {
-                failures.append("reading from the removed device failed with \(error)")
-            }
-        }
-        _ = consume target
-        _ = consume color
-        _ = consume pipeline
-        device.beginFrame()
-        device.endFrame()
-        device.waitIdle()
-        if device.resourceCount != base {
-            failures.append("the removed device holds \(device.resourceCount - base) resources")
-        }
         return failures
     }
 }

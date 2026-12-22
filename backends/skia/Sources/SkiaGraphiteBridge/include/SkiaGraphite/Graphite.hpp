@@ -865,14 +865,6 @@ private:
 };
 
 #if defined(_WIN32)
-/// The D3D12 adapter a Dawn device draws on.
-enum class DawnAdapter : int32_t {
-    /// The highest-performance hardware adapter.
-    hardware = 0,
-    /// WARP, the software rasterizer every Windows installation holds.
-    software = 1,
-};
-
 /// A Dawn device on one D3D12 adapter, through which Graphite draws on
 /// D3D12. Its D3D12 device is the one D3D12 drawing beside Graphite
 /// borrows, so the two share resources. Every Graphite context made on it
@@ -900,10 +892,11 @@ private:
     std::shared_ptr<Impl> impl_;
 };
 
-/// Create a Dawn device on `adapter`, with validation, compiling shaders
-/// with FXC: no DXC ships with a Nucleus program. Invalid when the adapter
-/// is absent or Dawn cannot use it.
-DawnDevice makeDawnDevice(DawnAdapter adapter) noexcept;
+/// Create a Dawn device on the highest-performance hardware D3D12 adapter,
+/// never a software rasterizer, with validation, compiling shaders with
+/// FXC: no DXC ships with a Nucleus program. Invalid when no such adapter
+/// is present or Dawn cannot use it.
+DawnDevice makeDawnDevice() noexcept;
 #endif
 
 /// The Graphite context bound to a borrowed render device: a Swift-owned

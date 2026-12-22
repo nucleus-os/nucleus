@@ -61,10 +61,8 @@ package enum TriangleScene {
         return mismatches
     }
 
-    static func device(_ adapter: D3D12Adapter) throws -> D3D12Device {
-        try D3D12Device(
-            adapter: adapter, shaders: SceneShaders.dxil, uniformBuffers: [0: 16],
-            storageBuffers: [])
+    static func device() throws -> D3D12Device {
+        try D3D12Device(shaders: SceneShaders.dxil, uniformBuffers: [0: 16], storageBuffers: [])
     }
 
     static func target(_ device: inout D3D12Device) throws -> GPUTexture {
@@ -117,8 +115,8 @@ package enum TriangleScene {
         }
     }
 
-    package static func run(adapter: D3D12Adapter) throws -> Outcome {
-        var device = try device(adapter)
+    package static func run() throws -> Outcome {
+        var device = try device()
         let target = try target(&device)
         let pipeline = try pipeline(&device)
         let color = try color(&device)

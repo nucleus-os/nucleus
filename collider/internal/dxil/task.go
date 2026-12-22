@@ -31,7 +31,7 @@ var Compiler = struct{ URL, SHA256 string }{
 }
 
 // Profile is the shader model every stage targets: the lowest Direct3D 12
-// accepts for DXIL, which every Direct3D 12 driver and WARP support.
+// accepts for DXIL, which every Direct3D 12 driver supports.
 const Profile = "sm_6_0"
 
 // Shader is one entry point of a Slang source.

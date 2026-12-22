@@ -10,14 +10,6 @@ internal import Synchronization
 // Allocation identity must remain unique across simultaneous devices.
 private let allocationID = Atomic<UInt64>(1)
 
-/// The adapter a ``D3D12Device`` opens.
-public enum D3D12Adapter: Sendable {
-    /// The highest-performance hardware adapter.
-    case highPerformance
-    /// WARP, the software rasterizer every Windows installation carries.
-    case software
-}
-
 /// Direct3D 12 rendering to private targets at feature level 12.0 and
 /// shader model 6.0. Shaders are signed DXIL containers keyed by entry
 /// point. Buffer slot `n` reads register `b<n>` when it is a uniform buffer
@@ -36,52 +28,27 @@ public struct D3D12Device: RenderDevice, ~Copyable {
     var targets: [TextureHandle: Target] = [:]
     var pipelines: [RenderPipelineHandle: Pipeline] = [:]
     var surface: Surface?
-    /// The debug layer's messages, when the device validates its calls.
-    let messages: D3D12.InfoQueue?
 
-    /// Open `adapter`. Each uniform binding supplies its byte count. Storage
+    /// Open the highest-performance hardware adapter; a software rasterizer
+    /// is never one. Each uniform binding supplies its byte count. Storage
     /// buffers extend from the bound offset to the buffer end. Uniform
-    /// offsets are multiples of 256 bytes and storage offsets of 16. With
-    /// `validation`, Direct3D 12's debug layer checks every call the device
-    /// makes, and opening fails where the layer is not installed.
+    /// offsets are multiples of 256 bytes and storage offsets of 16.
     public init(
-        adapter: D3D12Adapter = .highPerformance, shaders: [String: [UInt8]],
-        uniformBuffers: [Int: Int], storageBuffers: Set<Int>, validation: Bool = false
+        shaders: [String: [UInt8]], uniformBuffers: [Int: Int], storageBuffers: Set<Int>
     ) throws(GPUError) {
         let slots = storageBuffers.union(uniformBuffers.keys)
         guard storageBuffers.isDisjoint(with: uniformBuffers.keys),
             slots.allSatisfy({ (0..<ArgumentTable.bufferSlots).contains($0) }),
             uniformBuffers.values.allSatisfy({ (1...65536).contains($0) })
         else { throw .invalidResource }
-        if validation { try enableDebugLayer() }
         var name = ""
-        let device = try open(adapter, name: &name)
-        let messages: D3D12.InfoQueue?
-        if validation {
-            do {
-                let queue: D3D12.InfoQueue = try device.query()
-                // The layer stores what it finds for validationErrors;
-                // breaking would end a process no debugger watches.
-                for severity in [
-                    D3D12_MESSAGE_SEVERITY_CORRUPTION, D3D12_MESSAGE_SEVERITY_ERROR,
-                    D3D12_MESSAGE_SEVERITY_WARNING,
-                ] {
-                    try queue.setBreakOnSeverity(severity: severity, bEnable: false)
-                }
-                messages = .some(queue)
-            } catch {
-                throw .deviceUnavailable("Direct3D 12 debug layer messages: \(error)")
-            }
-        } else {
-            messages = nil
-        }
+        let device = try open(name: &name)
         try requireShaderModel6(device)
         // Every step that can throw runs before a stored property is set.
         let context = try Context(device)
         let queue = try Queue(context)
         self.context = context
         self.queue = queue
-        self.messages = messages
         adapterName = name
         self.shaders = shaders
         uniforms = uniformBuffers
@@ -215,57 +182,9 @@ public struct D3D12Device: RenderDevice, ~Copyable {
         return .deviceUnavailable("Direct3D 12 removed the device: \(WindowsError(reason))")
     }
 
-    /// Removes the device as a driver reset would, so a caller can exercise
-    /// its recovery. It removes every device the process holds on the same
-    /// adapter.
-    package func remove() throws(GPUError) {
-        do {
-            let device: D3D12.Device5 = try context.device.query()
-            device.removeDevice()
-        } catch {
-            throw .deviceUnavailable("ID3D12Device5: \(error)")
-        }
-    }
-
     /// The buffers, targets and pipelines the device still holds, released
     /// or not.
     package var resourceCount: Int { buffers.count + targets.count + pipelines.count }
-
-    /// The errors the debug layer reported since the last call, oldest
-    /// first; empty without validation.
-    package func validationErrors() -> [String] {
-        switch messages {
-        case .some(let messages): validationErrors(messages)
-        case .none: []
-        }
-    }
-
-    private func validationErrors(_ messages: borrowing D3D12.InfoQueue) -> [String] {
-        var errors: [String] = []
-        for index in 0..<messages.getNumStoredMessages() {
-            var length: UInt64 = 0
-            guard
-                (try? unsafe messages.getMessage(
-                    messageIndex: index, message: nil, messageByteLength: &length)) != nil
-            else { continue }
-            let storage = unsafe UnsafeMutableRawPointer.allocate(
-                byteCount: Int(length), alignment: MemoryLayout<D3D12_MESSAGE>.alignment)
-            defer { unsafe storage.deallocate() }
-            let message = unsafe storage.bindMemory(to: D3D12_MESSAGE.self, capacity: 1)
-            guard
-                (try? unsafe messages.getMessage(
-                    messageIndex: index, message: message, messageByteLength: &length)) != nil
-            else { continue }
-            let severity = unsafe message.pointee.Severity
-            guard
-                severity == D3D12_MESSAGE_SEVERITY_ERROR
-                    || severity == D3D12_MESSAGE_SEVERITY_CORRUPTION
-            else { continue }
-            errors.append(unsafe String(cString: message.pointee.pDescription))
-        }
-        messages.clearStoredMessages()
-        return errors
-    }
 
     /// Copies a color target's pixels out once the work drawn to it has
     /// completed: rows top first, each `width` pixels of the target's
@@ -361,33 +280,15 @@ final class Readback {
     }
 }
 
-/// Turns on Direct3D 12's debug layer for the devices the process opens next.
-private func enableDebugLayer() throws(GPUError) {
-    do {
-        var iid = D3D12.Debug.iid
-        var created: UnsafeMutableRawPointer? = nil
-        try check(unsafe D3D12GetDebugInterface(&iid, &created))
-        let debug = unsafe D3D12.Debug(owning: created!)
-        debug.enableDebugLayer()
-    } catch {
-        throw .deviceUnavailable("Direct3D 12 debug layer: \(error)")
-    }
-}
-
-/// Opens a device on the adapter `choice` names, and names the adapter.
-private func open(_ choice: D3D12Adapter, name: inout String) throws(GPUError) -> D3D12.Device {
+/// Opens a device on the highest-performance hardware adapter, and names
+/// the adapter.
+private func open(name: inout String) throws(GPUError) -> D3D12.Device {
     do {
         var iid = DXGI.Factory6.iid
         var created: UnsafeMutableRawPointer? = nil
         try check(unsafe CreateDXGIFactory2(0, &iid, &created))
         let factory = unsafe DXGI.Factory6(owning: created!)
-        let adapter: DXGI.Adapter4
-        switch choice {
-        case .software:
-            adapter = try factory.enumWarpAdapter()
-        case .highPerformance:
-            adapter = try hardwareAdapter(factory)
-        }
+        let adapter = try hardwareAdapter(factory)
         var description = DXGI_ADAPTER_DESC3()
         try unsafe adapter.getDesc3(desc: &description)
         name = withUnsafeBytes(of: description.Description) { bytes in

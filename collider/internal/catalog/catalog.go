@@ -135,9 +135,9 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 	// then behind, invalid shaders and configurations fail with errors,
 	// resources dropped under load are released once the GPU is done, and
 	// the scene presents to a window through a DXGI swap chain as it
-	// resizes, hides, paces and is replaced. GPUD3D12Tests runs the same
-	// checks, and device removal, on WARP on the Windows runner with the
-	// debug layer.
+	// resizes, hides, paces and is replaced. Device removal goes
+	// unchecked: VKD3D-Proton's RemoveDevice is a stub that leaves the
+	// device running.
 	local = append(local, testlane.ProtonLane{
 		Name: "test.d3d12.proton." + role.Linux, Build: Windows(graph),
 		Executable: "D3D12FixtureApp", Seconds: 60, Direct3D12: true,
@@ -151,9 +151,17 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 			{Name: "hidden", Args: []string{"--hidden"}},
 			{Name: "pacing", Args: []string{"--pacing"}},
 			{Name: "teardown", Args: []string{"--teardown"}},
-			// VKD3D-Proton's RemoveDevice is a stub that leaves the device
-			// running, so GPUD3D12Tests checks removal on WARP alone.
 		},
+	}.Task())
+	// Graphite through Dawn on the tests' GPU under VKD3D-Proton: shapes,
+	// a path and text match Skia's CPU rasterizer drawing the same scene,
+	// an uploaded image draws its pixels, submissions complete in order
+	// with no error from Dawn's validation, and a lost device fails what
+	// is drawn on it next.
+	local = append(local, testlane.ProtonLane{
+		Name: "test.dawn.proton." + role.Linux, Build: Windows(graph),
+		Executable: "DawnGraphiteFixtureApp", Seconds: 60, Direct3D12: true,
+		Runs: []testlane.ProtonRun{{Name: "scenes"}, {Name: "loss", Args: []string{"--loss"}}},
 	}.Task())
 	if test.Name == framework.Release.Name {
 		applemodule.Attach(tasks, framework.Build{Graph: graph, Role: role.MacOS, Configuration: test})
