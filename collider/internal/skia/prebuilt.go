@@ -648,8 +648,10 @@ func windowsNinja(ctx context.Context, sources []identity.Source, directory, nam
 	}
 	// clang-cl writes each object into the directory it runs in.
 	objects := filepath.Join(directory, "ninja-objects")
-	if err := os.MkdirAll(objects, 0755); err != nil {
-		return "", task.Action{}, err
+	for _, path := range []string{objects, filepath.Dir(runner)} {
+		if err := os.MkdirAll(path, 0755); err != nil {
+			return "", task.Action{}, err
+		}
 	}
 	compile := command(filepath.Join(llvm, "bin", "clang-cl.exe"), ninja.Arguments(source, runner)...)
 	compile.Dir = objects
