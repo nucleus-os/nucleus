@@ -87,6 +87,9 @@ private final class SolidPixels: RenderFrameCopyPixels {
         let driver: RouterRenderDriver
         let manager: ExtImageCopyCaptureManager
         let client: WaylandTestClient
+        private let dmabuf = ZwpLinuxDmabuf()
+        /// The registry lists its globals to a client once.
+        private lazy var globals = client.globals()
         /// The window a toplevel source captures, and its layers.
         var window: Window?
         static let windowLayers = WindowCaptureLayers(
@@ -120,6 +123,8 @@ private final class SolidPixels: RenderFrameCopyPixels {
             router.addGlobal(
                 ExtForeignToplevelImageCaptureSourceManagerV1Server.global(
                     implementation: ExtForeignToplevelImageCaptureSourceManager(list: list)))
+            dmabuf.delegate = driver
+            dmabuf.register(in: router)
             client = try #require(WaylandTestClient(display: router.display))
             manager.windowLayers = { [unowned self] id in
                 id == self.window?.id ? Self.windowLayers : nil
@@ -136,7 +141,6 @@ private final class SolidPixels: RenderFrameCopyPixels {
             window.mapped = true
             graph.server.drainChanges()
             self.window = window
-            let globals = client.globals()
             var request = WireBuilder()
             for (interface, id) in [
                 ("wl_shm", ID.shm), ("ext_foreign_toplevel_list_v1", ID.list),
@@ -202,7 +206,6 @@ private final class SolidPixels: RenderFrameCopyPixels {
         /// Bind the globals, open a session on the output, and make a buffer;
         /// returns the session's events.
         func openSession() throws -> [WireMessage] {
-            let globals = client.globals()
             var request = WireBuilder()
             for (interface, id) in [
                 ("wl_shm", ID.shm), ("wl_output", ID.output),
@@ -246,11 +249,64 @@ private final class SolidPixels: RenderFrameCopyPixels {
             return client.drainEvents()
         }
 
-        /// Make frame `id`, attach the buffer, and capture.
-        func capture(frame id: UInt32) {
+        /// Name `buffer` a DMA-BUF of the output's size, through the global
+        /// bound as `global`.
+        func makeDmabuf(_ buffer: UInt32, global id: UInt32, params: UInt32) throws {
+            var bind = WireBuilder()
+            let global = try #require(
+                globals.first { $0.interface == "zwp_linux_dmabuf_v1" })
+            bind.request(object: 2, opcode: WlRegistryRequestOpcode.bind) {
+                $0.uint(global.name)
+                $0.string(global.interface)
+                $0.uint(global.version)
+                $0.newId(id)
+            }
+            let format = try #require(RenderServiceSpy.deviceFacts.sampledFormats.first)
+            let stride = UInt32(ExtImageCopyCaptureTests.width * 4)
+            let size = off_t(stride) * off_t(ExtImageCopyCaptureTests.height)
+            let memory = OwnedTestFD(unsafe memfd_create("capture-dmabuf", UInt32(MFD_CLOEXEC)))
+            try #require(memory.rawValue >= 0 && ftruncate(memory.rawValue, size) == 0)
+            bind.request(object: id, opcode: ZwpLinuxDmabufV1RequestOpcode.createParams) {
+                $0.newId(params)
+            }
+            bind.request(object: params, opcode: ZwpLinuxBufferParamsV1RequestOpcode.add) {
+                $0.uint(0)
+                $0.uint(0)
+                $0.uint(stride)
+                $0.uint(UInt32(format.modifier >> 32))
+                $0.uint(UInt32(truncatingIfNeeded: format.modifier))
+            }
+            bind.request(object: params, opcode: ZwpLinuxBufferParamsV1RequestOpcode.createImmed) {
+                $0.newId(buffer)
+                $0.int(ExtImageCopyCaptureTests.width)
+                $0.int(ExtImageCopyCaptureTests.height)
+                $0.uint(format.format)
+                $0.uint(0)
+            }
+            try client.send(bind, fds: memory)
+            client.pump()
+        }
+
+        func destroy(frame id: UInt32) {
+            var destroy = WireBuilder()
+            destroy.message(object: id, opcode: 0) { _ in }
+            client.send(destroy)
+            client.pump()
+        }
+
+        /// Make frame `id`, attach `buffer`, which lacks `stale`, and capture.
+        func capture(frame id: UInt32, into buffer: UInt32 = ID.buffer, stale: [WlRect] = []) {
             var request = WireBuilder()
             request.message(object: ID.session, opcode: 0) { $0.newId(id) }
-            request.message(object: id, opcode: 1) { $0.object(ID.buffer) }
+            request.message(object: id, opcode: 1) { $0.object(buffer) }
+            for rect in stale {
+                request.message(object: id, opcode: 2) {
+                    $0.int(rect.x)
+                    $0.int(rect.y)
+                    $0.int(rect.width)
+                    $0.int(rect.height)
+                }
+            }
             request.message(object: id, opcode: 3) { _ in }
             client.send(request)
             client.pump()
@@ -330,6 +386,43 @@ private final class SolidPixels: RenderFrameCopyPixels {
         #expect(damage(secondEvents, frame: ID.secondFrame) == [[10, 12, 4, 2]])
         #expect(
             secondEvents.contains { $0.objectId == ID.secondFrame && $0.opcode == Event.ready })
+    }
+
+    /// A capture keeps what its DMA-BUF holds only once a frame of the session
+    /// filled the buffer, and not after one that failed.
+    @Test func aFilledBufferKeepsWhatItsClientDoesNotCallStale() throws {
+        let scene = try Scene()
+        _ = try scene.openSession()
+        let buffer: UInt32 = 13
+        try scene.makeDmabuf(buffer, global: 11, params: 12)
+        func contents() -> RenderCopyContents? {
+            scene.service.frameCopies.last?.request.contents
+        }
+        scene.capture(frame: 14, into: buffer)
+        #expect(scene.service.frameCopies.count == 1 && contents() == nil)
+        _ = scene.show(frame: 5, damage: nil)
+        scene.destroy(frame: 14)
+
+        scene.capture(
+            frame: 15, into: buffer, stale: [WlRect(x: 1, y: 2, width: 3, height: 4)])
+        #expect(
+            contents()
+                == RenderCopyContents(
+                    frame: 5, stale: [RenderCaptureRegion(x: 1, y: 2, width: 3, height: 4)]))
+        scene.service.frameCopies.last?.completion(.failed)
+        scene.destroy(frame: 15)
+
+        scene.capture(frame: 16, into: buffer)
+        #expect(scene.service.frameCopies.count == 3 && contents() == nil)
+        // A buffer in shared memory is written whole.
+        _ = scene.show(frame: 6, damage: nil)
+        scene.destroy(frame: 16)
+        for frame in [UInt32(17), 18] {
+            scene.capture(frame: frame)
+            #expect(contents() == nil)
+            _ = scene.show(frame: UInt64(frame), damage: nil)
+            scene.destroy(frame: frame)
+        }
     }
 
     @Test func aFrameAfterASkippedFrameReportsEverything() throws {

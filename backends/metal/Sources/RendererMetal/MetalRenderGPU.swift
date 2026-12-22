@@ -148,6 +148,15 @@ package final class MetalRenderGPU:
             recording, onClientSurfaces: clientSurfaceIDs, submissionSerial: submissionSerial)
     }
 
+    package static var handsOverCopies: Bool { false }
+
+    package func handOver(
+        _ copy: nucleus.skia.Surface, recording: nucleus.skia.Recording,
+        submissionSerial: UInt64
+    ) -> nucleus.skia.SubmissionResult {
+        nucleus.skia.SubmissionResult()
+    }
+
     package func submitOffscreen(
         _ recording: nucleus.skia.Recording,
         waitingOnClientSurfaces clientSurfaceIDs: [UInt64],

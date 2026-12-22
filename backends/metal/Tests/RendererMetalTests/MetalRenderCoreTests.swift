@@ -100,11 +100,10 @@ private struct IgnoredWakeSink: AsyncRenderWakeSink {
         let shown = try copyNextFrame(as: 1)
         #expect(shown.report.outcome == .submitted)
         #expect(shown.report.copies?.ids == [1])
-        #expect(shown.report.copies?.frame == 1)
         let unchanged = try copyNextFrame(as: 2)
         #expect(unchanged.report.outcome == .unchanged)
         #expect(unchanged.report.copies?.ids == [2])
-        #expect(unchanged.report.copies?.frame == 1)
+        #expect(unchanged.report.copies?.frame == shown.report.copies?.frame)
         for pixels in [shown.pixels, unchanged.pixels] {
             #expect(pixels.width == Self.size && pixels.height == Self.size)
             let offset = (32 * Self.size + 32) * 4

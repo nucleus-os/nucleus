@@ -120,7 +120,7 @@ private final class CopyLog {
         let refused = core.gpu.importCaptureTarget(
             fd: captureFd, width: 64, height: 64, drmFormat: DrmFourcc.argb8888,
             modifier: drmFormatModInvalid, planes: [DmaBufPlane(offset: 0, rowPitch: 256)],
-            buffer: log, client: 1)
+            buffer: log, client: 1, holdingFrame: false)
         #expect(refused == nil, "an implicit layout is no render target")
         #expect(fcntl(captureFd, F_GETFD) != -1, "a refused target leaves the client's fd open")
         close(captureFd)
@@ -152,7 +152,7 @@ private final class CopyLog {
                     planes: firstBuffer.planes.map {
                         DmaBufPlane(offset: UInt64($0.offset), rowPitch: UInt64($0.stride))
                     },
-                    buffer: firstBuffer, client: 1)
+                    buffer: firstBuffer, client: 1, holdingFrame: false)
                 #expect(target != nil, "a render-target layout imports as a capture target")
                 #expect(fcntl(clientFd, F_GETFD) != -1, "a capture target borrows the client's fd")
             }
@@ -482,6 +482,8 @@ private final class CopyLog {
         #expect(render(1)?.outcome == .submitted)
         #expect(render(2)?.outcome == .submitted)
 
+        let firstShown = core.shownFrame(outputID: 1)
+
         // The display takes its time over the first square's change. The
         // frame names the copy it took before the display answers.
         try paint(2, red)
@@ -492,7 +494,7 @@ private final class CopyLog {
         #expect(drawing.outcome == .offered)
         #expect(drawing.telemetry?.frameSerial == offer.serial)
         #expect(drawing.copies?.ids == [1])
-        #expect(drawing.copies?.frame == 2)
+        #expect(drawing.copies?.frame == firstShown &+ 1)
         #expect(drawing.copies?.damage == [FrameCopyRegion(x: 0, y: 0, width: 16, height: 16)])
         let shown = CopyLog()
         let dropped = CopyLog()
@@ -506,13 +508,13 @@ private final class CopyLog {
         #expect(render(2)?.telemetry?.damagePixelCount == 16 * 16 + 8 * 8)
         core.pollCaptureWork()
         #expect(!drawn.isDone && !shown.isDone)
-        #expect(core.shownFrame(outputID: 1) == 1)
+        #expect(core.shownFrame(outputID: 1) == firstShown)
 
         core.settle(offer, accepted: true)
         try waitForCopy(core: core) { drawn.isDone && shown.isDone }
         #expect(square(of: drawn) == Self.bgra(red))
         #expect(square(of: shown) == Self.bgra(red))
-        #expect(core.shownFrame(outputID: 1) == 2)
+        #expect(core.shownFrame(outputID: 1) == firstShown &+ 1)
         // The frame after it repairs the newer change alone, and the answer
         // counts once.
         #expect(render(1)?.telemetry?.damagePixelCount == 8 * 8)
@@ -527,7 +529,7 @@ private final class CopyLog {
         #expect(render(1, .pending)?.copies?.ids == [4])
         core.settle(try #require(presenter.undecided), accepted: false)
         #expect(refused.outcomes == ["failed"])
-        #expect(core.shownFrame(outputID: 1) == 3)
+        #expect(core.shownFrame(outputID: 1) == firstShown &+ 2)
         #expect(render(1)?.telemetry?.fullDamage == true)
 
         // An output that goes away takes its undecided frame with it.
@@ -538,8 +540,10 @@ private final class CopyLog {
         core.detachOutputGeometry(outputID: 1)
         #expect(orphaned.outcomes == ["failed"])
         attach(1)
+        let reattached = core.shownFrame(outputID: 1)
+        #expect(reattached != firstShown &+ 2, "an output's frame numbers do not repeat")
         core.settle(try #require(presenter.undecided), accepted: true)
-        #expect(core.shownFrame(outputID: 1) == 0)
+        #expect(core.shownFrame(outputID: 1) == reattached)
         #expect(render(1)?.telemetry?.fullDamage == true)
         #expect(drawn.outcomes == ["copied"] && shown.outcomes == ["copied"])
         #expect(!dropped.isDone)
@@ -577,6 +581,7 @@ private final class CopyLog {
         core.attachOutputGeometry(
             outputID: 1, logicalX: 0, logicalY: 0, logicalWidth: 64, logicalHeight: 64,
             pixelWidth: 64, pixelHeight: 64, fractionalScale: 1)
+        let unshown = core.shownFrame(outputID: 1)
         var layer = LayerCreated(
             nodeId: 1, kind: .container, position: Point2D(x: 0, y: 0),
             anchorPoint: Point2D(x: 0, y: 0), bounds: Bounds(w: 64, h: 64))
@@ -603,7 +608,7 @@ private final class CopyLog {
         #expect(reports.map(\.outcome) == [.failed(.planning)])
         #expect(reports.first?.copies == nil)
         #expect(!copy.isDone)
-        #expect(core.shownFrame(outputID: 1) == 0)
+        #expect(core.shownFrame(outputID: 1) == unshown)
 
         core.renderReady(backend: presenter, adopted: current) { reports.append($0) }
         #expect(reports.last?.outcome == .submitted)
@@ -661,19 +666,20 @@ private final class CopyLog {
         }
         try attach("shown", red: true)
         presenter.answer = answer
+        let unshown = core.shownFrame(outputID: 1)
         let accepted = scene.renderWithScanout(backend: presenter)
         #expect(accepted == (answer == .accepted))
         if answer == .pending {
             // A refused buffer was never shown, and the next frame offers it
             // again.
             core.settle(try #require(presenter.undecided), accepted: false)
-            #expect(core.shownFrame(outputID: 1) == 0)
+            #expect(core.shownFrame(outputID: 1) == unshown)
             scene.renderWithScanout(backend: presenter)
         }
         #expect(core.gpu.hasPendingAcquire(forClientSurface: surface))
         try attach("successor", red: false)
         if answer == .pending { core.settle(try #require(presenter.undecided), accepted: true) }
-        #expect(core.shownFrame(outputID: 1) == 1)
+        #expect(core.shownFrame(outputID: 1) == unshown &+ 1)
         core.releaseRetiredGpuResources()
         #expect(log.released.isEmpty)
         #expect(!core.gpu.hasRetiringClientImages)
@@ -1067,6 +1073,184 @@ private final class CopyLog {
         images.releaseSurface(surface)
         core.waitForGpuIdle()
         core.releaseRetiredGpuResources()
+        core.shutdownRenderResources()
+        images.invalidate()
+    }
+
+    /// A capture into a buffer that holds an earlier frame draws what changed
+    /// since, what the client says it lacks and the cursor, and leaves the
+    /// rest. It draws everything when frames went by in between.
+    @Test func gpuDRM_aCaptureDrawsOnlyWhatItsBufferLacks() throws {
+        let node = try NodeCore(applicationName: "SparseCaptureTests", enableValidation: true)
+        let scene = node.scene
+        let core = node.core
+        let validation = try #require(core.gpu.device.instance.validation)
+        defer { withExtendedLifetime(node) {} }
+        let images = WindowClientExternalImages(core: core, renderDevice: node.renderDevice)
+        core.onSurfaceReleaseSync = { [weak images] in images?.surfaceReleased($0) }
+        let modifiers = node.renderableAdvertisedModifiers(images)
+        let side: UInt32 = 64
+        func allocate(keepsFd: Bool) throws -> ScanoutBuffer {
+            try requireValue(
+                ScanoutBuffer.allocate(
+                    gbm: node.gbm, drmFormat: DrmFourcc.argb8888, width: side, height: side,
+                    modifiers: modifiers, usage: .renderableOnly, device: core.gpu.device,
+                    keepDmaBufFdForKms: keepsFd), "no buffer")
+        }
+        let output = try allocate(keepsFd: false)
+        let captured = try allocate(keepsFd: true)
+        defer { core.waitForGpuIdle() }
+        let presenter = DmaBufTestPresenter(
+            target: VulkanFrameTarget(
+                image: output.imageHandle, width: Int32(side), height: Int32(side),
+                format: vulkanFormatForDrm(output.drmFormat),
+                tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
+                initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
+                usageFlags: DmaBufImageUse.renderTarget.usage,
+                queueFamily: core.gpu.device.graphicsQueueFamily, hasAlpha: true,
+                kind: .clientBackingStore))
+        core.attachOutputGeometry(
+            outputID: 1, logicalX: 0, logicalY: 0, logicalWidth: Double(side),
+            logicalHeight: Double(side), pixelWidth: side, pixelHeight: side, fractionalScale: 1)
+        var background = LayerCreated(
+            nodeId: 1, kind: .container, bounds: Bounds(w: Float(side), h: Float(side)))
+        background.visualStyle = VisualStyle(backgroundColor: Color(0, 0, 1, 1))
+        var badge = LayerCreated(
+            nodeId: 2, kind: .container, position: Point2D(x: 8, y: 8),
+            bounds: Bounds(w: 8, h: 8))
+        badge.visualStyle = VisualStyle(backgroundColor: Color(1, 1, 1, 1))
+        var create = Transaction(contextId: compositorContextId)
+        create.created = [background, badge]
+        create.inserted = [
+            LayerInserted(nodeId: 1, parentId: 0, index: 0),
+            LayerInserted(nodeId: 2, parentId: 0, index: 1),
+        ]
+        try scene.store.ingest(create).get()
+
+        func recolorBadge(_ color: Color) throws {
+            var update = LayerPropertyUpdate(nodeId: 2)
+            update.visualStyle = .set(VisualStyle(backgroundColor: color))
+            var change = Transaction(contextId: compositorContextId)
+            change.propertyUpdates = [update]
+            try scene.store.ingest(change).get()
+        }
+        func pass() throws -> OutputFrameReport {
+            var reported: OutputFrameReport?
+            scene.renderWithScanout(backend: presenter) { reported = $0 }
+            core.waitForGpuIdle()
+            return try requireValue(reported, "the pass reported nothing")
+        }
+        var nextCopy: UInt64 = 0
+        func copy(
+            to destination: FrameCopyDestination<VulkanFrameTarget>,
+            contents: FrameCopyContents? = nil, cursor: OutputCursor? = nil
+        ) throws -> (log: CopyLog, frame: UInt64) {
+            nextCopy += 1
+            let log = CopyLog()
+            try requireTrue(
+                core.requestFrameCopy(
+                    nextCopy,
+                    FrameCopyRequest(
+                        outputID: 1, width: Int32(side), height: Int32(side),
+                        destination: destination, cursor: cursor, contents: contents),
+                    completion: log.receive), "no copy")
+            let report = try pass()
+            let copies = try requireValue(report.copies, "the frame took no copy")
+            try waitForCopy(core: core) { log.isDone }
+            #expect(log.outcomes == ["copied"])
+            return (log, copies.frame)
+        }
+        /// Capture into the client's buffer; returns the frame it holds.
+        func capture(
+            _ contents: FrameCopyContents? = nil, cursor: OutputCursor? = nil
+        ) throws -> UInt64 {
+            let target = try requireValue(
+                core.frameCopyTarget(
+                    fd: captured.keptDmaBufFd, width: side, height: side,
+                    drmFormat: captured.drmFormat, modifier: captured.modifier,
+                    planes: captured.planes.map {
+                        DmaBufPlane(offset: UInt64($0.offset), rowPitch: UInt64($0.stride))
+                    }, buffer: captured, client: 1, holdingFrame: contents != nil),
+                "the buffer is no capture target")
+            return try copy(to: target, contents: contents, cursor: cursor).frame
+        }
+        var orange = nucleus.skia.Color()
+        orange.r = 1
+        orange.g = 0.5
+        orange.a = 1
+        var fences: [Any] = []
+        /// Mark every pixel the next capture leaves alone.
+        func scribble() throws {
+            fences.append(
+                try paint(
+                    captured, width: Int32(side), height: Int32(side), color: orange, core: core))
+            core.waitForGpuIdle()
+        }
+        /// The capture buffer's pixels at `points`, read by showing it.
+        func read(_ points: [(Int, Int)]) throws -> [[UInt8]] {
+            let surface = images.makeSurface()
+            let released = ReleaseLog()
+            try requireTrue(
+                images.present(
+                    DmaBufImageFrame.Parts(
+                        fd: captured.keptDmaBufFd,
+                        format: DmaBufFormat(
+                            fourcc: captured.drmFormat, modifier: captured.modifier),
+                        planes: captured.planes.map { ($0.offset, $0.stride) },
+                        width: Int(side), height: Int(side)
+                    ).frame(acquireFence: nil, released.handler("captured")), on: surface),
+                "the captured buffer cannot be shown")
+            presenter.scannedOut = surface
+            defer {
+                presenter.scannedOut = nil
+                images.releaseSurface(surface)
+                core.waitForGpuIdle()
+                core.releaseRetiredGpuResources()
+            }
+            let shown = try copy(to: .pixels)
+            let pixels = try requireValue(shown.log.pixels, "no pixels")
+            return points.map { x, y in
+                Array(pixels[(y * Int(side) + x) * 4..<(y * Int(side) + x + 1) * 4])
+            }
+        }
+        let blue = Self.bgra(Color(0, 0, 1, 1))
+        let red = Self.bgra(Color(1, 0, 0, 1))
+        let green = Self.bgra(Color(0, 1, 0, 1))
+        func isOrange(_ pixel: [UInt8]) -> Bool {
+            pixel[0] < 8 && abs(Int(pixel[1]) - 128) < 8 && pixel[2] > 247
+        }
+
+        let first = try capture()
+        #expect(try read([(40, 40)]) == [blue])
+        // The badge is red in the next frame; the client lacks a corner.
+        _ = try pass()
+        let shown = try capture()
+        #expect(shown != first)
+        try recolorBadge(Color(1, 0, 0, 1))
+        try scribble()
+        let cursor = OutputCursor(
+            pixels: [UInt8](repeating: 255, count: 4 * 4 * 4), width: 4, height: 4, x: 30, y: 30,
+            generation: 1)
+        let next = try capture(
+            FrameCopyContents(
+                frame: shown, stale: [FrameCopyRegion(x: 56, y: 56, width: 8, height: 8)]),
+            cursor: cursor)
+        #expect(next == shown &+ 1)
+        let sparse = try read([(12, 12), (60, 60), (32, 32), (40, 40), (12, 40)])
+        #expect(sparse[0] == red)
+        #expect(sparse[1] == blue)
+        #expect(sparse[2] == [255, 255, 255, 255])
+        #expect(isOrange(sparse[3]) && isOrange(sparse[4]), "\(sparse)")
+
+        // Frames the client never saw went by: nothing in the buffer counts.
+        try recolorBadge(Color(1, 1, 0, 1))
+        _ = try pass()
+        try recolorBadge(Color(0, 1, 0, 1))
+        try scribble()
+        _ = try capture(FrameCopyContents(frame: next, stale: []))
+        #expect(try read([(12, 12), (40, 40)]) == [green, blue])
+        withExtendedLifetime(fences) {}
+        #expect(validation.errorCount == 0)
         core.shutdownRenderResources()
         images.invalidate()
     }

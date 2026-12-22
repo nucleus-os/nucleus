@@ -87,7 +87,8 @@ extension CompositorRenderer {
         guard let width = Int32(exactly: copy.width), let height = Int32(exactly: copy.height),
             width > 0, height > 0,
             let destination = frameCopyDestination(
-                copy.destination, width: copy.width, height: copy.height)
+                copy.destination, width: copy.width, height: copy.height,
+                holdingFrame: copy.contents != nil)
         else { return false }
         let source = copy.sourceRegion.map {
             FrameCopyRegion(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
@@ -97,7 +98,15 @@ extension CompositorRenderer {
             FrameCopyRequest(
                 outputID: copy.outputID, source: source, width: width, height: height,
                 destination: destination,
-                cursor: copy.cursor, waitsForChange: copy.waitsForChange)
+                cursor: copy.cursor, waitsForChange: copy.waitsForChange,
+                contents: copy.contents.map {
+                    FrameCopyContents(
+                        frame: $0.frame,
+                        stale: $0.stale.map {
+                            FrameCopyRegion(
+                                x: $0.x, y: $0.y, width: $0.width, height: $0.height)
+                        })
+                })
         ) { completion(RenderFrameCopyOutcome($0)) }
     }
 
@@ -127,7 +136,8 @@ extension CompositorRenderer {
     /// render target, mapped memory, or rows handed over; nil when it cannot
     /// be one.
     private func frameCopyDestination(
-        _ destination: RenderFrameCopyDestination, width: UInt32, height: UInt32
+        _ destination: RenderFrameCopyDestination, width: UInt32, height: UInt32,
+        holdingFrame: Bool = false
     ) -> FrameCopyDestination<VulkanFrameTarget>? {
         switch destination {
         case .dmabuf(let buffer):
@@ -144,7 +154,7 @@ extension CompositorRenderer {
                 return frameCopyTarget(
                     fd: first.fd, width: width, height: height,
                     drmFormat: buffer.drmFormat, modifier: buffer.modifier, planes: planes,
-                    identity: buffer, client: buffer.client)
+                    identity: buffer, client: buffer.client, holdingFrame: holdingFrame)
             }
         case .memory(let file, let offset, let stride):
             return withExtendedLifetime(file) {

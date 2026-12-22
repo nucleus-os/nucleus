@@ -158,6 +158,15 @@ package typealias D3D12ClientImage = D3D12LentImage
             submissionSerial: submissionSerial)
     }
 
+    package static var handsOverCopies: Bool { false }
+
+    package func handOver(
+        _ copy: nucleus.skia.Surface, recording: nucleus.skia.Recording,
+        submissionSerial: UInt64
+    ) -> nucleus.skia.SubmissionResult {
+        nucleus.skia.SubmissionResult()
+    }
+
     /// An application's frames are waited for by the turn that began when
     /// they were imported, so no submission waits for them itself.
     package func submitOffscreen(

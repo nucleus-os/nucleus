@@ -27,6 +27,9 @@ struct OutputCaptureRequest {
     /// The consumer's previous copy of this output; damage is reported since
     /// it.
     var previous: OutputCaptureMark?
+    /// The buffer's pixels that do not hold the previous copy; nil when none
+    /// may.
+    var stale: [WlRect]? = nil
 }
 
 /// What a consumer's copy of an output held: which frame, and where the
@@ -74,6 +77,17 @@ extension RouterRenderDriver {
             }
         }
         guard let destination = Self.captureDestination(request.buffer) else { return nil }
+        var contents: RenderCopyContents?
+        if let previous = request.previous, let stale = request.stale,
+            request.sourceRegion == nil, case .dmabuf = destination
+        {
+            // The previous copy's cursor is not part of its frame.
+            contents = RenderCopyContents(
+                frame: previous.frame,
+                stale: (stale + [previous.cursor].compactMap { $0 }).map {
+                    RenderCaptureRegion(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
+                })
+        }
         let buffer = request.buffer
         let shm = buffer.retainedSemanticOwner(as: WaylandShmBuffer.self)
         let previous = request.previous
@@ -84,7 +98,7 @@ extension RouterRenderDriver {
             RenderFrameCopy(
                 outputID: outputID, sourceRegion: sourceRegion, width: width, height: height,
                 destination: destination, cursor: cursor?(),
-                waitsForChange: request.waitsForChange),
+                waitsForChange: request.waitsForChange, contents: contents),
             writeTo: shm, cursor: cursor
         ) { delivered in
             guard let delivered else { return completion(nil) }

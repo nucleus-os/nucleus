@@ -23,8 +23,9 @@ extension RenderCore {
         frameDriver?.imageFailure(handle: handle)
     }
 
-    /// How many frames `outputID` has shown since it was attached: the number
-    /// the latest one's copies carry.
+    /// The number the copies of `outputID`'s latest shown frame carry, one more
+    /// than the frame before. An attached output starts at a random number, so
+    /// none it had earlier, here or in another renderer, names a frame again.
     func shownFrame(outputID: UInt64) -> UInt64 { shownFrameCounts[outputID] ?? 0 }
 
     package func attachOutputGeometry(
@@ -45,6 +46,7 @@ extension RenderCore {
         outputTargets[outputID] = RenderTargetAssembly.make(metadata)
         outputsNeedingInitialFrame.insert(outputID)
         outputPresentationLedger.attach(outputID)
+        shownFrameCounts[outputID] = .random(in: 1...(.max >> 1))
     }
 
     /// Move or rescale an attached output without reattaching it. Its pixel

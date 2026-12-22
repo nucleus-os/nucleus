@@ -119,15 +119,17 @@ extension RenderCore where GPU == VulkanRenderGPU {
     /// Import a client DMA-BUF as a frame copy's destination. The caller keeps
     /// `fd` and the plane fds; the import consumes duplicates. Nil when the
     /// buffer cannot be a render target. The import of `buffer`, charged to
-    /// `client`, stays for its next capture.
+    /// `client`, stays for its next capture. A buffer `holdingFrame` keeps the
+    /// pixels an earlier capture put there.
     package func frameCopyTarget(
         fd: Int32, width: UInt32, height: UInt32, drmFormat: UInt32, modifier: UInt64,
-        planes: [DmaBufPlane], buffer: AnyObject, client: UInt64
+        planes: [DmaBufPlane], buffer: AnyObject, client: UInt64, holdingFrame: Bool = false
     ) -> FrameCopyDestination<VulkanFrameTarget>? {
         guard
             let imported = gpu.importCaptureTarget(
                 fd: fd, width: width, height: height, drmFormat: drmFormat,
-                modifier: modifier, planes: planes, buffer: buffer, client: client)
+                modifier: modifier, planes: planes, buffer: buffer, client: client,
+                holdingFrame: holdingFrame)
         else { return nil }
         return .target(imported.target, retaining: imported.backing)
     }

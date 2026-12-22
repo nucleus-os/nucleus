@@ -682,17 +682,16 @@ import Testing
         lane.renderer.core.pollCaptureWork()
         #expect(finished.isEmpty)
 
-        // The display took one frame before, the lane's first.
         let composed = try lane.compose(candidate)
         #expect(composed.copies?.ids == [1])
-        #expect(composed.copies?.frame == 2)
+        let frame = try requireValue(composed.copies?.frame, "the frame took no copy")
         lane.frames.settle(try requireValue(composed.offer, "no composed frame"), accepted: true)
         wait(for: [1])
 
         try copy(2)
         let shown = try lane.draw(candidate)
         #expect(shown.copies?.ids == [2])
-        #expect(shown.copies?.frame == 3)
+        #expect(shown.copies?.frame == frame &+ 1)
         // What a client's buffer changed is not known.
         #expect(shown.copies?.damage == nil)
         lane.frames.settle(

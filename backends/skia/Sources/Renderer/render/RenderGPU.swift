@@ -77,6 +77,18 @@ package protocol GraphiteDrawing: AnyObject {
         waitingOnClientSurfaces clientSurfaceIDs: [UInt64],
         submissionSerial: UInt64
     ) -> nucleus.skia.SubmissionResult
+
+    /// Whether another device reads a frame copy's target, so that the queue
+    /// gives the image up once the copy is drawn.
+    static var handsOverCopies: Bool { get }
+
+    /// Give `copy`, the wrap of a frame copy's target drawn by earlier
+    /// submissions, to whoever reads it. `recording` draws nothing. Called
+    /// only where `handsOverCopies` is true.
+    func handOver(
+        _ copy: nucleus.skia.Surface, recording: nucleus.skia.Recording,
+        submissionSerial: UInt64
+    ) -> nucleus.skia.SubmissionResult
 }
 
 package protocol GraphiteImageExchange: AnyObject {

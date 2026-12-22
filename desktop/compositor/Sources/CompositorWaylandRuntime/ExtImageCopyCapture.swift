@@ -245,6 +245,9 @@ private struct WeakImageCopyCaptureSession {
     private var waiting:
         (frame: ExtImageCopyCaptureFrame, buffer: WaylandResourceReference<WlBufferServer>)?
     private(set) var stopped = false
+    /// The buffers a frame of the session is known to have filled. Only what
+    /// one of these holds is kept: a failed capture leaves a buffer in parts.
+    private var filled = WeakObjectList<DmabufBuffer>()
 
     init(
         resource: WaylandResourceHandle<ExtImageCopyCaptureSessionV1Server>,
@@ -335,15 +338,23 @@ private struct WeakImageCopyCaptureSession {
             waiting = (frame, buffer)
             return nil
         }
+        let dmabuf = buffer.retainedSemanticOwner(as: DmabufBuffer.self)
+        var wasFilled = false
+        if let dmabuf {
+            wasFilled = filled.first { $0 === dmabuf } != nil
+            filled.remove(dmabuf)
+        }
         let id = capture.captureOutput(
             OutputCaptureRequest(
                 outputID: outputID, sourceRegion: nil, width: current.width,
                 height: current.height, buffer: buffer, paintsCursor: paintsCursor,
-                waitsForChange: mark != nil, previous: mark)
-        ) { [weak self, weak frame] result in
+                waitsForChange: mark != nil, previous: mark,
+                stale: wasFilled ? frame.stale : nil)
+        ) { [weak self, weak frame, weak dmabuf] result in
             guard let frame else { return }
             guard let result else { return frame.fail(.unknown) }
             self?.mark = result.mark
+            if let dmabuf { self?.filled.append(dmabuf) }
             frame.ready(result, full: full)
         }
         if id == nil { frame.fail(.unknown) }
@@ -416,6 +427,8 @@ private struct WeakImageCopyCaptureSession {
     private var captured = false
     private var finished = false
     private var captureID: UInt64?
+    /// What the client says its buffer lacks of the session's last frame.
+    fileprivate private(set) var stale: [WlRect] = []
 
     init(
         resource: WaylandResourceHandle<ExtImageCopyCaptureFrameV1Server>,
@@ -452,8 +465,7 @@ private struct WeakImageCopyCaptureSession {
             request.postError(.invalidBufferDamage, message: "invalid buffer damage")
             return
         }
-        // Each capture rewrites the whole buffer, so stale regions need no
-        // tracking.
+        SurfaceDamage.append(WlRect(x: x, y: y, width: width, height: height), to: &stale)
     }
 
     func capture(_ request: WaylandRequest<ExtImageCopyCaptureFrameV1Server>) {

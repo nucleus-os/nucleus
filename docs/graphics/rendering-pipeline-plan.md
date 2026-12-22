@@ -299,8 +299,10 @@ commit, and the copy into a display without a GPU moves only what the
 frame wrote. A client's surface and buffer damage reaches the scene as
 separate rectangles for shared memory and DMA-BUFs, through its scale and
 viewport; a commit whose damage cannot be placed, or that follows damage
-that was lost, changes the whole surface. Open: capture,
-`FB_DAMAGE_CLIPS`, the policy comparison and the measured gate.
+that was lost, changes the whole surface. A capture into a DMA-BUF its
+session filled before draws what the frame changed, what the client calls
+stale and the cursor. Open: a scrolled list, the policy comparison and the
+measured gate.
 
 - Project old and new footprints with clips, antialiasing and filter
   outsets. After a reorder revisit only overlapping ranges whose order
@@ -331,8 +333,12 @@ Carry bounded, disjoint regions across each boundary:
    ownership transitions before clipping a pass, or draw it in full.
    Reconvert everything a changed profile, encoding or night light
    affects.
-4. **The display.** Test `FB_DAMAGE_CLIPS` as a hint in framebuffer
-   coordinates. Omit it when uncertain. It proves nothing about contents.
+4. **The display.** Send no `FB_DAMAGE_CLIPS`: no plane of the
+   workstation's NVIDIA GPUs or of the virtual test display has the
+   property, so nothing here can qualify it. Reopen with a display whose
+   planes do, as a laptop panel's self-refresh needs. It is a hint in
+   framebuffer coordinates since the plane's previous flip, omitted when
+   uncertain, and proves nothing about contents.
 
 Compare exact scissors, tiles, broader redraw and Smithay's hybrid
 `damage/shaper.rs` on corner edits, scattered glyphs, crossing strips and
@@ -349,8 +355,7 @@ nested blurs, rotation through three buffers, lost contents, rejected
 presentation and independent outputs. On the sparse fixture unrelated
 middle content escapes replay. A scrolled list replays and draws only its
 exposed rows and whatever its destination lacks. [Measure](render-benchmarking.md#compare-display-paths)
-each pass through the final write with three warm destinations. Output is
-identical with display hints disabled.
+each pass through the final write with three warm destinations.
 
 ## Phase 4 — Execute one graph
 

@@ -38,6 +38,19 @@ package struct RenderCaptureRegion: Equatable, Sendable {
     }
 }
 
+/// What a DMA-BUF already shows, so that a copy into it draws only the rest.
+package struct RenderCopyContents: Equatable, Sendable {
+    /// The number of the output's frame it holds.
+    package let frame: UInt64
+    /// Its pixels that hold something else.
+    package let stale: [RenderCaptureRegion]
+
+    package init(frame: UInt64, stale: [RenderCaptureRegion]) {
+        self.frame = frame
+        self.stale = stale
+    }
+}
+
 /// Where a frame copy puts its BGRA pixels.
 package enum RenderFrameCopyDestination: Equatable, Sendable {
     /// A client DMA-BUF the frame's submission draws the copy into.
@@ -63,11 +76,14 @@ package struct RenderFrameCopy: Equatable, Sendable {
     /// Whether the copy waits for a frame that changes what the output
     /// shows, rather than asking for a frame.
     package let waitsForChange: Bool
+    /// What a DMA-BUF destination holds already; nil when that is unknown.
+    package let contents: RenderCopyContents?
 
     package init(
         outputID: UInt64, sourceRegion: RenderCaptureRegion? = nil, width: UInt32,
         height: UInt32, destination: RenderFrameCopyDestination,
-        cursor: OutputCursor? = nil, waitsForChange: Bool = false
+        cursor: OutputCursor? = nil, waitsForChange: Bool = false,
+        contents: RenderCopyContents? = nil
     ) {
         self.outputID = outputID
         self.sourceRegion = sourceRegion
@@ -76,6 +92,7 @@ package struct RenderFrameCopy: Equatable, Sendable {
         self.destination = destination
         self.cursor = cursor
         self.waitsForChange = waitsForChange
+        self.contents = contents
     }
 }
 

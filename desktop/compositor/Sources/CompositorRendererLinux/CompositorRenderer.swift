@@ -716,11 +716,11 @@ package struct RenderDeviceIdentity: Sendable {
     /// `client`, stays for the buffer's next capture.
     package func frameCopyTarget(
         fd: Int32, width: UInt32, height: UInt32, drmFormat: UInt32, modifier: UInt64,
-        planes: [DmaBufPlane], identity: AnyObject, client: UInt64
+        planes: [DmaBufPlane], identity: AnyObject, client: UInt64, holdingFrame: Bool = false
     ) -> FrameCopyDestination<VulkanFrameTarget>? {
         core.frameCopyTarget(
             fd: fd, width: width, height: height, drmFormat: drmFormat, modifier: modifier,
-            planes: planes, buffer: identity, client: client)
+            planes: planes, buffer: identity, client: client, holdingFrame: holdingFrame)
     }
 
     /// Read back what `clientSurfaceID` shows; see

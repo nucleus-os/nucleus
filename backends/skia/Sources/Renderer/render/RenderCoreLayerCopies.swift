@@ -101,7 +101,8 @@ extension RenderCore {
                 resolver: RenderCoreFrameResourceResolver(
                     owner: self, lease: publication.scene.lease))
         else { return false }
-        let recorded = unsafe drawFrameCopies([copy], from: drawn.image, driver: driver)
+        let recorded = unsafe drawFrameCopies(
+            [copy], from: drawn.image, showing: nil, driver: driver)
         guard !recorded.isEmpty else {
             // The drawing samples client surfaces under acquires only this
             // submission would have waited on, so no later recording may

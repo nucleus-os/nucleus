@@ -193,8 +193,13 @@ extension RenderCore {
                     ? nil
                     : { composed, damage in
                         copiedDamage = damage
+                        // After a scanned-out frame, the composition's
+                        // damage does not say what changed.
+                        let shown = FrameCopySource(
+                            frame: self.shownFrame(outputID: outputID) &+ 1,
+                            changed: self.directFrames[outputID] == nil ? damage : nil)
                         recordedCopies = unsafe self.drawFrameCopies(
-                            copies, from: composed, driver: driver)
+                            copies, from: composed, showing: shown, driver: driver)
                     })
         else {
             failCopies()

@@ -251,11 +251,12 @@ extension RenderCore {
     // MARK: - Recording
 
     /// Draw each copy of `source` into its destination in the recording
-    /// `driver` is making. Copies whose destination cannot be made fail at
-    /// once.
+    /// `driver` is making. A destination that holds an earlier frame of
+    /// `shown` gets only what it lacks. Copies whose destination cannot be
+    /// made fail at once.
     func drawFrameCopies(
         _ copies: [PendingFrameCopy<GPU.FrameTarget>], from source: nucleus.skia.Image,
-        driver: FrameDriver
+        showing shown: FrameCopySource?, driver: FrameDriver
     ) -> [RecordedFrameCopy] {
         let recorder = unsafe driver.recorder
         guard unsafe source.isValid() else {
@@ -297,15 +298,21 @@ extension RenderCore {
                 rect.height = Float(source.height)
                 region = rect
             }
-            guard unsafe FramePlanRenderer.present(source, source: region, onto: surface) else {
-                copy.completion(.failed)
-                continue
-            }
-            if let cursor = request.cursor,
-                unsafe !driver.drawCursor(
+            func draw() -> Bool {
+                guard unsafe FramePlanRenderer.present(source, source: region, onto: surface)
+                else { return false }
+                guard let cursor = request.cursor else { return true }
+                return unsafe driver.drawCursor(
                     cursor, onto: surface, source: request.source,
                     sourceWidth: source.width(), sourceHeight: source.height())
-            {
+            }
+            let drawn =
+                if let repair = request.repair(copying: shown) {
+                    repair.rectangles.allSatisfy {
+                        unsafe FramePlanRenderer.clipped(surface.getCanvas(), to: $0, draw)
+                    }
+                } else { draw() }
+            guard drawn else {
                 copy.completion(.failed)
                 continue
             }
@@ -338,6 +345,7 @@ extension RenderCore {
     func trackFrameCopies(_ copies: [RecordedFrameCopy], serial: UInt64) -> [UInt64] {
         let startedAt = telemetryClock.now
         for copy in copies {
+            let serial = unsafe copy.readsBack ? serial : handOver(copy.surface) ?? serial
             inFlightFrameCopies[copy.id] = unsafe InFlightFrameCopy(
                 id: copy.id,
                 stage: .offered(serial: serial, readsBack: copy.readsBack, memory: copy.memory),
@@ -347,6 +355,19 @@ extension RenderCore {
         }
         publishCaptureQueueTelemetry()
         return copies.map(\.id)
+    }
+
+    /// Give a copy's drawn target to the client that reads it. Returns the
+    /// submission after which the client can; nil when nothing had to run.
+    private func handOver(_ target: nucleus.skia.Surface) -> UInt64? {
+        guard GPU.handsOverCopies, let driver = frameDriver else { return nil }
+        let serial = allocateSubmissionSerial()
+        let result = unsafe driver.submitRecording {
+            unsafe gpu.handOver(target, recording: $0, submissionSerial: serial)
+        }
+        guard let result, acceptGraphiteSubmission(result) else { return nil }
+        lastSubmittedSerial = serial
+        return serial
     }
 
     /// What the tracked copies `ids` hold was shown: complete them as the GPU
@@ -420,7 +441,9 @@ extension RenderCore {
             for copy in copies { copy.completion(.failed) }
             return
         }
-        let recorded = unsafe drawFrameCopies(copies, from: source, driver: driver)
+        let recorded = unsafe drawFrameCopies(
+            copies, from: source,
+            showing: FrameCopySource(frame: shownFrame(outputID: outputID)), driver: driver)
         guard !recorded.isEmpty else { return }
         let serial = allocateSubmissionSerial()
         let result = unsafe driver.submitRecording { recording in

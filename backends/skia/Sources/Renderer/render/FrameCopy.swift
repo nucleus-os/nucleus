@@ -8,6 +8,7 @@ package import NucleusRendering
 // Pixels reach mapped memory on a worker, never on the renderer's thread.
 
 package import FramePlanning
+import RenderModel
 import SkiaGraphiteBridge
 
 #if canImport(Glibc)
@@ -32,6 +33,26 @@ package enum FrameCopyDestination<Target> {
     case pixels
 }
 
+/// What a copy's target already shows, so that the copy draws only the rest.
+package struct FrameCopyContents: Equatable, Sendable {
+    /// The number of the output's frame the target holds.
+    package var frame: UInt64
+    /// The target's pixels that hold something else.
+    package var stale: [FrameCopyRegion]
+
+    package init(frame: UInt64, stale: [FrameCopyRegion]) {
+        self.frame = frame
+        self.stale = stale
+    }
+}
+
+/// An image copies are drawn from: the output's frame it is, and what that
+/// frame changed since the one before, in output pixels; nil for anything.
+struct FrameCopySource {
+    var frame: UInt64
+    var changed: [FrameCopyRegion]?
+}
+
 /// A copy of an output's next frame.
 package struct FrameCopyRequest<Target> {
     package var outputID: UInt64
@@ -48,11 +69,13 @@ package struct FrameCopyRequest<Target> {
     /// rather than asking for a frame: a frame that draws nothing new leaves
     /// it waiting. `releaseWaitingFrameCopy` makes it take the next frame.
     package var waitsForChange: Bool
+    /// What a `.target` destination holds already; nil when that is unknown.
+    package var contents: FrameCopyContents?
 
     package init(
         outputID: UInt64, source: FrameCopyRegion? = nil, width: Int32, height: Int32,
         destination: FrameCopyDestination<Target>, cursor: OutputCursor? = nil,
-        waitsForChange: Bool = false
+        waitsForChange: Bool = false, contents: FrameCopyContents? = nil
     ) {
         self.outputID = outputID
         self.source = source
@@ -61,6 +84,37 @@ package struct FrameCopyRequest<Target> {
         self.destination = destination
         self.cursor = cursor
         self.waitsForChange = waitsForChange
+        self.contents = contents
+    }
+
+    /// The target's pixels a copy of `shown` has to draw; nil for all of
+    /// them.
+    func repair(copying shown: FrameCopySource?) -> Region? {
+        guard case .target = destination, let contents, let shown else { return nil }
+        var changed: [FrameCopyRegion] = []
+        if contents.frame != shown.frame {
+            guard contents.frame &+ 1 == shown.frame, let latest = shown.changed else { return nil }
+            changed = latest
+        }
+        if let cursor {
+            changed.append(
+                FrameCopyRegion(
+                    x: cursor.x, y: cursor.y, width: cursor.width, height: cursor.height))
+        }
+        if let source {
+            guard source.width == width, source.height == height else { return nil }
+            for index in changed.indices {
+                changed[index].x &-= source.x
+                changed[index].y &-= source.y
+            }
+        }
+        let whole = RegionRect(x: 0, y: 0, width: width, height: height)
+        return Region(
+            rectangles: (contents.stale + changed).compactMap {
+                RegionRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
+                    .intersection(whole)
+            }
+        ).bounded(to: FrameDamage.maximumRectangles)
     }
 }
 

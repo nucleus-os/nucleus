@@ -522,6 +522,23 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
     }
 
     #if os(Linux)
+    package static var handsOverCopies: Bool { true }
+    #else
+    package static var handsOverCopies: Bool { false }
+    #endif
+
+    /// The client reads the DMA-BUF on a queue, or a device, of its own. A
+    /// capture that keeps the pixels acquires it back from there.
+    package func handOver(
+        _ copy: nucleus.skia.Surface, recording: nucleus.skia.Recording,
+        submissionSerial: UInt64
+    ) -> nucleus.skia.SubmissionResult {
+        unsafe graphiteContext.submitTransitioningTarget(
+            copy, recording, [UInt64]().span, 0, VK.bits(VK_IMAGE_LAYOUT_GENERAL),
+            VK_QUEUE_FAMILY_FOREIGN_EXT, submissionSerial, false)
+    }
+
+    #if os(Linux)
     /// The opaque bit patterns of the pending acquire semaphores of
     /// `clientSurfaceIDs`, borrowed for one submission.
     private func clientAcquireWaits(_ clientSurfaceIDs: [UInt64]) -> [UInt64] {
@@ -776,7 +793,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
     /// the copy holds, is released.
     func importCaptureTarget(
         fd: Int32, width: UInt32, height: UInt32, drmFormat: UInt32, modifier: UInt64,
-        planes: [DmaBufPlane], buffer: AnyObject, client: UInt64
+        planes: [DmaBufPlane], buffer: AnyObject, client: UInt64, holdingFrame: Bool
     ) -> (target: VulkanFrameTarget, backing: AnyObject)? {
         let layout = DmaBufFormatModifier(format: drmFormat, modifier: modifier)
         guard renderTargetDmaBufFormats.contains(layout) else {
@@ -806,17 +823,17 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
                 imported, buffer: buffer, client: client, bytes: bytes, layout: layout,
                 width: width, height: height)
         }
-        // Each capture overwrites the whole image, so it starts from
-        // UNDEFINED and needs nothing back from the client's last read.
+        // A capture that overwrites the whole image starts from UNDEFINED and
+        // needs nothing back from the client's last read.
         let target = VulkanFrameTarget(
             image: storage.image.borrowed,
             width: Int32(width),
             height: Int32(height),
             format: vulkanFormatForDrm(drmFormat),
             tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
-            initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
+            initialLayout: holdingFrame ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_UNDEFINED,
             usageFlags: DmaBufImageUse.renderTarget.usage,
-            queueFamily: device.graphicsQueueFamily,
+            queueFamily: holdingFrame ? VK_QUEUE_FAMILY_FOREIGN_EXT : device.graphicsQueueFamily,
             hasAlpha: false,
             kind: .clientBackingStore)
         return (target, CaptureLease(storage, gpu: self))
