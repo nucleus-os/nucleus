@@ -105,7 +105,7 @@ func WindowsConsumer(name, pkg string) task.Task {
 			// bounding hangs inside any one stage.
 			actions := []task.Action{
 				consumerAction(name+".mirror", task.Compile, command, 2*time.Minute,
-					arguments([]string{"package", "config", "set-mirror"}, "--original", sdkURL, "--mirror", staged.Mirror)...),
+					arguments([]string{"package"}, "config", "set-mirror", "--original", sdkURL, "--mirror", staged.Mirror)...),
 				consumerAction(name+".resolve", task.Compile, command, 2*time.Minute, arguments([]string{"package", "resolve"}, "--verbose")...),
 			}
 			for _, configuration := range []string{"debug", "release"} {
