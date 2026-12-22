@@ -11,6 +11,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/javapackage"
 	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
+	"github.com/nucleus-os/nucleus/collider/internal/maven"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/swiftpmstage"
@@ -20,25 +21,8 @@ import (
 // project is the Gradle build that packages the Android host.
 const project = "platforms/android/gradle"
 
-// Repositories is the Gradle initialization script that resolves the
-// project's plugins and dependencies from the Maven tree alone. The project
-// itself names the repositories the tree was acquired from. Gradle verifies
-// a component's module file where one is published and its POM otherwise,
-// so the tree holds one of the two and the repository reads them in that
-// order.
-const Repositories = `settingsEvaluated { settings ->
-    [settings.pluginManagement.repositories, settings.dependencyResolutionManagement.repositories].each { declared ->
-        declared.clear()
-        declared.maven {
-            url = uri('` + linuxroot.MavenRoot + `')
-            metadataSources {
-                gradleMetadata()
-                mavenPom()
-            }
-        }
-    }
-}
-`
+// Repositories resolves all dependencies from the pinned offline Gradle repository.
+var Repositories = maven.Init(linuxroot.MavenRoot)
 
 // Project runs the Gradle project's verifyDebug, which tests the Kotlin
 // wrapper, assembles the library AAR and the signed smoke application, and

@@ -16,6 +16,7 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/toolarchive"
 )
 
 // zipTree writes a zip archive of a directory named name that holds files,
@@ -40,7 +41,7 @@ func zipTree(t *testing.T, name string, files map[string]string, mode fs.FileMod
 
 // pinArchives writes a checkout's toolchain inputs with one entry for each
 // served archive, and returns the checkout.
-func pinArchives(t *testing.T, origin string, entries map[string]upstream, served map[string]string) string {
+func pinArchives(t *testing.T, origin string, entries map[string]toolarchive.Pin, served map[string]string) string {
 	t.Helper()
 	for name, entry := range entries {
 		data, err := os.ReadFile(served[name])
@@ -89,7 +90,7 @@ func TestArchivesPlaceEachArchiveWithItsDeclaredFiles(t *testing.T) {
 	ctx := context.Background()
 	origin := archives("environment.sdk", "platforms", "platform", "tools")
 	run := func(files map[string]string) (string, []string, error) {
-		checkout := &Checkout{Workspace: pinArchives(t, server.URL, map[string]upstream{
+		checkout := &Checkout{Workspace: pinArchives(t, server.URL, map[string]toolarchive.Pin{
 			"platform": {Path: "platforms/android-9", Files: files},
 			"tools":    {Path: "build-tools/9.0.0"},
 		}, served)}

@@ -878,6 +878,10 @@ the isolated fixture's synthetic SwiftPM selection. The standalone
 build and both CLI device tests key the [CLI entry point](../../collider/cmd/nucleus/).
 Each build mounts the executable, installed bundle, tool roots and
 consumer in isolation. Only the host task can reach an ADB transport.
+Collider and the CLI share [verified downloads](../../collider/internal/acquire/),
+[tool archive installation](../../collider/internal/toolarchive/) and
+[offline Maven assembly](../../collider/internal/maven/). Each caller
+selects its own store. The CLI does not open Collider's account cache.
 The CLI shares native linking and runtime verification with the SDK probe.
 
 `collider test android-sdk-emulator.linux-x86_64` runs the

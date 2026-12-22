@@ -3,8 +3,8 @@
 Status: active. Phase 1 still needs desktop first-frame reporting.
 Android presentation passed on the emulator and Pixel 7 Pro.
 [Android SDK delivery](android-sdk-and-samples-plan.md) extracted
-shared device operations. Local candidates support Android build,
-device discovery and launch. The published Swift SDK supports macOS and Linux.
+shared device operations. Local candidates support Android tool provisioning,
+build, device discovery and launch. The published Swift SDK supports macOS and Linux.
 
 ## Invariant
 
@@ -109,7 +109,7 @@ command only where SwiftPM has none.
 ## Android application workflow
 
 On Linux x86_64 run `nucleus build --platform android --json` at the
-Swift package root. The development CLI implements `sdk install`,
+Swift package root. The development CLI implements `doctor`, `sdk install`,
 `build`, `devices` and `run` for Android.
 The [build](../../collider/internal/nucleusbuild/) requires an official
 nucleus-sdk version and revision in Package.resolved satisfying
@@ -123,16 +123,45 @@ in `Android/assets` and `Android/res`. The SDK supplies the activity and
 manifest. Custom targets, plugins, SwiftPM resources and release signing
 remain outside this build path.
 
-Provision these inputs before building offline.
+Start with a locked package, Git, tar and JDK 17 on a compatible Linux
+x86_64 host. The pinned Swift distribution targets Ubuntu 26.04. Install
+the host libraries it requires. Run from the project root.
 
-- Set `NUCLEUS_ANDROID_SDKS` to an absolute, trusted installation root.
+```sh
+nucleus doctor --platform android --json
+nucleus doctor --platform android --yes
+nucleus build --platform android --json
+```
+
+The first command checks without downloading. It exits nonzero when
+anything is missing. JSON returns `ready` and a list of `checks` with
+each component's name, path or problem. Add `--device SERIAL` to require
+an eligible ADB target. Building requires no connected device.
+
+`--yes` permits the [provisioner](../../collider/internal/nucleusdoctor/)
+to fetch the locked Git commit if SwiftPM has no checkout, verify the
+release ZIP, then acquire missing tools. The CLI prefers compatible
+installed tools. It can provision Swift, the Android Swift SDK, the NDK,
+Android platform and build tools, platform tools including ADB, Gradle
+and the Maven artifacts. It leaves the system JDK and OS packages to
+the host. Current public SDK commits lack Android metadata. Use an
+installed candidate until delivery includes the descriptor.
+
+The Linux cache defaults to `$XDG_CACHE_HOME/nucleus/android` or
+`~/.cache/nucleus/android`. Its `sdks` directory holds SDK versions.
+Tool entries depend on the selected archive pins. The Swift Android
+bundle also depends on the NDK location it links to. Builds discover
+these paths automatically without changing shell startup files or
+installing system packages. Explicit local inputs remain available.
+
+- Set `NUCLEUS_ANDROID_SDKS` to override the SDK root with an absolute path.
   For an SDK commit carrying the [Android descriptor](swift-sdk-distribution.md#publication-contract),
   resolve SwiftPM dependencies into the default `.build/checkouts` directory.
   Run `nucleus sdk install --platform android --archive NucleusAndroid-arm64-v8a.zip`.
   The CLI needs Git and a local ZIP. It reads the locked commit even when
   the working tree differs. Each version has an `installation.json` receipt
   binding the revision and manifest digest. Reinstalling checks the existing
-  version. A conflict leaves it intact. Published versions lack the descriptor.
+  version. A conflict leaves it intact.
 - Set `NUCLEUS_SWIFT_SDKS` to the directory containing
   `swift-6.4.4-RELEASE_android.artifactbundle`. Set `ANDROID_NDK_ROOT`,
   `ANDROID_HOME` and `JAVA_HOME` to absolute tool roots. Use Swift 6.4.4,
@@ -158,7 +187,7 @@ before building and uses that serial for every subsequent operation.
 Every run checks presentation and exits with the app running. JSON adds
 `serial`, `pid`, `presented` and the optional `capture` path. Capture
 writes the focused display after confirmation. An animation can advance
-between presentation and capture. Doctor, logs, managed emulator commands,
+between presentation and capture. Logs, managed emulator commands,
 standalone screenshots and profiling remain planned.
 
 | Command | Observable result |

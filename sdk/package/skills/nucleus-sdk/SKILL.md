@@ -112,8 +112,13 @@ let package = Package(
 
 ## An app
 
-Android builds currently require a separately installed SDK candidate
-and the development CLI. For a candidate carrying `NucleusAndroid.json`,
+Android builds currently require an SDK candidate and the development CLI.
+From a locked Swift package on Linux x86_64, run
+`nucleus doctor --platform android --json` to inspect prerequisites.
+With consent, add `--yes` to install verified tools in the user cache.
+Supply JDK 17 and host libraries separately. Use `--device SERIAL` to
+check a selected Android 17 arm64 target. For a local ZIP whose SDK
+commit carries `NucleusAndroid.json`,
 resolve SwiftPM dependencies, set `NUCLEUS_ANDROID_SDKS` to an absolute
 installation root and use `nucleus sdk install --platform android --archive FILE`
 with the matching ZIP. The CLI reads the descriptor from the pinned

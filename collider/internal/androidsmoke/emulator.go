@@ -20,7 +20,7 @@ import (
 const imageDir = "system-images/android-37.2/google_apis"
 
 var tools = []androiddevice.Tool{
-	{Path: "platform-tools_r37.0.0-linux.zip", SHA256: "198ae156ab285fa555987219af237b31102fefe8b9d2bc274708a8d4f2865a07", Dir: ""},
+	androiddevice.PlatformTools(),
 	{Path: "emulator-linux_x64-16970787.zip", SHA256: "a4405349d8a9c52136ab7861e5331dc40e85574bd91cb8889a298a2ff4c52e26", Dir: ""},
 	{Path: "sys-img/google_apis/x86_64-37.2_r08.zip", SHA256: "a32a005a723d11a22994b3593650eae23d3faaa6040a6ae57d037b523a2f725a", Dir: imageDir},
 }

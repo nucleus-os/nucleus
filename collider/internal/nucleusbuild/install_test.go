@@ -12,6 +12,7 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/androidapp"
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
+	"github.com/nucleus-os/nucleus/collider/internal/cache"
 )
 
 func TestReleaseInstallation(t *testing.T) {
@@ -84,6 +85,26 @@ func TestReleaseInstallation(t *testing.T) {
 	lock := []byte(fmt.Sprintf(`{"pins":[{"identity":"nucleus-sdk","kind":"remoteSourceControl","location":"%s","state":{"version":"%s","revision":"%s"}}]}`, source, pin.Version, pin.Revision))
 	write(filepath.Join(project, "Package.resolved"), lock)
 	write(metadata, []byte("untrusted working tree"))
+	t.Run("missing checkout", func(t *testing.T) {
+		t.Setenv("GIT_ALLOW_PROTOCOL", "file")
+		t.Setenv("GIT_CONFIG_COUNT", "1")
+		t.Setenv("GIT_CONFIG_KEY_0", "url."+filepath.ToSlash(checkout)+".insteadOf")
+		t.Setenv("GIT_CONFIG_VALUE_0", source)
+		store := cache.At(t.TempDir())
+		clean := t.TempDir()
+		if _, err := ReleaseDescriptor(t.Context(), clean, pin, nil); err == nil {
+			t.Fatal("local install fetched without permission")
+		}
+		got, err := ReleaseDescriptor(t.Context(), clean, pin, &store)
+		if err != nil || !bytes.Equal(got, desc) {
+			t.Fatalf("fetch descriptor: %s %v", got, err)
+		}
+		t.Setenv("GIT_ALLOW_PROTOCOL", "")
+		got, err = ReleaseDescriptor(t.Context(), clean, pin, &store)
+		if err != nil || !bytes.Equal(got, desc) {
+			t.Fatalf("reuse descriptor: %s %v", got, err)
+		}
+	})
 	for i := 0; i < 2; i++ {
 		sdk, err := InstallArchive(t.Context(), project, store, asset)
 		if err != nil {

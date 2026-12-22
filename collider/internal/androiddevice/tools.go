@@ -14,6 +14,11 @@ import (
 // Tool pins an Android repository ZIP and its destination under the SDK.
 type Tool struct{ Path, SHA256, Dir string }
 
+// PlatformTools pins the Linux ADB distribution used by the emulator and CLI.
+func PlatformTools() Tool {
+	return Tool{Path: "platform-tools_r37.0.0-linux.zip", SHA256: "198ae156ab285fa555987219af237b31102fefe8b9d2bc274708a8d4f2865a07", Dir: ""}
+}
+
 // WithSDK assembles a temporary SDK from verified archive leases. The caller
 // selects the extracted cache and supplies the digest-checking download operation.
 // All links disappear before the corresponding cache leases are released.

@@ -65,6 +65,17 @@ To inspect the installation, export the tar with
 Extract it into an empty directory for `NUCLEUS_ANDROID_SDKS`.
 The synthetic version and all-zero revision match only the fixture.
 
+For [tool provisioning](../../distribution/nucleus-command-line-tool-plan.md#android-application-workflow),
+use a private cache and the exported candidate with the Beacon fixture.
+Keep a JDK 17 available and omit the host Swift and Android tools from
+discovery. Confirm inspection reports missing dependencies without
+installing them. Allow network access for `nucleus doctor --platform
+android --yes`. Repeat the command with networking disabled, then build
+Beacon offline with a fresh home and only the managed cache, application,
+candidate and host prerequisites available. The Linux x86_64 check
+produced a signed APK. Repeat against a published SDK without preinstalling
+the candidate when delivery carries the Android descriptor.
+
 Run `collider test android-cli-emulator.linux-x86_64` for standalone
 launch. Build Beacon offline, edit its asset twice and inspect all three
 signed APKs. Keep one private signing key for the run. Discover the

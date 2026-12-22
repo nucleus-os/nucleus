@@ -26,12 +26,17 @@ const Section = "downloads"
 // fetching it on a miss. The caller reads it at the lease's path and
 // releases the lease when done.
 func Fetch(ctx context.Context, url, sum string) (cache.Lease, error) {
-	if decoded, err := hex.DecodeString(sum); err != nil || len(decoded) != sha256.Size {
-		return cache.Lease{}, fmt.Errorf("invalid pinned SHA-256 %q", sum)
-	}
 	store, err := cache.Open(Section)
 	if err != nil {
 		return cache.Lease{}, err
+	}
+	return FetchIn(ctx, store, url, sum)
+}
+
+// FetchIn verifies a pinned download in the caller's content store.
+func FetchIn(ctx context.Context, store cache.Store, url, sum string) (cache.Lease, error) {
+	if decoded, err := hex.DecodeString(sum); err != nil || len(decoded) != sha256.Size {
+		return cache.Lease{}, fmt.Errorf("invalid pinned SHA-256 %q", sum)
 	}
 	return store.Use(ctx, sum,
 		func(path string) bool { return verify(path, sum) == nil },
@@ -40,12 +45,21 @@ func Fetch(ctx context.Context, url, sum string) (cache.Lease, error) {
 
 // Download stages a verified copy of a pinned file at destination.
 func Download(ctx context.Context, url, sum, destination string) error {
-	lease, err := Fetch(ctx, url, sum)
+	store, err := cache.Open(Section)
+	if err != nil {
+		return err
+	}
+	return DownloadIn(ctx, store, url, sum, destination)
+}
+
+// DownloadIn stages a verified copy using a caller-selected download cache.
+func DownloadIn(ctx context.Context, store cache.Store, url, sum, dest string) error {
+	lease, err := FetchIn(ctx, store, url, sum)
 	if err != nil {
 		return err
 	}
 	defer lease.Release()
-	return copyVerified(lease.Path, sum, destination)
+	return copyVerified(lease.Path, sum, dest)
 }
 
 func verify(path, sum string) error {

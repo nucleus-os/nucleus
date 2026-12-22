@@ -126,6 +126,7 @@ func Resolve(project, root string) (SDK, error) {
 }
 
 var requiredSupport = []string{
+	"tools.json",
 	"default/AndroidManifest.xml", "default/kotlin/dev/nucleus/launcher/NucleusActivity.kt",
 	"gradle/app/build.gradle.kts", "gradle/settings.gradle.kts", "gradle/gradle/libs.versions.toml",
 	"gradle/gradle/verification-metadata.xml", "gradle/gradle.properties",

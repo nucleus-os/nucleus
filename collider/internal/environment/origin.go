@@ -3,18 +3,16 @@ package environment
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/acquire"
-	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/toolarchive"
 )
 
 // Origin is where one tree of the environment comes from: what the checkout
@@ -114,18 +112,6 @@ func packages(name, tree string) Origin {
 	}
 }
 
-// upstream is one archive the toolchain inputs pin: upstream's own build,
-// named by address and digest, and where its one directory's contents go
-// in the tree they make. Files are written beside those contents: what
-// upstream's installer generates when it unpacks the archive, such as the
-// description an Android SDK component is found by.
-type upstream struct {
-	URL    string            `json:"url"`
-	SHA256 string            `json:"sha256"`
-	Path   string            `json:"path"`
-	Files  map[string]string `json:"files"`
-}
-
 // archives unpacks pinned upstream archives as a tree of their own, which
 // a root mounts at one path. Each of inputs names an entry of the toolchain
 // inputs. The tree is each archive's one directory at the path its entry
@@ -133,7 +119,7 @@ type upstream struct {
 // file in it. Its pins are the archives' digests, their places and those
 // files.
 func archives(name, holds string, inputs ...string) Origin {
-	read := func(workspace string) ([]upstream, error) {
+	read := func(workspace string) ([]toolarchive.Pin, error) {
 		data, err := os.ReadFile(filepath.Join(workspace, role.ToolchainInputs))
 		if err != nil {
 			return nil, err
@@ -142,9 +128,9 @@ func archives(name, holds string, inputs ...string) Origin {
 		if err := json.Unmarshal(data, &entries); err != nil {
 			return nil, fmt.Errorf("read %s: %w", role.ToolchainInputs, err)
 		}
-		var archives []upstream
+		var archives []toolarchive.Pin
 		for _, input := range inputs {
-			var entry upstream
+			var entry toolarchive.Pin
 			if raw, ok := entries[input]; ok {
 				if err := json.Unmarshal(raw, &entry); err != nil {
 					return nil, fmt.Errorf("read %s: %s: %w", role.ToolchainInputs, input, err)
@@ -194,45 +180,10 @@ func archives(name, holds string, inputs ...string) Origin {
 					return fmt.Errorf("acquire %s: %w", inputs[index], err)
 				}
 				unpacked := filepath.Join(filepath.Dir(root), fmt.Sprintf("unpacked-%d", index))
-				if strings.HasSuffix(entry.URL, ".zip") {
-					err = archive.Unzip(fetched.Path, unpacked)
-				} else {
-					err = archive.Extract(fetched.Path, unpacked)
-				}
+				err = entry.Place(inputs[index], fetched.Path, unpacked, root)
 				fetched.Release()
 				if err != nil {
-					return fmt.Errorf("unpack %s: %w", inputs[index], err)
-				}
-				// An upstream archive holds one directory named for its release.
-				entries, err := os.ReadDir(unpacked)
-				if err != nil {
 					return err
-				}
-				if len(entries) != 1 || !entries[0].IsDir() {
-					return fmt.Errorf("the %s archive holds %d entries, not its one directory", inputs[index], len(entries))
-				}
-				destination := filepath.Join(root, entry.Path)
-				if err := os.MkdirAll(filepath.Dir(destination), 0755); err != nil {
-					return err
-				}
-				if err := os.Rename(filepath.Join(unpacked, entries[0].Name()), destination); err != nil {
-					return fmt.Errorf("place %s: %w", inputs[index], err)
-				}
-				for _, file := range slices.Sorted(maps.Keys(entry.Files)) {
-					path := filepath.Join(destination, file)
-					if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-						return err
-					}
-					// A file the archive holds is upstream's, and a
-					// declaration never replaces it.
-					generated, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
-					if err != nil {
-						return fmt.Errorf("write %s into %s: %w", file, inputs[index], err)
-					}
-					_, err = generated.WriteString(entry.Files[file])
-					if err := errors.Join(err, generated.Close()); err != nil {
-						return fmt.Errorf("write %s into %s: %w", file, inputs[index], err)
-					}
 				}
 			}
 			if _, err := os.Stat(filepath.Join(root, holds)); err != nil {

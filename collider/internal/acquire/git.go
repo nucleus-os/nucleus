@@ -26,15 +26,26 @@ var commitPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
 // account cache; a commit hash names its whole tree, so the fetched objects
 // are their own verification.
 func ExportCommit(ctx context.Context, remote, commit, destination string) error {
-	if !commitPattern.MatchString(commit) {
-		return fmt.Errorf("invalid pinned commit %q for %s", commit, remote)
-	}
 	store, err := cache.Open("git")
 	if err != nil {
 		return err
 	}
+	lease, err := FetchCommit(ctx, store, remote, commit)
+	if err != nil {
+		return err
+	}
+	defer lease.Release()
+	return export(ctx, lease.Path, commit, destination)
+}
+
+// FetchCommit leases the bare repository containing the pinned commit in
+// the caller's store. It never resolves a branch or tag in place of a pin.
+func FetchCommit(ctx context.Context, store cache.Store, remote, commit string) (cache.Lease, error) {
+	if !commitPattern.MatchString(commit) {
+		return cache.Lease{}, fmt.Errorf("invalid pinned commit %q for %s", commit, remote)
+	}
 	name := sha256.Sum256([]byte(remote))
-	lease, err := store.Use(ctx, hex.EncodeToString(name[:12])+"-"+commit,
+	return store.Use(ctx, hex.EncodeToString(name[:12])+"-"+commit,
 		func(repository string) bool {
 			_, err := git(ctx, repository, "cat-file", "-e", commit+"^{commit}")
 			return err == nil
@@ -51,11 +62,6 @@ func ExportCommit(ctx context.Context, remote, commit, destination string) error
 			}
 			return nil
 		})
-	if err != nil {
-		return err
-	}
-	defer lease.Release()
-	return export(ctx, lease.Path, commit, destination)
 }
 
 // tar is the program that unpacks an archive. Git's shell on Windows finds

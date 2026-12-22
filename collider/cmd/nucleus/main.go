@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"slices"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/androiddevice"
 	"github.com/nucleus-os/nucleus/collider/internal/nucleusbuild"
+	"github.com/nucleus-os/nucleus/collider/internal/nucleusdoctor"
 	"github.com/nucleus-os/nucleus/collider/internal/nucleusrun"
 )
 
@@ -23,6 +25,9 @@ func main() {
 	if err := execute(os.Args[1:]); err != nil {
 		if err == flag.ErrHelp {
 			return
+		}
+		if err == reported {
+			os.Exit(1)
 		}
 		if slices.Contains(os.Args[1:], "--json") {
 			json.NewEncoder(os.Stdout).Encode(map[string]string{"error": err.Error()})
@@ -34,6 +39,7 @@ func main() {
 }
 
 const usage = `Usage:
+  nucleus doctor --platform android [--device SERIAL] [--yes] [--json]
   nucleus devices [--json]
   nucleus sdk install --platform android --archive FILE [--json]
   nucleus build --platform android [--json]
@@ -168,6 +174,8 @@ func installSDK(ctx context.Context, args []string) error {
 	return nil
 }
 
+var reported = fmt.Errorf("diagnostics reported")
+
 func execute(args []string) error {
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
 		fmt.Println(usage)
@@ -175,21 +183,35 @@ func execute(args []string) error {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
+	root, err := nucleusdoctor.Root()
+	if err != nil {
+		return err
+	}
+	if os.Getenv("NUCLEUS_ANDROID_SDKS") == "" {
+		if err := os.Setenv("NUCLEUS_ANDROID_SDKS", filepath.Join(root, "sdks")); err != nil {
+			return err
+		}
+	}
 	if len(args) >= 2 && args[0] == "sdk" && args[1] == "install" {
 		return installSDK(ctx, args[2:])
 	}
-	if len(args) == 0 || !slices.Contains([]string{"build", "run", "devices"}, args[0]) {
+	if len(args) == 0 || !slices.Contains([]string{"build", "run", "devices", "doctor"}, args[0]) {
 		return fmt.Errorf("%s", usage)
 	}
 	command := args[0]
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	var platform, serial, capture string
-	var check bool
+	var check, yes bool
+	if command == "doctor" {
+		flags.BoolVar(&yes, "yes", false, "install verified dependencies in the Nucleus cache")
+	}
 	if command != "devices" {
 		flags.StringVar(&platform, "platform", "", "target platform (android)")
 	}
-	if command == "run" {
+	if command == "run" || command == "doctor" {
 		flags.StringVar(&serial, "device", "", "exact ADB serial")
+	}
+	if command == "run" {
 		flags.StringVar(&capture, "capture", "", "write a focused PNG after presentation")
 		flags.BoolVar(&check, "check", true, "verify first presentation (always enabled)")
 	}
@@ -204,11 +226,55 @@ func execute(args []string) error {
 		return fmt.Errorf("%s", usage)
 	}
 	if command == "devices" {
-		return devices(ctx, *machine)
+		// Discovery outside a project needs only adb. Use a provisioned
+		// Android SDK if no system adb is available.
+		if _, err := exec.LookPath(adb()); err == nil {
+			return devices(ctx, *machine)
+		}
 	}
 	project, err := os.Getwd()
 	if err != nil {
 		return err
+	}
+	report := nucleusdoctor.Inspect(ctx, project, root, os.Getenv("NUCLEUS_ANDROID_SDKS"), yes)
+	for name, value := range report.Environment {
+		if err := os.Setenv(name, value); err != nil {
+			return err
+		}
+	}
+	if command == "devices" {
+		return devices(ctx, *machine)
+	}
+	if command == "doctor" {
+		if serial != "" {
+			check := nucleusdoctor.Check{Name: "device", Path: serial}
+			list, err := inspect(ctx, serial)
+			if err == nil {
+				_, err = selectDevice(list, serial)
+			}
+			if err != nil {
+				check.Problem = err.Error()
+				report.Ready = false
+			}
+			report.Checks = append(report.Checks, check)
+		}
+		if *machine {
+			if err := json.NewEncoder(os.Stdout).Encode(report); err != nil {
+				return err
+			}
+		} else {
+			for _, item := range report.Checks {
+				message := item.Path
+				if item.Problem != "" {
+					message = item.Problem
+				}
+				fmt.Printf("%s\t%s\n", item.Name, message)
+			}
+		}
+		if !report.Ready {
+			return reported
+		}
+		return nil
 	}
 	var d androiddevice.Device
 	if command == "run" {

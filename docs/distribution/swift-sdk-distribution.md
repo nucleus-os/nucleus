@@ -141,7 +141,10 @@ has two outputs. The SDK commit carries `NucleusAndroid.json` at its root.
 The corresponding release carries `NucleusAndroid-arm64-v8a.zip`. Its
 single `NucleusAndroid-arm64-v8a/` directory contains `android-sdk.json`,
 `nucleus.aar` and the `arm64-v8a/` tree with the native SDK, Gradle
-integration, default activity and notices. The descriptor names the
+integration, default activity and notices. The manifest also covers
+`arm64-v8a/tools.json`, the Linux tool URLs, SHA-256 digests, installation
+paths and generated Android package metadata selected for that SDK.
+Gradle verification metadata pins the Maven repository. The descriptor names the
 asset in `asset`, its SHA-256 in `sha256` and the manifest SHA-256 in
 `manifestSHA256`. Both digests use lowercase hexadecimal.
 

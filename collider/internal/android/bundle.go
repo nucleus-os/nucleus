@@ -8,11 +8,13 @@ import (
 	"slices"
 
 	"github.com/nucleus-os/nucleus/collider/internal/androidapp"
+	"github.com/nucleus-os/nucleus/collider/internal/androiddevice"
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/swiftpmstage"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/nucleus-os/nucleus/collider/internal/toolarchive"
 )
 
 // Distribution creates version-independent Android release bytes. The
@@ -81,6 +83,23 @@ func Distribution() task.Task {
 				if err := swiftpmstage.CopyFile(source, filepath.Join(native, "notices", name+".txt"), 0644); err != nil {
 					return nil, err
 				}
+			}
+			pins, err := os.ReadFile(filepath.Join(env.Workspace, role.ToolchainInputs))
+			if err != nil {
+				return nil, err
+			}
+			var tools toolarchive.Android
+			if err := json.Unmarshal(pins, &tools); err != nil {
+				return nil, err
+			}
+			adb := androiddevice.PlatformTools()
+			tools.PlatformTools = toolarchive.Pin{URL: "https://dl.google.com/android/repository/" + adb.Path, SHA256: adb.SHA256, Path: "platform-tools"}
+			pins, err = json.MarshalIndent(tools, "", "  ")
+			if err != nil {
+				return nil, err
+			}
+			if err := os.WriteFile(filepath.Join(native, "tools.json"), pins, 0644); err != nil {
+				return nil, err
 			}
 			sums, err := androidapp.Artifacts(native, aar)
 			if err != nil {

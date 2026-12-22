@@ -9,8 +9,10 @@ import (
 	"path/filepath"
 	"regexp"
 
+	"github.com/nucleus-os/nucleus/collider/internal/acquire"
 	"github.com/nucleus-os/nucleus/collider/internal/androidapp"
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
+	"github.com/nucleus-os/nucleus/collider/internal/cache"
 )
 
 const receipt = "installation.json"
@@ -24,13 +26,34 @@ func InstallArchive(ctx context.Context, project, root, asset string) (SDK, erro
 	if err != nil {
 		return SDK{}, err
 	}
+	desc, err := ReleaseDescriptor(ctx, project, pin, nil)
+	if err != nil {
+		return SDK{}, err
+	}
+	return Install(root, pin, desc, asset)
+}
+
+// ReleaseDescriptor reads the locked SDK metadata. A non-nil Git store
+// permits fetching a missing commit when SwiftPM has no local checkout.
+func ReleaseDescriptor(ctx context.Context, project string, pin Pin, store *cache.Store) ([]byte, error) {
+	if !revision.MatchString(pin.Revision) {
+		return nil, fmt.Errorf("invalid SDK revision")
+	}
 	checkout := filepath.Join(project, ".build", "checkouts", "nucleus-sdk")
+	if store != nil && exec.CommandContext(ctx, "git", "--no-replace-objects", "-C", checkout, "cat-file", "-e", pin.Revision+"^{commit}").Run() != nil {
+		lease, err := acquire.FetchCommit(ctx, *store, source, pin.Revision)
+		if err != nil {
+			return nil, err
+		}
+		defer lease.Release()
+		checkout = lease.Path
+	}
 	cmd := exec.CommandContext(ctx, "git", "--no-replace-objects", "-C", checkout, "cat-file", "blob", pin.Revision+":"+androidapp.DescriptorName)
 	desc, err := cmd.Output()
 	if err != nil {
-		return SDK{}, fmt.Errorf("cannot read %s at %s, resolve SwiftPM dependencies and select a version with Android support: %w", androidapp.DescriptorName, pin.Revision, err)
+		return nil, fmt.Errorf("cannot read %s at %s, resolve SwiftPM dependencies and select a version with Android support: %w", androidapp.DescriptorName, pin.Revision, err)
 	}
-	return Install(root, pin, desc, asset)
+	return desc, nil
 }
 
 // Install verifies a ZIP against a descriptor supplied by a trusted SDK

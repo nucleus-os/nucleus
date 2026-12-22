@@ -1,6 +1,6 @@
 # Android SDK and samples plan
 
-Status: active. Phase 3 installs verified Android SDK archives and launches debug APKs.
+Status: active. Phase 3 provisions the Android toolchain and launches debug APKs.
 The emulator and Pixel passed. Published-tool qualification remains open. The
 published Swift SDK serves macOS and Linux today.
 
@@ -227,8 +227,14 @@ or Collider. The candidate uses a synthetic pin for qualification only.
 separates immutable archive bytes from the SwiftPM selection. Beacon
 installs the ZIP with the same verifier as the CLI. Local Git tests cover
 a modified checkout, conflicting revisions, artifact substitution and
-side-by-side versions. Next, provision the selected archive and toolchain
-through the CLI, distribute the executable and exercise a fresh consumer
+side-by-side versions.
+
+**Tool provisioning.** The [development CLI](nucleus-command-line-tool-plan.md#android-application-workflow)
+discovers local tools and installs missing dependencies with explicit
+consent. Beacon built offline with a fresh home directory, the installed
+candidate, managed Swift and Android tools, Gradle, the verified Maven
+repository and a host JDK 17. The Pixel passed device discovery. Next,
+distribute the executable and qualify the published SDK and CLI together
 before moving Cape Solis. Keep SDK publication an explicit operation.
 
 **Standalone launch.** The CLI discovers authorized Android 17 arm64
