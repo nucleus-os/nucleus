@@ -38,6 +38,10 @@ build against and move to another by changing the requirement. Its
 it breaks and what else changed. `from:` and `.upToNextMinor(from:)` would
 accept breaking versions.
 
+On macOS, delete `.build/out` after changing the version. An incremental build
+across SDK versions can fail to link with undefined symbols such as
+`enum case for GPUCore.LoadOp.clear`.
+
 Build and distribute the app with the runtime from the same resolved SDK.
 The package does not check the version of a separately installed runtime.
 
