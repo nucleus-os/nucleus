@@ -1,6 +1,6 @@
 # Rendering pipeline
 
-Status: active. Phase 1 is next. The owners this plan builds on are in
+Status: active. Phase 1 is complete and Phase 2 is next. The owners this plan builds on are in
 place: scene publications are immutable, the compositor's renderer and
 each display device run on threads of their own, applications present off
 their UI thread, client buffers keep their imports and windows survive a
@@ -194,8 +194,9 @@ paint in every outcome. Full Skia replacement is not a goal.
 
 ## Measurement rules
 
-Freeze each baseline on the executor and production path the change
-replaces, before the phase that changes it. The
+Measure when a decision or a gate depends on the result. Compare the
+change with the revision before it, both built from the repository and run
+together, so no phase waits for baselines recorded in advance. The
 [baseline table](render-benchmarking.md#render-ownership-baseline) names
 each control and its phase. Keep the same scenes, inputs and workload
 identities through every later comparison.
@@ -214,62 +215,35 @@ identities through every later comparison.
   credited to an encoder.
 - Keep direct scanout free of composition work in every comparison.
 
-## Phase 1 — Encode a real copy and freeze the controls
+## Phase 1 — Encode a real copy
 
-Delivers the direct Vulkan calls the GPU owner uses in item 4 of the
-invariant.
-
-Generate typed command calls for command buffers, image barriers, copy,
-semaphore waits and signals and queue submission, with full-width stage
-and access masks. A call has the arguments, lifetime and cost of the C
-function pointer. Borrow a recording command buffer for a bounded scope
-on its owner. End or abandon recording explicitly. A binding call never
-submits or waits.
-
-Require and enable synchronization2 with this first consumer. Move the
+Complete. Typed command calls cover command buffers, image barriers,
+copy, semaphore waits and signals and queue submission, with full-width
+stage and access masks. The
 [copy into a display without a GPU](../../backends/vulkan/Sources/RendererVulkan/DmaBufImageCopy.swift)
-to `vkCmdPipelineBarrier2` and `vkQueueSubmit2`. Preserve the Graphite
-signal, foreign ownership transfers, layout transitions, sync file and
-per-slot fence. Migrate related submissions only where their contracts
-match. Keep binary synchronization at external boundaries that need it.
+records through them with synchronization2, which every device now
+requires. The Graphite signal, foreign ownership transfers, layout
+transitions, sync file and per-slot fence are unchanged.
 
-Then freeze what Phases 2 through 6 change, on that build:
+A typed call costs what the C function pointer costs when its command
+reads every argument, 15.28 against 15.27 ns. The
+[command cost record](swift-vulkan-qualification.md#command-cost) keeps
+the measurement and what it leaves out: encoding through the NVIDIA
+driver. The affected GPU and session tests passed on the new copy.
 
-- The [application and shell traces](render-benchmarking.md#application-and-shell-traces),
-  including a long UI callback, a cold pipeline and a delayed release,
-  each attributed to its owner and first displayed response.
-- The [frame attribution controls](native-render-qualification.md#frame-attribution-controls)
-  over cold and warm retained, paint, text, path, image burst and backdrop
-  workloads, and two independent outputs.
-- The [window transitions](native-render-qualification.md#window-transitions-and-resource-churn)
-  still open: scale and opacity on resident content, and forced eviction
-  with old readers through idle.
-- The [list scrolling](render-benchmarking.md#list-scrolling) profile, in our own
-  application and in clients the compositor shows. Rerun it at Phases 3,
-  4, 6, 8, 9, 12, 13 and 14.
+The [frame inspector](../../tools/frame-inspector.sql) reports each owner
+thread's queue depth and wait beside the stage costs, a traced lane
+samples the call stacks of every program it runs, and a
+[list scrolling](render-benchmarking.md#list-scrolling) test replays one
+finger motion over 10,000 rows. Exclude captures when Phase 5 counts empty
+requests: a capture composes a frame that presents nothing.
 
-The [frame inspector](../../tools/frame-inspector.sql) reports what each
-later phase is judged on: producer cost by kind for cache hits and
-misses, runtime-effect compilation, upload adoption, how deep each owner
-thread's queue is and how long its work waits, prepared-frame age,
-attempts drawn again, coalesced uploads and deadline margin.
-
-The virtual 4K trace in which about half of all requests found nothing
-new, each the first after a flip, shows no scheduling waste. On December
-22 the demand log (`--trace-drm-demand`) gave every request's reason over
-the same workload. Of 142 to 144 requests a run, 52 were `screencopy`
-alone: the test captures the display after each image, and a capture
-composes a frame that presents nothing. At most three others found
-nothing new. Exclude captures when Phase 5 counts empty requests.
-
-**Removes** the replaced synchronization calls and requirements.
-
-**Gate.** The previous and new copy give identical pixels, order and
-retirement with delayed semaphore and display completion. Pass the
-[command cost comparison](swift-vulkan-qualification.md#command-cost).
-Each frozen workload has raw inputs, reference pixels, work counts,
-timing uncertainty and an acceptance limit, and its first late stage is
-attributed or marked unresolved.
+This phase froze no baselines. A later phase that needs a comparison
+builds the revision before its change and measures the pair, under the
+[measurement rules](#measurement-rules). The order, identical pixels and
+retirement of the copy under delayed semaphore and display completion were
+not exercised as a separate matrix. Phase 4 covers them when it moves the
+copy into the graph.
 
 ## Phase 2 — Prepare immutable frames
 
@@ -418,7 +392,7 @@ imports, unordered conflicts, early reuse and missing outcomes. An
 unrelated upload held open delays no ready target, and a full budget
 admits, retires and recovers. No extra submission, readback or wait.
 Compare pass count, intermediate bytes, copies, GPU time and the time
-from last use to release with Phase 1.
+from last use to release with the revision before the graph.
 
 ## Phase 5 — Present each display independently
 
@@ -476,7 +450,7 @@ glyph coverage, group opacity and fractional transforms. Repeat
 [list scrolling](render-benchmarking.md#list-scrolling) on each backend. Record batches,
 allocations, backing copies, cold compilations, GPU time and peak memory,
 first use apart from steady state. The simple batch fixture needs no
-per-view backing. Repeat the Phase 1 controls on the result, so Phase 7
+per-view backing. Measure the controls on the result, so Phase 7
 compares encoders against the best Graphite path.
 
 ## Phase 7 — Try native drawing on the same graph

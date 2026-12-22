@@ -3393,7 +3393,7 @@ Its shaders are assembled SPIR-V.
 **Command cost.** Swift and C encode the same stream through the same
 resolved function pointers. Swift writes C structures on the stack and
 calls the function types directly. These are hand-written calls, not
-the generated wrappers [rendering Phase 1](rendering-pipeline-plan.md#phase-1--encode-a-real-copy-and-freeze-the-controls)
+the generated wrappers [rendering Phase 1](rendering-pipeline-plan.md#phase-1--encode-a-real-copy)
 adds. A recording sink hashed every argument of both streams and the
 hashes matched for 1, 16 and 256 draws. Collider built the Swift with
 `-O` and the C with `-Os`.

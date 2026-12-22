@@ -71,23 +71,24 @@ timestamps or infer scanout latency from a callback.
 
 ## Render ownership baseline
 
-Freeze each workload on the synchronous Graphite renderer before the
-change it judges. The first three rows gated the [ownership transfer](#across-the-ownership-move).
-The rest name a phase of the [rendering pipeline](rendering-pipeline-plan.md).
-Freeze them on `ac1bd41a1`, the last build whose renderer shares the
+Each workload judges the change its row names. The first three rows gated the [ownership transfer](#across-the-ownership-move).
+They ran on `ac1bd41a1`, the last build whose renderer shares the
 desktop's thread. It draws, commits and answers through the same requests
-as the builds after it, so only the thread differs. Use the same inputs,
+as the builds after it, so only the thread differs. The rest name a phase
+of the [rendering pipeline](rendering-pipeline-plan.md), which measures them
+only when a decision depends on the result, against the revision before
+its change. Use the same inputs,
 rendering commands, clock policy and presentation path on both sides.
 
-| Control | Freeze before | Evidence on the current executor | Still required |
+| Control | Judges | Evidence on the current executor | Still required |
 | --- | --- | --- | --- |
 | [Window transitions](#physical-window-transition-control) | Ownership transfer | Physical open, disconnect, resize and replacement have output watches. Virtual KMS checks settled pixels and a held recording slot. One run on each side of the [request contract](#across-the-request-contract) and of the [ownership move](#across-the-ownership-move) costs the same. | Match changed pixels to the first two displayed responses, include scale and opacity on resident content, and force eviction with old readers through idle. |
 | [Input and Wayland response](#wayland-session-delivery) | Ownership transfer | The inspector joins native responses to flips. The native response pairs still have [unstable stage tails](#frame-inspector). One physical run on each side of the [ownership move](#across-the-ownership-move) costs the same, and the [driver stall](#driver-stall) measures both builds under rendering load. | Pair at least ten independent same-build trials on the physical display before judging a difference smaller than one run's spread. Preserve input, dispatch and presentation distributions, trace loss, drops, CPU and peak memory. Reject unstable allowances. |
 | [Sustained commits](native-render-qualification.md#sustained-full-image-commits-on-automatic-clocks) | Ownership transfer | Traced physical runs on automatic clocks attribute the misses to the upload at the lowest link speed. [Changed rows and GPU images](native-render-qualification.md#changed-rows-and-images-the-gpu-drew) miss none. Untraced runs on each side of the [ownership move](#across-the-ownership-move) miss the same. | Pair independent trials in matched clock states. |
-| [Application and shell](#application-and-shell-traces) | Rendering Phase 2 | Sparse tree controls bound visits. | Trace the Swift shell's own mutations, distinguish cold compilation, blocked UI and delayed release, and match pixels across the fixture matrix. |
-| [Frame attribution](native-render-qualification.md#frame-attribution-controls) | Rendering Phase 2 | Virtual controls distinguish producer, damage, acquire and overload. Physical traces separate transfer and drawing. | Replay cold and warm retained, paint, text, path, image burst and backdrop workloads. Track cache misses, queue depth and memory peaks. |
+| [Application and shell](#application-and-shell-traces) | Rendering Phases 2 through 6 | Sparse tree controls bound visits. | Trace the Swift shell's own mutations, distinguish cold compilation, blocked UI and delayed release, and match pixels across the fixture matrix. |
+| [Frame attribution](native-render-qualification.md#frame-attribution-controls) | Rendering Phases 2 through 6 | Virtual controls distinguish producer, damage, acquire and overload. Physical traces separate transfer and drawing. | Replay cold and warm retained, paint, text, path, image burst and backdrop workloads. Track cache misses, queue depth and memory peaks. |
 | [Display paths](../desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases) | Rendering Phases 11 and 12 | Composed and virtual retirement controls cover only part of the matrix. | Qualify client promotion on eligible hardware before Phase 11 and idle power before Phase 12. Keep unsupported configurations unmeasured. |
-| [List scrolling](#list-scrolling) | Rendering Phase 2 | None. The list fixture shows twelve fixed-height text rows, and the headless collection benchmark scrolls 10,000 empty rows to bound how many are built and measured, without drawing. | Build the fixture and record the whole profile. |
+| [List scrolling](#list-scrolling) | Rendering Phases 2 through 6 | The scrolling test replays a drag, fling, reversal and jump over 10,000 rows. Physical traces found the [accessibility cost](#list-scrolling) since removed. | Time the corrected list on the physical display, then a browser and a terminal. |
 
 Review each missing result against the [measurement rules](rendering-pipeline-plan.md#measurement-rules).
 Do not infer a passing baseline from a single clean run or substitute
@@ -207,7 +208,15 @@ the installed shell where applicable.
 
 Where does a scrolled frame spend its time, from the wheel or finger to
 the display? Scroll a list of 10,000 rows of text, icons and images in a
-window filling a 4K 120 Hz display. No result is recorded yet.
+window filling a 4K 120 Hz display.
+
+On December 22 the application drew one frame about every 100 ms on a
+4K 120 Hz display driven by an RTX 4090, while the compositor missed none.
+The accessibility tree described all 10,000 rows on every scrolled frame,
+before drawing. It now describes the rows around the viewport, after the
+frame. In a virtual session, which shows the work removed and not pacing,
+its share fell from 71 to 1.3 ms a frame. The corrected list has not been
+timed on the physical display.
 
 | Vary | Cases |
 | --- | --- |
