@@ -220,7 +220,8 @@ public struct Event: Sendable, Equatable {
     /// motion, scrolling, and magnify and rotate changes that arrive between
     /// two frames are delivered as one event carrying the newest sample, with
     /// the samples before it here, the way a web page reads
-    /// `getCoalescedEvents()`. A drawing view reads them to follow the whole
+    /// `getCoalescedEvents()`. A sample carries its own change; the event
+    /// carries the sum. A drawing view reads them to follow the whole
     /// stroke; everything else reads the event itself. Empty for discrete
     /// input and for motion that arrived alone.
     public var coalescedEvents: [Event] = []
@@ -338,7 +339,6 @@ public struct Event: Sendable, Equatable {
         var merged = next
         var sample = self
         sample.coalescedEvents = []
-        merged.coalescedEvents = coalescedEvents + [sample] + next.coalescedEvents
         switch type {
         case .pointerMoved, .pointerDragged, .touchMoved:
             guard activeButtons == next.activeButtons, pointerTool == next.pointerTool
@@ -347,19 +347,32 @@ public struct Event: Sendable, Equatable {
             guard scrollSource == next.scrollSource, scrollPhase == next.scrollPhase,
                 scrollMomentumPhase == next.scrollMomentumPhase
             else { return nil }
+            // This event sums the samples before it. Its own is what is left.
+            for earlier in coalescedEvents {
+                sample.scrollDeltaX -= earlier.scrollDeltaX
+                sample.scrollDeltaY -= earlier.scrollDeltaY
+                sample.scrollDetentsX -= earlier.scrollDetentsX
+                sample.scrollDetentsY -= earlier.scrollDetentsY
+            }
             merged.scrollDeltaX = scrollDeltaX + next.scrollDeltaX
             merged.scrollDeltaY = scrollDeltaY + next.scrollDeltaY
             merged.scrollDetentsX = scrollDetentsX + next.scrollDetentsX
             merged.scrollDetentsY = scrollDetentsY + next.scrollDetentsY
         case .magnify:
             guard scrollPhase == next.scrollPhase else { return nil }
+            for earlier in coalescedEvents {
+                sample.magnification =
+                    (1 + sample.magnification) / (1 + earlier.magnification) - 1
+            }
             merged.magnification = (1 + magnification) * (1 + next.magnification) - 1
         case .rotate:
             guard scrollPhase == next.scrollPhase else { return nil }
+            for earlier in coalescedEvents { sample.rotation -= earlier.rotation }
             merged.rotation = rotation + next.rotation
         default:
             return nil
         }
+        merged.coalescedEvents = coalescedEvents + [sample] + next.coalescedEvents
         return merged
     }
 }

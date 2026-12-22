@@ -270,6 +270,29 @@ import Testing
         #expect(scroll.interactionPhase == .idle)
     }
 
+    /// A frame that comes late hands the view a whole flick as one event.
+    @Test func aFlickMergedIntoOneEventFlingsAsFastAsItsSamples() throws {
+        let samples = [4.0, 10, 20, 24].enumerated().map { index, delta in
+            Event(
+                type: .scrollWheel, timestampNanoseconds: UInt64(index + 1) * 8_000_000,
+                scrollDeltaY: delta, scrollSource: .finger, scrollPhase: .changed)
+        }
+        let ended = Event(
+            type: .scrollWheel, timestampNanoseconds: 32_000_000, scrollSource: .finger,
+            scrollPhase: .ended)
+        let apart = makeScrollView(content: Size(width: 100, height: 20_000))
+        for sample in samples { _ = apart.handleEvent(sample) }
+        let merged = makeScrollView(content: Size(width: 100, height: 20_000))
+        _ = merged.handleEvent(
+            try samples.dropFirst().reduce(samples[0]) { try #require($0.coalescing($1)) })
+
+        #expect(merged.contentOffset == apart.contentOffset)
+        #expect(apart.scrollVelocity.y > 1_000)
+        #expect(abs(merged.scrollVelocity.y - apart.scrollVelocity.y) < 0.001)
+        _ = merged.handleEvent(ended)
+        #expect(merged.interactionPhase == .decelerating)
+    }
+
     @Test func aNewInteractionCancelsKineticScrolling() {
         let scroll = makeScrollView(content: Size(width: 100, height: 2_000))
         _ = scroll.handleEvent(

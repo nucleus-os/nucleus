@@ -460,9 +460,7 @@ open class ScrollView: View {
             y: contentOffset.y - before.y)
 
         if event.hasPreciseScrollingDeltas {
-            updateContinuousVelocity(
-                actualDelta,
-                timestampNanoseconds: event.timestampNanoseconds)
+            updateContinuousVelocity(of: event, distance: distance, moved: actualDelta)
         } else {
             scrollVelocity = .zero
             continuousTimestampNanoseconds = nil
@@ -534,6 +532,25 @@ open class ScrollView: View {
             to: timestampNanoseconds)
         dragTimestampNanoseconds = timestampNanoseconds
         return actualDelta == .zero ? .notHandled : .handled
+    }
+
+    /// Follow every sample `event` merged. A late frame can hold a whole
+    /// flick, whose speed is known only between its samples. An axis that
+    /// did not move, at its limit, has no speed.
+    private func updateContinuousVelocity(of event: Event, distance: Point, moved: Point) {
+        func moving(_ delta: Point) -> Point {
+            Point(x: moved.x == 0 ? 0 : delta.x, y: moved.y == 0 ? 0 : delta.y)
+        }
+        var remaining = distance
+        for sample in event.coalescedEvents {
+            let delta = sample.scrollDistance(lineHeight: lineScrollDistance)
+            remaining = Point(x: remaining.x - delta.x, y: remaining.y - delta.y)
+            updateContinuousVelocity(
+                moving(delta), timestampNanoseconds: sample.timestampNanoseconds)
+        }
+        updateContinuousVelocity(
+            event.coalescedEvents.isEmpty ? moved : moving(remaining),
+            timestampNanoseconds: event.timestampNanoseconds)
     }
 
     private func updateContinuousVelocity(

@@ -303,6 +303,9 @@ import Testing
         let merged = try #require(first.coalescing(second))
         #expect(merged.scrollDeltaX == 4 && merged.scrollDeltaY == 6)
         #expect(merged.coalescedEvents.count == 1)
+        let all = try #require(merged.coalescing(second))
+        #expect(all.scrollDeltaY == 10)
+        #expect(all.coalescedEvents.map(\.scrollDeltaY) == [2, 4], "a sample keeps its own change")
         let ended = Event(type: .scrollWheel, scrollSource: .finger, scrollPhase: .ended)
         #expect(first.coalescing(ended) == nil, "a phase ending is discrete")
     }
