@@ -1,3 +1,4 @@
+import CxxStdlib
 import FramePlanning
 import NucleusGraphics
 internal import NucleusRendering
@@ -151,7 +152,20 @@ import TextBackend
                 return (pixels, driver.producer.drainStats(), driver.producer.cachedTextureCount)
             }
 
+            // The warm-up knows every draw these make.
+            let warmup = try requireValue(
+                unsafe PipelineWarmup(context: context), "could not start the warm-up")
+            warmup.wait()
+            #expect(unsafe context.warmedPipelineCount() <= 256)
+            let compiledBefore = unsafe context.onDemandPipelineCount()
             let inPlace = try draw(padding: 0)
+            let compiled = unsafe context.onDemandPipelineCount() - compiledBefore
+            let labels = unsafe context.takeOnDemandPipelineLabels().map {
+                String(decoding: $0.map(UInt8.init(bitPattern:)), as: UTF8.self)
+            }
+            #expect(
+                compiled == 0,
+                "the frame compiled \(compiled):\n\(labels.joined(separator: "\n"))")
             let textured = try draw(padding: DirectPainting.maximumCommands)
             #expect(textured.work.paintInPlace == 0)
             #expect(textured.kept == 6)

@@ -27,6 +27,14 @@ package protocol FrameResourceResolver: AnyObject {
         let images: [UInt64: nucleus.skia.Image]
     }
 
+    /// A large painting's tiles, each with the painting's pixels it holds.
+    @safe struct Tiles {
+        let width: Int32
+        let height: Int32
+        var parts: [(tile: PaintProduction.Tile, image: nucleus.skia.Image)] = unsafe []
+    }
+
+    var tiles: [PlanTextureReference: Tiles] = [:]
     var textures: [PlanTextureReference: nucleus.skia.Image] = unsafe [:]
     var shadows: [UInt64: nucleus.skia.Image] = unsafe [:]
     var paintings: [PaintContentHandle: Painting] = [:]
@@ -89,19 +97,28 @@ package protocol FrameResourceResolver: AnyObject {
             if unsafe paintImages.values.contains(where: { unsafe $0.hasGainmap() }) {
                 imageDependencies.headroom = target.headroom
             }
-            let produced = unsafe producer.producePaintCommands(
+            let production = request.production(
+                content: content, scale: Float(target.fractionalScale))
+            let parts = unsafe producer.producePaintCommands(
                 recorder: recorder, outputID: target.outputId,
-                production: request.production(
-                    content: content, scale: Float(target.fractionalScale)),
+                production: production,
                 imageDependencies: imageDependencies,
-                range: paintRange(content),
+                range: paintRange(content), shown: request.shown,
                 resolveImage: { unsafe paintImages[$0] },
                 resolveEffect: resolvePaintEffect)
-            if let produced,
-                let image = unsafe producer.registry.resolve(.renderer(produced))
-            {
-                unsafe resources.textures[request.reference] = unsafe image
+            var tiles = unsafe FrameResources.Tiles(
+                width: production.width, height: production.height)
+            for part in parts {
+                guard let image = unsafe producer.registry.resolve(.renderer(part.handle)) else {
+                    continue
+                }
+                if let tile = part.tile {
+                    unsafe tiles.parts.append((tile, image))
+                } else {
+                    unsafe resources.textures[request.reference] = unsafe image
+                }
             }
+            if unsafe !tiles.parts.isEmpty { resources.tiles[request.reference] = tiles }
         }
         unsafe Self.resolveImports(
             composition.imports, resolver: resolver, into: &resources.textures)

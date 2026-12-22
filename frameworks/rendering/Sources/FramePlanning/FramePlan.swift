@@ -370,6 +370,27 @@ package struct FramePaintRequest: Sendable {
     package var layerID: UInt64
     package var reference: PlanTextureReference
     package var localDamage: PaintDamage?
+    /// The part of the painting the output shows, as fractions of its size;
+    /// nil for all of it.
+    package var shown: PlanRect?
+}
+
+extension TextureQuad {
+    /// The part of its painting that the quad shows on `output`, as fractions
+    /// of the painting's size. Nil for all of it, which a quad that names its
+    /// own source always takes.
+    func shownPainting(on output: RegionRect) -> PlanRect? {
+        let whole = unclippedPaintDestination ?? dst
+        guard src.w <= 0, src.h <= 0, whole.w > 0, whole.h > 0 else { return nil }
+        let left = max(dst.x, Float(output.x))
+        let top = max(dst.y, Float(output.y))
+        let right = min(dst.x + dst.w, Float(output.x) + Float(output.width))
+        let bottom = min(dst.y + dst.h, Float(output.y) + Float(output.height))
+        guard right > left, bottom > top else { return nil }
+        return PlanRect(
+            x: (left - whole.x) / whole.w, y: (top - whole.y) / whole.h,
+            w: (right - left) / whole.w, h: (bottom - top) / whole.h)
+    }
 }
 
 /// What a backdrop reads: every operation drawn before it and none after, in

@@ -30,7 +30,17 @@ package struct DirectPainting: Sendable, Equatable {
         var areas: [RenderRect] = []
         var textArea: Float = 0
         var staysInside = true
+        var saved = 0
         for command in commands {
+            // Without a clip between them, these change nothing: each draw
+            // carries its own transform. Left unbalanced, they would reach the
+            // views around the drawing.
+            if command.kind == .save { saved += 1; continue }
+            if command.kind == .restore {
+                saved -= 1
+                guard saved >= 0 else { return nil }
+                continue
+            }
             guard command.blend == .srcOver, command.shading == .color,
                 command.blurSigma == 0, command.saturation == 1
             else { return nil }
@@ -50,7 +60,7 @@ package struct DirectPainting: Sendable, Equatable {
             }
             areas.append(area)
         }
-        guard textArea <= Self.maximumTextArea else { return nil }
+        guard saved == 0, textArea <= Self.maximumTextArea else { return nil }
         self.staysInside = staysInside
         // Text fades as a whole, and its ink can leave its box.
         let hasText = commands.contains { $0.kind == .textLayout }

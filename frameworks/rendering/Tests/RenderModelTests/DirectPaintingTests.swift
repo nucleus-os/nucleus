@@ -47,6 +47,15 @@ import Testing
         #expect(try #require(Self.painting([moved])).staysInside == false)
     }
 
+    @Test func balancedStateChangesNothing() {
+        let save = PaintCommand(kind: .save)
+        let restore = PaintCommand(kind: .restore)
+        let plain = Self.rect(0, 0, 4, 4)
+        #expect(Self.painting([save, plain, restore])?.fadesByCommand == true)
+        #expect(Self.painting([save, plain]) == nil)
+        #expect(Self.painting([restore, plain, save]) == nil)
+    }
+
     @Test func costlyOrDependentCommandsKeepATexture() {
         let plain = Self.rect(0, 0, 4, 4)
         #expect(

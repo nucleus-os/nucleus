@@ -90,6 +90,8 @@ package struct FrameComposition: Sendable {
 
         var imports: [PlanTextureReference] = []
         var producers: [Producer] = []
+        /// Where each painting's producer is.
+        var painted: [PlanTextureReference: Int] = [:]
         var direct: Set<Int> = []
         var passes: [Pass] = started.isEmpty ? [] : [.clear(started)]
         var known: Set<Content> = []
@@ -118,13 +120,21 @@ package struct FrameComposition: Sendable {
                     continue
                 }
                 let reference = PlanTextureReference(role: quad.role, handle: handle)
-                guard known.insert(.texture(reference)).inserted else { continue }
+                let shown = quad.role == .paint ? quad.shownPainting(on: output) : nil
+                guard known.insert(.texture(reference)).inserted else {
+                    if let place = painted[reference], case .paint(var request) = producers[place] {
+                        request.shown = request.shown.flatMap { a in shown.map { a.union($0) } }
+                        producers[place] = .paint(request)
+                    }
+                    continue
+                }
                 if quad.role == .paint {
+                    painted[reference] = producers.count
                     producers.append(
                         .paint(
                             FramePaintRequest(
                                 layerID: quad.layerId, reference: reference,
-                                localDamage: quad.localPaintDamage)))
+                                localDamage: quad.localPaintDamage, shown: shown)))
                 } else {
                     imports.append(reference)
                 }
@@ -223,6 +233,16 @@ package struct FrameComposition: Sendable {
 extension Region {
     package var pixelCount: UInt64 {
         rectangles.reduce(0) { $0 + UInt64($1.width) * UInt64($1.height) }
+    }
+}
+
+extension PlanRect {
+    fileprivate func union(_ other: PlanRect) -> PlanRect {
+        let left = min(x, other.x)
+        let top = min(y, other.y)
+        return PlanRect(
+            x: left, y: top, w: max(x + w, other.x + other.w) - left,
+            h: max(y + h, other.y + other.h) - top)
     }
 }
 

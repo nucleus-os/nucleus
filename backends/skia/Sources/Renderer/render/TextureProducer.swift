@@ -39,6 +39,8 @@ struct PaintCacheKey: Hashable {
     var width: Int32
     var height: Int32
     var range: ContentRange = .standard
+    /// The painting's pixels the texture holds; nil for all of them.
+    var area: RegionRect?
 
     /// Whether `previous` holds this painting's pixels outside `damage`.
     /// Damage describes changes to the drawing since the paintings it names.
@@ -49,6 +51,7 @@ struct PaintCacheKey: Hashable {
             && damage.paintings.contains { $0.raw == previous.revision }
             && imageDependencies == previous.imageDependencies
             && width == previous.width && height == previous.height && range == previous.range
+            && area == previous.area
     }
 }
 
@@ -86,9 +89,9 @@ final class TextureProducer {
     private var handlesByKey: [PaintCacheKey: UInt64] = [:]
     private var keysByLayer: [UInt64: Set<PaintCacheKey>] = [:]
     private var failedKeys: Set<PaintCacheKey> = []
-    /// The outputs that show each layer through its texture. The last of them
-    /// to draw the layer's commands in place releases it.
-    private var outputsByLayer: [UInt64: Set<UInt64>] = [:]
+    /// The textures each output last drew of each layer. One that no output
+    /// draws any longer is released.
+    private var shownByLayer: [UInt64: [UInt64: Set<PaintCacheKey>]] = [:]
     // One registry reference per layer and output. Resizing replaces that
     // reference while another output may still need its own scale variant.
     private var shadowHandles: [ShadowDecoration: UInt64] = [:]
@@ -127,7 +130,7 @@ final class TextureProducer {
     }
 
     func evictPaint(layerId: UInt64) {
-        outputsByLayer[layerId] = nil
+        shownByLayer[layerId] = nil
         for key in keysByLayer.removeValue(forKey: layerId) ?? [] {
             if let handle = handlesByKey.removeValue(forKey: key) {
                 _ = registry.release(.renderer(handle))
@@ -140,8 +143,28 @@ final class TextureProducer {
     /// no texture of it.
     func drawsInPlace(layerId: UInt64, outputID: UInt64) {
         stats.paintInPlace += 1
-        guard outputsByLayer[layerId]?.remove(outputID) != nil else { return }
-        if outputsByLayer[layerId]?.isEmpty == true { evictPaint(layerId: layerId) }
+        guard shownByLayer[layerId]?.removeValue(forKey: outputID) != nil else { return }
+        releaseUnshown(layerId: layerId)
+    }
+
+    /// Release the layer's textures that no output draws.
+    private func releaseUnshown(layerId: UInt64) {
+        let shown = shownByLayer[layerId] ?? [:]
+        if shown.isEmpty { return evictPaint(layerId: layerId) }
+        release(
+            (keysByLayer[layerId] ?? []).filter { key in
+                !shown.values.contains { $0.contains(key) }
+            })
+    }
+
+    private func release(_ keys: some Sequence<PaintCacheKey>) {
+        for key in keys {
+            if let handle = handlesByKey.removeValue(forKey: key) {
+                _ = registry.release(.renderer(handle))
+            }
+            keysByLayer[key.layerId]?.remove(key)
+            unsubmittedKeys.remove(key)
+        }
     }
 
     /// `outputID` is gone, and samples nothing.
@@ -149,11 +172,9 @@ final class TextureProducer {
         for layer in shadowsByLayer.keys {
             removeShadow(layerId: layer, outputID: outputID)
         }
-        for layer in outputsByLayer.keys
-        where outputsByLayer[layer]?.remove(outputID) != nil
-            && outputsByLayer[layer]?.isEmpty == true
-        {
-            evictPaint(layerId: layer)
+        for layer in shownByLayer.keys
+        where shownByLayer[layer]?.removeValue(forKey: outputID) != nil {
+            releaseUnshown(layerId: layer)
         }
     }
 
@@ -202,11 +223,9 @@ final class TextureProducer {
 
     func noteInvalidate() { stats.invalidate += 1 }
 
-    /// Keep scale variants of one paint revision and its resolved dependencies.
+    /// Find or draw the texture of `key`.
     private func produce(
-        recorder: nucleus.skia.Recorder, layerId: UInt64, revision: UInt64,
-        imageDependencies: PaintImageDependencies = PaintImageDependencies(),
-        width: Int32, height: Int32, range: ContentRange,
+        recorder: nucleus.skia.Recorder, key: PaintCacheKey,
         damage: (raster: PlanRect, since: PaintDamage)?,
         draw: (nucleus.skia.Canvas, PlanRect?) -> Void
     ) -> UInt64? {
@@ -222,40 +241,56 @@ final class TextureProducer {
                 }
             }
         }
-        let key = PaintCacheKey(
-            layerId: layerId, revision: revision,
-            imageDependencies: imageDependencies,
-            width: width, height: height, range: range)
         if let existing = handlesByKey[key] {
             hit = true
             return existing
         }
         guard !failedKeys.contains(key) else { return nil }
 
-        let surface = unsafe recorder.makeOffscreenSurface(width, height, range.surfaceRange)
+        let layerId = key.layerId
+        let previous = damage.flatMap { damage in
+            keysByLayer[layerId]?.first { key.canPreservePixels(from: $0, damage: damage.since) }
+        }
+        let area =
+            key.area ?? RegionRect(x: 0, y: 0, width: key.width, height: key.height)
+        // The damage in the texture's own pixels.
+        let local = damage.map { damage in
+            let left = max(damage.raster.x - Float(area.x), 0)
+            let top = max(damage.raster.y - Float(area.y), 0)
+            let right = min(damage.raster.x + damage.raster.w - Float(area.x), Float(area.width))
+            let bottom = min(damage.raster.y + damage.raster.h - Float(area.y), Float(area.height))
+            return PlanRect(x: left, y: top, w: right - left, h: bottom - top)
+        }
+        if let previous, let local, local.w <= 0 || local.h <= 0,
+            let handle = handlesByKey.removeValue(forKey: previous)
+        {
+            // Nothing in this tile changed: its texture is the new painting's
+            // too.
+            hit = true
+            keysByLayer[layerId]?.remove(previous)
+            handlesByKey[key] = handle
+            keysByLayer[layerId]?.insert(key)
+            if unsubmittedKeys.remove(previous) != nil { unsubmittedKeys.insert(key) }
+            return handle
+        }
+
+        let surface = unsafe recorder.makeOffscreenSurface(
+            area.width, area.height, key.range.surfaceRange)
         guard unsafe surface.isValid() else {
             failedKeys.insert(key)
             return nil
         }
         let canvas = unsafe surface.getCanvas()
         let previousImage: nucleus.skia.Image? = {
-            guard let damage else { return nil }
-            let oldKey = keysByLayer[layerId]?.first {
-                key.canPreservePixels(from: $0, damage: damage.since)
-            }
-            guard let oldKey,
-                let oldHandle = handlesByKey[oldKey]
-            else {
-                return nil
-            }
+            guard let previous, let oldHandle = handlesByKey[previous] else { return nil }
             return unsafe registry.resolve(.renderer(oldHandle))
         }()
         let localized = unsafe Self.repaint(
             canvas: canvas,
             previousImage: previousImage,
-            damage: damage?.raster,
-            width: width,
-            height: height,
+            damage: local,
+            width: area.width,
+            height: area.height,
             draw: draw)
         if localized {
             stats.paintPartialRepaint += 1
@@ -269,38 +304,32 @@ final class TextureProducer {
             return nil
         }
 
-        // A revision replaces the layer's content, so every raster-size variant
-        // of an older revision is unreachable. Keep scale variants for the current
-        // revision, but release historical revisions before registering the new
-        // image. Without this, an animated/repainted shell retained one dedicated
-        // GPU image per commit until device-memory allocation failed.
-        let superseded = Self.supersededKeys(
-            in: keysByLayer[layerId, default: []], replacing: key)
-        for oldKey in superseded {
-            if let oldHandle = handlesByKey.removeValue(forKey: oldKey) {
-                _ = registry.release(.renderer(oldHandle))
-            }
-            keysByLayer[layerId]?.remove(oldKey)
-            failedKeys.remove(oldKey)
-        }
-        failedKeys = Set(
-            failedKeys.filter {
-                !($0.layerId == layerId
-                    && ($0.revision != revision
-                        || $0.imageDependencies != imageDependencies))
-            })
-
         let handle = registry.allocRendererHandle()
         unsafe registry.register(
             key: .renderer(handle), image: image,
-            width: width, height: height, contentRevision: revision)
+            width: area.width, height: area.height, contentRevision: key.revision)
         handlesByKey[key] = handle
         keysByLayer[layerId, default: []].insert(key)
         unsubmittedKeys.insert(key)
-        failedKeys.remove(key)
 
         stats.paintRepaint += 1
         return handle
+    }
+
+    /// `outputID` draws the layer through `keys`, the textures of one painting.
+    ///
+    /// A revision replaces the layer's content, so every texture of an older
+    /// one is unreachable, whatever its scale. Of this one, each output keeps
+    /// what it draws.
+    private func settle(_ keys: Set<PaintCacheKey>, layerId: UInt64, outputID: UInt64) {
+        guard let key = keys.first else { return }
+        release(Self.supersededKeys(in: keysByLayer[layerId, default: []], replacing: key))
+        failedKeys = failedKeys.filter {
+            $0.layerId != layerId
+                || ($0.revision == key.revision && $0.imageDependencies == key.imageDependencies)
+        }
+        shownByLayer[layerId, default: [:]][outputID] = keys
+        releaseUnshown(layerId: layerId)
     }
 
     /// Repaint a cache surface while preserving pixels outside `damage`.
@@ -349,16 +378,23 @@ final class TextureProducer {
         return true
     }
 
-    /// Encode a planned local visual on the current Graphite recorder.
+    /// A texture of a painting, or of the tile of it that it holds.
+    struct Part: Equatable {
+        let handle: UInt64
+        let tile: PaintProduction.Tile?
+    }
+
+    /// Encode a planned local visual on the current Graphite recorder: whole,
+    /// or the tiles of a large one that hold `shown`. Empty where nothing
+    /// could be drawn.
     func producePaintCommands(
         recorder: nucleus.skia.Recorder, outputID: UInt64,
         production: PaintProduction,
         imageDependencies: PaintImageDependencies = PaintImageDependencies(),
-        range: ContentRange,
+        range: ContentRange, shown: PlanRect? = nil,
         resolveImage: (UInt64) -> nucleus.skia.Image?,
         resolveEffect: (UInt64) -> nucleus.skia.RuntimeEffect?
-    ) -> UInt64? {
-        outputsByLayer[production.layerID, default: []].insert(outputID)
+    ) -> [Part] {
         let content = production.content
         let width = production.width
         let height = production.height
@@ -374,25 +410,45 @@ final class TextureProducer {
             ).map { (raster: $0, since: since) }
         }
 
-        return unsafe produce(
-            recorder: recorder, layerId: production.layerID, revision: production.revision,
-            imageDependencies: imageDependencies,
-            width: width, height: height, range: range,
-            damage: damage
-        ) { canvas, preservedDamage in
-            let commands =
-                preservedDamage.map { rect in
-                    content.commands(
-                        intersecting: RenderModel.RenderRect(
-                            x: (rect.x - 1) / sx, y: (rect.y - 1) / sy,
-                            w: (rect.w + 2) / sx, h: (rect.h + 2) / sy))
-                } ?? content.commands
-            if let headroom = imageDependencies.headroom { unsafe canvas.setHeadroom(headroom) }
-            unsafe PaintRasterizer.draw(
-                commands: commands, payload: content.payload, onto: canvas,
-                scaleX: sx, scaleY: sy,
-                resolveImage: resolveImage, resolveEffect: resolveEffect)
+        var keys: Set<PaintCacheKey> = []
+        var parts: [Part] = []
+        for tile in production.tiles(showing: shown)?.map(Optional.some) ?? [nil] {
+            let held = tile?.held
+            let key = PaintCacheKey(
+                layerId: production.layerID, revision: production.revision,
+                imageDependencies: imageDependencies, width: width, height: height, range: range,
+                area: held)
+            keys.insert(key)
+            let handle = unsafe produce(recorder: recorder, key: key, damage: damage) {
+                canvas, preservedDamage in
+                let x = Float(held?.x ?? 0)
+                let y = Float(held?.y ?? 0)
+                let drawn =
+                    preservedDamage
+                    ?? held.map {
+                        PlanRect(x: 0, y: 0, w: Float($0.width), h: Float($0.height))
+                    }
+                let commands =
+                    drawn.map { rect in
+                        content.commands(
+                            intersecting: RenderModel.RenderRect(
+                                x: (rect.x + x - 1) / sx, y: (rect.y + y - 1) / sy,
+                                w: (rect.w + 2) / sx, h: (rect.h + 2) / sy))
+                    } ?? content.commands
+                if held != nil {
+                    let place: [Float] = [1, 0, -x, 0, 1, -y, 0, 0, 1]
+                    unsafe canvas.concat(place.span)
+                }
+                if let headroom = imageDependencies.headroom { unsafe canvas.setHeadroom(headroom) }
+                unsafe PaintRasterizer.draw(
+                    commands: commands, payload: content.payload, onto: canvas,
+                    scaleX: sx, scaleY: sy,
+                    resolveImage: resolveImage, resolveEffect: resolveEffect)
+            }
+            if let handle { parts.append(Part(handle: handle, tile: tile)) }
         }
+        settle(keys, layerId: production.layerID, outputID: outputID)
+        return parts
     }
 
     static func rasterDamage(

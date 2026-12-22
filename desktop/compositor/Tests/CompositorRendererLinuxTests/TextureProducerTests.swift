@@ -254,9 +254,9 @@ import VulkanC
                 },
                 resolveEffect: { _ in nil })
             let firstPaint = try requireValue(
-                paintHandle, "initial paint rasterization failed")
+                paintHandle.first, "initial paint rasterization failed")
             let secondPaint = try requireValue(
-                paintHandle2, "cached paint lookup failed")
+                paintHandle2.first, "cached paint lookup failed")
             #expect(firstPaint == secondPaint)
             #expect(producer.drainStats().paintRepaint == 0)
 
@@ -275,7 +275,7 @@ import VulkanC
                         unsafe handle == 77 ? paintImage : nil
                     },
                     resolveEffect: { _ in nil })
-                #expect(painted != nil)
+                #expect(painted.count == 1)
                 let stats = producer.drainStats()
                 #expect(stats.paintPartialRepaint == preserved)
                 #expect(stats.paintFullRepaint == 1 - preserved)

@@ -130,6 +130,12 @@ struct RenderResult {
             if composition.direct.contains(index), case .textureQuad(let quad) = plan.ops[index] {
                 return unsafe paint(quad, onto: canvas, resources: resources)
             }
+            if case .textureQuad(let quad) = plan.ops[index], quad.role == .paint,
+                let handle = quad.texture,
+                let tiles = resources.tiles[PlanTextureReference(role: .paint, handle: handle)]
+            {
+                return unsafe draw(tiles, as: quad, onto: canvas)
+            }
             return unsafe composite(
                 op: plan.ops[index], onto: canvas,
                 resolveTexture: { unsafe resources.textures[$0] },
@@ -174,6 +180,51 @@ struct RenderResult {
             }
         }
         return (drawn, backdropDraws)
+    }
+
+    /// Draw a large painting's tiles where `quad` lies. Each fills whole pixels
+    /// up to its neighbors', so no seam shows, faded or between pixels.
+    static func draw(
+        _ tiles: FrameResources.Tiles, as quad: TextureQuad, onto canvas: nucleus.skia.Canvas
+    ) -> Int {
+        let whole = quad.unclippedPaintDestination ?? quad.dst
+        let sx = whole.w / Float(tiles.width)
+        let sy = whole.h / Float(tiles.height)
+        var paint = nucleus.skia.Paint()
+        paint.alpha = quad.alpha
+        paint.blend = blend(quad.blendMode)
+        unsafe canvas.save()
+        defer { unsafe canvas.restore() }
+        if quad.unclippedPaintDestination != nil {
+            unsafe canvas.clipRect(rectF(quad.dst), false)
+        }
+        if let mask = quad.maskRRect {
+            unsafe canvas.clipRRect(rectF(mask.rect), radii(mask), true)
+        }
+        for unsafe (tile, image) in unsafe tiles.parts {
+            // The painting's own edge keeps its antialiasing: only the sides
+            // that meet a neighbor are cut.
+            let area = tile.area
+            let left = area.x == 0 ? whole.x - 1 : whole.x + Float(area.x) * sx
+            let top = area.y == 0 ? whole.y - 1 : whole.y + Float(area.y) * sy
+            let right =
+                area.x + area.width == tiles.width
+                ? whole.x + whole.w + 1 : whole.x + Float(area.x + area.width) * sx
+            let bottom =
+                area.y + area.height == tiles.height
+                ? whole.y + whole.h + 1 : whole.y + Float(area.y + area.height) * sy
+            unsafe canvas.save()
+            unsafe canvas.clipRect(
+                rectF(PlanRect(x: left, y: top, w: right - left, h: bottom - top)), false)
+            unsafe canvas.drawImageRect(
+                image, nucleus.skia.RectF(),
+                rectF(
+                    PlanRect(
+                        x: whole.x + Float(tile.held.x) * sx, y: whole.y + Float(tile.held.y) * sy,
+                        w: Float(tile.held.width) * sx, h: Float(tile.held.height) * sy)), paint)
+            unsafe canvas.restore()
+        }
+        return 1
     }
 
     /// Draw the commands of the painting `quad` shows where the quad lies,

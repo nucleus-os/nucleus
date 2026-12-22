@@ -23,6 +23,53 @@ package struct PaintProduction {
         height = Self.pixelExtent(content.height * scale)
     }
 
+    /// A painting of more pixels than this is kept in tiles, so that showing or
+    /// changing a part of it costs that part.
+    package static let maximumWholePixels = 2048 * 2048
+    package static let tileSide: Int32 = 1024
+
+    /// One tile of a large painting, in the painting's pixels.
+    package struct Tile: Hashable, Sendable {
+        /// The pixels only this tile draws.
+        package let area: RegionRect
+        /// The pixels its texture holds: `area`, and the row or column of each
+        /// neighbor that filtering blends in at the seam.
+        package let held: RegionRect
+    }
+
+    /// The tiles that hold `shown`, a part of the painting as fractions of its
+    /// size; nil where one texture holds the painting whole.
+    package func tiles(showing shown: PlanRect?) -> [Tile]? {
+        guard let shown, Int(width) * Int(height) > Self.maximumWholePixels else { return nil }
+        func range(_ start: Float, _ length: Float, _ extent: Int32) -> ClosedRange<Int32> {
+            let last = (extent - 1) / Self.tileSide
+            // A pixel more on each side, for a painting between pixels.
+            let from = Double(start) * Double(extent) - 1
+            let to = Double(start + length) * Double(extent) + 1
+            let side = Double(Self.tileSide)
+            let first = Int32(min(max((from / side).rounded(.down), 0), Double(last)))
+            let end = Int32(min(max((to / side).rounded(.down), 0), Double(last)))
+            return first...max(first, end)
+        }
+        let bounds = RegionRect(x: 0, y: 0, width: width, height: height)
+        var tiles: [Tile] = []
+        for row in range(shown.y, shown.h, height) {
+            for column in range(shown.x, shown.w, width) {
+                let x = column * Self.tileSide
+                let y = row * Self.tileSide
+                let side = Self.tileSide
+                guard
+                    let area = RegionRect(x: x, y: y, width: side, height: side)
+                        .intersection(bounds),
+                    let held = RegionRect(x: x - 1, y: y - 1, width: side + 2, height: side + 2)
+                        .intersection(bounds)
+                else { continue }
+                tiles.append(Tile(area: area, held: held))
+            }
+        }
+        return tiles
+    }
+
     private static func pixelExtent(_ value: Float) -> Int32 {
         if !value.isFinite || value <= 1 { return 1 }
         let rounded = value.rounded(.up)
