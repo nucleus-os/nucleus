@@ -237,13 +237,13 @@ and use successive targets for elapsed time. `deadlineNanoseconds` is optional.
 Only use a deadline when the platform supplies one. A missing refresh interval
 can indicate variable refresh or missing feedback. Do not add a display timer.
 
-### GPUView, on Linux
+### GPUView
 
 Start here for content your app draws itself. Depend on the
 `NucleusGPUView` product, which includes `Nucleus` and `NucleusGPU`. It opens
 the window's device, prepares on a worker, reuses images, follows the view's
-size and asks for no frames while hidden or at rest. macOS does not have it
-yet, so use `ExternalImageView` there as described below.
+size and asks for no frames while hidden or at rest. The same view code runs
+on Linux and macOS. Only the shaders differ.
 
 ```swift
 import Foundation
@@ -281,11 +281,18 @@ final class DiscView: View {
   `continues: false` the view rests until `setNeedsDraw()` or a new size.
   `elapsed` is zero after a rest and is not clamped after a stall.
 - Declare every uniform slot with its byte count and every storage slot.
-- For soft edges or translucency, `#include "NucleusGPUView.slangh"` and
-  return `encodeGPUViewOutput(color, coverage)` from the last fragment
-  shader, with straight, linear color. The `NucleusShaders` plugin finds the
-  header. Without it, edges come out too light.
+  Metal ignores both.
+- `GPUViewShaders(directory:)` loads the `.spv` files the `NucleusShaders`
+  plugin makes on Linux, and `default.metallib` on macOS. Process the `.metal`
+  files as resources there. Give entry points the same names in both.
+- For soft edges or translucency, return `encodeGPUViewOutput(color, coverage)`
+  from the last fragment shader, with straight, linear color. Without it,
+  edges come out too light. In Slang, `#include "NucleusGPUView.slangh"`, which
+  the plugin finds. For Metal, copy `Shaders/NucleusGPUView.h` from the SDK
+  package beside your shaders and include it.
 - Watch `stateDidChange` for `.failed`, and call `retry()` to start over.
+  macOS stops a frame that holds the GPU for about a tenth of a second, which
+  arrives here as a failure.
 
 ### Linux
 

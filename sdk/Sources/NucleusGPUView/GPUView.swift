@@ -8,10 +8,6 @@
 
 internal import GPUViewLifecycle
 
-/// The device a `GPUView` draws with: the platform's own, so its features stay
-/// in reach.
-public typealias GPUViewDevice = VulkanDevice
-
 /// A size in backing pixels.
 public typealias GPUViewSize = ExternalImageView.PixelSize
 
@@ -30,8 +26,9 @@ public protocol GPUViewRenderer: ~Copyable {
 
     /// Record and submit one frame whose last pass draws `output`, a
     /// `.bgra8UnormSrgb` target. The window blends encoded, premultiplied
-    /// color. Pass translucent output through `encodeGPUViewOutput` from
-    /// `NucleusGPUView.slangh`. Opaque output needs no correction.
+    /// color. Pass translucent output through `encodeGPUViewOutput`, which the
+    /// SDK ships in `NucleusGPUView.slangh` for Slang and `NucleusGPUView.h`
+    /// for Metal. Opaque output needs no correction.
     mutating func draw(
         _ content: Content, targets: Targets, output: borrowing GPUTexture,
         device: inout GPUViewDevice) throws
@@ -75,7 +72,7 @@ public enum GPUViewState {
 /// Keep it as a child of the view that owns the content and handles its input.
 /// A hidden or resting view asks for no frames.
 public final class GPUView<Renderer: GPUViewRenderer & ~Copyable>: View, ~Sendable {
-    private typealias Lifecycle = GPUViewLifecycle<VulkanViewSession<Renderer>, DmaBufTarget>
+    private typealias Lifecycle = GPUViewLifecycle<DeviceViewSession<Renderer>, GPUViewTarget>
 
     private let viewport = ExternalImageView()
     private var lifecycle: Lifecycle!
@@ -93,9 +90,9 @@ public final class GPUView<Renderer: GPUViewRenderer & ~Copyable>: View, ~Sendab
             owner: self,
             host: { [weak viewport] in viewport?.gpuViewHost ?? .empty },
             prepare: { [weak viewport] target in
-                let prepared = try await prepareVulkanView(
+                let prepared = try await prepareGPUView(
                     target: target, shaders: shaders, prepare: prepare)
-                return VulkanViewSession(prepared, viewport: viewport)
+                return DeviceViewSession(prepared, viewport: viewport)
             })
     }
 

@@ -67,7 +67,7 @@ Products:
   The Linux `NucleusShaders` build plugin compiles annotated Slang entry
   points to SPIR-V. See the [SDK skill](skills/nucleus-sdk/SKILL.md#gpu-frames-in-a-window)
   for supported targets and buffer layouts.
-- `NucleusGPUView`, on Linux, adds `GPUView`: a view that shows what your
+- `NucleusGPUView` adds `GPUView`: a view that shows what your
   renderer draws and manages its device, images, resizing and frame requests.
   It includes `Nucleus` and `NucleusGPU`.
 - `NucleusFoundation` provides shared low-level utilities.

@@ -35,6 +35,7 @@ extension RenderCore {
         for releaseID in gpu.releaseResources(completedThrough: .max) {
             onSurfaceReleaseSync?(releaseID)
         }
+        serialCompletedAtReplacement = lastSubmittedSerial
 
         guard gpu.recreateGraphiteContext(),
             let driver = unsafe FrameDriver(

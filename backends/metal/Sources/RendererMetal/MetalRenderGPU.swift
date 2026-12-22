@@ -38,7 +38,16 @@ package struct MetalClientImage: @unchecked Sendable {
 
     /// Hand the texture back to its producer. Events only move forward, so a
     /// release that completes after a later one leaves the later value.
+    ///
+    /// A frame replaced before any composition can come back while its producer
+    /// is still drawing it. Releasing it then would let the producer's own
+    /// ready signal move the event back, so the release waits for that signal.
     package func release() {
+        guard event.signaledValue < readyValue else { return signalRelease() }
+        event.notify(.shared(), atValue: readyValue) { _, _ in signalRelease() }
+    }
+
+    private func signalRelease() {
         if event.signaledValue < releaseValue {
             event.signaledValue = releaseValue
         }

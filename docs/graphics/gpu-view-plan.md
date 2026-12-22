@@ -1,7 +1,7 @@
 # GPU view plan
 
-Status: active. Phases 1 and 2 are complete: Linux ships `NucleusGPUView`.
-[Phase 3](#phase-3--draw-on-macos) is next.
+Status: active. Linux and macOS are complete. `GPUView` is to work equally on
+every platform Nucleus supports, and [Windows](#phase-4--draw-on-windows) is next.
 
 ## Invariant
 
@@ -9,7 +9,7 @@ An application that draws its own content on the GPU supplies a renderer and
 the values each frame needs. The SDK owns everything between that renderer
 and the window: device selection, preparation off the UI actor, images and
 their release, resizing, frame demand and failure. The same view code
-compiles on Linux and macOS. A view at rest requests no frames.
+compiles on every platform. A view at rest requests no frames.
 
 `GPUView` is built on [ExternalImageView](nucleus-gpu-plan.md#phase-2--supply-vulkan-and-slang),
 which stays public for producers with their own device, such as a decoder.
@@ -164,7 +164,9 @@ Ship the correction, premultiplying after encoding and then decoding, as one
 documented function in both shader languages. The view cannot apply it
 without an extra pass over every pixel. Slang has it as `encodeGPUViewOutput`
 in [`NucleusGPUView.slangh`](../../sdk/package/Shaders/NucleusGPUView.slangh),
-which the SDK's shader plugin puts on the include path. Phase 3 adds Metal's.
+which the SDK's shader plugin puts on the include path. Metal has it in
+[`NucleusGPUView.h`](../../sdk/package/Shaders/NucleusGPUView.h). SwiftPM gives
+`.metal` files no include path into a dependency, so an application copies it.
 
 ## Out of scope
 
@@ -177,7 +179,6 @@ which the SDK's shader plugin puts on the include path. Phase 3 adds Metal's.
 - Closing a device without waiting. Dropping one still waits for its submitted
   frames, so a view that fails, closes or changes device on a busy GPU holds
   up the UI actor for that long.
-- Browser, Android and Windows views
 
 ## Phase 1 — Extract the lifecycle
 
@@ -203,14 +204,14 @@ holds no frame request.
 
 ## Phase 2 — Draw on Linux
 
-Complete. `VulkanViewSession` connects the lifecycle to `VulkanDevice` and the
-DMA-BUF path. `VulkanDevice` tells it whether a frame can begin without
+Complete. The view connects the lifecycle to `VulkanDevice` and the DMA-BUF
+path. `VulkanDevice` tells it whether a frame can begin without
 waiting, and whether the GPU has finished with an image. An image is free only
 once the host has returned it too.
 
 The [tests](../../desktop/compositor/Tests/CompositorRendererLinuxTests/GPUViewTests.swift)
 draw through the public interface and read pixels back from the window
-renderer's composition. `collider generate gpu-view-shaders` compiles their
+renderer's composition. `collider generate gpu-view-shaders` embeds their
 shaders. The SDK consumer's `GPUViewConsumer` builds a translucent, animated
 view against the packaged SDK, with its shaders compiled by the plugin.
 
@@ -222,19 +223,69 @@ The lane does not enable the layer for `VulkanDevice`.
 
 ## Phase 3 — Draw on macOS
 
-Connect `MetalDevice` and the shared event, with the same two queries. Run
-the same tests from the same source, with only the shaders differing.
+Complete. One session now serves every platform. A platform adds a file with
+its `GPUViewDevice`, how to open it, and a `GPUViewLoan` that lends an image to
+the window. macOS lends through a shared event, and hands over the image without
+its sRGB encoding because the window blends stored values.
+
+[`GPUViewChecks`](../../integration-tests/gpu-view/Support/GPUViewTestSupport/GPUViewChecks.swift)
+holds what every platform must do. The Linux suite and the macOS
+[suite](../../integration-tests/gpu/Tests/GPUViewportTests/GPUViewTests.swift)
+run all of it on their own window renderers. The SDK consumer builds the same
+view against both packages.
+
+The first macOS run found three faults outside the view, now fixed:
+
+- macOS stops a frame that holds the GPU too long, and its queue then signals
+  nothing. `MetalDevice` waited forever. Its waits now end, and `GPUView`
+  reports `failed` and recovers through `retry()`.
+- `MetalDevice` reported errors and GPU time only for frames that dispatched
+  compute.
+- After a Graphite context was replaced, an image retired before the next frame
+  stayed held. This affected every platform.
 
 **Gate.** The viewport suite passes on a Metal 4 Mac, and the lifecycle tests
-pass without platform conditions.
+pass without platform conditions. One run stopped a real frame: the view
+failed, then drew again after `retry()`. Hosted runners have no Apple GPU, so
+run `apple-gpu` suites on a Mac.
 
-## Phase 4 — Prove it outside
+## Phase 4 — Draw on Windows
 
-Replace the producer in the [SDK consumer](../../integration-tests/sdk-consumer)
-with a `GPUView` on both platforms. Move two independent applications onto it
-and compare their frames, idle work and frame times before and after. Teach
-it first in the [SDK skill](../../sdk/package/skills/nucleus-sdk/SKILL.md#gpu-frames-in-a-window),
-with `ExternalImageView` as the lower level.
+`D3D12Device` can already draw for an application, but the window has no way to
+show the result. Add an external image service to the Windows host for both
+[launch paths](graphics-backend-architecture-plan.md#phase-3--select-a-path-at-launch):
+a shared texture and fence on Direct3D 12, and the same handles imported on the
+Vulkan path. Add `NucleusGPU` and `NucleusGPUView` to the Windows SDK, and DXIL
+to the shader build.
+
+**Gate.** `GPUViewChecks` passes on both paths, under Proton where the GPU is
+needed.
+
+## Phase 5 — Draw on Android
+
+Build `GPUVulkan` for Android and lend images as hardware buffers with a sync
+fence. The device's minimum there is the Android renderer's, not desktop
+Vulkan 1.4. Pausing the application must release what the view holds.
+
+**Gate.** `GPUViewChecks` passes on a device, and again after the surface is
+replaced.
+
+## Phase 6 — Draw in the browser
+
+The Web has no public GPU device. This phase is the consumer that the
+[WebGPU review](nucleus-gpu-plan.md#webgpu-capability-review) asks for: a
+`RenderDevice` over the renderer's own WebGPU device, WGSL in the shader build,
+and textures shared directly because both sides use one device. The page may not
+block, so readiness queries must come from completion callbacks.
+
+**Gate.** `GPUViewChecks` passes in the supported browser, including recovery
+from a lost device.
+
+## Phase 7 — Prove it outside
+
+Move two independent applications onto `GPUView` and compare their frames, idle
+work and frame times before and after. Replace the remaining producer in the
+[SDK consumer](../../integration-tests/sdk-consumer).
 
 **Gate.** Both applications delete their own lifecycle code, draw matching
 frames and use no more time or idle work than before. Record any case that

@@ -1,12 +1,16 @@
 public import Foundation
-internal import GPUCore
+internal import NucleusGPU
 
 /// The compiled shaders a `GPUView`'s device loads, and the buffer slots they
 /// declare.
 public struct GPUViewShaders: Sendable {
     enum Source {
         case directory(URL)
+        #if os(macOS)
+        case metal(MetalDevice.ShaderSource)
+        #else
         case modules([String: [UInt32]])
+        #endif
     }
 
     let source: Source
@@ -14,26 +18,51 @@ public struct GPUViewShaders: Sendable {
     let storageBuffers: Set<Int>
 
     /// Shaders built into a resource directory, usually `Bundle.module`'s.
-    /// Linux reads each `.spv` file there as the module its name gives. The
-    /// view reads them while it prepares and reports a failure as its state.
+    /// Linux reads each `.spv` file there as the module its name gives, and
+    /// macOS reads `default.metallib`. The view reads them while it prepares
+    /// and reports a failure as its state.
     ///
-    /// `uniformBuffers` holds each uniform slot's byte count.
+    /// `uniformBuffers` holds each uniform slot's byte count. Metal needs
+    /// neither set of slots and ignores them.
     public init(
         directory: URL, uniformBuffers: [Int: Int] = [:], storageBuffers: Set<Int> = []
     ) {
-        source = .directory(directory)
+        self.init(
+            .directory(directory), uniformBuffers: uniformBuffers, storageBuffers: storageBuffers)
+    }
+
+    private init(_ source: Source, uniformBuffers: [Int: Int], storageBuffers: Set<Int>) {
+        self.source = source
         self.uniformBuffers = uniformBuffers
         self.storageBuffers = storageBuffers
     }
 
+    #if os(macOS)
+    /// A Metal library on disk, or Metal source to compile while the view
+    /// prepares.
+    public init(_ source: MetalDevice.ShaderSource) {
+        self.init(.metal(source), uniformBuffers: [:], storageBuffers: [])
+    }
+
+    func load() throws -> MetalDevice.ShaderSource {
+        switch source {
+        case .metal(let source): return source
+        case .directory(let directory):
+            let library = directory.appending(path: "default.metallib")
+            guard FileManager.default.fileExists(atPath: library.path) else {
+                throw GPUError.shaderLibrary("No default.metallib in \(directory.path)")
+            }
+            return .library(library)
+        }
+    }
+    #else
     /// SPIR-V modules already in memory, by entry name.
     public init(
         modules: [String: [UInt32]], uniformBuffers: [Int: Int] = [:],
         storageBuffers: Set<Int> = []
     ) {
-        source = .modules(modules)
-        self.uniformBuffers = uniformBuffers
-        self.storageBuffers = storageBuffers
+        self.init(
+            .modules(modules), uniformBuffers: uniformBuffers, storageBuffers: storageBuffers)
     }
 
     /// Read the modules. This blocks on the file system.
@@ -61,4 +90,5 @@ public struct GPUViewShaders: Sendable {
             return modules
         }
     }
+    #endif
 }

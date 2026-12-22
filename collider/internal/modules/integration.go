@@ -4,7 +4,8 @@ import . "github.com/nucleus-os/nucleus/collider/internal/framework"
 
 var integrationModules = []Module{
 	{Name: "ListPresentationFixture", Domain: "validation", Kind: Executable, Client: true, Path: "integration-tests/list-presentation", Imports: Imports("Nucleus"), Cxx: true, Platforms: []Platform{Linux}},
-	{Name: "GPUViewportTests", Domain: "validation", Kind: TestSuite, Path: "integration-tests/gpu/Tests/GPUViewportTests", Imports: Imports("NucleusGPU", "NucleusGraphics", "NucleusRendering", "RenderModel", "Renderer", "RendererMetal", "RendererMetalTestSupport", "NucleusMetal", "MacPresentation"), Cxx: true, Platforms: []Platform{MacOS}},
+	{Name: "GPUViewTestSupport", Domain: "validation", Kind: Library, Path: "integration-tests/gpu-view/Support/GPUViewTestSupport", Imports: Imports("NucleusGPUView", "NucleusGraphics", "NucleusUI", "RenderModel"), Upcoming: []string{"InternalImportsByDefault"}, Cxx: true},
+	{Name: "GPUViewportTests", Domain: "validation", Kind: TestSuite, Path: "integration-tests/gpu/Tests/GPUViewportTests", Imports: Imports("GPUViewTestSupport", "NucleusGPU", "NucleusGPUView", "NucleusGraphics", "NucleusRendering", "NucleusUI", "RenderModel", "Renderer", "RendererMetal", "RendererMetalTestSupport", "NucleusMetal", "MacPresentation"), Cxx: true, Platforms: []Platform{MacOS}},
 	{Name: "LinuxHostFixtureApp", Domain: "validation", Kind: Executable, Path: "integration-tests/window-client-conformance/Fixtures/LinuxHostFixtureApp", Imports: Imports("Nucleus"), Cxx: true, Platforms: []Platform{Linux}},
 	{Name: "D3D12Scenes", Domain: "validation", Kind: Library, Path: "integration-tests/windows-gpu/Sources/D3D12Scenes", Imports: Imports("GPUCore", "GPUD3D12", "WindowsGraphics")},
 	{Name: "D3D12FixtureApp", Domain: "validation", Kind: Executable, Path: "integration-tests/windows-gpu/Fixtures/D3D12FixtureApp", Imports: Imports("D3D12Scenes", "GPUD3D12"), Platforms: []Platform{Windows}},

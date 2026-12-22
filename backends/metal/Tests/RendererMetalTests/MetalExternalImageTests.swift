@@ -299,11 +299,15 @@ private final class Producer {
         core.releaseRetiredGpuResources(completedSubmissionSerial: 0)
         #expect(returned.isEmpty)
         // Exercise the path used when a submission reports an unusable context.
+        // It returns what was retired and keeps what is still shown.
         try #require(core.recreateGraphiteRenderer())
-        #expect(producer.event.signaledValue == 2)
+        #expect(returned == (retireFirst ? [surfaceID] : []))
+        #expect((producer.event.signaledValue == 2) == retireFirst)
         core.releaseRetiredGpuResources()
+        // Nothing draws on the new context, and the image still comes back.
         core.releaseSurfaceTexture(clientSurfaceID: surfaceID)
         core.releaseRetiredGpuResources()
+        #expect(producer.event.signaledValue == 2)
         #expect(returned == [surfaceID])
         #expect(!core.gpu.hasRetiredClientImages)
         presenter.waitForPresentation()

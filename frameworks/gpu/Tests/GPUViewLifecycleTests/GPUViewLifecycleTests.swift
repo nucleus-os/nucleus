@@ -22,11 +22,15 @@ private final class FakeImage {
 private final class FakeSession: GPUViewSession {
     let device: Int
     var canBeginFrame = true
-    var makeFailure, drawFailure, presentFailure: (any Error)?
+    var deviceFailure, makeFailure, drawFailure, presentFailure: (any Error)?
     private(set) var made: [FakeImage] = []
     private(set) var presented: [FakeImage] = []
 
     init(device: Int) { self.device = device }
+
+    func checkDevice() throws {
+        if let deviceFailure { throw deviceFailure }
+    }
 
     func makeImage(size: PixelSize) throws -> FakeImage {
         if let makeFailure { throw makeFailure }
@@ -472,6 +476,22 @@ extension GPUViewPhase {
         let session = try await harness.prepared(2)
         try harness.settle()
         #expect(session.presented.count == 1)
+    }
+
+    /// A device that stopped returns no image, so waiting for one would leave
+    /// the view frozen instead of failed.
+    @Test func aFailedDeviceIsNoticedWhileEveryImageIsOut() async throws {
+        let (harness, session) = try await Harness.showing()
+        harness.supply = { ("frame \($0)", true) }
+        harness.lifecycle.setNeedsUpdate()
+        try harness.settle(limit: 6)
+        #expect(session.presented.count == Harness.Lifecycle.imageLimit)
+
+        session.canBeginFrame = false
+        session.deviceFailure = Fault(name: "device")
+        try harness.settle()
+        #expect(harness.phases.last == "failed device")
+        #expect(!harness.isAwake)
     }
 
     @Test func aHostWithoutExternalImagesFails() throws {

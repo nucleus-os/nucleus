@@ -26,6 +26,16 @@ let maxTimestamps = 64
 /// State the commit feedback handler writes from Metal's completion thread.
 final class FeedbackState: Sendable {
     let gpuMillisecondsBits = Atomic<UInt32>(0)
+    private let failed = Atomic(false)
+
+    /// Whether the GPU stopped a frame, for running too long or for a fault.
+    /// The queue signals nothing after that, so no wait on it may be endless.
+    var hasFailed: Bool { failed.load(ordering: .acquiring) }
+
+    func recordFailure(_ message: String) {
+        print("[GPUMetal] GPU error: \(message)")
+        failed.store(true, ordering: .releasing)
+    }
 }
 
 /// One of the frames in flight: everything it owns until its timeline value signals.
@@ -122,7 +132,8 @@ public struct MetalDevice: GPUDevice, ~Copyable {
     /// The last frame whose completion signal was committed.
     var signaled: UInt64 = 0
     var ringOffset = 0
-    var frameDispatched = false
+    /// Whether the frame dispatched compute or opened a render pass.
+    var frameDidWork = false
     var inFrame = false
 
     var buffers = Registry<BufferResource, BufferEntry>()
@@ -600,10 +611,7 @@ public struct MetalDevice: GPUDevice, ~Copyable {
         retirement.beginFrame(frameNumber)
         // Frame N reuses the slot of frame N − framesInFlight: wait for it to complete.
         if frameNumber > UInt64(framesInFlight) {
-            let waitFor = frameNumber - UInt64(framesInFlight)
-            while !timeline.wait(untilSignaledValue: waitFor, timeoutMS: 1000) {
-                print("[GPUMetal] waiting for GPU frame \(waitFor)...")
-            }
+            wait(for: timeline, toReach: frameNumber - UInt64(framesInFlight), "a frame")
         }
         releaseRetired(completed: timeline.signaledValue)
         let s = slot
@@ -613,7 +621,7 @@ public struct MetalDevice: GPUDevice, ~Copyable {
             frame: frameNumber > UInt64(framesInFlight) ? frameNumber - UInt64(framesInFlight) : 0)
         slots[s].timestampCount = 0
         ringOffset = 0
-        frameDispatched = false
+        frameDidWork = false
         slots[s].commandBuffer.beginCommandBuffer(allocator: slots[s].allocator)
         inFrame = true
     }
@@ -740,10 +748,11 @@ public struct MetalDevice: GPUDevice, ~Copyable {
         let options = MTL4CommitOptions()
         // Present-only submissions (frame interpolation's second present) must not replace the
         // frame's GPU time.
-        if frameDispatched {
-            let feedback = self.feedback
-            options.addFeedbackHandler { result in
-                if let error = result.error { print("[GPUMetal] GPU error: \(error)") }
+        let didWork = frameDidWork
+        let feedback = self.feedback
+        options.addFeedbackHandler { result in
+            if let error = result.error { feedback.recordFailure("\(error)") }
+            if didWork {
                 let ms = Float((result.gpuEndTime - result.gpuStartTime) * 1000)
                 feedback.gpuMillisecondsBits.store(ms.bitPattern, ordering: .relaxed)
             }
@@ -771,8 +780,34 @@ public struct MetalDevice: GPUDevice, ~Copyable {
     /// Signals presentation readiness after the submitted producer work.
     public func signalPresentationReady(_ event: any MTLSharedEvent, value: UInt64) {
         precondition(!inFrame, "submit the frame before signalling presentation readiness")
-        queue.signalEvent(event, value: value)
+        // The window waits for this value on its own queue. A failed queue
+        // would never signal it, and the window would stop with it.
+        if feedback.hasFailed {
+            event.signaledValue = value
+        } else {
+            queue.signalEvent(event, value: value)
+        }
     }
+
+    /// Throws once the GPU has stopped a frame. The device draws nothing more.
+    package func checkHealth() throws(GPUError) {
+        if feedback.hasFailed {
+            throw .deviceUnavailable("the GPU stopped a frame on \(device.name)")
+        }
+    }
+
+    /// Whether `beginFrame` would return without waiting for the GPU.
+    package var canBeginFrameWithoutWaiting: Bool {
+        let next = frameNumber + 1
+        return next <= UInt64(framesInFlight)
+            || hasCompleted(frame: next - UInt64(framesInFlight))
+    }
+
+    /// The last frame handed to the GPU, or zero before the first.
+    package var submittedFrame: UInt64 { signaled }
+
+    /// Whether the GPU has finished `frame`, a value of `submittedFrame`.
+    package func hasCompleted(frame: UInt64) -> Bool { timeline.signaledValue >= frame }
 
     public mutating func waitIdle() {
         drainQueue()
@@ -782,14 +817,20 @@ public struct MetalDevice: GPUDevice, ~Copyable {
     /// Waits for the last committed frame, then for any work committed since (a frame being
     /// recorded never signals before it ends, so waiting on its own number would deadlock).
     func drainQueue() {
-        let target = signaled
-        while !timeline.wait(untilSignaledValue: target, timeoutMS: 1000) {
-            print("[GPUMetal] waitIdle: waiting for frame \(target)...")
-        }
+        wait(for: timeline, toReach: signaled, "the last frame")
         let value = idleEvent.signaledValue + 1
         queue.signalEvent(idleEvent, value: value)
-        while !idleEvent.wait(untilSignaledValue: value, timeoutMS: 1000) {
-            print("[GPUMetal] waitIdle: draining the queue...")
+        wait(for: idleEvent, toReach: value, "the queue to drain")
+    }
+
+    /// Blocks until `event` reaches `value`, or until the GPU has stopped a frame: nothing on the
+    /// queue runs or signals after that.
+    private func wait(for event: any MTLSharedEvent, toReach value: UInt64, _ what: StaticString) {
+        var attempts = 0
+        while !event.wait(untilSignaledValue: value, timeoutMS: 50) {
+            if feedback.hasFailed { return }
+            attempts += 1
+            if attempts % 20 == 0 { print("[GPUMetal] waiting for \(what)...") }
         }
     }
 

@@ -89,6 +89,10 @@ import Tracy
             }
         }
     }
+    /// The last submission of the context a replacement waited out. The new
+    /// context reports only its own, so what retires before its first one
+    /// completes would otherwise stay held.
+    var serialCompletedAtReplacement: UInt64 = 0
     /// The submissions the GPU has not been seen to finish.
     var unfinishedSubmissions = UnfinishedSubmissions()
     /// The frame each output's display still decides on.

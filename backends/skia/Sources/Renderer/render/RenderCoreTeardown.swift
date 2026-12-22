@@ -80,7 +80,8 @@ extension RenderCore {
     /// use the same serial authority to retire objects from submissions that never
     /// reached their normal presentation-completion path.
     package func pollCompletedSubmissionSerial() -> UInt64 {
-        let completed = frameDriver?.pollCompletedSubmissionSerial() ?? .max
+        let completed = max(
+            frameDriver?.pollCompletedSubmissionSerial() ?? .max, serialCompletedAtReplacement)
         unfinishedSubmissions.finished(through: completed)
         return completed
     }

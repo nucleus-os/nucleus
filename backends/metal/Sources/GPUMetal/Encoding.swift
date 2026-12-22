@@ -130,7 +130,7 @@ extension MetalDevice {
     public mutating func dispatch(
         groups: SIMD3<UInt32>, groupSize: SIMD3<UInt32>, pass: any MTL4ComputeCommandEncoder
     ) {
-        frameDispatched = true
+        frameDidWork = true
         pass.dispatchThreadgroups(
             threadgroupsPerGrid: MTLSize(groups), threadsPerThreadgroup: MTLSize(groupSize))
     }
@@ -139,7 +139,7 @@ extension MetalDevice {
         arguments: BufferHandle, offset: Int, groupSize: SIMD3<UInt32>,
         pass: any MTL4ComputeCommandEncoder
     ) {
-        frameDispatched = true
+        frameDidWork = true
         pass.dispatchThreadgroups(
             indirectBuffer: buffers[arguments].address + UInt64(offset),
             threadsPerThreadgroup: MTLSize(groupSize))
@@ -211,6 +211,7 @@ extension MetalDevice {
         -> any MTL4RenderCommandEncoder
     {
         precondition(inFrame, "render pass outside a frame")
+        frameDidWork = true
         let pass = MTL4RenderPassDescriptor()
         for i in 0..<descriptor.colorCount {
             let color = descriptor.colors[i]

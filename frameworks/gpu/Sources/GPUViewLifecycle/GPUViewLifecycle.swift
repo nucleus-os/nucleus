@@ -16,6 +16,9 @@ package protocol GPUViewSession: AnyObject {
     /// An image of one size with the resources its drawing needs.
     associatedtype Image: AnyObject
 
+    /// Throws when the device can draw nothing more. Its images may then never
+    /// come back, so this is asked before looking for a free one.
+    func checkDevice() throws
     /// Whether a frame can begin now without waiting for the GPU.
     var canBeginFrame: Bool { get }
     func makeImage(size: ExternalImageView.PixelSize) throws -> Image
@@ -248,6 +251,11 @@ package final class GPUViewLifecycle<Session: GPUViewSession, Target: Equatable>
             guard self.session === session, !hostMayDiffer else { return }
         }
         guard let content = pending else { return }
+        do {
+            try session.checkDevice()
+        } catch {
+            return fail(error)
+        }
 
         images.removeAll { $0.size != size && session.isFree($0.image) }
         let free = images.first { $0.size == size && session.isFree($0.image) }?.image
