@@ -6,7 +6,14 @@ import (
 	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/release"
+	"github.com/nucleus-os/nucleus/collider/internal/role"
 )
+
+// candidateRoles run a fresh application against the joined release. A
+// Windows runner holds no Swift to build one with, and the Windows package
+// qualifies only once sdk.consumer.windows-x86_64 has built and run one
+// against its slice there.
+var candidateRoles = []string{role.Linux, role.MacOS}
 
 // Records reads what protected main recorded about releases.
 type Records interface {
@@ -142,7 +149,7 @@ func NextDelivery(records Records, revisions []string, carried, left []Member, l
 			if err != nil {
 				return nil, err
 			}
-			if !slices.Contains(next.Candidates, host) {
+			if slices.Contains(candidateRoles, host.Role) && !slices.Contains(next.Candidates, host) {
 				next.Candidates = append(next.Candidates, host)
 			}
 		}

@@ -357,13 +357,16 @@ delivered since: retry with the same command.
   its qualification names, renders their documentation and joins them into
   `sdk.release`. It builds nothing of a platform.
 - `candidate (RUNNER)` resolves the joined package
-  in a fresh external application on each carried platform's role before
-  anything of the
+  in a fresh external application on Linux, and on macOS when the version
+  carries it, before anything of the
   [version](../distribution/swift-sdk-distribution.md#publication-contract)
   is public. The release's package stands in
   for the public repository through a SwiftPM mirror, and each binary is the
   release's own, placed where SwiftPM keeps what it downloaded and checked
   against the manifest. The application builds and runs.
+  No candidate runs on Windows, whose runner holds no Swift:
+  `sdk.consumer.windows-x86_64` builds and runs an application against the
+  Windows slice before its package qualifies.
   A failure on any role publishes no version. This is the version's only build. The Linux
   candidate also runs `collider ci changes`, which compares the release's
   interfaces for each platform with those of the newest public version that

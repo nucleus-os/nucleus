@@ -40,14 +40,16 @@ var (
 	macOS   = Member{Name: "macos", Title: "macOS", Release: "package.macos", Target: "macos-arm64"}
 	linux   = Member{Name: "linux", Title: "Linux", Release: "package.linux", Target: "linux-x86_64"}
 	android = Member{Name: "android", Title: "Android", Release: "package.android", Target: "android-arm64"}
-	hosts   = map[string]string{"linux-x86_64": "linux-x86_64", "macos-arm64": "macos-arm64", "android-arm64": "linux-x86_64"}
+	windows = Member{Name: "windows", Title: "Windows", Release: "package.windows", Target: "windows-x86_64"}
+	hosts   = map[string]string{"linux-x86_64": "linux-x86_64", "macos-arm64": "macos-arm64", "android-arm64": "linux-x86_64", "windows-x86_64": "windows-x86_64"}
 )
 
 // A delivery takes the newest revision that qualified every platform and no
 // older one, and only while the newest version does not expose its packages.
+// Windows is delivered with the others and no candidate runs there.
 func TestADeliveryCompletesTheNewestQualifiedRevision(t *testing.T) {
 	store := ledger{qualified: map[string]*Qualification{}, standings: map[int64][]map[string]string{}}
-	every := []Member{macOS, linux, android}
+	every := []Member{macOS, linux, windows, android}
 	qualify := func(revision, pkg string) {
 		for _, member := range every {
 			store.qualify(member.Release, revision, pkg+" "+member.Title, 1, 1)
@@ -76,7 +78,7 @@ func TestADeliveryCompletesTheNewestQualifiedRevision(t *testing.T) {
 	qualify("old", "one")
 	next := expect("old", true, "cancelled", "old")
 	want := Package{Platform: "Linux", Release: "package.linux", Digest: "one Linux", Key: "key of one Linux", Qualification: "record of package.linux@old"}
-	if len(next.Packages) != 3 || next.Packages[1] != want {
+	if len(next.Packages) != len(every) || next.Packages[1] != want {
 		t.Errorf("the delivery carries %+v", next.Packages)
 	}
 	latest = &Publication{Tag: "0.0.3", Packages: next.Packages}
