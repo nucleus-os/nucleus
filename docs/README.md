@@ -49,6 +49,7 @@ pending work.
 - [Swift SDK distribution](distribution/swift-sdk-distribution.md)
 - [UI authoring model](frameworks/ui/ui-authoring-model.md)
 - [Bounds-origin model](frameworks/ui/bounds-origin-model.md)
+- [Scrolling architecture](frameworks/ui/scrolling-architecture-plan.md)
 - [Image loading](frameworks/ui/image-file-loading.md)
 - [Configuration system](desktop/compositor/compositor-configuration-system.md)
 - [Session contract](desktop/session/nucleus-session-contract.md)
@@ -137,7 +138,9 @@ verification below.
    cursor plane and commits frames once their fences signal, so the
    pointer moves while the renderer, the GPU or the desktop stands still.
    Preserve the [recorded motion](desktop/compositor/compositor-hardware-qualification.md#cursor-motion-on-2026-12-21).
-10. Complete Phases 8 through 13 of the [rendering pipeline](graphics/rendering-pipeline-plan.md)
+10. Within rendering Phase 8, complete the [scrolling architecture](frameworks/ui/scrolling-architecture-plan.md)
+    Phases 2 and 3, [gesture recognizers](frameworks/ui/nucleus-ui-desktop-foundations-plan.md#phase-2--recognize-gestures),
+    then scrolling Phases 4 through 6. Complete Phases 8 through 13 of the [rendering pipeline](graphics/rendering-pipeline-plan.md)
     in order. Phases 1 through 6 are complete. It is the only plan for rendering, frame scheduling, hardware
     planes and GPU clocks. Phases 3 through 5 give every display its own
     minimal redraw and execution graph. Phase 6 draws by cost, and
@@ -414,9 +417,9 @@ consumer before verifying published packages.
    `nucleus-os/nitro` fork, `@Nucleus` platform, per-runtime registries and
    NitroUI runtime. Bind its provider in native layout Phase 5 and
    verify the runtime in Hermes Phase 5.
-2. Complete Phase 2 of the
-   [NucleusUI desktop foundations plan](frameworks/ui/nucleus-ui-desktop-foundations-plan.md)
-   for gesture recognizers used by scrolling, drag and drop and reordering.
+2. Use the gesture recognizers of the
+   [NucleusUI desktop foundations plan](frameworks/ui/nucleus-ui-desktop-foundations-plan.md),
+   which land with [scrolling](#compositor-responsiveness-and-display-correctness).
    Phase 1 establishes commands and the keymap in the [shell order](#desktop-shell-parity).
 3. Phase 7 of the [macOS Metal app host plan](platforms/macos/macos-metal-app-host-plan.md):
    text input, pasteboard, accessibility, and menus.
@@ -427,6 +430,8 @@ consumer before verifying published packages.
 5. Phases 3 through 5 of the desktop foundations plan: the frame-time report
    every frame budget reads, windows opened and closed while running with
    single-instance launch and fullscreen, and split, tab, and outline views.
+   Then complete the [application model](frameworks/application-model-plan.md):
+   undo, preferences, restoration and documents.
 6. Use [application navigation](frameworks/application-navigation-plan.md)
    for the navigation work in NitroUI platform Phase 5.
    Phases 5 through 9 of the NitroUI platform plan: the desktop's pointer,

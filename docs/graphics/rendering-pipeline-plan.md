@@ -558,11 +558,10 @@ motion resolves the graph and its obligations together.
   curve or spring and begin time. Preparation evaluates it at the target.
   Completion, and an interrupted animation's presented value and velocity,
   return as messages naming their revision.
-- **Momentum is presentation state.** The UI publishes offset and
-  velocity. Deceleration, bounce and snapping run with preparation, and
-  the settled offset returns. A drag that interrupts momentum starts from
-  the presented offset. Sticky headers and scroll-linked effects follow
-  that offset.
+- **Scrolling has its own plan.** The [scrolling architecture](../frameworks/ui/scrolling-architecture-plan.md)
+  owns tracking, glides, overscroll, prepared rows and observers. This
+  phase supplies the graph its sticky headers, indicators and
+  scroll-linked effects use.
 - **Input hits what is shown.** Publish revisioned geometry with each
   frame's outcome and hit test the latest confirmed one, under current
   focus, lock and revocation rules. A hidden or destroyed target never
@@ -587,9 +586,8 @@ panel transition need no per-sample UI transaction, reshaping or
 unrelated replay. Values, velocities and one terminal outcome hold across
 replacement, removal and independent clocks. Clicks at old, visible and
 destination positions hit correctly during reversal and delayed feedback.
-Pixels match the same animations before this phase. In [list scrolling](render-benchmarking.md#list-scrolling),
-a fling over prepared rows needs no UI turn per frame, and a row that is
-not ready is counted.
+Pixels match the same animations before this phase. The scrolling
+plan's Phases 2 through 4 and 6 hold their gates.
 
 ## Phase 9 — Bound residency and compose materials
 
@@ -804,7 +802,9 @@ assignment can change beyond that coverage. A directly shown image
 freezes its sample before its first copy or atomic validation. Security
 invalidation always wins.
 
-Prove a window drag, a scroll viewport and a slider with a delayed or
+Scroll gestures arrive through [tracking sessions](../frameworks/ui/scrolling-architecture-plan.md#phase-5--track-gestures-off-the-ui),
+and this phase samples them later. Prove a window drag, a scroll viewport
+and a slider with a delayed or
 rejected service response. Predict viewport coverage. At an unprepared
 edge or a layout-dependent resize hold valid coverage and request a new
 revision. Exercise minimize and restore through reversal, a removed

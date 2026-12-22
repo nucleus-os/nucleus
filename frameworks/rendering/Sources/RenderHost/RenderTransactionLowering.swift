@@ -83,7 +83,7 @@ package enum RenderTransactionLowering {
         guard let keyPath = lowerAnimationKeyPath(animation.keyPath) else {
             return nil
         }
-        let loweredAnimation: RenderModel.Animation
+        var loweredAnimation: RenderModel.Animation
         if keyPath == .transform {
             guard case .transform(let authoredFrom) = animation.fromEndpoint,
                 case .transform(let authoredTo) = animation.toEndpoint
@@ -143,7 +143,8 @@ package enum RenderTransactionLowering {
                         fromValue: from,
                         toValue: to,
                         duration: animation.duration,
-                        timingFunction: .linear
+                        timingFunction: .linear,
+                        limit: Float(animation.limit)
                     ))
             case .bezier(let p1x, let p1y, let p2x, let p2y):
                 loweredAnimation = .basic(
@@ -153,9 +154,13 @@ package enum RenderTransactionLowering {
                         toValue: to,
                         duration: animation.duration,
                         timingFunction: makeRenderTimingFunction(
-                            p1x: p1x, p1y: p1y, p2x: p2x, p2y: p2y)
+                            p1x: p1x, p1y: p1y, p2x: p2x, p2y: p2y),
+                        limit: Float(animation.limit)
                     ))
             }
+        }
+        if let begin = animation.beginNanoseconds {
+            loweredAnimation.setBeginTime(Double(begin) / 1_000_000_000)
         }
         return RenderModel.AnimationRecord(
             id: RenderModel.AnimationID(raw: animation.id),
@@ -167,9 +172,10 @@ package enum RenderTransactionLowering {
                     : inheritedCompletionToken
             ),
             transactionId: transactionID,
-            // An animation begins at the first presentation that evaluates
-            // it: the target of the frame that commits it, or the next one.
-            beginTimePending: true
+            // An animation without a time of its own begins at the first
+            // presentation that evaluates it: the target of the frame that
+            // commits it, or the next one.
+            beginTimePending: animation.beginNanoseconds == nil
         )
     }
 

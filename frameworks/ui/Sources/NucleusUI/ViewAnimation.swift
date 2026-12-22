@@ -33,6 +33,16 @@ public enum AnimatableProperty: Sendable, Equatable {
     }
 }
 
+/// The timing the UI and the renderer share for one motion.
+struct PresentedMotion: Equatable {
+    var id: UInt64
+    var beginNanoseconds: UInt64
+    var durationNanoseconds: UInt64
+    var curve: NucleusAnimation.AnimationCurve
+    /// The part of the way the renderer may go by itself.
+    var limit: Double
+}
+
 package enum ViewAnimationOperation: Sendable, Equatable {
     case add(Animation)
     case remove(Layers.LayerAnimationKeyPath)
@@ -278,6 +288,27 @@ extension View {
             operation: .add(animation)
         )
         return handle
+    }
+
+    /// Let the renderer move `property` between the UI's frames, on the clock
+    /// and curve the UI itself follows. The model keeps what the UI sets.
+    func presentMotion(
+        _ property: AnimatableProperty, from: Double, to: Double, along motion: PresentedMotion
+    ) {
+        var animation = Animation.scalar(
+            keyPath: property.keyPath, from: from, to: to,
+            duration: Double(motion.durationNanoseconds) / 1_000_000_000,
+            curve: motion.curve, id: motion.id)
+        animation.beginNanoseconds = motion.beginNanoseconds
+        animation.limit = motion.limit
+        activeAnimations.requests[property.keyPath] = ViewAnimationRequest(
+            generation: recordMutation(.animation), operation: .add(animation))
+    }
+
+    /// Show the model's own value of `property` again.
+    func endMotion(_ property: AnimatableProperty) {
+        activeAnimations.requests[property.keyPath] = ViewAnimationRequest(
+            generation: recordMutation(.animation), operation: .remove(property.keyPath))
     }
 
     /// Stop the current animation for `property`. A published animation

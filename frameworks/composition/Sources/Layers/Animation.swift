@@ -31,6 +31,12 @@ package struct Animation: Sendable, Equatable {
     package var fromEndpoint: AnimationEndpoint
     package var toEndpoint: AnimationEndpoint
     package var curve: AnimationCurve
+    /// The presentation time it begins at, for a motion its producer follows
+    /// on the same clock; nil for the first presentation that evaluates it.
+    package var beginNanoseconds: UInt64?
+    /// How much of the way a timed scalar may go before its producer
+    /// publishes it again.
+    package var limit: Double = 1
 
     package init(
         id: UInt64 = 0,

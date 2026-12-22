@@ -417,12 +417,16 @@ package struct BasicAnimation: Equatable, Sendable {
     package var duration: Double = 0.25
     package var timingFunction: TimingFunction = .default
     package var beginTime: Double = 0
+    /// How much of the way it may go. A scroll holds there until its producer
+    /// has prepared more content and publishes the motion again.
+    package var limit: Float = 1
 
     package init(
         keyPath: RenderAnimationKeyPath, fromValue: Float, toValue: Float,
         duration: Double = 0.25, timingFunction: TimingFunction = .default,
-        beginTime: Double = 0
+        beginTime: Double = 0, limit: Float = 1
     ) {
+        self.limit = limit
         self.keyPath = keyPath
         self.fromValue = fromValue
         self.toValue = toValue
@@ -432,8 +436,8 @@ package struct BasicAnimation: Equatable, Sendable {
     }
 
     func value(atElapsed elapsed: Double) -> Float {
-        let eased = timingFunction.evaluate(progress(elapsed))
-        return fromValue + (toValue - fromValue) * eased
+        let eased = min(timingFunction.evaluate(progress(elapsed)), limit)
+        return eased == 1 ? toValue : fromValue + (toValue - fromValue) * eased
     }
 
     func progress(_ elapsed: Double) -> Float {
@@ -749,7 +753,7 @@ package enum Animation: Equatable, Sendable {
 
     var finalValue: AnimationValue {
         switch self {
-        case .basic(let a): return .scalar(a.toValue)
+        case .basic(let a): return .scalar(a.value(atElapsed: a.duration))
         case .spring(let a): return .scalar(a.toValue)
         case .basicFrame(let a): return .frame(a.toValue)
         case .springFrame(let a): return .frame(a.toValue)

@@ -257,6 +257,26 @@ extension UIContext {
         return remainsActive
     }
 
+    /// The clock and curve of a value animation that has begun.
+    func presentedMotion(of id: UInt64, limit: Double) -> PresentedMotion? {
+        guard let record = valueAnimationRecords[id], let begin = record.startNanoseconds else {
+            return nil
+        }
+        return PresentedMotion(
+            id: id, beginNanoseconds: begin, durationNanoseconds: record.durationNanoseconds,
+            curve: record.timingCurve, limit: limit)
+    }
+
+    /// How far along its curve a value animation is at `nanoseconds`; nil
+    /// before it begins and at times the UI has already sampled.
+    func progress(of id: UInt64, at nanoseconds: UInt64) -> Double? {
+        guard let record = valueAnimationRecords[id], let begin = record.startNanoseconds,
+            nanoseconds > max(begin, valueAnimationLastPresentationNanoseconds ?? 0)
+        else { return nil }
+        let elapsed = Double(nanoseconds - begin) / Double(record.durationNanoseconds)
+        return sampleTiming(record.timingCurve, progress: min(1, elapsed))
+    }
+
     package func finishValueAnimation(
         id: UInt64,
         outcome: AnimationOutcome
@@ -387,7 +407,7 @@ extension UIContext {
         }
         var low = 0.0
         var high = 1.0
-        for _ in 0..<12 {
+        for _ in 0..<24 {
             let middle = (low + high) / 2
             if coordinate(middle, x1, x2) < progress {
                 low = middle

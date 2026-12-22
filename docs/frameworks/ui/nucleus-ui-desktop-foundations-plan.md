@@ -3,7 +3,9 @@
 Status: active. Phase 1 lands in the [shell order](../../README.md#desktop-shell-parity)
 before shell configuration and control Phase 5. It also precedes Phase 7 of the
 [macOS Metal app host plan](../../platforms/macos/macos-metal-app-host-plan.md), whose menus present
-its commands. Phase 2 follows Phase 2 of the
+its commands. Phase 2 is independent of Phase 1 and lands between Phases 3
+and 4 of the [scrolling architecture](scrolling-architecture-plan.md). It
+follows the completed Phase 2 of the
 [Linux application host plan](../../platforms/linux/linux-app-host-plan.md), whose touch and
 trackpad gesture events it recognizes, and precedes Phase 4 of the
 [NitroUI platform plan](../nitro-ui/nitro-ui-platform-plan.md).
@@ -170,7 +172,9 @@ before the hit view, and resolves among them:
 - Applications subclass `GestureRecognizer` for gestures of their own.
 
 `View.shouldTakeCapturedSequence` is deleted with its callers: `ScrollView`
-takes drags through its pan recognizer. Drag and drop starts from a pan or
+takes drags through its pan recognizer. Once begun, a recognizer can hand the
+rest of its sequence to another owner, which
+[scrolling](scrolling-architecture-plan.md#the-grant) uses. Drag and drop starts from a pan or
 long-press recognizer, and collection reordering from a long press.
 
 Gate: tests drive pointer, touch, and trackpad sequences of both hosts' event

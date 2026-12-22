@@ -252,8 +252,16 @@ A sample within coverage can move the clip. Beyond that range it requests
 UI preparation. The current frame loop reconciles that range synchronously
 before notifying observers or publishing. Sampling reads no live UI state.
 The owner rejects stale revisions, repeated or regressing progress and
-results issued before a detach. Moving evaluation onto the render
-executor belongs to [native motion](../../graphics/rendering-pipeline-plan.md#phase-8--animate-and-scroll-without-the-ui).
+results issued before a detach.
+
+Each UI frame of a glide also publishes the motion itself: the offset and
+the indicator's thumb as animations with the UI's own begin time, curve and
+duration, and a limit at the last prepared row. The renderer runs them
+between UI frames, so a busy UI stops neither the content nor its
+indicator before that limit. A touch, drag or wheel first brings the offset
+to what the renderer shows at the event's time. The rest of
+[scrolling architecture](scrolling-architecture-plan.md)
+is open: rows prepared ahead of a glide and a UI that sleeps through it.
 
 Scrollable content consumes continuous distance. Controls that step through
 discrete values use `ScrollDetentAccumulator` to accumulate fractional steps,

@@ -166,6 +166,20 @@ open class ScrollView: View {
     private var kineticHandle: AnimationHandle?
     private var motion: ScrollMotion?
     private var appliedProgress = 0.0
+    /// The motion the renderer presents between UI frames.
+    private var presented: PresentedScroll?
+
+    private struct PresentedScroll: Equatable {
+        var motion: PresentedMotion
+        var from: Point
+        var to: Point
+        var thumbs: [ScrollAxis: ClosedThumbRange]
+    }
+
+    private struct ClosedThumbRange: Equatable {
+        var from: Double
+        var to: Double
+    }
     private var indicatorFadeGeneration: UInt64 = 0
 
     public override init() {
@@ -425,6 +439,7 @@ open class ScrollView: View {
             // Fingers resting on the trackpad stop a glide. An ancestor
             // scroll view may be the one gliding, so the event goes on.
             if interactionPhase == .decelerating {
+                catchUp(to: event.timestampNanoseconds)
                 cancelKineticScrolling()
                 finishInteraction()
             }
@@ -446,6 +461,7 @@ open class ScrollView: View {
             return started ? .handled : .notHandled
         }
 
+        catchUp(to: event.timestampNanoseconds)
         cancelKineticScrolling()
         interactionPhase = .dragging
         showIndicators()
@@ -505,6 +521,7 @@ open class ScrollView: View {
     }
 
     private func beginDrag(at location: Point, timestampNanoseconds: UInt64) {
+        catchUp(to: timestampNanoseconds)
         cancelKineticScrolling()
         interactionPhase = .dragging
         scrollVelocity = .zero
@@ -687,9 +704,11 @@ open class ScrollView: View {
                     let result = intent.sample(progress: progress)
                 else { return }
                 self.applyPresentation(result)
+                self.presentMotion()
             },
             completion: { [weak self] _ in
                 guard let self, self.motion == next else { return }
+                self.endPresentedMotion()
                 self.motion = nil
                 self.kineticHandle = nil
                 self.scrollVelocity = .zero
@@ -698,8 +717,64 @@ open class ScrollView: View {
         if motion == next { kineticHandle = handle }
     }
 
+    /// Hand the renderer the rest of the motion, as far as the content is
+    /// prepared. Without it a busy UI would stop the content.
+    private func presentMotion() {
+        guard let id = kineticHandle?.id, let intent = presentationIntent,
+            let motion = uiContext.presentedMotion(
+                of: id, limit: max(appliedProgress, intent.coveredProgress))
+        else { return }
+        let from = intent.motion.start
+        let to = intent.motion.target
+        var next = PresentedScroll(motion: motion, from: from, to: to, thumbs: [:])
+        for axis in [ScrollAxis.vertical, .horizontal] {
+            guard let first = thumbPosition(axis, at: from), let last = thumbPosition(axis, at: to)
+            else { continue }
+            next.thumbs[axis] = ClosedThumbRange(from: first, to: last)
+        }
+        guard next != presented else { return }
+        presented = next
+        clipView.presentMotion(.scrollOffsetX, from: from.x, to: to.x, along: motion)
+        clipView.presentMotion(.scrollOffsetY, from: from.y, to: to.y, along: motion)
+        for (axis, range) in next.thumbs {
+            indicator(axis).presentThumb(from: range.from, to: range.to, along: motion)
+        }
+    }
+
+    private func endPresentedMotion() {
+        guard let presented else { return }
+        self.presented = nil
+        clipView.endMotion(.scrollOffsetX)
+        clipView.endMotion(.scrollOffsetY)
+        for axis in presented.thumbs.keys { indicator(axis).endThumbMotion() }
+    }
+
+    private func indicator(_ axis: ScrollAxis) -> ScrollIndicator {
+        axis == .vertical ? verticalScrollIndicator : horizontalScrollIndicator
+    }
+
+    /// Where the thumb of `axis` lies in its indicator with the content at
+    /// `offset`.
+    private func thumbPosition(_ axis: ScrollAxis, at offset: Point) -> Double? {
+        guard let rect = indicatorRect(axis: axis, at: offset) else { return nil }
+        return axis == .vertical
+            ? rect.origin.y - verticalScrollIndicator.frame.origin.y
+            : rect.origin.x - horizontalScrollIndicator.frame.origin.x
+    }
+
+    /// Bring the offset to what the renderer shows at `nanoseconds`, so what
+    /// interrupts a motion starts from there however late the UI is.
+    private func catchUp(to nanoseconds: UInt64) {
+        guard let presented, let id = kineticHandle?.id, let intent = presentationIntent,
+            let progress = uiContext.progress(of: id, at: nanoseconds),
+            let result = intent.sample(progress: min(progress, presented.motion.limit))
+        else { return }
+        applyPresentation(result)
+    }
+
     private func cancelKineticScrolling() {
         guard motion != nil else { return }
+        endPresentedMotion()
         motion = nil
         let handle = kineticHandle
         kineticHandle = nil
@@ -719,7 +794,8 @@ open class ScrollView: View {
         indicatorRect(axis: .horizontal)
     }
 
-    private func indicatorRect(axis: ScrollAxis) -> Rect? {
+    private func indicatorRect(axis: ScrollAxis, at offset: Point? = nil) -> Rect? {
+        let shown = offset ?? contentOffset
         let enabled =
             axis == .vertical
             ? indicators.contains(.vertical)
@@ -740,7 +816,7 @@ open class ScrollView: View {
         let length = min(
             track,
             max(ScrollView.indicatorMinimumLength, track * proportion))
-        let offset = (axis == .vertical ? contentOffset.y : contentOffset.x) - minimum
+        let offset = (axis == .vertical ? shown.y : shown.x) - minimum
         let progress = min(max(0, offset / travel), 1)
         let position = ScrollView.indicatorInset + (track - length) * progress
 

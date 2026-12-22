@@ -41,6 +41,16 @@ public final class ScrollIndicator: View, ~Sendable {
         thumb.frame = rect
     }
 
+    /// Move the thumb with a scroll the renderer presents between UI frames.
+    func presentThumb(from: Double, to: Double, along motion: PresentedMotion) {
+        thumb.presentMotion(
+            axis == .vertical ? .positionY : .positionX, from: from, to: to, along: motion)
+    }
+
+    func endThumbMotion() {
+        thumb.endMotion(axis == .vertical ? .positionY : .positionX)
+    }
+
     public override func handleEvent(_ event: Event) -> EventHandling {
         let coordinate = axis == .vertical ? event.location.y : event.location.x
         let thumbOrigin =

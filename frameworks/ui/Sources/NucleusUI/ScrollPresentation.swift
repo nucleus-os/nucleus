@@ -45,6 +45,21 @@ struct ScrollPresentationIntent: Sendable, Equatable {
         let sample: Sample
     }
 
+    /// How much of the motion shows prepared content alone.
+    var coveredProgress: Double {
+        let start = motion.start.y
+        let distance = motion.target.y - start
+        let edge: Double
+        if distance > 0 {
+            guard coverage.bottom < content.height else { return 1 }
+            edge = coverage.bottom - viewport.height
+        } else {
+            guard distance < 0, coverage.top > 0 else { return 1 }
+            edge = coverage.top
+        }
+        return min(1, max(0, (edge - start) / distance))
+    }
+
     func sample(progress: Double) -> Result? {
         guard (0...1).contains(progress) else { return nil }
         let start = motion.start

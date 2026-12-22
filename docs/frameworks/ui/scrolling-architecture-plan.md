@@ -1,0 +1,259 @@
+# Scrolling architecture
+
+Status: active. Phase 1 is implemented and Phase 2 is next. This plan owns
+scrolling for every view and host: tracking, motion, prepared content,
+floating views and observers. The [rendering pipeline](../../graphics/rendering-pipeline-plan.md)
+owns animation in general, frame timing and late input sampling. The
+[bounds-origin model](bounds-origin-model.md) stays: the scroll position is
+the clip view's bounds origin.
+
+## Invariant
+
+Content under a scroll gesture moves with the display, whatever the UI is
+doing, and never shows content that is not ready.
+
+1. **One owner of the offset at a time.** A tracking session owns it from
+   the first accepted event until the motion that follows has ended. The
+   UI owns it otherwise.
+2. **The UI synchronizes, and never paces.** The session shows an offset,
+   then tells the UI. What the UI reports can trail what is on screen.
+3. **Content is prepared before it is needed.** The UI draws beyond the
+   visible area while it is idle, and ahead of the motion while it moves.
+4. **Running out holds.** Past the prepared content the offset waits for the
+   UI. Nothing blank is ever shown.
+5. **Motion is a function of time.** Position and velocity follow from the
+   session's state and a presentation time, so each display evaluates its
+   own target and an interruption starts from what is shown.
+
+## What macOS does
+
+AppKit calls this responsive scrolling. Its [10.9 release notes](https://developer.apple.com/library/archive/releasenotes/AppKit/RN-AppKitOlderNotes/index.html)
+and [WWDC 2013 session 215](https://nonstrict.eu/wwdcindex/wwdc2013/215/)
+(an unofficial transcript) describe it:
+
+| Behavior | AppKit | Nucleus after Phase 1 |
+| --- | --- | --- |
+| First event | Hit tested on the main thread | Same |
+| Later events of the gesture | Captured privately and handled on a background thread until the gesture and its animation end. A consecutive gesture continues the session without a hit test | Each goes through the UI |
+| Reported position | The main thread is asked to synchronize. The visible rectangle can differ from the screen meanwhile | The UI samples each frame, the renderer runs a glide between them |
+| Content beyond the visible area | [`prepareContent(in:)`](https://developer.apple.com/documentation/appkit/nsview/preparecontent(in:)) and [`preparedContentRect`](https://developer.apple.com/documentation/appkit/nsview/preparedcontentrect), grown in small steps when idle in every direction, and in the scroll's direction during one. Backing can be purged under pressure | Two spare rows |
+| Reaching unprepared content | Slows to what the main thread can do, never blank | Holds, then jumps to the curve |
+| Views that stay in step | [`addFloatingSubview`](https://developer.apple.com/documentation/appkit/nsscrollview/addfloatingsubview(_:for:)), synchronous with the document on the other axis | None |
+| Observers | Bounds changes and [live scroll notifications](https://developer.apple.com/documentation/appkit/nsscrollview/didlivescrollnotification) on the main thread. Consecutive gestures share one start and end, and the end waits for the bounce | `onScroll` and `onInteractionPhaseChange` |
+| Opting out | [`isCompatibleWithResponsiveScrolling`](https://developer.apple.com/documentation/appkit/nsview/iscompatiblewithresponsivescrolling), and implicitly by overriding event handling | None |
+| Edges | Elastic, chosen per axis | A hard stop |
+
+Two limits carry over. Drawing stays on the main thread, so an application
+slower than the scroll still holds it back. The first event needs the main
+thread, so a gesture that starts during a stall waits for it.
+
+Follow AppKit for ownership and preparation on every host. Follow UIKit's
+[`UIScrollView`](https://developer.apple.com/documentation/uikit/uiscrollview)
+for how touch feels: its overscroll, bounce and deceleration.
+
+## Target architecture
+
+```mermaid
+flowchart LR
+    Input["Input owner · ordered events"]
+    UI["UI · hit test, policy, preparation"]
+    Session["Tracking session · presentation owner"]
+    Frame["Frame preparation"]
+    Input -->|First event| UI
+    UI -->|Grant| Session
+    Input -->|Rest of the gesture| Session
+    UI -->|Prepared content| Session
+    Session -->|Offset at the target| Frame
+    Session -->|Synchronize| UI
+```
+
+| Owner | Decides | Never does |
+| --- | --- | --- |
+| UI | Which scroll view a gesture belongs to, its limits, snapping, elasticity and content | Move content under a session |
+| Input owner | Order, and which session an event belongs to | Interpret distance |
+| Tracking session | Offset, velocity, phase and the end of motion | Read a view, call application code, allocate on the GPU |
+| Frame preparation | Samples the session once per target | Advance it |
+
+### The scroll engine
+
+One portable value type holds a session's state: phase, anchor offset,
+velocity, limits, elasticity, snapping targets and prepared range. It has
+two operations, feed an event and evaluate at a time. It reads no clock and
+knows no view, so the UI, the renderer and tests run the same code.
+
+- **Tracking** adds each event's distance. Past an elastic edge the content
+  follows the finger with growing resistance, measured against the
+  viewport's length, and never travels a full viewport.
+- **Overscroll** returns by a spring with no overshoot, starting at the
+  release velocity. A fling into an edge carries past it and comes back. A
+  touch catches the content where it is shown, and dragging on from there
+  continues the same resistance without a jump.
+- **Glide** is exponential decay from the release velocity. Its resting
+  offset has a closed form, which is what snapping adjusts. A glide that
+  meets a limit hands its velocity to the edge's spring.
+- **Steps** from a wheel, a page or `setContentOffset(_:animated:)` ease to
+  a target. A new step moves the target and keeps the velocity.
+
+**Touch matches `UIScrollView`.** Apple's reference names the deceleration
+rates and publishes no overscroll curve. Record the offset against time from
+a real `UIScrollView` for slow and long pulls, releases, flings into an edge
+and catches, at several viewport sizes. Fit the engine to the recordings and
+keep them as fixtures. Published reverse-engineered constants are a starting
+point and never the evidence. Record `NSScrollView` the same way for
+trackpads.
+
+**Elasticity** follows Apple's defaults per device. Touch and trackpads
+overscroll, and a wheel with detents stops at the edge. Each axis is
+automatic, always or never. Automatic bounces vertically when content is
+shorter than the viewport only if the view asks for it, as
+`alwaysBounceVertical` does. Overscrolled space shows the scroll view's
+background. The offset past the edge is observable, which pull to refresh
+needs. The indicator shortens against its edge while content is past it.
+Android uses this curve too, in place of the platform's stretch. Reduced
+motion keeps the drag's resistance and returns without the spring.
+
+### The grant
+
+The UI hit tests the first event and grants a session one scroll view: its
+clip layer, axes, limits, snapping, elasticity, prepared range and
+followers, under one generation. A change to any of them updates the grant.
+Removing the view, disabling scrolling, a lock or lost focus revokes it, and
+a revoked session moves nothing. An application write to `contentOffset`
+during a session ends the session at that offset.
+
+Gesture recognizers settle nested scroll views at the start: the innermost one that can move
+along the gesture's axis takes the whole gesture. One that begins at its
+limit passes it to its ancestor. A consecutive gesture over the same view
+continues the session.
+
+### Prepared content
+
+`View` gains `preparedContentRect` and `prepareContent(in:)`. A view that
+draws its own content prepares by drawing. Lists and grids prepare by
+creating rows, which replaces `overscan` and `overscanRows`. The UI extends
+the rectangle by a small step per idle turn, on both sides of the visible
+area, and stops at a memory budget or when a view returns the same
+rectangle twice. During a session it extends in the direction of motion,
+as far as the glide will reach or the budget allows. Input always comes
+before preparation. Invalidating part of the prepared area redraws that
+part when idle. A changed snapshot resets it to the visible rectangle.
+
+Rendered backing for prepared content counts against [residency](../../graphics/rendering-pipeline-plan.md#phase-9--bound-residency-and-compose-materials)
+and is the first to go under pressure.
+
+### Synchronization
+
+The session leaves one replaceable message for the UI: the newest offset,
+velocity, phase and generation. The UI applies it in its next frame, so
+rows, `onScroll` and accessibility see one current value and never a
+backlog. The final offset always arrives. The UI is woken only when
+something needs it: an observer, content to prepare, or the end.
+
+Hit testing uses the offset on screen. Pointer events carry their time, and
+the UI maps them through the offset the session showed then.
+
+### Hosts
+
+| Host | Input during a UI stall | Approach |
+| --- | --- | --- |
+| Linux | The [connection's own thread](../../architecture/nucleus-runtime-architecture.md#rendering-and-presentation) already receives it | Route a granted gesture from there to the render owner |
+| macOS | AppKit delivers events on the main thread, and its own background tracking is private to `NSScrollView` | Glides and bounces run in the session. When system momentum begins, start our own glide and drop the system's deltas, which honors the user's inertia setting. A drag still needs the main thread |
+| Windows | The window thread, which also runs the UI | Glides run in the session. Evaluate a separate input thread and DirectManipulation for drags |
+| Android | The view's thread | Glides run in the session. Evaluate a native input receiver for drags |
+| Web | The page's thread | Glides run where rendering has its own worker |
+
+State what each host cannot do. Never claim a drag survives a stall where
+the platform delivers it to the stalled thread.
+
+## Phase 1 — Hand glides to the renderer
+
+Implemented. A scroll view publishes its glide as animations of the clip's
+offset and the indicator's thumb, on the UI's clock and curve, limited to
+prepared content. [`ScrollMotionTests`](../../../frameworks/rendering/Tests/RuntimeGraphTests/ScrollMotionTests.swift)
+stalls the UI and checks travel, the hold and an interruption. Phase 4
+replaces this path.
+
+## Phase 2 — Prepare content ahead
+
+Add the prepared rectangle, idle growth, growth along the motion, the budget
+and invalidation. Move `ListView` and `VirtualGridView` onto it.
+
+**Removes** `overscan`, `overscanRows` and `ScrollCoverage`'s dependence on
+them.
+
+**Gate.** A list at rest grows its prepared area to its budget in steps that
+never delay an input event, then does no more work. With the UI stopped for
+500 ms, a fling at 3,000 points per second keeps moving within that area. A
+list of 10,000 rows holds a bounded number of them. Memory pressure returns it to
+the visible rows.
+
+## Phase 3 — Write the scroll engine
+
+Write the value type with tracking, glide, edges, steps and snapping, and
+run `ScrollView` on it in the UI. Add elasticity per axis and the named
+deceleration rates. Record the Apple references first.
+
+**Removes** the timed ease-out glide, `ScrollMotion` and the velocity code
+in `ScrollView`.
+
+**Gate.** Deterministic tests cover a fling into an edge, a drag past one, a
+catch in mid-bounce, a step during a glide, snapping and content that
+changes size. Evaluation at any set of times gives the same path. Overscroll,
+bounce and deceleration stay within one point of the recorded
+`UIScrollView` offsets at every sample. The user accepts the feel on
+touch, a trackpad and a wheel before it reaches `main`.
+
+## Phase 4 — Move the offset to a session
+
+Follows [gesture recognizers](nucleus-ui-desktop-foundations-plan.md#phase-2--recognize-gestures).
+The grant is what a scroll view's pan recognizer issues when it begins, so
+one arbitration decides between scrolling, dragging, swiping and pressing.
+
+Run the engine with presentation. Publish grants, evaluate once per target,
+and synchronize the UI by one replaceable message. Let the UI sleep. Hit test
+and answer accessibility at the presented offset. When prepared content
+arrives after a hold, continue from the held offset at the session's
+velocity and never jump.
+
+**Removes** Phase 1's per-frame publication, `ScrollPresentationIntent` and
+the UI's per-frame scroll callback for views nobody observes.
+
+**Gate.** An unobserved glide over prepared rows runs no UI turn. An
+observed one is called once per UI frame and with the final offset. Clicks
+during a stalled glide hit the row on screen. Revocation, removal, a
+resize, a write to `contentOffset` and a lost renderer each end in one
+state on both sides.
+
+## Phase 5 — Track gestures off the UI
+
+Route the rest of a granted gesture to its session, on Linux first. Add the
+macOS momentum handover. Decide Windows and Android from a trial of each
+platform's input path, and record what stays bound to the UI's thread.
+
+A scroll view whose application handles scroll events itself opts out with
+one property and tracks through the UI.
+
+**Removes** the UI's handling of gesture events a session owns.
+
+**Gate.** With the UI stopped for 500 ms after a gesture begins, a finger on
+a trackpad keeps moving prepared content on Linux, reverses, flings and
+bounces. No event is lost, applied twice or seen by both owners. Nested
+views, a modifier pressed mid-gesture, focus loss and a lock behave as the
+grant states.
+
+## Phase 6 — Float views and link effects
+
+Add floating subviews per axis, sticky section headers for lists, and
+effects that map the offset to a transform, opacity or material parameter.
+They use the rendering plan's [presentation graph](../../graphics/rendering-pipeline-plan.md#phase-8--animate-and-scroll-without-the-ui)
+and follow the session. The indicators become its first users.
+
+**Gate.** Headers, indicators and a fading title match the offset in every
+frame through a stall, a bounce and a reversal.
+
+## Phase 7 — Qualify
+
+Run every host's gates again on its own hardware. Repeat [list scrolling](../../graphics/render-benchmarking.md#list-scrolling)
+for held frames and unprepared rows. Move the rules into the
+[UI contract](nucleus-ui-api-contract.md#layout-scrolling-and-collection-identity)
+and the SDK skill, then delete this plan.
