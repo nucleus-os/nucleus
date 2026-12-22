@@ -250,9 +250,15 @@ Then freeze what Phases 2 through 6 change, on that build:
 
 Add the missing spans: producer cost by kind for cache hits and misses,
 runtime-effect compilation, upload adoption, queue depth, prepared-frame
-age, superseded work and deadline margin. A virtual 4K trace shows about
-half of all requests finding nothing new, each the first after a flip.
-Attribute that demand here, before Phase 5 changes scheduling.
+age, superseded work and deadline margin.
+
+The virtual 4K trace in which about half of all requests found nothing
+new, each the first after a flip, shows no scheduling waste. On December
+22 the demand log (`--trace-drm-demand`) gave every request's reason over
+the same workload. Of 142 to 144 requests a run, 52 were `screencopy`
+alone: the test captures the display after each image, and a capture
+composes a frame that presents nothing. At most three others found
+nothing new. Exclude captures when Phase 5 counts empty requests.
 
 **Removes** the replaced synchronization calls and requirements.
 
