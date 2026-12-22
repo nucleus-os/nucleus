@@ -1,7 +1,8 @@
 # Android SDK and samples plan
 
 Status: active. Phase 3 provisions the Android toolchain and launches debug APKs.
-The emulator and Pixel passed. Published-tool qualification remains open. The
+The emulator and Pixel passed. Standalone CLI packaging and qualification
+with published tools remain open. The
 published Swift SDK serves macOS and Linux today.
 
 ## Invariant
@@ -234,8 +235,8 @@ discovers local tools and installs missing dependencies with explicit
 consent. Beacon built offline with a fresh home directory, the installed
 candidate, managed Swift and Android tools, Gradle, the verified Maven
 repository and a host JDK 17. The Pixel passed device discovery. Next,
-distribute the executable and qualify the published SDK and CLI together
-before moving Cape Solis. Keep SDK publication an explicit operation.
+package the Linux x86_64 [standalone CLI candidate](nucleus-command-line-tool-plan.md#standalone-cli-distribution)
+and exercise installation locally before requesting publication.
 
 **Standalone launch.** The CLI discovers authorized Android 17 arm64
 targets, checks ownership before replacement and verifies the installed
@@ -251,7 +252,13 @@ without requiring a copy of the host.
 
 **Gate.** Run the existing Android lanes after extraction. Exercise
 the standalone Go CLI and SDK candidates together before publication.
-From a fresh Linux account, repeat with the published tools and SDK.
+Use a disposable Linux environment with a fresh home, host JDK 17 and
+the consumer checkout. Exclude the Nucleus checkout, Collider, private
+registry credentials, developer caches and machine-specific paths.
+Stage candidate artifacts explicitly. Run `nucleus doctor --platform android --yes`
+and `nucleus run --platform android --device SERIAL`. After separate
+approval and publication of each product, repeat from public sources
+without staged artifacts.
 Run a public-API consumer on an authorized phone and a managed emulator.
 Confirm the first presented frame belongs to the new build. Edit and
 relaunch twice while retaining app data. Repeat without the CLI using

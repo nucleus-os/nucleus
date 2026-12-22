@@ -4,7 +4,9 @@ Status: active. Phase 1 still needs desktop first-frame reporting.
 Android presentation passed on the emulator and Pixel 7 Pro.
 [Android SDK delivery](android-sdk-and-samples-plan.md) extracted
 shared device operations. Local candidates support Android tool provisioning,
-build, device discovery and launch. The published Swift SDK supports macOS and Linux.
+build, device discovery and launch. Android SDK Phase 3 next needs a
+[standalone CLI candidate](#standalone-cli-distribution).
+The published Swift SDK supports macOS and Linux.
 
 ## Invariant
 
@@ -218,6 +220,35 @@ whole-display capture scope. Keep virtual evidence to correctness.
 Follow the [physical tracing rules](../platforms/android/android-swift-java-qualification.md#physical-presentation)
 for pacing. Report unavailable tracks explicitly.
 
+## Standalone CLI distribution
+
+Android SDK Phase 3 exercises the Linux candidate first. CLI Phase 3
+applies the same contract across hosts. Installing the executable and
+building for a target have separate requirements. Android builds currently
+require Linux x86_64. Windows application support follows the Windows SDK.
+
+1. **Package locally.** Give the CLI its own version. Report it, the source
+   revision and host target through `nucleus --version` and its JSON form.
+   Have Collider build one executable each for Linux x86_64, macOS arm64
+   and Windows x86_64. Emit a machine-readable release manifest mapping
+   each target to its artifact, size and SHA-256 digest. Check that the
+   executable agrees with the manifest. Start with local files before
+   provisioning release infrastructure.
+2. **Exercise installation.** Install into a user-owned directory without
+   elevation. Print the PATH change needed for the current shell. Test
+   startup with no Go, Swift, Collider or Nucleus checkout on each host.
+   Verify the artifact before switching versions. Reject corrupt downloads
+   and wrong targets, preserve the working install across interruptions
+   and test rollback, including replacement of a running Windows CLI.
+   Only `nucleus update` checks for CLI updates. Leave the project's SDK
+   selection and `Package.resolved` intact. `nucleus upgrade` owns SDK changes.
+3. **Qualify and publish.** CI builds and tests candidates without publishing.
+   For an explicitly approved CLI release, verify protected-main provenance
+   and publish the tested bytes, manifest, checksums and provenance together.
+   Keep versioned artifacts immutable. Verify the public installer against
+   trusted provenance and the artifact digest, then repeat the consumer
+   check using the public downloads. SDK publication is a separate operation.
+
 ## Phase 1 — Report the first frame
 
 The SDK's hosts report that a window's first frame reached the screen, and
@@ -263,10 +294,8 @@ produce one message that names the remedy.
 
 ## Phase 3 — Install
 
-Publish the tool beside the SDK with a checksum and provenance from
-protected main. Offer one command that installs it on both platforms into
-the user's own directory, without `sudo`, and a Homebrew formula.
-`nucleus` checks for its own update only when asked.
+Qualify [standalone CLI distribution](#standalone-cli-distribution) on
+each host. Offer a one-command user install and a Homebrew formula.
 
 Record the time and the bytes from a clean machine to the first frame, split
 into the tool, Swift, the SDK and the build. Report them for a fast and a
@@ -328,6 +357,8 @@ Settle these before the phase that needs them.
 - **Phase 2.** Whether `run` also rebuilds and relaunches when a source file
   changes. It shortens the loop most after the first run and adds a file
   watcher on each platform.
-- **Phase 3.** The address of the install command, and whether Linux also
-  gets a distribution package.
+- **Phase 3.** Choose the installer address, signing and verification
+  policy and whether Linux also gets a distribution package. The proposed
+  GitHub Releases repository `nucleus-os/cli` would hold release artifacts
+  and installation infrastructure. Implementation stays in the Go module.
 - **Phase 5.** Whether the first Linux package is an archive or a Flatpak.
