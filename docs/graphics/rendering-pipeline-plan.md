@@ -1,6 +1,6 @@
 # Rendering pipeline
 
-Status: active. Phases 1 through 5 are complete. The owners this plan
+Status: active. Phases 1 through 6 are complete, and Phase 7 is decided. The owners this plan
 builds on are in place: scene publications are immutable, the compositor's renderer and
 each display device run on threads of their own, applications present off
 their UI thread, client buffers keep their imports and windows survive a
@@ -24,8 +24,8 @@ clock, whatever the UI, another display or the GPU is doing.
    what to draw, copy or send straight to a plane. Every required result
    is a root of the graph, and work no root needs does not exist.
 4. **One GPU owner per device.** It binds the graph to memory, encodes,
-   submits and retires. Whether Graphite or Nucleus's own code draws an
-   operation is a replaceable choice made on measurements.
+   submits and retires. How an operation is encoded stays
+   behind that owner.
 5. **One display owner per display device.** It decides what reaches the
    screen, commits it atomically and reports what was shown.
 6. **Motion without the UI.** Animation, scrolling and granted input feed
@@ -63,7 +63,7 @@ flowchart TD
 | Scene compiler | Persistent geometry, order, dependencies and bounds derived from revisions | Mutate a view or layer, hold a native handle |
 | Preparation | Visible work, damage, repair, required samples, graph | Allocate on the GPU, call back into scene state |
 | GPU owner | Physical resources, passes, encoding, submission, retirement | Consult scene authority |
-| Encoder (Graphite or native) | How one operation is drawn | Own the frame, a queue or a lifetime |
+| Encoder (Graphite) | How one operation is drawn | Own the frame, a queue or a lifetime |
 | Display owner | Plane assignment, commit, cursor arbitration | Draw, or commit what the desktop did not authorize |
 
 The shell and applications compile their own NucleusUI content with the
@@ -500,74 +500,47 @@ real displays of different refresh rates have not been tried together. The
 
 Delivers cheap drawing inside item 4, on Vulkan and Metal.
 
-Batch compatible rectangles, glyphs, icons and images across views where
-order, clip, blend and sampling allow. Isolate a group where its opacity
-needs it. Describe batches by meaning so any encoder can consume the same
-order and coverage. Compare direct drawing, reused geometry, cached
-raster and tiled large content by recording, raster, sampling, copy and
-memory cost. Cache keys account for scale, pixel phase, range and image
-dependencies. Reuse an integral translation. Modify an allocation in
-place only with exclusive ownership and ended uses. Avoid switching
-strategy during motion. Catalog pipeline shapes in the warm-up path.
+Complete. How a painting is drawn follows from the painting alone, so
+motion never changes it.
 
-**Removes** per-view texture storage that batching makes unnecessary, and
-the complete paint list a layer transaction carries where a changed range
-suffices.
+- **In place.** A [simple painting](../../frameworks/rendering/Sources/RenderModel/DirectPainting.swift),
+  a few plain rectangles, images and opaque text, is drawn where it is
+  shown, among the operations around it. Graphite batches it with them. It
+  takes a texture only where a fade or a rounded clip must treat commands
+  that cover one another as one group.
+- **One texture.** Paths, filters, translucent text and long drawings keep
+  a texture per scale and range, and a change repaints its damage.
+- **Tiles.** A painting of more than 2048 × 2048 pixels is kept in
+  [tiles](../../frameworks/rendering/Sources/FramePlanning/PaintProduction.swift).
+  Only those an output shows exist, a change redraws those it reaches and
+  the others pass to the new painting as they are.
+- **Text.** A registered drawing owns the text layouts it draws.
 
-**Gate.** A dense launcher, scrolling list, moving illustration and large
-clipped drawing match the reference on both backends for order, seams,
-glyph coverage, group opacity and fractional transforms. Repeat
-[list scrolling](render-benchmarking.md#list-scrolling) on each backend. Record batches,
-allocations, backing copies, cold compilations, GPU time and peak memory,
-first use apart from steady state. The simple batch fixture needs no
-per-view backing. Measure the controls on the result, so Phase 7
-compares encoders against the best Graphite path.
+A changed view still publishes its whole drawing. The view records all of
+it either way, and the transaction carries a handle to commands the host
+shares without a copy, so a changed range would save nothing.
 
-## Phase 7 — Try native drawing on the same graph
+| Gate | Vulkan | Metal |
+| --- | --- | --- |
+| Launcher in place and through textures: order, glyphs, group opacity | `DirectPaintingPixelTests`, at 1× and 1.25× | `MetalPaintingTests` |
+| Scrolled list against whole frames, simple and dense rows | `ScrolledListTests` | `MetalPaintingTests` |
+| Moving content repaired in part against whole frames | `RepairPixelTests` | `MetalPaintingTests` |
+| Large painting: seams, fades, positions between pixels | `LargePaintingTests` | `MetalPaintingTests` |
 
-Decides how far item 4 goes beyond Graphite, in an isolated fixture.
+Drawn in place, the launcher's 26 paintings hold 2 textures on Metal, and
+its first frame after warm-up compiles no pipeline on Vulkan. GPU time
+and peak memory were not recorded. Phase 9 accounts for memory.
 
-Supply the smallest complete draw through the Swift bindings: a resident
-textured quad with color attachment, pipeline and descriptor bindings,
-viewport, scissor and instanced draws, using dynamic rendering and the
-[renderer shader build](nucleus-gpu-plan.md#renderer-shader-build). Prove
-typed and direct calls cost the same before comparing encoders.
+## Phase 7 — Keep Graphite as the encoder
 
-Then compare encoders on the compositor's device, queue, imports and
-presenter, with identical graphs, batches, damage and clocks. Start with
-one resident window on a display that needs composition. Add ordered
-translucent windows, transforms, clips, rounded corners and changing
-properties over persistent geometry and per-instance data. Offer Graphite
-every legal pass reduction the native path gets. Compare drawing straight
-to the target, an accumulator and regional intermediates separately.
+Settles how far item 4 of the invariant goes beyond Graphite.
 
-The [probe](native-render-qualification.md#native-frames-on-the-compositor-device)
-found its gain in uploads and little in composing one window, and SHM
-uploads [already take that path](native-render-qualification.md#client-uploads-through-the-shared-texture).
-Lease [worker-owned staging](native-render-qualification.md#worker-owned-staging)
-that holds only changed rows, and use a complete image on uncertain
-history. Compare several busy clients, resizing and a directly driven
-display, recording the GPU's performance state. Recheck
-[host import and the full-image decision](native-render-qualification.md#host-import-and-full-image-decision)
-under turnover, independently of drawing.
-
-Prove the interop both ways, a Skia result feeding native composition and
-the reverse, with layouts and queue ownership on Vulkan and encoder order
-and completion on Metal. Include external acquire, rejected submission,
-abandonment and device loss. Count actual submissions. Never synchronize
-by waiting on the CPU, copying through host memory or reaching into a
-private command buffer.
-
-**Removes** the experiment's switches and its losing code. The binding
-fixtures stay even if native drawing loses.
-
-**Gate.** Record which operations advance in the
-[adoption record](native-render-qualification.md#adoption-record). One
-advances only with a gain beyond noise over the best equivalent Graphite
-plan including interop, at most one extra submission per frame, no
-blocking wait and no correctness regression, also in the first two flips
-and through retirement. If the graph explains the gain, keep Graphite.
-Later phases proceed either way.
+Decided without an experiment. Graphite draws every composition
+operation, and transfers of client images keep their native path beside
+it. The [adoption record](native-render-qualification.md#graphite-composition)
+holds the evidence and the condition for reopening. The graph and its
+batches still name operations by meaning, so the choice stays local to
+the GPU owner.
 
 ## Phase 8 — Animate and scroll without the UI
 
@@ -656,28 +629,29 @@ exclusion, lock and output replacement match a complete ordered
 composition. Foreground-only changes regenerate no background, and no
 protected pixel survives revocation.
 
-## Phase 10 — Put the winning operations into production
+## Phase 10 — Draw straight to the display's image
 
-Applies Phase 7's decision to item 4 of the invariant.
+Removes a full pass from item 4 of the invariant where it does nothing.
 
-Take each winning operation through the real compositor in dependency
-order: image sampling and ordered composition, then shapes and masks,
-shadows and bounded backdrops, then output conversion and copies. Decide
-each on its own evidence and reuse the existing color parameters and CPU
-reference. Bound in-flight geometry, property and upload storage by
-retirement. Prebuild the bounded pipeline set. Keep one completion
-authority across native and Graphite work. If no operation won, run the
-matrix on Graphite and record that. Never ship two selectable renderers.
+Composition draws into an image the output keeps, and a final pass writes
+that image into the one the display shows. Where the final pass would
+change no color, let Graphite draw into the display's image itself.
+Repair it from its own history, which the final pass already tracks per
+image. Keep the output's image for a frame that needs conversion,
+dithering or a precision the display's image lacks, and for one whose
+backdrop or copy must sample what is drawn. Decide per output and hold the
+decision while its inputs hold, because a change costs a full draw.
 
-**Removes** the bridge methods, caches, warm-up entries and
-representation tests each replaced operation leaves behind.
+**Removes** the output's image while nothing needs it.
 
-**Gate.** Pass the compositor cases of the
+**Gate.** Frames drawn straight match the same frames through the output's
+image, across rotating images, skipped images, damage, a change of color
+pipeline in both directions, a backdrop that appears and leaves, capture,
+lock and device loss. Pass the compositor cases of the
 [production matrix](native-render-qualification.md#production-matrix)
 with bounded memory, independent displays, secure revocation and one
-outcome per obligation. Prove any fused conversion against the
+outcome per obligation, against the
 [output color contract](../architecture/nucleus-runtime-architecture.md#output-color).
-Hold the selected operations fixed through Phase 11.
 
 ## Phase 11 — Assign visible content to hardware planes
 
@@ -784,6 +758,9 @@ full-output work, reusing storage and submitting independent uploads
 earlier, one at a time. Start from the
 [sustained full-image failure](native-render-qualification.md#sustained-full-image-commits-on-automatic-clocks),
 where the driver lowers the link until a 4K upload outlasts a refresh.
+Recheck [worker-owned staging](native-render-qualification.md#worker-owned-staging)
+of changed rows and the [host import decision](native-render-qualification.md#host-import-and-full-image-decision)
+there, under buffer turnover from several busy clients.
 Test selecting a target the measured cost can meet first, and state the
 largest SHM update each link speed sustains. Cover a feedback-paced client
 after idle, updates with advance notice, immediate damage and motion

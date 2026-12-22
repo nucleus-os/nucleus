@@ -208,9 +208,8 @@ Extend the fourcc table and probed format list to `NV12` and `P010`, validate
 each plane's offset and stride against that plane's subsampled dimensions and
 bytes per pixel, accept the plane counts the renderer already handles, create
 the `VkSamplerYcbcrConversion` matching the model and range the client declares,
-and bind it in the [selected sampling implementation](rendering-pipeline-plan.md#phase-10--put-the-winning-operations-into-production)
-for that image. Use the Graphite texture wrap for Graphite consumers and
-the matching sampler binding for native consumers. Direct scanout stays RGB. The
+and give it to Graphite with that image's texture wrap. Any native
+transfer binds the matching sampler. Direct scanout stays RGB. The
 `wp_color_representation_v1` advertisement grows by the coefficients, ranges,
 and chroma locations the conversion handles, and by the straight and
 premultiplied optical alpha modes applied during sampling.

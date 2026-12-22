@@ -2920,7 +2920,7 @@ need and byte-exact results under explicit synchronization.
    may add one submission per frame, holding all of that frame's
    transfers. Retain Graphite staging if neither candidate
    qualifies. Revisit a recorder limitation with
-   [rendering Phase 7](rendering-pipeline-plan.md#phase-7--try-native-drawing-on-the-same-graph).
+   [rendering Phase 12](rendering-pipeline-plan.md#phase-12--meet-deadlines-with-automatic-gpu-clocks).
 
 #### Worker-filled Vulkan staging feasibility
 
@@ -3833,3 +3833,24 @@ changed the pixel path within Graphite. The
 [late-frame diagnostic](render-benchmarking.md#diagnosing-full-output-misses)
 locates a timing boundary. Neither isolates the cost of replacing a
 Graphite operation. Establish that evidence in the controlled comparison.
+
+### Graphite composition
+
+Decision: Graphite keeps drawing every composition operation, on Vulkan
+and Metal. No native replacement is built, and no further comparison was
+run for this decision.
+
+- The [native probe](#native-frames-on-the-compositor-device) found its
+  large gain in client uploads, which already
+  [bypass Graphite](#client-uploads-through-the-shared-texture).
+- Drawing one opaque window natively saved about 0.1 ms of CPU time and
+  0.2 to 0.45 ms of GPU time on a 4096×2160 output of the RTX 4090. The
+  probe drew straight into the scanout image while Graphite drew through
+  the output's own image, so part of that belongs to the extra pass.
+- Graphite accepts no external commands, so a frame drawn by both needs
+  another submission. Text, paths and filters would stay with Graphite.
+
+The probe covers neither many overlapping windows nor an integrated GPU.
+Reopen this when a trace on the display's own GPU shows Graphite's recording
+or drawing taking a material share of a refresh that a better graph cannot
+remove.
