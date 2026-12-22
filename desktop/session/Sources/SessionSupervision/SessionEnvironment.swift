@@ -218,32 +218,37 @@ package struct SessionEnvironment {
     }
 
     /// Remove the runtime directory if the session created it. The document
-    /// portal may still be unmounting its FUSE file system there as the bus
-    /// exits, so detach it and retry briefly.
+    /// portal and GVfs each mount a FUSE file system there, which outlives a
+    /// daemon that was killed and may still be unmounting as the bus exits,
+    /// so detach them and retry briefly.
     package func removeRuntimeDirectory() {
         guard ownsRuntimeDirectory else { return }
-        let documents = runtimeDirectory + "/doc"
+        let mounts = ["doc", "gvfs"].map { "\(runtimeDirectory)/\($0)" }
         for _ in 0..<10 {
-            // A failed portal mount leaves an ordinary empty directory.
-            // rmdir removes it without starting a helper or following a
-            // symlink. Linux reports EBUSY for a mounted filesystem.
-            if unsafe rmdir(documents) != 0, errno == EBUSY {
-                let unmount = Process()
-                unmount.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-                unmount.arguments = ["fusermount3", "-u", "--", documents]
-                unmount.standardOutput = FileHandle.nullDevice
-                unmount.standardError = FileHandle.nullDevice
-                if (try? unmount.run()) != nil { unmount.waitUntilExit() }
-                // Never recursively delete through a still-mounted portal.
-                if unsafe rmdir(documents) != 0, errno == EBUSY {
-                    usleep(50_000)
-                    continue
-                }
+            // Never recursively delete through a file system still mounted.
+            let detached = mounts.map(Self.detach).allSatisfy { $0 }
+            if detached {
+                try? FileManager.default.removeItem(atPath: runtimeDirectory)
+                if kind(of: runtimeDirectory) == .missing { return }
             }
-            try? FileManager.default.removeItem(atPath: runtimeDirectory)
-            if kind(of: runtimeDirectory) == .missing { return }
             usleep(50_000)
         }
+    }
+
+    /// Unmount the file system at `path`, if one is mounted there. Returns
+    /// whether none remains.
+    private static func detach(_ path: String) -> Bool {
+        // A failed mount leaves an ordinary empty directory. rmdir removes it
+        // without starting a helper or following a symlink. Linux reports
+        // EBUSY for a mounted file system.
+        guard unsafe rmdir(path) != 0, errno == EBUSY else { return true }
+        let unmount = Process()
+        unmount.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        unmount.arguments = ["fusermount3", "-u", "--", path]
+        unmount.standardOutput = FileHandle.nullDevice
+        unmount.standardError = FileHandle.nullDevice
+        if (try? unmount.run()) != nil { unmount.waitUntilExit() }
+        return unsafe rmdir(path) == 0 || errno != EBUSY
     }
 
     /// Check that `environment`, a client's that the session launched,

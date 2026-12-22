@@ -616,7 +616,11 @@ package final class TestSession {
         }
         // Read before the directory that holds it goes.
         let log = log
-        try? FileManager.default.removeItem(at: directory)
+        do {
+            try FileManager.default.removeItem(at: directory)
+        } catch {
+            problems.append("the session left \(directory.path) behind: \(error)")
+        }
         if !problems.isEmpty {
             print(log)
             throw TestSessionFailure(problems.joined(separator: "; "))
