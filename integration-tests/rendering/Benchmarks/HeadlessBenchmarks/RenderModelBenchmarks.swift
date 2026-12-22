@@ -596,7 +596,7 @@ private func sceneWorkload(_ count: Int) -> BenchmarkWorkload {
                                 damage: revision.damage, target: target, frame: frame
                             ).ops.count
                         }
-                        return compiler.buildFramePlan(
+                        return compiler.view.buildFramePlan(
                             damage: revision.damage,
                             target: target, frame: frame
                         ).ops.count

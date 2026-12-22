@@ -68,7 +68,7 @@ import Testing
             if i % 5 == 1 { continue }
             scene.update(snapshot, paints: store.resourceHost.paintContents)
             let frame = FrameInfo(outputId: 1)
-            let actual = pixels(scene.buildFramePlan(target: target, frame: frame))
+            let actual = pixels(scene.view.buildFramePlan(target: target, frame: frame))
             let expected = pixels(
                 PresentationWalk.buildFramePlan(tree: snapshot.tree, target: target, frame: frame))
             try #require(!actual.isEmpty)
@@ -77,7 +77,7 @@ import Testing
             // publication describes a delta against a previous revision.
             let rebuilt = CompiledScene()
             rebuilt.update(snapshot, paints: store.resourceHost.paintContents)
-            let restored = pixels(rebuilt.buildFramePlan(target: target, frame: frame))
+            let restored = pixels(rebuilt.view.buildFramePlan(target: target, frame: frame))
             #expect(restored.elementsEqual(actual))
             if i == 0 { first = actual }
             if i == 47 { #expect(!first.elementsEqual(actual)) }

@@ -80,7 +80,7 @@ extension RenderCore {
         target.headroom = outputHeadroom(request.outputID)
         let serial = allocateSubmissionSerial()
         driver.synchronize(with: publication.scene)
-        let draft = driver.draft(
+        let draft = FrameDraft(
             FrameDriver.FramePlanRequest(
                 snapshot: publication.scene, target: target,
                 frame: FrameInfo(
@@ -88,7 +88,7 @@ extension RenderCore {
                     height: target.pixelSize.height, scale: target.scale, frameSerial: serial,
                     fullDamage: true),
                 roots: ([ContextID(raw: request.contextID)], [request.rootLayerID])),
-            content: resourceHost)
+            scene: driver.scene.view, content: resourceHost)
         // The layers draw the client content committed so far, whether or not
         // an output frame has drawn it yet.
         let clients = draft.plan.resourceSummary.clientSurfaceIDs

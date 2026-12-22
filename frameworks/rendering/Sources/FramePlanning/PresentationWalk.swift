@@ -5,7 +5,7 @@ package import RenderModel
 internal import struct NucleusGeometry.Rect
 internal import struct NucleusGraphics.Color
 
-extension CompiledScene {
+extension CompiledView {
     package func buildFramePlan(
         damage: [UInt64: DamageState]? = nil,
         target: RenderTarget, frame: FrameInfo,
@@ -45,7 +45,7 @@ package enum PresentationWalk {
     }
 
     fileprivate static func emit(
-        tree: LayerTree, compiled: CompiledScene?, damage: [UInt64: DamageState]? = nil,
+        tree: LayerTree, compiled: CompiledView?, damage: [UInt64: DamageState]? = nil,
         target: RenderTarget, frame: FrameInfo,
         rootContexts: [ContextID] = [compositorContextId],
         rootLayerIDs: [UInt64]? = nil,
@@ -76,7 +76,7 @@ package enum PresentationWalk {
     }
 
     private static func walk(
-        _ tree: LayerTree, _ compiled: CompiledScene?,
+        _ tree: LayerTree, _ compiled: CompiledView?,
         _ layerId: UInt64,
         _ parentMatrix: M44,
         _ parentOpacity: Float,
@@ -166,7 +166,7 @@ package enum PresentationWalk {
     }
 
     private static func expandRemoteHost(
-        _ tree: LayerTree, _ compiled: CompiledScene?,
+        _ tree: LayerTree, _ compiled: CompiledView?,
         host input: LayerInput,
         frame: ParentFrame,
         targetContextId: ContextID,

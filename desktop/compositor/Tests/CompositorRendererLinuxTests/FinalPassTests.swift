@@ -69,16 +69,20 @@ import Testing
             scale: 1, fractionalScale: 1, overlayUsableArea: UsableArea())
         var plan = FramePlan()
         let rect = PlanRect(x: 0, y: 0, w: 64, h: 64)
+        var tree = LayerTree()
+        var publication = RenderPublication()
+        let snapshot = publication.publish(&tree, revision: 1)
         func output(_ pipeline: OutputColorPipeline? = nil, _ replacement: FramePlan? = nil)
             -> PreparedFrame
         {
             FrameDraft(
-                target: target, plan: replacement ?? plan, content: FrameContent(), lease: nil,
-                presentationNs: nil, publicationNs: 0, planNs: 0
+                FrameDriver.FramePlanRequest(
+                    snapshot: snapshot, target: target, frame: FrameInfo(outputId: 1)),
+                plan: replacement ?? plan, content: FrameContent(), planNs: 0
             ).prepared(
                 with: FrameDraft.Facts(
                     generations: FrameGenerations(), contentRange: .standard,
-                    colorPipeline: pipeline, history: CompositionHistory()))
+                    colorPipeline: pipeline))
         }
         plan.appendTextureQuad(TextureQuad(dst: rect, src: rect, alpha: 0.5))
         #expect(output().isOpaque)

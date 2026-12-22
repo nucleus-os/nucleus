@@ -54,12 +54,14 @@ extension FrameDriver {
         colorPipeline: OutputColorPipeline? = nil, cursor: CursorComposition = .init()
     ) -> PreparedFrame {
         synchronize(with: request.snapshot)
-        let draft = draft(request, content: content)
+        var request = request
+        request.history = compositionHistory(output: request.target.outputId)
+        request.cursor = cursor
+        let draft = FrameDraft(request, scene: scene.view, content: content)
         return draft.prepared(
             with: FrameDraft.Facts(
                 generations: FrameGenerations(), contentRange: contentRange(of: draft),
-                colorPipeline: colorPipeline,
-                history: compositionHistory(output: request.target.outputId), cursor: cursor))
+                colorPipeline: colorPipeline))
     }
 
     /// Encode and submit `frame`. Nil when it could not be drawn.

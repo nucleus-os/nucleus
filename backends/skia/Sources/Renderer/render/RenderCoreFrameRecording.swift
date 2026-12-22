@@ -64,7 +64,7 @@ extension RenderCore {
         }
         releaseRetiredSnapshots()
         driver.synchronize(with: scene)
-        let draft = driver.draft(
+        let draft = FrameDraft(
             FrameDriver.FramePlanRequest(
                 snapshot: scene, damage: pending.damage, target: renderTarget,
                 frame: FrameInfo(
@@ -72,8 +72,9 @@ extension RenderCore {
                     height: renderTarget.pixelSize.height, scale: renderTarget.scale,
                     fullDamage: forceFullDamage || pending.fullRepair
                         || outputsNeedingInitialFrame.contains(outputID)),
-                publicationNs: publication.elapsedNs),
-            content: resourceHost)
+                publicationNs: publication.elapsedNs,
+                history: driver.compositionHistory(output: outputID), cursor: cursor),
+            scene: driver.scene.view, content: resourceHost)
         // The clients' content comes in only now that the frame named it, and
         // before anything is decided from its colors.
         let clients = draft.plan.resourceSummary.clientSurfaceIDs
@@ -89,7 +90,6 @@ extension RenderCore {
                 colorPipeline: topology.colorPipeline.flatMap {
                     displayConverts(contentRange) ? nil : $0
                 },
-                history: driver.compositionHistory(output: outputID), cursor: cursor,
                 copies: pendingFrameCopies[outputID]?.map(\.id) ?? []))
     }
 

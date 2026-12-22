@@ -8,8 +8,8 @@ internal import TimeConversion
 import Tracy
 
 // One output's frame, in three steps. Preparation decides everything on the CPU:
-// a draft walks the retained tree, and `FrameDraft.prepared` plans its damage
-// against what the output's composition holds. `encode` turns a prepared frame
+// a draft walks the scene and plans what to repair of what the output's
+// composition holds, and `FrameDraft.prepared` settles its colors. `encode` turns a prepared frame
 // into a recording for one target: it resolves each texture, composites onto the
 // output's accumulator and converts into the target. `submit` gives the recording
 // to the GPU through the C++ façade.
@@ -435,7 +435,7 @@ func elapsedNanoseconds(
 
     /// What one output's frame composes: the tree, the output, and what the
     /// output still has to repair.
-    struct FramePlanRequest {
+    struct FramePlanRequest: Sendable {
         var snapshot: RenderSnapshot
         var damage: [UInt64: DamageState]? = nil
         var target: RenderTarget
@@ -445,6 +445,10 @@ func elapsedNanoseconds(
         /// shows of it and may show while locked; nil enters it as the output
         /// does.
         var roots: (contexts: [ContextID], layers: [UInt64])? = nil
+        /// What the output's composition holds.
+        var history = CompositionHistory()
+        /// The pointer drawn over the composition.
+        var cursor = CursorComposition()
     }
 
     /// Bring the compiled scene and the images it draws up to `snapshot`,
@@ -455,32 +459,6 @@ func elapsedNanoseconds(
         let mutations = resourceHost.images.takeMutations()
         imageResources.apply(mutations)
         for id in scene.affected(by: mutations) { producer.evictPaint(layerId: id) }
-    }
-
-    /// Walk the compiled scene for one output's frame and take the content it
-    /// names. `synchronize` has brought the scene up to the request's.
-    func draft(
-        _ request: FramePlanRequest, content source: some FrameContentSource
-    ) -> FrameDraft {
-        let clock = ContinuousClock()
-        let started = clock.now
-        let output = request.target.outputId
-        let plan = scene.buildFramePlan(
-            damage: request.damage,
-            target: request.target,
-            frame: request.frame,
-            rootContexts: request.roots?.contexts ?? request.snapshot.rootContexts[output]
-                ?? [compositorContextId],
-            rootLayerIDs: request.roots?.layers ?? request.snapshot.rootLayers[output],
-            lockContexts: request.roots == nil
-                ? request.snapshot.allowedContexts(on: output) : nil,
-            sampleTime: { saturatingNanoseconds(started.duration(to: clock.now)) }
-        )
-        return FrameDraft(
-            target: request.target, plan: plan,
-            content: FrameContent(plan.resourceSummary, from: source),
-            lease: request.snapshot.lease, presentationNs: request.snapshot.presentationNs,
-            publicationNs: request.publicationNs, planNs: elapsedNanoseconds(started, clock.now))
     }
 
     /// The colors `draft` draws: a layer's own colors, its client surfaces,
@@ -514,11 +492,8 @@ func elapsedNanoseconds(
         _ draft: FrameDraft, resolver: any FrameResourceResolver
     ) -> (image: nucleus.skia.Image, acquiredSurfaceIDs: [UInt64])? {
         let target = draft.target
-        let composition = FrameComposition(
-            draft.plan,
-            output: RegionRect(
-                x: 0, y: 0, width: Int32(clamping: target.pixelSize.width),
-                height: Int32(clamping: target.pixelSize.height)), repair: nil)
+        // Drafted without a history, it composes everything.
+        let composition = draft.repair.composition
         let acquired = composition.clientSurfaceIDs.filter {
             resolver.hasPendingAcquire(forClientSurfaceID: $0)
         }

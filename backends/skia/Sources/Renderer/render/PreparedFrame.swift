@@ -2,6 +2,7 @@ internal import FramePlanning
 import NucleusDiagnostics
 package import NucleusGraphics
 internal import RenderModel
+internal import TimeConversion
 
 /// How an output shows its frames. Its geometry and colors can change while its
 /// binding lasts.
@@ -184,19 +185,88 @@ package struct PreparedFrame: Sendable {
     }
 }
 
-/// A frame whose operations are known, waiting for what its renderer holds of
-/// the content they name. Preparation is these two steps, neither of which
-/// asks anything of the renderer: the walk that makes a draft, and
-/// `prepared(with:)`. Between them the renderer brings in the content the
-/// draft names.
+/// A frame prepared as far as it can be without its renderer: what it draws,
+/// what its composition lacks of that and the passes that bring it up. It
+/// comes from values alone, so any thread makes it and it can be thrown away.
+/// The renderer then brings in the content the draft names and finishes it.
 struct FrameDraft: Sendable {
-    let target: RenderTarget
+    /// What a composition lacks to show the frame, and the passes that draw
+    /// it.
+    struct Repair: Sendable {
+        let damage: FrameDamage
+        let composition: FrameComposition
+
+        /// Over what `request`'s composition holds, or over nothing where it
+        /// does not hold the frame's pixels.
+        init(
+            _ plan: FramePlan, of request: FrameDriver.FramePlanRequest, preservesContents: Bool
+        ) {
+            let size = request.target.pixelSize
+            damage = plan.damage(
+                since: request.history.layers, preservesContents: preservesContents,
+                cursorDamage: request.cursor.damage)
+            composition = FrameComposition(
+                plan,
+                output: RegionRect(
+                    x: 0, y: 0, width: Int32(clamping: size.width),
+                    height: Int32(clamping: size.height)),
+                repair: damage.full ? nil : damage.repair)
+        }
+    }
+
+    let request: FrameDriver.FramePlanRequest
     let plan: FramePlan
     let content: FrameContent
-    let lease: SnapshotLease?
-    let presentationNs: UInt64?
-    let publicationNs: UInt64
+    /// The frame's repair where its colors fit the range the composition
+    /// has.
+    let repair: Repair
     let planNs: UInt64
+    let damageNs: UInt64
+
+    var target: RenderTarget { request.target }
+
+    /// Walk `scene`, the request's own, for one output's frame, take the
+    /// content it names from `source` and decide what to repair.
+    init(
+        _ request: FrameDriver.FramePlanRequest, scene: CompiledView,
+        content source: some FrameContentSource
+    ) {
+        let clock = ContinuousClock()
+        let started = clock.now
+        let output = request.target.outputId
+        let plan = scene.buildFramePlan(
+            damage: request.damage,
+            target: request.target,
+            frame: request.frame,
+            rootContexts: request.roots?.contexts ?? request.snapshot.rootContexts[output]
+                ?? [compositorContextId],
+            rootLayerIDs: request.roots?.layers ?? request.snapshot.rootLayers[output],
+            lockContexts: request.roots == nil
+                ? request.snapshot.allowedContexts(on: output) : nil,
+            sampleTime: { saturatingNanoseconds(started.duration(to: clock.now)) }
+        )
+        self.init(
+            request, plan: plan, content: FrameContent(plan.resourceSummary, from: source),
+            planNs: elapsedNanoseconds(started, clock.now))
+    }
+
+    init(
+        _ request: FrameDriver.FramePlanRequest, plan: FramePlan, content: FrameContent,
+        planNs: UInt64
+    ) {
+        let clock = ContinuousClock()
+        let started = clock.now
+        self.request = request
+        self.plan = plan
+        self.content = content
+        self.planNs = planNs
+        let size = request.target.pixelSize
+        repair = Repair(
+            plan, of: request,
+            preservesContents: request.history.preserves(
+                width: size.width, height: size.height, range: request.history.range))
+        damageNs = elapsedNanoseconds(started, clock.now)
+    }
 
     /// What the renderer adds to a draft.
     struct Facts: Sendable {
@@ -205,36 +275,26 @@ struct FrameDraft: Sendable {
         var contentRange: ContentRange
         /// See `PreparedFrame.colorPipeline`.
         var colorPipeline: OutputColorPipeline?
-        var history: CompositionHistory
-        var cursor = CursorComposition()
         var copies: [UInt64] = []
     }
 
     func prepared(with facts: Facts) -> PreparedFrame {
-        let clock = ContinuousClock()
-        let started = clock.now
-        let size = target.pixelSize
         let range = PreparedFrame.compositionRange(
             of: facts.contentRange, through: facts.colorPipeline)
-        let damage = plan.damage(
-            since: facts.history.layers,
-            preservesContents: facts.history.preserves(
-                width: size.width, height: size.height, range: range),
-            cursorDamage: facts.cursor.damage)
-        let composition = FrameComposition(
-            plan,
-            output: RegionRect(
-                x: 0, y: 0, width: Int32(clamping: size.width), height: Int32(clamping: size.height)
-            ), repair: damage.full ? nil : damage.repair)
-        let finished = clock.now
+        // Colors the composition's range does not hold, or no longer needs,
+        // have it drawn whole.
+        let repair =
+            range == request.history.range
+            ? repair : Repair(plan, of: request, preservesContents: false)
         var generations = facts.generations
-        generations.history = facts.history.generation
+        generations.history = request.history.generation
         return PreparedFrame(
-            target: target, generations: generations, plan: plan, content: content, lease: lease,
-            contentRange: facts.contentRange, colorPipeline: facts.colorPipeline, damage: damage,
-            composition: composition, cursor: facts.cursor, copies: facts.copies,
-            presentationNs: presentationNs,
-            publicationNs: publicationNs, planNs: planNs,
-            damageNs: elapsedNanoseconds(started, finished), preparedAt: finished)
+            target: target, generations: generations, plan: plan, content: content,
+            lease: request.snapshot.lease, contentRange: facts.contentRange,
+            colorPipeline: facts.colorPipeline, damage: repair.damage,
+            composition: repair.composition, cursor: request.cursor, copies: facts.copies,
+            presentationNs: request.snapshot.presentationNs,
+            publicationNs: request.publicationNs, planNs: planNs, damageNs: damageNs,
+            preparedAt: ContinuousClock().now)
     }
 }

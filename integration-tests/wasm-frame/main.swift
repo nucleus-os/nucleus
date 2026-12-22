@@ -138,7 +138,7 @@ func prepare(_ scene: CompiledScene) -> FramePlan {
         OutputTargetMetadata(
             outputId: 1, logicalRect: GlobalLogicalRect(x: 0, y: 0, width: 25, height: 10),
             pixelSize: OutputPixelSize(width: 50, height: 20), fractionalScale: 2))
-    return scene.buildFramePlan(target: target, frame: FrameInfo(outputId: 1))
+    return scene.view.buildFramePlan(target: target, frame: FrameInfo(outputId: 1))
 }
 
 #if arch(wasm32)

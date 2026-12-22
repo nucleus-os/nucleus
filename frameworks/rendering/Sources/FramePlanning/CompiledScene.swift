@@ -4,7 +4,7 @@ internal import NucleusGraphics
 /// Only values in the layer's own space survive between appearances.
 /// Parent-dependent resizing, grid alignment and inherited clip/opacity
 /// resolve during emission. Child ranges live in the revision's LayerOrder.
-struct CompiledLayer {
+struct CompiledLayer: Sendable {
     let local: ResolvedLayerGeometry?
     let translates: Bool
     let scroll: Point2D
@@ -50,17 +50,26 @@ private struct PaintConsumers {
     }
 }
 
+/// One scene as a frame's walk reads it. It shares the publication's pages
+/// and never changes, so frames of different displays walk it on any thread
+/// while the scene it came from moves on. The first change made while a view
+/// is held copies the two tables.
+package struct CompiledView: Sendable {
+    // The view borrows the same pages and descriptions as the publication.
+    // Its last reader returns their credit.
+    fileprivate var lease: SnapshotLease?
+    fileprivate(set) var tree = LayerTree()
+    fileprivate(set) var records: [UInt64: CompiledLayer] = [:]
+    fileprivate(set) var clips: [UInt64: RenderClip] = [:]
+}
+
 /// One mutable index per renderer. Only the latest complete tree is held.
 /// No device state or per-output damage history belongs to this cache.
 package final class CompiledScene {
-    // The compiled baseline borrows the same pages and descriptions as the
-    // publication. Replacing it returns its credit with the last other reader.
-    private var lease: SnapshotLease?
+    /// The scene as it is now.
+    package private(set) var view = CompiledView()
     private var source: RenderSnapshot.Source?
     private var revision: UInt64?
-    private(set) var tree = LayerTree()
-    private(set) var records: [UInt64: CompiledLayer] = [:]
-    private(set) var clips: [UInt64: RenderClip] = [:]
     private var propertyConsumers: [SceneDependency: Set<UInt64>] = [:]
     private var consumers: [PaintContentHandle: PaintConsumers] = [:]
     private var paintsByDependency: [SceneDependency: Set<PaintContentHandle>] = [:]
@@ -70,28 +79,26 @@ package final class CompiledScene {
     /// Return the number of layer records visited, including removals.
     @discardableResult
     package func update(_ scene: RenderSnapshot, paints: PaintContentStore) -> Int {
-        lease = scene.lease
+        view.lease = scene.lease
         let ids: Set<UInt64>
         if source !== scene.source {
-            records = [:]
-            clips = [:]
+            view = CompiledView(lease: scene.lease)
             propertyConsumers = [:]
             consumers = [:]
             paintsByDependency = [:]
-            tree = LayerTree()
             source = scene.source
             ids = Set(scene.tree.layers.keys)
-            records.reserveCapacity(ids.count)
+            view.records.reserveCapacity(ids.count)
         } else if revision == scene.revision {
             return 0
         } else if revision == scene.baseRevision {
             ids = scene.changed
         } else {
-            ids = scene.tree.layers.detachedIDs(from: tree.layers)
+            ids = scene.tree.layers.detachedIDs(from: view.tree.layers)
         }
         for id in ids {
             let layer = scene.tree.get(id)
-            let previous = tree.get(id)
+            let previous = view.tree.get(id)
             updateProperties(id, from: previous, to: layer)
             let old = previous?.presentedContent()
             let next = layer?.presentedContent()
@@ -99,9 +106,9 @@ package final class CompiledScene {
                 if case .paint(let handle) = old { remove(id, from: handle) }
                 if case .paint(let handle) = next { insert(id, into: handle, paints: paints) }
             }
-            records[id] = layer.map(CompiledLayer.init)
+            view.records[id] = layer.map(CompiledLayer.init)
         }
-        tree = scene.tree
+        view.tree = scene.tree
         revision = scene.revision
         return ids.count
     }
@@ -131,12 +138,12 @@ package final class CompiledScene {
             }
         }
         if let layer, let clip = layer.model.properties.clip {
-            clips[id] = ComposeHelpers.scaledClipForBounds(
+            view.clips[id] = ComposeHelpers.scaledClipForBounds(
                 clip: clip,
                 modelBounds: layer.model.properties.bounds, effectiveBounds: layer.effectiveBounds()
             )
         } else if previous?.model.properties.clip != nil {
-            clips[id] = nil
+            view.clips[id] = nil
         }
     }
 

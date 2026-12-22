@@ -53,7 +53,7 @@ final class RetainedPaint {
                 rootContexts: [1: [.init(raw: Layers.ContextID.root.rawValue)]])
         else { preconditionFailure("Another publisher consumed the browser frame credit") }
         compiled.update(publication, paints: store.resourceHost.paintContents)
-        let plan = compiled.buildFramePlan(
+        let plan = compiled.view.buildFramePlan(
             damage: publication.damage, target: target,
             frame: FrameInfo(outputId: 1), rootContexts: publication.rootContexts[1] ?? [])
         guard !plan.ops.isEmpty else { return -2 }

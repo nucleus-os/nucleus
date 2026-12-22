@@ -38,13 +38,13 @@ import Testing
         try store.ingest(edit).get()
         let later = store.publish()!
         #expect(scene.update(later, paints: paints) <= 17)
-        #expect(scene.records[high] != nil)
+        #expect(scene.view.records[high] != nil)
         #expect(scene.update(first, paints: paints) <= 17)
-        #expect(scene.records[high] == nil)
+        #expect(scene.view.records[high] == nil)
         let other = RetainedTreeStore(resourceHost: SwiftResourceHost())
         try populate(other, count: 3)
         #expect(scene.update(other.publish()!, paints: other.resourceHost.paintContents) == 3)
-        #expect(scene.records.count == 3)
+        #expect(scene.view.records.count == 3)
     }
 
     @Test func sharedPaintAndReplacement() throws {
@@ -104,7 +104,7 @@ import Testing
             let snapshot = store.publish()!
             #expect(scene.update(snapshot, paints: paints) == 1)
             #expect(scene.affected(by: .material(role)) == [1])
-            #expect(scene.clips.count == 1)
+            #expect(scene.view.clips.count == 1)
         }
         #expect(scene.affected(by: .material(.sidebar)).isEmpty)
     }
@@ -149,7 +149,7 @@ import Testing
                     pixelSize: .init(width: UInt32(64 * scale), height: UInt32(64 * scale)),
                     fractionalScale: scale))
             let frame = FrameInfo(outputId: 1)
-            let a = scene.buildFramePlan(damage: snapshot.damage, target: target, frame: frame)
+            let a = scene.view.buildFramePlan(damage: snapshot.damage, target: target, frame: frame)
             let b = PresentationWalk.buildFramePlan(
                 tree: snapshot.tree, damage: snapshot.damage,
                 target: target, frame: frame)
