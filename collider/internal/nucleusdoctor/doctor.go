@@ -52,6 +52,26 @@ func home(tool string) string {
 	return filepath.Dir(filepath.Dir(path))
 }
 
+// The JVM can resolve user.home through passwd even when HOME points
+// elsewhere. Keep the debug key and Gradle state in the selected home.
+func userDirectories(env map[string]string) error {
+	for name, subdir := range map[string]string{"ANDROID_USER_HOME": ".android", "GRADLE_USER_HOME": ".gradle"} {
+		dir := os.Getenv(name)
+		if dir == "" {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				return err
+			}
+			dir = filepath.Join(home, subdir)
+		}
+		if !filepath.IsAbs(dir) {
+			return fmt.Errorf("%s must be absolute", name)
+		}
+		env[name] = dir
+	}
+	return nil
+}
+
 // Root is independent of Collider's build cache.
 func Root() (string, error) {
 	cache, err := os.UserCacheDir()
@@ -93,6 +113,10 @@ func Inspect(ctx context.Context, project, root, store string, install bool) Rep
 		}
 	}
 	env := report.Environment
+	if err := userDirectories(env); err != nil {
+		report.add("home", "", err.Error())
+		return report
+	}
 	var bin []string
 	java := os.Getenv("JAVA_HOME")
 	if java == "" {

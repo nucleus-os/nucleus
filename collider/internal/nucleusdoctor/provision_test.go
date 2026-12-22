@@ -15,6 +15,27 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/toolarchive"
 )
 
+func TestUserDirectories(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("ANDROID_USER_HOME", "")
+	t.Setenv("GRADLE_USER_HOME", "")
+	env := map[string]string{}
+	if err := userDirectories(env); err != nil || env["ANDROID_USER_HOME"] != filepath.Join(home, ".android") || env["GRADLE_USER_HOME"] != filepath.Join(home, ".gradle") {
+		t.Fatalf("default directories: %v %v", env, err)
+	}
+	override := t.TempDir()
+	t.Setenv("ANDROID_USER_HOME", override)
+	if err := userDirectories(env); err != nil || env["ANDROID_USER_HOME"] != override {
+		t.Fatalf("explicit Android home: %v %v", env, err)
+	}
+	t.Setenv("GRADLE_USER_HOME", "relative")
+	if userDirectories(env) == nil {
+		t.Fatal("accepted a Gradle directory relative to a temporary build")
+	}
+}
+
 func TestVerifiedToolProvisioning(t *testing.T) {
 	dir := t.TempDir()
 	input := filepath.Join(dir, "tool")

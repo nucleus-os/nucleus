@@ -92,6 +92,11 @@ func Test(name string, edits int) task.Task {
 			if err := os.WriteFile(filepath.Join(dir, "repositories.init.gradle"), []byte(android.Repositories), 0644); err != nil {
 				return nil, err
 			}
+			// Keep HOME across isolated builds so the CLI's default debug
+			// signing key must survive both updates without path overrides.
+			if err := os.MkdirAll(filepath.Join(work, ".build/user"), 0700); err != nil {
+				return nil, err
+			}
 			cli := filepath.Join(dir, "nucleus")
 			goTool := filepath.Join(runtime.GOROOT(), "bin", "go")
 			build := exec.CommandContext(ctx, goTool, "build", "-trimpath", "-buildvcs=false", "-mod=readonly", "-o", cli, "./cmd/nucleus")
@@ -119,15 +124,13 @@ func Test(name string, edits int) task.Task {
 				Dir: source, Root: root, Isolated: true,
 				Env: []string{
 					"PATH=" + linuxroot.SwiftBin + ":" + linuxroot.JavaHome + "/bin:" + linuxroot.GradleRoot + "/bin:/usr/bin",
-					"HOME=" + process.Home,
+					"HOME=" + source + "/.build/user",
 					"JAVA_HOME=" + linuxroot.JavaHome,
 					"ANDROID_HOME=" + linuxroot.AndroidSDKRoot,
 					"ANDROID_NDK_ROOT=" + linuxroot.NDKRoot,
 					"NUCLEUS_SWIFT_SDKS=" + androidjni.SDKs,
 					"NUCLEUS_ANDROID_SDKS=" + sdks,
 					"NUCLEUS_GRADLE_INIT=/mnt/repositories.init.gradle",
-					"GRADLE_USER_HOME=" + process.Home + "/gradle",
-					"ANDROID_USER_HOME=" + source + "/.build/android-user",
 				},
 			}
 			for revision := 0; revision <= edits; revision++ {
