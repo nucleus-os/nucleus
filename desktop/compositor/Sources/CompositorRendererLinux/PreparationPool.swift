@@ -13,6 +13,7 @@ struct PreparationQueue<Work: Sendable>: Sendable {
     struct Frame: Sendable {
         let outputID: UInt64
         let startByNs: UInt64
+        let cameNs: UInt64
         let order: UInt64
         let work: Work
     }
@@ -32,7 +33,7 @@ struct PreparationQueue<Work: Sendable>: Sendable {
         frames.append(
             Frame(
                 outputID: outputID, startByNs: max(nowNs, targetNs > cost ? targetNs - cost : 0),
-                order: arrivals, work: work))
+                cameNs: nowNs, order: arrivals, work: work))
         arrivals += 1
     }
 
@@ -117,7 +118,12 @@ final class PreparationPool: Sendable {
     private func run(_ frame: PreparationQueue<Work>.Frame, on index: Int) {
         let started = rendererMonotonicNowNs()
         let zone = Trace.beginZone("renderer.prepare_frame")
-        if Trace.enabled { Trace.plot("swift.renderer.prepare.output_id", frame.outputID) }
+        if Trace.enabled {
+            Trace.plot("swift.renderer.prepare.output_id", frame.outputID)
+            // Waiting for a thread is the CPU's delay. What a frame waits for
+            // on the GPU shows in its fence.
+            Trace.plot("swift.renderer.prepare.waited_ns", started - frame.cameNs)
+        }
         frame.work()
         zone.end()
         let took = rendererMonotonicNowNs() - started

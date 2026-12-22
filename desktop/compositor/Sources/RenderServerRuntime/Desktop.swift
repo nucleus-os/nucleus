@@ -274,6 +274,10 @@ package final class Desktop<Backend: OutputBackend> {
     /// to adopt. Nil when the store has no room: a release on its way makes
     /// some, and otherwise only the renderer's own baseline holds it.
     private func publishScene() -> ScenePublication? {
+        // Each display's frame holds a revision until its display answers, and
+        // each renderer one to compare the next with.
+        store.readers =
+            server.layout.displays.count + max(server.renderDevices.count, 1) - 1
         if let publication = store.publishScene(
             lockComposition: lockComposition, lockGeneration: lockGeneration)
         {

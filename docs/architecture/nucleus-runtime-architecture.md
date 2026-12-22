@@ -920,8 +920,9 @@ necessary GPU references to submission ownership.
 A reader can return the last lease from any executor. Its only action is
 to return root keys and signal a waiting publisher. The publication owner
 reclaims at most 128 edges per turn and admits no new work while a batch
-remains. Four live revisions or 256 MiB of retained payload stop admission
-before draining changes. The byte threshold is a high-water mark. One
+remains. Four live revisions, with one more for each display after the
+first and each renderer after the first, or 256 MiB of retained payload stop
+admission before draining changes. The byte threshold is a high-water mark. One
 admitted scene may cross it, so an oversized current scene can still draw.
 The next attempt waits for returned credit and drops a disposable compiler
 baseline if needed. Keep edits in the authoritative tree, including damage

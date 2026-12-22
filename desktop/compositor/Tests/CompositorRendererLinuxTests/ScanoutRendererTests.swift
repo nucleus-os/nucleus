@@ -101,10 +101,11 @@ import Testing
 
         @MainActor
         static func request(
-            _ candidate: ScanoutCandidate?, cursor: OutputCursor? = nil
+            _ candidate: ScanoutCandidate?, cursor: OutputCursor? = nil,
+            on output: UInt64 = outputID
         ) -> ScanoutFrameRequest {
             ScanoutFrameRequest(
-                outputID: outputID, generation: generation, requestID: 1, targetNs: 0,
+                outputID: output, generation: generation, requestID: 1, targetNs: 0,
                 cursor: CursorComposition(image: cursor), wantsPresent: true,
                 candidate: candidate)
         }
@@ -112,14 +113,15 @@ import Testing
         /// Copy the output's next frame as `id` into `destination`.
         @MainActor
         func copy(
-            _ id: UInt64, into destination: FrameCopyDestination<VulkanFrameTarget> = .pixels,
+            _ id: UInt64, of output: UInt64 = outputID,
+            into destination: FrameCopyDestination<VulkanFrameTarget> = .pixels,
             completion: @escaping @MainActor (FrameCopyOutcome) -> Void
         ) throws {
             try requireTrue(
                 renderer.core.requestFrameCopy(
                     id,
                     FrameCopyRequest(
-                        outputID: outputID, width: Int32(side), height: Int32(side),
+                        outputID: output, width: Int32(side), height: Int32(side),
                         destination: destination),
                     completion: { outcome in MainActor.assumeIsolated { completion(outcome) } }),
                 "the copy was refused")
@@ -158,17 +160,24 @@ import Testing
                 wake: RendererTestWakeSink()),
             gbm: gbm, modifiers: modifiers)
         renderer.presenter = lane.frames
+        try attachOutput(Self.outputID, to: lane)
+        try lane.show(Self.surfaceID, as: 1, at: 0)
+        return lane
+    }
+
+    /// Give `lane` the output `id`, which shows the whole scene.
+    private func attachOutput(_ id: UInt64, to lane: Lane) throws {
         let slots = try (0..<2).map { _ in
             SlotDrawing(ScanoutSlot(buffer: try lane.makeBuffer(), framebuffer: nil))
         }
         lane.frames.attach(
             ScanoutSwapchain(
-                outputID: Self.outputID, generation: Self.generation,
+                outputID: id, generation: Self.generation,
                 planes: DisplayPlaneFacts(
-                    formats: FormatSet(modifiers.map { (drmFormatXRGB8888, $0) }),
+                    formats: FormatSet(lane.modifiers.map { (drmFormatXRGB8888, $0) }),
                     colorPipelines: nil, linkBitsPerComponent: 8),
                 slots: slots, format: vulkanFormatForDrm(DrmFourcc.argb8888),
-                queueFamily: renderer.core.gpu.device.graphicsQueueFamily,
+                queueFamily: lane.renderer.core.gpu.device.graphicsQueueFamily,
                 width: Int32(Self.side), height: Int32(Self.side)),
             OutputAttachment(
                 mode: .listed(
@@ -177,8 +186,6 @@ import Testing
                 logicalX: 0, logicalY: 0, logicalWidth: Double(Self.side),
                 logicalHeight: Double(Self.side), fractionalScale: 1, adaptiveSync: nil,
                 color: .sRGBDefault))
-        try lane.show(Self.surfaceID, as: 1, at: 0)
-        return lane
     }
 
     /// Show a client's green buffer over the whole output, and return the
@@ -362,6 +369,144 @@ import Testing
         #expect(pixels[2] == Self.bgra(blue))
         #expect(lane.renderer.core.everyOutputShows(later.scene.revision))
         lane.renderer.waitForGpuIdle()
+    }
+
+    // MARK: Two outputs
+
+    private static let slow: UInt64 = 1
+    private static let fast: UInt64 = 2
+
+    /// A lane whose two outputs show the client's green buffer.
+    private func makeTwoOutputs() throws -> Lane {
+        let lane = try makeLane()
+        try attachOutput(Self.fast, to: lane)
+        try attach(try lane.makeBuffer(), in: lane, content: 5)
+        try lane.commit()
+        for output in [Self.slow, Self.fast] {
+            _ = try show(try start(output, in: lane), in: lane)
+        }
+        return lane
+    }
+
+    /// A frame of the scene as it is now, while it is prepared.
+    private struct Started {
+        let request: ScanoutFrameRequest
+        let publication: ScenePublication
+        let frame: PreparingFrame
+        let draft: FrameDraft
+    }
+
+    private func start(_ output: UInt64, in lane: Lane) throws -> Started {
+        let publication = try requireValue(lane.scene.publish(), "no room for the scene")
+        let request = Lane.request(nil, on: output)
+        guard
+            case .preparing(let frame) = lane.frames.start(
+                request, of: publication, colorAdjustment: .init())
+        else { throw VulkanLaneTestFailure.requirement("output \(output) prepares no frame") }
+        return Started(
+            request: request, publication: publication, frame: frame, draft: frame.claim.draft())
+    }
+
+    private func complete(_ started: Started, in lane: Lane) -> ScanoutDrawing {
+        lane.frames.complete(
+            started.request, of: started.publication, started.frame, draft: started.draft)
+    }
+
+    /// Complete `started` on a display that takes it. Returns the client
+    /// content the frame shows.
+    private func show(_ started: Started, in lane: Lane) throws -> [UInt64?] {
+        let offer = try requireValue(complete(started, in: lane).offer, "no frame was offered")
+        lane.frames.settle(offer, accepted: true)
+        lane.renderer.waitForGpuIdle()
+        lane.frames.retireCompletedFrames()
+        return offer.contributions.map(\.content)
+    }
+
+    /// While one output's frame is prepared, another output that shows the
+    /// same window goes on showing its client's commits, each with a buffer
+    /// of its own.
+    @Test func gpuDRM_aSlowOutputHoldsUpNoOther() throws {
+        let lane = try makeTwoOutputs()
+        try attach(try lane.makeBuffer(), in: lane, content: 6)
+        try lane.commit()
+        let waiting = try start(Self.slow, in: lane)
+        for content in UInt64(7)...10 {
+            try attach(try lane.makeBuffer(), in: lane, content: content)
+            try lane.commit()
+            #expect(try show(try start(Self.fast, in: lane), in: lane) == [content])
+        }
+        // The window's older content went with those, so the slow output shows
+        // the newest instead of a mixture.
+        #expect(try show(waiting, in: lane) == [10])
+        #expect(lane.renderer.core.everyOutputShows(lane.renderer.core.adoptedRevision))
+        #expect(!lane.renderer.core.awaitsFrame)
+    }
+
+    /// One output's display refuses its frame while the other's is prepared.
+    /// Only the refused output still lacks what the frame showed.
+    @Test func gpuDRM_aRefusedFrameLeavesTheOtherOutputsAlone() throws {
+        let lane = try makeTwoOutputs()
+        try attach(try lane.makeBuffer(), in: lane, content: 6)
+        try lane.commit()
+        let refused = try start(Self.fast, in: lane)
+        let other = try start(Self.slow, in: lane)
+        let offer = try requireValue(complete(refused, in: lane).offer, "no frame was offered")
+        lane.frames.settle(offer, accepted: false)
+        #expect(try show(other, in: lane) == [6])
+        #expect(!lane.renderer.core.everyOutputShows(lane.renderer.core.adoptedRevision))
+        #expect(try show(try start(Self.fast, in: lane), in: lane) == [6])
+        #expect(lane.renderer.core.everyOutputShows(lane.renderer.core.adoptedRevision))
+    }
+
+    /// An output that goes while its frame is prepared takes the frame with
+    /// it, and what its client did meanwhile reaches the output that stays.
+    @Test func gpuDRM_anOutputLeavesWhileItsFrameIsPrepared() throws {
+        let lane = try makeTwoOutputs()
+        try lane.commit()
+        let gone = try start(Self.slow, in: lane)
+        try attach(try lane.makeBuffer(), in: lane, content: 6)
+        try lane.commit()
+        lane.frames.detach(Self.slow)
+        #expect(complete(gone, in: lane).outcome == .failed(.unavailable))
+        #expect(!lane.renderer.core.awaitsFrame)
+        #expect(try show(try start(Self.fast, in: lane), in: lane) == [6])
+    }
+
+    /// The session locks while a frame is prepared. The frame shows nothing of
+    /// the client, whose window it was prepared with.
+    @Test func gpuDRM_aFramePreparedBeforeALockShowsNoWindow() throws {
+        let lane = try makeTwoOutputs()
+        try lane.commit()
+        let prepared = try start(Self.slow, in: lane)
+        lane.frames.adopt(
+            try requireValue(
+                lane.scene.store.publishScene(lockComposition: [:], lockGeneration: 1),
+                "no room for the locked scene"))
+        #expect(try show(prepared, in: lane) == [])
+    }
+
+    /// The device is lost while both outputs' frames are prepared. Neither is
+    /// drawn from what the lost device held, and both show the window on the
+    /// device that replaces it.
+    @Test func gpuDRM_bothOutputsRecoverFromALossDuringPreparation() throws {
+        let lane = try makeTwoOutputs()
+        try lane.commit()
+        // The frames go before the next scene, whose room they hold.
+        do {
+            let frames = try [Self.slow, Self.fast].map { try start($0, in: lane) }
+            unsafe lane.renderer.core.gpu.graphiteContext.loseDevice()
+            for frame in frames {
+                if let offer = complete(frame, in: lane).offer {
+                    lane.frames.settle(offer, accepted: true)
+                }
+            }
+        }
+        #expect(!lane.renderer.core.isDeviceLost)
+        #expect(!lane.renderer.core.awaitsFrame)
+        for output in [Self.slow, Self.fast] {
+            try lane.commit()
+            #expect(try show(try start(output, in: lane), in: lane) == [5])
+        }
     }
 
     /// The device imports a buffer once while it lives: its probe's import

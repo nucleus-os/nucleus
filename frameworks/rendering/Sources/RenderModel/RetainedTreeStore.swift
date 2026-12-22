@@ -140,6 +140,14 @@ package final class RetainedTreeStore {
     private var nextImplicitAnimationID: UInt64 = 1
     package let resourceHost: SwiftResourceHost
 
+    /// How many readers hold a revision of their own at a time, such as the
+    /// frame each display is given. Each has room for one, so none keeps
+    /// another from the scene.
+    package var readers: Int {
+        get { storage.readers }
+        set { storage.readers = newValue }
+    }
+
     package init(
         resourceHost: SwiftResourceHost, limits: SnapshotLimits = SnapshotLimits()
     ) {

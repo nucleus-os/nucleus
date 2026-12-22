@@ -16,6 +16,28 @@ import Testing
         return store
     }
 
+    /// Every reader has room for a revision of its own.
+    @Test func moreReadersHoldMoreRevisions() throws {
+        let store = try populated(4, limits: SnapshotLimits(revisions: 2))
+        func publish(_ opacity: Float) throws -> RenderSnapshot? {
+            var edit = Transaction(contextId: compositorContextId)
+            var value = LayerPropertyUpdate(nodeId: 2)
+            value.opacity = opacity
+            edit.propertyUpdates = [value]
+            try store.ingest(edit).get()
+            return store.publish()
+        }
+        store.readers = 3
+        var held = try (1...4).map { try publish(Float($0) / 8) }
+        #expect(held.allSatisfy { $0 != nil })
+        #expect(try publish(0.75) == nil)
+        held[0] = nil
+        #expect(store.canPublish())
+        // One that leaves takes its room with it.
+        store.readers = 1
+        #expect(!store.canPublish())
+    }
+
     @Test func aStalledReaderPreservesLatestEditsAndDamage() throws {
         let store = try populated(32, limits: SnapshotLimits(revisions: 1))
         var held = store.publish()

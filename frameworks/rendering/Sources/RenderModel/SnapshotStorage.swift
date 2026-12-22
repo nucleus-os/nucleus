@@ -12,6 +12,8 @@ package struct SnapshotUsage: Sendable, Equatable {
 }
 
 package struct SnapshotLimits: Sendable {
+    /// The revisions that may live while one reader takes frames. Each further
+    /// reader adds one.
     let revisions: Int
     let bytes: UInt64
     let batch: Int
@@ -92,6 +94,8 @@ final class SnapshotStorage {
     private var catalog: UInt64 = 0
     private(set) var usage = SnapshotUsage()
     var wake: (@Sendable () -> Void)?
+    /// See `RetainedTreeStore.readers`.
+    var readers = 1
 
     init(host: SwiftResourceHost, limits: SnapshotLimits) {
         self.host = host
@@ -102,7 +106,7 @@ final class SnapshotStorage {
     /// cannot leave the newest unpublished state asleep.
     func admit() -> Bool {
         reclaim()
-        guard usage.revisions < limits.revisions, usage.bytes < limits.bytes,
+        guard usage.revisions < limits.revisions + max(readers, 1) - 1, usage.bytes < limits.bytes,
             pending.isEmpty
         else {
             let ready = returns.state.withLock { state in

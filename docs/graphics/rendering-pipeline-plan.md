@@ -1,6 +1,6 @@
 # Rendering pipeline
 
-Status: active. Phases 1 through 4 are complete. The owners this plan
+Status: active. Phases 1 through 5 are complete. The owners this plan
 builds on are in place: scene publications are immutable, the compositor's renderer and
 each display device run on threads of their own, applications present off
 their UI thread, client buffers keep their imports and windows survive a
@@ -463,33 +463,38 @@ admits, retires and recovers. No extra submission, readback or wait.
 
 Delivers item 2 of the invariant for every display at once.
 
-Share one revision across displays and sample it at each one's target. A
-faster display never waits for a slower one. Each display has its own
-prepared frame, recording ownership, deadline, frames in flight, accepted
-snapshots and acknowledgement. Serialize only shared-resource mutation,
-context insertion, queue submission and retirement on their device.
+Complete. The renderer starts a frame, a
+[pool of threads](../../desktop/compositor/Sources/CompositorRendererLinux/PreparationPool.swift)
+all displays share prepares it from values alone, and the renderer binds,
+records and submits it. Only that last part, client content and retirement
+are serial on a device.
 
-- One display's failed acquisition, pending flip, capture or retirement
-  blocks no other. Shared surfaces carry explicit read dependencies and
-  submission serials, never an order inferred from a loop.
-- Prepare on a bounded CPU pool with a share kept for the next urgent
-  target. Choose by remaining margin after measured cost, with
-  deterministic ties and a starvation bound.
-- A transaction across displays carries one revision and separate
-  outcomes. A skipped display keeps its damage.
-- Keep a surface's pacing output stable across reordering, take its
-  timing from one display that showed the commit, and retire readers on
-  every display independently.
+- **Damage.** Asking for a frame takes its display's damage. A newer scene
+  is damage for the frame after it, and a frame that is refused or comes to
+  nothing gives its damage back to its own display.
+- **Order.** The frame that has to start soonest goes first, from its
+  target and what its display's frames took to prepare so far. Equal ones go
+  in the order they came, none waits for one that came after it was due, and
+  the last free thread is kept for a frame with little time left.
+- **Clients.** A frame shows its clients as they were when it was asked for.
+  What they commit meanwhile waits in the
+  [renderer](../../desktop/compositor/Sources/CompositorRendererLinux/CompositorRenderer.swift),
+  because the desktop answers a commit only by a frame that shows it. Where
+  a faster display shows a shared window's newer commit first, the slower
+  one's frame is drawn again, whole, from the newest scene.
+- **Room.** The scene store holds a revision for each display's frame, so a
+  slow display never keeps another from the scene.
 
-**Removes** serial output preparation on the render owner.
+| Gate | Evidence |
+| --- | --- |
+| 60, 144 and 240 Hz on two threads and on one, ties, the kept thread, two frames prepared at once | `PreparationPoolTests`, in virtual time |
+| Shared window, refusal, unplugging, lock and device loss while two displays prepare | `ScanoutRendererTests` |
+| Mixed refresh, hotplug, pause, lock, capture and device loss in whole sessions | the session lane |
 
-**Gate.** Mixed refresh, hotplug, pause and resume, lock transitions,
-shared-surface replacement, simultaneous capture, direct scanout beside
-composition and device retirement pass. Two displays overlap CPU
-preparation with deterministic queue and flip accounting. One CPU gives
-bounded service. Test 60 with 144 Hz and a 240 Hz target in virtual time,
-then on mixed-refresh hardware when available. Report shared GPU
-saturation apart from CPU blocking.
+Traces tell the two waits apart: `swift.renderer.prepare.waited_ns` is a
+frame's wait for a thread, and its fence shows its wait for the GPU. Two
+real displays of different refresh rates have not been tried together. The
+[display matrix](render-benchmarking.md) keeps that check.
 
 ## Phase 6 — Batch drawing by cost
 
