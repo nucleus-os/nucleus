@@ -411,10 +411,12 @@ interface from Phase 2 on.
 
 ## Web
 
-Add `nucleus run --platform web` over the
-[Web SDK](swift-sdk-distribution.md#web-distribution) once its public
-build and serving interfaces are available. Preserve the browser preview
-label, its separate version selection and its deployment requirements.
+The development CLI builds the [Web SDK](swift-sdk-distribution.md#web-distribution)
+candidate with `nucleus build --platform web --output DIR` on Linux x86_64.
+An optional `--archive FILE` supplies the same verified bytes locally.
+Use the application's existing SwiftPM lock. The release CLI and separate
+Web preview remain unchanged until qualification. Add browser launch
+when the serving interface covers the documented deployment requirements.
 
 ## Open decisions
 

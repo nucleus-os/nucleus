@@ -44,13 +44,13 @@ func Task(m webframework.Modules) task.Task {
 	needs := []string{webcompiler.Name, websdk.Name, webskia.Name, webport.Name, webframework.Frameworks, webrender.Name, webframework.Host, webkitbindings.Name, webruntime.Name}
 	// The distribution carries the fallback font, which it reads from its
 	// tree beside the workspace's own.
-	return fonts.Reads(webtools.Reads(task.Task{Name: Distribution, Role: role.Linux, Target: "wasm32-unknown-emscripten", Configuration: "release", Recipe: identity.Module + "/internal/webapp", Needs: needs, Outputs: []string{"tree"},
+	return fonts.Reads(webtools.Reads(task.Task{Name: Distribution, Role: role.Linux, Target: "wasm32-unknown-emscripten", Configuration: "release", Recipe: identity.Module + "/internal/webapp", Needs: needs, Outputs: []string{"tree", "archive", "descriptor"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			bridge := webrender.Bridge(m)
 			files := []string{raster(m), bridge + "/include", bridge + "/DrawingPriv.hpp", rendering + "GraphiteDevice.cpp", rendering + "GraphiteDevice.hpp"}
 			files = append(files, assembly+"Launch.swift", assembly+"ApplicationScene.swift", assembly+"ApplicationFrame.cpp", assembly+"ApplicationFrame.hpp",
 				rendering+"WebFrame.cpp", rendering+"WebFrame.hpp", rendering+"RetainedPaint.swift", rendering+"WebImage.hpp", rendering+"WebImage.cpp",
-				webrender.TextBridge(m)+"/include", clientLock)
+				webrender.TextBridge(m)+"/include")
 			files = append(files, m.Headers()...)
 			files = append(files, distributionInputs()...)
 			in, err := webframework.Inputs(ctx, env, needs, files)
@@ -92,7 +92,10 @@ func (a application) build(ctx context.Context, env *task.Env, dir string) (map[
 		return nil, err
 	}
 	tree := dir + "/application.tar"
-	return map[string]string{"tree": tree}, archive.Write(dir+"/out", tree)
+	if err := archive.Write(dir+"/out", tree); err != nil {
+		return nil, err
+	}
+	return seal(dir, tree)
 }
 
 func (a application) hostFlags() []string {

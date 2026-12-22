@@ -309,13 +309,42 @@ func TestPublication(t *testing.T) {
 	write(descriptor, "{}")
 	publish("", "Android descriptor does not match", false)
 	write(descriptor, string(desc))
+	const web = "NucleusWeb-wasm32.tar.gz"
+	const webDescriptor = "stage/package/NucleusWeb.json"
+	write("stage/"+web, "browser download")
+	webSum, err := sdk.SHA256File(filepath.Join(stage, web))
+	if err != nil {
+		t.Fatal(err)
+	}
+	androidRecord := string(data)
+	record.PackageEntries = append(record.PackageEntries, "NucleusWeb.json")
+	record.Assets = append(record.Assets, Asset{web, webSum})
+	data, err = json.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write("stage/"+RecordFile, string(data))
+	write(webDescriptor, "{}")
+	publish("", "Web descriptor does not match", false)
+	webJSON := `{"asset":"` + web + `","sha256":"` + webSum + `"}`
+	write(webDescriptor, webJSON)
 	withAndroid, _ := publish("", "published 0.2.1", true)
 	exposes(withAndroid, "0.2.1")
 	if git("show", "0.2.1:"+androidapp.DescriptorName) != string(desc) {
 		t.Fatal("SDK tag lost the Android descriptor")
 	}
-	record.PackageEntries = record.PackageEntries[:len(record.PackageEntries)-1]
-	record.Assets = record.Assets[:len(record.Assets)-1]
+	if git("show", "0.2.1:NucleusWeb.json") != webJSON {
+		t.Fatal("SDK tag lost the Web descriptor")
+	}
+	write("stage/"+RecordFile, androidRecord)
+	for _, file := range []string{filepath.Join(stage, web), filepath.Join(root, webDescriptor)} {
+		if err := os.Remove(file); err != nil {
+			t.Fatal(err)
+		}
+	}
+	publish("", "select Web delivery", false)
+	record.PackageEntries = record.PackageEntries[:len(record.PackageEntries)-2]
+	record.Assets = record.Assets[:len(record.Assets)-2]
 	data, err = json.Marshal(record)
 	if err != nil {
 		t.Fatal(err)

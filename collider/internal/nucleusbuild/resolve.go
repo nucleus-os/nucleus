@@ -1,5 +1,5 @@
 // Package nucleusbuild resolves and builds ordinary SwiftPM applications
-// against already installed Android SDKs, without a source checkout.
+// against the SDK selected in Package.resolved, without a source checkout.
 package nucleusbuild
 
 import (

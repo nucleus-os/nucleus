@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/nucleus-os/nucleus/collider/internal/nucleusbuild"
 )
 
 // TestResolveBrowserSDK asks SwiftPM to update a consumer's real lockfile.
@@ -32,7 +34,7 @@ func TestResolveBrowserSDK(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	pin, err := nativePin(filepath.Join(source, "Package.resolved"))
+	pin, err := nucleusbuild.Selection(source)
 	if err != nil || pin.Version != version {
 		t.Fatalf("wanted %s, resolved %v: %v", version, pin, err)
 	}
@@ -43,8 +45,8 @@ func TestWebDependencyMismatch(t *testing.T) {
 	if dist == "" {
 		t.Skip("requires extracted web.distribution")
 	}
-	source := filepath.Join("../../..", clientLock)
-	pin, err := nativePin(source)
+	source := "../../../integration-tests/web-client/Package.resolved"
+	pin, err := nucleusbuild.Selection(filepath.Dir(source))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +67,7 @@ func TestWebDependencyMismatch(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "Package.resolved"), changed, 0644); err != nil {
 			t.Fatal(err)
 		}
-		cmd := exec.CommandContext(t.Context(), "python3", filepath.Join(dist, "build.py"), "--offline", "--output", "site")
+		cmd := exec.CommandContext(t.Context(), "python3", filepath.Join(dist, "build.py"), "--offline", "--output", "site", "--sdk-version", pin.Version, "--sdk-revision", pin.Revision)
 		cmd.Dir = dir
 		out, err := cmd.CombinedOutput()
 		if err == nil || !strings.Contains(string(out), "Expected nucleus-sdk "+pin.Version+" in Package.resolved") {
@@ -99,7 +101,11 @@ func TestExternalApplication(t *testing.T) {
 	if site == "" {
 		site = filepath.Join(client, "site")
 	}
-	cmd := exec.CommandContext(t.Context(), "python3", filepath.Join(dist, "build.py"), "--output", site)
+	pin, err := nucleusbuild.Selection(client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), "python3", filepath.Join(dist, "build.py"), "--output", site, "--sdk-version", pin.Version, "--sdk-revision", pin.Revision)
 	if cache := os.Getenv("NUCLEUS_WEB_CACHE"); cache != "" {
 		cmd.Args = append(cmd.Args, "--cache", cache, "--offline")
 	}

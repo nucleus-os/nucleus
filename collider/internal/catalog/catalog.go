@@ -202,7 +202,7 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 		local = append(local, websdk.Task(websdk.Name), websdk.Task(websdk.Threaded), webport.Task(), webruntime.Task(),
 			webkitbindings.Task(), webskia.Task(), webcompiler.Task(),
 			web.Task(webframework.Frameworks), web.Task(webframework.Host),
-			webrender.Task(web), webapp.Task(web), webthreads.Probe(webthreads.Control, web),
+			webrender.Task(web), webapp.Task(web), webapp.Candidate(AndroidRelease), webthreads.Probe(webthreads.Control, web),
 			webthreads.Probe(webthreads.Swift, web), webthreads.Probe(webthreads.Snapshot, web))
 	}
 	wanted := map[string]bool{}

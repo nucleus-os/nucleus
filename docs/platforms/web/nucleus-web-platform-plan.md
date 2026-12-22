@@ -7,12 +7,15 @@ and [binding checks](web-platform-qualification.md#browser-bindings) during syst
 Phase 4 passed after system Phase 6 with the [drawing checks](browser-graphite-qualification.md#web-phase-4-qualification)
 and [Wayland acceptance](browser-graphite-qualification.md#normal-browser-acceptance).
 Phase 5 closed with [single-window host integration](web-platform-qualification.md#browser-application-host).
-Native SDK 0.8.0 satisfies the publication prerequisite for Phase 6.
+Native SDK delivery is available.
 Phase 6 is active. The [external browser SDK](web-platform-qualification.md#external-browser-sdk)
 builds a version-pinned client. [Preview 2](web-platform-qualification.md#web-090-preview-2)
 passed independent assembly, hardware Chromium delivery and recovery
 after device loss. The external effects client needs a published native
 SDK with the same graphics APIs.
+Shared SwiftPM selection and verified CLI builds passed locally with
+the [retained controls](web-platform-qualification.md#retained-controls).
+Combined hosted qualification and public delivery remain open.
 Keep supported publication gated on application equivalence.
 The [headless Foundation client](web-platform-qualification.md#headless-foundation)
 passed the original portability checks. Browser, renderer and SDK
@@ -336,6 +339,19 @@ packages both for external applications. Run real applications from the
 [samples repository](https://github.com/nucleus-os/samples) for acceptance.
 
 ## Phase 6 — Deliver the Web SDK
+
+1. Remove the fixture lock from the browser product. Seal the browser
+   archive first. The SDK commit carries its name and checksum in
+   `NucleusWeb.json`. Embedding the commit in the archive would make
+   the two identities depend on each other.
+2. Have `nucleus build --platform web` read that descriptor at the
+   SwiftPM revision and verify the download before executing its builder.
+   Test a clean external client with the same manifest and lock on both
+   destinations. Reject substituted assets and conflicting selections.
+3. Qualify browser assembly and delivery independently. Include the
+   descriptor and download in an explicitly selected SDK release after
+   the browser gate passes. Verify the public CLI and samples against
+   that tag before retiring the separate preview build.
 
 After Phase 5 and [native SDK delivery](../../collider/collider-build-qualification.md#native-sdk-delivery),
 publish a separately qualified Web slice from the reviewed public sources.

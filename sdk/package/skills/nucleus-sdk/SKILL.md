@@ -110,6 +110,14 @@ let package = Package(
 
 ## An app
 
+For a Web candidate with `NucleusWeb.json`, use the development CLI
+on Linux x86_64. Keep the native SwiftPM lockfile and run
+`nucleus build --platform web --output site` with a new output directory.
+Use `--archive FILE` for a local copy of the selected download. Serve
+the full site over HTTPS or localhost with `application/wasm` for Wasm.
+The preview targets Chromium with hardware WebGPU. Use explicit model
+updates because Swift Observation is unavailable in this browser SDK.
+
 Android builds currently require an SDK candidate and the development CLI.
 From a locked Swift package on Linux x86_64, run
 `nucleus doctor --platform android --json` to inspect prerequisites.

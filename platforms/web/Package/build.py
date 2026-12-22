@@ -36,18 +36,17 @@ def package(work, pin):
     require(len(deps) == 1 and "sourceControl" in deps[0], "Expected only nucleus-sdk")
     dep, = deps[0]["sourceControl"]
     require(dep["identity"] == "nucleus-sdk" and
-            dep["location"].get("remote") == [{"urlString": ORIGIN}], "Unexpected SDK origin")
+            dep["location"].get("remote") in ([{"urlString": ORIGIN}], [{"urlString": ORIGIN + ".git"}]),
+            "Unexpected SDK origin")
     requirement = dep["requirement"]
     lock = Path("Package.resolved")
-    if lock.exists():
-        pins = [p for p in json.loads(lock.read_text())["pins"] if p["identity"] == "nucleus-sdk"]
-        require(len(pins) == 1 and pins[0]["location"] == ORIGIN and
-                pins[0]["kind"] == "remoteSourceControl" and pins[0]["state"] == pin,
-                f"Expected nucleus-sdk {version} in {lock}")
+    pins = [p for p in json.loads(lock.read_text())["pins"] if p["identity"] == "nucleus-sdk"]
+    require(len(pins) == 1 and pins[0]["location"].removesuffix(".git") == ORIGIN and
+            pins[0]["kind"] == "remoteSourceControl" and pins[0]["state"] == pin,
+            f"Expected nucleus-sdk {version} in {lock}")
     if "range" in requirement:
         bounds, = requirement["range"]
-        require(lock.exists() and
-                tuple(map(int, bounds["lowerBound"].split("."))) <= tuple(map(int, version.split(".")))
+        require(tuple(map(int, bounds["lowerBound"].split("."))) <= tuple(map(int, version.split(".")))
                 < tuple(map(int, bounds["upperBound"].split("."))), f"Pin nucleus-sdk {version}")
     else:
         require(requirement == {"exact": [version]}, f"Expected exact nucleus-sdk {version}")
@@ -113,7 +112,7 @@ def verify(path, spec):
 
 def build(work, options):
     spec = json.loads((ROOT / "build.json").read_text())
-    name, files, resources = package(work, spec["Nucleus"])
+    name, files, resources = package(work, {"version": options.sdk_version, "revision": options.sdk_revision})
     compiler = Path(spec["Compiler"]).parts[2]
     prefix = compiler + "/usr/"
     tools = (("Swift", spec["Swift"]), ("Emscripten", spec["Emscripten"]), ("esbuild", BUNDLER))
@@ -197,6 +196,8 @@ def assemble(out, name, resources, run, output):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--sdk-version", required=True)
+    parser.add_argument("--sdk-revision", required=True)
     parser.add_argument("--cache", type=Path, default=Path.home() / ".cache/nucleus-web")
     parser.add_argument("--offline", action="store_true")
     options = parser.parse_args()

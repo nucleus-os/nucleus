@@ -45,7 +45,7 @@ func cacheDownloads(t *testing.T, release, cache string) {
 		t.Fatal(err)
 	}
 	for _, asset := range record.Assets {
-		if asset.Name == androidapp.BundleName+".zip" {
+		if asset.Name == androidapp.BundleName+".zip" || asset.Name == "NucleusWeb-wasm32.tar.gz" {
 			continue
 		}
 		key := regexp.MustCompile(`[^A-Za-z0-9_]`).ReplaceAllString(sdk.DownloadURL(asset.Name), "_")

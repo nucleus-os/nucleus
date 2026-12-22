@@ -40,6 +40,12 @@ on the command line.
 
 The [Web SDK gate](../platforms/web/nucleus-web-platform-plan.md#phase-6--deliver-the-web-sdk)
 qualifies a separate browser archive for the same SwiftPM product.
+The local `web.release` candidate extends `sdk.android-release` with
+`NucleusWeb.json` at the package root and `NucleusWeb-wasm32.tar.gz`
+as a download. The descriptor binds the name and SHA-256 of the archive.
+The CLI reads it at the Git revision selected by SwiftPM and verifies
+a private copy before extraction. A change to the consumer lock does
+not rebuild the Web SDK. Public delivery remains gated on browser checks.
 The [preview builder](../../platforms/web/Package/README.md) evaluates
 the root manifest with SwiftPM and checks the SDK requirement and lock
 before selecting the precompiled browser closure. It implements a limited

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Publish one protected-main SDK release archive to nucleus-os/nucleus-sdk.
 
-The archive comes from sdk.release or sdk.android-release and must be the
+The archive comes from the selected Collider SDK task and must be the
 bytes `--digest sha256:HEX` names, which is the digest the release's
 qualification records:
 
@@ -10,6 +10,7 @@ qualification records:
                                           and the Linux archive
     NucleusSlang.artifactbundle.zip       the Linux shader compiler
     NucleusAndroid-arm64-v8a.zip          Android when qualified with the SDK
+    NucleusWeb-wasm32.tar.gz              Web when qualified with the SDK
     docs.tar.gz                           the DocC site, its base path's version a placeholder
     release.json                          repository, each asset and its checksum,
                                           version placeholder
@@ -78,6 +79,8 @@ ASSET_WAIT = 60
 # GitHub refuses release notes of more than 125,000 characters.
 LISTED = 400
 ANDROID_ASSET = "NucleusAndroid-arm64-v8a.zip"
+WEB_ASSET = "NucleusWeb-wasm32.tar.gz"
+PLATFORM_ASSETS = {"Android": ANDROID_ASSET, "Web": WEB_ASSET}
 COMMITTER = {
     "GIT_AUTHOR_NAME": "Nucleus SDK",
     "GIT_AUTHOR_EMAIL": "sdk@nucleus-os.org",
@@ -173,6 +176,8 @@ def release_notes(record, version, message):
     if any(asset["name"] == ANDROID_ASSET for asset in record["assets"]):
         downloads += ("For Android on Linux, resolve the package and run "
                       "`nucleus doctor --platform android --yes` from the application directory.\n")
+    if any(asset["name"] == WEB_ASSET for asset in record["assets"]):
+        downloads += "For Web on Linux, resolve the package and run `nucleus build --platform web --output site`.\n"
     return (f"```swift\n.package(url: \"{url}\", {requirement(version)})\n```\n\n{body}\n\n"
             f"{downloads}")
 
@@ -383,24 +388,24 @@ def publish_docs(record, docs, version, remote, token):
         print(f"published documentation for {', '.join(kept)}")
 
 
-def check_android(bundle, record):
-    """Bind the Android download to its SDK commit outside SwiftPM's binary targets."""
-    name = ANDROID_ASSET
-    path = bundle / "package" / "NucleusAndroid.json"
+def check_platform(bundle, record, platform, name):
+    """Bind a CLI download to its SDK commit outside SwiftPM's binary targets."""
+    path = bundle / "package" / f"Nucleus{platform}.json"
     assets = [asset for asset in record["assets"] if asset["name"] == name]
     if not assets and not path.exists():
         return
     if len(assets) != 1 or not path.is_file() or path.name not in record["packageEntries"]:
-        raise SystemExit("the Android SDK needs one descriptor and one archive")
-    with zipfile.ZipFile(bundle / name) as archive:
-        manifest = "NucleusAndroid-arm64-v8a/android-sdk.json"
-        if archive.namelist().count(manifest) != 1:
-            raise SystemExit("the Android SDK needs one inner manifest")
-        with archive.open(manifest) as stream:
-            digest = sha256(stream)
-    expected = {"asset": name, "sha256": assets[0]["checksum"], "manifestSHA256": digest}
+        raise SystemExit(f"the {platform} SDK needs one descriptor and one archive")
+    expected = {"asset": name, "sha256": assets[0]["checksum"]}
+    if name == ANDROID_ASSET:
+        with zipfile.ZipFile(bundle / name) as archive:
+            manifest = "NucleusAndroid-arm64-v8a/android-sdk.json"
+            if archive.namelist().count(manifest) != 1:
+                raise SystemExit("the Android SDK needs one inner manifest")
+            with archive.open(manifest) as stream:
+                expected["manifestSHA256"] = sha256(stream)
     if json.loads(path.read_text(encoding="utf-8")) != expected:
-        raise SystemExit("Android descriptor does not match the release archive")
+        raise SystemExit(f"{platform} descriptor does not match the release archive")
 
 
 def load_record(bundle):
@@ -416,7 +421,7 @@ def load_record(bundle):
         raise SystemExit(f"the release bundle lost {', '.join(missing)} on the way here")
     placeholder = record["versionPlaceholder"]
     manifest = (package / "Package.swift").read_text(encoding="utf-8")
-    swift = [asset for asset in record["assets"] if asset["name"] != ANDROID_ASSET]
+    swift = [asset for asset in record["assets"] if asset["name"] not in PLATFORM_ASSETS.values()]
     if not swift or not placeholder or manifest.count(placeholder) != len(swift):
         raise SystemExit("the manifest does not download each asset from the version's release")
     for asset in swift:
@@ -429,7 +434,8 @@ def load_record(bundle):
         with path.open("rb") as file:
             if sha256(file) != asset["checksum"]:
                 raise SystemExit(f"{path} does not match release.json")
-    check_android(bundle, record)
+    for platform, name in PLATFORM_ASSETS.items():
+        check_platform(bundle, record, platform, name)
     return record
 
 
@@ -468,9 +474,10 @@ def publish_version(options, token):
         package, placeholder = bundle / "package", record["versionPlaceholder"]
         latest = latest_version(tags)
         if latest:
-            descriptor = "NucleusAndroid.json"
-            if not (package / descriptor).is_file() and repository.git("ls-tree", latest, "--", descriptor, capture=True):
-                raise SystemExit("the latest SDK includes Android, select Android delivery to retain it")
+            for platform in PLATFORM_ASSETS:
+                descriptor = f"Nucleus{platform}.json"
+                if not (package / descriptor).is_file() and repository.git("ls-tree", latest, "--", descriptor, capture=True):
+                    raise SystemExit(f"the latest SDK includes {platform}, select {platform} delivery to retain it")
             repository.replace_tree(package, placeholder, latest)
         if latest and repository.tree_equals(latest):
             # The latest version already exposes this tree: an earlier

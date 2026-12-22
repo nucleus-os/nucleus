@@ -797,21 +797,23 @@ NUCLEUS_WEB_NATIVE=1 collider --go-tool test -count=1 -v -timeout 20m ./internal
 ```
 
 The [test](../../../collider/internal/webapp/distribution_test.go)
-stages just the manifest, optional lock, Swift sources and optional Web
+stages just the manifest, lock, Swift sources and optional Web
 bindings in a temporary consumer. The [counter](../../../integration-tests/web-client/Package.swift)
 imports only Nucleus. Its [SwiftPM lockfile](../../../integration-tests/web-client/Package.resolved)
-selects the native SDK pin. Collider exports that version and commit
-under `Nucleus` in build.json. An exact requirement can omit the lock.
-With a range, require a matching lock and check both bounds. A public
-version identifies the dependency used for qualification. A local Web
-build may include newer APIs until the next paired publication.
+selects the native SDK pin. The CLI passes the selection to the builder
+after verifying the archive. Require a matching lock even with an exact
+requirement. Neither the release number nor the client enters the archive.
+Run `NUCLEUS_WEB_TREE="$work/sdk.tar" collider --go-tool test -count=1 -timeout 20m ./internal/webapp -run '^TestWebArchiveSelection$'`
+from `collider/` to exercise the archive against a disposable Git commit.
+Require rejection of a substituted archive before executing the builder.
 
-To advance the pin after native publication, set `NUCLEUS_WEB_RESOLVE`
+To advance the pin after native publication, update the exact requirement
+in the counter's manifest and set `NUCLEUS_WEB_RESOLVE`
 to the published version and run
 `collider --go-tool test -count=1 ./internal/webapp -run '^TestResolveBrowserSDK$'`
 from collider/. This updates the counter's lockfile through SwiftPM.
 Set `NUCLEUS_WEB_CLIENT` to update another application instead. Inspect
-the resolved commit and unset both variables. Rebuild the distribution.
+the resolved commit and unset both variables. Check that the distribution stays reusable.
 Run `TestWebDependencyMismatch` with the extracted package and require
 both conflicting versions and conflicting revisions to fail. Rebuild
 the native counter with automatic resolution disabled.
@@ -821,15 +823,31 @@ read-only SDK mounts and client files without a checkout or network.
 To repeat offline, set `NUCLEUS_WEB_CACHE` to a populated archive cache.
 For another application set `NUCLEUS_WEB_CLIENT` to the absolute package
 directory and choose a fresh `NUCLEUS_WEB_SITE`. Use the same archive
-for every application. Compare the tar SHA-256 with the recorded output
-digest before compressing it with `gzip -n`. Verify the downloaded archive
-before extraction and repeat the consumer test.
+for every application. Export `web.distribution:archive` and
+`web.distribution:descriptor`. Compare the compressed SHA-256 with the
+descriptor and verify the downloaded archive before repeating the test.
 
 Run applications directly using the [samples repository](https://github.com/nucleus-os/samples).
 That repository owns application source, SDK pins, build instructions and
 serving. No Nucleus command launches or drives the applications.
 
 ### Retained controls
+
+The shared-lock candidate built Counter for Linux and Wasm from the
+same SwiftPM manifest and lock. A disposable SDK commit carrying
+`NucleusWeb.json` produced the same site through the development CLI.
+Changing the descriptor in the checkout did not override the Git object.
+The CLI rejected a substituted download. The builder rejected mismatched
+versions and revisions. Headless Chrome 159 with Vulkan ANGLE on the
+RTX 4090 passed cold load, reload, counter input, resize and secure
+text redaction. Substituting the Wasm file kept input unavailable and
+reported an integrity error. Physical presentation, public release
+selection and the full equivalence matrix remain open.
+
+The browser toolchain lacks Swift Observation. Compile retained model
+tracking only where the module is available. Both native hosts passed
+the UI tests with tracking enabled. Build the unmodified UI sources
+for Wasm and use explicit updates in browser clients.
 
 Collider run `20261219T052731.900Z-3885842125` resolved Web distribution
 `254eff2af4d1`, portable frame `a459a9155c63` and returning application

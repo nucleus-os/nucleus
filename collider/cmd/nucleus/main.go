@@ -52,6 +52,7 @@ const usage = `Usage:
   nucleus devices [--json]
   nucleus sdk install --platform android --archive FILE [--json]
   nucleus build --platform android [--json]
+  nucleus build --platform web --output DIR [--archive FILE] [--json]
   nucleus run --platform android [--device SERIAL] [--check] [--capture FILE] [--json]`
 
 func adb() string {
@@ -257,6 +258,17 @@ func manageCLI(ctx context.Context, command string, args []string) error {
 	return nil
 }
 
+func androidRoot() (string, error) {
+	root, err := nucleusdoctor.Root()
+	if err != nil {
+		return "", err
+	}
+	if os.Getenv("NUCLEUS_ANDROID_SDKS") == "" {
+		err = os.Setenv("NUCLEUS_ANDROID_SDKS", filepath.Join(root, "sdks"))
+	}
+	return root, err
+}
+
 func execute(args []string) error {
 	if len(args) > 0 && args[0] == "--version" {
 		revision := sourceRevision()
@@ -281,16 +293,10 @@ func execute(args []string) error {
 	if len(args) > 0 && (args[0] == "install" || args[0] == "update") {
 		return manageCLI(ctx, args[0], args[1:])
 	}
-	root, err := nucleusdoctor.Root()
-	if err != nil {
-		return err
-	}
-	if os.Getenv("NUCLEUS_ANDROID_SDKS") == "" {
-		if err := os.Setenv("NUCLEUS_ANDROID_SDKS", filepath.Join(root, "sdks")); err != nil {
+	if len(args) >= 2 && args[0] == "sdk" && args[1] == "install" {
+		if _, err := androidRoot(); err != nil {
 			return err
 		}
-	}
-	if len(args) >= 2 && args[0] == "sdk" && args[1] == "install" {
 		return installSDK(ctx, args[2:])
 	}
 	if len(args) == 0 || !slices.Contains([]string{"build", "run", "devices", "doctor"}, args[0]) {
@@ -299,12 +305,21 @@ func execute(args []string) error {
 	command := args[0]
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	var platform, serial, capture string
+	var output, webArchive string
+	if command == "build" {
+		flags.StringVar(&output, "output", "", "new directory for the Web site")
+		flags.StringVar(&webArchive, "archive", "", "local Web SDK archive matching Package.resolved")
+	}
 	var check, yes bool
 	if command == "doctor" {
 		flags.BoolVar(&yes, "yes", false, "install verified dependencies in the Nucleus cache")
 	}
 	if command != "devices" {
-		flags.StringVar(&platform, "platform", "", "target platform (android)")
+		target := "target platform (android)"
+		if command == "build" {
+			target = "target platform (android or web)"
+		}
+		flags.StringVar(&platform, "platform", "", target)
 	}
 	if command == "run" || command == "doctor" {
 		flags.StringVar(&serial, "device", "", "exact ADB serial")
@@ -320,8 +335,30 @@ func execute(args []string) error {
 	if command == "run" && !check {
 		return fmt.Errorf("run requires presentation verification")
 	}
-	if flags.NArg() != 0 || command != "devices" && platform != "android" {
+	if command == "build" && platform == "web" && flags.NArg() == 0 {
+		if output == "" {
+			return fmt.Errorf("Web builds require --output DIR")
+		}
+		project, err := os.Getwd()
+		if err != nil {
+			return err
+		}
+		result, err := nucleusbuild.BuildWeb(ctx, project, output, webArchive)
+		if err != nil {
+			return err
+		}
+		if *machine {
+			return json.NewEncoder(os.Stdout).Encode(result)
+		}
+		fmt.Println(result.Site)
+		return nil
+	}
+	if output != "" || webArchive != "" || flags.NArg() != 0 || command != "devices" && platform != "android" {
 		return fmt.Errorf("%s", usage)
+	}
+	root, err := androidRoot()
+	if err != nil {
+		return err
 	}
 	if command == "devices" {
 		// Discovery outside a project needs only adb. Use a provisioned

@@ -36,6 +36,10 @@ func InstallArchive(ctx context.Context, project, root, asset string) (SDK, erro
 // ReleaseDescriptor reads the locked SDK metadata. A non-nil Git store
 // permits fetching a missing commit when SwiftPM has no local checkout.
 func ReleaseDescriptor(ctx context.Context, project string, pin Pin, store *cache.Store) ([]byte, error) {
+	return releaseDescriptor(ctx, project, pin, store, androidapp.DescriptorName)
+}
+
+func releaseDescriptor(ctx context.Context, project string, pin Pin, store *cache.Store, name string) ([]byte, error) {
 	if !revision.MatchString(pin.Revision) {
 		return nil, fmt.Errorf("invalid SDK revision")
 	}
@@ -48,19 +52,23 @@ func ReleaseDescriptor(ctx context.Context, project string, pin Pin, store *cach
 		defer lease.Release()
 		checkout = lease.Path
 	}
-	return DescriptorAt(ctx, checkout, pin.Revision)
+	return descriptorAt(ctx, checkout, pin.Revision, name)
 }
 
 // DescriptorAt reads the descriptor from a pinned Git object, including
 // when SwiftPM resolves the SDK through a local candidate mirror.
 func DescriptorAt(ctx context.Context, checkout, commit string) ([]byte, error) {
+	return descriptorAt(ctx, checkout, commit, androidapp.DescriptorName)
+}
+
+func descriptorAt(ctx context.Context, checkout, commit, name string) ([]byte, error) {
 	if !revision.MatchString(commit) {
 		return nil, fmt.Errorf("invalid SDK revision")
 	}
-	cmd := exec.CommandContext(ctx, "git", "--no-replace-objects", "-C", checkout, "cat-file", "blob", commit+":"+androidapp.DescriptorName)
+	cmd := exec.CommandContext(ctx, "git", "--no-replace-objects", "-C", checkout, "cat-file", "blob", commit+":"+name)
 	desc, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("cannot read %s at %s, resolve SwiftPM dependencies and select a version with Android support: %w", androidapp.DescriptorName, commit, err)
+		return nil, fmt.Errorf("cannot read %s at %s, resolve SwiftPM dependencies and select a version containing this platform: %w", name, commit, err)
 	}
 	return desc, nil
 }
