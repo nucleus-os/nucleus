@@ -24,9 +24,23 @@ private final class Content: View {
 @main
 enum WindowsConsumer {
     @MainActor static func main() {
+        // This self-check runs unattended, including on hosted Windows.
+        // A crash must report an exit status instead of showing a dialog.
+        _ = SetErrorMode(UINT(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX))
         if CommandLine.arguments.contains("--layout-check") {
-            let label = Label(title)
-            precondition(label.text == title)
+            print("Windows SDK layout check started")
+            let scene = WindowScene(inMemoryWindows: [])
+            scene.uiContext.construct {
+                let label = Label(title)
+                precondition(label.text == title)
+                let row = View(flow: .row, gap: 4)
+                let cell = View()
+                cell.layoutStyle = LayoutStyle(width: .percent(0.5), height: .points(16))
+                row.addArrangedSubview(cell)
+                row.arrange(in: Rect(x: 0, y: 0, width: 100, height: 40))
+                precondition(cell.layoutResult?.frame.size.width == 50)
+            }
+            print("Windows SDK layout check passed")
             return
         }
         let graphics: WindowsGraphicsRequest

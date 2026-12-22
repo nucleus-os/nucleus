@@ -2,14 +2,18 @@ package windowssdk
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/sdk"
+	"github.com/nucleus-os/nucleus/collider/internal/supervise"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 	"github.com/nucleus-os/nucleus/collider/internal/winroot"
 )
@@ -66,18 +70,53 @@ let package = Package(
 			if err != nil {
 				return nil, err
 			}
+			command := process.Command{
+				Path: installation.Tool("swift"), Dir: client,
+				Env: append(variables, "SWIFT_BACKTRACE=enable=yes,interactive=no,color=no,threads=crashed"), Root: root, Isolated: true,
+			}
+			// Keep SwiftPM's dependency resolution, compilation and
+			// application execution independently observable. Give the
+			// installed toolchain time to load SDK interfaces while
+			// bounding hangs inside any one stage.
+			actions := []task.Action{
+				consumerAction(name+".resolve", task.Compile, command, 2*time.Minute, "package", "resolve", "--verbose"),
+			}
 			for _, configuration := range []string{"debug", "release"} {
-				command := process.Command{
-					Path: installation.Tool("swift"), Dir: client,
-					Args: []string{"run", "--configuration", configuration, "WindowsConsumer", "--layout-check"},
-					Env:  variables, Root: root, Isolated: true,
-				}
-				if err := env.Execute(ctx, []task.Action{{Name: name + "." + configuration, Class: task.Test, Command: command}}); err != nil {
-					return nil, err
-				}
+				actions = append(actions,
+					consumerAction(name+".build-"+configuration, task.Compile, command, 10*time.Minute,
+						"build", "--verbose", "--configuration", configuration, "--product", "WindowsConsumer"),
+					consumerAction(name+".run-"+configuration, task.Test, command, time.Minute,
+						"run", "--skip-build", "--configuration", configuration, "WindowsConsumer", "--layout-check"),
+				)
+			}
+			for i := 1; i < len(actions); i++ {
+				actions[i].After = []string{actions[i-1].Name}
+			}
+			if err := env.Execute(ctx, actions); err != nil {
+				return nil, err
 			}
 			record := filepath.Join(directory, "record")
 			return map[string]string{"record": record}, os.WriteFile(record, []byte("passed\n"), 0644)
+		},
+	}
+}
+
+// A timeout is scoped to this command. The session remains available to
+// report other actions and publish the products that already succeeded.
+func consumerAction(name, class string, command process.Command, limit time.Duration, args ...string) task.Action {
+	command.Args = args
+	return task.Action{
+		Name: name, Class: class,
+		Func: func(ctx context.Context, log io.Writer) error {
+			ctx, cancel := context.WithTimeout(ctx, limit)
+			defer cancel()
+			fmt.Fprintf(log, "$ swift %v\n", args)
+			runner := supervise.Runner{Silence: 4 * time.Minute}
+			_, err := runner.Run(ctx, command, log)
+			if ctx.Err() == context.DeadlineExceeded {
+				return fmt.Errorf("%s exceeded %s: %w", name, limit, ctx.Err())
+			}
+			return err
 		},
 	}
 }

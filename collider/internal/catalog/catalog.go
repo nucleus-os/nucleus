@@ -113,6 +113,7 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 		Name: "test.windows-sdk.proton." + role.Linux, Build: windowsSDK, Consumer: consumer.Name,
 		Executable: "WindowsConsumer", Seconds: 120, Direct3D12: true,
 		Runs: []testlane.ProtonRun{
+			{Name: "layout", WithoutD3D12: true, Args: []string{"--layout-check"}},
 			{Name: "automatic"},
 			{Name: "vulkan", WithoutD3D12: true, Args: []string{"vulkan"}},
 			{Name: "direct3d12", Args: []string{"direct3d12"}},

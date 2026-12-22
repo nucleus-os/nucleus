@@ -209,6 +209,12 @@ automatic selection and each required path. The native Windows role builds
 configurations. The initial API and ABI baselines come from the
 Windows-target digester and the native role verifies them. The unified
 release requires the Windows package and both existing desktop packages.
+The native archive, interface reports and unified assembly passed hosted
+checks. The SwiftPM consumer’s first debug run stalled. Its GPU-free
+fixture had constructed a view outside an explicit UI context and failed
+under Proton; the in-memory scene check now passes there. Native
+qualification separates resolution, compilation and execution, with
+bounded runs and noninteractive crash diagnostics.
 
 Build the archive in the native Windows role with the `sdk` configuration
 and the dynamic Swift runtime. Package it as decided above. Publish the
