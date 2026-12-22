@@ -133,7 +133,8 @@ final class SwiftPaintContentRegistrar: PaintContentRegistrar {
         width: Float,
         height: Float,
         commands: [NucleusGraphics.PaintCommand],
-        payload: [UInt8]
+        payload: [UInt8],
+        resources: [any AnyObject & Sendable]
     ) throws(PaintContentRegistrationError) -> UInt64 {
         guard resourceHost.accepts(rawIdentity: resourceHostHandle) else {
             throw PaintContentRegistrationError.invalidHandle
@@ -147,7 +148,7 @@ final class SwiftPaintContentRegistrar: PaintContentRegistrar {
         }
         return resourceHost.paintContents.register(
             commands, payload: payload,
-            width: width, height: height
+            width: width, height: height, resources: resources
         ).raw
     }
 }

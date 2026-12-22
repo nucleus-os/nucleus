@@ -89,10 +89,11 @@ package final class PaintContent: Sendable {
     @MainActor
     package static func register(
         _ commands: [PaintCommand], payload: [UInt8] = [],
-        width: Float, height: Float, in context: Context
+        width: Float, height: Float,
+        resources: [any AnyObject & Sendable] = [], in context: Context
     ) throws(LayerError) -> PaintContent {
         try register(
-            commands, payload: payload, width: width, height: height,
+            commands, payload: payload, width: width, height: height, resources: resources,
             resourceHostHandle: context.commitSink.resourceHostHandle,
             runtimeHost: context.runtimeHost)
     }
@@ -101,6 +102,7 @@ package final class PaintContent: Sendable {
     private static func register(
         _ commands: [PaintCommand], payload: [UInt8],
         width: Float, height: Float,
+        resources: [any AnyObject & Sendable],
         resourceHostHandle: UInt64,
         runtimeHost: LayerRuntimeHost
     ) throws(LayerError) -> PaintContent {
@@ -113,7 +115,8 @@ package final class PaintContent: Sendable {
                 width: width,
                 height: height,
                 commands: commands,
-                payload: payload)
+                payload: payload,
+                resources: resources)
         } catch {
             throw paintContentLayerError(from: error)
         }

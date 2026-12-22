@@ -18,7 +18,8 @@ final class CountingPaintContentRegistrar: PaintContentRegistrar {
         width: Float,
         height: Float,
         commands: [NucleusGraphics.PaintCommand],
-        payload: [UInt8]
+        payload: [UInt8],
+        resources: [any AnyObject & Sendable]
     ) throws(PaintContentRegistrationError) -> UInt64 {
         registrationCount += 1
         lastPayloadByteCount = payload.count

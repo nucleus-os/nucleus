@@ -2,8 +2,8 @@ package import Layers
 
 /// Registered paint content plus the layer update that binds it.
 ///
-/// Owning: it holds the registered `PaintContent` and any transient text-layout
-/// handles alive until it is deallocated. A caller must keep it alive until the
+/// Owning: it holds the registered `PaintContent`, which owns the text layouts
+/// it draws, alive until it is deallocated. A caller must keep it alive until the
 /// update has been appended to a transaction or applied to a layer — releasing
 /// early would drop the content's last reference before the compositor reads it.
 @MainActor
@@ -12,20 +12,13 @@ package final class RegisteredPaint {
     package let update: Layers.LayerPropertyUpdate
 
     private let content: PaintContent?
-    private let textLayoutLeases: [TextLayoutLease]
 
-    init(
-        update: Layers.LayerPropertyUpdate,
-        content: PaintContent?,
-        textLayoutLeases: [TextLayoutLease]
-    ) {
+    init(update: Layers.LayerPropertyUpdate, content: PaintContent?) {
         self.update = update
         self.content = content
-        self.textLayoutLeases = textLayoutLeases
     }
 
     isolated deinit {
-        withExtendedLifetime(textLayoutLeases) {}
         withExtendedLifetime(content) {}
     }
 }
@@ -56,14 +49,13 @@ package enum PaintRegistration {
         guard !recording.isEmpty else {
             return RegisteredPaint(
                 update: Layers.LayerPropertyUpdate(content: LayerContent.none),
-                content: nil,
-                textLayoutLeases: [])
+                content: nil)
         }
 
         // Resolve recording-local text-layout indices to registry handles. A
         // layout with backing storage vends a stable handle; otherwise a
-        // transient one is minted here and released when this value dies —
-        // never during recording, so recordings stay comparable.
+        // transient one is minted here, never during recording, so recordings
+        // stay comparable. The registered content owns them.
         var leases: [TextLayoutLease] = []
         var commands = recording.commands
         var effects: [RuntimeEffect] = []
@@ -98,10 +90,10 @@ package enum PaintRegistration {
             payload: recording.payload,
             width: width,
             height: height,
+            resources: leases,
             in: context)
         return RegisteredPaint(
             update: Layers.LayerPropertyUpdate(content: .paint(content)),
-            content: content,
-            textLayoutLeases: leases)
+            content: content)
     }
 }

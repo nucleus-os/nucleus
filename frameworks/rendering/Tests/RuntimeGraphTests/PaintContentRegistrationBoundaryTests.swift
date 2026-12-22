@@ -20,6 +20,7 @@ import Testing
     private func register(
         _ commands: [PaintCommand],
         payload: [UInt8],
+        resources: [any AnyObject & Sendable] = [],
         at boundary: (
             host: SwiftResourceHost,
             registrar: any PaintContentRegistrar
@@ -30,7 +31,8 @@ import Testing
             width: 64,
             height: 32,
             commands: commands,
-            payload: payload)
+            payload: payload,
+            resources: resources)
     }
 
     @Test func emptyAndPopulatedPayloadsRoundTripExactly() throws {
@@ -99,6 +101,30 @@ import Testing
         #expect(content.payload == payload)
         #expect(sharesStorage(content.payload, payload))
         #expect(sharesStorage(content.commands, commands))
+    }
+
+    /// A frame can draw content its view has already replaced, so what the
+    /// commands name lives until the last holder of the content is gone.
+    @Test func aDrawingKeepsItsResourcesWhileAnythingMayDrawIt() throws {
+        final class Layout: Sendable {}
+        let boundary = makeBoundary()
+        weak var layout: Layout?
+        let handle: PaintContentHandle
+        do {
+            let made = Layout()
+            layout = made
+            handle = PaintContentHandle(
+                raw: try register(
+                    [PaintCommand(kind: .textLayout, textLayoutHandle: 1)], payload: [],
+                    resources: [made], at: boundary))
+        }
+        var drawn = boundary.host.paintContents.content(handle)
+        #expect(drawn != nil)
+        boundary.host.paintContents.release(handle)
+        #expect(boundary.host.paintContents.count == 0)
+        #expect(layout != nil)
+        drawn = nil
+        #expect(layout == nil)
     }
 
     private func sharesStorage<Element>(_ lhs: [Element], _ rhs: [Element]) -> Bool {

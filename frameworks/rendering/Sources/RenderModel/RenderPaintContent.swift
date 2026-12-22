@@ -43,11 +43,15 @@ package final class PaintContentStore: Sendable {
         /// Whether a command draws a color beyond sRGB, directly or as a
         /// gradient stop.
         package let needsExtendedRange: Bool
+        /// What owns the resources the commands name by handle: whoever holds
+        /// the content can draw them.
+        private let resources: [any AnyObject & Sendable]
 
         package init(
             commands: [PaintCommand], payload: [UInt8] = [],
-            width: Float, height: Float
+            width: Float, height: Float, resources: [any AnyObject & Sendable] = []
         ) {
+            self.resources = resources
             self.commands = commands
             replay = PaintReplayIndex(commands, payload: payload)
             self.imageDependencies = Array(
@@ -122,7 +126,7 @@ package final class PaintContentStore: Sendable {
     @discardableResult
     package func register(
         _ commands: [PaintCommand], payload: [UInt8] = [],
-        width: Float, height: Float
+        width: Float, height: Float, resources: [any AnyObject & Sendable] = []
     ) -> PaintContentHandle {
         for command in commands where command.shading == .effect {
             effects.retain(command.effectHandle)
@@ -134,7 +138,7 @@ package final class PaintContentStore: Sendable {
             $0.entries[handle] = Entry(
                 content: Content(
                     commands: commands, payload: payload, width: width,
-                    height: height),
+                    height: height, resources: resources),
                 refs: 1)
             return handle
         }

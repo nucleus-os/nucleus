@@ -76,12 +76,16 @@ package protocol PaintContentRegistrar: AnyObject {
     /// effect uniforms. It is opaque here; only the rasterizer interprets it.
     /// A command whose flags are unknown, or whose payload range lies outside
     /// `payload`, is refused as an invalid argument.
+    ///
+    /// `resources` own what the commands name by handle, such as text layouts.
+    /// The drawing keeps them for as long as anything may draw it.
     func register(
         resourceHostHandle: UInt64,
         width: Float,
         height: Float,
         commands: [NucleusGraphics.PaintCommand],
-        payload: [UInt8]
+        payload: [UInt8],
+        resources: [any AnyObject & Sendable]
     ) throws(PaintContentRegistrationError) -> UInt64
 }
 
