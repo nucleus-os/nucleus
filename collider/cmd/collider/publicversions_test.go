@@ -92,11 +92,11 @@ func TestEachPlatformFollowsTheLastVersionThatCarriedIt(t *testing.T) {
 
 	// The digester reports one removal for whatever it is asked to compare,
 	// and nothing asks it about interfaces that did not change.
-	digester := filepath.Join(root, "digester")
-	script := "#!/bin/sh\necho 'x: error: API breakage: func area() has been removed [#api-digester-breaking-change]'\nexit 1\n"
-	if err := os.WriteFile(digester, []byte(script), 0755); err != nil {
+	digester, err := os.Executable()
+	if err != nil {
 		t.Fatal(err)
 	}
+	t.Setenv(standIn, "digester")
 	for name, trial := range map[string]struct {
 		candidate map[string]string
 		want      []string

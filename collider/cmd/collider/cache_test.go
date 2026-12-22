@@ -26,8 +26,9 @@ import (
 
 // The test binary stands in for Collider processes that share a cache.
 // standIn names the kind: "collider" runs the command line in standInArguments
-// as the program does, and "reader" does what a recipe does with a pinned
-// download, from the origin and digest the other two variables name.
+// as the program does, "reader" does what a recipe does with a pinned
+// download, from the origin and digest the other two variables name, and
+// "digester" is a swift-api-digester that finds one function removed.
 const (
 	standIn          = "COLLIDER_TEST_STAND_IN"
 	standInArguments = "COLLIDER_TEST_ARGUMENTS"
@@ -43,6 +44,9 @@ func TestMain(m *testing.M) {
 		os.Exit(0)
 	case "reader":
 		os.Exit(read(os.Getenv(standInURL), os.Getenv(standInDigest)))
+	case "digester":
+		fmt.Println("x: error: API breakage: func area() has been removed [#api-digester-breaking-change]")
+		os.Exit(1)
 	}
 	os.Exit(m.Run())
 }
