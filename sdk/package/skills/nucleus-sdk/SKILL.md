@@ -131,7 +131,10 @@ Use `Android/assets` and `Android/res` for Android resources. This
 produces a debug APK. For an authorized Android 17 arm64 device, use
 `nucleus devices --json` then `nucleus run --platform android --device SERIAL --check`.
 Add `--capture FILE` only for an explicit display capture. Keep the same
-debug signing key for updates. The CLI refuses to replace an installation
+debug signing key for updates. Persist `$HOME/.android` across isolated
+builds or supply a stable absolute `ANDROID_USER_HOME`. Gradle state
+defaults to `$HOME/.gradle` unless `GRADLE_USER_HOME` is set.
+The CLI refuses to replace an installation
 it does not own. The published Swift package alone lacks this support.
 
 ```swift

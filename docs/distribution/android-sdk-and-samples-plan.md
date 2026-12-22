@@ -2,7 +2,8 @@
 
 Status: active. Phase 3 provisions the Android toolchain and launches debug APKs.
 The emulator and Pixel passed. Local CLI installation and rollback passed.
-Isolated consumer and published-tool qualification remain open.
+The isolated Linux consumer passed with local candidates. Public delivery
+and published-tool qualification remain open.
 The published Swift SDK serves macOS and Linux today.
 
 ## Invariant
@@ -234,10 +235,12 @@ side-by-side versions.
 discovers local tools and installs missing dependencies with explicit
 consent. Beacon built offline with a fresh home directory, the installed
 candidate, managed Swift and Android tools, Gradle, the verified Maven
-repository and a host JDK 17. The Pixel passed device discovery. Next,
-run the isolated consumer gate with the locally installed Linux x86_64
+repository and a host JDK 17. The installed Linux x86_64
 [standalone CLI candidate](nucleus-command-line-tool-plan.md#standalone-cli-distribution)
-before requesting publication.
+verified the ZIP against a local SDK descriptor commit and launched
+Beacon on the Pixel across three isolated invocations. The debug key
+and private app data survived both edits. Repeat with public artifacts
+after separate approval for each release.
 
 **Standalone launch.** The CLI discovers authorized Android 17 arm64
 targets, checks ownership before replacement and verifies the installed

@@ -6,7 +6,8 @@ Android presentation passed on the emulator and Pixel 7 Pro.
 shared device operations. Local candidates support Android tool provisioning,
 build, device discovery and launch. Android SDK Phase 3 has a
 [standalone CLI candidate](#standalone-cli-distribution) with verified
-local installation. Isolated Android consumer qualification remains open.
+local installation. The installed Linux CLI passed isolated Android
+launch and two updates on the Pixel. Public distribution remains open.
 The published Swift SDK supports macOS and Linux.
 
 ## Invariant
@@ -175,6 +176,12 @@ installing system packages. Explicit local inputs remain available.
 The CLI stages a fresh Swift build and verifies the debug signature before
 replacing `.build/android/<target>-debug.apk`. JSON reports `apk`,
 `applicationId`, `sdk`, `revision` and `sha256`. Use the same project for launch.
+
+Keep the Android debug key across builds. The CLI defaults
+`ANDROID_USER_HOME` to `$HOME/.android` and `GRADLE_USER_HOME` to
+`$HOME/.gradle`, including when the JVM resolves a different account
+home. Explicit absolute paths take precedence. Preserve the original
+key when changing homes. A signing conflict must leave app data intact.
 
 ```sh
 nucleus devices --json

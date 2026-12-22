@@ -76,6 +76,30 @@ candidate and host prerequisites available. The Linux x86_64 check
 produced a signed APK. Repeat against a published SDK without preinstalling
 the candidate when delivery carries the Android descriptor.
 
+For the [installed CLI](../../distribution/nucleus-command-line-tool-plan.md#standalone-cli-distribution)
+check, pin a local Git commit containing the exported descriptor in
+Beacon's `Package.resolved`. Stage that commit in the SDK checkout and
+install the matching ZIP with `nucleus sdk install`. Stage only pinned
+download inputs acquired on the host. Start without unpacked tools,
+Gradle state, signing keys, developer credentials or a Nucleus source
+tree. Give the offline environment a JDK 17 and access to the authorized
+ADB server through a local socket. Run `nucleus doctor --platform android --yes`
+and `nucleus run --platform android --device SERIAL --check --json`.
+Repeat the run in fresh processes after each of two Beacon asset edits.
+Keep the consumer and its home across runs. Check each packaged asset,
+installed digest, new focused process, presented buffer and retained file.
+
+Use a home different from the JVM's account directory. Without an
+explicit Android user directory, the JVM previously wrote a fresh
+debug key outside the persisted home. The Pixel rejected the update
+with a signature mismatch and preserved the first build's data. Exercise
+the CLI defaults without setting Android or Gradle user directories.
+Require one debug key under the selected home across all three builds.
+The installed Linux CLI passed this check on the Android 17 Pixel 7 Pro.
+All three APKs carried the expected asset and presented in distinct
+processes. Both updates preserved the private file. Cleanup verified
+the ownership marker and final APK digest before removing Beacon.
+
 Run `collider test android-cli-emulator.linux-x86_64` for standalone
 launch. Build Beacon offline, edit its asset twice and inspect all three
 signed APKs. Keep one private signing key for the run. Discover the
