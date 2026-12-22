@@ -37,9 +37,18 @@ var WindowsGN = acquire.Tool{
 	Member: "gn.exe",
 }
 
-// WindowsPython runs the build's one script on Windows, the copy of ICU's
-// data beside the libraries: a Windows action's root shows the system's
-// programs and the role's trees, and neither holds a Python.
+// WindowsCMake configures Dawn's build on Windows, the release the Linux
+// role's packages hold. A Windows action's root holds no CMake.
+var WindowsCMake = acquire.Tool{
+	URL:    "https://github.com/Kitware/CMake/releases/download/v4.2.3/cmake-4.2.3-windows-x86_64.zip",
+	SHA256: "eb4ebf5155dbb05436d675706b2a08189430df58904257ae5e91bcba4c86933c",
+	Member: "cmake-4.2.3-windows-x86_64/bin/cmake.exe",
+}
+
+// WindowsPython runs the Windows builds' scripts: Skia's copy of ICU's data
+// beside the libraries, and Dawn's code generators. A Windows action's root
+// shows the system's programs and the role's trees, and neither holds a
+// Python.
 var WindowsPython = acquire.Tool{
 	URL:    "https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip",
 	SHA256: "52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964",

@@ -42,6 +42,18 @@
         "libskcms.a"
       ]
     },
+    "dawn": {
+      "license": "BSD-3-Clause",
+      "revision": "afdeef949122882257993ac2d154b64095949386",
+      "archives": [
+        "webgpu_dawn.lib"
+      ]
+    },
+    "abseil-cpp": {
+      "license": "Apache-2.0",
+      "revision": "fd9aa96c94f60aa86933ba121e4f7f009dcdf509",
+      "archives": []
+    },
     "dng_sdk": {
       "license": "LicenseRef-Adobe-DNG-SDK",
       "revision": "dbe0a676450d9b8c71bf00688bb306409b779e90",
