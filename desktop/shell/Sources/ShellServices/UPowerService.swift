@@ -84,6 +84,8 @@ final class UPowerService: PowerConnection {
     private let connection: DBusConnection
     private var subscription: DBusSubscription?
     private var ownerSubscription: DBusSubscription?
+    private(set) var isReading = false
+    private var needsAnotherRead = false
 
     static func open() throws -> UPowerService {
         try UPowerService(connection: DBusConnection(.system))
@@ -98,7 +100,8 @@ final class UPowerService: PowerConnection {
         self.connection = connection
     }
 
-    /// Subscribe to changes and take the first reading.
+    /// Subscribe to changes and ask for the first reading, which arrives from
+    /// `dispatch()`. Waits for neither the bus nor UPower.
     ///
     /// Does not throw when UPower is absent: that is a configuration, not an
     /// error, and a caller that treated it as one would have to special-case the
@@ -128,60 +131,76 @@ final class UPowerService: PowerConnection {
     /// and re-reading the handful of values shown is both simpler and more
     /// correct than trusting a payload that may list a property as merely
     /// invalidated.
+    ///
+    /// One read is in flight at a time. A change that arrives during it asks
+    /// for one more, so a burst of signals ends in a reading taken after the
+    /// last of them.
     func refresh() {
+        guard !isReading else {
+            needsAnotherRead = true
+            return
+        }
         do {
-            let reading = try read()
-            isAvailable = true
-            if reading != self.reading {
-                self.reading = reading
-                onChange?(reading)
+            try connection.readProperties(
+                service: Self.serviceName, path: Self.displayDevicePath,
+                interface: Self.deviceInterface
+            ) { [weak self] result in
+                self?.finishRead(result)
             }
-        } catch let error {
-            if error.isServiceUnavailable {
-                // No UPower on this machine. Report absence once and stop
-                // pretending there is a battery.
-                isAvailable = false
-                let absent = BatteryReading(isPresent: false)
-                if reading != absent {
-                    reading = absent
-                    onChange?(absent)
-                }
-            }
-            // Any other failure leaves the last good reading in place: a
-            // transient bus error should not blank a widget that was working.
+            isReading = true
+        } catch {
+            // The connection is closed or failing, which `dispatch()` reports.
         }
     }
 
-    private func read() throws(DBusError) -> BatteryReading {
-        let isPresent = try connection.propertyBool(
-            service: UPowerService.serviceName,
-            path: UPowerService.displayDevicePath,
-            interface: UPowerService.deviceInterface,
-            member: "IsPresent")
-        guard isPresent else { return BatteryReading(isPresent: false) }
+    private func finishRead(_ result: Result<[String: DBusPropertyValue], DBusError>) {
+        isReading = false
+        switch result {
+        case .success(let properties):
+            if let reading = BatteryReading(properties: properties) {
+                isAvailable = true
+                report(reading)
+            }
+        case .failure(let error) where error.isServiceUnavailable:
+            // No UPower on this machine. Report absence once and stop
+            // pretending there is a battery.
+            isAvailable = false
+            report(BatteryReading(isPresent: false))
+        case .failure:
+            // Any other failure leaves the last good reading in place: a
+            // transient bus error should not blank a widget that was working.
+            break
+        }
+        if needsAnotherRead {
+            needsAnotherRead = false
+            refresh()
+        }
+    }
 
-        return BatteryReading(
-            isPresent: true,
-            percentage: try connection.propertyDouble(
-                service: UPowerService.serviceName,
-                path: UPowerService.displayDevicePath,
-                interface: UPowerService.deviceInterface,
-                member: "Percentage"),
-            state: BatteryChargeState(
-                rawValue: try connection.propertyUInt32(
-                    service: UPowerService.serviceName,
-                    path: UPowerService.displayDevicePath,
-                    interface: UPowerService.deviceInterface,
-                    member: "State")) ?? .unknown,
-            timeToEmptySeconds: try connection.propertyInt64(
-                service: UPowerService.serviceName,
-                path: UPowerService.displayDevicePath,
-                interface: UPowerService.deviceInterface,
-                member: "TimeToEmpty"),
-            timeToFullSeconds: try connection.propertyInt64(
-                service: UPowerService.serviceName,
-                path: UPowerService.displayDevicePath,
-                interface: UPowerService.deviceInterface,
-                member: "TimeToFull"))
+    private func report(_ next: BatteryReading) {
+        guard next != reading else { return }
+        reading = next
+        onChange?(next)
+    }
+}
+
+extension BatteryReading {
+    /// The reading a UPower device's properties describe, or `nil` when one it
+    /// needs is missing or of another type.
+    init?(properties: [String: DBusPropertyValue]) {
+        guard case .boolean(let isPresent)? = properties["IsPresent"] else { return nil }
+        guard isPresent else {
+            self.init(isPresent: false)
+            return
+        }
+        guard case .double(let percentage)? = properties["Percentage"],
+            case .uint32(let state)? = properties["State"],
+            case .int64(let timeToEmpty)? = properties["TimeToEmpty"],
+            case .int64(let timeToFull)? = properties["TimeToFull"]
+        else { return nil }
+        self.init(
+            isPresent: true, percentage: percentage,
+            state: BatteryChargeState(rawValue: state) ?? .unknown,
+            timeToEmptySeconds: timeToEmpty, timeToFullSeconds: timeToFull)
     }
 }

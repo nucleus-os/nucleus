@@ -1,3 +1,4 @@
+import Glibc
 import LinuxDBus
 import Testing
 
@@ -70,7 +71,40 @@ import Testing
         #expect(reading.secondsRemaining == nil)
     }
 
+    @Test func aDevicesPropertiesMakeAReading() {
+        var properties: [String: DBusPropertyValue] = [
+            "IsPresent": .boolean(true), "Percentage": .double(62.5), "State": .uint32(2),
+            "TimeToEmpty": .int64(3600), "TimeToFull": .int64(0),
+        ]
+        #expect(
+            BatteryReading(properties: properties)
+                == BatteryReading(
+                    isPresent: true, percentage: 62.5, state: .discharging,
+                    timeToEmptySeconds: 3600, timeToFullSeconds: 0))
+
+        properties["State"] = .uint32(99)
+        #expect(BatteryReading(properties: properties)?.state == .unknown)
+        properties["Percentage"] = .uint32(62)
+        #expect(BatteryReading(properties: properties) == nil, "of another type")
+        #expect(BatteryReading(properties: [:]) == nil)
+        #expect(
+            BatteryReading(properties: ["IsPresent": .boolean(false)])
+                == BatteryReading(isPresent: false))
+    }
+
     // MARK: - Against the bus
+
+    /// Drive the service as the shell's loop does until its read is done.
+    private func finishReading(_ service: UPowerService) throws {
+        for _ in 0..<100 where service.isReading {
+            _ = try service.dispatch()
+            guard service.isReading else { return }
+            var interest = pollfd(
+                fd: service.fileDescriptor, events: service.pollEvents, revents: 0)
+            _ = unsafe poll(&interest, 1, 50)
+        }
+        #expect(!service.isReading, "UPower did not answer")
+    }
 
     @Test func startingReadsTheDisplayDevice() throws {
         guard let (service, connection) = makeService() else { return }
@@ -79,6 +113,8 @@ import Testing
         var changes = 0
         service.onChange = { _ in changes += 1 }
         try service.start()
+        #expect(changes == 0, "starting waits for no reply")
+        try finishReading(service)
 
         // Either UPower answered, or it is absent — both are outcomes, and both
         // produce exactly one initial report.
@@ -102,6 +138,7 @@ import Testing
         service.onChange = { _ in }
         // Reading a nonexistent peer goes through the same absence path.
         service.refresh()
+        try finishReading(service)
         // No throw, and the widget-facing state says absent rather than broken.
         if !service.isAvailable {
             #expect(service.reading?.isPresent == false)
@@ -118,10 +155,12 @@ import Testing
         var changes = 0
         service.onChange = { _ in changes += 1 }
         try service.start()
+        try finishReading(service)
         let afterStart = changes
 
         service.refresh()
         service.refresh()
+        try finishReading(service)
         #expect(changes == afterStart, "identical readings are not changes")
     }
 }

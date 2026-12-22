@@ -20,6 +20,33 @@ private final class BatterySource: PowerConnection {
 
 private struct Unavailable: Error {}
 
+/// A bus that accepts the connection and drops it before any reading.
+@MainActor
+private final class SilentSource: PowerConnection {
+    let fileDescriptor: Int32 = 44
+    var pollEvents: Int16 { 1 }
+    var onChange: ((BatteryReading) -> Void)?
+
+    func start() {}
+    func timeoutMicroseconds() -> UInt64? { nil }
+    func dispatch() throws -> Bool { throw Unavailable() }
+}
+
+@MainActor
+@Test func powerBacksOffFromABusThatConnectsAndNeverAnswers() throws {
+    var clock: UInt64 = 0
+    let monitor = ShellPowerMonitor(nowNanoseconds: { clock }) { SilentSource() }
+    var delays: [UInt64] = []
+    for _ in 0..<3 {
+        #expect(monitor.process())
+        #expect(!monitor.process())
+        let delay = try #require(monitor.timeoutMicroseconds())
+        delays.append(delay / 1_000_000)
+        clock += delay * 1_000
+    }
+    #expect(delays == [1, 2, 4])
+}
+
 @MainActor
 @Test func powerReconnectsWithoutAcceptingEventsFromAnOldConnection() throws {
     var clock: UInt64 = 0

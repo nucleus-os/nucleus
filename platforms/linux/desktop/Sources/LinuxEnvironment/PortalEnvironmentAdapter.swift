@@ -143,6 +143,10 @@ package final class PortalEnvironmentAdapter: LinuxReactorSource {
     }
 
     private func apply(_ settings: DesktopPortalSettings) {
+        // A setting shows that the bus answers. Connecting does not.
+        if settings != DesktopPortalSettings() {
+            reconnectDelayNanoseconds = 100_000_000
+        }
         let next = settings.normalized(fallback: environment)
         guard next != environment else { return }
         environment = next
@@ -167,7 +171,6 @@ package final class PortalEnvironmentAdapter: LinuxReactorSource {
             self.connection = connection
             self.subscription = subscription
             reconnectDeadlineNanoseconds = nil
-            reconnectDelayNanoseconds = 100_000_000
             refresh()
         } catch {
             stopTransport()

@@ -54,11 +54,12 @@ package final class ShellPowerMonitor: LinuxReactorSource {
             source = next
             next.onChange = { [weak self, weak next] value in
                 guard let self, let next, next === self.source else { return }
+                // A reading shows that the bus answers. Connecting does not.
+                delaySeconds = 1
                 self.publish(value)
             }
             try next.start()
             retryAt = nil
-            delaySeconds = 1
             return true
         } catch {
             transportDidFail(operation: String(describing: error))

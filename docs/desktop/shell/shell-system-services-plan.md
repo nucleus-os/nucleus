@@ -30,8 +30,10 @@ and ordered by which consumer needs them first.
 
 ## Current state
 
-`LinuxDBus` calls methods, reads single properties and subscribes to
-signals. The session's `AccessibilityBus` already requests `org.a11y.Bus`
+`LinuxDBus` calls methods, reads an interface's properties and subscribes
+to signals. Services in the shell's loop queue their requests and take
+replies as they arrive, so a bus or service that does not answer leaves the
+shell running. The session's `AccessibilityBus` already requests `org.a11y.Bus`
 and registers an object handler through `SDBusConnection`. The shell lacks
 a reusable API for managing name ownership and exporting services.
 `UPowerService` reads the display device. No adapter exists for PipeWire,

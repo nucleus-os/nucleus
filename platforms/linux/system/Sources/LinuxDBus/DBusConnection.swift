@@ -54,6 +54,14 @@ package struct DBusError: Error, Equatable, Sendable {
     }
 }
 
+/// A property's value, of the basic types services report state in.
+package enum DBusPropertyValue: Sendable, Equatable {
+    case boolean(Bool)
+    case uint32(UInt32)
+    case int64(Int64)
+    case double(Double)
+}
+
 /// A subscription token. Dropping it removes the match.
 @MainActor
 @safe package final class DBusSubscription {
@@ -155,7 +163,8 @@ package final class DBusConnection {
         transport?.timeoutMicroseconds()
     }
 
-    /// Dispatch everything the connection has ready, then flush what it queued.
+    /// Dispatch everything the connection has ready, and write what the socket
+    /// takes. Never waits.
     ///
     /// Returns whether any message was handled, so a caller can tell a spurious
     /// wakeup from real work. Signal handlers run inside this call, which is why
@@ -169,44 +178,36 @@ package final class DBusConnection {
 
     // MARK: - Properties
 
-    package func propertyBool(
-        service: String, path: String, interface: String, member: String
-    ) throws(DBusError) -> Bool {
-        var value: Int32 = 0
-        try readTrivialProperty(
-            service: service, path: path, interface: interface, member: member,
-            type: CChar(UInt8(ascii: "b")), into: &value)
-        return value != 0
-    }
-
-    package func propertyUInt32(
-        service: String, path: String, interface: String, member: String
-    ) throws(DBusError) -> UInt32 {
-        var value: UInt32 = 0
-        try readTrivialProperty(
-            service: service, path: path, interface: interface, member: member,
-            type: CChar(UInt8(ascii: "u")), into: &value)
-        return value
-    }
-
-    package func propertyInt64(
-        service: String, path: String, interface: String, member: String
-    ) throws(DBusError) -> Int64 {
-        var value: Int64 = 0
-        try readTrivialProperty(
-            service: service, path: path, interface: interface, member: member,
-            type: CChar(UInt8(ascii: "x")), into: &value)
-        return value
-    }
-
-    package func propertyDouble(
-        service: String, path: String, interface: String, member: String
-    ) throws(DBusError) -> Double {
-        var value: Double = 0
-        try readTrivialProperty(
-            service: service, path: path, interface: interface, member: member,
-            type: CChar(UInt8(ascii: "d")), into: &value)
-        return value
+    /// Queue one read of every property `interface` has on an object, which
+    /// `completion` hears from `process()`. Values of types
+    /// `DBusPropertyValue` does not carry are left out.
+    @discardableResult
+    package func readProperties(
+        service: String, path: String, interface: String,
+        completion:
+            @escaping @MainActor (Result<[String: DBusPropertyValue], DBusError>) -> Void
+    ) throws(DBusError) -> SDBusPendingCall {
+        guard let transport else { throw DBusError.closed }
+        return try transport.callAsync(
+            service: service, path: path,
+            interface: "org.freedesktop.DBus.Properties", member: "GetAll",
+            encode: { $0.string(interface) }
+        ) { result in
+            switch result {
+            case .success(let message):
+                guard let properties = message.readProperties() else {
+                    completion(
+                        .failure(
+                            DBusError(
+                                name: "org.nucleus.DBus.Error.InvalidReply",
+                                message: "\(interface) properties have an unexpected body")))
+                    return
+                }
+                completion(.success(properties))
+            case .failure(let error):
+                completion(.failure(error))
+            }
+        }
     }
 
     package func propertyString(
@@ -310,23 +311,6 @@ package final class DBusConnection {
         }
     }
 
-    private func readTrivialProperty<T>(
-        service: String, path: String, interface: String, member: String,
-        type: CChar, into value: inout T
-    ) throws(DBusError) {
-        guard let bus = unsafe bus else { throw DBusError.closed }
-        var error = unsafe sd_bus_error()
-        unsafe nucleus_dbus_error_init(&error)
-        defer { unsafe sd_bus_error_free(&error) }
-
-        let result = withUnsafeMutablePointer(to: &value) { pointer in
-            unsafe sd_bus_get_property_trivial(
-                bus, service, path, interface, member, &error, type, pointer)
-        }
-        try unsafe check(
-            result, error: &error, while: "reading \(interface).\(member)")
-    }
-
     // MARK: - Methods
 
     /// Call a method taking no arguments and ignore its reply.
@@ -369,6 +353,11 @@ package final class DBusConnection {
     /// carries an invalidated-properties list precisely because the payload is
     /// not always authoritative. A signal whose *body* matters gets a decoder
     /// when a service needs one.
+    ///
+    /// Queues the match without waiting for the bus. A read queued after it
+    /// misses no change, since the bus handles them in order. A malformed rule
+    /// throws; a rule the bus refuses closes the connection, which `process()`
+    /// then reports.
     @discardableResult
     package func subscribe(
         matching rule: String, handler: @escaping () -> Void
@@ -380,7 +369,7 @@ package final class DBusConnection {
         // The slot borrows `subscription`. Both are main-actor confined, and
         // DBusSubscription.deinit synchronously unrefs the slot before ARC can
         // release the callback object.
-        let result = unsafe sd_bus_add_match(
+        let result = unsafe sd_bus_add_match_async(
             bus, &slot, rule,
             { _, userData, _ in
                 guard let userData = unsafe userData else { return 0 }
@@ -389,6 +378,7 @@ package final class DBusConnection {
                 MainActor.assumeIsolated { subscription.handler() }
                 return 0
             },
+            nil,
             Unmanaged.passUnretained(subscription).toOpaque())
         unsafe subscription.slot = slot
         guard result >= 0 else {

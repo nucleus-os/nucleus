@@ -10,6 +10,7 @@ private let dbusTypeBoolean = CChar(UInt8(ascii: "b"))
 private let dbusTypeDouble = CChar(UInt8(ascii: "d"))
 private let dbusTypeInt16 = CChar(UInt8(ascii: "n"))
 private let dbusTypeInt32 = CChar(UInt8(ascii: "i"))
+private let dbusTypeInt64 = CChar(UInt8(ascii: "x"))
 private let dbusTypeObjectPath = CChar(UInt8(ascii: "o"))
 private let dbusTypeString = CChar(UInt8(ascii: "s"))
 private let dbusTypeUInt64 = CChar(UInt8(ascii: "t"))
@@ -201,6 +202,53 @@ private func dbusPendingCallHandler(
             return nil
         }
         guard let value = readDouble(), exitContainer() else { return nil }
+        return value
+    }
+
+    /// Read the `a{sv}` a `Properties.GetAll` replies with, leaving out values
+    /// that are not of a type `DBusPropertyValue` carries. `nil` for a body of
+    /// another shape.
+    func readProperties() -> [String: DBusPropertyValue]? {
+        let dictionaryEntry = CChar(UInt8(ascii: "e"))
+        guard signature == "a{sv}",
+            enterContainer(type: dbusTypeArray, signature: "{sv}")
+        else { return nil }
+        var properties: [String: DBusPropertyValue] = [:]
+        while enterContainer(type: dictionaryEntry, signature: "sv") {
+            guard let name = readString() else { return nil }
+            var type: CChar = 0
+            var contents: UnsafePointer<CChar>?
+            guard unsafe sd_bus_message_peek_type(raw, &type, &contents) > 0 else { return nil }
+            switch unsafe Self.string(contents) {
+            case "b":
+                guard let value = readVariantBoolean() else { return nil }
+                properties[name] = .boolean(value)
+            case "u":
+                guard let value = readVariantUInt32() else { return nil }
+                properties[name] = .uint32(value)
+            case "x":
+                guard let value = readVariantInt64() else { return nil }
+                properties[name] = .int64(value)
+            case "d":
+                guard let value = readVariantDouble() else { return nil }
+                properties[name] = .double(value)
+            default:
+                guard skip(signature: "v") else { return nil }
+            }
+            guard exitContainer() else { return nil }
+        }
+        // Leaving fails if a malformed entry ended the loop early.
+        return exitContainer() ? properties : nil
+    }
+
+    private func readVariantInt64() -> Int64? {
+        guard enterContainer(type: dbusTypeVariant, signature: "x") else {
+            return nil
+        }
+        var value: Int64 = 0
+        guard unsafe sd_bus_message_read_basic(raw, dbusTypeInt64, &value) > 0,
+            exitContainer()
+        else { return nil }
         return value
     }
 

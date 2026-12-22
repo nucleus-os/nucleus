@@ -394,7 +394,111 @@ private final class InjectedDBusEventLoop {
         subscription.cancel()
     }
 
-    /// A malformed rule is refused by the bus rather than silently ignored,
+    /// Wait until the bus has handled everything `connection` sent, such as a
+    /// match, which it handles in order.
+    private func roundTrip(_ connection: DBusConnection) throws {
+        try connection.call(
+            service: "org.freedesktop.DBus", path: "/org/freedesktop/DBus",
+            interface: "org.freedesktop.DBus.Peer", member: "Ping")
+    }
+
+    /// Subscribing, reading properties, processing, and closing all return on
+    /// a bus that accepted the connection and never answers. Waiting for it
+    /// would end in a timeout, which throws.
+    @Test func anUnansweringBusHoldsUpNothing() throws {
+        let listener = socket(
+            AF_UNIX, Int32(SOCK_STREAM.rawValue) | Int32(SOCK_CLOEXEC.rawValue), 0)
+        try #require(listener >= 0)
+        defer { close(listener) }
+        // An abstract name follows a zero byte and leaves no file behind.
+        let name = "nucleus-unanswering-bus-\(getpid())"
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        withUnsafeMutableBytes(of: &address.sun_path) { path in
+            for (index, byte) in name.utf8.enumerated() { unsafe path[index + 1] = byte }
+        }
+        let length = socklen_t(MemoryLayout<sa_family_t>.size + 1 + name.utf8.count)
+        let bound = withUnsafePointer(to: &address) {
+            unsafe $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                unsafe bind(listener, $0, length)
+            }
+        }
+        try #require(bound == 0 && listen(listener, 4) == 0)
+
+        let connection = DBusConnection(
+            .session, testing: try SDBusConnection(address: "unix:abstract=\(name)"))
+        var fired = 0
+        let subscription = try connection.subscribe(matching: nameOwnerChangedRule) {
+            fired += 1
+        }
+        var results = 0
+        try connection.readProperties(
+            service: "org.freedesktop.DBus", path: "/org/freedesktop/DBus",
+            interface: "org.freedesktop.DBus"
+        ) { _ in results += 1 }
+        for _ in 0..<20 { _ = try connection.process() }
+
+        #expect(connection.isOpen)
+        #expect(connection.timeoutMicroseconds() != nil, "it gives the bus a deadline")
+        #expect(fired == 0)
+        #expect(results == 0)
+        connection.close()
+        #expect(subscription.isCancelled)
+        #expect(results == 0, "closing cancels the read")
+    }
+
+    @Test func propertiesArriveTogetherWithoutUnsupportedTypes() throws {
+        guard let client = connect(.session),
+            let server = try? SDBusConnection(.session),
+            let service = server.uniqueName
+        else { return }
+        let entry = CChar(UInt8(ascii: "e"))
+        let path = "/org/nucleus/TestProperties"
+        let registration = try server.registerFallback(path: path) { message in
+            guard message.member == "GetAll", message.readString() == "org.nucleus.Test" else {
+                return message.replyError(
+                    name: "org.freedesktop.DBus.Error.InvalidArgs",
+                    message: "invalid fixture call")
+            }
+            return message.reply { writer in
+                writer.container(type: CChar(UInt8(ascii: "a")), signature: "{sv}") { writer in
+                    writer.container(type: entry, signature: "sv") {
+                        $0.string("Present")
+                        return $0.variant(signature: "b") { $0.boolean(true) }
+                    }
+                    writer.container(type: entry, signature: "sv") {
+                        $0.string("Names")
+                        return $0.variant(signature: "as") { $0.stringArray(["skipped"]) }
+                    }
+                    writer.container(type: entry, signature: "sv") {
+                        $0.string("State")
+                        return $0.variant(signature: "u") { $0.uint32(2) }
+                    }
+                    return writer.container(type: entry, signature: "sv") {
+                        $0.string("Level")
+                        return $0.variant(signature: "d") { $0.double(62.5) }
+                    }
+                }
+            }
+        }
+        defer { registration.cancel() }
+
+        var properties: [String: DBusPropertyValue]?
+        try client.readProperties(
+            service: service, path: path, interface: "org.nucleus.Test"
+        ) { properties = try? $0.get() }
+        #expect(properties == nil, "queueing the read never waits for its reply")
+        for _ in 0..<100 where properties == nil {
+            _ = try server.process()
+            _ = try client.process()
+            wait(server.fileDescriptor, server.pollEvents)
+        }
+        #expect(
+            properties
+                == ["Present": .boolean(true), "State": .uint32(2), "Level": .double(62.5)])
+    }
+
+    /// A malformed rule is refused as it is made rather than silently ignored,
     /// which is what stops a typo becoming a signal that never arrives.
     @Test func aMalformedMatchRuleIsRejected() throws {
         guard let connection = connect(.session) else { return }
@@ -413,7 +517,7 @@ private final class InjectedDBusEventLoop {
             matching: nameOwnerChangedRule
         ) { fired += 1 }
         defer { subscription.cancel() }
-        _ = try connection.process()
+        try roundTrip(connection)
 
         // A second connection claims a unique name, which the daemon announces.
         let provoker = connect(.session)
@@ -438,7 +542,7 @@ private final class InjectedDBusEventLoop {
         let subscription = try connection.subscribe(
             matching: nameOwnerChangedRule
         ) { fired += 1 }
-        _ = try connection.process()
+        try roundTrip(connection)
 
         let firstProvoker = connect(.session)
         guard firstProvoker != nil else { return }
@@ -471,7 +575,7 @@ private final class InjectedDBusEventLoop {
             matching: nameOwnerChangedRule
         ) { fired += 1 }
         #expect(subscription != nil)
-        _ = try connection.process()
+        try roundTrip(connection)
 
         let deliveredBeforeDrop = fired
         subscription = nil
