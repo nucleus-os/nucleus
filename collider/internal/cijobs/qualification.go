@@ -57,8 +57,6 @@ const (
 	// StandingUntested: everything it lacks was the work of jobs no machine
 	// ever took, so the attempt shows nothing against it.
 	StandingUntested = "untested"
-	// StandingHeld: the plan left some of its requirements out of the run.
-	StandingHeld = "held"
 )
 
 // A Verdict is what an attempt shows for one release: its qualification, or
@@ -79,21 +77,14 @@ type Verdict struct {
 
 // Qualify judges a release against what the store holds and how the
 // attempt's jobs ended. stored gives the evidence for a task whose product
-// the store holds under the key this revision derives. A release the plan
-// holds is not judged further: the policy says the run does not verify it.
-// Every other requirement is judged on its own, so the verdict names all
-// that is missing: a gate that did not succeed, a required task without a
-// product, which a failed or cancelled job leaves, and an input without a
-// reproduction. work says whose each of these was: a release that lacks only
+// the store holds under the key this revision derives. Every requirement is
+// judged on its own, so the verdict names all that is missing: a gate that
+// did not succeed, a required task without a product, which a failed or
+// cancelled job leaves, and an input without a reproduction. work says whose each of these was: a release that lacks only
 // what jobs without a machine would have shown is untested, and any other
 // has failed.
 func Qualify(release Release, stored func(task string) (Evidence, bool), jobs []cirun.Conclusion, work Work) Verdict {
 	verdict := Verdict{Release: release.Name, Targets: release.Targets, Standing: StandingQualified, Missing: []string{}}
-	if release.Held != "" {
-		verdict.Standing = StandingHeld
-		verdict.Missing = append(verdict.Missing, "held: "+release.Held)
-		return verdict
-	}
 	unstarted := func(name string) bool {
 		return slices.Contains(jobs, cirun.Conclusion{Name: name, Result: cirun.Unstarted})
 	}

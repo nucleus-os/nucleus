@@ -106,7 +106,7 @@ Subcommands:
 - `inspect`: Print verified output digests without downloading their payloads
 - `inventory`: Read the product store inventories of a run attempt
 - `jobs`: Divide the hosted tasks with work among a run's jobs
-- `outcome`: Record what a hosted run attempt planned and how its jobs ended
+- `outcome`: Record how the jobs of a hosted run attempt ended
 - `published`: Check a public SDK version and record its promotion
 - `qualified`: Print a release's verified qualification at a revision
 - `qualify`: Judge each release against the store and the attempt's jobs
@@ -168,25 +168,21 @@ Flags:
 
 ## `collider ci jobs`
 
-Plan every task hosted CI runs without executing, and print the jobs that have work, each with its runner and its tasks, with the key of every task this host derived, the jobs that repeat what the run builds of what it releases, and the jobs of a sweep, which repeat every product the store holds. A reproduction job also repeats a product a release reuses when the store records no reproduction of it. The hosted availability policy, collider/hosted-availability.json, suspends targets and runner roles: coverage reports each hosted task the run leaves outstanding, suspended by the policy or blocked on a product no available role produces, checks the roles whose own checks run, probes the suspended roles, releases each release with the closed list of what it requires, the gates, checks and inputs that follow from its targets, and why the run holds it, and fetches the releases each available role retrieves in a sweep. With --github-output, also write the step outputs shares, sweep, checks, probes, fetches, producers and keys, and for each role its jobs and the tasks its reproduction job repeats. With --inventory, protected main records the plan in the product store as an inventory of the attempt: opened, by a push's plan before any job publishes, or swept, by a sweep whose jobs all succeeded.
+Plan every task hosted CI runs without executing, and print the jobs that have work, each with its runner and its tasks, with the key of every task this host derived, the jobs that repeat what the run builds of what it releases, and the jobs of a sweep, which repeat every product the store holds. A reproduction job also repeats a product a release reuses when the store records no reproduction of it. Releases lists each release with the closed list of what it requires, the gates, checks and inputs that follow from its targets, and fetches the releases each role retrieves in a sweep. With --github-output, also write the step outputs shares, sweep, fetches, producers and keys, and for each role its jobs and the tasks its reproduction job repeats. With --inventory, protected main records the plan in the product store as an inventory of the attempt: opened, by a push's plan before any job publishes, or swept, by a sweep whose jobs all succeeded.
 
 Usage: `collider ci jobs [flags]`
 
 Flags:
 
-- `--github-output`: Also write the plan as this step's outputs, and its partial coverage to the job summary
+- `--github-output`: Also write the plan as this step's outputs
 - `--inventory` `<string>`: Record the plan in the product store as the attempt's inventory at this stage, opened or swept, signed with the job's identity and written with the registry credentials in COLLIDER_REGISTRY_USER and COLLIDER_REGISTRY_TOKEN
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
 
 ## `collider ci outcome`
 
-Read the plan collider ci jobs printed for this run and the jobs of this attempt, and print the attempt's record: the suspensions in force, the hosted tasks selected, suspended and blocked, the releases held, each job's result, and whether the attempt verified everything hosted CI runs. In a GitHub Actions job the report also goes to the job summary. The command records and does not judge: a failed job fails its run on its own.
+Read the jobs of this attempt and print the attempt's record: each job's result, the jobs that did not succeed, those no machine ever took, and whether the attempt verified everything hosted CI runs. In a GitHub Actions job the report also goes to the job summary. The command records and does not judge: a failed job fails its run on its own.
 
-Usage: `collider ci outcome [flags]`
-
-Flags:
-
-- `--plan` `<string>`: The plan collider ci jobs printed for this run
+Usage: `collider ci outcome`
 
 ## `collider ci published`
 

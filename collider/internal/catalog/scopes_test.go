@@ -9,8 +9,8 @@ import (
 )
 
 // Every task says what it verifies or delivers, in targets a role hosts, and
-// every declaration names a task: hosted CI decides from these what a
-// suspended target takes out of a run.
+// every declaration names a task: hosted CI decides from these what each
+// platform's package requires.
 func TestEveryTaskDeclaresItsScope(t *testing.T) {
 	for _, configuration := range []framework.Configuration{framework.Release, framework.Debug} {
 		named := map[string]bool{}

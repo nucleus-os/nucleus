@@ -101,7 +101,7 @@ and outside consumers.
 
 Derive scheduling from task keys, trusted products, reproduction records
 and release requirements. Reuse the existing planner. Do not add workflow
-path filters, automatic role suspension, alternate producers or a
+path filters, switches that turn a role off, alternate producers or a
 self-hosted fallback. If the only remaining request is an unconditional
 Collider check, document its cost and refer the decision to
 [contributor CI](contributor-ci-plan.md#select-collider-and-hygiene-checks-by-input).
@@ -114,9 +114,9 @@ An Apple change still selects every affected native check.
 
 ## Phase 4 — Verify behavior under provisioning failure
 
-Replay [availability](collider-build-qualification.md#availability-selection)
+Replay [missing machines](collider-build-qualification.md#missing-machines)
 and [release qualification](ci-architecture.md#release-qualification)
-with Mac jobs queued, failed, cancelled and explicitly suspended. Exercise
+with Mac jobs queued, failed, cancelled and without a machine. Exercise
 both present and missing trusted inputs. Check an independent Linux
 package, a genuinely shared dependency, a changed Apple package and
 the SDK release. Verify that retries request only outstanding

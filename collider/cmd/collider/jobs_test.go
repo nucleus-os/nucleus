@@ -14,67 +14,14 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/product"
 )
 
-// The report names every suspension with its owner and condition, counts
-// what each leaves outstanding, and gives one line for each missing producer
-// with a path to it, however many tasks wait on it.
-func TestTheCoverageReportNamesWhatIsOutstandingAndWhy(t *testing.T) {
-	var full strings.Builder
-	reportCoverage(&full, cijobs.Coverage{Selected: 7}, []cijobs.Release{{Name: "release"}})
-	if full.String() != "Hosted coverage: all 7 hosted tasks are selected.\n" {
-		t.Fatalf("full coverage reports %q", full.String())
-	}
-	paused := cijobs.Suspension{Role: "macos-arm64", Owner: "an owner", Reason: "the image lacks the compiler", Resume: "the image carries it"}
-	missing := "the store lacks generate and its role macos-arm64 is suspended: the image lacks the compiler"
-	coverage := cijobs.Coverage{
-		Suspensions: []cijobs.Suspension{paused},
-		Selected:    3,
-		Suspended: []cijobs.Root{
-			{Task: "generate", State: cijobs.Suspended, Reason: paused.Statement()},
-			{Task: "tests.macos", State: cijobs.Suspended, Reason: paused.Statement()},
-		},
-		Blocked: []cijobs.Root{
-			{Task: "library.linux", State: cijobs.Blocked, Path: []string{"library.linux", "generate"}, Reason: missing},
-			{Task: "tests.linux", State: cijobs.Blocked, Path: []string{"tests.linux", "library.linux", "generate"}, Reason: missing},
-		},
-	}
-	var partial strings.Builder
-	reportCoverage(&partial, coverage, []cijobs.Release{{Name: "release", Held: paused.Statement()}, {Name: "notes"}})
-	report := partial.String()
-	for _, want := range []string{
-		"3 of 7 hosted tasks are selected; 2 are suspended and 2 blocked.",
-		"- the macos-arm64 role is suspended: the image lacks the compiler (2 tasks outstanding). Owner: an owner. Resumes when: the image carries it\n",
-		"- blocked: generate (2 tasks, such as library.linux → generate). " + missing + "\n",
-		"- held: release is not published. " + paused.Statement() + "\n",
-	} {
-		if !strings.Contains(report, want) {
-			t.Errorf("the report lacks %q:\n%s", want, report)
-		}
-	}
-	if strings.Count(report, "- blocked:") != 1 {
-		t.Errorf("one missing producer has several lines:\n%s", report)
-	}
-	if strings.Contains(report, "notes") {
-		t.Errorf("a release the run may publish is reported held:\n%s", report)
-	}
-}
-
-// The workflow reads each output as a matrix or a list: the roles whose own
-// checks run, the suspended roles it only looks at, and the releases a sweep
-// fetches, with nothing held among them.
-func TestThePlanOutputsNameChecksProbesAndFetches(t *testing.T) {
+// The workflow reads each output as a matrix or a list: each role's jobs, what
+// it repeats, and the releases a sweep fetches.
+func TestThePlanOutputsNameJobsAndFetches(t *testing.T) {
 	decided := hostedPlan{
 		Jobs:      []cijobs.Job{{Name: "linux-x86_64", Role: "linux-x86_64", Runner: "ubuntu-26.04", Tasks: "library", RequestsPerMinute: 1800}},
 		Reproduce: []cijobs.Job{{Name: "reproduce-linux-x86_64", Role: "linux-x86_64", Runner: "ubuntu-26.04", Tasks: "library package"}, {Name: "reproduce-linux-x86_64-tests", Role: "linux-x86_64", Runner: "ubuntu-26.04", Tasks: "suite"}},
-		Checks:    []cijobs.Host{{Role: "linux-x86_64", Runner: "ubuntu-26.04"}},
-		Probes:    []cijobs.Probe{{Host: cijobs.Host{Role: "macos-arm64", Runner: "xcode-27"}, Owner: "an owner", Reason: "a reason", Resume: "a condition"}},
-		Releases: []cijobs.Release{
-			{Name: "sdk.release", Held: "the macos-arm64 role is suspended: a reason"}, {Name: "notes"},
-		},
-		Fetches: []cijobs.Fetch{{Host: cijobs.Host{Role: "linux-x86_64", Runner: "ubuntu-26.04"}, Releases: "notes"}},
-		Keys:    map[string]string{},
-	}
-	if !decided.partial() {
-		t.Fatal("a plan that holds a release is not partial")
+		Fetches:   []cijobs.Fetch{{Host: cijobs.Host{Role: "linux-x86_64", Runner: "ubuntu-26.04"}, Releases: "notes"}},
+		Keys:      map[string]string{},
 	}
 	var output strings.Builder
 	if err := writeOutputs(&output, decided); err != nil {
@@ -87,8 +34,6 @@ func TestThePlanOutputsNameChecksProbesAndFetches(t *testing.T) {
 	}
 	for name, want := range map[string]string{
 		"shares":  `{"linux-x86_64":1800}`,
-		"checks":  `[{"role":"linux-x86_64","runner":"ubuntu-26.04"}]`,
-		"probes":  `[{"role":"macos-arm64","runner":"xcode-27","owner":"an owner","reason":"a reason","resume":"a condition"}]`,
 		"fetches": `[{"role":"linux-x86_64","runner":"ubuntu-26.04","releases":"notes"}]`,
 		// Each role's jobs are a matrix of their own, empty for a role
 		// with none.
@@ -108,9 +53,6 @@ func TestThePlanOutputsNameChecksProbesAndFetches(t *testing.T) {
 	var owner map[string]string
 	if err := unpack(outputs["producers"], &owner); err != nil || !maps.Equal(owner, map[string]string{"library": "linux-x86_64"}) {
 		t.Errorf("producers names %v: %v", owner, err)
-	}
-	if (hostedPlan{Releases: []cijobs.Release{{Name: "notes"}}}).partial() {
-		t.Fatal("a plan with nothing outstanding is partial")
 	}
 }
 
@@ -170,7 +112,7 @@ func TestHostedKeysFitOneEnvironmentVariable(t *testing.T) {
 		t.Fatal(err)
 	}
 	before, line, ok := strings.Cut(output.String(), "\nkeys=")
-	if !ok || !strings.HasPrefix(before, "shares={}\nsweep=[]\nchecks=[]\nprobes=[]\nfetches=[]\njobs-linux-x86_64=[]\njobs-macos-arm64=[]\njobs-windows-x86_64=[]\nreproduce-linux-x86_64=[]\nreproduce-macos-arm64=\nreproduce-windows-x86_64=\nproducers=") ||
+	if !ok || !strings.HasPrefix(before, "shares={}\nsweep=[]\nfetches=[]\njobs-linux-x86_64=[]\njobs-macos-arm64=[]\njobs-windows-x86_64=[]\nreproduce-linux-x86_64=[]\nreproduce-macos-arm64=\nreproduce-windows-x86_64=\nproducers=") ||
 		strings.Count(line, "\n") != 1 || len("KEYS=")+len(line) > 128*1024 {
 		t.Fatalf("invalid job output or oversized environment entry (%d bytes)", output.Len())
 	}

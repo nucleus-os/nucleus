@@ -26,8 +26,7 @@ import (
 const productStore = "ghcr.io/nucleus-os/products"
 
 // hostedRun is the plan every hosted command stands on: each hosted task's
-// key and what the protected store holds for it, and what the availability
-// policy makes of the run.
+// key and what the protected store holds for it.
 type hostedRun struct {
 	options   plan.Options
 	tasks     []task.Task
@@ -37,16 +36,12 @@ type hostedRun struct {
 }
 
 // planHosted plans every task hosted CI runs against the protected store,
-// without executing, under the hosted availability policy. A policy the run
-// cannot act on exactly stops it before it plans.
+// without executing.
 func planHosted(ctx context.Context, log io.Writer, trustedRoot string) (*hostedRun, error) {
 	hosted := &hostedRun{options: plan.HostedPlan()}
 	hosted.options.Workspace = os.Getenv("NUCLEUS_WORKSPACE_ROOT")
 	hosted.options.Log = log
-	policy, err := cijobs.LoadPolicy(hosted.options.Workspace, catalog.Hosts)
-	if err != nil {
-		return nil, err
-	}
+	var err error
 	if hosted.options.Repository, err = productRepository(productStore); err != nil {
 		return nil, err
 	}
@@ -67,7 +62,7 @@ func planHosted(ctx context.Context, log io.Writer, trustedRoot string) (*hosted
 		return nil, err
 	}
 	hosted.results = hosted.session.Results()
-	hosted.selection, err = cijobs.Select(hosted.tasks, hosted.results, cijobs.Availability{Hosts: catalog.Hosts, Policy: policy})
+	hosted.selection, err = cijobs.Select(hosted.tasks, hosted.results, catalog.Hosts)
 	if err != nil {
 		return nil, errors.Join(err, hosted.session.Close())
 	}

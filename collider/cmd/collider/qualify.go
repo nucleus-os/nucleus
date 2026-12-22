@@ -164,13 +164,10 @@ func (judged *judgement) decide(ctx context.Context, attempt hostedAttempt) erro
 	if err != nil {
 		return err
 	}
-	// Each stored input of a release the run does not hold is asked about
-	// once, however many releases read it.
+	// Each stored input of a release is asked about once, however many
+	// releases read it.
 	var inputs []string
 	for _, release := range releases {
-		if release.Held != "" {
-			continue
-		}
 		for _, name := range release.Inputs {
 			if _, stored := hosted.stored(name); stored && !slices.Contains(inputs, name) {
 				inputs = append(inputs, name)

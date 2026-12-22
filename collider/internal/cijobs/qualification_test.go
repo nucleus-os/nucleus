@@ -7,7 +7,6 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/catalog"
 	"github.com/nucleus-os/nucleus/collider/internal/cirun"
-	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
@@ -42,7 +41,7 @@ func evidenceExcept(without ...string) func(string) (Evidence, bool) {
 // gates that checked the revision.
 func TestAReleaseQualifiesOnItsOwnEvidenceWhileAnotherTargetFails(t *testing.T) {
 	graph, names := packaged()
-	judge := func(availability Availability, evidence func(string) (Evidence, bool), jobs []cirun.Conclusion) map[string]Verdict {
+	judge := func(evidence func(string) (Evidence, bool), jobs []cirun.Conclusion) map[string]Verdict {
 		t.Helper()
 		// The plan an attempt ends on finds a product wherever there is
 		// evidence.
@@ -52,7 +51,7 @@ func TestAReleaseQualifiesOnItsOwnEvidenceWhileAnotherTargetFails(t *testing.T) 
 				hits = append(hits, declared.Name)
 			}
 		}
-		_, selection := standing(t, graph, stored(graph, hits...), availability)
+		selection := selected(t, graph, stored(graph, hits...))
 		releases, err := selection.Releases(names)
 		if err != nil {
 			t.Fatal(err)
@@ -88,9 +87,8 @@ func TestAReleaseQualifiesOnItsOwnEvidenceWhileAnotherTargetFails(t *testing.T) 
 		{Name: "collider (ubuntu-26.04)", Result: "success"}, {Name: "collider (xcode-27)", Result: "success"},
 		{Name: "linux-x86_64-tests", Result: "success"}, {Name: "macos-arm64", Result: "success"},
 	}
-	everything := Availability{Hosts: catalog.Hosts}
 
-	all := judge(everything, evidenceExcept(), green)
+	all := judge(evidenceExcept(), green)
 	for _, name := range names {
 		if all[name].Qualification == nil || len(all[name].Missing) != 0 {
 			t.Fatalf("%s with all its evidence is %+v", name, all[name])
@@ -125,7 +123,7 @@ func TestAReleaseQualifiesOnItsOwnEvidenceWhileAnotherTargetFails(t *testing.T) 
 	red := slices.Clone(green)
 	red[3].Result, red[5].Result = "failure", "failure"
 	macOnly := []string{"library.macos", "tests.macos", "slice.macos", "package.macos", "release"}
-	failed := judge(everything, evidenceExcept(macOnly...), red)
+	failed := judge(evidenceExcept(macOnly...), red)
 	if failed["package.linux"].Qualification == nil {
 		t.Fatalf("the Linux package is blocked by the Mac: %v", failed["package.linux"].Missing)
 	}
@@ -159,14 +157,14 @@ func TestAReleaseQualifiesOnItsOwnEvidenceWhileAnotherTargetFails(t *testing.T) 
 		}
 		return ended
 	}
-	absent := judge(everything, evidenceExcept(macOnly...), unavailable("macos-arm64", "collider (xcode-27)"))
+	absent := judge(evidenceExcept(macOnly...), unavailable("macos-arm64", "collider (xcode-27)"))
 	stands(absent, StandingQualified, StandingUntested, StandingUntested)
 	missing(absent["package.macos"], "gate collider (xcode-27) had no machine")
 	// A failure stands however much else had no machine.
 	collided := unavailable("macos-arm64")
 	collided[3].Result = "failure"
-	stands(judge(everything, evidenceExcept(macOnly...), collided), StandingQualified, StandingFailed, StandingFailed)
-	stands(judge(everything, evidenceExcept(append([]string{"tests.linux"}, macOnly...)...), unavailable("macos-arm64")),
+	stands(judge(evidenceExcept(macOnly...), collided), StandingQualified, StandingFailed, StandingFailed)
+	stands(judge(evidenceExcept(append([]string{"tests.linux"}, macOnly...)...), unavailable("macos-arm64")),
 		StandingFailed, StandingUntested, StandingFailed)
 	// The products can be there and only their repetition lack a machine.
 	halved := func(name string) (Evidence, bool) {
@@ -176,14 +174,14 @@ func TestAReleaseQualifiesOnItsOwnEvidenceWhileAnotherTargetFails(t *testing.T) 
 		}
 		return evidence, found
 	}
-	stands(judge(everything, halved, append(slices.Clone(green), cirun.Conclusion{Name: "reproduce-macos-arm64", Result: cirun.Unstarted})),
+	stands(judge(halved, append(slices.Clone(green), cirun.Conclusion{Name: "reproduce-macos-arm64", Result: cirun.Unstarted})),
 		StandingQualified, StandingUntested, StandingUntested)
-	stands(judge(everything, halved, append(slices.Clone(green), cirun.Conclusion{Name: "reproduce-macos-arm64", Result: "failure"})),
+	stands(judge(halved, append(slices.Clone(green), cirun.Conclusion{Name: "reproduce-macos-arm64", Result: "failure"})),
 		StandingQualified, StandingFailed, StandingFailed)
 
 	// A required check that failed has no product, and blocks what requires
 	// it and nothing else.
-	untested := judge(everything, evidenceExcept("tests.linux"), green)
+	untested := judge(evidenceExcept("tests.linux"), green)
 	missing(untested["package.linux"], "tests.linux has no product under the key this revision derives")
 	missing(untested["release"], "tests.linux has no product under the key this revision derives")
 	if untested["package.macos"].Qualification == nil {
@@ -199,7 +197,7 @@ func TestAReleaseQualifiesOnItsOwnEvidenceWhileAnotherTargetFails(t *testing.T) 
 		}
 		return evidence, found
 	}
-	once := judge(everything, unrepeated, green)
+	once := judge(unrepeated, green)
 	missing(once["package.linux"], "slice.linux has no record of its reproduction")
 	if once["package.macos"].Qualification == nil {
 		t.Fatalf("a test without a reproduction blocks: %v", once["package.macos"].Missing)
@@ -207,24 +205,9 @@ func TestAReleaseQualifiesOnItsOwnEvidenceWhileAnotherTargetFails(t *testing.T) 
 
 	// A gate that did not run, as in a cancelled attempt, blocks every
 	// release that requires it, whatever the store holds from other runs.
-	cancelled := judge(everything, evidenceExcept(), []cirun.Conclusion{green[0], {Name: "hygiene", Result: "cancelled"}, green[2]})
+	cancelled := judge(evidenceExcept(), []cirun.Conclusion{green[0], {Name: "hygiene", Result: "cancelled"}, green[2]})
 	missing(cancelled["package.linux"], "gate hygiene ended as cancelled")
 	missing(cancelled["package.macos"], "gate hygiene ended as cancelled", "gate collider (xcode-27) did not run")
-
-	// A release the policy holds is not judged on the store: the run does
-	// not verify it. The other platform's package qualifies without the
-	// suspended role's gate.
-	paused := judge(suspending(Suspension{Role: role.MacOS}), evidenceExcept(), green[:3])
-	if paused["package.linux"].Qualification == nil {
-		t.Fatalf("the Linux package is blocked by a suspended Mac: %v", paused["package.linux"].Missing)
-	}
-	stands(paused, StandingQualified, StandingHeld, StandingHeld)
-	for _, name := range []string{"package.macos", "release"} {
-		if verdict := paused[name]; verdict.Qualification != nil || len(verdict.Missing) != 1 ||
-			verdict.Missing[0] != "held: the macos-arm64 role is suspended: a reason" {
-			t.Errorf("%s under a suspended Mac is %+v", name, verdict)
-		}
-	}
 
 	var report strings.Builder
 	recorded := failed["package.linux"]

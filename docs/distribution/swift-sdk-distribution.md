@@ -207,8 +207,8 @@ naming it as left out.
   which is an earlier one after a version that left the platform out: a
   removed or changed declaration and a removed module are breaks, and an
   addition is none. Leaving out a platform the newest version carries is a
-  break too, so from 0.1 on it takes a new minor version. The publisher refuses a comparison
-  made with any version but the newest. The comparison reads interfaces
+  break too, so from 0.1 on it takes a new minor version. The publisher
+  refuses a comparison made with any version but the newest. The comparison reads interfaces
   alone. It does not see a product removed from the manifest while its
   modules remain, a raised deployment target or a change in behavior.
 - One release is one version. A tree identical to the latest version's

@@ -92,9 +92,9 @@ type Task struct {
 	Configuration string
 	Target        string
 	// Scope says what the task verifies or delivers, which is not where it
-	// runs: the Linux role runs Android's tasks. Hosted CI leaves a task of
-	// a suspended target out of a run unless a task of another scope reads
-	// it. It is scheduling, not identity, so it enters no key.
+	// runs: the Linux role runs Android's tasks. Each platform's SDK package
+	// requires the tasks for its targets. It is scheduling, not identity, so
+	// it enters no key.
 	Scope Scope
 }
 

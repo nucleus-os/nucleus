@@ -64,7 +64,7 @@ func newFixture(t *testing.T) *fixture {
 			return nil
 		}
 		recipe := filepath.Ext(name) == ".go" && !strings.HasSuffix(name, "_test.go")
-		if !recipe && name != "go.mod" && name != "go.sum" && name != "roles.json" && name != "hosted-availability.json" {
+		if !recipe && name != "go.mod" && name != "go.sum" && name != "roles.json" {
 			return nil
 		}
 		relative, err := filepath.Rel(collider, path)
@@ -401,13 +401,11 @@ func TestInvalidationMatrix(t *testing.T) {
 			},
 		},
 		{
-			// What hosted CI suspends, and the targets each task is for,
-			// decide what a run schedules and never what a task is given.
-			name: "hosted availability and task scope",
+			// The targets each task is for decide what a release requires
+			// and never what a task is given.
+			name: "hosted selection and task scope",
 			change: func(f *fixture) {
-				f.write("collider/hosted-availability.json", `{"suspensions": [`+
-					`{"role": "macos-arm64", "owner": "an owner", "reason": "a reason", "resume": "a condition"}]}`+"\n")
-				for _, path := range []string{"internal/cijobs/availability.go", "internal/cijobs/selection.go", "internal/catalog/scopes.go", "internal/task/task.go"} {
+				for _, path := range []string{"internal/cijobs/selection.go", "internal/catalog/scopes.go", "internal/task/task.go"} {
 					f.edit(filepath.Join("collider", path), "\n// Edited.\n")
 				}
 			},

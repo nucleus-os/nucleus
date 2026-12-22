@@ -13,11 +13,11 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
-// unsuspended selects graph with every target and role available. A graph a
-// test writes says where a task runs and not what it is for, so each task is
-// for its role's own machine, or shared when it runs anywhere.
-func unsuspended(graph []task.Task, results []plan.Result) (*Selection, error) {
-	return Select(scoped(graph), results, Availability{Hosts: catalog.Hosts})
+// selection selects graph. A graph a test writes says where a task runs and
+// not what it is for, so each task is for its role's own machine, or shared
+// when it runs anywhere.
+func selection(graph []task.Task, results []plan.Result) (*Selection, error) {
+	return Select(scoped(graph), results, catalog.Hosts)
 }
 
 func scoped(graph []task.Task) []task.Task {
@@ -35,7 +35,7 @@ func scoped(graph []task.Task) []task.Task {
 }
 
 func divided(graph []task.Task, results []plan.Result) ([]Job, error) {
-	selection, err := unsuspended(graph, results)
+	selection, err := selection(graph, results)
 	if err != nil {
 		return nil, err
 	}
@@ -45,7 +45,7 @@ func divided(graph []task.Task, results []plan.Result) ([]Job, error) {
 // reproduced is what a run repeats when the store records the reproduction
 // of every product the releases reuse.
 func reproduced(graph []task.Task, results []plan.Result, releases []string) ([]Job, error) {
-	selection, err := unsuspended(graph, results)
+	selection, err := selection(graph, results)
 	if err != nil {
 		return nil, err
 	}
@@ -61,7 +61,7 @@ func reproduced(graph []task.Task, results []plan.Result, releases []string) ([]
 }
 
 func swept(graph []task.Task, results []plan.Result) ([]Job, error) {
-	selection, err := unsuspended(graph, results)
+	selection, err := selection(graph, results)
 	if err != nil {
 		return nil, err
 	}

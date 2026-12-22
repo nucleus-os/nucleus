@@ -10,9 +10,8 @@ cache entries that save compile time without ever deciding whether a task is
 current. [Collider's architecture](collider-architecture.md) defines keys,
 the store, and execution.
 
-[Hosted availability](#hosted-availability) defines how a reviewed policy
-suspends hosted work, what a run then schedules, holds and reports as
-outstanding, and how the checks return.
+[Missing machines](#missing-machines) defines what a run shows when GitHub
+has no machine for one of its jobs.
 [Release qualification](#release-qualification) and the
 [publication contract](../distribution/swift-sdk-distribution.md#publication-contract)
 define how each platform's SDK qualifies and publishes on its own and how
@@ -204,23 +203,20 @@ the release for every platform once.
   The docs section checks local inline links and headings, domain paths,
   unique names, index coverage and opening plan statuses. The pre-push
   hook also checks these on Markdown-only changes.
-- `plan` runs `collider ci jobs`: it derives every key without building,
-  applies the [hosted availability](#hosted-availability) policy and
-  assigns each unresolved task the selection reads to one job by role and
-  build group.
+- `plan` runs `collider ci jobs`: it derives every key without building and
+  assigns each unresolved task to one job by role and build group.
   Every job resolves its selected tasks and verifies their prerequisites.
   Unrelated hits in the same group need no further lookups. Each role's
   jobs are a matrix of their own, and an empty one skips that role's
-  product jobs. The plan also names the roles whose own
-  checks run and the releases it holds, and every other job follows it. A
-  plan that fails names no roles, and the Collider checks and `hygiene`
-  then run for every role. Plan against declared toolchains even
+  product jobs. The Linux role's preparation, `hygiene` and each role's
+  Collider check read nothing of the plan: they start beside it and run
+  even when it fails. Plan against declared toolchains even
   on a runner missing those tools. Pass the key map as gzip JSON encoded in
   base64 to fit the role job's environment. Each job decodes it before
   checking its own keys. The job keeps the whole plan as the run's
   `hosted-plan` artifact. A protected plan records itself in the store as
-  the attempt's opened [inventory](#release-qualification) before any other
-  job starts, and fails when it cannot.
+  the attempt's opened [inventory](#release-qualification) before any job
+  publishes, and fails when it cannot.
 - The product jobs are those matrices, named as the plan names them. Each
   starts at once, executes its own tasks, and awaits every other job's
   products: on the store in a protected run, through the run's artifacts in
@@ -265,8 +261,9 @@ the release for every platform once.
   records the attempt's closed inventory. Its verdicts are the
   `hosted-qualification` artifact and the job's summary. It records and
   does not judge the run.
-- `outcome` records the attempt once every other job has ended: what the
-  plan left out and how each job ended, as the `hosted-outcome` artifact
+- `outcome` records the attempt once every other job has ended: how each
+  job ended, a failure apart from a job no machine ever took, as the
+  `hosted-outcome` artifact
   and the job's summary. It records and does not judge.
 
 Keep macOS product builds and tests on one Xcode runner. Split a role
@@ -369,8 +366,8 @@ delivered since: retry with the same command.
   against the manifest. The application builds and runs.
   A failure on any role publishes no version. This is the version's only build. The Linux
   candidate also runs `collider ci changes`, which compares the release's
-  interfaces for each platform with those of the newest public version that carries it and
-  lists the commits since it.
+  interfaces for each platform with those of the newest public version that
+  carries it and lists the commits since the newest version.
 - `publish-sdk` waits for every candidate and advances the version from the
   archive `assemble` named by its digest: the
   minor when the comparison found a break and the patch when it found none.
@@ -402,13 +399,7 @@ publisher credentials. The
 [publication contract](../distribution/swift-sdk-distribution.md#publication-contract)
 owns retry and version semantics. Pull requests have no publication path.
 
-### Hosted availability
-
-The targets Nucleus supports, the machine that executes a task and the
-hosted work available today are three separate facts. A hosted outage
-changes only the last: it limits what a run verifies and leaves supported
-targets, local builds, hardware lanes, toolchain validation and every
-product key as they were.
+### Missing machines
 
 Every catalog task declares its [scope](../../collider/internal/catalog/scopes.go):
 the targets it verifies or delivers, or shared when it serves every target
@@ -418,83 +409,25 @@ executes it. The Linux role hosts `linux-x86_64`, `android-arm64` and
 several targets needs each of them. Build
 groups only partition jobs.
 
-[`collider/hosted-availability.json`](../../collider/hosted-availability.json)
-alone suspends hosted work. Each entry names a target or a runner role, an
-owner, a reason and the observable condition for resuming. An empty list
-enables every hosted check. `collider ci jobs` reads the policy before it
-plans and refuses one it cannot act on exactly: an unknown field, target or
-role, an entry naming both or neither, a missing owner, reason or
-condition, a repeated entry, or a target whose role is already suspended.
-A failed job never changes the policy. Only a reviewed change to the file
-does, and the [check selection](#check-selection-trial) requires every
-check for it.
+Every run selects every hosted task, whatever machines GitHub has that day.
+Nothing is switched off by hand. GitHub ends a job it finds no machine for,
+and that job tested nothing, which is not a failure of what it would have
+tested:
 
-`plan` validates the whole graph before any suspension applies, so a cycle
-or a hosted task that needs hardware behind a suspension still fails the
-plan. It then decides each hosted task on its own:
-
-- **Selected.** The run verifies it, from the store or by producing it.
-- **Suspended.** The policy suspends its role or one of its targets. A
-  suspended role suspends the targets it hosts. The task stays outstanding
-  however warm the store is: a stored product was verified for its key and
-  is not this run's check of the target.
-- **Blocked.** It reads a product the store lacks and no available role
-  produces. The report names the path to that producer and the reason.
-
-The jobs hold the misses in the union of the selected tasks' closures, each
-assigned once. A suspended target's task leaves the run unless a selected
-task of another scope reads it. Then the run produces it as that task's
-input: with `linux-x86_64` suspended, the Wasm tests still build the Linux
-frameworks they read. A stored product serves whoever reads it,
-whatever is suspended, because every reader verifies its proof by key. A
-portable task moves to an available role. The reproduction jobs cover only
-releases the run selects, and a sweep repeats only selected products.
-
-The plan prints the coverage: the suspensions, the count of selected tasks
-and every suspended or blocked task with its reason. `collider ci jobs`
-carries it as `coverage` in its JSON, and the planning step writes it to the
-job summary, with a warning on the run, when anything is outstanding.
-
-Pushes, pull requests, the sweep and the probe run under that one plan, and
-every job follows it:
-
-- **Role checks.** A runner role is the hosted runner with the role's
-  declared toolchain. The Linux role's preparation, `hygiene` and the
-  Collider check on each role run while the role is available, whatever
-  the policy says of a target the role hosts: with `linux-x86_64`
-  suspended, Ubuntu still prepares the role, checks hygiene, tests Collider
-  and runs Android, Wasm and the shared checks. Planning needs only the
-  Ubuntu runner. A suspended role runs none of its checks, and its
-  preparation is skipped rather than failed.
-- **Producers.** A job awaits only products the store holds or a job of the
-  run produces. The registry budget and each job's waits cover the selected
-  jobs alone, so none waits on a producer the policy removed.
-- **Releases.** The plan holds a release while the run leaves out anything
-  the release [requires](#release-qualification), which is every platform's
-  target.
-- **Failures.** A suspension is no failure and a failure is no suspension.
-  An enabled check that fails fails the run whatever else is suspended.
-- **Recovery.** Removing an entry restores normal scheduling at the next
-  run. Every task it suspended is selected again: a miss is produced and a
-  hit is this run's check once more. What the release reads and the store
-  holds without a reproduction record is repeated then, even when nothing
-  is built.
-
-The `outcome` job joins the plan's coverage with how each job of the
-attempt ended. An attempt is complete only when its plan left nothing out,
-held nothing, and every job succeeded or had nothing to do. It lists a job
-that failed apart from one no machine ever took. The record is
-per attempt. The [check selection](#check-selection-trial) reads a role's
-checks from the jobs themselves: a run that left a role out has no
-Collider job for it and is no baseline for that selection.
-
-A suspended role is only looked at. The [probe workflow](../../.github/workflows/probe.yml)
-runs daily and on dispatch, apart from every verification run, so a role
-whose runners cannot be had holds no run waiting. For each suspended role
-a runner prepares the role's declared toolchain as a job of the role would
-and reports whether it could. On the macOS role that selects the declared
-Xcode by version and build. The probe decides nothing: only removing the
-entry resumes the role.
+- Each role's jobs are chains of their own, so the other roles' jobs finish
+  and publish. A job that waits for a product of the missing role stops
+  once it sees that role's job end without a machine.
+- `qualify` leaves a platform's package
+  [untested](#release-qualification), not failed, when all it lacks was the
+  work of such jobs. The other platforms' packages qualify.
+- `outcome` lists the jobs that failed apart from those no machine ever
+  took. An attempt is complete only when every job succeeded or had nothing
+  to do. The run itself still ends as failed, because GitHub counts the job
+  that way.
+- Rerunning the failed jobs once a machine is there qualifies the platform
+  at the same revision.
+- A [delivery](#delivery) can leave an untested platform out of a version,
+  with a reason, and a later version adds it.
 
 ### Release qualification
 
@@ -559,18 +492,9 @@ which follows from its targets:
 - **Inputs** are the release and what it reads. Each needs a
   [reproduction record](collider-architecture.md#product-store).
 
-The plan holds a release when the run does not select it, when a gate's
-role is suspended, or when a check is outstanding. A check for one of the
-release's own targets is outstanding whenever the run leaves it out. A
-shared check, or an input for another target, is outstanding only when the
-store lacks its product and the run does not produce it: a product
-protected main published under the key this revision derives was verified
-for exactly these inputs, whichever role has since been suspended. A
-suspension of a platform's target or its role holds that platform's package.
-
 A release qualifies when every gate succeeded in this attempt, the store
 holds a product under this revision's key for every check, and it holds a
-reproduction record for every input. A failed, cancelled or suspended job
+reproduction record for every input. A failed or cancelled job
 leaves its tasks without products and blocks only the releases that require
 them. The verdict names every requirement that lacks evidence, and how the
 attempt leaves the release:
@@ -583,7 +507,6 @@ attempt leaves the release:
   product counts the same.
 - **failed**: a job that ran left something without evidence, whatever else
   had no machine.
-- **held**: the plan left some of it out of the run.
 
 `qualify` judges every release once the attempt's checks, products and
 reproductions have ended. The first qualification of a release at a
@@ -636,8 +559,7 @@ what it added. The records sit outside product identity: no key reads one,
 and a record of retained bytes grants no authority to reuse or release.
 Deletion stays with the [collection plan](product-store-collection-plan.md).
 
-The sweep fetches each release on every role that hosts one of its targets,
-unless the plan holds it.
+The sweep fetches each release on every role that hosts one of its targets.
 
 ### Check selection trial
 
@@ -647,7 +569,7 @@ for read-only Actions and contents queries to this repository. Require
 completed, successful hygiene and role jobs at the protected revision.
 Check the full verification step in each job. A successful job with a
 skipped step or only a subset supplies no coverage, and neither does a run
-that left a suspended role's job out. Compare paths,
+without one of the roles' jobs. Compare paths,
 modes and Git objects, so
 deletions, renames, cancelled revisions and a changed merge base count.
 The [coverage reader](../../collider/internal/cirun/coverage.go) ignores
@@ -734,13 +656,12 @@ belongs to the task that reports it. The sweep reads the store and
 records nothing in it.
 
 The sweep also retrieves each candidate release as a consumer of the store
-does. A fresh runner of each available role, with no product cache,
-derives the plan's keys, fetches each eligible candidate in fetch-only mode against
+does. A fresh runner of each role, with no product cache,
+derives the plan's keys, fetches each candidate in fetch-only mode against
 them and executes nothing. A release the store lacks, a key that differs
 from the plan's, a proof that does not verify and a download that differs
-from the stored digest each fail the job. The summary names the roles that
-sweep, the suspended roles, and each release as a candidate or as held with
-its reason, apart from the tasks the store holds no product for.
+from the stored digest each fail the job. The summary names what each
+role fetches and the tasks the store holds no product for.
 
 A [delivery](#delivery) can run beside a later push's publishers and takes no
 share of their budget. It writes two small records for a version, which the

@@ -28,20 +28,14 @@ type Inventory struct {
 	Stage string `json:"stage"`
 	// Observed is when the store was read, in UTC.
 	Observed string `json:"observed"`
-	// Coverage is what the plan selected and what the policy left out.
-	Suspensions []Suspension `json:"suspensions"`
-	Selected    int          `json:"selected"`
-	Suspended   int          `json:"suspended"`
-	Blocked     int          `json:"blocked"`
 	// Unsuccessful names the attempt's jobs that did not succeed, once it
-	// has closed. A closed inventory with gaps and none of these was partial
-	// by policy; with some, the attempt failed there.
+	// has closed.
 	Unsuccessful []string `json:"unsuccessful,omitempty"`
 	// Unstarted names those no machine ever took, which show nothing.
 	Unstarted []string `json:"unstarted,omitempty"`
 	Tasks     []Stock  `json:"tasks"`
-	// Releases are how the attempt left each release: qualified, failed,
-	// untested or held.
+	// Releases are how the attempt left each release: qualified, failed or
+	// untested.
 	Releases map[string]string `json:"releases,omitempty"`
 	// Qualifications are the releases the attempt qualified, each with the
 	// digest of its record.
@@ -63,10 +57,7 @@ const (
 
 // Stock is one hosted task in an inventory.
 type Stock struct {
-	Task string `json:"task"`
-	// State is what the run does about the task: selected, suspended or
-	// blocked.
-	State string   `json:"state"`
+	Task  string   `json:"task"`
 	Needs []string `json:"needs,omitempty"`
 	Key   string   `json:"key,omitempty"`
 	// Manifest is the digest of the manifest under the key, with its proof,
@@ -102,22 +93,17 @@ type Measure struct {
 // and reproduced the digest of its reproduction record where one was looked
 // up.
 func (s *Selection) Inventory(results []plan.Result, stored func(string) (product.VerifiedProduct, bool), reproduced map[string]string) Inventory {
-	coverage := s.Coverage()
-	inventory := Inventory{
-		Suspensions: coverage.Suspensions, Selected: coverage.Selected,
-		Suspended: len(coverage.Suspended), Blocked: len(coverage.Blocked), Tasks: []Stock{},
-	}
+	inventory := Inventory{Tasks: []Stock{}}
 	planned := make(map[string]plan.Result, len(results))
 	for _, result := range results {
 		planned[result.Task] = result
 	}
 	for _, t := range s.catalog {
-		root, hosted := s.roots[t.Name]
-		if !hosted {
+		if t.Hardware != "" {
 			continue
 		}
 		result := planned[t.Name]
-		stock := Stock{Task: t.Name, State: root.State, Needs: t.Needs, Reproduction: reproduced[t.Name]}
+		stock := Stock{Task: t.Name, Needs: t.Needs, Reproduction: reproduced[t.Name]}
 		if !result.Local {
 			stock.Key = result.Key
 		}
@@ -176,11 +162,11 @@ func (inventory Inventory) measure() Measure {
 
 // How an attempt stands by the inventories recorded for it.
 const (
-	// AttemptComplete: it closed with a product for every hosted task,
-	// nothing left out by the policy and no unsuccessful job.
+	// AttemptComplete: it closed with a product for every hosted task and
+	// every job successful.
 	AttemptComplete = "complete"
-	// AttemptPartial: it closed, and left a task without a product, out of
-	// the run, or behind a job that was unsuccessful or never started.
+	// AttemptPartial: it closed, and left a task without a product or
+	// behind a job that was unsuccessful or never started.
 	AttemptPartial = "partial"
 	// AttemptRunning: its plan was recorded and jobs of it have yet to end.
 	// It may still publish under the keys its plan lists.
@@ -201,7 +187,7 @@ const (
 // running says whether any job of the attempt has yet to end.
 func Standing(opened, closed, swept *Inventory, running bool) string {
 	switch {
-	case closed != nil && closed.Measure.Gaps+closed.Suspended+closed.Blocked+len(closed.Unsuccessful)+len(closed.Unstarted) == 0:
+	case closed != nil && closed.Measure.Gaps+len(closed.Unsuccessful)+len(closed.Unstarted) == 0:
 		return AttemptComplete
 	case closed != nil:
 		return AttemptPartial
@@ -244,8 +230,7 @@ func (inventory Inventory) Report(w io.Writer) {
 		revision = revision[:12]
 	}
 	fmt.Fprintf(w, "## Product store inventory of %s, run %d attempt %d, %s\n\n", revision, inventory.Run, inventory.Attempt, inventory.Stage)
-	fmt.Fprintf(w, "Observed %s. %d hosted tasks: %d selected, %d suspended, %d blocked.\n\n",
-		inventory.Observed, len(inventory.Tasks), inventory.Selected, inventory.Suspended, inventory.Blocked)
+	fmt.Fprintf(w, "Observed %s. %d hosted tasks.\n\n", inventory.Observed, len(inventory.Tasks))
 	fmt.Fprintf(w, "- %d manifests and %d layers, %d bytes counted once by digest\n",
 		inventory.Measure.Manifests, inventory.Measure.Layers, inventory.Measure.Bytes)
 	gaps := map[string]int{}

@@ -61,7 +61,7 @@ requires each task's key and its run to read one description on both roles.
 | Recipe source | Every task of the recipe | Tasks of recipes that do not import it |
 | Framework compiler sandbox policy | Framework compilation | Skia prebuilt. A change to the common sandbox implementation reaches both recipes |
 | Planner, catalog, command and declaration sources | Nothing | Every key |
-| Hosted availability policy, or the targets a task is for | Nothing | Every key |
+| The targets a task is for | Nothing | Every key |
 | Checkout layout: the directory a task executes in, or the one a tree is extracted to | Every key | Nothing |
 | Toolchain: the declared Xcode, or the Swift tree's digest in the lock | The role that builds with it | The other role |
 | One environment tree's digest in the lock | The Linux tasks whose roots hold that tree and what consumes them: a system header reaches every compile, and the test tree reaches the lanes alone | Tasks whose roots hold other trees alone, and every macOS key. Node, the JDK, the NDK and the Android SDK reach no framework, test or sanitizer task |
@@ -298,8 +298,8 @@ task is built, so build the Linux package to see what the edit reaches.
 | The Android Gradle template | `android.distribution`, `sdk.package.android`, `sdk.release`, the isolated Android consumer | Every other platform's package |
 | The package README | Both slices, both release checks and consumers, both packages, the documentation | Every framework product and both surfaces |
 
-A changed digest, a missing proof, a failed required check, a suspended
-platform and a pull request each leave the release unqualified. The
+A changed digest, a missing proof, a failed required check, a job without a
+machine and a pull request each leave the release unqualified. The
 tests in `collider/internal/product` and
 `collider/internal/cijobs` hold those rejections. Read the hosted verdicts
 from the `hosted-qualification` artifact.
@@ -410,10 +410,10 @@ The runs below published each platform's package ahead of the version.
 [Run 50036436783](https://github.com/nucleus-os/nucleus/actions/runs/50036436783)
 promoted `0.29.0`, the first version from published packages.
 [Run 50052374976](https://github.com/nucleus-os/nucleus/actions/runs/50052374976)
-held that version through a macOS role suspension while the Linux package
+held that version while hosted macOS was switched off and the Linux package
 advanced, and [run 50056053102](https://github.com/nucleus-os/nucleus/actions/runs/50056053102)
-removed the suspension and promoted `0.30.0`, which joins the package the
-suspended run published with the macOS package already public. Its second
+switched it on and promoted `0.30.0`, which joins the package the
+earlier run published with the macOS package already public. Its second
 attempt repeated every job, found the release public and added nothing. The two
 versions' qualifications name 177 inputs each, 172 of them the same key
 and product.
@@ -1469,74 +1469,27 @@ duration on matched repetitions. Retain selection reasons, missed work
 and unnecessary work separately. Repeat this matrix before enabling
 omissions or changing selection policy.
 
-### Availability selection
+### Missing machines
 
-[Hosted availability](ci-architecture.md#hosted-availability) changes what a
-run schedules and no key. Suspend a target or a role in a working copy of
-[`collider/hosted-availability.json`](../../collider/hosted-availability.json)
-and run `collider ci jobs`. Every key the empty policy also derives is
-equal. Only the suspended work leaves `jobs`, `reproduce` and `sweep`, and
-each remaining job finds every input in a job or in the store. `coverage`
-accounts for every hosted task as selected, suspended or blocked, and a
-blocked task names the path to its missing producer. An entry the policy
-cannot act on exactly fails the command before it plans. The tests in
-`collider/internal/cijobs` hold cold, partial and full stores, a shared
-prerequisite, each invalid policy, a cycle behind a suspension and every
-single suspension of the real catalog.
+A run GitHub has [no machine](ci-architecture.md#missing-machines) for in
+part is read from its artifacts, since nobody can stage one:
 
-With nothing suspended the selection matched the division it replaced over
-254 store states of the release and debug catalogs: cold, full, and 5 to 95
-percent held at random or as a prefix. Jobs, sweep jobs and reproduction
-jobs were identical in all 762 comparisons. Each single suspension of the
-cold release catalog blocked nothing:
-
-| Suspension | Selected | Suspended | Jobs |
-| --- | ---: | ---: | --- |
-| None | 1,650 | 0 | Eight Linux jobs and one macOS job of 302 tasks |
-| macOS role | 1,348 | 302 | The eight Linux jobs, unchanged |
-| Linux role | 305 | 1,345 | One macOS job of 305 tasks, with the portable work |
-| `linux-x86_64` | 356 | 1,294 | macOS, Android, and 103 Linux tasks: shared work, Wasm, and 51 suspended Linux tasks they read |
-| `macos-arm64` | 1,350 | 300 | The eight Linux jobs and two shared tasks on the Mac |
-| `android-arm64` | 1,645 | 5 | No Android job |
-| `wasm32-unknown-wasip1` | 1,606 | 44 | 573 of 617 tasks in the Linux tests job |
-
-On the tree after `fab05250` the empty policy selected all 1,650 hosted
-tasks against the protected store. A trial policy suspending the macOS role
-and `android-arm64` left 1,343 selected, 302 and 5 suspended, none blocked,
-no build or reproduction job, and seven Linux sweep jobs without the Android
-or macOS ones. All 1,505 keys the empty policy derived were unchanged. A
-hosted macOS job published between the plans, which added keys and changed
-none. Removing an entry's condition for resuming failed the command with
-that entry named. Repeat after changing scopes, the policy format or the
-selection.
-
-### Availability scheduling
-
-Every hosted job follows the [plan's selection](ci-architecture.md#hosted-availability).
-Exercise a change to the workflows, the plan's outputs or the hold rule on
-protected pushes and on a pull request, one policy entry at a time, with an
-owner that names the exercise, and remove the entry afterwards. A policy
-edit changes no key, so each run is as warm as the store.
-
-| Policy or event | Read from the run |
+| Event | Read from the run |
 | --- | --- |
-| Suspend the macOS role | No macOS job starts. Linux preparation, `hygiene`, `collider (ubuntu-26.04)` and every Linux product job with work run. `sdk.release` does not qualify. The run succeeds with the partial coverage warning. |
-| Suspend `android-arm64` | Both roles keep their checks and no job names an Android task except a host tool another target reads. |
-| Suspend `linux-x86_64` | Ubuntu still prepares the role and runs `hygiene`, `collider (ubuntu-26.04)`, Android, Wasm and the shared tasks. `sdk.release` does not qualify. |
-| A product no available role produces | The plan lists each dependent task as blocked with the path to the producer, and the independent jobs finish. |
-| A check fails under a suspension | The run fails, and the outcome names the job beside the suspension. |
-| Remove the entry | The next plan selects every hosted task. Misses are scheduled, and the plan's `reproduce-ROLE` outputs name what the releases read without a reproduction record, even when no product job runs. |
+| No Mac for any macOS job | Every Linux and Windows job ends as it would have. `hosted-outcome` lists the macOS jobs under `unstarted` and none of them under `unsuccessful`. `hosted-qualification` has the macOS package untested and the others qualified. |
+| A Mac for the product job and none for its reproduction | The macOS package is untested, and names each input without a record of its reproduction. |
+| A macOS job fails and another has no machine | The macOS package has failed. |
+| The failed jobs are rerun with a Mac | The macOS package qualifies at the same revision, and the other platforms' records stand. |
 
-Read each attempt's `hosted-outcome` artifact: the suspensions, the
-selected, suspended and blocked counts, the held releases, each job's
-result and `complete`. Only a run with nothing suspended, nothing held and
-every job successful is complete. Dispatch the
-[probe](../../.github/workflows/probe.yml) during a role suspension and read
-whether the runner prepared the declared toolchain. Dispatch the
-[sweep](../../.github/workflows/reproduce.yml) under a suspension and with
-none: the suspended role has no job, a held release has no fetch job, and
-with none each role's fetch job records the same key, manifest and output
-digest for `sdk.release` and executes nothing.
+The tests in `collider/internal/cijobs` hold each verdict. A test there also
+holds that in the real catalog no platform's package waits for a machine
+other than its own and the Linux role's.
+
+The [sweep](../../.github/workflows/reproduce.yml) fetches each platform's
+package on the role that hosts it, records the planned key, manifest and
+output digest, and executes nothing.
+
+### Reproduction records
 
 A reproduction record follows one product. After a protected reproduction
 job passes, `collider ci jobs` at the same revision names nothing to
@@ -1561,34 +1514,10 @@ after a second build. A reproduction whose role's builders have no runner
 yet waits out its limit on a runner of its own; read that case from the
 same spans before changing the limit.
 
-The matrix ran on protected main after `5a112801`, one entry at a time,
-with a pull request for the failing check:
-
-| Policy or event | Run | Read |
-| --- | --- | --- |
-| None, the landing | [50000586812](https://github.com/nucleus-os/nucleus/actions/runs/50000586812) | 1,650 selected. The hosted Mac drew an image without the declared Xcode and `macos-arm64` failed, with nothing suspended: a failure. |
-| macOS role | [50001927629](https://github.com/nucleus-os/nucleus/actions/runs/50001927629) | 1,348 selected, 302 suspended, none blocked, `sdk.release` held. No macOS job started, the Linux role's checks ran and the run succeeded with the warning. |
-| A seeded Collider test failure under that suspension | [50002009558](https://github.com/nucleus-os/nucleus/actions/runs/50002009558), pull request 3 | `collider (ubuntu-26.04)` and the run failed. The outcome names the job beside the suspension. |
-| `android-arm64` | [50004509852](https://github.com/nucleus-os/nucleus/actions/runs/50004509852) | 1,645 selected, 5 suspended, nothing held. Both roles ran their checks and no job named an Android task. Two Linux tests and the Mac image failed the run on their own. |
-| `linux-x86_64` | [50005936927](https://github.com/nucleus-os/nucleus/actions/runs/50005936927) | 356 selected, 1,294 suspended, `sdk.release` held. Ubuntu prepared the role and ran `hygiene`, the Collider check and Android, the Mac built its misses, and the run succeeded. |
-| Entry removed | [50008747157](https://github.com/nucleus-os/nucleus/actions/runs/50008747157) | 1,650 selected, nothing held. The plan scheduled exactly the five outstanding misses and named 87 Linux and 88 macOS release products without a reproduction record. |
-
-No single suspension of the catalog blocks a task, so the tests in
-`collider/internal/cijobs` hold the blocked row. Two
-[probe](https://github.com/nucleus-os/nucleus/actions/runs/50003079466)
-dispatches under the macOS suspension drew the image without the declared
-Xcode and reported the role unprepared from a passing job. The
-[sweep](https://github.com/nucleus-os/nucleus/actions/runs/50003075046)
-dispatched under it planned eight Linux jobs, no macOS job and no fetch job.
-
 [Run 50016215382](https://github.com/nucleus-os/nucleus/actions/runs/50016215382)
-signed the first protected reproductions: under a `linux-x86_64`
-suspension every product job passed, and `reproduce-macos-arm64` repeated
+signed the first protected reproductions: `reproduce-macos-arm64` repeated
 85 products alike and recorded each. The plan at that revision then named
-none of them. With the entry removed it named 88 Linux products and four
-macOS ones that only `sdk.release` reads, and none of the 85. Once the
-release had a product, an unsuspended sweep
-[fetched it on both roles](#fresh-release-fetch).
+none of them.
 
 ## Revision isolation
 
@@ -2304,7 +2233,7 @@ Keep these checks distinct from fresh compilation and published consumer
 tests.
 
 The [sweep](https://github.com/nucleus-os/nucleus/actions/runs/50220122092)
-of `b9c1227c`, with nothing suspended and nothing held, fetched every
+of `b9c1227c` fetched every
 release on fresh runners and executed nothing: `sdk.package.linux` on the
 Linux role, `sdk.package.macos` on the Mac, and `sdk.release` on both.
 Both roles derive one key for `sdk.release` and receive one manifest and
@@ -2314,7 +2243,7 @@ one file.
 
 Use the [product store retention rules](collider-architecture.md#product-store).
 Each protected attempt records its [inventories](ci-architecture.md#release-qualification)
-in the store: the revision, the planned coverage and every hosted task with
+in the store: the revision and every hosted task with
 its key, verified manifest digest, layers and what it reads, hits included,
 with each gap named. The opened inventory protects work in flight, the
 closed one adds the attempt's qualifications and unsuccessful jobs, and a
@@ -2325,8 +2254,8 @@ stage and how the attempt stands:
 
 | State | Recorded | Meaning |
 | --- | --- | --- |
-| complete | closed, no gap | Every hosted task had a product, nothing was suspended and no job was unsuccessful. |
-| partial | closed, with gaps | A task had no product, the policy left work out, or a job was unsuccessful. The inventory names each. |
+| complete | closed, no gap | Every hosted task had a product and every job succeeded. |
+| partial | closed, with gaps | A task had no product, or a job was unsuccessful or had no machine. The inventory names each. |
 | running | opened only, jobs outstanding | The attempt may still publish under the keys its plan lists. |
 | interrupted | opened only, every job ended | The attempt was cancelled or lost before it closed. Its plan lists the keys it may have published under. |
 | swept | swept only | A sweep rebuilt alike every product it names. |
@@ -2338,7 +2267,7 @@ measures what the newest stage names that another attempt's did not. Each
 manifest and layer counts once by digest.
 
 Each state has been read from a protected attempt: `running` while jobs
-ran, `partial` with a failing test or a suspension named, `interrupted`
+ran, `partial` with a failing test named, `interrupted`
 after a cancelling push, `unrecorded` from before the records existed, and
 `complete`. [Run 50207416117](https://github.com/nucleus-os/nucleus/actions/runs/50207416117)
 at `58b7d558` closed `complete` with a product for each of the 1,652
@@ -2472,7 +2401,7 @@ passed the lane on both.
 - **[Contributor CI](contributor-ci-plan.md#select-collider-and-hygiene-checks-by-input).** Keep full execution until an approved external
   fork exercises the [selection controls](#selection-controls) and
   matched dispatch trials show a saving with planning included.
-- **[Reproduction beside the build](#availability-scheduling).**
+- **[Reproduction beside the build](#reproduction-records).**
   [Run 50405614477](https://github.com/nucleus-os/nucleus/actions/runs/50405614477)
   rebuilt every release input with the reproduction jobs starting beside
   the product jobs, and both passed. The Linux reproduction started with

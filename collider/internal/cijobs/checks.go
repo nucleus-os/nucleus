@@ -66,7 +66,7 @@ func CheckScope(coverage cirun.Coverage) []Check {
 		switch {
 		case strings.HasPrefix(path, ".github/"), path == "collider/cmd/collider/jobs.go",
 			strings.HasPrefix(path, "collider/internal/cijobs/"), strings.HasPrefix(path, "collider/internal/cirun/"),
-			path == "collider/roles.json", path == PolicyPath, strings.HasPrefix(path, "collider/toolchain/"), path == "tools/collider", strings.HasPrefix(path, "tools/install-"),
+			path == "collider/roles.json", strings.HasPrefix(path, "collider/toolchain/"), path == "tools/collider", strings.HasPrefix(path, "tools/install-"),
 			path == "tools/check-hygiene.sh", path == "tools/check-docs.py":
 			require("", "workflow, role or check policy changed")
 		case strings.HasPrefix(path, "collider/"):

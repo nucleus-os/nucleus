@@ -7,7 +7,6 @@ import (
 	digest "github.com/opencontainers/go-digest"
 	oci "github.com/opencontainers/image-spec/specs-go/v1"
 
-	"github.com/nucleus-os/nucleus/collider/internal/catalog"
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/product"
 )
@@ -61,7 +60,7 @@ func TestAnInventoryListsEveryHostedTaskAndCountsEachObjectOnce(t *testing.T) {
 		"generated-check": "missing", "tests.linux": "unproven", "slice.linux": "missing here; linux-x86_64 produces it",
 		"library.macos": "missing", "host.android": "missing",
 	})
-	_, selection := standing(t, graph, results, suspending(Suspension{Target: catalog.AndroidTarget}))
+	selection := selected(t, graph, results)
 	opened := selection.Inventory(results, opening.stored, map[string]string{"library.linux": "the record of library.linux"})
 
 	listed := map[string]Stock{}
@@ -75,21 +74,18 @@ func TestAnInventoryListsEveryHostedTaskAndCountsEachObjectOnce(t *testing.T) {
 		t.Fatal("the inventory lists a task hosted CI never runs")
 	}
 	for name, want := range map[string]Stock{
-		"generate":        {State: Selected, Key: "key of generate", Manifest: digest.FromString("manifest of generate").String()},
-		"library.linux":   {State: Selected, Key: "key of library.linux", Manifest: digest.FromString("manifest of library.linux").String(), Reproduction: "the record of library.linux"},
-		"generated-check": {State: Selected, Key: "key of generated-check", Gap: GapMissing},
-		"tests.linux":     {State: Selected, Key: "key of tests.linux", Gap: GapUnproven},
-		"slice.linux":     {State: Selected, Key: "key of slice.linux", Gap: GapMissing},
-		"tests.macos":     {State: Selected, Gap: GapUnderived},
-		"release":         {State: Selected, Gap: GapUnderived},
-		"host.android":    {State: Suspended, Key: "key of host.android", Gap: GapMissing},
-		"project.android": {State: Suspended, Gap: GapUnderived},
-		// A stored product is inventoried whatever the policy makes of its
-		// task: the store keeps it either way.
-		"tool": {State: Suspended, Key: "key of tool", Manifest: digest.FromString("manifest of tool").String()},
+		"generate":        {Key: "key of generate", Manifest: digest.FromString("manifest of generate").String()},
+		"library.linux":   {Key: "key of library.linux", Manifest: digest.FromString("manifest of library.linux").String(), Reproduction: "the record of library.linux"},
+		"generated-check": {Key: "key of generated-check", Gap: GapMissing},
+		"tests.linux":     {Key: "key of tests.linux", Gap: GapUnproven},
+		"slice.linux":     {Key: "key of slice.linux", Gap: GapMissing},
+		"tests.macos":     {Gap: GapUnderived},
+		"release":         {Gap: GapUnderived},
+		"host.android":    {Key: "key of host.android", Gap: GapMissing},
+		"tool":            {Key: "key of tool", Manifest: digest.FromString("manifest of tool").String()},
 	} {
 		got := listed[name]
-		if got.State != want.State || got.Key != want.Key || got.Manifest != want.Manifest || got.Gap != want.Gap || got.Reproduction != want.Reproduction {
+		if got.Key != want.Key || got.Manifest != want.Manifest || got.Gap != want.Gap || got.Reproduction != want.Reproduction {
 			t.Errorf("%s is listed as %+v, want %+v", name, got, want)
 		}
 		if (got.Manifest != "") != (got.Size == 100) {
@@ -109,9 +105,6 @@ func TestAnInventoryListsEveryHostedTaskAndCountsEachObjectOnce(t *testing.T) {
 	if want := (Measure{Manifests: 3, Layers: 3, Bytes: 300 + 1000 + 5000 + 3000, Gaps: 9}); opened.Measure != want {
 		t.Fatalf("the opened inventory measures %+v, want %+v", opened.Measure, want)
 	}
-	if opened.Selected != 9 || opened.Suspended != 3 || opened.Blocked != 0 || len(opened.Suspensions) != 1 {
-		t.Fatalf("the opened inventory covers %+v", opened)
-	}
 
 	// The attempt publishes the rest. Its close names everything, and the
 	// growth is what it added: a slice that repackages the library adds its
@@ -127,7 +120,7 @@ func TestAnInventoryListsEveryHostedTaskAndCountsEachObjectOnce(t *testing.T) {
 	}
 	closing["slice.linux"] = map[string]int64{"a library": 3000}
 	results = closing.planned(nil)
-	_, selection = standing(t, graph, results, Availability{Hosts: catalog.Hosts})
+	selection = selected(t, graph, results)
 	closed := selection.Inventory(results, closing.stored, nil)
 	if closed.Measure.Gaps != 0 || closed.Measure.Manifests != 12 || closed.Measure.Layers != 11 {
 		t.Fatalf("the closed inventory measures %+v", closed.Measure)
@@ -140,9 +133,9 @@ func TestAnInventoryListsEveryHostedTaskAndCountsEachObjectOnce(t *testing.T) {
 	}
 
 	// The stages recorded for an attempt say how it stands.
-	failed, paused := closed, closed
+	failed, waited := closed, closed
 	failed.Unsuccessful = []string{"linux-x86_64-tests"}
-	paused.Suspended = 3
+	waited.Unstarted = []string{"macos-arm64"}
 	for index, recorded := range []struct {
 		opened, closed, swept *Inventory
 		running               bool
@@ -151,7 +144,7 @@ func TestAnInventoryListsEveryHostedTaskAndCountsEachObjectOnce(t *testing.T) {
 		{&opened, &closed, nil, false, AttemptComplete},
 		{nil, &closed, nil, false, AttemptComplete},
 		{&opened, &failed, nil, false, AttemptPartial},
-		{&opened, &paused, nil, false, AttemptPartial},
+		{&opened, &waited, nil, false, AttemptPartial},
 		{&opened, &opened, nil, false, AttemptPartial},
 		// The close is recorded while later jobs of the attempt still run.
 		{&opened, &closed, nil, true, AttemptComplete},
@@ -173,7 +166,7 @@ func TestAnInventoryListsEveryHostedTaskAndCountsEachObjectOnce(t *testing.T) {
 	opened.Report(&report)
 	for _, want := range []string{
 		"## Product store inventory of cccccccccccc, run 7 attempt 2, opened\n",
-		"Observed 2026-01-01T00:00:00Z. 12 hosted tasks: 9 selected, 3 suspended, 0 blocked.\n",
+		"Observed 2026-01-01T00:00:00Z. 12 hosted tasks.\n",
 		"- 3 manifests and 3 layers, 9300 bytes counted once by digest\n",
 		"- tasks without a product, missing: 4\n", "- tasks without a product, underived: 4\n", "- tasks without a product, unproven: 1\n",
 		"- qualified package.linux: sha256:qualified\n",

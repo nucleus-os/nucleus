@@ -14,10 +14,8 @@ name: Reproduce products
 # no product cache, executes nothing, and requires the planned key, its proof
 # and the stored digest.
 #
-# The plan is the one a push runs under. A role the hosted availability
-# policy suspends repeats and fetches nothing, and a release the policy holds
-# is no candidate: the plan's summary names each, apart from the products the
-# store lacks.
+# The plan is the one a push runs under. Its summary names what each role
+# fetches and the products the store lacks.
 #
 # A sweep of protected main whose jobs all succeeded records what it rebuilt
 # in the product store: the swept inventory, signed with this workflow's
@@ -32,10 +30,7 @@ permissions:
   packages: read
 
 jobs:
-  # The Linux role's preparation follows the role, as in a push.
   linux-role:
-    needs: plan
-    if: ${{ contains(needs.plan.outputs.checks, '"linux-x86_64"') }}
     uses: ./.github/workflows/linux-role.yml
 
   plan:
@@ -43,7 +38,6 @@ jobs:
     timeout-minutes: 15
     outputs:
       sweep: ${{ steps.plan.outputs.sweep }}
-      checks: ${{ steps.plan.outputs.checks }}
       fetches: ${{ steps.plan.outputs.fetches }}
       keys: ${{ steps.plan.outputs.keys }}
     steps:
@@ -56,19 +50,14 @@ jobs:
         id: plan
         run: |
           tools/collider ci jobs --github-output > "$RUNNER_TEMP/plan.json"
-          # The plan's own summary names what the policy suspends and blocks.
-          # Apart from it: what each role fetches, the roles that sweep
-          # nothing, the releases that are no candidate, and the tasks the
-          # store holds no product for, which have nothing to compare with.
+          # What each role fetches, and the tasks the store holds no product
+          # for, which have nothing to compare with.
           jq -r '
             [.sweep[].tasks | split(" ")[]] as $repeated |
             [.jobs[].tasks | split(" ")[]] as $absent |
             "The sweep repeats \($repeated | length) products.",
             "",
-            (.checks[] | "- The \(.role) role repeats its products."),
             (.fetches[] | "- The \(.role) role fetches \(.releases | split(" ") | map("`\(.)`") | join(" and "))."),
-            (.probes[] | "- The \(.role) role is suspended and sweeps nothing: \(.reason). Resumes when: \(.resume)"),
-            (.releases[] | if .held then "- `\(.name)` is no candidate: \(.held)" else "- `\(.name)` is a candidate." end),
             if ($absent | length) > 0 then
               "",
               "The store holds no product for \($absent | length) tasks at this revision, so the sweep leaves them out:",
@@ -87,7 +76,7 @@ jobs:
     needs: [plan, linux-role]
     if: >-
       !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.sweep != '[]' &&
-      (needs.linux-role.result == 'success' || needs.linux-role.result == 'skipped')
+      needs.linux-role.result == 'success'
     name: ${{ matrix.name }}
     strategy:
       fail-fast: false
@@ -125,16 +114,16 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # A fresh runner of each role with a candidate holds no product: it derives
-  # the plan's keys, fetches each release under them, and executes nothing. A
-  # release the store lacks, a key that differs from the plan's, a proof that
+  # A fresh runner of each role that hosts a release's target holds no
+  # product: it derives the plan's keys, fetches each release under them, and
+  # executes nothing. A release the store lacks, a key that differs from the plan's, a proof that
   # does not verify and a download that does not match its digest each fail
   # here, with no rebuild to hide them.
   fetch:
     needs: [plan, linux-role]
     if: >-
       !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.fetches != '[]' &&
-      (needs.linux-role.result == 'success' || needs.linux-role.result == 'skipped')
+      needs.linux-role.result == 'success'
     name: fetch (${{ matrix.runner }})
     strategy:
       fail-fast: false
