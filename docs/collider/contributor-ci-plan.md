@@ -156,9 +156,9 @@ anonymously and publish nothing: with `collider build --share-with-run`, each
 job stores what it builds that another job reads, and each failure of it,
 as an artifact of the run, and awaits the other jobs' products there, so a product the pull request changes
 never reaches the store. The test lanes
-join them: the Linux lanes, `gpu-headless` on lavapipe, and Android on the
-Linux role, and the macOS core lanes, excluding what Phase 2 declared
-post-merge and `gpu-drm`, which runs on hardware. Compiler caches persist
+join them: the Linux lanes and Android on the Linux role, and the macOS
+core lanes, excluding what Phase 2 declared post-merge and the GPU lanes,
+`gpu-headless` and `gpu-drm`, which run on hardware. Compiler caches persist
 through the GitHub Actions cache, keyed by lane and toolchain. Each job's
 summary lists the lanes it left for after merge.
 

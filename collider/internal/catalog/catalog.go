@@ -588,10 +588,14 @@ func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOS
 			Name: "test.gpu-loader." + role.Linux, Build: linux(test), Suites: []string{"CompositorRendererLinuxTests"},
 			Selection: task.TestSelection{Filters: []string{"gpuLoader_"}},
 		},
-		// Rendering on Mesa's software Vulkan driver.
+		// Offscreen rendering on a GPU's DRM render node, which hosted
+		// runners lack: it runs on hardware. Nucleus never renders on a
+		// software driver, so no lane draws on one.
 		testlane.Lane{
 			Name: "test.gpu-headless." + role.Linux, Build: linux(test), Suites: []string{"CompositorRendererLinuxTests"},
-			Selection: task.TestSelection{Filters: []string{"gpuHeadless_"}},
+			Selection: task.TestSelection{Filters: []string{"gpuHeadless_"}}, RenderNode: true,
+			Hardware: "a GPU's DRM render node",
+			Tools:    []string{"vulkan-validationlayers"},
 		},
 		// GBM allocation and dma-buf import on a GPU's DRM render node, which
 		// hosted runners lack: it runs on hardware. A virtual display on the
