@@ -112,7 +112,7 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 	local = Merge(local, windowsSDK.Tasks(sdk.Products(graph, framework.Windows)))
 	slice := windowssdk.Slice(windowsSDK, "sdk.slice.windows.linux-x86_64", windowsSDK.Skia)
 	consumer := windowssdk.CrossConsumer("sdk.consumer.windows.linux-x86_64", slice.Name)
-	local = append(local, surface.Report(windowsSDK), slice, consumer, testlane.ProtonLane{
+	local = append(local, surface.Report(windowsSDK), surface.Symbols(windowsSDK), slice, consumer, testlane.ProtonLane{
 		Name: "test.windows-sdk.proton." + role.Linux, Build: windowsSDK, Consumer: consumer.Name,
 		Executable: "WindowsConsumer", Seconds: 120, Direct3D12: true,
 		Runs: []testlane.ProtonRun{
