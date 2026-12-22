@@ -130,6 +130,9 @@ func Site(name string, packages []string) task.Task {
 					return nil, err
 				}
 			}
+			if err := nameWindows(site); err != nil {
+				return nil, err
+			}
 			if err := validateSite(site, order); err != nil {
 				return nil, err
 			}
@@ -235,6 +238,22 @@ func conversionOrder(modules map[string][]string) ([]string, error) {
 		order = append(order, next)
 	}
 	return order, nil
+}
+
+// nameWindows gives Windows its name in the site's data. DocC knows no such
+// platform and says so on each page of a declaration Windows has.
+func nameWindows(site string) error {
+	unknown, name := []byte(`"Unsupported OS: windows"`), []byte(`"Windows"`)
+	return filepath.WalkDir(filepath.Join(site, "data"), func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || filepath.Ext(path) != ".json" {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil || !bytes.Contains(data, unknown) {
+			return err
+		}
+		return os.WriteFile(path, bytes.ReplaceAll(data, unknown, name), 0644)
+	})
 }
 
 // validateSite requires a page for every documented module and keeps the

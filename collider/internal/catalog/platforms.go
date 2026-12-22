@@ -1,9 +1,20 @@
 package catalog
 
-import "github.com/nucleus-os/nucleus/collider/internal/task"
+import (
+	"fmt"
+	"slices"
+
+	"github.com/nucleus-os/nucleus/collider/internal/docc"
+	"github.com/nucleus-os/nucleus/collider/internal/release"
+	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/task"
+)
 
 // A Platform is one platform the SDK supports.
 type Platform struct {
+	// Name is what a delivery calls it, and Title what a version does: the
+	// platform its record gives each download.
+	Name, Title string
 	// Target is what its checks verify, whose role runs its candidate.
 	Target string
 	// Package is the task that assembles its complete SDK package: what a
@@ -12,34 +23,70 @@ type Platform struct {
 }
 
 // Platforms are what a version of the SDK carries, in the order it lists
-// them. This is the only list of them: the release joins these packages, is
-// for these targets, and records each download's platform for the steps
-// that publish it.
+// them. This is the only list of them: protected main qualifies each one's
+// package, and a delivery joins them.
 var Platforms = []Platform{
-	{Target: MacOSTarget, Package: "sdk.package.macos"},
-	{Target: LinuxTarget, Package: "sdk.package.linux"},
-	{Target: WindowsTarget, Package: "sdk.package.windows"},
-	{Target: AndroidTarget, Package: "sdk.package.android"},
-	{Target: WebTarget, Package: "sdk.package.web"},
+	{Name: "macos", Title: "macOS", Target: MacOSTarget, Package: "sdk.package.macos"},
+	{Name: "linux", Title: "Linux", Target: LinuxTarget, Package: "sdk.package.linux"},
+	{Name: "windows", Title: "Windows", Target: WindowsTarget, Package: "sdk.package.windows"},
+	{Name: "android", Title: "Android", Target: AndroidTarget, Package: "sdk.package.android"},
+	{Name: "web", Title: "Web", Target: WebTarget, Package: "sdk.package.web"},
 }
 
-// SDKRelease is the release a version of the public SDK repository exposes:
-// every platform's package joined with the documentation.
+// SDKRelease joins the packages a delivery selects with their
+// documentation. A version of the public SDK repository exposes it. Hosted
+// CI never runs it: it only qualifies the packages, so no platform waits
+// for another.
 const SDKRelease = "sdk.release"
 
-// Releases are what protected main qualifies: each platform's package, and
-// the release that joins them. Each qualifies on the checks of the targets
-// of its scope and the shared ones, whatever becomes of another's. A run
-// reproduces what a release reads before it qualifies.
-var Releases = append(packages(), SDKRelease)
+// Releases are what protected main qualifies: each platform's package. Each
+// qualifies on the checks of its target and the shared ones, whatever
+// becomes of another's. A run reproduces what a release reads before it
+// qualifies.
+var Releases = packages()
 
-// SDKTargets are the targets a version of the SDK is for.
-func SDKTargets() []string {
-	targets := make([]string, 0, len(Platforms))
-	for _, platform := range Platforms {
-		targets = append(targets, platform.Target)
+// Without divides the platforms into those a version carries and those it
+// leaves out, which are named. Linux is in every version: the Nucleus CLI
+// installs the Android and Web SDKs there, and it renders the documentation.
+func Without(names []string) (carried, left []Platform, err error) {
+	for index, name := range names {
+		switch {
+		case !slices.ContainsFunc(Platforms, func(platform Platform) bool { return platform.Name == name }):
+			return nil, nil, fmt.Errorf("the SDK supports no platform %q", name)
+		case name == "linux":
+			return nil, nil, fmt.Errorf("every version carries Linux")
+		case slices.Contains(names[:index], name):
+			return nil, nil, fmt.Errorf("%s is left out twice", name)
+		}
 	}
-	return targets
+	for _, platform := range Platforms {
+		if slices.Contains(names, platform.Name) {
+			left = append(left, platform)
+		} else {
+			carried = append(carried, platform)
+		}
+	}
+	return carried, left, nil
+}
+
+// Assembly are the tasks that make the release of the carried platforms:
+// their documentation, and SDKRelease. omitted says why the version leaves
+// each other platform out.
+func Assembly(carried []Platform, omitted []release.Omission) []task.Task {
+	var members, documented []string
+	var all, desktop task.Scope
+	for _, platform := range carried {
+		members, all.Targets = append(members, platform.Package), append(all.Targets, platform.Target)
+		// The CLI's platforms ship no module of their own.
+		if platform.Target != AndroidTarget && platform.Target != WebTarget {
+			documented, desktop.Targets = append(documented, platform.Package), append(desktop.Targets, platform.Target)
+		}
+	}
+	docs := docc.Site("sdk.docs", documented)
+	joined := release.Unified(SDKRelease, members, docs.Name, omitted)
+	joined.Role = role.Linux
+	docs.Scope, joined.Scope = desktop, all
+	return []task.Task{docs, joined}
 }
 
 // packages are the tasks that assemble the platforms' packages.
@@ -62,11 +109,8 @@ func packageOf(target string) string {
 }
 
 // platformScope is the scope of a platform's package, wherever its portable
-// assembly runs, and of the release that joins them all.
+// assembly runs.
 func platformScope(name string) (task.Scope, bool) {
-	if name == SDKRelease {
-		return task.Scope{Targets: SDKTargets()}, true
-	}
 	for _, platform := range Platforms {
 		if platform.Package == name {
 			return task.Scope{Targets: []string{platform.Target}}, true

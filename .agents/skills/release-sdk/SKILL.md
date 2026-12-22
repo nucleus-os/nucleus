@@ -16,15 +16,21 @@ own the rules. This is the procedure.
 
 ## Preview
 
-Run these in an up-to-date checkout of `main`. `FILE` is a temporary path.
+Run these in an up-to-date checkout of `main` on Linux. `FILE` is a
+temporary path.
 
-1. `collider ci undelivered --fetch FILE` names the revision a release would
-   take: the newest on `main` that qualified for every platform. An absent
-   `version` means it is already released.
-2. When that revision is older than the change the user wants out, read its
-   hosted run. Wait for a run in progress, and fix a failed one first. A
+1. `collider ci undelivered` names the revision a release would take: the
+   newest on `main` that qualified every platform. A `version` in the result
+   already exposes it. `waiting` names a newer revision and how each platform
+   it lacks stands there.
+2. When that revision is older than the change the user wants out, read the
+   newer one's hosted run. Wait for a run in progress. Fix a platform that
+   `failed` first. For one that is `untested`, no machine was there: rerun the
+   run's failed jobs, or offer to leave that platform out. A
    Markdown-only push has no run, so the revision before it is right.
-3. `collider ci changes FILE` lists what the release breaks and its commits
+3. At a checkout of that revision, `collider ci assemble FILE` joins its
+   packages.
+4. `collider ci changes FILE` lists what the release breaks and its commits
    since the last version. Before 0.1 the next version is `0.0.P+1`,
    whatever it breaks. From 0.1 on any break makes it `0.N+1.0`, and none
    makes it `0.N.P+1`. Nobody chooses the number.
@@ -41,14 +47,28 @@ gh run list --workflow deliver.yml --limit 1
 gh run watch RUN --exit-status
 ```
 
-The run tests the package in a fresh application on Linux and macOS, then
-publishes one version, reads it back and tags the revision `sdk-VERSION`.
+The run joins the qualified packages, tests them in a fresh application on
+Linux and macOS, then publishes one version, reads it back and tags the
+revision `sdk-VERSION`.
+
+Leaving a platform out is the user's decision. It is only for one that no
+machine was there to test, never for one that failed:
+
+```sh
+gh workflow run deliver.yml --ref main -f without=macos -f reason="GitHub had no Mac"
+```
+
+Both preview commands take `--without macos` too, and `assemble` also needs
+`--reason`. Applications that build for the platform stay on the version
+before. Once it qualifies, the plain command publishes a version that adds
+it, and needs the user's word like any other.
 
 ## Confirm
 
 - `collider ci versions` lists the version with its promotion.
 - `gh release view VERSION --repo nucleus-os/nucleus-sdk` shows one release,
-  neither a draft nor a pre-release, with every platform's downloads.
+  neither a draft nor a pre-release, with the downloads of every platform it
+  carries.
 - The [Samples run](https://github.com/nucleus-os/nucleus-sdk/actions/workflows/samples.yml)
   named for the version passes. It starts from the version's tag and judges
   the samples apart from the release.
@@ -63,7 +83,9 @@ completes what the last one left.
 
 | What failed | What to do |
 | --- | --- |
-| `select` finds nothing to release | The newest qualified revision has a version, or no recent one qualified. |
+| `select` finds nothing to release | The newest version has the newest qualified packages, or no recent revision qualified every platform. |
+| `select` refuses `without` | The platform qualified, so release it too, or its checks failed, so fix them. |
+| `assemble` | Nothing is public. Read which package or page failed, and fix it on `main`. |
 | `candidate` | Nothing is public. Fix the SDK on `main` and release once it qualifies. |
 | `publish-sdk` or `sdk-publication` | Start a new delivery. Never rerun the old run: its publisher refuses. |
 | `tag` alone | Rerun that job with `gh run rerun RUN --failed`. |

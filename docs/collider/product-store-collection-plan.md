@@ -14,8 +14,8 @@ An incomplete inventory, unresolved proof or concurrent publication takes
 precedence over reclaiming space.
 
 Protected main [records the durable roots](ci-architecture.md#release-qualification):
-each qualification, publication and promotion, and the consumptions older
-deliveries recorded. The
+each qualification and promotion, and the publications and consumptions
+older deliveries recorded. The
 [inventory](collider-build-qualification.md#product-store-inventory)
 measures growth. Keep those records even if collection remains deferred. Before resuming, record the measured cost,
 expected recovery, operating budget and decision in build qualification.

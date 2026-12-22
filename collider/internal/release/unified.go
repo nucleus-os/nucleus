@@ -19,15 +19,16 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
-// Unified joins the platforms' packages into the release one version
-// carries for every platform: one package whose manifest gives each
-// platform SwiftPM builds for its own section, the union of the packages'
-// sources and descriptors, every platform's binary as the download its
-// package already names, and the site docs builds. It reads the packages as each platform assembled them
-// and nothing they were made from, so the version holds exactly those
-// bytes: it builds no framework and reads no tools. Packages that share a
-// path must agree on its bytes, and no two may declare one platform.
-func Unified(name string, packages []string, docs string) task.Task {
+// Unified joins platforms' packages into the release one version carries:
+// one package whose manifest gives each platform SwiftPM builds for its own
+// section, the union of the packages' sources and descriptors, every
+// platform's binary as the download its package already names, and the site
+// docs builds. It reads the packages as each platform assembled them and
+// nothing they were made from, so the version holds exactly those bytes: it
+// builds no framework and reads no tools. Packages that share a path must
+// agree on its bytes, and no two may declare one platform. The record names
+// each platform of without, which no package may be for.
+func Unified(name string, packages []string, docs string, without []Omission) task.Task {
 	return task.Task{
 		Name:    name,
 		Needs:   append(slices.Clone(packages), docs),
@@ -44,14 +45,18 @@ func Unified(name string, packages []string, docs string) task.Task {
 			if consumed["site"], err = env.Digest(docs, "site"); err != nil {
 				return identity.Inputs{}, err
 			}
-			return identity.Inputs{Arguments: []string{sdk.Repository}, Consumed: consumed}, nil
+			arguments := []string{sdk.Repository}
+			for _, omission := range without {
+				arguments = append(arguments, "without", omission.Platform, omission.Reason)
+			}
+			return identity.Inputs{Arguments: arguments, Consumed: consumed}, nil
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
 			stage := filepath.Join(directory, "stage")
 			if err := os.MkdirAll(filepath.Join(stage, PackageDirectory), 0755); err != nil {
 				return nil, err
 			}
-			record := Record{Repository: sdk.Repository, VersionPlaceholder: sdklayout.VersionPlaceholder}
+			record := Record{Repository: sdk.Repository, VersionPlaceholder: sdklayout.VersionPlaceholder, Without: without}
 			var parts []sdk.Part
 			for _, member := range packages {
 				tree, err := env.Fetch(ctx, member, "release")
@@ -110,6 +115,9 @@ func join(unpacked, stage string, record *Record, parts []sdk.Part) ([]sdk.Part,
 	}
 	if slices.ContainsFunc(record.Assets, func(joined Asset) bool { return joined.Platform == platform }) {
 		return nil, fmt.Errorf("another package already declares %s", platform)
+	}
+	if slices.ContainsFunc(record.Without, func(omission Omission) bool { return omission.Platform == platform }) {
+		return nil, fmt.Errorf("the release leaves %s out", platform)
 	}
 	var part sdk.Part
 	manifest, err := os.ReadFile(filepath.Join(unpacked, PackageDirectory, "Package.swift"))

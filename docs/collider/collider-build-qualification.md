@@ -274,7 +274,7 @@ geometry type and load the preceding version's landing page and module data.
 #### Platform packages
 
 Each platform has a package, which
-[`sdk.release` joins](ci-architecture.md#release-qualification).
+[a delivery joins](ci-architecture.md#release-qualification) as `sdk.release`.
 `sdk.package.linux`, `sdk.package.macos` and `sdk.package.windows` are each
 one SwiftPM target's complete package. Export
 one with `collider build --output sdk.package.linux:release=FILE sdk.package.linux`.
@@ -306,37 +306,42 @@ from the `hosted-qualification` artifact.
 
 #### Version publication
 
-`sdk.release` joins every platform's package and the documentation, and
-one version exposes it under the
+A delivery joins the qualified packages and their documentation as
+`sdk.release`, and one version exposes it under the
 [publication contract](../distribution/swift-sdk-distribution.md#publication-contract).
 Exercise a change to the assembly, the delivery records, the publisher or
 the [delivery jobs](ci-architecture.md#delivery) on protected main, and read
-each row from the run, from `collider ci publication REVISION`
-and from `collider ci versions`:
+each row from the run and from `collider ci versions`:
 
 | Event | Required result |
 | --- | --- |
-| A push changes the SDK | The run qualifies `sdk.release` and starts no delivery. No version appears. |
-| A delivery is started and the newest qualified release is new | `candidate` passes on both roles while nothing is public, on macOS after the preceding version's executables ran beside the candidate. `publish-sdk` pushes exactly one version. `sdk-publication` resolves the version at the publisher's commit, then records the promotion and the publication. `tag` puts `sdk-VERSION` on the revision. |
+| A push changes the SDK | The run qualifies each platform's package and starts no delivery. No version appears. |
+| A delivery is started and the newest qualified packages are new | `assemble` builds nothing of a platform. `candidate` passes on each role while nothing is public, on macOS after the preceding version's executables ran beside the candidate. `publish-sdk` pushes exactly one version. `sdk-publication` resolves the version at the publisher's commit, then records the promotion with each package. `tag` puts `sdk-VERSION` on the revision. |
+| No Mac was available to the newest revision, and a delivery is started plainly | It takes the newest revision that qualified every platform, and its summary names the newer one with macOS untested. |
+| The same, started with `without=macos` and a reason | The version carries the other platforms. No candidate runs on macOS. The promotion and the release record name macOS and the reason. |
+| macOS qualifies at that revision afterwards and a delivery is started | A new version from the same revision adds macOS. |
+| `without` names a platform that failed, qualified or has no record, or Linux | `select` fails naming it and no version appears. |
 | The release removes or changes public API of the newest version | `collider ci changes` lists each break on the Linux candidate. The version is `0.0.P+1` before 0.1 and `0.N+1.0` from then on, and its commit, tag and GitHub release list the same breaks. |
 | A version is published | Exactly one GitHub release appears, under its tag. It carries every platform's binaries, which the manifest downloads from it, and lists the commits since the version before. |
 | The release only adds API or changes implementation | The comparison lists nothing and the version is `0.N.P+1`. |
 | The comparison was made with another version than the newest | `publish-sdk` fails naming both and publishes nothing. |
-| A later revision assembles the same release | `select` finds it published. Every later job is skipped and no version appears. |
-| A check or a gate fails, or a platform is suspended | Nothing qualifies at that revision. A delivery takes the newest revision that did. |
+| A later revision qualifies the same packages | `select` finds them published. Every later job is skipped and no version appears. |
+| A platform's check fails | Its package does not qualify at that revision, and the others do. A delivery takes the newest revision where every platform did. |
+| A shared check or gate fails | Nothing qualifies at that revision. |
 | `main` advances during a delivery | The push cancels its predecessor's verification and not the delivery, which finishes its own revision. |
 | A delivery's run is started again | The publisher refuses, names the command that retries, and publishes nothing. |
-| The candidate fails on either role | `publish-sdk` is skipped and no version appears. |
+| The candidate fails on any role | `publish-sdk` is skipped and no version appears. |
 | The preceding version's executables fail beside the macOS candidate, or do not build against that version | `candidate` fails on macOS, `publish-sdk` is skipped and no version appears. |
 | The publisher stops before its push | Neither a commit nor a tag is public. The next delivery replaces the draft release it left. |
 | A delivery follows one that stopped after the version's tag was pushed | The publisher names the same version, publishes its draft, and the missing records are completed under it. |
 | An asset answers 404 just after the release is published | The publisher asks for it again for up to a minute. Any other answer fails at once. |
 | The public version does not resolve at the publisher's commit | `sdk-publication` fails before it records. The release stays incomplete, and the next delivery reads the version back again. |
-| `sdk-publication` stops after the promotion and before the publication | The release stays incomplete. The next delivery finds the promotion at the same commit and records the publication. |
 
-Export the release with `collider build --output sdk.release:release=FILE sdk.release`.
-In `collider ci jobs` verify that it requires every platform's package and
-`test.android-standalone.linux-x86_64`.
+Assemble a qualified revision's release at its checkout with
+`collider ci assemble FILE`, or a local build's with
+`collider build --output sdk.release:release=FILE sdk.release`.
+In `collider ci jobs` verify that no job builds `sdk.release` and that
+`sdk.package.android` requires `test.android-standalone.linux-x86_64`.
 The Linux consumer reads each descriptor from the commit SwiftPM resolved,
 installs the Android ZIP with the CLI verifier and builds Counter with the
 Web archive. It fails on a described platform it has no check for. Check the signed APK separately
@@ -353,11 +358,12 @@ version and afterwards runs them beside the candidate's frameworks, as
 [native SDK delivery](#native-sdk-delivery) describes.
 
 Follow a version from `collider ci versions` to its promotion, then
-`collider ci qualified sdk.release REVISION` for the release's inputs. A
-version without a promotion was published before the records
-existed. The store also holds the publications and consumptions of the
-platform packages that deliveries published through 0.40.0. Nothing reads
-those records now.
+`collider ci qualified RELEASE REVISION` for the inputs of each package the
+promotion lists. A version without a promotion was published before the
+records existed. A promotion through 0.0.2 lists no packages. The store also
+holds the publications of releases delivered through 0.0.2 and the
+consumptions of platform packages through 0.40.0. Nothing reads those
+records now.
 
 `TestAVersionIsExactlyThePackagesEachPlatformAssembles` in
 `collider/internal/release` assembles a release from two packages and
@@ -367,8 +373,10 @@ from another release, an entry the record does not list, a
 manifest for several platforms and a release without documentation.
 `TestADeliveryCompletesTheNewestQualifiedRevision` in
 `collider/internal/cijobs` holds what a delivery selects: the newest
-revision that qualified and no older one, and a version only when its
-package has no publication. `TestPublication` in
+revision that qualified every platform and no older one, and a version only
+when the newest does not expose its packages.
+`TestAVersionLeavesOutOnlyWhatWasNotTested` beside it holds which platform a
+version may leave out. `TestPublication` in
 `collider/internal/release` drives the publisher against a
 local repository: an archive that is not its digest, a push the remote
 refuses in part, a retry, a damaged
@@ -380,9 +388,8 @@ carries, that an interrupted draft is replaced and that a public release is
 left alone. `TestPublishedAssetIsAwaited`
 serves an asset on the third request and requires its digest, and requires
 a server error to fail on the first. The tests in
-`collider/internal/product` hold that a publication and a promotion are
-read only for their own package and version and only under protected main's
-proof.
+`collider/internal/product` hold that a promotion is read only for its own
+version and only under protected main's proof.
 
 In [run 50226981673](https://github.com/nucleus-os/nucleus/actions/runs/50226981673)
 a release's asset answered 404 one second after the release was created,
@@ -2281,7 +2288,7 @@ Start a fresh hosted Linux runner and a fresh hosted Mac with the declared
 tools, empty product caches and only the checkout and submodules needed
 for planning. Use the same candidate revision and expected key map on both.
 Follow the sweep's [fetch job](../../.github/workflows/reproduce.yml) and request
-`collider build --fetch-only --expect-keys KEYS --output sdk.release:release=FILE sdk.release`
+`collider build --fetch-only --expect-keys KEYS --output sdk.package.linux:release=FILE sdk.package.linux`
 with the map and destination substituted. Compare the downloaded file's
 SHA-256 with the verified release output and across roles. Resolving
 metadata alone leaves the payload untested.
@@ -2290,8 +2297,8 @@ Require zero executed tasks and record the role, planned and resolved
 keys, verified manifest digest, transfer and output digest. The sweep's
 `fetch` job does this for every release the plan does not hold, on each
 role that hosts one of its targets: `fetches` in `collider ci jobs` names
-them, so a platform's package is fetched on its own role while `sdk.release`
-is held. Exercise a missing expected product, mismatched key, invalid proof
+them, so a platform's package is fetched on its own role whatever holds
+another's. Exercise a missing expected product, mismatched key, invalid proof
 and damaged download in fixtures. Each must fail without a local rebuild.
 Keep these checks distinct from fresh compilation and published consumer
 tests.

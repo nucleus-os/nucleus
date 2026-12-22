@@ -26,9 +26,6 @@ import (
 
 const recipe = identity.Module + "/internal/release"
 
-// AssemblyGroup identifies the job that joins independently built SDK packages.
-const AssemblyGroup = "release-assembly"
-
 // The release tree's entries beside the package.
 const (
 	PackageDirectory = "package"
@@ -47,6 +44,15 @@ type Record struct {
 	Assets             []Asset  `json:"assets"`
 	VersionPlaceholder string   `json:"versionPlaceholder"`
 	PackageEntries     []string `json:"packageEntries"`
+	// Without are the supported platforms the release leaves out.
+	Without []Omission `json:"without,omitempty"`
+}
+
+// An Omission is a platform the SDK supports and a version does not carry,
+// and why, as the version's notes tell it.
+type Omission struct {
+	Platform string `json:"platform"`
+	Reason   string `json:"reason"`
 }
 
 // Asset is one of a platform's binary downloads, which the version's GitHub

@@ -40,7 +40,7 @@ func TestEveryTaskDeclaresItsScope(t *testing.T) {
 // A task is for what it builds or checks, not for where it runs.
 func TestScopesFollowWhatATaskIsFor(t *testing.T) {
 	scopes := map[string]task.Scope{}
-	for _, declared := range Tasks(framework.Release) {
+	for _, declared := range withRelease(Tasks(framework.Release)) {
 		scopes[declared.Name] = declared.Scope
 	}
 	for name, want := range map[string][]string{
@@ -61,7 +61,7 @@ func TestScopesFollowWhatATaskIsFor(t *testing.T) {
 		"wasm.javascriptkit":                               {WasmTarget},
 		"sdk.package.linux":                                {LinuxTarget},
 		"sdk.package.macos":                                {MacOSTarget},
-		"sdk.docs":                                         {LinuxTarget, MacOSTarget, WindowsTarget},
+		"sdk.docs":                                         {MacOSTarget, LinuxTarget, WindowsTarget},
 		"sdk.package.android":                              {AndroidTarget},
 		"sdk.package.web":                                  {WebTarget},
 		"sdk.release":                                      {MacOSTarget, LinuxTarget, WindowsTarget, AndroidTarget, WebTarget},

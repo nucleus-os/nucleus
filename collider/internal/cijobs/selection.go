@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
-	"github.com/nucleus-os/nucleus/collider/internal/release"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
@@ -351,11 +350,6 @@ func (s *Selection) Reproduce(releases []string, proven map[string]bool) ([]Job,
 		placement := s.home(t)
 		owner := placement.Role
 		name := ReproduceJob(owner)
-		// Reproduction of the portable unified package also waits for
-		// every platform. Do not hold any platform reproduction open.
-		if placement.Group == release.AssemblyGroup {
-			name += "-" + placement.Group
-		}
 		runner, ok := Runners[owner]
 		if !ok {
 			return nil, fmt.Errorf("%s: no available hosted runner runs it", t.Name)

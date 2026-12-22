@@ -239,7 +239,7 @@ func TestTheReleaseDividesIntoReproductions(t *testing.T) {
 	}
 	placed := map[string]bool{}
 	for _, job := range jobs {
-		if Runners[job.Role] != job.Runner || (job.Name != "reproduce-"+job.Role && job.Name != "reproduce-linux-x86_64-release-assembly") {
+		if Runners[job.Role] != job.Runner || job.Name != "reproduce-"+job.Role {
 			t.Fatalf("job %+v", job)
 		}
 		for name := range strings.FieldsSeq(job.Tasks) {
@@ -249,8 +249,8 @@ func TestTheReleaseDividesIntoReproductions(t *testing.T) {
 			placed[name] = true
 		}
 	}
-	// All three native roles supply products, and the assembly has its own job.
-	if len(placed) != len(read) || len(jobs) != 4 {
+	// All three native roles supply products.
+	if len(placed) != len(read) || len(jobs) != 3 {
 		t.Fatalf("%d jobs repeat %d of the release's %d tasks", len(jobs), len(placed), len(read))
 	}
 }
@@ -284,9 +284,9 @@ func TestTheCatalogDividesIntoJobs(t *testing.T) {
 		}
 	}
 	// Each platform's package is assembled in the job that builds what it
-	// packs. Only the release waits for all of them.
+	// packs. Joining them is a delivery's, so no job waits for them all.
 	for name, want := range map[string]string{
-		catalog.SDKRelease:    "linux-x86_64-release-assembly",
+		catalog.SDKRelease:    "",
 		"sdk.package.android": owners["android.distribution"],
 		"sdk.package.web":     owners["web.distribution"],
 	} {

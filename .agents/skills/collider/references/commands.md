@@ -100,19 +100,34 @@ Product and SDK plumbing for hosted CI
 
 Subcommands:
 
+- `assemble`: Join the packages the checked-out revision qualified into one release
 - `changes`: List what a release changes of the newest public SDK version
 - `fetch`: Verify and materialize a product output
 - `inspect`: Print verified output digests without downloading their payloads
 - `inventory`: Read the product store inventories of a run attempt
 - `jobs`: Divide the hosted tasks with work among a run's jobs
 - `outcome`: Record what a hosted run attempt planned and how its jobs ended
-- `publication`: Print the SDK release's qualification and publication at a revision
-- `published`: Check a public SDK version and record its publication
+- `published`: Check a public SDK version and record its promotion
 - `qualified`: Print a release's verified qualification at a revision
 - `qualify`: Judge each release against the store and the attempt's jobs
 - `undelivered`: Find the newest qualified revision and what is left to deliver of it
 - `verify`: Verify a product's protected-main provenance
 - `versions`: List the public SDK versions and the promotion recorded behind each
+
+## `collider ci assemble`
+
+Require protected main to have qualified the package of every platform at the checked-out commit, take those packages from the product store, render their documentation, join them into one release and write its archive to FILE. Each package must be the one its qualification names. Print the archive's digest with the packages it holds.
+
+--without leaves a platform out as it does for collider ci undelivered, and needs a --reason, which the version's notes tell. This runs the pinned toolchain of the Linux role and builds nothing of a platform.
+
+Usage: `collider ci assemble FILE [flags]`
+
+Flags:
+
+- `--github-output`: Also write this step's output: the digest of the release
+- `--reason` `<string>`: Why the platforms of --without are left out, for the version's notes
+- `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
+- `--without` `<stringSlice>`: Leave out a platform no machine was there to test: macos, windows, android or web
 
 ## `collider ci changes`
 
@@ -173,26 +188,21 @@ Flags:
 
 - `--plan` `<string>`: The plan collider ci jobs printed for this run
 
-## `collider ci publication`
-
-Read from the product store, verifying each proof, the qualification of the SDK at a revision and the publication of the package the qualification names, with the version that exposes it and the commit an application pins. Print them, and fail when no version of the package is recorded.
-
-Usage: `collider ci publication REVISION [flags]`
-
-Flags:
-
-- `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
-
 ## `collider ci published`
 
-Read the SDK's qualification at REVISION and require the public SDK repository to resolve VERSION to COMMIT. With --record, protected main's delivery records the publication in the product store: the version and the commit, bound to the package digest and the qualification. The record is named by the package, and the first one stands: a later revision that assembles the same bytes finds it, and one that names another commit fails. It is also recorded under the version's own name, so the store can be asked what stands behind any public version. The publication is the last record of a version: with it the release is delivered.
+Read the qualification of each platform's package at REVISION and require the public SDK repository to resolve VERSION to COMMIT. With --record, protected main's delivery records the promotion in the product store: the version and the commit, bound to the digest of the release, to each package it carries with its qualification, and to the platforms it leaves out. The record is named by the version, and the first one stands: one that names another commit fails. It is the last record of a version: with it the release is delivered.
+
+--without and --reason are the ones the release was assembled with.
 
 Usage: `collider ci published REVISION VERSION COMMIT [flags]`
 
 Flags:
 
-- `--record`: Record the publication in the product store, signed with the job's identity and written with the registry credentials in COLLIDER_REGISTRY_USER and COLLIDER_REGISTRY_TOKEN
+- `--reason` `<string>`: Why the platforms of --without are left out, for the version's notes
+- `--record`: Record the promotion in the product store, signed with the job's identity and written with the registry credentials in COLLIDER_REGISTRY_USER and COLLIDER_REGISTRY_TOKEN
+- `--release` `<string>`: The digest of the release collider ci assemble wrote
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
+- `--without` `<stringSlice>`: Leave out a platform no machine was there to test: macos, windows, android or web
 
 ## `collider ci qualified`
 
@@ -217,16 +227,18 @@ Flags:
 
 ## `collider ci undelivered`
 
-Walk the checkout's history back from its commit, along the first parent, to the newest revision at which protected main qualified sdk.release for every platform the SDK supports. Read from the product store, verifying each proof, whether a version of its package is recorded, and print the package a version is due for with the roles that must run it first. An older revision is never delivered once a newer one qualified. With --fetch, retrieve that package from the store under the key the qualification holds. A package whose digest is not the qualified one fails. Nothing is planned or built.
+Walk the checkout's history back from its commit, along the first parent, to the newest revision at which protected main qualified the package of every platform the SDK supports. Read from the product store, verifying each proof, whether the newest public version is recorded to expose those packages, and print them with the roles that must run them before a version does. A newer revision that lacks some platforms is printed as waiting, with how each stands. An older revision is never delivered once a newer one qualified.
+
+With --without, a version leaves that platform out, and the revision is the newest that qualified the others. That is for a platform no machine was there to test. One that qualified there belongs in the version, and one whose checks failed stops the delivery. Linux is in every version. Nothing is planned or built.
 
 Usage: `collider ci undelivered [flags]`
 
 Flags:
 
-- `--fetch` `<string>`: Retrieve the undelivered package as this file
-- `--github-output`: Also write this step's outputs: the revision, the candidates' roles as a matrix, and the digest of the package, empty when no version is due
+- `--github-output`: Also write this step's outputs: the revision, whether a version is due, and the candidates' roles as a matrix
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
 - `--within` `<int>`: How many revisions to look back through (default `50`)
+- `--without` `<stringSlice>`: Leave out a platform no machine was there to test: macos, windows, android or web
 
 ## `collider ci verify`
 
@@ -240,7 +252,7 @@ Flags:
 
 ## `collider ci versions`
 
-List every version the public SDK repository publishes, oldest first, with the commit it names, and read from the product store, verifying each proof, the promotion recorded for it: the release it exposes, and the revision and qualification it was published under. A version published before promotions were recorded is listed without one, so what the store cannot account for stays visible. Fail when a promotion names another commit than the public version: a version never moves.
+List every version the public SDK repository publishes, oldest first, with the commit it names, and read from the product store, verifying each proof, the promotion recorded for it: each platform's package it exposes with its qualification, the platforms it leaves out, and the revision it was published from. A version published before promotions were recorded is listed without one, so what the store cannot account for stays visible. Fail when a promotion names another commit than the public version: a version never moves.
 
 Usage: `collider ci versions [flags]`
 

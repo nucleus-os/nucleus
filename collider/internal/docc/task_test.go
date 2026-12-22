@@ -83,6 +83,18 @@ func TestSymbolsThatCannotMakeASiteAreRefused(t *testing.T) {
 	}
 }
 
+func TestPagesNameWindows(t *testing.T) {
+	site := t.TempDir()
+	write(t, site, map[string]string{"data/documentation/rect.json": `{"platforms": ["Linux", "Unsupported OS: windows", "macOS"]}`})
+	if err := nameWindows(site); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(site, "data/documentation/rect.json"))
+	if want := `{"platforms": ["Linux", "Windows", "macOS"]}`; err != nil || string(data) != want {
+		t.Errorf("the page holds %s: %v", data, err)
+	}
+}
+
 func TestTheVersionPlaceholderStaysInPages(t *testing.T) {
 	site := t.TempDir()
 	write(t, site, map[string]string{"documentation/ui/index.html": sdklayout.VersionPlaceholder, "data/ui.json": "{}"})

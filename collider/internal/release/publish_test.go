@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -342,7 +343,7 @@ func TestPublication(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	publish("", "the latest SDK includes Web, and this release leaves it out", false)
+	publish("", "this release drops Web, which the latest SDK includes", false)
 	record.PackageEntries = record.PackageEntries[:len(record.PackageEntries)-2]
 	record.Assets = record.Assets[:len(record.Assets)-2]
 	data, err = json.Marshal(record)
@@ -355,8 +356,30 @@ func TestPublication(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	publish("", "the latest SDK includes Android, and this release leaves it out", false)
-	for _, tag := range []string{"0.0.4", "0.0.11", "0.1.1", "0.2.0", "0.2.1"} {
+	publish("", "this release drops Android, Web, which the latest SDK includes", false)
+	// A platform the record says it leaves out may go, one SwiftPM builds
+	// for as well as one the CLI installs, and the next version may stay
+	// without it.
+	compared(`{"follows": "0.2.1", "breaks": [], "commits": []}`)
+	record.Without = []Omission{{Platform: "Android", Reason: "no machine"}, {Platform: "Web", Reason: "no machine"}}
+	record.Assets = slices.DeleteFunc(record.Assets, func(asset Asset) bool { return asset.Platform == sdk.MacOS.OS })
+	write("stage/package/Package.swift", "Linux alone\nhttps://github.com/"+sdk.Repository+"/releases/download/VERSION/"+sdk.Linux.Asset())
+	recorded := func() {
+		t.Helper()
+		data, err := json.Marshal(record)
+		if err != nil {
+			t.Fatal(err)
+		}
+		write("stage/"+RecordFile, string(data))
+	}
+	recorded()
+	publish("", "this release drops MacOS, which the latest SDK includes", false)
+	record.Without = append(record.Without, Omission{Platform: sdk.MacOS.OS, Reason: "no machine"})
+	recorded()
+	without, _ := publish("", "published 0.2.2", true)
+	exposes(without, "0.2.2")
+	// The site keeps the five newest versions.
+	for _, tag := range []string{"0.0.11", "0.1.1", "0.2.0", "0.2.1", "0.2.2"} {
 		if git("show", "gh-pages:"+tag+"/documentation/index.html") != "/"+tag+"/" {
 			t.Fatal("bad site", tag)
 		}

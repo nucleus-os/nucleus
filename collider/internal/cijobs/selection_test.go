@@ -514,8 +514,8 @@ func TestEachSuspensionOfTheCatalogKeepsTheOtherTargetsChecks(t *testing.T) {
 				t.Errorf("%s for %v requires the wrong checks of Android", release.Name, release.Targets)
 			}
 			// A platform's package waits on its own target and role and on
-			// the Linux role, where the revision itself is checked, and the
-			// SDK's release on every platform's, however warm the store is.
+			// the Linux role, where the revision itself is checked, however
+			// warm the store is.
 			held := trial.entry.Role == role.Linux || slices.ContainsFunc(release.Targets, func(target string) bool {
 				return target == trial.entry.Target || catalog.Hosts[target] == trial.entry.Role
 			})
@@ -527,8 +527,8 @@ func TestEachSuspensionOfTheCatalogKeepsTheOtherTargetsChecks(t *testing.T) {
 			}
 			reproduced = reproduced || roots[release.Name].State == Selected
 		}
-		if len(releases) != len(catalog.Platforms)+1 {
-			t.Errorf("suspending %s: %d releases are judged, want each platform's package and the SDK", name, len(releases))
+		if len(releases) != len(catalog.Platforms) {
+			t.Errorf("suspending %s: %d releases are judged, want each platform's package", name, len(releases))
 		}
 		// A run repeats what its selected releases read, and nothing of a
 		// release it leaves out.

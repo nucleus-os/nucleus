@@ -209,6 +209,11 @@ func TestWindowsDispatchRequiresExplicitLocalSelection(t *testing.T) {
 	}
 }
 
+// withRelease adds the tasks a delivery joins every platform with.
+func withRelease(tasks []task.Task) []task.Task {
+	return append(tasks, Assembly(Platforms, nil)...)
+}
+
 // keys derives every key of the catalog of declared in this checkout.
 func keys(t *testing.T, ctx context.Context, declared framework.Declarations) explain.Set {
 	t.Helper()
@@ -220,7 +225,7 @@ func keys(t *testing.T, ctx context.Context, declared framework.Declarations) ex
 	if err != nil {
 		t.Fatal(err)
 	}
-	derived, err := plan.Keys(ctx, workspace, From(graph, framework.Release), plan.EveryOutputFollowsItsKey)
+	derived, err := plan.Keys(ctx, workspace, withRelease(From(graph, framework.Release)), plan.EveryOutputFollowsItsKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -297,7 +302,7 @@ func TestCatalogKeys(t *testing.T) {
 		}
 		edited := sdkConfiguration
 		edited.PackageOptimization = nil
-		after, err := plan.Keys(ctx, workspace, fromConfigurations(Graph(), framework.Release, edited), plan.EveryOutputFollowsItsKey)
+		after, err := plan.Keys(ctx, workspace, withRelease(fromConfigurations(Graph(), framework.Release, edited)), plan.EveryOutputFollowsItsKey)
 		if err != nil {
 			t.Fatal(err)
 		}

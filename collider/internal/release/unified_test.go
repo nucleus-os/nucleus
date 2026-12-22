@@ -82,7 +82,7 @@ func platformPackage(t *testing.T, platform sdk.Platform, owner string, sources,
 
 // unify runs the unified assembly over package archives and returns the
 // unpacked release, or the assembly's failure.
-func unify(t *testing.T, packages map[string]string, order []string, site string) (string, error) {
+func unify(t *testing.T, packages map[string]string, order []string, site string, without ...Omission) (string, error) {
 	t.Helper()
 	dir := t.TempDir()
 	env := &task.Env{Fetch: func(_ context.Context, producer, slot string) (string, error) {
@@ -94,7 +94,7 @@ func unify(t *testing.T, packages map[string]string, order []string, site string
 		}
 		return packages[producer], nil
 	}}
-	produced, err := Unified("sdk.release", order, "sdk.docs").Run(t.Context(), env, filepath.Join(dir, "work"))
+	produced, err := Unified("sdk.release", order, "sdk.docs", without).Run(t.Context(), env, filepath.Join(dir, "work"))
 	if err != nil {
 		return "", err
 	}
@@ -320,4 +320,26 @@ func TestAVersionIsExactlyThePackagesEachPlatformAssembles(t *testing.T) {
 		write(filepath.Join(root, "package/Package.swift"), manifest)
 	})), order, site, "its manifest is not one platform's section")
 	refused("missing documentation", packages, order, "", "sdk.docs has no product")
+
+	// A release that leaves a platform out says so and why, and carries
+	// nothing of it.
+	omission := Omission{Platform: "macOS", Reason: "no machine was available"}
+	fewer := slices.DeleteFunc(slices.Clone(order), func(name string) bool { return name == "sdk.package.macos" })
+	without, err := unify(t, packages, fewer, site, omission)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var partial Record
+	if err := json.Unmarshal([]byte(read(without, RecordFile)), &partial); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(partial.Without, []Omission{omission}) || slices.ContainsFunc(partial.Assets, func(asset Asset) bool { return asset.Platform == "macOS" }) {
+		t.Errorf("the release without macOS records %+v", partial)
+	}
+	if strings.Contains(read(without, "package/Package.swift"), sdk.MacOS.Asset()) {
+		t.Error("the release without macOS downloads its binary")
+	}
+	if _, err := unify(t, packages, order, site, omission); err == nil || !strings.Contains(err.Error(), "the release leaves macOS out") {
+		t.Errorf("a release carries the platform it leaves out: %v", err)
+	}
 }

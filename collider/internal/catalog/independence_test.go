@@ -13,7 +13,7 @@ import (
 // products but preserves interfaces and binary modules. An interface edit
 // exercises the wider invalidation bound.
 func checkIndependentEdits(t *testing.T, baseline explain.Set) {
-	tasks := Tasks(framework.Release)
+	tasks := withRelease(Tasks(framework.Release))
 	const linux = ".linux-x86_64"
 	const mac = ".macos-arm64"
 	const android = "android.host"

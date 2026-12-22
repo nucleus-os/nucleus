@@ -129,9 +129,9 @@ under its own identity, which no reader accepts.
 
 A [delivery](#delivery) is `deliver.yml` dispatched on the same ref. Its
 job that reads a version back signs under that workflow's identity, and
-readers accept it for a publication and a promotion alone.
+readers accept it for a promotion alone.
 It grants no product and no qualification, so a delivery can only hand on
-what verification recorded. `ci.yml` signed both kinds of record
+what verification recorded. `ci.yml` signed promotions
 before deliveries had a workflow of their own, and they stay valid. The
 publisher job holds the SDK repository's credential and no store or
 signing credential. The one job that may write to this repository tags the
@@ -228,8 +228,8 @@ the release for every platform once.
   disagree on a task's inputs fail at that task with both keys. A protected
   job publishes what it executes.
 - `reproduce-linux-x86_64` and `reproduce-macos-arm64` gate what protected
-  main releases. The catalog declares what is released: `sdk.release` and
-  the platform packages it joins. `plan` names the roles
+  main releases. The catalog declares what is released: each platform's
+  package. `plan` names the roles
   with something to repeat: what the run builds of what those
   read, and what it reuses while the store holds no
   [reproduction record](collider-architecture.md#product-store) of that
@@ -322,11 +322,27 @@ passed. Only `main` is released. To try a branch in an application, replace
 the package with a local export through `swift package edit`.
 
 A delivery holds no state. `collider ci undelivered` walks back from the
-tip of `main` to the newest revision that qualified and reads from the
-signed records whether its package has a version. A delivery that failed or
+tip of `main` to the newest revision that qualified every platform's
+package and reads from the signed records whether the newest version
+exposes those packages. A delivery that failed or
 stopped is therefore completed by starting another, and one that finds
 nothing missing ends there. An older revision is never delivered once a
-newer one qualified.
+newer one qualified. The run's summary names a newer revision that lacks
+some platforms and how each stands there.
+
+A platform that had no machine need not hold back the others:
+
+```sh
+gh workflow run deliver.yml --ref main -f without=macos -f reason="GitHub had no Mac"
+```
+
+The version then carries every other platform of the newest revision that
+qualified them, and its release record names the platform and the reason.
+Leaving one out is always this explicit, and only for a platform every
+attempt left `untested`. A delivery refuses to leave out one that qualified,
+one whose checks failed in any attempt, one the records say nothing of, and
+Linux. When the platform qualifies later, the next delivery publishes a
+version that adds it, from the same revision or a newer one.
 
 Deliveries take turns in one concurrency group, and no push cancels one.
 One runs to its end, and
@@ -336,23 +352,27 @@ keep a version from going back to an earlier tree. The publisher therefore
 refuses a rerun of its run, whose selection may be older than what has been
 delivered since: retry with the same command.
 
-- `select` runs `collider ci undelivered` and fetches the package under the
-  key its qualification holds, requiring the digest the qualification names.
-  It plans nothing and builds nothing. Every later job is skipped when the
-  store records the package as published.
-- `candidate (RUNNER)` resolves the selected SDK package
-  in a fresh external application on each role before anything of the
+- `select` runs `collider ci undelivered`. It plans nothing and builds
+  nothing. Every later job is skipped when the newest version exposes the
+  packages.
+- `assemble` runs `collider ci assemble` at the selected revision. It takes
+  each platform's package from the store, requiring the key and the digest
+  its qualification names, renders their documentation and joins them into
+  `sdk.release`. It builds nothing of a platform.
+- `candidate (RUNNER)` resolves the joined package
+  in a fresh external application on each carried platform's role before
+  anything of the
   [version](../distribution/swift-sdk-distribution.md#publication-contract)
   is public. The release's package stands in
   for the public repository through a SwiftPM mirror, and each binary is the
   release's own, placed where SwiftPM keeps what it downloaded and checked
   against the manifest. The application builds and runs.
-  A failure on either role publishes no version. This is the version's only build. The Linux
+  A failure on any role publishes no version. This is the version's only build. The Linux
   candidate also runs `collider ci changes`, which compares the release's
   interfaces for every platform with those of the newest public version and
   lists the commits since it.
 - `publish-sdk` waits for every candidate and advances the version from the
-  archive the qualification names: the
+  archive `assemble` named by its digest: the
   minor when the comparison found a break and the patch when it found none.
   The version's one GitHub release carries every platform's downloads, with
   the comparison as its notes. A
@@ -364,8 +384,8 @@ delivered since: retry with the same command.
   which downloads the binaries its manifest names for Linux, and must pin
   the publisher's commit. For Android it also installs the public ZIP
   using the descriptor from that commit. The job then records the
-  [promotion](#release-qualification) and the release's publication in the
-  store, which completes the release.
+  [promotion](#release-qualification) in the store, which completes the
+  release.
 - `tag` puts `sdk-VERSION` on the revision in this repository once all of
   that has passed, so a tag always names a version that shipped. It may be
   rerun alone.
@@ -395,8 +415,7 @@ the targets it verifies or delivers, or shared when it serves every target
 alike, as a source generator does. Its role still names the machine that
 executes it. The Linux role hosts `linux-x86_64`, `android-arm64` and
 `wasm32-unknown-wasip1`. The macOS role hosts `macos-arm64`. A task for
-several targets needs each of them: `sdk.release` is for every platform's
-target, and the documentation it carries for the desktop targets. Build
+several targets needs each of them. Build
 groups only partition jobs.
 
 [`collider/hosted-availability.json`](../../collider/hosted-availability.json)
@@ -480,16 +499,15 @@ entry resumes the role.
 ### Release qualification
 
 A release is qualified on evidence for exactly what it requires.
-The SDK has one release, `sdk.release`. It joins the package of every
-platform in the catalog's [platform list](../../collider/internal/catalog/platforms.go)
-with the documentation site, and has one signed qualification and digest.
-Each platform's package qualifies too, on its own checks and with its own
+The releases are the packages of the platforms in the catalog's
+[platform list](../../collider/internal/catalog/platforms.go).
+Each qualifies on its own checks and with its own
 signed record, whatever becomes of another platform. A later attempt at the
 revision adds the records of the platforms it completes and moves none that
-stands.
-Delivery selects the newest revision qualified for exactly those platforms.
-A qualification from before the list last changed is passed over, because
-its package lacks a platform or holds one the SDK no longer has. The
+stands. No hosted job of a push reads two platforms' packages, so none waits
+for another platform's machine.
+A [delivery](#delivery) selects the newest revision qualified for every
+platform, less those it is told to leave out, and joins their packages. The
 candidate jobs run once per host. Linux also installs what the Nucleus CLI
 downloads: it installs the Android ZIP and builds Counter for Web against
 the candidate SwiftPM pin. It verifies each public download against the
@@ -511,23 +529,21 @@ SwiftPM or the CLI installs a platform:
   which binds the download to the commit SwiftPM selects. It has no
   manifest. The job that builds the download also makes the package.
 
-The unified release assembly and its reproduction have their own Linux
-runner jobs. A platform build or reproduction can finish and publish its
-products without waiting for the other platforms. The assembly job waits
-for all of its required products, and release qualification still requires
-all the platform checks and reproduction records.
-
-`sdk.release` reads those packages and the documentation, and nothing
-else of the SDK. It joins each package's manifest section into one manifest,
+A delivery's `sdk.release` reads those packages and the documentation, and
+nothing else of the SDK. `sdk.docs` renders that from the symbols in the
+same packages. It joins each package's manifest section into one manifest,
 takes the union of their trees and keeps every binary as the package holds
 it. The assembly fails when neither a package's manifest nor a descriptor
 declares a download its record names, when a manifest downloads from
 anywhere but the version's own release, when an asset
 differs from its recorded checksum, when two
-packages disagree on a shared file or declare the same platform, or when
+packages disagree on a shared file or declare the same platform, when a
+package is for a platform the release leaves out, or when
 the documentation is absent. The version therefore carries exactly the
-bytes each role tested, and its qualification names each package's digest
-among its inputs. Changing one platform's packaging leaves the other
+bytes each role tested, and its promotion names each package's digest
+and qualification. A failure of the join or of the documentation shows when
+a delivery starts, before anything is public, and not in the push's run.
+Changing one platform's packaging leaves the other
 platforms' packages reusable.
 
 `collider ci jobs` gives each release the closed list of what it requires,
@@ -550,8 +566,7 @@ shared check, or an input for another target, is outstanding only when the
 store lacks its product and the run does not produce it: a product
 protected main published under the key this revision derives was verified
 for exactly these inputs, whichever role has since been suspended. A
-suspension of any platform's target or its role holds `sdk.release`.
-Suspending `wasm32-unknown-wasip1`, which is no SDK platform, does not.
+suspension of a platform's target or its role holds that platform's package.
 
 A release qualifies when every gate succeeded in this attempt, the store
 holds a product under this revision's key for every check, and it holds a
@@ -586,26 +601,19 @@ and every reader accepts only protected main's proof of it: a pull
 request's evidence qualifies nothing. `collider ci qualified RELEASE REVISION`
 reads and verifies one, and fails when the store holds none.
 
-A qualified release becomes
+The packages qualified at one revision become
 [one version](../distribution/swift-sdk-distribution.md#publication-contract).
-The publisher receives the package the store holds under the digest the
-qualification names. Two more signed records bind the public version to
-what the store retains, and `collider ci published` writes both only after
-reading the version back from the public repository:
-
-- The **promotion** is named by the version alone and holds the version, the
-  commit it resolves to, the release digest and the qualification. It exists
-  once: a version found at another commit than its promotion names fails. It
-  is the root a version is followed from, to the release, the source
-  revision, the qualification and every product and reproduction that names.
-- The **publication** holds the same facts, named by the release digest and
-  not by a revision, so a later revision that assembles the same bytes finds
-  it and publishes nothing. It is written after the promotion, so a job that
-  stops between the two leaves the delivery incomplete and the next writes
-  what is missing.
-
-`collider ci publication REVISION` reads a revision's qualification and
-the publication of its package, and fails while one is missing.
+One more signed record, its **promotion**, binds the public version to
+what the store retains. `collider ci published` writes it only after
+reading the version back from the public repository. It is named by the
+version alone and holds the version, the commit it resolves to, the digest
+of the joined release, each platform's package with its digest and
+qualification, and the platforms left out with the reason. It exists once: a
+version found at another commit than its promotion names fails. It is the
+root a version is followed from, to the source revision, the qualifications
+and every product and reproduction those name. A delivery compares the
+newest version's promotion with the packages it selects, so a later revision
+that qualifies the same ones publishes nothing.
 
 `collider ci versions` lists every public version with its commit and the
 promotion recorded behind it, and fails when a promotion names another

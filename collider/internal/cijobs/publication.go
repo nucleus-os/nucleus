@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"regexp"
 	"strconv"
+
+	"github.com/nucleus-os/nucleus/collider/internal/release"
 )
 
 // A Version is a public version of the SDK, 0.Minor.Patch. The minor
@@ -59,19 +61,21 @@ func (q Qualification) PackageKey() string {
 	return ""
 }
 
-// A Publication binds a version to what protected main retains for it: the
-// package digest the version exposes, the commit the public repository
-// resolves it to, and the qualification the package was published under,
-// which names each platform's package and everything else it was made from.
-// The revision and attempt are the first to publish these bytes; a later
-// revision that assembles the same package qualifies anew and shares the
-// publication.
+// A Publication binds a version to what protected main retains for it: each
+// platform's package the version carries, with the qualification it was
+// published under, which names everything it was made from, and the commit
+// the public repository resolves the version to. The revision and attempt
+// are the first to publish these packages; a later revision that qualifies
+// the same ones has nothing to publish.
 type Publication struct {
 	Release string `json:"release"`
-	// Package is the digest of the release's package, as its qualification
-	// records the output.
-	Package    string `json:"package"`
-	Repository string `json:"repository"`
+	// Package is the digest of the archive the packages were joined in.
+	Package string `json:"package"`
+	// Packages are what the version carries, and Without what it leaves
+	// out. A version through 0.0.2 records neither.
+	Packages   []Package          `json:"packages,omitempty"`
+	Without    []release.Omission `json:"without,omitempty"`
+	Repository string             `json:"repository"`
 	// Tag is the version.
 	Tag string `json:"tag"`
 	// Commit is what the public repository resolved Tag to when the record
@@ -80,7 +84,7 @@ type Publication struct {
 	Revision string `json:"revision"`
 	Run      int64  `json:"run"`
 	Attempt  int    `json:"attempt"`
-	// Qualification is the digest of the record that qualified the release
-	// at Revision.
-	Qualification string `json:"qualification"`
+	// Qualification is the digest of the record that qualified the joined
+	// release at Revision, which a version through 0.0.2 has.
+	Qualification string `json:"qualification,omitempty"`
 }

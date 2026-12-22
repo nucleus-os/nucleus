@@ -556,7 +556,7 @@ application selects one at launch:
   describes: one XCFramework holding Nucleus and Skia, for the dynamic
   Swift runtime.
 - `sdk.slice.windows` builds it, and
-  `sdk.release` joins the qualified slices. The rule that one
+  a delivery's `sdk.release` joins the qualified packages. The rule that one
   path holds the same bytes in every slice is unchanged.
 - `sdk.consumer.windows-x86_64` builds and runs the consumer fixture against
   the Windows slice alone, and `sdk.release-check.windows-x86_64` checks that

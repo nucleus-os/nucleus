@@ -453,6 +453,19 @@ def load_record(bundle):
     return record
 
 
+def require_platforms(repository, record, latest):
+    """Refuses to drop a platform `latest` has, unless the record says it is left out and why."""
+    entries = repository.git("ls-tree", "--name-only", latest, capture=True).splitlines()
+    manifest = repository.git("show", f"{latest}:Package.swift", capture=True)
+    held = {match.group(1) for match in map(DESCRIPTOR.match, entries) if match}
+    held |= set(re.findall(rf"/releases/download/{re.escape(latest)}/Nucleus([A-Za-z]+)\.", manifest))
+    # A file name spells macOS as a type does.
+    told = {asset["platform"].lower() for asset in record["assets"]}
+    told |= {omission["platform"].lower() for omission in record.get("without", [])}
+    if dropped := sorted(platform for platform in held if platform.lower() not in told):
+        raise SystemExit(f"this release drops {', '.join(dropped)}, which the latest SDK includes, and does not say why")
+
+
 def require_digest(options):
     """Requires the archive to be the bytes `--digest` names."""
     named = ARCHIVE_DIGEST.fullmatch(options.digest or "")
@@ -488,10 +501,7 @@ def publish_version(options, token):
         package, placeholder = bundle / "package", record["versionPlaceholder"]
         latest = latest_version(tags)
         if latest:
-            for entry in repository.git("ls-tree", "--name-only", latest, capture=True).splitlines():
-                platform = DESCRIPTOR.match(entry)
-                if platform and not (package / entry).is_file():
-                    raise SystemExit(f"the latest SDK includes {platform.group(1)}, and this release leaves it out")
+            require_platforms(repository, record, latest)
             repository.replace_tree(package, placeholder, latest)
         if latest and repository.tree_equals(latest):
             # The latest version already exposes this tree: an earlier
@@ -532,7 +542,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("bundle", type=Path, help="the sdk.release archive Collider exported")
     parser.add_argument("--revision", required=True, help="the monorepo revision the archive came from")
-    parser.add_argument("--digest", required=True, help="the digest the archive must have, as its qualification records it")
+    parser.add_argument("--digest", required=True, help="the digest the archive must have, as collider ci assemble printed it")
     parser.add_argument("--changes", type=Path, required=True, help="what collider ci changes printed of the release, which numbers and describes its version")
     parser.add_argument("--remote", default=None, help="SDK repository URL (defaults to release.json's)")
     parser.add_argument("--skip-releases", action="store_true", help="push git state only (tests)")

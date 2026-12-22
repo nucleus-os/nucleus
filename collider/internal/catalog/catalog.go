@@ -19,7 +19,6 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/cef"
 	"github.com/nucleus-os/nucleus/collider/internal/cxxinterop"
 	"github.com/nucleus-os/nucleus/collider/internal/devruntime"
-	"github.com/nucleus-os/nucleus/collider/internal/docc"
 	"github.com/nucleus-os/nucleus/collider/internal/dxil"
 	"github.com/nucleus-os/nucleus/collider/internal/fixture"
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
@@ -101,6 +100,9 @@ func Tasks(test framework.Configuration) []task.Task { return From(Graph(), test
 func Local(test framework.Configuration, patterns []string) []task.Task {
 	graph := Graph()
 	tasks := From(graph, test)
+	if test.Name == framework.Release.Name {
+		tasks = append(tasks, Assembly(Platforms, nil)...)
+	}
 	local := append(windispatch.Tasks(), swifttesting.Task())
 	// The cross-build makes Windows programs; Windows test suites build on
 	// the role's own runner, where Swift Testing is.
@@ -484,16 +486,9 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 		tasks = append(tasks, websdk.Task(websdk.Name), webport.Task(), webruntime.Task(),
 			webkitbindings.Task(), webskia.Task(), webcompiler.Task(),
 			web.Task(webframework.Frameworks), web.Task(webframework.Host),
-			webrender.Task(web), webapp.Task(web), webgpuview.Task(), webapp.Package(packageOf(WebTarget)),
-			docc.Site("sdk.docs", []string{packageOf(LinuxTarget), packageOf(MacOSTarget), packageOf(WindowsTarget)}), release.Unified(SDKRelease, packages(), "sdk.docs"))
+			webrender.Task(web), webapp.Task(web), webgpuview.Task(), webapp.Package(packageOf(WebTarget)))
 	}
 	for index := range tasks {
-		// The unified release consumes products of every platform. Keep
-		// that wait off the platform producers' jobs.
-		if tasks[index].Name == SDKRelease {
-			tasks[index].Role = role.Linux
-			tasks[index].Group = release.AssemblyGroup
-		}
 		if group, ok := groups[tasks[index].Name]; ok {
 			tasks[index].Group = group
 		}

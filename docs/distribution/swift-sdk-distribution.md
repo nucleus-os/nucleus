@@ -119,18 +119,26 @@ files and lines in a crash report of the stripped program.
 
 ## Publication contract
 
-One version covers every platform, and exactly one GitHub release carries
-it. Protected main
-[qualifies](../collider/ci-architecture.md#release-qualification) the SDK at
-each revision where every platform passes. Someone decides when one becomes a
+Exactly one GitHub release carries a version, and all its platforms come
+from one revision. Protected main
+[qualifies](../collider/ci-architecture.md#release-qualification) each
+platform's package on its own. Someone decides when a revision becomes a
 version and [starts its delivery](../collider/ci-architecture.md#delivery).
-No platform is published ahead of another, and there are no pre-releases.
+There are no pre-releases.
+
+A version covers every platform unless its delivery is told to leave one
+out, which is for a platform no machine was there to test. Its release
+record names the platform and why. A published version never changes, so a
+later version adds the platform, which may be the same revision with that
+platform's package joined. Linux is in every version, because the CLI
+installs the Android and Web SDKs there and the documentation is rendered
+there.
 
 Starting with [0.0.2](https://github.com/nucleus-os/nucleus-sdk/releases/tag/0.0.2),
-each version requires Linux x86_64, macOS arm64, [Android arm64](android-sdk-and-samples-plan.md)
-and [Web](#web-distribution). The next release also requires Windows x86_64
-with Vulkan and Direct3D 12 through Dawn. A suspended or failed target leaves the
-last version in place. One SwiftPM selection pins every download.
+the platforms are Linux x86_64, macOS arm64, [Android arm64](android-sdk-and-samples-plan.md)
+and [Web](#web-distribution). The next release adds Windows x86_64
+with Vulkan and Direct3D 12 through Dawn. A platform whose checks fail holds
+back every version of that revision. One SwiftPM selection pins every download.
 
 Android host qualification covers two in-tree applications. The
 [external build gate](android-sdk-and-samples-plan.md#phase-2--prove-an-isolated-android-sdk-build)
@@ -161,19 +169,21 @@ holds both outputs. The Android ZIP has no
 SwiftPM binary target. The publisher checks the SDK descriptor against
 the asset checksum and the inner manifest, then uploads and verifies the
 ZIP like every other download. Once the latest public tag
-carries a platform's descriptor, publication refuses a package that drops it.
+carries a platform, publication refuses a release that drops it without
+naming it as left out.
 
 - The release is `sdk.release`: each platform's tested package joined
   under one manifest, with the documentation. Collider assembles it from
   the package archives alone. Each platform's manifest section, tree
   and binaries are the ones its package holds, a download a package's
   record does not name fails the assembly, and so does a missing
-  documentation site.
+  documentation site. A delivery assembles it from the qualified packages.
 - Before anything is public, a fresh external application on Ubuntu and
   on macOS resolves the candidate package, with the release's own binaries
   in SwiftPM's download cache, builds and runs. SwiftPM checks each against
   the checksum its manifest names. The macOS job uses the product build's
-  declared Xcode. A candidate that fails on either publishes nothing, and
+  declared Xcode, and runs when the version carries macOS. A candidate that
+  fails on either publishes nothing, and
   this is the version's only build: nothing builds it again once it is
   public.
 - The tree is pushed to `nucleus-os/nucleus-sdk` as one commit on `main`
@@ -232,7 +242,7 @@ carries a platform's descriptor, publication refuses a package that drops it.
   `security/fingerprints` directory and resolve again. This is no
   procedure: a version still never moves.
 - Only a delivery publishes, and only the newest revision of `main` that
-  qualified. Deliveries take turns and no push cancels one, so a version
+  qualified every platform the version carries. Deliveries take turns and no push cancels one, so a version
   never goes back to an earlier tree. Dispatch the delivery workflow again
   to retry a failed publication: it reads from the records what is missing,
   and the publisher refuses a rerun of an old run. Publication runs in a job
@@ -241,7 +251,7 @@ carries a platform's descriptor, publication refuses a package that drops it.
   `nucleus-os/nucleus-sdk` with contents write, whose token is minted per run
   from a private key available only through the main-only `nucleus-sdk`
   environment. The job receives the release as a run artifact, checked
-  against the digest its qualification names, rather than building it. It
+  against the digest its assembly printed, rather than building it. It
   does not depend on the Linux package release authority, version
   reservation, or signing identities, so the engine never waits on Linux
   product delivery.
@@ -251,9 +261,10 @@ carries a platform's descriptor, publication refuses a package that drops it.
   against their checksums, and its lockfile must hold the version at the
   publisher's commit. Nothing is built.
 - Protected main then records the promotion in the product store: the
-  version and its commit, the release digest and its qualification. The
+  version and its commit, the release digest, each platform's package with
+  its qualification, and what the version leaves out. The
   record is named by the version and written
-  once, and the release's publication after it completes the release.
+  once, and completes the release.
   `collider ci versions` lists every public version beside its promotion
   and fails when the two name different commits. Last, the monorepo revision
   receives the tag `sdk-<version>`.
