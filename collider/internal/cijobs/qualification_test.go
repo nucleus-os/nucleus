@@ -57,9 +57,18 @@ func TestAReleaseQualifiesOnItsOwnEvidenceWhileAnotherTargetFails(t *testing.T) 
 		if err != nil {
 			t.Fatal(err)
 		}
+		proven := map[string]bool{}
+		for _, name := range hits {
+			found, _ := evidence(name)
+			proven[name] = found.Reproduction != ""
+		}
+		work, err := selection.Work(names, proven)
+		if err != nil {
+			t.Fatal(err)
+		}
 		verdicts := map[string]Verdict{}
 		for _, release := range releases {
-			verdicts[release.Name] = Qualify(release, evidence, jobs)
+			verdicts[release.Name] = Qualify(release, evidence, jobs, work)
 		}
 		return verdicts
 	}
@@ -129,6 +138,48 @@ func TestAReleaseQualifiesOnItsOwnEvidenceWhileAnotherTargetFails(t *testing.T) 
 	if len(failed["package.macos"].Missing) != 5 {
 		t.Errorf("the Mac package misses %q", failed["package.macos"].Missing)
 	}
+	stands := func(verdicts map[string]Verdict, linux, macOS, release string) {
+		t.Helper()
+		for name, want := range map[string]string{"package.linux": linux, "package.macos": macOS, "release": release} {
+			if got := verdicts[name].Standing; got != want {
+				t.Errorf("%s is %s, want %s: %q", name, got, want, verdicts[name].Missing)
+			}
+		}
+	}
+	stands(failed, StandingQualified, StandingFailed, StandingFailed)
+
+	// With no machine for the Mac's jobs nothing was shown against it. What
+	// read its products could not be tried, whichever job was to build it.
+	unavailable := func(jobs ...string) []cirun.Conclusion {
+		ended := slices.Clone(green)
+		for index := range ended {
+			if slices.Contains(jobs, ended[index].Name) {
+				ended[index].Result = cirun.Unstarted
+			}
+		}
+		return ended
+	}
+	absent := judge(everything, evidenceExcept(macOnly...), unavailable("macos-arm64", "collider (xcode-27)"))
+	stands(absent, StandingQualified, StandingUntested, StandingUntested)
+	missing(absent["package.macos"], "gate collider (xcode-27) had no machine")
+	// A failure stands however much else had no machine.
+	collided := unavailable("macos-arm64")
+	collided[3].Result = "failure"
+	stands(judge(everything, evidenceExcept(macOnly...), collided), StandingQualified, StandingFailed, StandingFailed)
+	stands(judge(everything, evidenceExcept(append([]string{"tests.linux"}, macOnly...)...), unavailable("macos-arm64")),
+		StandingFailed, StandingUntested, StandingFailed)
+	// The products can be there and only their repetition lack a machine.
+	halved := func(name string) (Evidence, bool) {
+		evidence, found := evidenceExcept()(name)
+		if name == "slice.macos" {
+			evidence.Reproduction = ""
+		}
+		return evidence, found
+	}
+	stands(judge(everything, halved, append(slices.Clone(green), cirun.Conclusion{Name: "reproduce-macos-arm64", Result: cirun.Unstarted})),
+		StandingQualified, StandingUntested, StandingUntested)
+	stands(judge(everything, halved, append(slices.Clone(green), cirun.Conclusion{Name: "reproduce-macos-arm64", Result: "failure"})),
+		StandingQualified, StandingFailed, StandingFailed)
 
 	// A required check that failed has no product, and blocks what requires
 	// it and nothing else.
@@ -167,6 +218,7 @@ func TestAReleaseQualifiesOnItsOwnEvidenceWhileAnotherTargetFails(t *testing.T) 
 	if paused["package.linux"].Qualification == nil {
 		t.Fatalf("the Linux package is blocked by a suspended Mac: %v", paused["package.linux"].Missing)
 	}
+	stands(paused, StandingQualified, StandingHeld, StandingHeld)
 	for _, name := range []string{"package.macos", "release"} {
 		if verdict := paused[name]; verdict.Qualification != nil || len(verdict.Missing) != 1 ||
 			verdict.Missing[0] != "held: the macos-arm64 role is suspended: a reason" {
@@ -177,12 +229,13 @@ func TestAReleaseQualifiesOnItsOwnEvidenceWhileAnotherTargetFails(t *testing.T) 
 	var report strings.Builder
 	recorded := failed["package.linux"]
 	recorded.Record = "sha256:recorded"
-	ReportVerdicts(&report, strings.Repeat("b", 40), []Verdict{recorded, failed["package.macos"]})
+	ReportVerdicts(&report, strings.Repeat("b", 40), []Verdict{recorded, failed["package.macos"], absent["release"]})
 	for _, want := range []string{
 		"## Release qualification at bbbbbbbbbbbb\n",
 		"- **package.linux** (linux-x86_64): qualified, recorded as sha256:recorded. 5 inputs reproduced, 2 other checks, 3 gates.\n",
 		"- **package.macos** (macos-arm64): not qualified. 5 requirements lack evidence.\n",
 		"  - gate collider (xcode-27) ended as failure\n",
+		"): untested, for want of a machine. ",
 	} {
 		if !strings.Contains(report.String(), want) {
 			t.Errorf("the report lacks %q:\n%s", want, report.String())

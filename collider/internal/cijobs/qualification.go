@@ -48,11 +48,26 @@ type Gates struct {
 	Jobs    []cirun.Conclusion `json:"jobs"`
 }
 
+// How an attempt leaves a release.
+const (
+	// StandingQualified: it met every requirement.
+	StandingQualified = "qualified"
+	// StandingFailed: a job that ran left a requirement without evidence.
+	StandingFailed = "failed"
+	// StandingUntested: everything it lacks was the work of jobs no machine
+	// ever took, so the attempt shows nothing against it.
+	StandingUntested = "untested"
+	// StandingHeld: the plan left some of its requirements out of the run.
+	StandingHeld = "held"
+)
+
 // A Verdict is what an attempt shows for one release: its qualification, or
 // each requirement it could not show.
 type Verdict struct {
 	Release string   `json:"release"`
 	Targets []string `json:"targets"`
+	// Standing is how the attempt leaves the release.
+	Standing string `json:"standing"`
 	// Missing names each requirement without evidence. A release with none
 	// qualifies.
 	Missing []string `json:"missing"`
@@ -69,21 +84,54 @@ type Verdict struct {
 // Every other requirement is judged on its own, so the verdict names all
 // that is missing: a gate that did not succeed, a required task without a
 // product, which a failed or cancelled job leaves, and an input without a
-// reproduction.
-func Qualify(release Release, stored func(task string) (Evidence, bool), jobs []cirun.Conclusion) Verdict {
-	verdict := Verdict{Release: release.Name, Targets: release.Targets, Missing: []string{}}
+// reproduction. work says whose each of these was: a release that lacks only
+// what jobs without a machine would have shown is untested, and any other
+// has failed.
+func Qualify(release Release, stored func(task string) (Evidence, bool), jobs []cirun.Conclusion, work Work) Verdict {
+	verdict := Verdict{Release: release.Name, Targets: release.Targets, Standing: StandingQualified, Missing: []string{}}
 	if release.Held != "" {
+		verdict.Standing = StandingHeld
 		verdict.Missing = append(verdict.Missing, "held: "+release.Held)
 		return verdict
+	}
+	unstarted := func(name string) bool {
+		return slices.Contains(jobs, cirun.Conclusion{Name: name, Result: cirun.Unstarted})
+	}
+	// A task whose inputs have no product could not be tried, so what became
+	// of those decides.
+	var untried func(name string) bool
+	untried = func(name string) bool {
+		waited := false
+		for _, need := range work.needs[name] {
+			if _, found := stored(need); found || work.builds[need] == "" {
+				continue
+			}
+			if !untried(need) {
+				return false
+			}
+			waited = true
+		}
+		return waited || unstarted(work.builds[name])
+	}
+	lacks := func(untested bool, requirement string, arguments ...any) {
+		verdict.Missing = append(verdict.Missing, fmt.Sprintf(requirement, arguments...))
+		switch {
+		case !untested:
+			verdict.Standing = StandingFailed
+		case verdict.Standing == StandingQualified:
+			verdict.Standing = StandingUntested
+		}
 	}
 	qualification := Qualification{Release: release.Name, Targets: release.Targets, Inputs: []Evidence{}, Checks: []Evidence{}, Attempt: Gates{Jobs: []cirun.Conclusion{}}}
 	for _, gate := range release.Gates {
 		at := slices.IndexFunc(jobs, func(job cirun.Conclusion) bool { return job.Name == gate })
 		switch {
 		case at < 0:
-			verdict.Missing = append(verdict.Missing, fmt.Sprintf("gate %s did not run", gate))
+			lacks(false, "gate %s did not run", gate)
+		case unstarted(gate):
+			lacks(true, "gate %s had no machine", gate)
 		case jobs[at].Result != "success":
-			verdict.Missing = append(verdict.Missing, fmt.Sprintf("gate %s ended as %s", gate, jobs[at].Result))
+			lacks(false, "gate %s ended as %s", gate, jobs[at].Result)
 		default:
 			qualification.Attempt.Jobs = append(qualification.Attempt.Jobs, jobs[at])
 		}
@@ -93,9 +141,9 @@ func Qualify(release Release, stored func(task string) (Evidence, bool), jobs []
 		input := slices.Contains(release.Inputs, name)
 		switch {
 		case !found || evidence.Key == "" || evidence.Product == "":
-			verdict.Missing = append(verdict.Missing, fmt.Sprintf("%s has no product under the key this revision derives", name))
+			lacks(untried(name), "%s has no product under the key this revision derives", name)
 		case input && evidence.Reproduction == "":
-			verdict.Missing = append(verdict.Missing, fmt.Sprintf("%s has no record of its reproduction", name))
+			lacks(unstarted(work.repeats[name]), "%s has no record of its reproduction", name)
 		case input:
 			qualification.Inputs = append(qualification.Inputs, evidence)
 		default:
@@ -129,7 +177,11 @@ func ReportVerdicts(w io.Writer, revision string, verdicts []Verdict) {
 				len(verdict.Qualification.Inputs), len(verdict.Qualification.Checks), len(verdict.Qualification.Attempt.Jobs))
 			continue
 		}
-		fmt.Fprintf(w, "- **%s** (%s): not qualified. %d requirements lack evidence.\n", verdict.Release, targets, len(verdict.Missing))
+		state := "not qualified"
+		if verdict.Standing == StandingUntested {
+			state = "untested, for want of a machine"
+		}
+		fmt.Fprintf(w, "- **%s** (%s): %s. %d requirements lack evidence.\n", verdict.Release, targets, state, len(verdict.Missing))
 		for index, missing := range verdict.Missing {
 			if index == shown {
 				fmt.Fprintf(w, "  - and %d more\n", len(verdict.Missing)-shown)

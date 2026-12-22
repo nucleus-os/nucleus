@@ -499,9 +499,6 @@ func TestEachSuspensionOfTheCatalogKeepsTheOtherTargetsChecks(t *testing.T) {
 				}
 			}
 		}
-		// The SDK is for every platform, so its release waits on each one's
-		// target and role, however warm the store is.
-		held := trial.entry.Role != "" || slices.Contains(catalog.SDKTargets(), name)
 		releases, err := selection.Releases(catalog.Releases)
 		if err != nil {
 			t.Fatal(err)
@@ -513,9 +510,15 @@ func TestEachSuspensionOfTheCatalogKeepsTheOtherTargetsChecks(t *testing.T) {
 		}
 		reproduced := false
 		for index, release := range releases {
-			if !slices.Contains(release.Checks, "test.android-standalone.linux-x86_64") {
-				t.Errorf("%s does not require the Android consumer", release.Name)
+			if slices.Contains(release.Checks, "test.android-standalone.linux-x86_64") != slices.Contains(release.Targets, catalog.AndroidTarget) {
+				t.Errorf("%s for %v requires the wrong checks of Android", release.Name, release.Targets)
 			}
+			// A platform's package waits on its own target and role and on
+			// the Linux role, where the revision itself is checked, and the
+			// SDK's release on every platform's, however warm the store is.
+			held := trial.entry.Role == role.Linux || slices.ContainsFunc(release.Targets, func(target string) bool {
+				return target == trial.entry.Target || catalog.Hosts[target] == trial.entry.Role
+			})
 			if (release.Held != "") != held {
 				t.Errorf("suspending %s: on a cold store %s is held for %q", name, release.Name, release.Held)
 			}
@@ -524,8 +527,8 @@ func TestEachSuspensionOfTheCatalogKeepsTheOtherTargetsChecks(t *testing.T) {
 			}
 			reproduced = reproduced || roots[release.Name].State == Selected
 		}
-		if len(releases) != 1 || releases[0].Name != catalog.SDKRelease {
-			t.Errorf("suspending %s: expected the SDK's qualification alone", name)
+		if len(releases) != len(catalog.Platforms)+1 {
+			t.Errorf("suspending %s: %d releases are judged, want each platform's package and the SDK", name, len(releases))
 		}
 		// A run repeats what its selected releases read, and nothing of a
 		// release it leaves out.

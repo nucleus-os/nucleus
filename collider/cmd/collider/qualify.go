@@ -40,7 +40,9 @@ func qualifyCommand() *cobra.Command {
 			"succeeded in this attempt, every required task must have a product in the " +
 			"protected store under the key this revision derives, and every input must " +
 			"have its reproduction record. Print each verdict, with the evidence of a release that " +
-			"qualifies and otherwise each requirement that lacks evidence. With " +
+			"qualifies and otherwise each requirement that lacks evidence. A release " +
+			"that lacks only what jobs without a machine would have shown is untested, " +
+			"and any other that does not qualify has failed. With " +
 			"--record, protected main records each qualification in the product store " +
 			"by release and revision, where the first record of a release at a " +
 			"revision stands, and the attempt's closed inventory. The command records " +
@@ -90,8 +92,16 @@ func qualifyCommand() *cobra.Command {
 			}
 			inventory := hosted.inventory(attempt, product.Closed, judged.records)
 			inventory.Qualifications = recorded
+			inventory.Releases = map[string]string{}
+			for _, verdict := range decided.Verdicts {
+				inventory.Releases[verdict.Release] = verdict.Standing
+			}
 			for _, job := range judged.jobs {
-				if job.Name != os.Getenv("GITHUB_JOB") && ended(job.Result) && job.Result != "success" && job.Result != "skipped" {
+				switch {
+				case job.Name == os.Getenv("GITHUB_JOB") || !ended(job.Result) || job.Result == "success" || job.Result == "skipped":
+				case job.Result == cirun.Unstarted:
+					inventory.Unstarted = append(inventory.Unstarted, job.Name)
+				default:
 					inventory.Unsuccessful = append(inventory.Unsuccessful, job.Name)
 				}
 			}
@@ -191,8 +201,16 @@ func (judged *judgement) decide(ctx context.Context, attempt hostedAttempt) erro
 			Outputs: outputs, Reproduction: judged.records[name],
 		}, found
 	}
+	proven := make(map[string]bool, len(judged.records))
+	for name, record := range judged.records {
+		proven[name] = record != ""
+	}
+	work, err := hosted.selection.Work(catalog.Releases, proven)
+	if err != nil {
+		return err
+	}
 	for _, release := range releases {
-		verdict := cijobs.Qualify(release, evidence, judged.jobs)
+		verdict := cijobs.Qualify(release, evidence, judged.jobs, work)
 		if verdict.Qualification != nil {
 			verdict.Qualification.Revision = attempt.revision
 			verdict.Qualification.Attempt.Run, verdict.Qualification.Attempt.Attempt = attempt.run, attempt.attempt

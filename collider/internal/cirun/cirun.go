@@ -53,19 +53,29 @@ func Refresh(ctx context.Context, client *http.Client, run Run) (Run, error) {
 	return run, err
 }
 
-// FinishedPublishers accepts successful jobs and terminal cancellations
-// that never acquired a runner. Missing runner evidence is ambiguous.
-func FinishedPublishers(ctx context.Context, client *http.Client, run int64, attempt int) (map[string]bool, error) {
+// A job is one job of a run attempt as GitHub lists it.
+type job struct {
+	Run                      int64 `json:"run_id"`
+	Attempt                  int   `json:"run_attempt"`
+	Name, Status, Conclusion string
+	Completed                *time.Time        `json:"completed_at"`
+	Runner                   *int64            `json:"runner_id"`
+	Steps                    []json.RawMessage `json:"steps"`
+}
+
+// unstarted reports whether the job ended without a runner ever taking it.
+// Missing runner evidence is ambiguous, and is no such report.
+func (job job) unstarted() bool {
+	return job.Status == "completed" && (job.Conclusion == "cancelled" || job.Conclusion == "failure") &&
+		job.Runner != nil && *job.Runner == 0 && job.Steps != nil && len(job.Steps) == 0
+}
+
+// jobs lists every job of a run attempt in the order the run created them.
+// A list the service cut short is an error.
+func jobs(ctx context.Context, client *http.Client, run int64, attempt int) ([]job, error) {
 	var reply struct {
 		Total int `json:"total_count"`
-		Jobs  []struct {
-			Run                      int64 `json:"run_id"`
-			Attempt                  int   `json:"run_attempt"`
-			Name, Status, Conclusion string
-			Completed                *time.Time        `json:"completed_at"`
-			Runner                   *int64            `json:"runner_id"`
-			Steps                    []json.RawMessage `json:"steps"`
-		}
+		Jobs  []job
 	}
 	address := fmt.Sprintf("%s/repos/%s/actions/runs/%d/attempts/%d/jobs?per_page=100", API, Repository, run, attempt)
 	if err := get(ctx, client, address, &reply); err != nil {
@@ -74,21 +84,40 @@ func FinishedPublishers(ctx context.Context, client *http.Client, run int64, att
 	if reply.Total != len(reply.Jobs) {
 		return nil, fmt.Errorf("incomplete job list for %d/%d", run, attempt)
 	}
-	done := map[string]bool{}
 	for _, job := range reply.Jobs {
-		_, duplicate := done[job.Name]
-		if duplicate || job.Run != run || job.Attempt != attempt {
+		if job.Run != run || job.Attempt != attempt || job.Name == "" {
+			return nil, fmt.Errorf("ambiguous job %q in %d/%d", job.Name, run, attempt)
+		}
+	}
+	return reply.Jobs, nil
+}
+
+// FinishedPublishers accepts successful jobs and those that ended without
+// ever acquiring a runner.
+func FinishedPublishers(ctx context.Context, client *http.Client, run int64, attempt int) (map[string]bool, error) {
+	listed, err := jobs(ctx, client, run, attempt)
+	if err != nil {
+		return nil, err
+	}
+	done := map[string]bool{}
+	for _, job := range listed {
+		if _, duplicate := done[job.Name]; duplicate {
 			return nil, fmt.Errorf("ambiguous job %q in %d/%d", job.Name, run, attempt)
 		}
 		// Leave a complete registry window after the job finished.
-		unassigned := job.Conclusion == "cancelled" && job.Runner != nil && *job.Runner == 0 && job.Steps != nil && len(job.Steps) == 0
-		done[job.Name] = job.Status == "completed" && (job.Conclusion == "success" || unassigned) && job.Completed != nil && time.Since(*job.Completed) >= time.Minute
+		done[job.Name] = job.Status == "completed" && (job.Conclusion == "success" || job.unstarted()) && job.Completed != nil && time.Since(*job.Completed) >= time.Minute
 	}
 	return done, nil
 }
 
+// Unstarted is the result of a job that ended without a runner ever taking
+// it, as when GitHub has no machine to give. GitHub calls it cancelled or
+// failed, and it shows nothing about the revision.
+const Unstarted = "not started"
+
 // A Conclusion is how one job of a run attempt ended. Result is the job's
-// conclusion once it completed, and its status while it has not.
+// conclusion once it completed, or Unstarted, and its status while it has
+// not.
 type Conclusion struct {
 	Name   string `json:"name"`
 	Result string `json:"result"`
@@ -98,29 +127,18 @@ type Conclusion struct {
 // them. A list the service cut short is an error: an attempt is judged on
 // all of its jobs.
 func Conclusions(ctx context.Context, client *http.Client, run int64, attempt int) ([]Conclusion, error) {
-	var reply struct {
-		Total int `json:"total_count"`
-		Jobs  []struct {
-			Run                      int64 `json:"run_id"`
-			Attempt                  int   `json:"run_attempt"`
-			Name, Status, Conclusion string
-		}
-	}
-	address := fmt.Sprintf("%s/repos/%s/actions/runs/%d/attempts/%d/jobs?per_page=100", API, Repository, run, attempt)
-	if err := get(ctx, client, address, &reply); err != nil {
+	listed, err := jobs(ctx, client, run, attempt)
+	if err != nil {
 		return nil, err
 	}
-	if reply.Total != len(reply.Jobs) {
-		return nil, fmt.Errorf("incomplete job list for %d/%d", run, attempt)
-	}
-	conclusions := make([]Conclusion, 0, len(reply.Jobs))
-	for _, job := range reply.Jobs {
-		if job.Run != run || job.Attempt != attempt || job.Name == "" {
-			return nil, fmt.Errorf("ambiguous job %q in %d/%d", job.Name, run, attempt)
-		}
+	conclusions := make([]Conclusion, 0, len(listed))
+	for _, job := range listed {
 		result := job.Conclusion
-		if job.Status != "completed" || result == "" {
+		switch {
+		case job.Status != "completed" || result == "":
 			result = job.Status
+		case job.unstarted():
+			result = Unstarted
 		}
 		conclusions = append(conclusions, Conclusion{Name: job.Name, Result: result})
 	}

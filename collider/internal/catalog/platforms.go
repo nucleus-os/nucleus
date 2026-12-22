@@ -27,12 +27,11 @@ var Platforms = []Platform{
 // every platform's package joined with the documentation.
 const SDKRelease = "sdk.release"
 
-// Releases are the tasks whose outputs protected main publishes beyond the
-// product store. Each qualifies on the checks of the targets of its scope
-// and the shared ones. The SDK is for every platform, so a version follows
-// only from a revision that passes on all of them. A run reproduces what a
-// release reads before it publishes any.
-var Releases = []string{SDKRelease}
+// Releases are what protected main qualifies: each platform's package, and
+// the release that joins them. Each qualifies on the checks of the targets
+// of its scope and the shared ones, whatever becomes of another's. A run
+// reproduces what a release reads before it qualifies.
+var Releases = append(packages(), SDKRelease)
 
 // SDKTargets are the targets a version of the SDK is for.
 func SDKTargets() []string {

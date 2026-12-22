@@ -65,6 +65,14 @@ func TestAnOutcomeKeepsSuspensionsAndFailuresApart(t *testing.T) {
 			t.Errorf("the report lacks %q:\n%s", want, report.String())
 		}
 	}
+	// A job no machine took is no failure, and leaves the attempt incomplete.
+	waited := Conclude(full, released, append(slices.Clone(green), cirun.Conclusion{Name: "macos-arm64", Result: cirun.Unstarted}), "outcome")
+	report.Reset()
+	waited.Report(&report)
+	if waited.Complete || len(waited.Unsuccessful) != 0 || !slices.Equal(waited.Unstarted, []string{"macos-arm64"}) ||
+		!strings.Contains(report.String(), "- no machine: macos-arm64 never started") {
+		t.Fatalf("an attempt without a machine is %+v:\n%s", waited, report.String())
+	}
 	if only := Conclude(full, released, red, "outcome"); only.Complete || len(only.Suspensions) != 0 {
 		t.Fatalf("a failed job with nothing suspended is %+v", only)
 	}

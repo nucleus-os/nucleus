@@ -11,7 +11,7 @@ import (
 // Every job of the attempt is listed with how it ended, a job still running
 // with its status, and a list the service cut short is refused.
 func TestConclusionsListEveryJobOfTheAttempt(t *testing.T) {
-	total := 3
+	total := 5
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/repos/"+Repository+"/actions/runs/42/attempts/2/jobs" {
 			http.Error(w, "wrong attempt", 404)
@@ -20,8 +20,12 @@ func TestConclusionsListEveryJobOfTheAttempt(t *testing.T) {
 		job := func(name, status, conclusion string) map[string]any {
 			return map[string]any{"name": name, "status": status, "conclusion": conclusion, "run_id": 42, "run_attempt": 2}
 		}
+		// GitHub had no runner for one job, and one was cancelled on its own.
+		waited, stopped := job("reproduce-macos-arm64", "completed", "cancelled"), job("hygiene", "completed", "cancelled")
+		waited["runner_id"], waited["steps"] = 0, []string{}
+		stopped["runner_id"], stopped["steps"] = 7, []string{"checkout"}
 		json.NewEncoder(w).Encode(map[string]any{"total_count": total, "jobs": []map[string]any{
-			job("plan", "completed", "success"), job("macos-arm64", "completed", "failure"), job("outcome", "in_progress", ""),
+			job("plan", "completed", "success"), job("macos-arm64", "completed", "failure"), waited, stopped, job("outcome", "in_progress", ""),
 		}})
 	}))
 	defer server.Close()
@@ -29,7 +33,7 @@ func TestConclusionsListEveryJobOfTheAttempt(t *testing.T) {
 	API = server.URL
 	defer func() { API = old }()
 	got, err := Conclusions(t.Context(), server.Client(), 42, 2)
-	want := []Conclusion{{"plan", "success"}, {"macos-arm64", "failure"}, {"outcome", "in_progress"}}
+	want := []Conclusion{{"plan", "success"}, {"macos-arm64", "failure"}, {"reproduce-macos-arm64", Unstarted}, {"hygiene", "cancelled"}, {"outcome", "in_progress"}}
 	if err != nil || len(got) != len(want) {
 		t.Fatalf("listed %v: %v", got, err)
 	}
@@ -41,7 +45,7 @@ func TestConclusionsListEveryJobOfTheAttempt(t *testing.T) {
 	if _, err := Conclusions(t.Context(), server.Client(), 42, 1); err == nil {
 		t.Fatal("accepted another attempt")
 	}
-	total = 4
+	total = 6
 	if _, err := Conclusions(t.Context(), server.Client(), 42, 2); err == nil {
 		t.Fatal("accepted a list the service cut short")
 	}

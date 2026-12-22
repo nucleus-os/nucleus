@@ -22,11 +22,13 @@ type Outcome struct {
 	// Held are the releases the attempt did not publish, each with its reason.
 	Held []Release          `json:"held"`
 	Jobs []cirun.Conclusion `json:"jobs"`
-	// Unsuccessful names the jobs that did not end in success and were not
-	// skipped for having nothing to do.
+	// Unsuccessful names the jobs that ran and did not end in success, and
+	// Unstarted those that ended without a machine ever taking them. A job
+	// skipped for having nothing to do is neither.
 	Unsuccessful []string `json:"unsuccessful"`
+	Unstarted    []string `json:"unstarted"`
 	// Complete says the attempt verified everything hosted CI runs: its plan
-	// left nothing out and held nothing, and no job was unsuccessful. Only a
+	// left nothing out and held nothing, and every job ran and succeeded. Only a
 	// complete attempt stands for the whole revision.
 	Complete bool `json:"complete"`
 }
@@ -37,7 +39,7 @@ func Conclude(coverage Coverage, releases []Release, jobs []cirun.Conclusion, se
 	outcome := Outcome{
 		Suspensions: coverage.Suspensions, Selected: coverage.Selected,
 		Suspended: len(coverage.Suspended), Blocked: len(coverage.Blocked),
-		Held: []Release{}, Jobs: []cirun.Conclusion{}, Unsuccessful: []string{},
+		Held: []Release{}, Jobs: []cirun.Conclusion{}, Unsuccessful: []string{}, Unstarted: []string{},
 	}
 	if outcome.Suspensions == nil {
 		outcome.Suspensions = []Suspension{}
@@ -52,11 +54,15 @@ func Conclude(coverage Coverage, releases []Release, jobs []cirun.Conclusion, se
 			continue
 		}
 		outcome.Jobs = append(outcome.Jobs, job)
-		if job.Result != "success" && job.Result != "skipped" {
+		switch job.Result {
+		case "success", "skipped":
+		case cirun.Unstarted:
+			outcome.Unstarted = append(outcome.Unstarted, job.Name)
+		default:
 			outcome.Unsuccessful = append(outcome.Unsuccessful, job.Name)
 		}
 	}
-	outcome.Complete = outcome.Suspended+outcome.Blocked+len(outcome.Held)+len(outcome.Unsuccessful) == 0
+	outcome.Complete = outcome.Suspended+outcome.Blocked+len(outcome.Held)+len(outcome.Unsuccessful)+len(outcome.Unstarted) == 0
 	return outcome
 }
 
@@ -83,6 +89,9 @@ func (outcome Outcome) Report(w io.Writer) {
 		}
 		for _, name := range outcome.Unsuccessful {
 			fmt.Fprintf(w, "- unsuccessful: %s\n", name)
+		}
+		for _, name := range outcome.Unstarted {
+			fmt.Fprintf(w, "- no machine: %s never started, so it tested nothing\n", name)
 		}
 		fmt.Fprintln(w)
 	}

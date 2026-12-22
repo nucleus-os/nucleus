@@ -369,6 +369,40 @@ func (s *Selection) Reproduce(releases []string, proven map[string]bool) ([]Job,
 	return jobs, nil
 }
 
+// Work says which job of the run each outstanding task is the work of: the
+// one that builds a task the store lacks, and the one that repeats a task
+// without a record of its reproduction.
+type Work struct {
+	needs           map[string][]string
+	builds, repeats map[string]string
+}
+
+// Work assigns what is outstanding for releases among the run's jobs.
+func (s *Selection) Work(releases []string, proven map[string]bool) (Work, error) {
+	building, err := s.Divide()
+	if err != nil {
+		return Work{}, err
+	}
+	repeating, err := s.Reproduce(releases, proven)
+	if err != nil {
+		return Work{}, err
+	}
+	owners := func(jobs []Job) map[string]string {
+		owner := map[string]string{}
+		for _, job := range jobs {
+			for name := range strings.FieldsSeq(job.Tasks) {
+				owner[name] = job.Name
+			}
+		}
+		return owner
+	}
+	work := Work{needs: map[string][]string{}, builds: owners(building), repeats: owners(repeating)}
+	for _, t := range s.catalog {
+		work.needs[t.Name] = t.Needs
+	}
+	return work, nil
+}
+
 // ReproduceJob names the job that repeats what a role's releases read.
 func ReproduceJob(host string) string { return "reproduce-" + host }
 

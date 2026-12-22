@@ -37,7 +37,12 @@ type Inventory struct {
 	// has closed. A closed inventory with gaps and none of these was partial
 	// by policy; with some, the attempt failed there.
 	Unsuccessful []string `json:"unsuccessful,omitempty"`
-	Tasks        []Stock  `json:"tasks"`
+	// Unstarted names those no machine ever took, which show nothing.
+	Unstarted []string `json:"unstarted,omitempty"`
+	Tasks     []Stock  `json:"tasks"`
+	// Releases are how the attempt left each release: qualified, failed,
+	// untested or held.
+	Releases map[string]string `json:"releases,omitempty"`
 	// Qualifications are the releases the attempt qualified, each with the
 	// digest of its record.
 	Qualifications map[string]string `json:"qualifications,omitempty"`
@@ -175,7 +180,7 @@ const (
 	// nothing left out by the policy and no unsuccessful job.
 	AttemptComplete = "complete"
 	// AttemptPartial: it closed, and left a task without a product, out of
-	// the run, or behind an unsuccessful job.
+	// the run, or behind a job that was unsuccessful or never started.
 	AttemptPartial = "partial"
 	// AttemptRunning: its plan was recorded and jobs of it have yet to end.
 	// It may still publish under the keys its plan lists.
@@ -196,7 +201,7 @@ const (
 // running says whether any job of the attempt has yet to end.
 func Standing(opened, closed, swept *Inventory, running bool) string {
 	switch {
-	case closed != nil && closed.Measure.Gaps+closed.Suspended+closed.Blocked+len(closed.Unsuccessful) == 0:
+	case closed != nil && closed.Measure.Gaps+closed.Suspended+closed.Blocked+len(closed.Unsuccessful)+len(closed.Unstarted) == 0:
 		return AttemptComplete
 	case closed != nil:
 		return AttemptPartial
@@ -257,6 +262,9 @@ func (inventory Inventory) Report(w io.Writer) {
 	}
 	for _, name := range inventory.Unsuccessful {
 		fmt.Fprintf(w, "- unsuccessful: %s\n", name)
+	}
+	for _, name := range inventory.Unstarted {
+		fmt.Fprintf(w, "- no machine: %s\n", name)
 	}
 	fmt.Fprintln(w)
 }

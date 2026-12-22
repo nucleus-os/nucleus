@@ -206,7 +206,7 @@ Flags:
 
 ## `collider ci qualify`
 
-Plan every hosted task again and judge each release against the closed list of what it requires: the gates that check the revision must have succeeded in this attempt, every required task must have a product in the protected store under the key this revision derives, and every input must have its reproduction record. Print each verdict, with the evidence of a release that qualifies and otherwise each requirement that lacks evidence. With --record, protected main records each qualification in the product store by release and revision, where the first record of a release at a revision stands, and the attempt's closed inventory. The command records and does not judge the run: a failed job fails its run on its own.
+Plan every hosted task again and judge each release against the closed list of what it requires: the gates that check the revision must have succeeded in this attempt, every required task must have a product in the protected store under the key this revision derives, and every input must have its reproduction record. Print each verdict, with the evidence of a release that qualifies and otherwise each requirement that lacks evidence. A release that lacks only what jobs without a machine would have shown is untested, and any other that does not qualify has failed. With --record, protected main records each qualification in the product store by release and revision, where the first record of a release at a revision stands, and the attempt's closed inventory. The command records and does not judge the run: a failed job fails its run on its own.
 
 Usage: `collider ci qualify [flags]`
 

@@ -227,10 +227,10 @@ the release for every platform once.
   disagree on a task's inputs fail at that task with both keys. A protected
   job publishes what it executes.
 - `reproduce-linux-x86_64` and `reproduce-macos-arm64` gate what protected
-  main releases. The catalog declares the task whose output leaves the
-  product store, `sdk.release`. `plan` names the roles
-  with something to repeat: what the run builds of what that release
-  reads, and what it reuses while the store holds no
+  main releases. The catalog declares what is released: `sdk.release` and
+  the platform packages it joins. `plan` names the roles
+  with something to repeat: what the run builds of what those
+  read, and what it reuses while the store holds no
   [reproduction record](collider-architecture.md#product-store) of that
   product. The plan names each role's share as the job's tasks, and the job
   starts beside the role's product jobs, not after them: on the macOS role
@@ -462,7 +462,8 @@ every job follows it:
 
 The `outcome` job joins the plan's coverage with how each job of the
 attempt ended. An attempt is complete only when its plan left nothing out,
-held nothing, and every job succeeded or had nothing to do. The record is
+held nothing, and every job succeeded or had nothing to do. It lists a job
+that failed apart from one no machine ever took. The record is
 per attempt. The [check selection](#check-selection-trial) reads a role's
 checks from the jobs themselves: a run that left a role out has no
 Collider job for it and is no baseline for that selection.
@@ -481,6 +482,10 @@ A release is qualified on evidence for exactly what it requires.
 The SDK has one release, `sdk.release`. It joins the package of every
 platform in the catalog's [platform list](../../collider/internal/catalog/platforms.go)
 with the documentation site, and has one signed qualification and digest.
+Each platform's package qualifies too, on its own checks and with its own
+signed record, whatever becomes of another platform. A later attempt at the
+revision adds the records of the platforms it completes and moves none that
+stands.
 Delivery selects the newest revision qualified for exactly those platforms.
 A qualification from before the list last changed is passed over, because
 its package lacks a platform or holds one the SDK no longer has. The
@@ -551,7 +556,18 @@ A release qualifies when every gate succeeded in this attempt, the store
 holds a product under this revision's key for every check, and it holds a
 reproduction record for every input. A failed, cancelled or suspended job
 leaves its tasks without products and blocks only the releases that require
-them. The verdict names every requirement that lacks evidence.
+them. The verdict names every requirement that lacks evidence, and how the
+attempt leaves the release:
+
+- **qualified**: nothing is missing.
+- **untested**: everything missing was the work of jobs no machine ever
+  took, as when GitHub has none to give. GitHub calls such a job cancelled
+  or failed. It has no runner and no steps, and it shows nothing against
+  the release. A task that could not be tried because it reads such a job's
+  product counts the same.
+- **failed**: a job that ran left something without evidence, whatever else
+  had no machine.
+- **held**: the plan left some of it out of the run.
 
 `qualify` judges every release once the attempt's checks, products and
 reproductions have ended. The first qualification of a release at a
@@ -600,7 +616,8 @@ what it reads, or why the store held nothing: missing, unproven as an
 interrupted publication leaves, or underived because a task it reads has no
 product. It counts each manifest and layer once by digest. `plan` records
 the opened inventory before any job publishes. `qualify` records the closed
-one with the attempt's qualifications and unsuccessful jobs. A sweep of
+one with how the attempt left each release, its qualifications, its
+unsuccessful jobs and those that had no machine. A sweep of
 protected main whose jobs all succeeded records the swept one. An attempt
 with an opened inventory and no closed one is still running or, once its
 jobs have all ended, was interrupted, and what it published is found under
@@ -610,7 +627,7 @@ what it added. The records sit outside product identity: no key reads one,
 and a record of retained bytes grants no authority to reuse or release.
 Deletion stays with the [collection plan](product-store-collection-plan.md).
 
-The sweep fetches the release on every role that hosts one of its targets,
+The sweep fetches each release on every role that hosts one of its targets,
 unless the plan holds it.
 
 ### Check selection trial
