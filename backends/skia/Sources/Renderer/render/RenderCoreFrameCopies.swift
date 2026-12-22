@@ -431,7 +431,7 @@ extension RenderCore {
             unsafe image = direct.source == nil ? nil : direct.image
         } else if let accumulator = driver.accumulator(for: outputID), !accumulator.needsFullRedraw
         {
-            unsafe image = accumulator.snapshotImage()
+            unsafe image = accumulator.presentationImage()
         } else {
             // A rejected offer may already have overwritten the last
             // composed image. Never deliver those unaccepted pixels.

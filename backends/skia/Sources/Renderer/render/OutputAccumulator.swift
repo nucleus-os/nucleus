@@ -130,11 +130,6 @@ struct AccumulatorState: Equatable {
         unsafe surface.imageView()
     }
 
-    /// Independent full-output pixels for cursor-free capture.
-    func snapshotImage() -> nucleus.skia.Image {
-        unsafe surface.imageCopy()
-    }
-
     /// Present: sample the composited accumulator into `target`, stretching it to
     /// fill. Returns false if either side is unusable.
     func present(onto target: nucleus.skia.Surface, alpha: Float = 1) -> Bool {

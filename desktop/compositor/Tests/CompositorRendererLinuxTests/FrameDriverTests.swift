@@ -65,10 +65,13 @@ extension FrameDriver {
     /// Encode and submit `frame`. Nil when it could not be drawn.
     func render(
         _ frame: PreparedFrame, into surface: nucleus.skia.Surface,
-        resolver: any FrameResourceResolver,
+        resolver: any FrameResourceResolver, finalPassTarget: FinalPassHistory.Target? = nil,
         submit: (nucleus.skia.Recording, [UInt64]) -> nucleus.skia.SubmissionResult
     ) -> (encoded: EncodedFrame, submitted: Bool)? {
-        guard var encoded = unsafe encode(frame, into: surface, resolver: resolver) else {
+        guard
+            var encoded = unsafe encode(
+                frame, into: surface, resolver: resolver, finalPassTarget: finalPassTarget)
+        else {
             return nil
         }
         let result = unsafe self.submit(&encoded, submit)

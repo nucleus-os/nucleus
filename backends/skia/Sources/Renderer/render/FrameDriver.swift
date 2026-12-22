@@ -617,67 +617,25 @@ func elapsedNanoseconds(
         let repair = finalPassTarget?.begin(
             pipeline: frame.colorPipeline,
             damage: damage.full ? nil : damage.presented)
-        if let colorPipeline = frame.colorPipeline {
-            if Trace.enabled {
-                let pixels =
-                    repair?.rectangles.reduce(0) { $0 + UInt64($1.width) * UInt64($1.height) }
-                    ?? UInt64(target.pixelSize.width) * UInt64(target.pixelSize.height)
-                Trace.plot("swift.nucleus.renderer.final_pass_pixels", pixels)
-            }
-            // Blend in working space before color conversion. The retained
-            // accumulator must stay cursor-free for later frames and copies.
-            let input: nucleus.skia.Image
-            if let image = cursor.image {
-                let composite = unsafe recorder.makeOffscreenSurface(
-                    Int32(target.pixelSize.width), Int32(target.pixelSize.height),
-                    frame.compositionRange.surfaceRange)
-                guard unsafe composite.isValid(), unsafe accumulator.present(onto: composite),
-                    unsafe drawCursor(
-                        image, onto: composite, source: nil,
-                        sourceWidth: composite.width(), sourceHeight: composite.height())
-                else {
-                    discardRecording()
-                    return nil
-                }
-                unsafe input = composite.imageView()
-            } else {
-                unsafe input = accumulator.presentationImage()
-            }
-            if finalPass == nil { finalPass = unsafe FinalPass(recorder: recorder) }
-            presented =
-                unsafe finalPass?.draw(
-                    input, onto: scanout, outputID: target.outputId,
-                    pipeline: colorPipeline, repair: repair) ?? false
-        } else {
-            // The cursor blends, so it too draws only where the composition
-            // under it was written again.
-            func write() -> Bool {
-                guard unsafe accumulator.present(onto: scanout) else { return false }
-                guard let image = cursor.image else { return true }
-                return unsafe drawCursor(
-                    image, onto: scanout, source: nil,
-                    sourceWidth: scanout.width(), sourceHeight: scanout.height())
-            }
-            if let repair {
-                let canvas = unsafe scanout.getCanvas()
-                presented = repair.rectangles.allSatisfy { rect in
-                    unsafe FramePlanRenderer.clipped(canvas, to: rect, write)
-                }
-            } else {
-                presented = write()
-            }
-        }
+        let graph = FrameGraph(
+            .init(
+                output: RegionRect(
+                    x: 0, y: 0, width: unsafe scanout.width(), height: unsafe scanout.height()),
+                repair: repair, converts: frame.colorPipeline != nil,
+                pointer: cursor.image.map {
+                    RegionRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
+                }, servesCopies: unsafe copying != nil))
         // Copies of the composed frame draw in the same recording, knowing
         // what the frame changed.
-        if presented, let copying = unsafe copying {
-            let changed: [FrameCopyRegion]? =
-                damage.full
-                ? nil
-                : damage.presented.rectangles.map {
-                    FrameCopyRegion(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
-                }
-            unsafe copying(accumulator.snapshotImage(), changed)
-        }
+        let changed: [FrameCopyRegion]? =
+            damage.full
+            ? nil
+            : damage.presented.rectangles.map {
+                FrameCopyRegion(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
+            }
+        presented = unsafe execute(
+            graph, composition: accumulator, target: scanout, frame: frame,
+            serveCopies: { unsafe copying?($0, changed) })
         timings.blitNs = elapsedNanoseconds(phaseStart, clock.now)
         guard presented else {
             discardRecording()
@@ -696,6 +654,93 @@ func elapsedNanoseconds(
             outputID: target.outputId, layers: plan.drawn,
             changed: damage.full ? nil : damage.presented, written: repair,
             finalPassTarget: finalPassTarget)
+    }
+
+    /// Record `graph`'s passes. Returns whether all of them drew; the
+    /// recording is worth nothing otherwise.
+    private func execute(
+        _ graph: FrameGraph, composition: OutputAccumulator, target: nucleus.skia.Surface,
+        frame: PreparedFrame, serveCopies: (nucleus.skia.Image) -> Void
+    ) -> Bool {
+        // The pixels blended with the pointer, and where they lie.
+        var blend: (surface: nucleus.skia.Surface, area: RegionRect)?
+        func clipped(
+            _ surface: nucleus.skia.Surface, to region: Region, _ body: () -> Bool
+        ) -> Bool {
+            let whole = RegionRect(
+                x: 0, y: 0, width: unsafe surface.width(), height: unsafe surface.height())
+            return region.rectangles.allSatisfy { rect in
+                if rect == whole { return body() }
+                return unsafe FramePlanRenderer.clipped(surface.getCanvas(), to: rect, body)
+            }
+        }
+        if Trace.enabled, frame.convertsThroughFinalPass {
+            Trace.plot(
+                "swift.nucleus.renderer.final_pass_pixels",
+                graph.passes.filter { $0.work == .convert }.flatMap(\.write.region.rectangles)
+                    .reduce(0) { $0 + UInt64($1.width) * UInt64($1.height) })
+        }
+        for pass in graph.passes {
+            let region = pass.write.region
+            let drawn: Bool
+            switch (pass.work, pass.write.resource) {
+            case (.copy, .pointerBlend):
+                guard let area = region.bounds else { return false }
+                let surface = unsafe recorder.makeOffscreenSurface(
+                    area.width, area.height, frame.compositionRange.surfaceRange)
+                guard unsafe surface.isValid() else { return false }
+                unsafe blend = (surface, area)
+                var source = nucleus.skia.RectF()
+                source.x = Float(area.x)
+                source.y = Float(area.y)
+                source.width = Float(area.width)
+                source.height = Float(area.height)
+                drawn = unsafe composition.present(onto: surface, source: source)
+            case (.blendPointer, .pointerBlend):
+                guard let image = frame.cursor.image, let blend = unsafe blend else { return false }
+                let area = unsafe blend.area
+                drawn = unsafe drawCursor(
+                    image, onto: blend.surface,
+                    source: FrameCopyRegion(
+                        x: area.x, y: area.y, width: area.width, height: area.height),
+                    sourceWidth: target.width(), sourceHeight: target.height())
+            case (.copy, .target):
+                drawn = unsafe clipped(target, to: region) {
+                    unsafe composition.present(onto: target)
+                }
+            case (.blendPointer, .target):
+                guard let image = frame.cursor.image else { return false }
+                drawn = unsafe clipped(target, to: region) {
+                    unsafe drawCursor(
+                        image, onto: target, source: nil, sourceWidth: target.width(),
+                        sourceHeight: target.height())
+                }
+            case (.convert, .target):
+                guard let pipeline = frame.colorPipeline else { return false }
+                if finalPass == nil { finalPass = unsafe FinalPass(recorder: recorder) }
+                guard let finalPass else { return false }
+                if pass.reads.contains(where: { $0.resource == .pointerBlend }) {
+                    guard let blend = unsafe blend else { return false }
+                    drawn = unsafe finalPass.draw(
+                        blend.surface.imageView(), at: (blend.area.x, blend.area.y),
+                        onto: target, outputID: frame.outputID, pipeline: pipeline,
+                        repair: region)
+                } else {
+                    drawn = unsafe finalPass.draw(
+                        composition.presentationImage(), onto: target, outputID: frame.outputID,
+                        pipeline: pipeline, repair: region)
+                }
+            case (.copy, .copies):
+                // Nothing later in the recording writes the composition, and
+                // no later recording runs before this one.
+                unsafe serveCopies(composition.presentationImage())
+                drawn = true
+            default:
+                preconditionFailure("no pass does \(pass.work) into \(pass.write.resource)")
+            }
+            guard drawn else { return false }
+        }
+        return true
     }
 
     /// Give `encoded` to `submit`, which submits it under its target's

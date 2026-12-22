@@ -2,6 +2,7 @@
 import RenderModel
 import SkiaGraphiteBridge
 import NucleusGraphics
+internal import NucleusRendering
 import Testing
 
 @testable import Renderer
@@ -436,6 +437,102 @@ import Testing
             // Publication drained the structural changes. Accept the first frame.
             driver.commitSubmittedSnapshot(output: 1)
             #expect(plan(2).drawsNothingNew)
+        }
+    }
+
+    /// A pointer the frame draws itself shows where it is and leaves nothing
+    /// where it was, in an image repaired frame after frame, whether or not
+    /// the output's colors are converted.
+    @Test(arguments: [false, true])
+    @MainActor func gpuHeadless_aMovingPointerLeavesNoTrace(converts: Bool) throws {
+        let side: Int32 = 64
+        let target = RenderTarget(
+            outputId: 1,
+            logicalRect: LogicalRect(x: 0, y: 0, width: 64, height: 64),
+            pixelSize: PixelSize(width: 64, height: 64),
+            scale: 1, fractionalScale: 1, overlayUsableArea: UsableArea())
+        var transaction = Transaction(contextId: compositorContextId)
+        transaction.created = [
+            LayerCreated(
+                nodeId: 1, kind: .container, position: Point2D(x: 0, y: 0),
+                anchorPoint: Point2D(x: 0, y: 0), bounds: Bounds(w: 64, h: 64))
+        ]
+        transaction.inserted = [LayerInserted(nodeId: 1, parentId: 0, index: 0)]
+        var update = LayerPropertyUpdate(nodeId: 1)
+        update.backgroundColor = Color(0.8, 0.4, 0.2, 1)
+        transaction.propertyUpdates = [update]
+        var tree = LayerTree()
+        var publication = RenderPublication()
+        guard case .success = TransactionApplier.apply(transaction, to: &tree) else {
+            Issue.record("scene setup was rejected")
+            return
+        }
+        let background: [Float] = [204, 102, 51]
+        // Half-transparent and premultiplied, in BGRA.
+        let pixels = [[UInt8]](repeating: [16, 96, 32, 128], count: 12 * 12).flatMap { $0 }
+        try unsafe withRequiredVulkanGraphite(
+            presentation: .headless, applicationName: "FinalPassTests"
+        ) { _, context, _ in
+            let driver = try requireValue(
+                unsafe FrameDriver(
+                    context: context, resourceHost: SwiftResourceHost(),
+                    wakeSink: RendererTestWakeSink()),
+                "could not create the frame driver")
+            defer { driver.shutdown() }
+            let resolver = TestFrameResourceResolver()
+            let history = FinalPassHistory()
+            let scanout = unsafe driver.recorder.makeOffscreenSurface(side, side, .standard)
+            var previous: OutputCursor?
+            var full: [Bool] = []
+            // Overlapping its last place, far from it, over an edge, and gone.
+            let places: [(Int32, Int32)?] = [(10, 10), (14, 12), (40, 45), (58, -4), nil]
+            for (index, place) in places.enumerated() {
+                let serial = UInt64(index + 1)
+                let pointer = place.map {
+                    OutputCursor(
+                        pixels: pixels, width: 12, height: 12, x: $0.0, y: $0.1, generation: 1)
+                }
+                let snapshot = publication.publish(&tree, revision: serial)
+                let frame = driver.prepare(
+                    FrameDriver.FramePlanRequest(
+                        snapshot: snapshot, damage: snapshot.damage, target: target,
+                        frame: FrameInfo(outputId: 1, frameSerial: serial)),
+                    content: resolver, colorPipeline: converts ? Self.sRGB8 : nil,
+                    cursor: CursorComposition(previous: previous, image: pointer))
+                full.append(frame.damage.full)
+                let submitted = unsafe driver.render(
+                    frame, into: scanout, resolver: resolver,
+                    finalPassTarget: history.target(for: history)
+                ) { recording, _ in unsafe context.submitAsync(recording, serial) }?.submitted
+                try requireTrue(submitted == true, "frame \(serial) was not submitted")
+                try requireTrue(
+                    unsafe waitForGraphiteSerial(context: context, serial: serial),
+                    "frame \(serial) did not complete")
+                driver.commitSubmittedSnapshot(output: 1)
+                previous = pointer
+                let shown = try requireValue(
+                    unsafe readGraphiteSurfaceRGBA(context: context, surface: scanout),
+                    "no readback")
+                var wrong = 0
+                for y in 0..<side {
+                    for x in 0..<side {
+                        let covered =
+                            place.map { x >= $0.0 && x < $0.0 + 12 && y >= $0.1 && y < $0.1 + 12 }
+                            ?? false
+                        for channel in 0..<3 {
+                            let over: Float = [32, 96, 16][channel]
+                            let expected =
+                                covered
+                                ? over + background[channel] * (1 - 128.0 / 255)
+                                : background[channel]
+                            let value = Float(shown[Int(y * side + x) * 4 + channel])
+                            if abs(value - expected) > 2 { wrong += 1 }
+                        }
+                    }
+                }
+                #expect(wrong == 0, "pointer \(index) left \(wrong) channels wrong")
+            }
+            #expect(full == [true, false, false, false, false])
         }
     }
 }

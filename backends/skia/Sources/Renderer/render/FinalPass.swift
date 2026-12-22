@@ -117,8 +117,10 @@ package final class FinalPassHistory {
 
     /// Draw in absolute output coordinates so both sampling and dither
     /// stay aligned on partial repairs. A nil repair covers the entire target.
+    /// `source` holds the output's pixels from `origin` on.
     func draw(
-        _ source: nucleus.skia.Image, onto target: nucleus.skia.Surface,
+        _ source: nucleus.skia.Image, at origin: (x: Int32, y: Int32) = (0, 0),
+        onto target: nucleus.skia.Surface,
         outputID: UInt64, pipeline: OutputColorPipeline, repair: Region? = nil
     ) -> Bool {
         guard unsafe target.isValid(), unsafe source.isValid(),
@@ -146,7 +148,7 @@ package final class FinalPassHistory {
             m + [
                 encoding, exponent, Float(tables.curveSize), Float(tables.cubeSize),
                 Float(tables.rampSize), parameters.levels, parameters.headroom,
-                parameters.knee,
+                parameters.knee, Float(origin.x), Float(origin.y),
             ]
         let shader = unsafe effect.makeShaderWithChildren(uniforms.span, children)
         guard unsafe shader.isValid() else { return false }
@@ -254,6 +256,7 @@ package final class FinalPassHistory {
         uniform float levels;
         uniform float headroom;
         uniform float knee;
+        uniform float originX; uniform float originY;
 
         float decodeSRGB(float v) {
             float a = abs(v);
@@ -316,7 +319,7 @@ package final class FinalPassHistory {
         }
 
         half4 main(float2 p) {
-            float3 c = float3(source.eval(p).rgb);
+            float3 c = float3(source.eval(p - float2(originX, originY)).rgb);
             float3 l = float3(decodeSRGB(c.r), decodeSRGB(c.g), decodeSRGB(c.b));
             float3 d = float3(
                 m00 * l.r + m01 * l.g + m02 * l.b,

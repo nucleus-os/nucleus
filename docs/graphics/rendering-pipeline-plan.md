@@ -373,6 +373,14 @@ each pass through the final write with three warm destinations.
 
 Delivers items 3 and 4 of the invariant, still drawn by Graphite.
 
+In progress. Everything after composition runs from a
+[graph](../../frameworks/rendering/Sources/FramePlanning/FrameGraph.swift)
+of passes with their read and written regions, which a device-free
+validator checks. A pointer the frame draws is blended aside only where it
+shows, and copies read the composition itself instead of a full copy of it.
+Open: composition, backdrops and producers as passes, allocations and
+lifetimes, and the upload budget.
+
 **Build the graph in preparation.** Each operation names its input
 versions, read footprints, destination writes, order, precision,
 estimated cost and last cancellable stage. Start from the required
