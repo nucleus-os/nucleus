@@ -290,16 +290,22 @@ func (layout Layout) VC() string {
 	return filepath.Dir(filepath.Dir(filepath.Dir(layout.Toolset)))
 }
 
+// SwiftToolsetFlags select the Microsoft toolset and SDK for swiftc.
+// Swift Build can replace VCToolsInstallDir with its newest discovery, so
+// explicitly selecting the pinned installation also serves SDK consumers.
+func (layout Layout) SwiftToolsetFlags() []string {
+	return []string{"-visualc-tools-root", layout.Toolset, "-visualc-tools-version", layout.ToolsetVersion,
+		"-windows-sdk-root", layout.Kit, "-windows-sdk-version", layout.KitVersion}
+}
+
 // SwiftFlags name the target and the trees to swiftc, which finds the C
-// runtime's modules only in a toolset and an SDK it is told of.
+// runtime’s modules only in a toolset and an SDK it is told of.
 func (layout Layout) SwiftFlags() []string {
 	flags := []string{"-target", Target, "-sdk", layout.SDK}
 	if layout.Resources != "" {
 		flags = append(flags, "-resource-dir", layout.Resources)
 	}
-	return append(flags, "-use-ld=lld",
-		"-visualc-tools-root", layout.Toolset, "-visualc-tools-version", layout.ToolsetVersion,
-		"-windows-sdk-root", layout.Kit, "-windows-sdk-version", layout.KitVersion)
+	return append(append(flags, "-use-ld=lld"), layout.SwiftToolsetFlags()...)
 }
 
 // ClangFlags name the target and the trees to clang, and the C runtime

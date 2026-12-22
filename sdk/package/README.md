@@ -11,8 +11,12 @@ tags; `main` holds the newest. Changes go to the Nucleus repository, not here.
 
 ## Windows support
 
-Windows x86_64 uses Swift 6.4.4 and the Visual Studio Windows build tools.
-Build and launch a SwiftPM application with `swift run`. The Win32 host
+Windows x86_64 uses Swift 6.4.4, the MSVC 14.44.35207 build tools and the
+Windows 10.0.26100.0 SDK. Newer MSVC STL headers can require a newer Clang
+than the Swift toolchain supplies. When multiple toolsets are installed,
+select the compatible one with SwiftPM’s `-Xswiftc -visualc-tools-root`
+and `-Xswiftc -visualc-tools-version` options. Build and launch a SwiftPM
+application with `swift run` on the compatible toolchain. The Win32 host
 chooses Vulkan 1.4 or Direct3D 12 through Dawn at launch. An application can
 require a path with `App.main(windowsGraphics:)`. Distribute the Swift
 runtime and `icudtl.dat` alongside the executable as required by the build.

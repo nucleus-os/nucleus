@@ -110,7 +110,10 @@ let package = Package(
 
 ## An app
 
-On Windows x86_64, use Swift 6.4.4 and the Visual Studio build tools.
+On Windows x86_64, use Swift 6.4.4, MSVC 14.44.35207 and Windows SDK 10.0.26100.0.
+Swift Build can choose the newest installed toolset. Select the compatible
+one with `-Xswiftc -visualc-tools-root -Xswiftc <toolset-directory>` and
+`-Xswiftc -visualc-tools-version -Xswiftc 14.44.35207` when needed.
 `App.main()` selects a graphics path automatically.
 A custom entry point can call `MyApp.main(windowsGraphics: .automatic(preferences: [.direct3D12]))`
 to prefer Dawn, or `.required(.vulkan)` to disallow fallback. Parse overrides
