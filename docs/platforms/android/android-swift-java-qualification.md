@@ -147,9 +147,9 @@ view must keep its state throughout.
 Repeat with `collider test android-sdk-device.linux-x86_64` on the
 unlocked Android 17 arm64 Pixel in portrait. Set
 `NUCLEUS_TEST_ANDROID_SERIAL` to the authorized ADB serial and
-`NUCLEUS_TEST_ANDROID_CAPTURE=1`. Place scrcpy 5.1 and FFmpeg on PATH.
+`NUCLEUS_TEST_ANDROID_CAPTURE=1`.
 The lane refuses an existing `dev.nucleus.probe`, checks focus before
-input and around capture, decodes frames in memory and uninstalls the
+input and around capture, keeps screenshots in memory and uninstalls the
 probe on exit. Both lanes reopen the editor, check the packaged trail
 asset, focus the Swift text field and compose and commit through Android's
 input connection. Require the private note to contain `Pier`, force-stop
@@ -232,13 +232,14 @@ scene changes directly on the device. By default the physical lane takes
 no screenshots. It scales the button tap using the current view density
 and requires a newer settled revision after touch.
 
-With permission to capture an unlocked test device, put scrcpy 5.1 and
-FFmpeg on PATH and set `NUCLEUS_TEST_ANDROID_CAPTURE=1` for that command.
+With permission to capture an unlocked test device, set
+`NUCLEUS_TEST_ANDROID_CAPTURE=1` for that command.
 Use a full-screen portrait fixture and silence notifications first.
-The lane briefly records the whole display without audio or control before
-and after selection. It checks activity focus around each recording,
+The lane takes screenshots of the whole display with Android's `screencap`
+before and after selection. It checks activity focus around each one,
 checks fixture colors and screen dimensions, and saves matched PNGs under
-`.nucleus/android-screen-*`. Review the title, coastal artwork, system indicators
+`.nucleus/android-screen-*`. A Pixel 7 Pro stores Display P3 pixels, so
+the lane converts them to sRGB by the profile in the PNG before comparing. Review the title, coastal artwork, system indicators
 and sky switch. Screen captures can contain notifications. Keep them local.
 
 Boot a pinned headless Android 17 guest using KVM and a private ADB server.

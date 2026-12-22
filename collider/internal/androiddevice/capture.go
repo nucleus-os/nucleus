@@ -4,8 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
-	"os/exec"
 	"regexp"
 	"strings"
 )
@@ -34,35 +32,18 @@ func (g Device) Focused(ctx context.Context, pkg string) bool {
 	return err == nil && regexp.MustCompile("mCurrentFocus=Window\\{[^}\\n]*\\s"+regexp.QuoteMeta(pkg)+"/").MatchString(window)
 }
 
-// Capture records an authorized focused app to an anonymous file and
-// returns one PNG only if the package still has focus after recording.
-func (g Device) Capture(ctx context.Context, pkg, scrcpy, ffmpeg string) ([]byte, error) {
+// Capture returns a PNG of the display only if the package has focus both
+// before and after the screenshot.
+func (g Device) Capture(ctx context.Context, pkg string) ([]byte, error) {
 	if !g.Focused(ctx, pkg) {
 		return nil, fmt.Errorf("capture requires test activity focus")
 	}
-	video, err := os.CreateTemp("", "nucleus-screen-*")
+	data, err := g.Screenshot(ctx)
 	if err != nil {
-		return nil, err
-	}
-	defer video.Close()
-	if err := os.Remove(video.Name()); err != nil {
-		return nil, err
-	}
-	record := exec.CommandContext(ctx, scrcpy, "-s", g.Serial, "--no-window", "--no-control", "--no-audio",
-		"--time-limit=1", "--max-fps=5", "--record-format=mkv", "--record=/proc/self/fd/3")
-	record.Env = g.Env
-	record.ExtraFiles = []*os.File{video}
-	if out, err := record.CombinedOutput(); err != nil {
-		return nil, fmt.Errorf("scrcpy: %w: %s", err, out)
+		return nil, fmt.Errorf("screencap: %w", err)
 	}
 	if !g.Focused(ctx, pkg) {
 		return nil, fmt.Errorf("test activity lost focus during capture")
-	}
-	decode := exec.CommandContext(ctx, ffmpeg, "-loglevel", "error", "-i", "pipe:0", "-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "pipe:1")
-	decode.Stdin = video
-	data, err := decode.Output()
-	if err != nil {
-		return nil, fmt.Errorf("decode scrcpy capture: %w", err)
 	}
 	return data, nil
 }

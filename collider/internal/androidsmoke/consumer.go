@@ -86,8 +86,7 @@ func verifySwatch(frame image.Image, want color.RGBA) error {
 	b := frame.Bounds()
 	for _, i := range []int{1, 2, 3} {
 		got := color.RGBAModel.Convert(frame.At(b.Dx()*i/4, b.Dy()/2)).(color.RGBA)
-		close := func(a, b uint8) bool { return max(a, b)-min(a, b) <= 30 }
-		if !close(got.R, want.R) || !close(got.G, want.G) || !close(got.B, want.B) {
+		if !near(got.R, want.R) || !near(got.G, want.G) || !near(got.B, want.B) {
 			return fmt.Errorf("swatch got %v want %v", got, want)
 		}
 	}

@@ -29,7 +29,7 @@ data_sources { config { name: "linux.ftrace" ftrace_config {
 } } }
 `
 
-// Record the focused animation before any scrcpy or input activity.
+// Record the focused animation before any capture or input activity.
 // Stream over adb without allocating a named trace on the phone.
 func (g guest) profile(ctx context.Context, pid string, pass int) error {
 	dir, err := os.MkdirTemp(".nucleus", "android-profile-")

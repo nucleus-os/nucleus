@@ -1,12 +1,10 @@
 package androidsmoke
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"image"
 	"image/color"
-	"image/png"
 	"os"
 	"regexp"
 	"strconv"
@@ -36,7 +34,7 @@ func sdkLane(name string, physical bool) task.Task {
 	t.Holds = "android-emulator"
 	if physical {
 		t.Holds = "android-device"
-		t.Hardware = "unlocked Android 17 arm64 phone with authorized ADB, scrcpy and FFmpeg"
+		t.Hardware = "unlocked Android 17 arm64 phone with authorized ADB"
 		t.Interrupts = "the nominated Android device's screen and input, including screen capture"
 	}
 	t.Recipe = identity.Module + "/internal/androidsmoke"
@@ -276,25 +274,9 @@ func (g guest) probePixels(ctx context.Context, verify func(image.Image) error) 
 	if strings.HasPrefix(g.Serial, "emulator-") {
 		return g.pixels(ctx, verify)
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	var mismatch error
-	for {
-		data, err := g.capture(ctx, probePackage)
-		if err != nil {
-			if mismatch != nil {
-				return fmt.Errorf("%v: %w", mismatch, err)
-			}
-			return err
-		}
-		frame, err := png.Decode(bytes.NewReader(data))
-		if err != nil {
-			return err
-		}
-		if mismatch = verify(frame); mismatch == nil || ctx.Err() != nil {
-			return mismatch
-		}
-	}
+	_, err := awaitFrame(ctx, func(ctx context.Context) ([]byte, error) { return g.capture(ctx, probePackage) }, verify)
+	return err
 }
 
-func near(a, b uint8) bool { return max(a, b)-min(a, b) <= 30 }
+// near allows for rounding between color spaces and in blending.
+func near(a, b uint8) bool { return max(a, b)-min(a, b) <= 8 }

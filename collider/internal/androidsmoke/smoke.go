@@ -1,7 +1,6 @@
 package androidsmoke
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -9,13 +8,14 @@ import (
 	"fmt"
 	"image"
 	"image/color"
-	"image/png"
 	"io"
 	"os"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/nucleus-os/nucleus/collider/internal/androiddevice"
 )
 
 const app = "dev.nucleus.android.smoke"
@@ -354,28 +354,34 @@ func (g guest) pixels(ctx context.Context, verify func(image.Image) error) error
 	if !strings.HasPrefix(g.Serial, "emulator-") {
 		return nil // Never capture a physical device's screen.
 	}
+	_, err := awaitFrame(ctx, g.Screenshot, verify)
+	return err
+}
+
+// Take screenshots until one matches, since a frame can land inside a
+// transition. Return the matching PNG.
+func awaitFrame(ctx context.Context, shoot func(context.Context) ([]byte, error), verify func(image.Image) error) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	var mismatch error
 	for {
-		data, err := g.Screenshot(ctx)
+		data, err := shoot(ctx)
 		if err != nil {
-			if ctx.Err() != nil && mismatch != nil {
-				return mismatch
+			if mismatch != nil {
+				return nil, fmt.Errorf("%w: %w", mismatch, err)
 			}
-			return err
+			return nil, err
 		}
-		frame, err := png.Decode(bytes.NewReader(data))
+		frame, err := androiddevice.DecodeScreenshot(data)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		mismatch = verify(frame)
-		if mismatch == nil {
-			return nil
+		if mismatch = verify(frame); mismatch == nil {
+			return data, nil
 		}
 		select {
 		case <-ctx.Done():
-			return mismatch
+			return nil, mismatch
 		case <-time.After(300 * time.Millisecond):
 		}
 	}

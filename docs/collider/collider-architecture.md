@@ -892,7 +892,7 @@ guest. Two views report their submitted host and surface identifiers.
 Screen reads check independent input, rotation, surface recreation and
 replacement of one live host. Both emulator lanes take the same lock.
 `collider test android-sdk-device.linux-x86_64` runs the same assertions
-with focused scrcpy captures and shares the physical device lock with the
+with focused screenshots and shares the physical device lock with the
 [qualification lanes](../platforms/android/android-swift-java-qualification.md#phase-2--qualify-gradle-packaging).
 Both SDK lanes exercise the bundled asset, Android input connection and
 private storage across a forced process restart.

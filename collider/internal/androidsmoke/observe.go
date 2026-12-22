@@ -1,12 +1,10 @@
 package androidsmoke
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"image"
 	"image/color"
-	"image/png"
 	"math"
 	"os"
 	"path/filepath"
@@ -39,21 +37,15 @@ func viewGeometry(logs string, replacement int) geometry {
 	return geometry{width, height, scale}
 }
 
-// Capture only by explicit request. Keep the short recording anonymous
-// and persist only a decoded frame matching the focused fixture.
+// Capture only by explicit request. Persist only a frame matching the
+// focused fixture.
 func (g guest) observe(ctx context.Context, view geometry, want color.RGBA) error {
 	if os.Getenv("NUCLEUS_TEST_ANDROID_CAPTURE") != "1" {
 		return nil
 	}
-	data, err := g.capture(ctx, app)
+	data, err := awaitFrame(ctx, func(ctx context.Context) ([]byte, error) { return g.capture(ctx, app) },
+		func(frame image.Image) error { return view.verify(frame, want) })
 	if err != nil {
-		return err
-	}
-	frame, err := png.Decode(bytes.NewReader(data))
-	if err != nil {
-		return err
-	}
-	if err := view.verify(frame, want); err != nil {
 		return err
 	}
 	dir, err := os.MkdirTemp(filepath.Join(".nucleus"), "android-screen-")
@@ -73,7 +65,7 @@ func (g guest) capture(ctx context.Context, pkg string) ([]byte, error) {
 	if os.Getenv("NUCLEUS_TEST_ANDROID_CAPTURE") != "1" {
 		return nil, fmt.Errorf("capture requires explicit authorization")
 	}
-	return g.Capture(ctx, pkg, "scrcpy", "ffmpeg")
+	return g.Capture(ctx, pkg)
 }
 
 func (v geometry) verify(frame image.Image, want color.RGBA) error {
@@ -94,10 +86,8 @@ func (v geometry) verify(frame image.Image, want color.RGBA) error {
 		want color.RGBA
 	}{{x, y, want}, {v.width * 218 / 360, skyY, orb}} {
 		got := color.RGBAModel.Convert(frame.At(sample.x, sample.y)).(color.RGBA)
-		// Allow YUV conversion and lossy encoding in the mirror.
-		close := func(a, b uint8) bool { return max(a, b)-min(a, b) <= 40 }
-		if !close(got.R, sample.want.R) || !close(got.G, sample.want.G) || !close(got.B, sample.want.B) {
-			return fmt.Errorf("mirrored scene at (%d,%d) got %v, want %v", sample.x, sample.y, got, sample.want)
+		if !near(got.R, sample.want.R) || !near(got.G, sample.want.G) || !near(got.B, sample.want.B) {
+			return fmt.Errorf("scene at (%d,%d) got %v, want %v", sample.x, sample.y, got, sample.want)
 		}
 	}
 	return nil
