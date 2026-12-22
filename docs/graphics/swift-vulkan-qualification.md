@@ -255,3 +255,26 @@ NVIDIA driver a 16-command frame encoded in 1.71 to 1.82 µs in both
 languages and a 1,036-command frame in 11.3 to 12.5 µs. Swift allocated
 nothing. The driver allocated three times per command buffer for both.
 Hold the generated commands to that baseline.
+
+Measure the build that ships, with `collider test deployed-VulkanTests.linux-x86_64`.
+The `release` build that other lanes run keeps modules resilient, so there
+each generated call crosses a library boundary and costs about 3.4 ns more
+than C. An unoptimized test loop adds another 10 ns.
+
+On December 22, in the `deployed` build on the workstation, with a barrier,
+an image copy and a buffer upload in turn, median of 60 alternating trials
+of 60,000 commands each and shared CPU load:
+
+| Sink | Elements | Generated Swift | C |
+| --- | --- | --- | --- |
+| Reads every argument | 1 | 15.28 ns | 15.27 ns |
+| Reads every argument | 64 | 597.9 ns | 597.9 ns |
+| Counts only | 1 | 2.04 ns | 1.40 ns |
+| Counts only | 64 | 2.21 ns | 1.40 ns |
+
+Both languages delivered the same commands and arguments. The remaining
+0.6 to 0.8 ns is the call's own function: it fills the C structure on the
+stack, checks that each count fits 32 bits and calls the driver directly.
+Its code allocates nothing and looks nothing up. At 1,036 commands that is
+under 1 µs, inside the driver's own 1.2 µs spread. The generated commands
+have not been timed through the NVIDIA driver.
