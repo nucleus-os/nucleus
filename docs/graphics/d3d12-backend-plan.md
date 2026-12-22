@@ -1,6 +1,6 @@
 # D3D12 backend plan
 
-Status: active. Phases 1 and 2 are complete; Phase 3 is next.
+Status: active. Phases 1 and 2 are complete; Phase 3 is under way.
 [Graphics Phase 2](graphics-backend-architecture-plan.md#phase-2--qualify-two-complete-paths-on-one-host)
 runs this plan, and the first [Windows SDK slice](../platforms/windows/windows-vulkan-app-host-plan.md#phase-5--ship-the-windows-sdk-slice)
 waits for it. The [Linux experiments](native-render-qualification.md#windows-graphics-experiments)
@@ -121,6 +121,14 @@ Keep offscreen execution independent of Win32.
 
 ## Phase 3 — Decide the UI drawing path
 
+Status: active. Graphite draws through Dawn's D3D12 device under Proton on
+the development GPU. `test.dawn.proton.linux-x86_64` compares shapes, a
+path and text with Skia's CPU rasterizer, draws an uploaded image, checks
+completion order and Dawn's validation, and proves that a submission on a
+lost device fails. Dawn accepts and drops work for a lost device, so the
+bridge reports the loss itself. Shader translation, pipeline caching and
+memory remain, then the shared frame.
+
 Build the pinned Skia with Graphite and its matching Dawn dependency
 for the Windows target in isolation. The [Dawn context](https://skia.googlesource.com/skia/+/8545bf8ac90e133321053bad6cce3f8c33788984/include/gpu/graphite/dawn/DawnBackendContext.h)
 takes an instance, device and queue. First submit a real Graphite
@@ -148,6 +156,8 @@ Run the Windows Vulkan application unchanged with the selected D3D12
 drawing path. Require the same layout, text, accessibility, input,
 capture, color and presentation contracts. Compare warmed and cold frame
 costs, memory, diagnostics and recovery using the native qualification
-rules. Prove no Vulkan loader is required. Return the result to graphics
+rules. Prove no Vulkan loader is required: Graphite's bridge links the
+loader into every Windows program that draws, so a program must load it
+only when it opens a Vulkan device. Return the result to graphics
 Phase 2. Graphics Phase 3 adds launch selection, and the first Windows
 SDK slice ships both paths.

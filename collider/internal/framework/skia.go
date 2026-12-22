@@ -73,7 +73,7 @@ func skiaLink(platform Platform, lib string) []string {
 func SkiaSystemLink(platform Platform) []string {
 	if platform == Windows {
 		var flags []string
-		for _, name := range []string{"dwrite", "user32", "gdi32", "ole32", "advapi32"} {
+		for _, name := range []string{"vulkan", "dwrite", "user32", "gdi32", "ole32", "advapi32"} {
 			flags = append(flags, "-Xlinker", "/defaultlib:"+name+".lib")
 		}
 		return flags

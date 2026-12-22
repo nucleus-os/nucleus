@@ -13,10 +13,10 @@ enum DawnGraphiteFixture {
     static func main() {
         let device = unsafe nucleus.skia.makeDawnDevice()
         guard unsafe device.isValid() else { finish(["Dawn opened no D3D12 hardware adapter"]) }
-        guard unsafe device.d3d12Device() != nil else {
+        guard unsafe device.__d3d12DeviceUnsafe() != nil else {
             finish(["the device lent no ID3D12Device"])
         }
-        guard var checks = Checks(device: device) else {
+        guard var checks = unsafe Checks(device: device) else {
             finish(["Graphite rejected the Dawn device"])
         }
         let failures =
@@ -40,7 +40,7 @@ enum DawnGraphiteFixture {
     var serial: UInt64 = 0
 
     init?(device: nucleus.skia.DawnDevice) {
-        self.device = device
+        unsafe self.device = device
         unsafe context = nucleus.skia.makeGraphiteDawnContext(device)
         guard unsafe context.isValid() else { return nil }
         unsafe recorder = context.makeRecorder()
@@ -49,10 +49,14 @@ enum DawnGraphiteFixture {
 
     mutating func scenes() -> [String] {
         var failures: [String] = []
-        failures += compare("shapes", drawShapes)
+        failures += unsafe compare("shapes", drawShapes)
+        // Graphite antialiases a slanted edge with four samples a pixel,
+        // and the CPU rasterizer by its area, so a pixel the edge crosses
+        // may differ by two samples. Every other pixel matches exactly.
+        failures += unsafe compare("path", drawPath, edgeTolerance: 128, covering: 200)
         // Text matches within two levels a channel: the GPU blends a
         // glyph's coverage as the CPU does, rounded its own way.
-        failures += compare("text", drawText, tolerance: 2, covering: 20)
+        failures += unsafe compare("text", drawText, tolerance: 2, covering: 20)
         failures += image()
         failures += completion()
         if unsafe context.failedSubmissionCallbackCount() != 0 {
@@ -70,8 +74,13 @@ enum DawnGraphiteFixture {
         let surface = unsafe recorder.makeOffscreenSurface(16, 16, .standard)
         unsafe surface.getCanvas().clear(color(1, 0, 0, 1))
         let recording = unsafe recorder.snapRecording()
-        if unsafe context.submitAsync(recording, 1).isOk() {
-            failures.append("a submission on the lost device succeeded")
+        let result = unsafe context.submitAsync(recording, 1)
+        if result.status != .deviceLost {
+            failures.append("a submission on the lost device returned status \(result.status)")
+        }
+        if unsafe !context.isDeviceLost() { failures.append("the context is not lost") }
+        if unsafe context.failedSubmissionCallbackCount() != 1 {
+            failures.append("the submission's completion did not report failure")
         }
         if unsafe nucleus.skia.makeGraphiteDawnContext(device).isValid() {
             failures.append("the lost device made a context")
@@ -83,18 +92,21 @@ enum DawnGraphiteFixture {
 
     /// Draws a scene through Graphite and through the CPU rasterizer, and
     /// returns where they differ by more than `tolerance` a channel.
+    /// `edgeTolerance` replaces it at the pixels the reference covers in part.
     /// `covering` is how many pixels the scene must change from white.
     private mutating func compare(
         _ name: String, _ draw: (nucleus.skia.Canvas) -> Void, tolerance: Int = 0,
-        covering: Int = 0
+        edgeTolerance: Int? = nil, covering: Int = 0
     ) -> [String] {
         let surface = unsafe recorder.makeOffscreenSurface(width, height, .standard)
         guard unsafe surface.isValid() else { return ["\(name): no offscreen surface"] }
-        draw(unsafe surface.getCanvas())
+        unsafe draw(surface.getCanvas())
         guard submit() else { return ["\(name): the submission did not complete"] }
         guard let drawn = unsafe read(surface) else { return ["\(name): readback failed"] }
-        guard let reference = rasterize(draw) else { return ["\(name): no CPU reference"] }
-        var failures = mismatches(drawn, reference, tolerance: tolerance).map { "\(name) \($0)" }
+        guard let reference = unsafe rasterize(draw) else { return ["\(name): no CPU reference"] }
+        var failures = mismatches(
+            drawn, reference, tolerance: tolerance, edgeTolerance: edgeTolerance ?? tolerance
+        ).map { "\(name) \($0)" }
         let covered = stride(from: 0, to: reference.count, by: 4).filter { reference[$0] < 255 }
         if covered.count < covering {
             failures.append("\(name): the reference covered \(covered.count) pixels")
@@ -147,20 +159,29 @@ enum DawnGraphiteFixture {
     private let height: Int32 = 64
 
     /// Shapes whose every pixel the CPU rasterizer and the GPU agree on:
-    /// edges on pixel boundaries, and a path drawn without antialiasing.
+    /// edges on pixel boundaries, an L-shaped path's among them, and
+    /// colors that are whole 8-bit levels, which leave nothing to round.
     private func drawShapes(_ canvas: nucleus.skia.Canvas) {
         unsafe canvas.clear(color(1, 1, 1, 1))
         unsafe canvas.drawRect(rect(4, 4, 24, 16), color(1, 0, 0, 1))
-        unsafe canvas.drawRect(rect(32, 8, 20, 40), color(0, 0.5, 0, 1))
+        unsafe canvas.drawRect(rect(32, 8, 20, 40), color(0, 0.6, 0, 1))
+        unsafe fill(canvas, [8, 28, 14, 28, 14, 50, 28, 50, 28, 56, 8, 56])
+    }
+
+    private func drawPath(_ canvas: nucleus.skia.Canvas) {
+        unsafe canvas.clear(color(1, 1, 1, 1))
+        unsafe fill(canvas, [8, 56, 28, 28, 28, 56])
+    }
+
+    /// Fills the closed polygon of `points`, x and y in turn, in blue.
+    private func fill(_ canvas: nucleus.skia.Canvas, _ points: [Float]) {
         var paint = nucleus.skia.Paint()
         paint.color = color(0, 0, 1, 1)
-        paint.antialias = false
         let move = UInt8(nucleus.skia.PathVerb.move.rawValue)
         let line = UInt8(nucleus.skia.PathVerb.line.rawValue)
         let close = UInt8(nucleus.skia.PathVerb.close.rawValue)
-        let verbs: [UInt8] = [move, line, line, close]
-        let points: [Float] = [8, 56, 28, 28, 28, 56]
-        let path = nucleus.skia.makePath(verbs.span, points.span, false)
+        let lines = [UInt8](repeating: line, count: points.count / 2 - 1)
+        let path = nucleus.skia.makePath(([move] + lines + [close]).span, points.span, false)
         unsafe canvas.drawPath(path, paint)
     }
 
@@ -174,20 +195,23 @@ enum DawnGraphiteFixture {
     private func rasterize(_ draw: (nucleus.skia.Canvas) -> Void) -> [UInt8]? {
         let surface = unsafe nucleus.skia.makeRasterSurface(width, height)
         guard unsafe surface.isValid() else { return nil }
-        draw(unsafe surface.getCanvas())
+        unsafe draw(surface.getCanvas())
         var pixels = [UInt8](repeating: 0, count: Int(width * height) * 4)
         var span = pixels.mutableSpan
         return unsafe surface.readPixelsRGBA(&span, width * 4) ? pixels : nil
     }
 
-    /// The first pixels where any channel differs by more than `tolerance`.
+    /// The first pixels where any channel differs by more than `tolerance`,
+    /// or `edgeTolerance` where the reference's red is between none and full:
+    /// the scenes compared by edge draw no red on white.
     private func mismatches(
-        _ drawn: [UInt8], _ reference: [UInt8], tolerance: Int
+        _ drawn: [UInt8], _ reference: [UInt8], tolerance: Int, edgeTolerance: Int
     ) -> [String] {
         var found: [String] = []
         for index in stride(from: 0, to: reference.count, by: 4) {
+            let allowed = (1..<255).contains(reference[index]) ? edgeTolerance : tolerance
             let differs = (0..<4).contains {
-                abs(Int(drawn[index + $0]) - Int(reference[index + $0])) > tolerance
+                abs(Int(drawn[index + $0]) - Int(reference[index + $0])) > allowed
             }
             if differs, found.count < 8 {
                 let x = index / 4 % Int(width)

@@ -137,9 +137,14 @@ func TreeDigest(root string) (string, error) {
 	return fmt.Sprintf("%x", hash.Sum(nil)), err
 }
 
+// windowsDirectory is the prefix's C:\windows inside the sandbox.
+const windowsDirectory = "/tmp/data/pfx/drive_c/windows"
+
 // Sandbox is the bubblewrap command line a program runs under: the host's
 // /usr read-only, a private /tmp holding the prefix, the runner at Mount and
-// app at AppMount, each behind a writable overlay, and no network.
+// app at AppMount, each behind a writable overlay, and no network. The
+// runner's fonts, Arial among them, are the prefix's: runinprefix skips the
+// prefix setup that would link them there.
 func Sandbox(proton, app string) []string {
 	return []string{"--unshare-all", "--die-with-parent", "--new-session",
 		"--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib",
@@ -149,6 +154,7 @@ func Sandbox(proton, app string) []string {
 		"--tmpfs", "/tmp", "--dir", "/tmp/home", "--dir", "/tmp/steam", "--dir", "/tmp/data",
 		"--overlay-src", proton, "--tmp-overlay", Mount,
 		"--overlay-src", app, "--tmp-overlay", AppMount, "--chdir", "/tmp",
+		"--overlay-src", filepath.Join(proton, "files/share/fonts"), "--tmp-overlay", windowsDirectory + "/Fonts",
 		"--dir", "/tmp/.X11-unix"}
 }
 
@@ -226,16 +232,17 @@ func DPI(dpi int) Setting {
 }
 
 // Direct3D12 is what the sandbox adds for a program that uses Direct3D 12:
-// the runner's VKD3D-Proton and DXVK libraries beside the program, which
-// translate Direct3D 12 and DXGI to Vulkan, and the override that loads
-// them in place of Wine's own. runinprefix skips the prefix setup that
-// would install them, so the program's directory holds them.
+// the runner's VKD3D-Proton and DXVK libraries, which translate Direct3D 12
+// and DXGI to Vulkan, and the override that loads them in place of Wine's
+// own. runinprefix skips the prefix setup that would install them, so they
+// are bound into the prefix's system directory, where Windows keeps its own
+// and where Dawn loads them from. Wine keeps them as it makes the prefix.
 func Direct3D12(proton string) (bindings, env []string) {
 	for _, dll := range []struct{ name, provider string }{
 		{"d3d12", "vkd3d-proton"}, {"d3d12core", "vkd3d-proton"}, {"dxgi", "dxvk"},
 	} {
 		library := filepath.Join(proton, "files/lib/wine", dll.provider, "x86_64-windows", dll.name+".dll")
-		bindings = append(bindings, "--ro-bind", library, AppMount+"/"+dll.name+".dll")
+		bindings = append(bindings, "--ro-bind", library, windowsDirectory+"/system32/"+dll.name+".dll")
 	}
 	return bindings, []string{"WINEDLLOVERRIDES=d3d12,d3d12core,dxgi=n"}
 }

@@ -561,6 +561,11 @@ void returnLentImages(GraphiteContext::Impl &impl) {
 namespace {
 
 bool isLost(const GraphiteContext::Impl &impl) {
+#if defined(_WIN32)
+    // Dawn accepts and drops what a lost device is given, so Graphite never
+    // learns of the loss.
+    if (impl.dawn && impl.dawn->lost.load(std::memory_order_relaxed)) return true;
+#endif
     return impl.deviceLost.load(std::memory_order_relaxed) || impl.context->isDeviceLost();
 }
 
@@ -963,6 +968,20 @@ sk_sp<SkFontMgr> svgFontManager() {
     return manager;
 }
 
+// The face a text sample draws in: the platform's default. On Windows that
+// is the interface font by name, as text layout asks for it, because
+// DirectWrite's nameless default is whatever its fallback offers, which can
+// be nothing.
+sk_sp<SkTypeface> sampleTypeface() {
+    const sk_sp<SkFontMgr> manager = svgFontManager();
+#if defined(_WIN32)
+    for (const char *family : {"Segoe UI", "Arial"}) {
+        if (auto face = manager->matchFamilyStyle(family, SkFontStyle())) return face;
+    }
+#endif
+    return manager->legacyMakeTypeface(nullptr, SkFontStyle());
+}
+
 // Rasterize an SVG at the size it will be drawn.
 //
 // This is where decode bounds stop being an optimization and become
@@ -1309,7 +1328,7 @@ RasterDecodeResult decodeEncodedImageMemory(
 void Canvas::drawTextSample(RectF dst, Color color, float alpha) const noexcept {
     interopVoid([&] {
         if (!isValid()) return;
-        SkFont font(svgFontManager()->legacyMakeTypeface(nullptr, SkFontStyle()), 14);
+        SkFont font(sampleTypeface(), 14);
         SkPaint paint;
         paint.setAntiAlias(true);
         paint.setColor4f(SkColor4f{color.r, color.g, color.b, color.a}, nullptr);
