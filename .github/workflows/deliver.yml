@@ -268,5 +268,12 @@ jobs:
           if [[ -n "$(git ls-remote "https://github.com/$GITHUB_REPOSITORY.git" "refs/tags/$TAG")" ]]; then
             echo "$TAG exists"
           else
-            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$TAG" -f "sha=$REVISION" --silent
+            # GitHub refuses this token a commit whose workflows differ from
+            # the tip of main, as when one was pushed since that revision. No
+            # permission grants it, so an owner's login creates the tag.
+            create="gh api repos/$GITHUB_REPOSITORY/git/refs -f ref=refs/tags/$TAG -f sha=$REVISION --silent"
+            $create || {
+              echo "::error::The version is public and complete, and only its tag here is missing. If main's workflows changed since $REVISION, an owner runs: $create"
+              exit 1
+            }
           fi

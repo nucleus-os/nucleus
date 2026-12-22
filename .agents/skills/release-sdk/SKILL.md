@@ -108,7 +108,7 @@ completes what the last one left.
 | `select` refuses `without` | The platform qualified, so release it too, or its checks failed, so fix them. |
 | `assemble` | Nothing is public. Read which package, page or resolution failed, fix it on `main` and release once that qualifies. The push's `join` job shows the same failure. |
 | `publish-sdk` or `sdk-publication` | Start a new delivery. Never rerun the old run: its publisher refuses. |
-| `tag` alone | Rerun that job with `gh run rerun RUN --failed`. |
+| `tag` alone | The version is out. When a workflow file changed on `main` since the released revision, GitHub refuses the job's token: run the command its error prints, with the user's login. Otherwise rerun the job with `gh run rerun RUN --failed`. |
 
 `publish-sdk` fails at its push when the package's own workflow file,
 `sdk/package/.github/workflows/samples.yml`, changed: the publisher's token

@@ -387,7 +387,9 @@ so a delivery never waits for a Mac or a Windows machine.
   release.
 - `tag` puts `sdk-VERSION` on the revision in this repository once all of
   that has passed, so a tag always names a version that shipped. It may be
-  rerun alone.
+  rerun alone. GitHub refuses the job's token a revision whose workflow files
+  differ from the tip of `main`, and an owner then creates the tag with the
+  command the job prints.
 
 The steps that need one machine and one credential share a job, and no
 others do. The publisher's credential stays out of every job that runs built
