@@ -4,8 +4,9 @@ Status: active. Phase 1 still needs desktop first-frame reporting.
 Android presentation passed on the emulator and Pixel 7 Pro.
 [Android SDK delivery](android-sdk-and-samples-plan.md) extracted
 shared device operations. Local candidates support Android tool provisioning,
-build, device discovery and launch. Android SDK Phase 3 next needs a
-[standalone CLI candidate](#standalone-cli-distribution).
+build, device discovery and launch. Android SDK Phase 3 has a
+[standalone CLI candidate](#standalone-cli-distribution) and next needs
+verified user installation.
 The published Swift SDK supports macOS and Linux.
 
 ## Invariant
@@ -226,6 +227,16 @@ Android SDK Phase 3 exercises the Linux candidate first. CLI Phase 3
 applies the same contract across hosts. Installing the executable and
 building for a target have separate requirements. Android builds currently
 require Linux x86_64. Windows application support follows the Windows SDK.
+
+From a clean checkout run
+`collider --go-tool run ./cmd/nucleuspackage -version v0.1.0-dev.1`.
+Choose an unused version or pass a fresh `-out` directory relative to
+`collider/`. The default output is `.nucleus/cli/<version>/` at the repository
+root. Repeated Linux builds produced identical executables and manifests.
+The Linux binary started in an empty offline sandbox. The Mac built and
+ran the same arm64 bytes as the Linux cross-build. Windows startup remains
+open. Local digests establish byte identity only. Release trust still
+requires verified provenance.
 
 1. **Package locally.** Give the CLI its own version. Report it, the source
    revision and host target through `nucleus --version` and its JSON form.
