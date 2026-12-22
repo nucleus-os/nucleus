@@ -14,9 +14,8 @@ extension SessionTests {
     @MainActor
     @Suite
     struct ListScrollingTests {
-        enum Rows: String, CaseIterable, Sendable, CustomTestStringConvertible {
+        enum Rows: String {
             case fixedText, fixedRich, variableRich
-            var testDescription: String { rawValue }
             var arguments: [String] {
                 switch self {
                 case .fixedText: []
@@ -26,18 +25,25 @@ extension SessionTests {
             }
         }
 
-        enum Load: String, Sendable, CustomTestStringConvertible {
+        enum Load: String {
             case alone, busy, besideAnimation
-            var testDescription: String { rawValue }
         }
 
-        /// Each kind of row alone, then the costliest under each load.
-        nonisolated private static let cases: [(Rows, Load)] =
-            Rows.allCases.map { ($0, .alone) }
-            + [(.variableRich, .busy), (.variableRich, .besideAnimation)]
+        // Each kind of row alone, then the costliest under each load. Each is
+        // a test of its own, so that a filter can trace one.
+        @Test func fixedText() async throws { try await scroll(rows: .fixedText, load: .alone) }
+        @Test func fixedRich() async throws { try await scroll(rows: .fixedRich, load: .alone) }
+        @Test func variableRich() async throws {
+            try await scroll(rows: .variableRich, load: .alone)
+        }
+        @Test func variableRichWhileBusy() async throws {
+            try await scroll(rows: .variableRich, load: .busy)
+        }
+        @Test func variableRichBesideAnimation() async throws {
+            try await scroll(rows: .variableRich, load: .besideAnimation)
+        }
 
-        @Test(arguments: cases)
-        func scroll(rows: Rows, load: Load) async throws {
+        private func scroll(rows: Rows, load: Load) async throws {
             // Without tap-to-click a brief fling can only scroll.
             let config = """
                 {"config_version": 1, "input": {
