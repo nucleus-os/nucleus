@@ -78,11 +78,17 @@ func (h *Handoff) Add(key, path string) error {
 	if err := json.Unmarshal(data, &handed); err != nil {
 		return fmt.Errorf("handoff result %s: %w", key, err)
 	}
+	// Outputs with the same contents name one blob, which moves once.
+	moved := map[string]bool{}
 	for slot, descriptor := range handed.Outputs {
 		if err := descriptor.Digest.Validate(); err != nil || descriptor.Digest.Algorithm() != digest.SHA256 {
 			return fmt.Errorf("handoff result %s output %s has no SHA-256 digest", key, slot)
 		}
 		blob := descriptor.Digest.Encoded()
+		if moved[blob] {
+			continue
+		}
+		moved[blob] = true
 		if err := os.Rename(filepath.Join(staging, "blobs", blob), filepath.Join(h.directory, "blobs", blob)); err != nil {
 			return fmt.Errorf("handoff result %s output %s: %w", key, slot, err)
 		}

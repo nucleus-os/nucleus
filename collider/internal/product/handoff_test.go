@@ -8,6 +8,37 @@ import (
 	"testing"
 )
 
+// Outputs with the same contents share a payload, and each resolves to it.
+func TestHandoffCarriesOutputsWithTheSameContents(t *testing.T) {
+	work := t.TempDir()
+	outputs := map[string]string{}
+	for _, slot := range []string{"interface", "module"} {
+		outputs[slot] = filepath.Join(work, slot)
+		if err := os.WriteFile(outputs[slot], []byte("same"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	key := strings.Repeat("ab", 32)
+	packed := filepath.Join(work, "packed.tar")
+	if err := Pack(key, "framework.SystemPackage", outputs, packed); err != nil {
+		t.Fatal(err)
+	}
+	handoff := NewHandoff(filepath.Join(work, "handoff"))
+	if err := handoff.Add(key, packed); err != nil {
+		t.Fatal(err)
+	}
+	handed, _ := handoff.Result(key)
+	for slot := range outputs {
+		staged := filepath.Join(work, "staged-"+slot)
+		if err := handoff.Materialize(context.Background(), handed.Outputs[slot], staged); err != nil {
+			t.Fatal(err)
+		}
+		if data, _ := os.ReadFile(staged); string(data) != "same" {
+			t.Fatalf("%s staged %q", slot, data)
+		}
+	}
+}
+
 // A packed result added to another job's handoff resolves there, verified
 // against its descriptors.
 func TestHandoffCarriesVerifiedResultsAndRejectsAlteredPayloads(t *testing.T) {

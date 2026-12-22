@@ -1405,7 +1405,7 @@ func (p *planner) pollProduct(ctx context.Context, t task.Task, key string, limi
 		}
 		if p.Run != nil {
 			found, reason, sharedErr := p.shared(ctx, key)
-			if found {
+			if found && sharedErr == nil {
 				// The handoff now holds it: resolve reports it handed.
 				return verified, product.ErrMissing
 			}
