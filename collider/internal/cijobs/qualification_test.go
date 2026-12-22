@@ -7,8 +7,83 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/catalog"
 	"github.com/nucleus-os/nucleus/collider/internal/cirun"
+	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
+
+// An attempt that publishes nothing is judged by the results its jobs kept
+// beside what the store held already. A release that met the rest has
+// passed, one whose job had no machine is untested, and one whose job built
+// nothing has failed.
+func TestAnAttemptThatPublishesNothingIsJudgedByItsResults(t *testing.T) {
+	graph, names := packaged()
+	held := []string{"generate", "generated-check", "tool"}
+	selection := selected(t, graph, stored(graph, held...))
+	releases, err := selection.Releases(names)
+	if err != nil {
+		t.Fatal(err)
+	}
+	work, err := selection.Work(names, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	work.Unpublished = true
+	executed := func(name string) plan.Result {
+		return plan.Result{Task: name, Key: "key of " + name, State: plan.StateExecuted, Outputs: map[string]string{"release": "digest of " + name}}
+	}
+	linuxWork := []plan.Result{executed("library.linux"), executed("tests.linux"), executed("slice.linux"), executed("package.linux")}
+	judge := func(results []plan.Result, macOS string) map[string]Verdict {
+		built := Built(results)
+		evidence := func(name string) (Evidence, bool) {
+			if slices.Contains(held, name) {
+				return Evidence{Task: name, Key: "key of " + name, Product: "product of " + name}, true
+			}
+			found, ok := built[name]
+			return found, ok
+		}
+		jobs := []cirun.Conclusion{
+			{Name: "plan", Result: "success"}, {Name: "hygiene", Result: "success"},
+			{Name: "collider (ubuntu-26.04)", Result: "success"}, {Name: "collider (xcode-27)", Result: "success"},
+			{Name: "linux-x86_64", Result: "success"}, {Name: "linux-x86_64-tests", Result: "success"}, {Name: "macos-arm64", Result: macOS},
+		}
+		verdicts := map[string]Verdict{}
+		for _, release := range releases {
+			verdicts[release.Name] = Qualify(release, evidence, jobs, work)
+		}
+		return verdicts
+	}
+
+	waited := judge(linuxWork, cirun.Unstarted)
+	linux := waited["package.linux"]
+	if linux.Standing != StandingPassed || linux.Qualification.Package() != "digest of package.linux" || linux.Qualification.PackageKey() != "key of package.linux" {
+		t.Errorf("the Linux package is %+v", linux)
+	}
+	if got := waited["package.macos"]; got.Standing != StandingUntested || got.Qualification != nil {
+		t.Errorf("the macOS package without a machine is %+v", got)
+	}
+	if got := judge(linuxWork, "failure")["package.macos"]; got.Standing != StandingFailed {
+		t.Errorf("the macOS package whose job failed is %+v", got)
+	}
+
+	// Only a result this attempt's jobs executed under the declared
+	// toolchains is evidence.
+	for name, spoil := range map[string]func(*plan.Result){
+		"failed": func(result *plan.Result) { result.State = plan.StateFailed },
+		"local":  func(result *plan.Result) { result.Local = true },
+	} {
+		spoiled := slices.Clone(linuxWork)
+		spoil(&spoiled[1])
+		if got := judge(spoiled, cirun.Unstarted)["package.linux"]; got.Standing != StandingFailed {
+			t.Errorf("with a %s test the Linux package is %+v", name, got)
+		}
+	}
+
+	var report strings.Builder
+	ReportVerdicts(&report, "c", []Verdict{linux})
+	if !strings.Contains(report.String(), "- **package.linux** (linux-x86_64): passed. 7 checks, 3 gates.\n") {
+		t.Errorf("the report reads:\n%s", report.String())
+	}
+}
 
 // packaged is the platforms catalog with a package for each native target
 // beside the release for both.
@@ -214,9 +289,9 @@ func TestAReleaseQualifiesOnItsOwnEvidenceWhileAnotherTargetFails(t *testing.T) 
 	recorded.Record = "sha256:recorded"
 	ReportVerdicts(&report, strings.Repeat("b", 40), []Verdict{recorded, failed["package.macos"], absent["release"]})
 	for _, want := range []string{
-		"## Release qualification at bbbbbbbbbbbb\n",
+		"## Platforms at bbbbbbbbbbbb\n",
 		"- **package.linux** (linux-x86_64): qualified, recorded as sha256:recorded. 5 inputs reproduced, 2 other checks, 3 gates.\n",
-		"- **package.macos** (macos-arm64): not qualified. 5 requirements lack evidence.\n",
+		"- **package.macos** (macos-arm64): failed. 5 requirements lack evidence.\n",
 		"  - gate collider (xcode-27) ended as failure\n",
 		"): untested, for want of a machine. ",
 	} {

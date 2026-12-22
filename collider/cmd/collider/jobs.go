@@ -56,7 +56,7 @@ func jobsCommand() *cobra.Command {
 					return err
 				}
 			case product.Closed:
-				return fmt.Errorf("collider ci qualify records the closed inventory, with the attempt's qualifications")
+				return fmt.Errorf("collider ci verdict records the closed inventory, with the attempt's qualifications")
 			default:
 				return fmt.Errorf("--inventory takes %s or %s, not %q", product.Opened, product.Swept, stage)
 			}
@@ -107,7 +107,7 @@ func jobsCommand() *cobra.Command {
 			if decided.Jobs, err = selection.Divide(); err != nil {
 				return err
 			}
-			if err := cijobs.Budget(decided.Jobs, tasks); err != nil {
+			if err := cijobs.Budget(decided.Jobs, tasks, catalog.Releases...); err != nil {
 				return err
 			}
 			reused, err := selection.Reused(catalog.Releases)

@@ -1,0 +1,127 @@
+name: SDK preview
+
+# Publishes what a pull request's own run built, tested and joined as a
+# preview of the SDK, so others can try unmerged work:
+#
+#   gh workflow run preview.yml --ref main -f pull-request=12
+#
+# A preview is a version such as 0.0.4-gestures.1. An application gets one
+# only by naming it exactly, and no numbered version counts or follows it. It
+# carries the platforms that passed. Nothing is built here, and nothing of
+# the pull request runs: main's code publishes the archive the run kept.
+on:
+  workflow_dispatch:
+    inputs:
+      pull-request:
+        description: The number of an open pull request from a branch of this repository
+        type: string
+        required: true
+      name:
+        description: What the preview is called, by default the last part of the branch's name
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+# Previews take turns, since each reads the number the last one took. A
+# delivery takes no part: a preview moves nothing it reads.
+concurrency:
+  group: nucleus-sdk-preview
+  cancel-in-progress: false
+
+jobs:
+  select:
+    if: >-
+      github.repository == 'nucleus-os/nucleus' && github.ref == 'refs/heads/main' &&
+      github.workflow_ref == 'nucleus-os/nucleus/.github/workflows/preview.yml@refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      run: ${{ steps.select.outputs.run }}
+      revision: ${{ steps.select.outputs.revision }}
+      name: ${{ steps.select.outputs.name }}
+    steps:
+      - name: Check out main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/go-cache
+      - name: Find the run that joined the pull request's packages
+        id: select
+        env:
+          COLLIDER_COVERAGE_TOKEN: ${{ github.token }}
+          PULL_REQUEST: ${{ inputs.pull-request }}
+          NAME: ${{ inputs.name }}
+        run: tools/collider ci preview "$PULL_REQUEST" --name "$NAME" --github-output
+
+  # This job alone holds the SDK repository's token. It runs main's publisher
+  # and nothing from the archive.
+  publish-sdk:
+    needs: select
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    environment: nucleus-sdk
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      version: ${{ steps.publish.outputs.version }}
+      commit: ${{ steps.publish.outputs.commit }}
+    steps:
+      - name: Check out the publisher
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          sparse-checkout: tools/publish-nucleus-sdk.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Receive what the pull request's run joined
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: joined
+          path: ${{ runner.temp }}/joined
+          run-id: ${{ needs.select.outputs.run }}
+          github-token: ${{ github.token }}
+      - name: Take the SDK repository's credential
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        id: publisher
+        with:
+          client-id: ${{ vars.NUCLEUS_SDK_PUBLISHER_CLIENT_ID }}
+          private-key: ${{ secrets.NUCLEUS_SDK_PUBLISHER_PRIVATE_KEY }}
+          repositories: nucleus-sdk
+      - name: Publish the preview
+        id: publish
+        env:
+          GH_TOKEN: ${{ steps.publisher.outputs.token }}
+          REVISION: ${{ needs.select.outputs.revision }}
+          NAME: ${{ needs.select.outputs.name }}
+          PULL_REQUEST: ${{ inputs.pull-request }}
+        run: |
+          python3 -I tools/publish-nucleus-sdk.py "$RUNNER_TEMP/joined/release.tar" --revision "$REVISION" \
+            --digest "$(jq -r .release "$RUNNER_TEMP/joined/joined.json")" \
+            --preview "$NAME" --pull-request "$PULL_REQUEST"
+
+  # The public preview is read back as a delivery's version is. No record is
+  # kept in the product store, which holds only what main qualified.
+  sdk-publication:
+    needs: publish-sdk
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/go-cache
+      - uses: ./.github/actions/linux-role
+        with:
+          trees: swift
+      - name: Resolve the public preview as an application does
+        env:
+          NUCLEUS_SDK_VERSION: ${{ needs.publish-sdk.outputs.version }}
+          NUCLEUS_SDK_COMMIT: ${{ needs.publish-sdk.outputs.commit }}
+        run: tools/collider --go-tool test -v -count=1 -timeout 15m -run '^TestPublishedSDK$' ./internal/fixture

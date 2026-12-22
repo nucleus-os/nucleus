@@ -65,8 +65,9 @@ func index(catalog []task.Task) (graph, error) {
 
 // Budget estimates starts from the job's distinct reads and writes. The
 // plan distinguishes existing hits from products a peer must still publish.
-// Mark every such producer, including its transitive prerequisites.
-func Budget(jobs []Job, catalog []task.Task) error {
+// Mark every such producer, including its transitive prerequisites, and what
+// the run reads of its jobs once they have ended, which joined names.
+func Budget(jobs []Job, catalog []task.Task, joined ...string) error {
 	if len(jobs) == 0 {
 		return nil
 	}
@@ -81,6 +82,9 @@ func Budget(jobs []Job, catalog []task.Task) error {
 		}
 	}
 	shared := map[string]bool{}
+	for _, name := range joined {
+		shared[name] = true
+	}
 	imports := make([]map[string]bool, len(jobs))
 	total := 0
 	for i, job := range jobs {

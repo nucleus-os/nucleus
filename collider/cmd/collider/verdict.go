@@ -6,60 +6,99 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/nucleus-os/nucleus/collider/internal/catalog"
 	"github.com/nucleus-os/nucleus/collider/internal/cijobs"
 	"github.com/nucleus-os/nucleus/collider/internal/cirun"
+	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/product"
 )
 
-// qualified is what collider ci qualify decides for one attempt: each
-// release's verdict, and the attempt's closed inventory once it is recorded.
-type qualified struct {
-	Revision  string           `json:"revision"`
-	Run       int64            `json:"run"`
-	Attempt   int              `json:"attempt"`
+// judged is what collider ci verdict decides for one attempt: how its jobs
+// ended, each release's verdict, and on protected main the attempt's closed
+// inventory once it is recorded.
+type judged struct {
+	cijobs.Outcome
 	Verdicts  []cijobs.Verdict `json:"verdicts"`
 	Inventory string           `json:"inventory,omitempty"`
-	Measure   cijobs.Measure   `json:"measure"`
+	Measure   *cijobs.Measure  `json:"measure,omitempty"`
 }
 
-// qualifyCommand judges releases against the store and the attempt's jobs.
-func qualifyCommand() *cobra.Command {
-	var trustedRoot string
+// failure says what the attempt shows against its revision. A job no
+// machine took, and a release it leaves untested, show nothing.
+func (decided judged) failure() error {
+	found := slices.Clone(decided.Unsuccessful)
+	for _, verdict := range decided.Verdicts {
+		if verdict.Standing == cijobs.StandingFailed {
+			found = append(found, verdict.Release)
+		}
+	}
+	if len(found) == 0 {
+		return nil
+	}
+	return fmt.Errorf("the attempt failed: %s", strings.Join(found, ", "))
+}
+
+// verdictCommand judges an attempt: its jobs, and each release against what
+// they showed.
+func verdictCommand() *cobra.Command {
+	var trustedRoot, results string
 	var record bool
 	command := &cobra.Command{
-		Use:   "qualify",
-		Short: "Judge each release against the store and the attempt's jobs",
-		Long: "Plan every hosted task again and judge each release against the closed " +
-			"list of what it requires: the gates that check the revision must have " +
-			"succeeded in this attempt, every required task must have a product in the " +
-			"protected store under the key this revision derives, and every input must " +
-			"have its reproduction record. Print each verdict, with the evidence of a release that " +
-			"qualifies and otherwise each requirement that lacks evidence. A release " +
-			"that lacks only what jobs without a machine would have shown is untested, " +
-			"and any other that does not qualify has failed. With " +
-			"--record, protected main records each qualification in the product store " +
-			"by release and revision, where the first record of a release at a " +
-			"revision stands, and the attempt's closed inventory. The command records " +
-			"and does not judge the run: a failed job fails its run on its own.",
+		Use:   "verdict",
+		Short: "Judge a hosted run attempt and each release it tested",
+		Long: "Read how the attempt's jobs ended, plan every hosted task again, and " +
+			"judge each release against the closed list of what it requires: the gates " +
+			"that check the revision must have succeeded in this attempt, every " +
+			"required task must have a product in the protected store under the key " +
+			"this revision derives, and every input must have its reproduction record. " +
+			"Print each verdict with its evidence or each requirement that lacks it. A " +
+			"release that lacks only what jobs without a machine would have shown is " +
+			"untested, and any other that does not qualify has failed.\n\n" +
+			"With --record, protected main records each qualification in the product " +
+			"store by release and revision, where the first record of a release at a " +
+			"revision stands, and the attempt's closed inventory.\n\n" +
+			"With --results, the attempt publishes nothing, as a pull request's: the " +
+			"results its jobs kept stand for products the store lacks, nothing is " +
+			"repeated, and a release that meets the rest has passed, which qualifies " +
+			"nothing.\n\n" +
+			"Once it has printed the verdicts, the command fails when a job or a " +
+			"release failed. A missing machine fails nothing.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			attempt, err := attemptOfJob("a qualification")
+			attempt, err := attemptOfJob("a verdict")
 			if err != nil {
 				return err
 			}
-			judged, err := judge(cmd.Context(), cmd.ErrOrStderr(), trustedRoot, attempt)
+			var built map[string]cijobs.Evidence
+			if results != "" {
+				if built, err = readResults(results); err != nil {
+					return err
+				}
+			}
+			judged, err := judge(cmd.Context(), cmd.ErrOrStderr(), trustedRoot, attempt, built)
 			if err != nil {
 				return err
 			}
 			hosted := judged.hosted
 			defer hosted.session.Close()
-			decided := qualified{Revision: attempt.revision, Run: attempt.run, Attempt: attempt.attempt, Verdicts: judged.verdicts}
+			decided := judged.decided
+			if built != nil {
+				if err := summarize(cmd.ErrOrStderr(), func(w io.Writer) {
+					cijobs.ReportVerdicts(w, attempt.revision, decided.Verdicts)
+					decided.Report(w)
+				}); err != nil {
+					return err
+				}
+				return errors.Join(printJSON(cmd, decided), decided.failure())
+			}
 			var recorder *recorder
 			if record {
 				if recorder, err = newRecorder(hosted.options.Verifier, product.NewSigner); err != nil {
@@ -96,16 +135,8 @@ func qualifyCommand() *cobra.Command {
 			for _, verdict := range decided.Verdicts {
 				inventory.Releases[verdict.Release] = verdict.Standing
 			}
-			for _, job := range judged.jobs {
-				switch {
-				case job.Name == os.Getenv("GITHUB_JOB") || !ended(job.Result) || job.Result == "success" || job.Result == "skipped":
-				case job.Result == cirun.Unstarted:
-					inventory.Unstarted = append(inventory.Unstarted, job.Name)
-				default:
-					inventory.Unsuccessful = append(inventory.Unsuccessful, job.Name)
-				}
-			}
-			decided.Measure = inventory.Measure
+			inventory.Unstarted, inventory.Unsuccessful = decided.Unstarted, decided.Unsuccessful
+			decided.Measure = &inventory.Measure
 			if recorder != nil {
 				descriptor, err := recorder.inventory(cmd.Context(), inventory)
 				if err != nil {
@@ -115,34 +146,61 @@ func qualifyCommand() *cobra.Command {
 			}
 			if err := summarize(cmd.ErrOrStderr(), func(w io.Writer) {
 				cijobs.ReportVerdicts(w, attempt.revision, decided.Verdicts)
+				decided.Report(w)
 				inventory.Report(w)
 			}); err != nil {
 				return err
 			}
-			encoder := json.NewEncoder(cmd.OutOrStdout())
-			encoder.SetIndent("", "  ")
-			return encoder.Encode(decided)
+			return errors.Join(printJSON(cmd, decided), decided.failure())
 		},
 	}
 	flags := command.Flags()
 	flags.StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
 	flags.BoolVar(&record, "record", false, "Record each qualification and the attempt's closed inventory in the product store, signed with the job's identity and written with the registry credentials in COLLIDER_REGISTRY_USER and COLLIDER_REGISTRY_TOKEN")
+	flags.StringVar(&results, "results", "", "Judge an attempt that publishes nothing by the results its jobs kept in this directory")
+	command.MarkFlagsMutuallyExclusive("record", "results")
 	return command
+}
+
+// readResults reads the results files under directory, which an attempt's
+// jobs wrote with collider build --results.
+func readResults(directory string) (map[string]cijobs.Evidence, error) {
+	var results []plan.Result
+	err := filepath.WalkDir(directory, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		var kept []plan.Result
+		if err := json.Unmarshal(data, &kept); err != nil {
+			return fmt.Errorf("read the results in %s: %w", path, err)
+		}
+		results = append(results, kept...)
+		return nil
+	})
+	return cijobs.Built(results), err
 }
 
 // A judgement is one reading of an attempt: the plan against the store, how
 // the attempt's jobs stood before it, and each release's verdict.
 type judgement struct {
 	hosted *hostedRun
-	jobs   []cirun.Conclusion
+	// jobs are all the attempt's, and decided holds those that had ended.
+	jobs []cirun.Conclusion
+	// built is what the jobs of an attempt that publishes nothing built, by
+	// task, and nil for one that publishes.
+	built map[string]cijobs.Evidence
 	// records are the reproduction records of the stored inputs, by task.
-	records  map[string]string
-	verdicts []cijobs.Verdict
+	records map[string]string
+	decided judged
 }
 
 // judge reads the attempt's jobs and then plans against the store, so every
 // job read as ended had published its products before the plan looked.
-func judge(ctx context.Context, log io.Writer, trustedRoot string, attempt hostedAttempt) (*judgement, error) {
+func judge(ctx context.Context, log io.Writer, trustedRoot string, attempt hostedAttempt, built map[string]cijobs.Evidence) (*judgement, error) {
 	jobs, err := cirun.Conclusions(ctx, cirun.ReadClient(secrets.coverage), attempt.run, attempt.attempt)
 	if err != nil {
 		return nil, err
@@ -151,7 +209,9 @@ func judge(ctx context.Context, log io.Writer, trustedRoot string, attempt hoste
 	if err != nil {
 		return nil, err
 	}
-	judged := &judgement{hosted: hosted, jobs: jobs}
+	judged := &judgement{hosted: hosted, jobs: jobs, built: built}
+	judged.decided.Outcome = cijobs.Conclude(jobs)
+	judged.decided.Revision, judged.decided.Run, judged.decided.Attempt = attempt.revision, attempt.run, attempt.attempt
 	if err := judged.decide(ctx, attempt); err != nil {
 		return nil, errors.Join(err, hosted.session.Close())
 	}
@@ -168,6 +228,9 @@ func (judged *judgement) decide(ctx context.Context, attempt hostedAttempt) erro
 	// releases read it.
 	var inputs []string
 	for _, release := range releases {
+		if judged.built != nil {
+			break
+		}
 		for _, name := range release.Inputs {
 			if _, stored := hosted.stored(name); stored && !slices.Contains(inputs, name) {
 				inputs = append(inputs, name)
@@ -186,7 +249,8 @@ func (judged *judgement) decide(ctx context.Context, attempt hostedAttempt) erro
 	evidence := func(name string) (cijobs.Evidence, bool) {
 		verified, found := hosted.session.Stored(name)
 		if !found || keys[name] == "" {
-			return cijobs.Evidence{}, false
+			built, found := judged.built[name]
+			return built, found
 		}
 		found = verified.TaskKey == keys[name]
 		outputs := make(map[string]string, len(verified.Outputs))
@@ -206,13 +270,14 @@ func (judged *judgement) decide(ctx context.Context, attempt hostedAttempt) erro
 	if err != nil {
 		return err
 	}
+	work.Unpublished = judged.built != nil
 	for _, release := range releases {
 		verdict := cijobs.Qualify(release, evidence, judged.jobs, work)
 		if verdict.Qualification != nil {
 			verdict.Qualification.Revision = attempt.revision
 			verdict.Qualification.Attempt.Run, verdict.Qualification.Attempt.Attempt = attempt.run, attempt.attempt
 		}
-		judged.verdicts = append(judged.verdicts, verdict)
+		judged.decided.Verdicts = append(judged.decided.Verdicts, verdict)
 	}
 	return nil
 }
@@ -261,14 +326,4 @@ func qualifiedCommand() *cobra.Command {
 	}
 	command.Flags().StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
 	return command
-}
-
-// ended reports whether a job's result is a conclusion: a job still queued
-// or running when the attempt is judged has not failed.
-func ended(result string) bool {
-	switch result {
-	case "queued", "in_progress", "waiting", "pending", "requested":
-		return false
-	}
-	return true
 }

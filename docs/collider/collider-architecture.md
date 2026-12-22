@@ -971,7 +971,7 @@ are no record.
 - **Qualification**, `qualified-<release>-<revision>`. The
   [evidence](../../collider/internal/product/qualification.go) that a
   release met its [closed requirements](ci-architecture.md#release-qualification)
-  at one revision. Only `qualify` writes it, and only for a release that
+  at one revision. Only `verdict` writes it, and only for a release that
   qualified. A later attempt at the same revision replaces it.
 - **Inventory**, `inventory-<run>-<attempt>-<stage>`. What one attempt
   [resolved in the store](../../collider/internal/product/inventory.go)

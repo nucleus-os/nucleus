@@ -124,7 +124,8 @@ from one revision. Protected main
 [qualifies](../collider/ci-architecture.md#release-qualification) each
 platform's package on its own. Someone decides when a revision becomes a
 version and [starts its delivery](../collider/ci-architecture.md#delivery).
-There are no pre-releases.
+Unmerged work is shared only as a [preview](#previews), which is no version
+in this contract's sense.
 
 A version covers every platform unless its delivery is told to leave one
 out, which is for a platform no machine was there to test. Its release
@@ -303,6 +304,29 @@ the same verified tip also checks the existing tag when the package is
 unchanged. External browser builds consume the public samples directly.
 Keep fault injection, recording comparisons and internal rendering
 controls in the platform qualification suite.
+
+### Previews
+
+A preview shares a pull request's SDK before it merges.
+[Publishing one](../collider/ci-architecture.md#previews) is always someone's
+decision and names the pull request.
+
+- Its version is the next one that may break the API, the branch's name and a
+  count, such as `0.0.4-gestures.1`. Each name counts alone, and a tree its
+  newest preview already exposes publishes none.
+- An application gets one only by naming it, as in
+  `exact: "0.0.4-gestures.1"`. SwiftPM leaves previews out of a range such as
+  `from: "0.0.3"`.
+- It is a tag and a GitHub pre-release of the SDK repository. It moves
+  neither that repository's `main`, nor the latest release, nor the
+  documentation, and numbering ignores it: 0.0.4 follows 0.0.3 whether or not
+  it had previews.
+- Its notes say it is unmerged and name the pull request. It has no
+  promotion, and `collider ci versions` does not list it.
+- It is as public and as permanent as a version. It is never moved or
+  deleted, so an application that pinned one keeps building.
+- Its tag matches the package's Samples workflow, so the public samples run
+  against it too. Nothing waits for that run.
 
 ## SDK documentation
 

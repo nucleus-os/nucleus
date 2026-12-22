@@ -302,7 +302,7 @@ A changed digest, a missing proof, a failed required check, a job without a
 machine and a pull request each leave the release unqualified. The
 tests in `collider/internal/product` and
 `collider/internal/cijobs` hold those rejections. Read the hosted verdicts
-from the `hosted-qualification` artifact.
+from the `verdict` artifact.
 
 #### Version publication
 
@@ -1478,7 +1478,7 @@ part is read from its artifacts, since nobody can stage one:
 
 | Event | Read from the run |
 | --- | --- |
-| No Mac for any macOS job | Every Linux and Windows job ends as it would have. `hosted-outcome` lists the macOS jobs under `unstarted` and none of them under `unsuccessful`. `hosted-qualification` has the macOS package untested and the others qualified. |
+| No Mac for any macOS job | Every Linux and Windows job ends as it would have. `verdict` passes. It lists the macOS jobs under `unstarted` and none of them under `unsuccessful`, with the macOS package untested and the others qualified. |
 | A Mac for the product job and none for its reproduction | The macOS package is untested, and names each input without a record of its reproduction. |
 | A macOS job fails and another has no machine | The macOS package has failed. |
 | The failed jobs are rerun with a Mac | The macOS package qualifies at the same revision, and the other platforms' records stand. |

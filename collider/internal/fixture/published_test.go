@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/nucleus-os/nucleus/collider/internal/androidapp"
@@ -29,7 +30,7 @@ func TestPublishedSDK(t *testing.T) {
 	if version == "" {
 		t.Skip("requires a published SDK version and the commit it names")
 	}
-	if !regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`).MatchString(version) {
+	if !regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(-[0-9a-z-]+\.[0-9]+)?$`).MatchString(version) {
 		t.Fatal("invalid SDK version")
 	}
 	if !regexp.MustCompile(`^[0-9a-f]{40}$`).MatchString(commit) {
@@ -50,6 +51,21 @@ func TestPublishedSDK(t *testing.T) {
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 		if err := cmd.Run(); err != nil {
 			t.Fatalf("swift package %v: %v", args, err)
+		}
+	}
+	if strings.Contains(version, "-") {
+		// SwiftPM gives a preview only to a manifest that names it.
+		manifest := filepath.Join(dir, "Package.swift")
+		data, err := os.ReadFile(manifest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ranged := regexp.MustCompile(`from: "[0-9.]+"`)
+		if len(ranged.FindAll(data, -1)) != 1 {
+			t.Fatal("the consumer names no one range of SDK versions")
+		}
+		if err := os.WriteFile(manifest, ranged.ReplaceAll(data, []byte(`exact: "`+version+`"`)), 0644); err != nil {
+			t.Fatal(err)
 		}
 	}
 	// SwiftPM requires the dependency to exist in this fresh workspace

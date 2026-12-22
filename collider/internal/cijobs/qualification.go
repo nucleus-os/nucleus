@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/cirun"
+	"github.com/nucleus-os/nucleus/collider/internal/plan"
 )
 
 // Evidence is what the protected store holds for one task a release
@@ -57,6 +58,10 @@ const (
 	// StandingUntested: everything it lacks was the work of jobs no machine
 	// ever took, so the attempt shows nothing against it.
 	StandingUntested = "untested"
+	// StandingPassed: it met every requirement in an attempt that publishes
+	// nothing, such as a pull request's. Nothing records it, so it
+	// qualifies nothing.
+	StandingPassed = "passed"
 )
 
 // A Verdict is what an attempt shows for one release: its qualification, or
@@ -82,7 +87,8 @@ type Verdict struct {
 // did not succeed, a required task without a product, which a failed or
 // cancelled job leaves, and an input without a reproduction. work says whose each of these was: a release that lacks only
 // what jobs without a machine would have shown is untested, and any other
-// has failed.
+// has failed. An attempt whose work is unpublished stores no product and
+// repeats none, so a release that lacks nothing else has passed there.
 func Qualify(release Release, stored func(task string) (Evidence, bool), jobs []cirun.Conclusion, work Work) Verdict {
 	verdict := Verdict{Release: release.Name, Targets: release.Targets, Standing: StandingQualified, Missing: []string{}}
 	unstarted := func(name string) bool {
@@ -131,9 +137,9 @@ func Qualify(release Release, stored func(task string) (Evidence, bool), jobs []
 		evidence, found := stored(name)
 		input := slices.Contains(release.Inputs, name)
 		switch {
-		case !found || evidence.Key == "" || evidence.Product == "":
+		case !found || evidence.Key == "" || evidence.Product == "" && !work.Unpublished:
 			lacks(untried(name), "%s has no product under the key this revision derives", name)
-		case input && evidence.Reproduction == "":
+		case input && evidence.Reproduction == "" && !work.Unpublished:
 			lacks(unstarted(work.repeats[name]), "%s has no record of its reproduction", name)
 		case input:
 			qualification.Inputs = append(qualification.Inputs, evidence)
@@ -144,8 +150,24 @@ func Qualify(release Release, stored func(task string) (Evidence, bool), jobs []
 	}
 	if len(verdict.Missing) == 0 {
 		verdict.Qualification = &qualification
+		if work.Unpublished {
+			verdict.Standing = StandingPassed
+		}
 	}
 	return verdict
+}
+
+// Built is the evidence in the results an attempt's jobs kept, by task: what
+// each executed under the declared toolchains, which an attempt that
+// publishes nothing leaves in no store.
+func Built(results []plan.Result) map[string]Evidence {
+	built := map[string]Evidence{}
+	for _, result := range results {
+		if result.State == plan.StateExecuted && !result.Local && result.Key != "" {
+			built[result.Task] = Evidence{Task: result.Task, Key: result.Key, Outputs: result.Outputs}
+		}
+	}
+	return built
 }
 
 // ReportVerdicts writes what an attempt shows for each release, for a reader
@@ -155,10 +177,15 @@ func ReportVerdicts(w io.Writer, revision string, verdicts []Verdict) {
 	if len(revision) > 12 {
 		revision = revision[:12]
 	}
-	fmt.Fprintf(w, "## Release qualification at %s\n\n", revision)
+	fmt.Fprintf(w, "## Platforms at %s\n\n", revision)
 	const shown = 8
 	for _, verdict := range verdicts {
 		targets := strings.Join(verdict.Targets, ", ")
+		if verdict.Standing == StandingPassed {
+			fmt.Fprintf(w, "- **%s** (%s): passed. %d checks, %d gates.\n", verdict.Release, targets,
+				len(verdict.Qualification.Inputs)+len(verdict.Qualification.Checks), len(verdict.Qualification.Attempt.Jobs))
+			continue
+		}
 		if verdict.Qualification != nil {
 			state := "qualified"
 			if verdict.Record != "" {
@@ -168,7 +195,7 @@ func ReportVerdicts(w io.Writer, revision string, verdicts []Verdict) {
 				len(verdict.Qualification.Inputs), len(verdict.Qualification.Checks), len(verdict.Qualification.Attempt.Jobs))
 			continue
 		}
-		state := "not qualified"
+		state := "failed"
 		if verdict.Standing == StandingUntested {
 			state = "untested, for want of a machine"
 		}

@@ -47,6 +47,14 @@ A tree identical to the latest version's goes through the last two steps
 again, so a publication that stopped after its tag is completed by the next
 run: a tag exists only once its draft was whole.
 
+With `--preview NAME` the archive is what a pull request joined, and it
+becomes a preview of the next version: `0.0.P+1-NAME.K`, or `0.N+1.0-NAME.K`
+from 0.1 on. A preview is a tag and a GitHub pre-release and touches nothing
+else: not `main`, not the latest release, not the documentation. SwiftPM
+gives one only to an application that names it, and no numbered version
+counts or follows it. A tree the newest preview of that name already exposes
+publishes none.
+
 Either way the step's outputs name the version that exposes the release and
 the commit it resolves to, so what follows can exercise and record it.
 
@@ -73,7 +81,8 @@ import zipfile
 from pathlib import Path
 
 VERSION_TAG = re.compile(r"^0\.(\d+)\.(\d+)$")
-ARCHIVE_DIGEST = re.compile(r"^sha256:([0-9a-f]{64})$")
+PREVIEW_NAME = re.compile(r"^[a-z][0-9a-z]*(-[0-9a-z]+)*$")
+ARCHIVE_DIGEST =re.compile(r"^sha256:([0-9a-f]{64})$")
 DOCS_BRANCH = "gh-pages"
 DOCS_KEPT = 5
 ASSET_WAIT = 60
@@ -130,10 +139,21 @@ def next_version(latest, breaks):
     return f"0.{minor + 1}.0" if breaks and minor else f"0.{minor}.{patch + 1}"
 
 
+def previews(latest, name, tags):
+    """Returns the previews of the version after `latest` called `name`, oldest first, and the next one's version.
+
+    A preview promises nothing about the API, so it precedes the version that
+    may break it.
+    """
+    series = f"{next_version(latest, breaks=True)}-{name}."
+    numbers = sorted(int(tag.removeprefix(series)) for tag in tags if re.fullmatch(re.escape(series) + r"[1-9]\d*", tag))
+    return [f"{series}{number}" for number in numbers], f"{series}{numbers[-1] + 1 if numbers else 1}"
+
+
 def requirement(version):
     """The SwiftPM requirement that takes no version that may break `version`'s API."""
     minor, _ = version_key(version)
-    return f'.upToNextMinor(from: "{version}")' if minor else f'exact: "{version}"'
+    return f'.upToNextMinor(from: "{version}")' if minor > 0 else f'exact: "{version}"'
 
 
 def load_changes(path, latest):
@@ -279,8 +299,9 @@ def draft_release(record, bundle, version, message, token):
         raise SystemExit(f"{repository} has a release {version} and no tag for it")
     if existing:
         gh("release", "delete", version, "--yes", "--repo", repository, token=token)
+    kind = [] if VERSION_TAG.match(version) else ["--prerelease"]
     gh("release", "create", version, *(str(bundle / asset["name"]) for asset in record["assets"]), "--repo", repository,
-       "--draft", "--title", f"Nucleus SDK {version}", "--notes", release_notes(record, version, message), token=token)
+       "--draft", *kind, "--title", f"Nucleus SDK {version}", "--notes", release_notes(record, version, message), token=token)
 
 
 def publish_release(record, version, token):
@@ -289,7 +310,8 @@ def publish_release(record, version, token):
     if draft is None:
         raise SystemExit(f"{record['repository']} has the tag {version} and no release for it")
     if draft:
-        gh("release", "edit", version, "--draft=false", "--latest", "--verify-tag", "--repo", record["repository"], token=token)
+        latest = "--latest" if VERSION_TAG.match(version) else "--latest=false"
+        gh("release", "edit", version, "--draft=false", latest, "--verify-tag", "--repo", record["repository"], token=token)
 
 
 def verify_assets(record, version):
@@ -519,25 +541,37 @@ def publish_version(options, token):
         package, placeholder = bundle / "package", record["versionPlaceholder"]
         latest = latest_version(tags)
         platforms = describe_platforms(record, latest, platforms_of(repository, latest) if latest else set())
-        if latest:
-            repository.replace_tree(package, placeholder, latest)
-        if latest and repository.tree_equals(latest):
+        exposed = latest
+        if options.preview:
+            earlier, preview = previews(latest, options.preview, tags)
+            exposed = earlier[-1] if earlier else None
+        if exposed:
+            repository.replace_tree(package, placeholder, exposed)
+        if exposed and repository.tree_equals(exposed):
             # The latest version already exposes this tree: an earlier
             # publication of the same package, complete or interrupted
             # after its tag. It is this release's version.
-            version, state = latest, "unchanged since"
+            version, state = exposed, "unchanged since"
         else:
-            breaks, commits = load_changes(options.changes, latest)
-            version, state = next_version(latest, breaks), "published"
+            if options.preview:
+                version, state = preview, "published"
+                message = (f"Nucleus SDK {version}\n\nA preview of unmerged work in nucleus-os/nucleus#{options.pull_request}. "
+                           "It can change or be dropped, and no version follows it.\n\n" + listing("Platforms", platforms) +
+                           f"Generated from {source}, merged with main.")
+                published = [f"refs/tags/{version}"]
+            else:
+                breaks, commits = load_changes(options.changes, latest)
+                version, state = next_version(latest, breaks), "published"
+                message = (f"Nucleus SDK {version}\n\n" + listing("Platforms", platforms) + listing(f"Breaks {latest}", breaks) +
+                           listing(f"Changes since {latest}", commits) + f"Generated from {source}.")
+                published = ["HEAD:refs/heads/main", f"refs/tags/{version}"]
             repository.replace_tree(package, placeholder, version)
-            message = (f"Nucleus SDK {version}\n\n" + listing("Platforms", platforms) + listing(f"Breaks {latest}", breaks) +
-                       listing(f"Changes since {latest}", commits) + f"Generated from {source}.")
             named = f"{message}\nRelease: {options.digest}"
             if not options.skip_releases:
                 draft_release(record, bundle, version, named, token)
             repository.git("commit", "--quiet", "-m", message)
             repository.git("tag", "--annotate", version, "-m", named)
-            repository.git("push", "--quiet", "--atomic", "origin", "HEAD:refs/heads/main", f"refs/tags/{version}")
+            repository.git("push", "--quiet", "--atomic", "origin", *published)
         commit = repository.git("rev-parse", f"{version}^{{commit}}", capture=True)
         print(f"{state} {version} at {commit} from {source}")
         if not options.skip_releases:
@@ -546,7 +580,8 @@ def publish_version(options, token):
         if output := os.environ.get("GITHUB_OUTPUT"):
             with open(output, "a") as handle:
                 handle.write(f"version={version}\ncommit={commit}\n")
-        publish_docs(record, docs, version, remote, token)
+        if not options.preview:
+            publish_docs(record, docs, version, remote, token)
         if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
             with open(summary, "a") as handle:
                 if state == "published":
@@ -561,13 +596,20 @@ def main():
     parser.add_argument("bundle", type=Path, help="the sdk.release archive Collider exported")
     parser.add_argument("--revision", required=True, help="the monorepo revision the archive came from")
     parser.add_argument("--digest", required=True, help="the digest the archive must have, as collider ci assemble printed it")
-    parser.add_argument("--changes", type=Path, required=True, help="what collider ci changes printed of the release, which numbers and describes its version")
+    kind = parser.add_mutually_exclusive_group(required=True)
+    kind.add_argument("--changes", type=Path, help="what collider ci changes printed of the release, which numbers and describes its version")
+    kind.add_argument("--preview", metavar="NAME", help="publish what a pull request joined as a preview of this name")
+    parser.add_argument("--pull-request", type=int, help="the pull request a preview came from")
     parser.add_argument("--remote", default=None, help="SDK repository URL (defaults to release.json's)")
     parser.add_argument("--skip-releases", action="store_true", help="push git state only (tests)")
     options = parser.parse_args()
 
     if not re.fullmatch(r"[0-9a-f]{40}", options.revision):
         raise SystemExit("--revision must be a full commit hash")
+    if options.preview is not None and (len(options.preview) > 40 or not PREVIEW_NAME.fullmatch(options.preview)):
+        raise SystemExit("a preview's name is lowercase letters, digits and single hyphens, starts with a letter and has at most 40 characters")
+    if (options.preview is None) != (options.pull_request is None):
+        raise SystemExit("--preview and --pull-request go together")
     if options.skip_releases != bool(options.remote) or (options.remote and not Path(options.remote).is_absolute()):
         raise SystemExit("git-only tests require an absolute local repository")
     token = "" if options.skip_releases else os.environ.get("GH_TOKEN", "")

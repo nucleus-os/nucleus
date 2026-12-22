@@ -2,10 +2,13 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,11 +18,14 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/catalog"
 	"github.com/nucleus-os/nucleus/collider/internal/cijobs"
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
+	"github.com/nucleus-os/nucleus/collider/internal/handed"
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/product"
 	"github.com/nucleus-os/nucleus/collider/internal/release"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/runstore"
 	"github.com/nucleus-os/nucleus/collider/internal/sdk"
+	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
 // A contents is the platforms a version is asked to carry, and those it is
@@ -119,8 +125,8 @@ func undeliveredCommand() *cobra.Command {
 
 // assembleCommand joins the qualified packages of the checked-out revision.
 func assembleCommand() *cobra.Command {
-	var trustedRoot string
-	var githubOutput, rehearse bool
+	var trustedRoot, verdict string
+	var githubOutput bool
 	var asked contents
 	command := &cobra.Command{
 		Use:   "assemble FILE",
@@ -134,10 +140,12 @@ func assembleCommand() *cobra.Command {
 			"needs a --reason, which the version's notes tell. SwiftPM on that platform " +
 			"then names the newest version that carries it. This runs the pinned " +
 			"toolchain of the Linux role and builds nothing of a platform.\n\n" +
-			"--rehearse joins the packages of whichever platforms qualified at the " +
-			"commit, so that CI finds what would stop a release on the push that caused " +
-			"it. What it writes is not for a version. Without Linux's package it joins " +
-			"nothing, writes no file and succeeds.",
+			"--rehearse joins the packages of whichever platforms qualified or passed in " +
+			"what collider ci verdict printed of the commit, so that CI finds what would " +
+			"stop a release on the push or pull request that caused it. A package that " +
+			"attempt did not publish comes from its run's artifacts. What it writes is " +
+			"for no numbered version. Without Linux's package it joins nothing, writes " +
+			"no file and succeeds.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -151,8 +159,8 @@ func assembleCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if rehearse {
-				release, err := rehearsal(ctx, cmd, trustedRoot, revisions[0], args[0])
+			if verdict != "" {
+				release, err := rehearsal(ctx, cmd, trustedRoot, revisions[0], verdict, args[0])
 				if err != nil || !githubOutput {
 					return err
 				}
@@ -173,30 +181,14 @@ func assembleCommand() *cobra.Command {
 			if next.Revision == "" {
 				return unqualified(revisions[0], next)
 			}
-			if len(omissions) > 0 {
-				scratch, err := os.MkdirTemp("", "sdk-history-")
-				if err != nil {
-					return err
-				}
-				defer os.RemoveAll(scratch)
-				past, err := publicHistory(ctx, scratch, cmd.ErrOrStderr())
-				if err != nil {
-					return err
-				}
-				if err := past.tell(ctx, omissions); err != nil {
-					return err
-				}
+			if err := tellHistory(ctx, cmd.ErrOrStderr(), omissions); err != nil {
+				return err
 			}
-			digest, err := assemble(ctx, cmd.ErrOrStderr(), records, carried, omissions, next.Packages, args[0])
+			digest, err := assemble(ctx, cmd.ErrOrStderr(), records, nil, carried, omissions, next.Packages, args[0])
 			if err != nil {
 				return err
 			}
-			if err := printJSON(cmd, struct {
-				Revision string             `json:"revision"`
-				Release  string             `json:"release"`
-				Packages []cijobs.Package   `json:"packages"`
-				Without  []release.Omission `json:"without,omitempty"`
-			}{next.Revision, digest, next.Packages, omissions}); err != nil || !githubOutput {
+			if err := printJSON(cmd, joined{next.Revision, digest, next.Packages, omissions}); err != nil || !githubOutput {
 				return err
 			}
 			return stepOutputs(map[string]string{"release": digest})
@@ -205,7 +197,7 @@ func assembleCommand() *cobra.Command {
 	flags := command.Flags()
 	flags.StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
 	flags.BoolVar(&githubOutput, "github-output", false, "Also write this step's output: the digest of the release")
-	flags.BoolVar(&rehearse, "rehearse", false, "Join whichever platforms qualified at the commit, for no version")
+	flags.StringVar(&verdict, "rehearse", "", "Join whichever platforms the verdict in this file qualified or passed, for no numbered version")
 	asked.leavingOut(command)
 	asked.because(command)
 	command.MarkFlagsMutuallyExclusive("rehearse", "without")
@@ -213,50 +205,82 @@ func assembleCommand() *cobra.Command {
 	return command
 }
 
-// rehearsal joins the packages that qualified at revision, as assemble does
-// for a version, and returns the digest of what it wrote to destination. It
-// returns none when Linux, which every version carries, did not qualify.
-func rehearsal(ctx context.Context, cmd *cobra.Command, trustedRoot, revision, destination string) (string, error) {
-	records, err := openRecords(ctx, trustedRoot)
+// joined is what an assembly prints: the release and what it was made of.
+type joined struct {
+	Revision string             `json:"revision"`
+	Release  string             `json:"release"`
+	Packages []cijobs.Package   `json:"packages"`
+	Without  []release.Omission `json:"without,omitempty"`
+}
+
+// rehearsal joins what the verdict in the file at path lets a join of
+// revision hold, as assemble does for a version, and returns the digest of
+// what it wrote to destination. It returns none without Linux, which every
+// version carries.
+func rehearsal(ctx context.Context, cmd *cobra.Command, trustedRoot, revision, path, destination string) (string, error) {
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return "", err
 	}
-	qualified, lacking, err := cijobs.Rehearsal(records, revision, members(catalog.Platforms))
+	var decided judged
+	if err := json.Unmarshal(data, &decided); err != nil {
+		return "", fmt.Errorf("read the verdict in %s: %w", path, err)
+	}
+	if decided.Revision != revision {
+		return "", fmt.Errorf("the verdict is on %s, and the checkout is %s", decided.Revision, revision)
+	}
+	selected, err := cijobs.Rehearse(decided.Verdicts, members(catalog.Platforms))
 	if err != nil {
 		return "", err
 	}
 	var names []string
-	for _, member := range lacking {
+	for _, member := range selected.Lacking {
 		names = append(names, member.Name)
 	}
 	if slices.Contains(names, "linux") {
-		fmt.Fprintf(cmd.ErrOrStderr(), "Linux did not qualify at %s, so there is nothing to join\n", revision)
+		fmt.Fprintf(cmd.ErrOrStderr(), "Linux did not pass at %s, so there is nothing to join\n", revision)
 		return "", nil
 	}
-	carried, left, err := catalog.Without(names)
+	carried, _, err := catalog.Without(names)
 	if err != nil {
 		return "", err
 	}
-	next, err := cijobs.NextDelivery(records, []string{revision}, qualified, nil, nil)
+	if err := tellHistory(ctx, cmd.ErrOrStderr(), selected.Without); err != nil {
+		return "", err
+	}
+	records, err := openRecords(ctx, trustedRoot)
 	if err != nil {
 		return "", err
 	}
-	var omissions []release.Omission
-	if len(left) > 0 {
-		if omissions, err = cijobs.Omissions(members(left), "it did not qualify at "+revision); err != nil {
+	var run *runstore.Store
+	if selected.Unpublished {
+		if run, err = runstore.FromJob(secrets.runtime); err != nil {
 			return "", err
 		}
 	}
-	digest, err := assemble(ctx, cmd.ErrOrStderr(), records, carried, omissions, next.Packages, destination)
+	digest, err := assemble(ctx, cmd.ErrOrStderr(), records, run, carried, selected.Without, selected.Packages, destination)
 	if err != nil {
 		return "", err
 	}
-	return digest, printJSON(cmd, struct {
-		Revision string             `json:"revision"`
-		Release  string             `json:"release"`
-		Packages []cijobs.Package   `json:"packages"`
-		Without  []release.Omission `json:"without,omitempty"`
-	}{revision, digest, next.Packages, omissions})
+	return digest, printJSON(cmd, joined{revision, digest, selected.Packages, selected.Without})
+}
+
+// tellHistory completes each omission with the newest public version that
+// carries its platform.
+func tellHistory(ctx context.Context, log io.Writer, omissions []release.Omission) error {
+	if len(omissions) == 0 {
+		return nil
+	}
+	scratch, err := os.MkdirTemp("", "sdk-history-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(scratch)
+	past, err := publicHistory(ctx, scratch, log)
+	if err != nil {
+		return err
+	}
+	return past.tell(ctx, omissions)
 }
 
 // unqualified says what keeps a revision from being released.
@@ -276,16 +300,29 @@ func unqualified(revision string, next *cijobs.Undelivered) error {
 // assemble writes the release of the carried platforms to destination and
 // returns its digest. The plan takes each package from the store under the
 // key this checkout derives. That must be the package the qualification
-// names, so nothing else can reach a version.
-func assemble(ctx context.Context, log io.Writer, records storeRecords, carried []catalog.Platform, omissions []release.Omission, packages []cijobs.Package, destination string) (string, error) {
+// names, so nothing else can reach a version. With run, an attempt published
+// nothing: each package is taken as its verdict names it, from the store
+// when an earlier run built it and otherwise from the run.
+func assemble(ctx context.Context, log io.Writer, records storeRecords, run *runstore.Store, carried []catalog.Platform, omissions []release.Omission, packages []cijobs.Package, destination string) (string, error) {
 	options := plan.Options{
 		Workspace: os.Getenv("NUCLEUS_WORKSPACE_ROOT"), Repository: records.repository, Verifier: records.verifier,
 		Log: log, DeclaredKeys: true, Expect: map[string]string{},
 	}
+	tasks := catalog.Tasks(framework.Release)
 	for _, pkg := range packages {
-		options.Expect[pkg.Release] = pkg.Key
+		if run == nil {
+			options.Expect[pkg.Release] = pkg.Key
+			continue
+		}
+		at := slices.IndexFunc(tasks, func(t task.Task) bool { return t.Name == pkg.Release })
+		if at < 0 {
+			return "", fmt.Errorf("the catalog declares no %s", pkg.Release)
+		}
+		tasks[at] = handed.Product(tasks[at], "release", pkg.Digest, func(ctx context.Context, path string) error {
+			return records.take(ctx, run, pkg.Key, path)
+		})
 	}
-	tasks := append(catalog.Tasks(framework.Release), catalog.Assembly(carried, omissions)...)
+	tasks = append(tasks, catalog.Assembly(carried, omissions)...)
 	session, runErr := plan.Run(ctx, options, tasks, []string{catalog.SDKRelease})
 	if session == nil {
 		return "", runErr
@@ -295,6 +332,10 @@ func assemble(ctx context.Context, log io.Writer, records storeRecords, carried 
 		return "", runErr
 	}
 	for _, pkg := range packages {
+		if run != nil {
+			// The stand-in compared the digest.
+			break
+		}
 		stored, found := session.Stored(pkg.Release)
 		if !found || stored.Outputs["release"].Digest.String() != pkg.Digest {
 			return "", fmt.Errorf("the store does not hold %s as its qualification names it", pkg.Release)
@@ -309,6 +350,36 @@ func assemble(ctx context.Context, log io.Writer, records storeRecords, carried 
 	}
 	digest, err := sdk.SHA256File(destination)
 	return "sha256:" + digest, err
+}
+
+// take writes the release output of the product under key to path: the
+// store's when protected main published it, and otherwise the one a job of
+// this run shared.
+func (records storeRecords) take(ctx context.Context, run *runstore.Store, key, path string) error {
+	stored, err := records.verifier.Lookup(ctx, records.repository, key)
+	if err == nil {
+		return product.MaterializeCached(ctx, records.repository, stored.Outputs["release"], path)
+	}
+	if !errors.Is(err, product.ErrMissing) && !errors.Is(err, product.ErrUnproven) {
+		return err
+	}
+	scratch, err := os.MkdirTemp(filepath.Dir(path), "handed-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(scratch)
+	packed := filepath.Join(scratch, "packed.tar")
+	if found, err := run.Get(ctx, "product-"+key, packed); err != nil {
+		return err
+	} else if !found {
+		return fmt.Errorf("neither the store nor this run holds product %s", key)
+	}
+	handoff := product.NewHandoff(filepath.Join(scratch, "handoff"))
+	if err := handoff.Add(key, packed); err != nil {
+		return err
+	}
+	shared, _ := handoff.Result(key)
+	return handoff.Materialize(ctx, shared.Outputs["release"], path)
 }
 
 // firstParents lists a checkout's commit and the ones before it along the

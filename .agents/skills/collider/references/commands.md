@@ -106,11 +106,11 @@ Subcommands:
 - `inspect`: Print verified output digests without downloading their payloads
 - `inventory`: Read the product store inventories of a run attempt
 - `jobs`: Divide the hosted tasks with work among a run's jobs
-- `outcome`: Record how the jobs of a hosted run attempt ended
+- `preview`: Find the packages a pull request's run joined, for a preview of the SDK
 - `published`: Check a public SDK version and record its promotion
 - `qualified`: Print a release's verified qualification at a revision
-- `qualify`: Judge each release against the store and the attempt's jobs
 - `undelivered`: Find the newest qualified revision and what is left to deliver of it
+- `verdict`: Judge a hosted run attempt and each release it tested
 - `verify`: Verify a product's protected-main provenance
 - `versions`: List the public SDK versions and the promotion recorded behind each
 
@@ -120,7 +120,7 @@ Require protected main to have qualified the package of every platform at the ch
 
 --without leaves a platform out as it does for collider ci undelivered, and needs a --reason, which the version's notes tell. SwiftPM on that platform then names the newest version that carries it. This runs the pinned toolchain of the Linux role and builds nothing of a platform.
 
---rehearse joins the packages of whichever platforms qualified at the commit, so that CI finds what would stop a release on the push that caused it. What it writes is not for a version. Without Linux's package it joins nothing, writes no file and succeeds.
+--rehearse joins the packages of whichever platforms qualified or passed in what collider ci verdict printed of the commit, so that CI finds what would stop a release on the push or pull request that caused it. A package that attempt did not publish comes from its run's artifacts. What it writes is for no numbered version. Without Linux's package it joins nothing, writes no file and succeeds.
 
 Usage: `collider ci assemble FILE [flags]`
 
@@ -128,7 +128,7 @@ Flags:
 
 - `--github-output`: Also write this step's output: the digest of the release
 - `--reason` `<string>`: Why the platforms of --without are left out, for the version's notes
-- `--rehearse`: Join whichever platforms qualified at the commit, for no version
+- `--rehearse` `<string>`: Join whichever platforms the verdict in this file qualified or passed, for no numbered version
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
 - `--without` `<stringSlice>`: Leave out a platform no machine was there to test: macos, windows, android or web
 
@@ -181,11 +181,16 @@ Flags:
 - `--inventory` `<string>`: Record the plan in the product store as the attempt's inventory at this stage, opened or swept, signed with the job's identity and written with the registry credentials in COLLIDER_REGISTRY_USER and COLLIDER_REGISTRY_TOKEN
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
 
-## `collider ci outcome`
+## `collider ci preview`
 
-Read the jobs of this attempt and print the attempt's record: each job's result, the jobs that did not succeed, those no machine ever took, and whether the attempt verified everything hosted CI runs. In a GitHub Actions job the report also goes to the job summary. The command records and does not judge: a failed job fails its run on its own.
+Require an open pull request from a branch of this repository whose newest commit has a finished run that joined its platforms' packages, and print the run, the commit and the preview's name. The name comes from the branch's last part unless --name gives one. A pull request from a fork becomes no preview. Nothing is published.
 
-Usage: `collider ci outcome`
+Usage: `collider ci preview PULL-REQUEST [flags]`
+
+Flags:
+
+- `--github-output`: Also write this step's outputs: the run, the commit and the name
+- `--name` `<string>`: What the preview is called, in lowercase letters, digits and hyphens
 
 ## `collider ci published`
 
@@ -213,17 +218,6 @@ Flags:
 
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
 
-## `collider ci qualify`
-
-Plan every hosted task again and judge each release against the closed list of what it requires: the gates that check the revision must have succeeded in this attempt, every required task must have a product in the protected store under the key this revision derives, and every input must have its reproduction record. Print each verdict, with the evidence of a release that qualifies and otherwise each requirement that lacks evidence. A release that lacks only what jobs without a machine would have shown is untested, and any other that does not qualify has failed. With --record, protected main records each qualification in the product store by release and revision, where the first record of a release at a revision stands, and the attempt's closed inventory. The command records and does not judge the run: a failed job fails its run on its own.
-
-Usage: `collider ci qualify [flags]`
-
-Flags:
-
-- `--record`: Record each qualification and the attempt's closed inventory in the product store, signed with the job's identity and written with the registry credentials in COLLIDER_REGISTRY_USER and COLLIDER_REGISTRY_TOKEN
-- `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
-
 ## `collider ci undelivered`
 
 Walk the checkout's history back from its commit, along the first parent, to the newest revision at which protected main qualified the package of every platform the SDK supports. Read from the product store, verifying each proof, whether the newest public version is recorded to expose those packages, and print them. A newer revision that lacks some platforms is printed as waiting, with how each stands. An older revision is never delivered once a newer one qualified.
@@ -238,6 +232,24 @@ Flags:
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
 - `--within` `<int>`: How many revisions to look back through (default `50`)
 - `--without` `<stringSlice>`: Leave out a platform no machine was there to test: macos, windows, android or web
+
+## `collider ci verdict`
+
+Read how the attempt's jobs ended, plan every hosted task again, and judge each release against the closed list of what it requires: the gates that check the revision must have succeeded in this attempt, every required task must have a product in the protected store under the key this revision derives, and every input must have its reproduction record. Print each verdict with its evidence or each requirement that lacks it. A release that lacks only what jobs without a machine would have shown is untested, and any other that does not qualify has failed.
+
+With --record, protected main records each qualification in the product store by release and revision, where the first record of a release at a revision stands, and the attempt's closed inventory.
+
+With --results, the attempt publishes nothing, as a pull request's: the results its jobs kept stand for products the store lacks, nothing is repeated, and a release that meets the rest has passed, which qualifies nothing.
+
+Once it has printed the verdicts, the command fails when a job or a release failed. A missing machine fails nothing.
+
+Usage: `collider ci verdict [flags]`
+
+Flags:
+
+- `--record`: Record each qualification and the attempt's closed inventory in the product store, signed with the job's identity and written with the registry credentials in COLLIDER_REGISTRY_USER and COLLIDER_REGISTRY_TOKEN
+- `--results` `<string>`: Judge an attempt that publishes nothing by the results its jobs kept in this directory
+- `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
 
 ## `collider ci verify`
 

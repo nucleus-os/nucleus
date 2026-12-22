@@ -24,12 +24,12 @@ type Outcome struct {
 	Complete bool `json:"complete"`
 }
 
-// Conclude reads an attempt's jobs. self is the job that records the
-// outcome, which has not ended.
-func Conclude(jobs []cirun.Conclusion, self string) Outcome {
+// Conclude reads the jobs of an attempt that have ended. The job that asks,
+// and any that follows it, has not.
+func Conclude(jobs []cirun.Conclusion) Outcome {
 	outcome := Outcome{Jobs: []cirun.Conclusion{}, Unsuccessful: []string{}, Unstarted: []string{}}
 	for _, job := range jobs {
-		if job.Name == self {
+		if !job.Ended() {
 			continue
 		}
 		outcome.Jobs = append(outcome.Jobs, job)

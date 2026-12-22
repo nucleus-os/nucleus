@@ -139,22 +139,49 @@ func NextDelivery(records Records, revisions []string, carried, left []Member, l
 	return next, nil
 }
 
-// Rehearsal divides members by whether their packages qualified at
-// revision, which is what a join of them can be tried with before every
-// platform has. Nothing it selects is to become a version.
-func Rehearsal(records Records, revision string, members []Member) (qualified, lacking []Member, err error) {
+// A Rehearsal is what one attempt gives a join to try: the packages of the
+// platforms that qualified or passed there, and why it lacks the others.
+type Rehearsal struct {
+	Packages []Package
+	Lacking  []Member
+	Without  []release.Omission
+	// Unpublished says some package is held by the attempt's own artifacts
+	// and not by the store.
+	Unpublished bool
+}
+
+// Rehearse selects what an attempt's verdicts allow a join of. Nothing it
+// selects is to become a numbered version.
+func Rehearse(verdicts []Verdict, members []Member) (Rehearsal, error) {
+	var rehearsal Rehearsal
 	for _, member := range members {
-		qualification, _, err := records.Qualified(member.Release, revision)
-		if err != nil {
-			return nil, nil, err
+		at := slices.IndexFunc(verdicts, func(verdict Verdict) bool { return verdict.Release == member.Release })
+		if at < 0 {
+			return Rehearsal{}, fmt.Errorf("the attempt has no verdict on %s", member.Release)
 		}
-		if qualification == nil {
-			lacking = append(lacking, member)
-		} else {
-			qualified = append(qualified, member)
+		verdict := verdicts[at]
+		if verdict.Qualification == nil {
+			reason := "its checks failed"
+			if verdict.Standing == StandingUntested {
+				reason = "no machine was there to test it"
+			}
+			rehearsal.Lacking = append(rehearsal.Lacking, member)
+			rehearsal.Without = append(rehearsal.Without, release.Omission{Platform: member.Title, Reason: reason})
+			continue
 		}
+		found := Package{
+			Platform: member.Title, Release: member.Release, Qualification: verdict.Record,
+			Digest: verdict.Qualification.Package(), Key: verdict.Qualification.PackageKey(),
+		}
+		if found.Digest == "" || found.Key == "" {
+			return Rehearsal{}, fmt.Errorf("the verdict on %s names no package", member.Release)
+		}
+		rehearsal.Packages = append(rehearsal.Packages, found)
+		rehearsal.Unpublished = rehearsal.Unpublished || !slices.ContainsFunc(verdict.Qualification.Inputs, func(input Evidence) bool {
+			return input.Task == member.Release && input.Product != ""
+		})
 	}
-	return qualified, lacking, nil
+	return rehearsal, nil
 }
 
 // standingOf is how the runs that qualified a revision's other platforms

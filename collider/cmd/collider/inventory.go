@@ -96,7 +96,7 @@ func inventoryCommand() *cobra.Command {
 					if err != nil {
 						return attemptInventory{}, fmt.Errorf("read the jobs of %d/%d: %w", run, attempt, err)
 					}
-					running = slices.ContainsFunc(jobs, func(job cirun.Conclusion) bool { return !ended(job.Result) })
+					running = slices.ContainsFunc(jobs, func(job cirun.Conclusion) bool { return !job.Ended() })
 				}
 				found.State = cijobs.Standing(found.Opened, found.Closed, found.Swept, running)
 				if found.Opened != nil && found.Closed != nil {

@@ -210,6 +210,9 @@ func (s *Selection) Reproduce(releases []string, proven map[string]bool) ([]Job,
 type Work struct {
 	needs           map[string][]string
 	builds, repeats map[string]string
+	// Unpublished says the attempt publishes nothing and repeats nothing, so
+	// what its jobs built is known by their results alone.
+	Unpublished bool
 }
 
 // Work assigns what is outstanding for releases among the run's jobs.

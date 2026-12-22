@@ -499,6 +499,14 @@ func TestPeerDemandIncludesTransitiveProducersOnlyOnce(t *testing.T) {
 	if jobs[0].Shared != "base lib" || jobs[1].Shared != "base lib" {
 		t.Fatalf("wrong shared products: %+v", jobs)
 	}
+	// What the run joins afterwards leaves the job that builds it, though
+	// no other job reads it, and one the store holds is no job's to share.
+	if err := Budget(jobs, catalog, "local", "cached"); err != nil {
+		t.Fatal(err)
+	}
+	if jobs[0].Shared != "base lib local" || jobs[1].Shared != "base lib" {
+		t.Fatalf("wrong products for the join: %+v", jobs)
+	}
 	const reads = 6 + 3 + 2*12
 	if jobs[1].RequestsPerMinute != 30+1740*reads/(reads+3*6+3) {
 		t.Fatalf("wrong peer demand: %+v", jobs)

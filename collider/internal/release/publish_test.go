@@ -100,6 +100,8 @@ func TestPublication(t *testing.T) {
 		}
 	}
 	compared(`{"follows": "", "breaks": [], "commits": []}`)
+	numbered := []string{"--changes", comparison}
+	kind := numbered
 	publish := func(named, want string, succeeds bool) (map[string]string, string) {
 		t.Helper()
 		release := filepath.Join(root, "release.tar")
@@ -116,8 +118,8 @@ func TestPublication(t *testing.T) {
 		if err := os.WriteFile(outputs, nil, 0644); err != nil {
 			t.Fatal(err)
 		}
-		cmd := exec.CommandContext(t.Context(), "python3", "-I", "../../../tools/publish-nucleus-sdk.py", release,
-			"--revision", strings.Repeat("a", 40), "--digest", "sha256:"+named, "--changes", comparison, "--skip-releases", "--remote", repo)
+		cmd := exec.CommandContext(t.Context(), "python3", append([]string{"-I", "../../../tools/publish-nucleus-sdk.py", release,
+			"--revision", strings.Repeat("a", 40), "--digest", "sha256:" + named, "--skip-releases", "--remote", repo}, kind...)...)
 		out, err := cmd.CombinedOutput()
 		if (err == nil) != succeeds || !strings.Contains(string(out), want) {
 			t.Fatalf("%v: %s", err, out)
@@ -266,6 +268,42 @@ func TestPublication(t *testing.T) {
 	if git("show", "0.0.3:Sources/Layout/Grid.swift") != "grid" {
 		t.Fatal("a removal changed an earlier version")
 	}
+	// A preview is its own tag, before the version after the latest, and
+	// moves no branch: neither the versions nor the documentation.
+	branches := git("for-each-ref", "refs/heads")
+	preview := func(name, want string, succeeds bool) map[string]string {
+		t.Helper()
+		kind = []string{"--preview", name, "--pull-request", "7"}
+		defer func() { kind = numbered }()
+		values, _ := publish("", want, succeeds)
+		if git("for-each-ref", "refs/heads") != branches {
+			t.Fatalf("the preview %s moved a branch", name)
+		}
+		return values
+	}
+	exposes(preview("gestures", "published 0.0.5-gestures.1", true), "0.0.5-gestures.1")
+	if message := git("cat-file", "-p", "refs/tags/0.0.5-gestures.1"); !strings.Contains(message, "unmerged work in nucleus-os/nucleus#7") {
+		t.Fatalf("the preview does not say what it is:\n%s", message)
+	}
+	if text := git("show", "0.0.5-gestures.1:Package.swift"); text != manifest("second", "0.0.5-gestures.1") {
+		t.Fatalf("the preview does not download from its own release:\n%s", text)
+	}
+	// The same tree is one preview, a changed one the next, and each name
+	// counts alone.
+	exposes(preview("gestures", "unchanged since 0.0.5-gestures.1", true), "0.0.5-gestures.1")
+	write("stage/package/Sources/Layout.swift", "pinch")
+	for _, number := range []string{"2", "10"} {
+		git("update-ref", "refs/tags/0.0.5-gestures."+number, git("rev-parse", "0.0.3^{commit}"))
+	}
+	exposes(preview("gestures", "published 0.0.5-gestures.11", true), "0.0.5-gestures.11")
+	exposes(preview("gestures-again", "published 0.0.5-gestures-again.1", true), "0.0.5-gestures-again.1")
+	for _, name := range []string{"Gestures", "7", "a..b", "a-", "", strings.Repeat("a", 41)} {
+		preview(name, "a preview's name is", false)
+	}
+	// The next version takes the number the previews came before.
+	compared(`{"follows": "0.0.4", "breaks": [], "commits": []}`)
+	merged, _ := publish("", "published 0.0.5", true)
+	exposes(merged, "0.0.5")
 	// Versions are ordered by number: 0.0.10 follows 0.0.9.
 	older := git("rev-parse", "0.0.3^{commit}")
 	git("update-ref", "refs/tags/0.0.9", older)

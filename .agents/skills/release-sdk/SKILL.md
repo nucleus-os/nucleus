@@ -1,6 +1,6 @@
 ---
 name: release-sdk
-description: Release a version of the Nucleus SDK, preview what the next version would contain, or recover a release that failed. Use when the user asks to publish, ship or release the SDK, asks what is unreleased, or when an SDK delivery run failed.
+description: Release a version of the Nucleus SDK, publish a preview of a pull request's SDK, list what is unreleased, or recover a release that failed. Use when the user asks to publish, ship or release the SDK, to share an unmerged branch with SDK users, asks what is unreleased, or when an SDK delivery run failed.
 ---
 
 # Release the SDK
@@ -8,13 +8,13 @@ description: Release a version of the Nucleus SDK, preview what the next version
 A push to `main` qualifies the SDK and publishes nothing. A release is
 public and permanent: a version never moves and is never deleted. Start one
 only when the user asks for it. When they ask what is unreleased, stop after
-the preview.
+the first section.
 
 [Delivery](../../../docs/collider/ci-architecture.md#delivery) and the
 [publication contract](../../../docs/distribution/swift-sdk-distribution.md#publication-contract)
 own the rules. This is the procedure.
 
-## Preview
+## What is unreleased
 
 Run these in an up-to-date checkout of `main` on Linux. `FILE` is a
 temporary path.
@@ -59,7 +59,7 @@ machine was there to test, never for one that failed:
 gh workflow run deliver.yml --ref main -f without=macos -f reason="GitHub had no Mac"
 ```
 
-Both preview commands take `--without macos` too, and `assemble` also needs
+`undelivered` and `assemble` take `--without macos` too, and `assemble` also needs
 `--reason`. Applications that build for the platform stay on the version
 before. Once it qualifies, the plain command publishes a version that adds
 it, and needs the user's word like any other.
@@ -75,6 +75,26 @@ it, and needs the user's word like any other.
   the samples apart from the release.
 
 Report the version, its release page and the samples' result.
+
+## Preview a pull request
+
+A [preview](../../../docs/distribution/swift-sdk-distribution.md#previews)
+shares unmerged work, as `0.0.4-gestures.1`. It is as public and permanent as
+a version, so publish one only when the user asks for it. It needs an open
+pull request from a branch of this repository, not a fork.
+
+1. `collider ci preview PULL-REQUEST` names the run and the preview's name,
+   or says what is missing: a run still going, or one that joined nothing. It
+   publishes nothing. `--name` replaces the branch's name.
+2. Read that run's `verdict` summary and tell the user which platforms the
+   preview would leave out.
+3. `gh workflow run preview.yml --ref main -f pull-request=PULL-REQUEST`,
+   with `-f name=NAME` for another name.
+
+Report the version, its release page, the platforms it carries and the
+requirement an application needs: `exact: "VERSION"`. A new push to the pull
+request needs a new preview. When the workflow fails, fix the cause and start
+it again; the same package publishes no second preview.
 
 ## Recover
 

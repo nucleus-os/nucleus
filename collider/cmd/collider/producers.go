@@ -71,7 +71,7 @@ func watchProducers(options *plan.Options, packed string) error {
 		}
 		conclusions := map[string]string{}
 		for _, job := range jobs {
-			if ended(job.Result) {
+			if job.Ended() {
 				conclusions[job.Name] = job.Result
 			}
 		}

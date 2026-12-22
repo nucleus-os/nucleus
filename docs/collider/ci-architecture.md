@@ -120,7 +120,7 @@ concurrency group, and a new push cancels the run in flight.
 A run is protected when it is a push to `refs/heads/main` of
 `nucleus-os/nucleus` running `ci.yml` from that ref. `plan` decides that
 once and every job that publishes or records asks it. Only a protected
-run's `plan`, product, reproduction and `qualify` jobs get a token that
+run's `plan`, product, reproduction and `verdict` jobs get a token that
 writes the product store and an OIDC token that signs proofs; the proof
 binds each product and record to that workflow and ref, and every reader
 verifies it. The jobs stay in `ci.yml` itself: a reusable workflow signs
@@ -176,7 +176,7 @@ for the task. A retried attempt waits afresh.
 
 Each role's work is a chain of jobs of its own: its Collider check, its
 product jobs and its reproduction. A job waits only for jobs of its own
-chain and for the shared gates. `qualify` follows every chain and judges
+chain and for the shared gates. `verdict` follows every chain and judges
 the release for every platform once.
 
 - Collider checks run the Go suite and check the launcher on each selected
@@ -254,17 +254,20 @@ the release for every platform once.
   has no reproduction job. A release that reads a task needing hardware,
   a measurement among them, fails the plan: what ships follows its key
   all the way down.
-- `qualify` runs `collider ci qualify` on protected main once every job
-  above has ended, however it ended. It judges each release alone against
-  its [closed requirements](#release-qualification), records each release
-  that meets them and has no record yet as qualified at this revision, and
-  records the attempt's closed inventory. Its verdicts are the
-  `hosted-qualification` artifact and the job's summary. It records and
-  does not judge the run.
-- `outcome` records the attempt once every other job has ended: how each
-  job ended, a failure apart from a job no machine ever took, as the
-  `hosted-outcome` artifact
-  and the job's summary. It records and does not judge.
+- `verdict` runs `collider ci verdict` once every job above has ended,
+  however it ended, on protected main and on a pull request alike. It says
+  how each job ended, a failure apart from a job no machine ever took, and
+  judges each release alone against its
+  [closed requirements](#release-qualification). It fails when a job or a
+  release failed, and a missing machine fails nothing. Its record is the
+  `verdict` artifact and the job's summary. On protected main it also
+  records each release that qualified and has no record yet at this
+  revision, and the attempt's closed inventory. A pull request publishes
+  nothing, so its product jobs keep their results as artifacts, and
+  `verdict` reads those beside what the store already held.
+- `join` joins the packages of the platforms that passed and resolves the
+  result as an [application does](#release-qualification). It runs more code
+  than `verdict` and holds no credential that writes.
 
 Keep macOS product builds and tests on one Xcode runner. Split a role
 into more jobs only where independent work saves more elapsed time than
@@ -315,8 +318,9 @@ A version therefore gathers the commits since the one before it, and a
 fix reaches applications when someone releases it. The command names no
 number: the delivery [finds it](../distribution/swift-sdk-distribution.md#publication-contract).
 No tag starts a release, because a tag would stand before the release had
-passed. Only `main` is released. To try a branch in an application, replace
-the package with a local export through `swift package edit`.
+passed. Only `main` is released. To share a branch before it merges, publish
+a [preview](#previews). To try one on this machine alone, replace the package
+with a local export through `swift package edit`.
 
 A delivery holds no state. `collider ci undelivered` walks back from the
 tip of `main` to the newest revision that qualified every platform's
@@ -395,7 +399,30 @@ The version tag starts the public samples in the SDK repository, through the
 workflow the package carries. Their builds never delay a delivery or require
 publisher credentials. The
 [publication contract](../distribution/swift-sdk-distribution.md#publication-contract)
-owns retry and version semantics. Pull requests have no publication path.
+owns retry and version semantics.
+
+### Previews
+
+A pull request never publishes. Someone can publish what its run built as a
+[preview](../distribution/swift-sdk-distribution.md#previews) by naming it to
+`.github/workflows/preview.yml` on protected `main`:
+
+    gh workflow run preview.yml --ref main -f pull-request=12
+
+- `select` runs `collider ci preview`. It accepts an open pull request from a
+  branch of this repository, never a fork, whose newest commit has a finished
+  run with a successful `join`. It prints that run, the commit and the
+  preview's name.
+- `publish-sdk` receives the archive that run joined and publishes it. It
+  runs `main`'s publisher and nothing of the pull request, whose own jobs
+  never hold the credential.
+- `sdk-publication` reads the public preview back as a delivery's does. It
+  records no promotion, because a preview qualified nothing.
+
+GitHub runs a pull request's jobs on its merge with `main`, so a preview
+holds the branch as it would be once merged. It carries the platforms that
+passed there. A run's archive is kept for 14 days; rerun the run for a later
+preview.
 
 ### Missing machines
 
@@ -415,13 +442,13 @@ tested:
 - Each role's jobs are chains of their own, so the other roles' jobs finish
   and publish. A job that waits for a product of the missing role stops
   once it sees that role's job end without a machine.
-- `qualify` leaves a platform's package
+- `verdict` leaves a platform's package
   [untested](#release-qualification), not failed, when all it lacks was the
   work of such jobs. The other platforms' packages qualify.
-- `outcome` lists the jobs that failed apart from those no machine ever
-  took. An attempt is complete only when every job succeeded or had nothing
-  to do. The run itself still ends as failed, because GitHub counts the job
-  that way.
+- `verdict` lists the jobs that failed apart from those no machine ever
+  took, and passes when only machines were missing. An attempt is complete
+  only when every job succeeded or had nothing to do. The run itself still
+  ends as failed, because GitHub counts the job that way.
 - Rerunning the failed jobs once a machine is there qualifies the platform
   at the same revision.
 - A [delivery](#delivery) can leave an untested platform out of a version,
@@ -476,10 +503,12 @@ the documentation is absent. The version therefore carries exactly the
 bytes each role tested, and its promotion names each package's digest
 and qualification.
 
-After `qualify`, the `join` job joins whichever packages qualified at the
-revision with `collider ci assemble --rehearse` and SwiftPM resolves the
-result. So a failure of the join or of the documentation shows on the push
-that caused it, and a platform that waits for a machine holds nothing up.
+After `verdict`, the `join` job joins whichever packages it passed with
+`collider ci assemble --rehearse` and SwiftPM resolves the result. So a
+failure of the join or of the documentation shows on the push or pull request
+that caused it, and a platform that waits for a machine holds nothing up. A
+package a pull request built is in no store. The job that built it shares it
+with the run, and the join takes it by the digest the verdict names.
 Changing one platform's packaging leaves the other
 platforms' packages reusable.
 
@@ -511,8 +540,11 @@ attempt leaves the release:
   product counts the same.
 - **failed**: a job that ran left something without evidence, whatever else
   had no machine.
+- **passed**: nothing is missing in an attempt that publishes nothing, as a
+  pull request's. Its products need no reproduction record there, and
+  nothing records it, so it qualifies nothing.
 
-`qualify` judges every release once the attempt's checks, products and
+`verdict` judges every release once the attempt's checks, products and
 reproductions have ended. The first qualification of a release at a
 revision stands: a rerun's judgement records nothing over it, so what a
 publication names never moves under it.
@@ -551,7 +583,7 @@ hosted task with its key, the manifest and layers the store held for it and
 what it reads, or why the store held nothing: missing, unproven as an
 interrupted publication leaves, or underived because a task it reads has no
 product. It counts each manifest and layer once by digest. `plan` records
-the opened inventory before any job publishes. `qualify` records the closed
+the opened inventory before any job publishes. `verdict` records the closed
 one with how the attempt left each release, its qualifications, its
 unsuccessful jobs and those that had no machine. A sweep of
 protected main whose jobs all succeeded records the swept one. An attempt

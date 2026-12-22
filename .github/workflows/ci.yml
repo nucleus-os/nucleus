@@ -439,15 +439,21 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # Once every check of the attempt has ended, protected main judges each
-  # release alone against the closed list of what it requires: its gates in
-  # this attempt, a product under this revision's key for every required
-  # task, and a reproduction record for every input. A release that meets
-  # them all is recorded in the product store as qualified at this revision.
-  # The attempt's closed inventory is recorded beside them. The job records
-  # and does not judge the run, and it releases nothing: someone starts
-  # deliver.yml to make a version of what qualified.
-  qualify:
+  # Once every check of the attempt has ended, one job says what the attempt
+  # shows: how each job ended, and for each platform's release whether it
+  # passed, failed, or was not tested because GitHub had no machine. A
+  # release is judged alone against the closed list of what it requires: its
+  # gates in this attempt and a product under this revision's key for every
+  # required task. The job fails when a job or a release failed, and a
+  # missing machine is no failure.
+  #
+  # On protected main a release also needs a reproduction record for every
+  # input. One that meets them all is recorded in the product store as
+  # qualified at this revision, with the attempt's closed inventory. A pull
+  # request publishes nothing, so it is judged by the results its jobs kept
+  # and records nothing. Nothing is released here: someone starts deliver.yml
+  # to make a version of what qualified.
+  verdict:
     needs:
       - plan
       - linux-role
@@ -461,10 +467,17 @@ jobs:
       - reproduce-linux
       - reproduce-macos
       - reproduce-windows
-    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.protected == 'true' }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 15
-    # The records are written to the product store and signed.
+    outputs:
+      # A later attempt that repeats only the join reads this one's verdict.
+      artifact: verdict-${{ github.run_attempt }}
+    env:
+      PROTECTED: ${{ needs.plan.outputs.protected }}
+    # Protected main writes its records to the product store and signs them.
+    # A pull request from a fork receives a read-only token whatever this
+    # requests.
     permissions:
       actions: read
       contents: read
@@ -477,32 +490,51 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - uses: ./.github/actions/planning
-      - name: Qualify each release and record the attempt's inventory
+      - name: Receive what the jobs of an attempt that publishes nothing built
+        if: env.PROTECTED != 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: results-*
+          path: ${{ runner.temp }}/results
+      - name: Judge the attempt and each release
         env:
           COLLIDER_COVERAGE_TOKEN: ${{ github.token }}
           COLLIDER_REGISTRY_USER: ${{ github.actor }}
-          COLLIDER_REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: tools/collider ci qualify --record > "$RUNNER_TEMP/qualification.json"
-      - name: Keep the attempt's verdicts
+          COLLIDER_REGISTRY_TOKEN: ${{ env.PROTECTED == 'true' && secrets.GITHUB_TOKEN || '' }}
+        run: |
+          evidence=(--record)
+          if [[ "$PROTECTED" != true ]]; then
+            # Nothing was built when the store held everything.
+            mkdir -p "$RUNNER_TEMP/results"
+            evidence=(--results "$RUNNER_TEMP/results")
+          fi
+          tools/collider ci verdict "${evidence[@]}" > "$RUNNER_TEMP/verdict.json"
+      - name: Keep the verdict
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: hosted-qualification-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/qualification.json
+          name: verdict-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/verdict.json
           if-no-files-found: error
           retention-days: 90
 
-  # The packages that qualified are joined as a delivery joins them, and
-  # SwiftPM resolves the result, so what would stop a release shows on the
-  # push that caused it. A platform that did not qualify, for want of a
-  # machine or otherwise, is left out and holds nothing up. The delivery
-  # joins again what it publishes.
+  # The packages of the platforms that passed are joined as a delivery joins
+  # them, and SwiftPM resolves the result, so what would stop a release shows
+  # on the push or pull request that caused it. A platform that did not pass,
+  # for want of a machine or otherwise, is left out and holds nothing up. A
+  # delivery joins again what it publishes. What a pull request joins is kept
+  # for preview.yml, which can publish it as it is.
   join:
-    needs: [plan, linux-role, qualify]
-    if: ${{ !cancelled() && needs.qualify.result == 'success' && needs.linux-role.result == 'success' }}
+    needs: [plan, linux-role, verdict]
+    if: >-
+      !cancelled() && needs.linux-role.result == 'success' &&
+      (needs.verdict.result == 'success' || needs.verdict.result == 'failure')
     runs-on: ubuntu-26.04
     timeout-minutes: 40
     permissions:
       contents: read
+    env:
+      PROTECTED: ${{ needs.plan.outputs.protected }}
     steps:
       - name: Check out the revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -513,55 +545,32 @@ jobs:
       - uses: ./.github/actions/linux-role
         with:
           trees: swift
-      - name: Join the qualified packages
+      - name: Receive the verdict
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ${{ needs.verdict.outputs.artifact }}
+          path: ${{ runner.temp }}
+      - name: Expose the run's artifacts
+        if: env.PROTECTED != 'true'
+        uses: ./.github/actions/run-store
+      - name: Join the packages that passed
         id: join
-        run: tools/collider ci assemble "$RUNNER_TEMP/release.tar" --rehearse --github-output
+        run: |
+          tools/collider ci assemble "$RUNNER_TEMP/release.tar" --rehearse "$RUNNER_TEMP/verdict.json" \
+            --github-output > "$RUNNER_TEMP/joined.json"
       - name: Resolve the joined release as an application does
         if: steps.join.outputs.release != ''
         env:
           NUCLEUS_SDK_RELEASE: ${{ runner.temp }}/release.tar
         run: tools/collider --go-tool test -v -count=1 -timeout 15m -run '^TestJoinedSDK$' ./internal/fixture
-
-  # The attempt's record: how each job ended, with a job that failed told
-  # apart from one no machine ever took, and whether the attempt verified
-  # everything hosted CI runs. It records and does not judge: a failed job
-  # fails the run itself.
-  outcome:
-    needs:
-      - plan
-      - linux-role
-      - hygiene
-      - collider-linux
-      - collider-macos
-      - collider-windows
-      - build-linux
-      - build-macos
-      - build-windows
-      - reproduce-linux
-      - reproduce-macos
-      - reproduce-windows
-      - qualify
-      - join
-    if: ${{ !cancelled() && needs.plan.result == 'success' }}
-    runs-on: ubuntu-26.04
-    timeout-minutes: 10
-    permissions:
-      actions: read
-      contents: read
-    steps:
-      - name: Check out the revision
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/go-cache
-      - name: Record the attempt
-        env:
-          COLLIDER_COVERAGE_TOKEN: ${{ github.token }}
-        run: tools/collider ci outcome > "$RUNNER_TEMP/outcome.json"
-      - name: Keep the attempt's record
+      - name: Keep what a preview publishes
+        if: steps.join.outputs.release != '' && env.PROTECTED != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: hosted-outcome-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/outcome.json
+          name: joined
+          path: |
+            ${{ runner.temp }}/release.tar
+            ${{ runner.temp }}/joined.json
           if-no-files-found: error
-          retention-days: 90
+          overwrite: true
+          retention-days: 14

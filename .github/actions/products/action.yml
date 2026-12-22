@@ -195,6 +195,16 @@ runs:
         # shellcheck disable=SC2086
         tools/collider build --share-with-run --await "$AWAIT" \
           ${COLLIDER_EXPECT_KEYS:+--expect-keys "$COLLIDER_EXPECT_KEYS"} --results "$RUNNER_TEMP/results.json" $TASKS
+    # The run's verdict judges by what each job built, which no store records.
+    # A rerun job adds its results to those of the attempts before.
+    - name: Keep what this job built for the verdict
+      if: ${{ !cancelled() && inputs.mode == 'share' && steps.resolve.outputs.hit != 'true' }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+      with:
+        name: results-${{ inputs.name }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/results.json
+        if-no-files-found: ignore
+        retention-days: 14
     # A Linux job assembles the environment trees its tasks read on the
     # runner's own disk: report what it left free and what the account's
     # cache holds.

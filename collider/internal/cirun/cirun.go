@@ -123,6 +123,16 @@ type Conclusion struct {
 	Result string `json:"result"`
 }
 
+// Ended reports whether the result is a conclusion: a job still queued or
+// running has not failed.
+func (job Conclusion) Ended() bool {
+	switch job.Result {
+	case "queued", "in_progress", "waiting", "pending", "requested":
+		return false
+	}
+	return true
+}
+
 // Conclusions lists every job of a run attempt in the order the run created
 // them. A list the service cut short is an error: an attempt is judged on
 // all of its jobs.

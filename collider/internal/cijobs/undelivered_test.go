@@ -121,12 +121,7 @@ func TestAVersionLeavesOutOnlyWhatWasNotTested(t *testing.T) {
 		t.Errorf("the newer revision waits as %+v", complete.Waiting)
 	}
 
-	// Its packages are joined on the push, before macOS is tested there.
 	carried, left := []Member{linux, android}, []Member{macOS}
-	qualified, lacking, err := Rehearsal(store, "new", []Member{macOS, linux, android})
-	if err != nil || !slices.Equal(qualified, carried) || !slices.Equal(lacking, left) {
-		t.Errorf("a rehearsal joins %v without %v: %v", qualified, lacking, err)
-	}
 	partial, err := NextDelivery(store, revisions, carried, left, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -161,6 +156,49 @@ func TestAVersionLeavesOutOnlyWhatWasNotTested(t *testing.T) {
 	added, err := NextDelivery(store, revisions, []Member{macOS, linux, android}, nil, latest)
 	if err != nil || added.Revision != "new" || added.Version != nil || len(added.Packages) != 3 {
 		t.Errorf("the version that adds macOS is %+v: %v", added, err)
+	}
+}
+
+// The packages that passed are joined before every platform has, whether the
+// store holds them or only the run that built them, and each platform left
+// out says why.
+func TestARehearsalJoinsWhatPassed(t *testing.T) {
+	verdict := func(member Member, standing, product string) Verdict {
+		found := Verdict{Release: member.Release, Standing: standing}
+		if standing == StandingQualified || standing == StandingPassed {
+			found.Qualification = &Qualification{Release: member.Release, Inputs: []Evidence{
+				{Task: "slice", Key: "key of slice"},
+				{Task: member.Release, Key: "key of " + member.Name, Product: product, Outputs: map[string]string{"release": "digest of " + member.Name}},
+			}}
+		}
+		return found
+	}
+	members := []Member{macOS, linux, windows, android}
+	published, err := Rehearse([]Verdict{
+		verdict(android, StandingQualified, "manifest"), verdict(linux, StandingQualified, "manifest"),
+		verdict(windows, StandingFailed, ""), verdict(macOS, StandingUntested, ""),
+	}, members)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Package{Platform: "Linux", Release: "package.linux", Digest: "digest of linux", Key: "key of linux"}
+	if published.Unpublished || len(published.Packages) != 2 || published.Packages[0] != want || !slices.Equal(published.Lacking, []Member{macOS, windows}) {
+		t.Errorf("protected main rehearses %+v", published)
+	}
+	if len(published.Without) != 2 || !strings.Contains(published.Without[0].Reason, "no machine") || !strings.Contains(published.Without[1].Reason, "failed") {
+		t.Errorf("the platforms are left out as %+v", published.Without)
+	}
+
+	// One package the run built is enough to need the run's artifacts.
+	proposed, err := Rehearse([]Verdict{
+		verdict(macOS, StandingPassed, "manifest"), verdict(linux, StandingPassed, ""),
+		verdict(windows, StandingPassed, "manifest"), verdict(android, StandingPassed, "manifest"),
+	}, members)
+	if err != nil || !proposed.Unpublished || len(proposed.Packages) != 4 || len(proposed.Without) != 0 {
+		t.Errorf("a pull request rehearses %+v: %v", proposed, err)
+	}
+	if _, err := Rehearse(nil, members); err == nil {
+		t.Error("a platform without a verdict is joined")
 	}
 }
 
