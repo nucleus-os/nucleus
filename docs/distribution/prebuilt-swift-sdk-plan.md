@@ -1,7 +1,7 @@
 # Prebuilt Swift SDK plan
 
-Status: active. Phases 1 to 4 are complete. Phase 5 waits for the Windows host and its D3D12 path. The [published SDK](swift-sdk-distribution.md)
-is the prebuilt form on macOS and Linux, as 0.0.1.
+Status: active. Phases 1 to 4 are complete. Phase 5 waits for Windows launch selection across Vulkan and Direct3D 12 through Dawn.
+The [published SDK](swift-sdk-distribution.md) ships prebuilt macOS and Linux archives in 0.0.2.
 
 ## Invariant
 

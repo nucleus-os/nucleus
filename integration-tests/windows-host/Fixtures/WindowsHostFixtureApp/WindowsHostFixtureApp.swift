@@ -14,6 +14,7 @@
 import Foundation
 import Nucleus
 import NucleusApp
+import NucleusSynchronization
 import WindowsHost
 import WindowsPresentation
 
@@ -37,12 +38,39 @@ enum FixtureEntry {
         } else if FrameTiming.measures {
             probe = FrameTiming.probe
         }
-        if retained || recovering || FrameTiming.measures || path != .vulkan {
-            guard let host = WindowsApplicationAssembly.makeHost(path: path, probe: probe)
+        let fallback = CommandLine.arguments.contains("--fallback-check")
+        let preferred = CommandLine.arguments.contains("--prefer-direct3d12")
+        let missing = CommandLine.arguments.contains("--missing-check")
+        let required = CommandLine.arguments.contains("--required-check")
+        let attempts = Lock<[WindowsGraphicsPath]>([])
+        if retained || recovering || FrameTiming.measures || path != .vulkan || fallback
+            || preferred
+            || missing || required
+        {
+            let request: WindowsGraphicsRequest
+            probe.attempting = { candidate in attempts.withLock { $0.append(candidate) } }
+            if preferred || fallback || missing {
+                request = .automatic(preferences: [.direct3D12, .direct3D12])
+                probe.admit = { candidate in !fallback || candidate != .direct3D12 }
+                probe.selected = { selected in
+                    precondition(selected == (preferred ? .direct3D12 : .vulkan))
+                    let expected: [WindowsGraphicsPath] =
+                        preferred ? [.direct3D12] : [.direct3D12, .vulkan]
+                    precondition(attempts.withLock { $0 } == expected)
+                }
+            } else if required {
+                request = .required(.direct3D12)
+                probe.selected = { _ in fatalError("a missing required path must fail launch") }
+            } else {
+                request = .required(path)
+                probe.selected = { precondition($0 == path) }
+            }
+            guard let host = WindowsApplicationAssembly.makeHost(graphics: request, probe: probe)
             else { exit(1) }
             NucleusAppRuntime.installHost(host)
         }
         WindowsHostFixtureApp.main()
+        if required { precondition(attempts.withLock { $0 } == [.direct3D12]) }
         SelfCheck.verifyExit()
     }
 }

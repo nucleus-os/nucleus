@@ -149,19 +149,19 @@ import WinSDK
 @MainActor
 package enum WindowsApplicationAssembly {
     package static func makeHost() -> (any PlatformAppHost)? {
-        makeHost(path: .vulkan, probe: WindowsFrameProbe())
+        makeHost(graphics: .automatic(), probe: WindowsFrameProbe())
     }
 
-    /// Draw and present through `path`, with a fixture's `probe` on the
+    /// Draw and present according to `graphics`, with a fixture's `probe` on the
     /// render thread.
     package static func makeHost(
-        path: WindowsGraphicsPath, probe: WindowsFrameProbe
+        graphics: WindowsGraphicsRequest, probe: WindowsFrameProbe
     ) -> (any PlatformAppHost)? {
         // Windows reports sizes in each monitor's own pixels, and the host
         // scales its content by the monitor's DPI.
         _ = unsafe SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT(bitPattern: -4))
         guard
-            let services = WindowsApplicationServices(path: path, probe: probe)
+            let services = WindowsApplicationServices(graphics: graphics, probe: probe)
         else { return nil }
         return NucleusWindowsHost(services: services)
     }

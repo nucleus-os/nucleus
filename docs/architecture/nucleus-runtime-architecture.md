@@ -135,8 +135,8 @@ APIs and their structural ownership rules.
 | Android application | Vulkan and swapchain operations | Bind an `ANativeWindow`, qualify its surface and handle replacement |
 | macOS application | Metal | Acquire and present `CAMetalLayer` drawables with the window's timing |
 | Offscreen renderer | Vulkan or Metal | Supply a target without a window or display |
-| Planned Windows application | Vulkan | Bind a Win32 surface and manage the Vulkan swapchain |
-| Windows D3D12 trial | D3D12 | Bind DXGI to the same Win32 host and retire back buffers on replacement |
+| Windows application on Vulkan | Vulkan | Bind a Win32 surface and manage the Vulkan swapchain |
+| Windows application on Dawn | D3D12 | Bind DXGI to the same Win32 host and retire back buffers on replacement |
 | Browser application | WebGPU | Bind browser GPU objects to a canvas generation and submit within its presentation opportunity |
 | Chromium portability checks | None | Run full Swift with explicit runtime imports and no application bindings |
 
@@ -157,9 +157,8 @@ on one host. Preserve concrete construction for a single path. Keep
 device loss and recovery within the chosen API. The
 [graphics backend plan](../graphics/graphics-backend-architecture-plan.md)
 owns launch policy, eligibility, failure handling and mixed delivery.
-The planned [Windows Vulkan host](../platforms/windows/windows-vulkan-app-host-plan.md)
-and [mobile Metal hosts](../platforms/nucleus-platform-reach-plan.md#phase-2--provide-ios-and-ipados-hosts)
-test the design when their own phases start.
+The [Windows host](../platforms/windows/windows-vulkan-app-host-plan.md)
+uses one Win32 event loop for both paths.
 Use the [Windows development checks](../platforms/windows/windows-vulkan-app-host-plan.md#linux-development-checks)
 to verify that the target selects Win32 on either builder. Proton belongs
 to test execution. Keep its environment out of application semantics,
@@ -1306,7 +1305,12 @@ completion runs on the UI looper after the render arena has closed.
 On Windows the [render thread](../../platforms/windows/Sources/WindowsPresentation/WindowsRenderOwner.swift)
 owns the graphics device, swapchains and a high-resolution waitable timer.
 Its [graphics path](../../platforms/windows/Sources/WindowsPresentation/WindowsGraphicsPath.swift)
-is Vulkan, or Direct3D 12 with Graphite on Dawn's device. When the device is
+is Vulkan or Direct3D 12 with Graphite on Dawn’s device. At launch the render
+thread tries preferences first, then remaining packaged paths in host order
+(Vulkan first). A required path excludes all others. Each attempt configures
+the visible windows before consuming any frame requests. A change to the
+launch geometry restarts qualification. Rejected devices and swapchains
+retire on that thread before another attempt. When the device is
 lost, the render thread releases every swapchain, replaces the device on the
 same path and draws the latest scene in full. A window stays hidden until
 the display accepts its first frame, so it never shows undrawn.

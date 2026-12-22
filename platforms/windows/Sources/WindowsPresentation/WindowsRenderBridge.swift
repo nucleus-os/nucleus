@@ -1,6 +1,7 @@
 #if os(Windows)
 package import NucleusPresentation
 import NucleusRendering
+import NucleusDiagnostics
 import NucleusSynchronization
 import RenderModel
 import WinSDK
@@ -8,6 +9,13 @@ import WinSDK
 /// What a fixture sees of the render thread, and does to it. Every closure
 /// runs on that thread.
 package struct WindowsFrameProbe: Sendable {
+    /// Called before opening each device.
+    package var attempting: (@Sendable (WindowsGraphicsPath) -> Void)?
+    /// Called after initial swapchain configuration. A fixture can reject
+    /// the candidate to exercise cleanup before the next attempt.
+    package var admit: (@Sendable (WindowsGraphicsPath) -> Bool)?
+    /// The selected path, before any frame requests.
+    package var selected: (@Sendable (WindowsGraphicsPath) -> Void)?
     /// A frame was selected and is about to be recorded.
     package var beforeRecording: (@Sendable () -> Void)?
     /// Whether to lose the device before the frame is recorded.
@@ -215,34 +223,93 @@ struct WindowsBatch: Sendable {
     private final class Entry: Sendable {
         let bridge: WindowsRenderBridge
         let resources: SwiftResourceHost
-        let path: WindowsGraphicsPath
+        let graphics: WindowsGraphicsRequest
         init(
-            bridge: WindowsRenderBridge, resources: SwiftResourceHost, path: WindowsGraphicsPath
+            bridge: WindowsRenderBridge, resources: SwiftResourceHost,
+            graphics: WindowsGraphicsRequest
         ) {
             self.bridge = bridge
             self.resources = resources
-            self.path = path
+            self.graphics = graphics
         }
 
-        /// Draw until the host stops, on a device this thread makes.
+        /// Each attempt owns its device until rejection or final shutdown.
+        /// Only the winning owner consumes the bridge's pending work.
         func run() {
-            switch path {
-            case .vulkan:
-                run(WindowsVulkanDevice(resourceHost: resources, wake: bridge))
-            case .direct3D12:
-                run(WindowsDirect3D12Device(resourceHost: resources, wake: bridge))
+            let log = NucleusLogger(subsystem: "windows-render")
+            let candidates = graphics.candidates(packaged: [.vulkan, .direct3D12])
+            guard !candidates.isEmpty else {
+                log.error("requested graphics path is not packaged: \(graphics)")
+                return
+            }
+            while let windows = bridge.launchWindows() {
+                for path in candidates {
+                    guard !bridge.stopping else { return }
+                    bridge.probe.attempting?(path)
+                    if attempt(path, windows) { return }
+                    if !bridge.matches(windows) { break }
+                    log.warning("rejected \(path.rawValue) for Windows presentation")
+                }
+                if bridge.matches(windows) {
+                    log.error("no eligible Windows graphics path for \(graphics)")
+                    return
+                }
             }
         }
 
-        private func run<Device: WindowsGraphicsDevice>(_ device: Device?) {
-            guard let device else { return }
-            WindowsRenderOwner(bridge: bridge, device: device)?.run()
+        private func attempt(
+            _ path: WindowsGraphicsPath, _ windows: [UInt64: WindowsBatch.Window]
+        ) -> Bool {
+            switch path {
+            case .vulkan:
+                return run(
+                    WindowsVulkanDevice(resourceHost: resources, wake: bridge), path, windows)
+            case .direct3D12:
+                return run(
+                    WindowsDirect3D12Device(resourceHost: resources, wake: bridge), path, windows)
+            }
+        }
+
+        private func run<Device: WindowsGraphicsDevice>(
+            _ device: Device?, _ path: WindowsGraphicsPath, _ windows: [UInt64: WindowsBatch.Window]
+        ) -> Bool {
+            guard let device, let owner = WindowsRenderOwner(bridge: bridge, device: device),
+                owner.prepare(windows), bridge.probe.admit?(path) != false,
+                bridge.matches(windows)
+            else { return false }
+            NucleusLogger(subsystem: "windows-render").info("selected \(path.rawValue)")
+            bridge.probe.selected?(path)
+            owner.run()
+            return true
         }
     }
 
-    func start(resources: SwiftResourceHost, path: WindowsGraphicsPath) -> Bool {
+    private func matches(_ windows: [UInt64: WindowsBatch.Window]) -> Bool {
+        state.withLock { state in
+            !state.batch.stopping
+                && state.batch.windows.filter { $0.value.geometry.visible }.mapValues(\.generation)
+                    == windows.mapValues(\.generation)
+        }
+    }
+
+    private func launchWindows() -> [UInt64: WindowsBatch.Window]? {
+        while true {
+            let batch = state.withLock { state in
+                let batch = state.batch
+                state.batch.removed.removeAll()
+                return batch
+            }
+            if batch.stopping { return nil }
+            for id in batch.removed { retire(id) }
+            let windows = batch.windows.filter { $0.value.geometry.visible }
+            if !windows.isEmpty { return windows }
+            precondition(unsafe WaitForSingleObject(wake, INFINITE) == WAIT_OBJECT_0)
+        }
+    }
+
+    func start(resources: SwiftResourceHost, graphics: WindowsGraphicsRequest) -> Bool {
         let entry = unsafe Unmanaged.passRetained(
-            Entry(bridge: self, resources: resources, path: path))
+            Entry(bridge: self, resources: resources, graphics: graphics))
         guard
             let thread = unsafe CreateThread(
                 nil, 0,

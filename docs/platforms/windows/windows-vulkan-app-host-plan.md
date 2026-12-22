@@ -3,7 +3,7 @@
 Status: active. Phase 1 is in progress. Phase 3 render ownership passes the
 Linux cross-build and headless Proton checks. Phase 4 is
 complete, with DirectManipulation touchpad gestures and the native menu
-bar deferred. The D3D12 path and launch selection come next, ahead of
+bar deferred. Both paths run the application. Launch selection precedes
 Phase 5. No part of the host, its build role or the
 static SDK needs the downstream engine core. Linux already cross-compiles
 and runs the [development experiments](../../graphics/native-render-qualification.md#windows-graphics-experiments)

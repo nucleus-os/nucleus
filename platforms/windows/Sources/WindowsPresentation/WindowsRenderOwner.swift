@@ -40,6 +40,51 @@ import WinSDK
         _ = unsafe CloseHandle(timer)
     }
 
+    /// Qualify the actual launch surfaces without consuming pending frames,
+    /// requests or retirement messages. Keep these swapchains on success.
+    func prepare(_ windows: [UInt64: WindowsBatch.Window]) -> Bool {
+        for (id, window) in windows.sorted(by: { $0.key < $1.key }) {
+            guard bridge.current(id, window.generation), configure(id, window) != nil else {
+                return false
+            }
+        }
+        return true
+    }
+
+    private func configure(
+        _ id: UInt64, _ window: WindowsBatch.Window
+    ) -> WindowsSwapchainOutput<Device.Swapchain>? {
+        if outputs[id] == nil { outputs[id] = makeOutput(id, window.geometry) }
+        guard let output = outputs[id] else {
+            log.error("cannot create a swapchain for output \(id)")
+            return nil
+        }
+        let size = window.geometry
+        if output.generation != window.generation {
+            guard
+                output.swapchain.configure(
+                    width: size.width, height: size.height, hasAlpha: false)
+            else {
+                log.error("cannot configure output \(id)")
+                return nil
+            }
+            let width = max(1, output.swapchain.lastExtentWidth)
+            let height = max(1, output.swapchain.lastExtentHeight)
+            core.attachOutputGeometry(
+                outputID: id, logicalX: 0, logicalY: 0,
+                logicalWidth: Double(width) / size.scale,
+                logicalHeight: Double(height) / size.scale,
+                pixelWidth: UInt32(width), pixelHeight: UInt32(height),
+                fractionalScale: size.scale)
+            output.generation = window.generation
+            output.published = false
+            output.next = 0
+            output.lastSubmission = 0
+            output.retry = false
+        }
+        return output
+    }
+
     func run() {
         if bridge.probe.gpuFinished != nil { device.timeSubmissions() }
         while true {
@@ -73,35 +118,11 @@ import WinSDK
                     }
                     continue
                 }
-                if outputs[id] == nil { outputs[id] = makeOutput(id, window.geometry) }
-                guard let output = outputs[id] else {
-                    log.error("cannot create a swapchain for output \(id)")
+                guard let output = configure(id, window) else {
+                    if !bridge.current(id, window.generation) { continue }
                     return
                 }
                 let size = window.geometry
-                if output.generation != window.generation {
-                    guard
-                        output.swapchain.configure(
-                            width: size.width, height: size.height, hasAlpha: false)
-                    else {
-                        if !bridge.current(id, window.generation) { continue }
-                        log.error("cannot configure output \(id)")
-                        return
-                    }
-                    let width = max(1, output.swapchain.lastExtentWidth)
-                    let height = max(1, output.swapchain.lastExtentHeight)
-                    core.attachOutputGeometry(
-                        outputID: id, logicalX: 0, logicalY: 0,
-                        logicalWidth: Double(width) / size.scale,
-                        logicalHeight: Double(height) / size.scale,
-                        pixelWidth: UInt32(width), pixelHeight: UInt32(height),
-                        fractionalScale: size.scale)
-                    output.generation = window.generation
-                    output.published = false
-                    output.next = 0
-                    output.lastSubmission = 0
-                    output.retry = false
-                }
                 output.requested = output.requested || window.requested
                 let now = WindowsTime.nanoseconds()
                 var target = window.frame

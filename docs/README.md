@@ -261,9 +261,9 @@ of the CLI, sample migration and NitroUI.
    from its build role to a window that draws. Hosted CI runs its tests on
    Windows. Linux workstations run the same programs under Proton during
    development.
-2. After Windows Phase 4, qualify graphics Phase 2's Vulkan backend and the
-   [D3D12 backend](graphics/d3d12-backend-plan.md), then select one at launch
-   with graphics Phase 3.
+2. Vulkan and the [D3D12 backend](graphics/d3d12-backend-plan.md) run
+   the same application. Qualify [launch selection](graphics/graphics-backend-architecture-plan.md#phase-3--select-a-path-at-launch)
+   before packaging both paths.
 3. Ship the [static Windows SDK](distribution/prebuilt-swift-sdk-plan.md#phase-5--add-the-windows-archive)
    with Phase 5 of that plan. Its first version carries both paths.
 

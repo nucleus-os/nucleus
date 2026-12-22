@@ -1,8 +1,9 @@
 # Graphics backend architecture plan
 
 Status: active. Phase 1 passed with [rendering and presentation](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation).
-Phase 2 is next: Windows Phase 4 is complete, and Windows Phase 5 waits
-for Phases 2 and 3.
+Phase 2 passed the [Windows application checks](d3d12-backend-plan.md#phase-4--qualify-the-application)
+on Vulkan and Direct3D 12 through Dawn. Phase 3 is active. The first
+Windows SDK requires both paths.
 
 ## Invariant
 
@@ -60,6 +61,13 @@ waits for this phase and Phase 3, so the first Windows SDK slice ships
 both paths.
 
 ## Phase 3 — Select a path at launch
+
+The Windows render owner qualifies initial swapchains before accepting
+a device. `windows-launch.proton.linux-x86_64` checked a preferred Dawn
+device, refusal after swapchain creation, Vulkan fallback when D3D12
+was absent and terminal rejection of a required missing D3D12 path.
+The same executable passed all four checks on the RTX 4090. External
+consumer selection and the driver isolation checks remain open.
 
 Resolve the packaged candidates once per application launch. Take the
 intersection of the product's allowed set, app requirements, available

@@ -140,6 +140,16 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 		direct3D12Runs = append(direct3D12Runs, run)
 	}
 	local = append(local, testlane.ProtonLane{
+		Name: "test.windows-launch.proton." + role.Linux, Build: Windows(graph),
+		Executable: "WindowsHostFixtureApp", Seconds: 120, Direct3D12: true,
+		Runs: []testlane.ProtonRun{
+			{Name: "missing", WithoutD3D12: true, Args: []string{"--missing-check", "--press-check"}},
+			{Name: "required", WithoutD3D12: true, Args: []string{"--required-check"}},
+			{Name: "preferred", Args: []string{"--prefer-direct3d12", "--press-check"}},
+			{Name: "fallback", Args: []string{"--fallback-check", "--press-check"}},
+		},
+	}.Task())
+	local = append(local, testlane.ProtonLane{
 		Name: "test.windows-host-d3d12.proton." + role.Linux, Build: Windows(graph),
 		Executable: "WindowsHostFixtureApp", Seconds: 120, Direct3D12: true, Runs: direct3D12Runs,
 	}.Task())

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -43,6 +44,8 @@ type ProtonRun struct {
 	Args []string
 	// Settings are the prefix's user settings the run starts with.
 	Settings []winproton.Setting `json:",omitempty"`
+	// WithoutD3D12 hides the optional runtime before process startup.
+	WithoutD3D12 bool `json:",omitempty"`
 }
 
 // Task runs the program once. Its key reads the program's tree, the runner
@@ -97,8 +100,14 @@ func (lane ProtonLane) Task() task.Task {
 				return nil, err
 			}
 			if lane.Direct3D12 {
-				if err := startsWithout(filepath.Join(tree, "bin", lane.Executable+".exe"), "vulkan-1.dll"); err != nil {
-					return nil, err
+				libraries := []string{"vulkan-1.dll"}
+				if slices.ContainsFunc(lane.Runs, func(run ProtonRun) bool { return run.WithoutD3D12 }) {
+					libraries = append(libraries, "dxgi.dll", "d3d12.dll")
+				}
+				for _, dll := range libraries {
+					if err := startsWithout(filepath.Join(tree, "bin", lane.Executable+".exe"), dll); err != nil {
+						return nil, err
+					}
 				}
 			}
 			bwrap, err := exec.LookPath("bwrap")
@@ -113,7 +122,9 @@ func (lane ProtonLane) Task() task.Task {
 				args := append([]string{"--kill-after=10", strconv.Itoa(lane.Seconds), bwrap},
 					winproton.Sandbox(lease.Path, filepath.Join(tree, "bin"))...)
 				env := append(winproton.Environment("-all"), chosen.deviceFilter())
-				if lane.Direct3D12 {
+				if run.WithoutD3D12 {
+					env = append(env, "WINEDLLOVERRIDES=d3d12,d3d12core=")
+				} else if lane.Direct3D12 {
 					bindings, overrides := winproton.Direct3D12(lease.Path)
 					args, env = append(args, bindings...), append(env, overrides...)
 				}
