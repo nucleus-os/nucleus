@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -34,5 +35,19 @@ func TestSumsMatchTheInstallersRecord(t *testing.T) {
 	}
 	if sums != string(recorded) {
 		t.Fatalf("Sums wrote\n%s\nthe installer records\n%s", sums, recorded)
+	}
+}
+
+// A trace samples the stacks of the programs its lane runs, beside the
+// session's own.
+func TestConfigSamplesTheLanesPrograms(t *testing.T) {
+	config := Config([]string{"LinuxHostFixtureApp"})
+	for _, want := range []string{`target_cmdline: "*Nucleus*"`, `target_cmdline: "LinuxHostFixtureApp"`} {
+		if !strings.Contains(config, want) {
+			t.Errorf("the configuration lacks %s", want)
+		}
+	}
+	if strings.Contains(config, "SAMPLED_PROGRAMS") {
+		t.Error("the configuration still holds its placeholder")
 	}
 }

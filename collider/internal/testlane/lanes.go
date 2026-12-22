@@ -369,6 +369,7 @@ func (lane Lane) Task() task.Task {
 			}
 			results := filepath.Join(directory, "results")
 			var actions []task.Action
+			var programs []string
 			previous := []string{}
 			for _, run := range described.Runs {
 				root, product := run.Root, run.Product
@@ -416,6 +417,18 @@ func (lane Lane) Task() task.Task {
 					})
 					environment = append(environment, "TMPDIR="+shared)
 				}
+				if selection.Trace != "" {
+					// The test and every application it can launch.
+					entries, err := os.ReadDir(filepath.Join(tree, "bin"))
+					if err != nil {
+						return nil, err
+					}
+					for _, entry := range entries {
+						if !slices.Contains(programs, entry.Name()) {
+							programs = append(programs, entry.Name())
+						}
+					}
+				}
 				program := filepath.Join(tree, "bin", product)
 				if build.Platform() == framework.Windows {
 					program += ".exe"
@@ -441,7 +454,7 @@ func (lane Lane) Task() task.Task {
 				}
 			}
 			if selection.Trace != "" {
-				recording, err := systrace.Start(ctx, filepath.Join(selection.Trace, lane.Name+".pftrace"), os.Getenv(testGPUVariable))
+				recording, err := systrace.Start(ctx, filepath.Join(selection.Trace, lane.Name+".pftrace"), os.Getenv(testGPUVariable), programs)
 				if err != nil {
 					return nil, fmt.Errorf("%s: %w", lane.Name, err)
 				}

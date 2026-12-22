@@ -128,7 +128,7 @@ func runCommand() *cobra.Command {
 				if err := systrace.Ready(options.Workspace); err != nil {
 					return err
 				}
-				recording, err := systrace.Start(cmd.Context(), filepath.Join(options.Workspace, ".nucleus", "traces", time.Now().UTC().Format("20060102T150405Z"), "session.pftrace"), launch.RenderDevice)
+				recording, err := systrace.Start(cmd.Context(), filepath.Join(options.Workspace, ".nucleus", "traces", time.Now().UTC().Format("20060102T150405Z"), "session.pftrace"), launch.RenderDevice, nil)
 				if err != nil {
 					return err
 				}

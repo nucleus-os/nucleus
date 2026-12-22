@@ -89,8 +89,20 @@ func Sums(directory string) (string, error) {
 // the processes and threads. traced_perf samples the call stacks of the
 // session's own processes and its clients a thousand times a second of
 // CPU time, kernel frames included, so a slow stretch shows the code that
-// ran in it.
-const Config = `buffers { size_kb: 262144 fill_policy: RING_BUFFER }
+// ran in it. programs names the executables the traced work can launch
+// besides Nucleus's own and kitty.
+func Config(programs []string) string {
+	var scope strings.Builder
+	for _, name := range append([]string{"*Nucleus*", "*nucleus*", "*kitty*"}, programs...) {
+		fmt.Fprintf(&scope, "          target_cmdline: %q\n", name)
+	}
+	return strings.Replace(config, sampledPrograms, scope.String(), 1)
+}
+
+// sampledPrograms stands in config for the programs whose stacks are sampled.
+const sampledPrograms = "          SAMPLED_PROGRAMS\n"
+
+const config = `buffers { size_kb: 262144 fill_policy: RING_BUFFER }
 buffers { size_kb: 4096 fill_policy: RING_BUFFER }
 buffers { size_kb: 262144 fill_policy: RING_BUFFER }
 data_sources {
@@ -133,9 +145,7 @@ data_sources {
       timebase { frequency: 1000 timestamp_clock: PERF_CLOCK_MONOTONIC }
       callstack_sampling {
         scope {
-          target_cmdline: "*Nucleus*"
-          target_cmdline: "*nucleus*"
-          target_cmdline: "*kitty*"
+          SAMPLED_PROGRAMS
         }
         kernel_frames: true
       }
@@ -160,13 +170,14 @@ type Recording struct {
 // records, and returns once every data source has started, so what runs
 // after it is in the trace. renderNode is the DRM render node of the GPU
 // the traced work renders on, or empty for the GPU that drives the
-// console; an NVIDIA GPU's clocks are sampled into the trace.
-func Start(ctx context.Context, path, renderNode string) (*Recording, error) {
+// console; an NVIDIA GPU's clocks are sampled into the trace. programs are
+// the executables, besides Nucleus's own, whose call stacks it samples.
+func Start(ctx context.Context, path, renderNode string, programs []string) (*Recording, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, err
 	}
-	config := filepath.Join(filepath.Dir(path), "config.pbtxt")
-	if err := os.WriteFile(config, []byte(Config), 0o644); err != nil {
+	configPath := filepath.Join(filepath.Dir(path), "config.pbtxt")
+	if err := os.WriteFile(configPath, []byte(Config(programs)), 0o644); err != nil {
 		return nil, err
 	}
 	started, notify, err := os.Pipe()
@@ -182,7 +193,7 @@ func Start(ctx context.Context, path, renderNode string) (*Recording, error) {
 	defer log.Close()
 	// The recording outlives ctx's cancellation long enough to be stopped
 	// and finish its file.
-	command := exec.Command(perfetto, "--txt", "-c", config, "-o", path, "--notify-fd", "3")
+	command := exec.Command(perfetto, "--txt", "-c", configPath, "-o", path, "--notify-fd", "3")
 	command.ExtraFiles = []*os.File{notify}
 	command.Stdout, command.Stderr = log, log
 	if err := command.Start(); err != nil {

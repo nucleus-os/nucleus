@@ -2175,8 +2175,9 @@ tracefs's `trace_marker`, and `traced_perf` from Perfetto's pinned release.
   utilization, power, temperature, and clock-event reasons of the GPU the
   traced work renders on, every 20 ms through `nvidia-smi`, as counter
   tracks.
-- **Call stacks.** `traced_perf` samples the session's processes and its
-  clients at 1 kHz of CPU time, kernel frames included.
+- **Call stacks.** `traced_perf` samples the session's processes, kitty, and
+  every program in a traced lane's products at 1 kHz of CPU time, kernel
+  frames included.
 
 ## Verification boundary
 
