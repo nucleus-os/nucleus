@@ -58,7 +58,8 @@ a client with plain `swift run`: no compiler or linker arguments, no
     client's package builds, and cannot unpack a script.
   - Windows: the declared library must end in `.a`, and the linker then asks
     for `.lib`. The declared library is an empty archive and the real
-    `.lib` is the auxiliary file.
+    `.lib` is the auxiliary file. Swift Build strips no `lib` prefix on
+    Windows, so both are named `NucleusWindows`.
 - **No source fallback.** The source slice is deleted when the prebuilt one
   ships. The source stays public in the monorepo.
 

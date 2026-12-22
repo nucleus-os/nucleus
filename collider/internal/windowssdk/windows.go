@@ -22,17 +22,19 @@ import (
 const library = "NucleusWindows"
 
 // Swift Build discovers the .a and places the COFF library and ICU data
-// from DebugSymbolsPath beside the consumer executable.
+// from DebugSymbolsPath beside the consumer executable. On Windows it links
+// the .a by its whole base name and lld-link adds .lib, so the .a has no lib
+// prefix: its name must be the COFF library's.
 const emptyArchive = "!<arch>\n"
 
 const info = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>AvailableLibraries</key><array><dict>
-<key>BinaryPath</key><string>lib` + library + `.a</string>
+<key>BinaryPath</key><string>` + library + `.a</string>
 <key>DebugSymbolsPath</key><string>link</string>
 <key>LibraryIdentifier</key><string>windows-x86_64</string>
-<key>LibraryPath</key><string>lib` + library + `.a</string>
+<key>LibraryPath</key><string>` + library + `.a</string>
 <key>SupportedArchitectures</key><array><string>x86_64</string></array>
 <key>SupportedPlatform</key><string>windows</string>
 </dict></array>
@@ -112,7 +114,7 @@ func Slice(build framework.Build, name, prebuilt string) task.Task {
 			if err := os.WriteFile(filepath.Join(bundle, "Info.plist"), []byte(info), 0644); err != nil {
 				return nil, err
 			}
-			if err := os.WriteFile(filepath.Join(contents, "lib"+library+".a"), []byte(emptyArchive), 0644); err != nil {
+			if err := os.WriteFile(filepath.Join(contents, library+".a"), []byte(emptyArchive), 0644); err != nil {
 				return nil, err
 			}
 			for _, producer := range interfaces {
