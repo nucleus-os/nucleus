@@ -240,7 +240,7 @@ and recovery still need device evidence.
     and fail together with an optional plane. Verify a coherent fallback
     with both modes preserved. Repeat with incompatible explicit layouts
     and with no legal assignment. Check rollback and the old fronts.
-    Replay with real overlays in display composition Phase 4. Report
+    Replay with real overlays when [planes](../../graphics/rendering-pipeline-plan.md#phase-11--assign-visible-content-to-hardware-planes) land. Report
     physical bandwidth limits only on hardware that exhibits them.
 
 ## Scanout allocation and color
@@ -855,6 +855,48 @@ second GPU drove no display. Every run judged correctness only.
   Opening the lid restores the panel at its home. Seat input reports a
   lid closed from either of two switches until both open or go.
 
+### Retained imports and renderer recovery on 2026-12-21
+
+The RTX 4090 ran the GPU lane with Vulkan validation and the
+virtual-display session lane. Every failure was injected, and the
+fixtures judged counts and order, never time. The
+[runtime architecture](../../architecture/nucleus-runtime-architecture.md#cursor-topology-and-publication)
+owns the rules. Repeat these checks on each new presentation path.
+
+- **Imports.** Three fenced buffers, repainted every round, went to the
+  plane, were refused and composed, then composed and captured. After
+  first use nothing created an image or framebuffer or duplicated a
+  descriptor, every frame held the new colors and every use ended once.
+  [`ScanoutRendererTests`](../../../desktop/compositor/Tests/CompositorRendererLinuxTests/ScanoutRendererTests.swift)
+  also cover eviction, two objects over one allocation, a reused surface
+  name, a buffer moved between surfaces and a changed color space.
+  [`DmabufImportTests`](../../../desktop/compositor/Tests/CompositorWaylandRuntimeTests/DmabufImportTests.swift)
+  cover disconnect and failed imports. A popup over a fullscreen window
+  [changes no feedback](../../../desktop/compositor/Tests/CompositorWaylandRuntimeTests/FrameCallbackVisibilityTests.swift).
+  The [matched run](../../graphics/render-benchmarking.md#client-imports)
+  recorded the cost.
+- **Failed context and lost device.** [`RendererRecoveryTests`](../../../desktop/compositor/Tests/CompositorRendererLinuxTests/RendererRecoveryTests.swift)
+  fail the context three times and lose the device three times, beside an
+  idle SHM window, a held DMA-BUF, an animated window and a pending copy.
+  Every later frame shows the idle windows as sent, the held buffer is
+  imported once per device and released once, and a fourth loss within a
+  minute stops the renderer.
+- **Running compositor.** [`DeviceLossTests`](../../../integration-tests/session/Tests/SessionIntegrationTests/DeviceLossTests.swift)
+  lose the device through a [test layer](../../../bindings/vulkan/Tests/VulkanDeviceLossLayer/VulkanDeviceLossLayer.c)
+  that only test sessions load: three times in a minute, during a copy,
+  during unplug, while locked and with an image the replacement refuses.
+  Clients hear nothing, input still reaches the focused window and open
+  files return to their count.
+- **A device that stops.** [`RenderStallTests`](../../../integration-tests/session/Tests/SessionIntegrationTests/RenderStallTests.swift)
+  hold a submission forever and report no work finished. The compositor
+  never replaces the device, and the session starts a new one.
+
+A process keeps one Vulkan instance for its life. NVIDIA's driver stops
+loading after about ten unload cycles.
+
+A real device loss, and useful scanout time on a driver that scans out
+client buffers, stay open under [display composition scenarios](#display-composition-scenarios).
+
 ## Cursor and presentation independence
 
 The desktop [authorizes each cursor](../../../desktop/compositor/Sources/CompositorServer/DisplayPlanes.swift)
@@ -898,6 +940,24 @@ expected changed none of this, which settled the
 [policy](../desktop-concurrency-plan.md#phase-5--keep-the-cursor-responsive-during-rendering).
 The client's frames were composed, so motion over a directly scanned out
 game is unmeasured.
+
+## Cadence across displays
+
+`gpuDRM_liveWindowChangesCadenceWithoutRestarting` in the
+[Linux host test](../../../integration-tests/window-client-conformance/Tests/LinuxHostIntegrationTests/LinuxHostPresentationTests.swift)
+keeps one application running across virtual mode changes. It records
+callbacks, targets and flips independently and allows three settling
+frames per mode. Every flip and target falls on the mode's grid, and the
+adaptive mode stops the client from reporting a fixed period. The fixture
+polls every 250 µs, because its usual 2 ms delay skips repaint deadlines
+at 120 Hz. A virtual flip is no evidence of physical pacing.
+
+One physical output [confirmed](#presentation-checks-on-2026-12-16) live
+120 → 60 → 120 Hz changes and composed fullscreen VRR.
+
+**Open.** Move a live window between different physical refresh rates on
+Wayland and AppKit. Compare callback, target and presentation feedback
+under variable load with VRR active. Check idle, hide and resume.
 
 ## Reference observations and open evidence
 

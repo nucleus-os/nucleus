@@ -93,8 +93,8 @@ hierarchy exists.
   reaches the screen in the frame that commits it, one copy of the UI
   exists, and the framework compiles ahead of time. Nucleus owns its
   renderer, so animations and momentum scrolling run on the render executor
-  (Phase 5 of the
-  [render concurrency plan](../../graphics/render-concurrency-and-presentation-pipeline-plan.md))
+  (Phase 8 of the
+  [rendering pipeline](../../graphics/rendering-pipeline-plan.md#phase-8--animate-and-scroll-without-the-ui))
   and keep moving while React renders on the main actor.
 - **NucleusUI owns the view hierarchy.** The [internal Aufbau engine](../ui/native-layout-qualification.md#retained-engine-baseline)
   uses native child order, control measurements and baselines.
@@ -219,10 +219,10 @@ commit, with no partial frame.
 - **Animators.** `animate` and `animateSpring` open a NucleusUI animation
   transaction in which property changes animate, and `Animator` starts,
   pauses, and stops it. NucleusUI evaluates animations wherever it presents
-  them, on the render executor under Phase 5 of the render concurrency plan.
+  them, on the render executor under rendering Phase 8.
   User and React callbacks stay on their UI owner. Deliver completion for
   the presented revision once, even if React replaces the view meanwhile.
-- **Presentation relationships.** Bind the [native presentation graph](../../graphics/render-concurrency-and-presentation-pipeline-plan.md#phase-5--animate-and-scroll-on-the-render-executor)
+- **Presentation relationships.** Bind the [native presentation graph](../../graphics/rendering-pipeline-plan.md#phase-8--animate-and-scroll-without-the-ui)
   through typed properties, commands and terminal events. Exercise a shared
   progress value driving geometry, opacity and material strength. Establish
   gesture authority on the UI actor before delegating a bounded property.

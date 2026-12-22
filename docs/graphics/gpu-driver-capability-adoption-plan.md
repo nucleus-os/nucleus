@@ -175,9 +175,9 @@ Gate evidence:
   master, which the render-node `gpu-drm` lane lacks. It joins the frameworks
   plan's seat check with Phase 3's modifier log.
 
-[Display composition](../desktop/compositor/display-composition-plan.md#stabilize-allocation-feedback)
-owns the timing of preference changes and the cost of replacing a
-client pool. Keep capability withdrawal immediate.
+[Direct scanout](../desktop/compositor/direct-scanout.md) owns when
+preferences change, and lasting facts alone change them. Keep capability
+withdrawal immediate.
 
 ## Phase 5 — Multiplanar YCbCr client buffers
 
@@ -208,7 +208,7 @@ Extend the fourcc table and probed format list to `NV12` and `P010`, validate
 each plane's offset and stride against that plane's subsampled dimensions and
 bytes per pixel, accept the plane counts the renderer already handles, create
 the `VkSamplerYcbcrConversion` matching the model and range the client declares,
-and bind it in the [selected sampling implementation](native-render-execution-plan.md)
+and bind it in the [selected sampling implementation](rendering-pipeline-plan.md#phase-10--put-the-winning-operations-into-production)
 for that image. Use the Graphite texture wrap for Graphite consumers and
 the matching sampler binding for native consumers. Direct scanout stays RGB. The
 `wp_color_representation_v1` advertisement grows by the coefficients, ranges,

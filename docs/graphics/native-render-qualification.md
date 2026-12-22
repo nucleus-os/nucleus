@@ -1211,7 +1211,7 @@ and 16), then GPU work stayed within 0.43–0.55 ms. Both runs sampled
 2535/10501 MHz. Samples cannot date the clock transition precisely.
 The faster first replacement versus 57.16 ms under a cold lease came
 with only 35 flips versus 59. Preserve the shipped policy until the
-[automatic clock gate](../desktop/compositor/display-composition-plan.md#phase-5--meet-deadlines-with-automatic-gpu-clocks)
+[automatic clock gate](rendering-pipeline-plan.md#phase-12--meet-deadlines-with-automatic-gpu-clocks)
 passes. These observations establish neither a driver threshold nor
 an energy advantage.
 
@@ -2812,7 +2812,7 @@ images and preserve transition captures, release and rollback.
 For fully changing images compare bounded preparation before the latch
 with the current single recording. Charge storage until the last GPU
 reader retires. Measure discarded work, input latency and presentation
-together. For [GPU policy](../desktop/compositor/display-composition-plan.md#phase-5--meet-deadlines-with-automatic-gpu-clocks)
+together. For [GPU policy](rendering-pipeline-plan.md#phase-12--meet-deadlines-with-automatic-gpu-clocks)
 include sustained client updates without input, the first frame and
 return to idle. Require power and idle measurements before changing policy.
 Backend replacement and desktop qualification still require their
@@ -2920,7 +2920,7 @@ need and byte-exact results under explicit synchronization.
    may add one submission per frame, holding all of that frame's
    transfers. Retain Graphite staging if neither candidate
    qualifies. Revisit a recorder limitation with
-   [native execution Phase 3](native-render-execution-plan.md#phase-3--isolate-the-native-compositor-opportunity).
+   [rendering Phase 7](rendering-pipeline-plan.md#phase-7--try-native-drawing-on-the-same-graph).
 
 #### Worker-filled Vulkan staging feasibility
 
@@ -3393,7 +3393,7 @@ Its shaders are assembled SPIR-V.
 **Command cost.** Swift and C encode the same stream through the same
 resolved function pointers. Swift writes C structures on the stack and
 calls the function types directly. These are hand-written calls, not
-the generated wrappers the [bindings plan](swift-vulkan-bindings-plan.md)
+the generated wrappers [rendering Phase 1](rendering-pipeline-plan.md#phase-1--encode-a-real-copy-and-freeze-the-controls)
 adds. A recording sink hashed every argument of both streams and the
 hashes matched for 1, 16 and 256 draws. Collider built the Swift with
 `-O` and the C with `-Os`.
@@ -3504,7 +3504,7 @@ submissions need serials and completion in that ledger before leases
 and frame resources can retire outside the page flip. The device needs
 dynamic rendering enabled, the bindings need typed commands and the
 renderer needs a shader build, as the
-[bindings plan](swift-vulkan-bindings-plan.md) orders them.
+[rendering pipeline](rendering-pipeline-plan.md) orders them.
 
 This check covers one opaque window. It omits blending, clips, rounded
 corners, effects, colour conversion, several windows, real display
@@ -3812,8 +3812,8 @@ session. Two GPU images cost 7.2 and 5.4 ms where the estimate allowed
 untraced control remain unmeasured.
 
 **Decision.** Moving owners need not wait for a DMA-BUF deadline. Keep
-the whole image as the failing control for render Phase 3 and the other
-two as passing ones. Resolve the failure in [display composition Phase 5](../desktop/compositor/display-composition-plan.md#phase-5--meet-deadlines-with-automatic-gpu-clocks).
+the whole image as the failing control for the ownership move and the other
+two as passing ones. Resolve the failure in [rendering Phase 12](rendering-pipeline-plan.md#phase-12--meet-deadlines-with-automatic-gpu-clocks).
 
 ## Adoption record
 

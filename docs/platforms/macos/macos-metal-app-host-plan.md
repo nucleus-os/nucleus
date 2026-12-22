@@ -8,7 +8,7 @@ A Nucleus application builds for macOS 27 on Apple silicon from the same
 `App`, `Scene`, and view source that runs on Linux and Android. It renders its
 self-drawn UI through the shared Metal renderer into one `CAMetalLayer` per
 window. Graphite supplies the initial implementation. Preserve drawable
-ownership and external texture ordering when [native render execution](../../graphics/native-render-execution-plan.md)
+ownership and external texture ordering when the [rendering pipeline](../../graphics/rendering-pipeline-plan.md)
 qualifies individual operations. AppKit supplies run-loop ownership, windows, input, text input,
 pasteboard, accessibility, menus, and appearance. `@main struct MyApp: App`
 launches on the AppKit host without host-installation code.
@@ -17,7 +17,7 @@ Keep GPU types inside backends and their integrations. Preserve the
 Phase 3 rendering behavior through the [rendering and presentation](../../architecture/nucleus-runtime-architecture.md#rendering-and-presentation).
 The macOS integration owns drawable acquisition and transaction timing.
 The render thread's `CAMetalDisplayLink` supplies both drawable and
-target for [frame scheduling](../../graphics/frame-scheduling-and-presentation-plan.md).
+target for [frame scheduling](../../architecture/nucleus-runtime-architecture.md#frame-opportunities).
 AppKit forwards display preferences with geometry and backing scale.
 Metal device and queue operations also serve offscreen targets without
 AppKit. Preserve Linux and Android behavior as these responsibilities move.
@@ -162,11 +162,9 @@ verification of `6b3a6d4b` and `12f31781`. Re-audited against the code after Pha
 already selects its Metal or Vulkan seam per platform, and `RenderCore` itself
 owns the Vulkan instance, device, and per-client Vulkan state.
 
-This phase moves code that the
-[render concurrency and presentation pipeline](../../graphics/render-concurrency-and-presentation-pipeline-plan.md)
+The [rendering pipeline](../../graphics/rendering-pipeline-plan.md)
 and [GPU driver capability adoption](../../graphics/gpu-driver-capability-adoption-plan.md)
-plans change. Neither has started a phase; both are re-audited against the
-split before they continue.
+plans build on this split.
 
 This phase's native renderer groups the following operations. The later
 [rendering and presentation](../../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)

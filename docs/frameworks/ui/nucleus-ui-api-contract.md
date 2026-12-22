@@ -253,7 +253,7 @@ UI preparation. The current frame loop reconciles that range synchronously
 before notifying observers or publishing. Sampling reads no live UI state.
 The owner rejects stale revisions, repeated or regressing progress and
 results issued before a detach. Moving evaluation onto the render
-executor belongs to [native motion](../../graphics/render-concurrency-and-presentation-pipeline-plan.md#phase-5--animate-and-scroll-on-the-render-executor).
+executor belongs to [native motion](../../graphics/rendering-pipeline-plan.md#phase-8--animate-and-scroll-without-the-ui).
 
 Scrollable content consumes continuous distance. Controls that step through
 discrete values use `ScrollDetentAccumulator` to accumulate fractional steps,

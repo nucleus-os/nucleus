@@ -14,7 +14,7 @@ import Testing
 @testable import Renderer
 @testable import RendererVulkan
 
-// Display composition Phase 3 keeps windows on screen when the renderer fails.
+// Windows stay on screen when the renderer fails.
 // An output here shows three windows side by side: an idle one whose client
 // sent SHM pixels once, an idle one whose client still holds the DMA-BUF it
 // attached, and one whose client sends new SHM pixels every frame. A copy

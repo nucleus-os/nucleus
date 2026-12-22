@@ -12,8 +12,8 @@ No shared object graph, private handshake or native proxy ABI crosses that
 boundary.
 
 Preserve the [application frame handoffs](../../architecture/nucleus-runtime-architecture.md#application-frame-handoffs)
-when replacing libwayland. The [Linux connection migration](../../graphics/render-concurrency-and-presentation-pipeline-plan.md#3b--move-linux-connection-ownership)
-establishes independent dispatch on the existing transport first.
+when replacing libwayland. The [connection reactor](../../architecture/nucleus-runtime-architecture.md#application-frame-handoffs)
+already dispatches independently on the existing transport.
 A slow or malformed peer cannot block the UI, trap Swift, grow queues without
 bound or redirect an event to a different object after ID reuse. Each accepted request has
 one position in the stream. Each descriptor, callback and buffer use has

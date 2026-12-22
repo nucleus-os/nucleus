@@ -2,8 +2,8 @@
 
 Status: active. Phase 6 is qualifying external delivery in [Web Phase 6](../platforms/web/nucleus-web-platform-plan.md#phase-6--deliver-the-web-sdk).
 The [browser comparison](../platforms/web/browser-graphite-qualification.md#normal-browser-acceptance)
-is the comparison point. Keep the native execution and visual primitives
-sequences independent.
+is the comparison point. Keep the [rendering pipeline](rendering-pipeline-plan.md)
+independent.
 
 ## Invariant
 

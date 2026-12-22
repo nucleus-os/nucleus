@@ -72,8 +72,8 @@ timestamps or infer scanout latency from a callback.
 ## Render ownership baseline
 
 Freeze each workload on the synchronous Graphite renderer before the
-change it judges. The first three rows gate the ownership transfer in
-[render Phase 3](render-concurrency-and-presentation-pipeline-plan.md#phase-3--separate-rendering-gpu-submission-and-display-ownership).
+change it judges. The first three rows gated the [ownership transfer](#across-the-ownership-move).
+The rest name a phase of the [rendering pipeline](rendering-pipeline-plan.md).
 Freeze them on `ac1bd41a1`, the last build whose renderer shares the
 desktop's thread. It draws, commits and answers through the same requests
 as the builds after it, so only the thread differs. Use the same inputs,
@@ -84,11 +84,11 @@ rendering commands, clock policy and presentation path on both sides.
 | [Window transitions](#physical-window-transition-control) | Ownership transfer | Physical open, disconnect, resize and replacement have output watches. Virtual KMS checks settled pixels and a held recording slot. One run on each side of the [request contract](#across-the-request-contract) and of the [ownership move](#across-the-ownership-move) costs the same. | Match changed pixels to the first two displayed responses, include scale and opacity on resident content, and force eviction with old readers through idle. |
 | [Input and Wayland response](#wayland-session-delivery) | Ownership transfer | The inspector joins native responses to flips. The native response pairs still have [unstable stage tails](#frame-inspector). One physical run on each side of the [ownership move](#across-the-ownership-move) costs the same, and the [driver stall](#driver-stall) measures both builds under rendering load. | Pair at least ten independent same-build trials on the physical display before judging a difference smaller than one run's spread. Preserve input, dispatch and presentation distributions, trace loss, drops, CPU and peak memory. Reject unstable allowances. |
 | [Sustained commits](native-render-qualification.md#sustained-full-image-commits-on-automatic-clocks) | Ownership transfer | Traced physical runs on automatic clocks attribute the misses to the upload at the lowest link speed. [Changed rows and GPU images](native-render-qualification.md#changed-rows-and-images-the-gpu-drew) miss none. Untraced runs on each side of the [ownership move](#across-the-ownership-move) miss the same. | Pair independent trials in matched clock states. |
-| [Application and shell](#application-and-shell-traces) | Render Phase 4 | Sparse tree controls bound visits. | Trace the Swift shell's own mutations, distinguish cold compilation, blocked UI and delayed release, and match pixels across the fixture matrix. |
-| [Frame attribution](native-render-qualification.md#frame-attribution-controls) | Render Phase 4 | Virtual controls distinguish producer, damage, acquire and overload. Physical traces separate transfer and drawing. | Replay cold and warm retained, paint, text, path, image burst and backdrop workloads. Track cache misses, queue depth and memory peaks. |
-| [Display paths](../desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases) | [Display composition](../desktop/compositor/display-composition-plan.md) Phases 4 and 5 | Composed and virtual retirement controls cover only part of the matrix. | Qualify client promotion on eligible hardware before Phase 4 and idle power before Phase 5. Keep unsupported configurations unmeasured. |
+| [Application and shell](#application-and-shell-traces) | Rendering Phase 2 | Sparse tree controls bound visits. | Trace the Swift shell's own mutations, distinguish cold compilation, blocked UI and delayed release, and match pixels across the fixture matrix. |
+| [Frame attribution](native-render-qualification.md#frame-attribution-controls) | Rendering Phase 2 | Virtual controls distinguish producer, damage, acquire and overload. Physical traces separate transfer and drawing. | Replay cold and warm retained, paint, text, path, image burst and backdrop workloads. Track cache misses, queue depth and memory peaks. |
+| [Display paths](../desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases) | Rendering Phases 11 and 12 | Composed and virtual retirement controls cover only part of the matrix. | Qualify client promotion on eligible hardware before Phase 11 and idle power before Phase 12. Keep unsupported configurations unmeasured. |
 
-Review each missing result against the [Phase 1 gate](render-concurrency-and-presentation-pipeline-plan.md#phase-1--establish-complete-frame-stage-evidence).
+Review each missing result against the [measurement rules](rendering-pipeline-plan.md#measurement-rules).
 Do not infer a passing baseline from a single clean run or substitute
 virtual timing for missing hardware.
 
@@ -129,8 +129,8 @@ sets no noise allowance, so read nothing into the smaller differences.
 
 ### Across renderer recovery
 
-Did keeping imports and recovering the renderer in [display composition](../desktop/compositor/display-composition-plan.md)
-Phases 2 and 3 cost the separated owners anything? The December 21, 2026
+Did [keeping imports and recovering the renderer](../desktop/compositor/compositor-hardware-qualification.md#retained-imports-and-renderer-recovery-on-2026-12-21)
+cost the separated owners anything? The December 21, 2026
 runs from 0714 to 0736 UTC ran each workload once on `00ba8aa97` and
 once on `e9f33a65e`, in alternating order, under the conditions above,
 beside the user's browser at a load average of 0.14. Another checkout's
@@ -1153,14 +1153,13 @@ collider test session-seat.linux-x86_64 --trace --filter ClientImportTests
 `nativePoolsReattachTheirImages` rotates the native client's three
 explicit-sync images in one window and then in ten. A small marker moves
 every frame, so each reuse carries new pixels. Ten windows keep more idle
-images than the eight imports the device shared among all clients before
-display composition Phase 2.
+images than the eight imports the device once shared among all clients.
 `reattachedAndFreshGPUImages` alternates two GPU images from a wire
 client, then allocates a new image of the same size for every commit.
 Separate the workloads by process and by the `start_ns` and `end_ns`
 each test reports. Count a buffer's first observed use as cold.
 
-Before display composition Phase 2, a virtual KMS run on the RTX 4090 on
+Before each buffer kept its import, a virtual KMS run on the RTX 4090 on
 December 20 established the counts alone:
 
 | Attachment | Probe creations | Created | Reused | Wrapped | Duplicates |
@@ -1184,8 +1183,8 @@ December 20 established the counts alone:
   no client framebuffer and duplicates no descriptor for KMS. Count
   framebuffer additions on a driver with qualified client scanout.
 
-After display composition Phase 2 kept each buffer's import for its
-lifetime, a virtual KMS run on the RTX 4090 on December 20 counted 416
+Once each buffer kept its import for its lifetime, a virtual KMS run on
+the RTX 4090 on December 20 counted 416
 attachments across the three sessions. Not one created a Vulkan image or
 duplicated a descriptor. Each buffer's first attachment took the import
 its probe made, and each later one took the buffer's idle import. Ten
@@ -1227,7 +1226,7 @@ three buffers. Fresh images held at most one orphaned import and
   the preceding refresh. Their evidence stayed unresolved under the
   compile load, so the run assigns them no cause.
 
-[Display composition Phase 2](../desktop/compositor/display-composition-plan.md#phase-2--keep-imports-for-the-lifetime-of-reusable-storage)
+The [retained imports](../desktop/compositor/compositor-hardware-qualification.md#retained-imports-and-renderer-recovery-on-2026-12-21)
 started from these counts. Retaining the probe removes one import per
 new buffer, and charging idle imports per client keeps one busy desktop
 from evicting every window's storage.
@@ -2735,7 +2734,7 @@ reference, which ran without event recording.
 ## Desktop responsiveness
 
 Use this procedure for [desktop concurrency](../desktop/desktop-concurrency-plan.md)
-and the [render pipeline](render-concurrency-and-presentation-pipeline-plan.md).
+and the [rendering pipeline](rendering-pipeline-plan.md).
 It defines qualification work. The existing Wayland measurements above
 remain the protocol and session references. Their key-to-client interval
 ends at event receipt. A separately submitted image cannot establish how

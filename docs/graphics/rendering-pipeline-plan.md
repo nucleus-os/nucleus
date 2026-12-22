@@ -1,0 +1,850 @@
+# Rendering pipeline
+
+Status: active. Phase 1 is next. The owners this plan builds on are in
+place: scene publications are immutable, the compositor's renderer and
+each display device run on threads of their own, applications present off
+their UI thread, client buffers keep their imports and windows survive a
+lost renderer. The [runtime architecture](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
+owns those rules. This plan owns all remaining rendering, scheduling,
+hardware plane and GPU clock work for the compositor and applications.
+
+## Invariant
+
+A change costs the work it causes and nothing else. Every display shows
+the newest eligible scene it can finish by its deadline, on its own
+clock, whatever the UI, another display or the GPU is doing.
+
+1. **One immutable scene.** An application or window change publishes one
+   revision. Nothing downstream reads live state.
+2. **One preparation per display.** Each display prepares its own frame
+   from that revision, in parallel with the others, for its own target
+   time. Preparation is pure CPU work that can be thrown away. It visits
+   what changed, what that exposes and what the destination lacks.
+3. **One execution graph.** Preparation yields the single description of
+   what to draw, copy or send straight to a plane. Every required result
+   is a root of the graph, and work no root needs does not exist.
+4. **One GPU owner per device.** It binds the graph to memory, encodes,
+   submits and retires. Whether Graphite or Nucleus's own code draws an
+   operation is a replaceable choice made on measurements.
+5. **One display owner per display device.** It decides what reaches the
+   screen, commits it atomically and reports what was shown.
+6. **Motion without the UI.** Animation, scrolling and granted input feed
+   preparation directly, so motion never waits for application code.
+
+No owner waits synchronously for another. Every use of a resource has one
+completion authority and ends exactly once. Preserve the
+[handoff rules](../desktop/desktop-concurrency-plan.md#phase-2--establish-bounded-handoffs-and-executor-rules),
+[presentation clocks](../architecture/nucleus-runtime-architecture.md#presentation-clocks)
+and [structural lifetimes](../architecture/nucleus-runtime-architecture.md#resource-lifetime)
+throughout. More CPU concurrency never justifies extra GPU submissions
+or latency.
+
+## Target architecture
+
+```mermaid
+flowchart TD
+    Scene["Scene owner · input, policy, transactions"]
+    Prepare["Preparation · one immutable frame per display"]
+    GPU["GPU owner · bind, encode, submit, retire"]
+    Display["Display owner · planes, cursor, atomic commits, flips"]
+    Scene -->|Immutable revision| Prepare
+    Scene -->|Motion and input grants| Prepare
+    Display -->|Target, credit and plane capabilities| Prepare
+    Prepare -->|Execution graph| GPU
+    Prepare -->|Images that need no drawing| Display
+    GPU -->|Images and their fences| Display
+    Display -->|Shown, or refused| Scene
+    Display -->|Scanout retirement| GPU
+```
+
+| Owner | Decides | Never does |
+| --- | --- | --- |
+| Scene owner | Content, policy, authorization, layout | Wait for a renderer, GPU or display |
+| Scene compiler | Persistent geometry, order, dependencies and bounds derived from revisions | Mutate a view or layer, hold a native handle |
+| Preparation | Visible work, damage, repair, required samples, graph | Allocate on the GPU, call back into scene state |
+| GPU owner | Physical resources, passes, encoding, submission, retirement | Consult scene authority |
+| Encoder (Graphite or native) | How one operation is drawn | Own the frame, a queue or a lifetime |
+| Display owner | Plane assignment, commit, cursor arbitration | Draw, or commit what the desktop did not authorize |
+
+The shell and applications compile their own NucleusUI content with the
+same code. The compositor sees their committed surfaces. Each process
+owns its scene, device, caches and budgets, and no client reaches the
+compositor's drawing API. Each GPU's displays are scheduled on that GPU's
+owner, and a graph starts and ends with it.
+
+### Four representations
+
+| Representation | Owner and update |
+| --- | --- |
+| Views and application state | The UI actor mutates retained objects and publishes one transaction |
+| Visual revision | The scene owner publishes identities, local drawing, properties, order and changed roots |
+| Compiled scene | The renderer updates persistent indices and reusable preparation; it can be rebuilt from any revision |
+| Execution graph | Preparation selects work for one target, sample and destination |
+
+### Three histories
+
+Damage means three different things. Track each on its own.
+
+- **Scene damage** accumulates from the revision each target last
+  acknowledged.
+- **Cached images and tiles** record the content they actually hold.
+- **Each acquired destination** is repaired from its own last valid
+  contents. Unknown contents, a changed format or missing history need a
+  full draw. A rejected offer never advances displayed state.
+
+### One frame, end to end
+
+1. The display owner issues a target: device, topology and output
+   generation, credit and deadline. Clocks sleep once nothing is owed.
+2. The scene owner publishes complete eligible transactions at the latch,
+   preserving synchronized subsurfaces, configure and buffer pairing,
+   FIFO, commit timers and acquire readiness.
+3. Preparation samples the revision at the target and builds the graph.
+4. The GPU owner encodes and submits what the graph needs, and the offer
+   names the scene, sampled content, damage, synchronization and
+   resources. A direct image skips this step.
+5. The display owner validates authority and generations, then commits.
+   Acceptance is irrevocable for lifetimes. It reports rejection,
+   acceptance and the flip separately.
+6. Each use retires on its own evidence. A GPU completion cannot retire
+   the image on screen, and a flip cannot retire an unfinished copy.
+
+Two composed frames can overlap. Columns show event order only.
+
+```text
+Time moves right   1          2          3          4          5          6
+Scene owner        Publish A  Publish B
+Preparation        Prepare A  Prepare B
+GPU owner                     Submit A   Submit B
+GPU                                      Finish A   Run B      Finish B
+Display owner                 Accept A              Show A     Accept B   Show B
+Scanout                                             Read A     Read A     Retire A
+```
+
+### Example — Moving a toggle thumb
+
+One step of a switch animation moves the thumb in a long settings list.
+
+1. **Publish.** The track and thumb keep their identities. The revision
+   carries the thumb's new position and shares everything else.
+2. **Compile.** The thumb's transform and bounds change in the index. The
+   track's drawing and the shaped labels are reused.
+3. **Prepare.** Damage covers the old and new thumb with its antialiased
+   edge and shadow. The track replays where the thumb left it. A backdrop
+   that samples those pixels widens the area.
+4. **Draw and show.** The acquired buffer is repaired from its own
+   history. A fresh buffer may need a full draw, and a display that
+   missed a frame still owes its older damage.
+
+Unrelated rows add no shaping, recording or visits. A full redraw at the
+same animation time gives the same pixels.
+
+## Browser execution with full Swift Wasm
+
+The same responsibilities share one thread in the browser. The
+[Web host](../platforms/web/nucleus-web-platform-plan.md#phase-3--return-control-to-the-host)
+samples time, publishes, prepares, records and submits in one animation
+callback, then returns without waiting. The browser owns the event loop
+and physical presentation, so queue completion retires resources and
+proves nothing about display.
+
+Acquire the canvas texture late, submit before yielding and never carry
+it into another turn. The canvas can need every pixel even when only a
+thumb moved, so redraw it or use a bounded intermediate the application
+owns.
+
+### Web applicability by phase
+
+Run the [single-threaded Web checks](../platforms/web/web-platform-qualification.md#shared-rendering-changes)
+in each phase that changes shared rendering. The
+[threaded topologies](../platforms/web/web-render-concurrency-plan.md#candidate-topologies)
+are a separate investigation.
+
+| Phase | Browser requirement |
+| --- | --- |
+| 2, 3, 4 Preparation and graph | Work serially. Validate the target after resize or replacement. Repair fresh destinations at every opportunity. |
+| 5 Independent displays | Require no worker pool. Return to the host without waiting for a worker, fence or promise. |
+| 6 Batching | Keep batches independent of recorder, queue and surface bindings. |
+| 8 Motion | Evaluate the shared rules at callback time. The baseline cannot advance them while the main thread is blocked. |
+| 9 Residency and materials | Bound retained storage in Wasm memory. Sample only content the application owns and make an unavailable backdrop explicit. |
+| 12 Deadlines | Coalesce requests and resume without replaying missed callbacks. Leave the submission deadline unknown. |
+| 13 Late input | Sample eligible input already in the current turn. Never pump the event loop for newer input. |
+| 14 Applications | Keep serial recording available. |
+| 15 API | Verify the same application source against the browser SDK, with no native display handle or threading assumption in shared contracts. |
+
+## Decisions made on evidence
+
+The architecture above holds whichever way these go. Each has a default
+that stands when a gain is not shown on the integrated workload under the
+[comparison rules](render-benchmarking.md#acceptance-and-reporting). Ship
+one production policy, record the result and its reopening condition, and
+delete the losing code. A phase can close on the default.
+
+| Decision | Made in | Default |
+| --- | --- | --- |
+| Which operations Nucleus draws itself | Phases 7 and 10, per operation and backend | Graphite draws it |
+| Accumulator, regional intermediate or straight to the target | Phases 4 and 7 | Accumulator |
+| Shape of sparse damage | Phase 3 | The simplest policy within noise |
+| Which content gets a hardware overlay | Phase 11 | Composition |
+| Which interactions sample input late | Phase 13 | Sample at preparation |
+| Parallel recording | Phase 14 | One recorder |
+
+Skia keeps complex paths, text rasterization, image codecs and custom
+paint in every outcome. Full Skia replacement is not a goal.
+
+## Measurement rules
+
+Freeze each baseline on the executor and production path the change
+replaces, before the phase that changes it. The
+[baseline table](render-benchmarking.md#render-ownership-baseline) names
+each control and its phase. Keep the same scenes, inputs and workload
+identities through every later comparison.
+
+- Pair at least ten same-build runs on the physical display to set a
+  workload's noise allowance. Compare matched pairs at Phases 4, 5, 7,
+  10, 11, 12, 13 and 14. Report p50, p95, p99 and worst case per output,
+  with drops, CPU time and peak memory.
+- Vary total nodes independently of changed nodes. Include cursor-only
+  motion, a window drag, one dirty leaf in a large tree, full
+  invalidation, output replacement and the copy into a display without a
+  GPU, cold and warm.
+- Attribute cost to queue wait, computation, allocation, lock contention,
+  scheduler delay or external waits.
+- Change one thing at a time. A gain from eliminating work is never
+  credited to an encoder.
+- Keep direct scanout free of composition work in every comparison.
+
+## Phase 1 — Encode a real copy and freeze the controls
+
+Delivers the direct Vulkan calls the GPU owner uses in item 4 of the
+invariant.
+
+Generate typed command calls for command buffers, image barriers, copy,
+semaphore waits and signals and queue submission, with full-width stage
+and access masks. A call has the arguments, lifetime and cost of the C
+function pointer. Borrow a recording command buffer for a bounded scope
+on its owner. End or abandon recording explicitly. A binding call never
+submits or waits.
+
+Require and enable synchronization2 with this first consumer. Move the
+[copy into a display without a GPU](../../backends/vulkan/Sources/RendererVulkan/DmaBufImageCopy.swift)
+to `vkCmdPipelineBarrier2` and `vkQueueSubmit2`. Preserve the Graphite
+signal, foreign ownership transfers, layout transitions, sync file and
+per-slot fence. Migrate related submissions only where their contracts
+match. Keep binary synchronization at external boundaries that need it.
+
+Then freeze what Phases 2 through 6 change, on that build:
+
+- The [application and shell traces](render-benchmarking.md#application-and-shell-traces),
+  including a long UI callback, a cold pipeline and a delayed release,
+  each attributed to its owner and first displayed response.
+- The [frame attribution controls](native-render-qualification.md#frame-attribution-controls)
+  over cold and warm retained, paint, text, path, image burst and backdrop
+  workloads, and two independent outputs.
+- The [window transitions](native-render-qualification.md#window-transitions-and-resource-churn)
+  still open: scale and opacity on resident content, and forced eviction
+  with old readers through idle.
+
+Add the missing spans: producer cost by kind for cache hits and misses,
+runtime-effect compilation, upload adoption, queue depth, prepared-frame
+age, superseded work and deadline margin. A virtual 4K trace shows about
+half of all requests finding nothing new, each the first after a flip.
+Attribute that demand here, before Phase 5 changes scheduling.
+
+**Removes** the replaced synchronization calls and requirements.
+
+**Gate.** The previous and new copy give identical pixels, order and
+retirement with delayed semaphore and display completion. Pass the
+[command cost comparison](swift-vulkan-qualification.md#command-cost).
+Each frozen workload has raw inputs, reference pixels, work counts,
+timing uncertainty and an acceptance limit, and its first late stage is
+attributed or marked unresolved.
+
+## Phase 2 — Prepare immutable frames
+
+Delivers item 2 of the invariant for one display at a time, with
+unchanged pixels.
+
+Today [`renderFrame`](../../backends/skia/Sources/Renderer/render/FrameDriver.swift)
+resolves textures, computes damage, composes, converts, copies and
+submits in one call. Split it into three contracts.
+
+1. **`PreparedFrame`** is an immutable CPU value: scene and resource
+   revisions, output identity, ordered contributors and operations,
+   resource summary, display candidates, authorized copies, damage,
+   target time, deadline and cancellation identity. It keeps what is
+   needed to compose the same sample if the display refuses a direct
+   image.
+2. **Recording** binds a prepared frame to an acquired target and encodes
+   it without consulting scene authority.
+3. **The offer** attaches synchronization to each use. A plane-only offer
+   goes straight to the display owner. A copy completes on its own
+   evidence even when submitted with composition. The offer returns a
+   token naming its revision.
+
+Move tree walking, geometry lowering, occlusion, layer signatures, the
+resource summary and damage planning into preparation. It allocates no
+Graphite surface, resolves no semaphore and calls no mutable owner.
+Discard a prepared frame whose scene, topology, resource, lock or device
+generation went stale before recording. Backdrop order is an explicit
+dependency: a backdrop samples exactly the prefix before it.
+
+**Removes** the monolithic frame call and planning callbacks into
+resource owners.
+
+**Gate.** Prepared frames are equivalent to current plans on
+representative scenes, with identical pixels. Stale work is cancelled at
+every generation. Backdrop, vibrancy, direct scanout and multi-output
+tests pass.
+
+## Phase 3 — Redraw only what changed
+
+Delivers "visits what changed" in item 2 of the invariant.
+
+Planning now projects every compiled record before culling, resources
+resolve before damage is known, and composition clips to one bounding
+rectangle. Replace the union of layer snapshots with a per-target record
+of changed coverage.
+
+- Project old and new footprints with clips, antialiasing and filter
+  outsets. After a reorder revisit only overlapping ranges whose order
+  changed. Query content that motion exposes.
+- Propagate changes forward through effects in drawing order, then walk
+  required samples backward to find contributors, including covered
+  content a backdrop reads and its sampling halo. An unknown footprint
+  expands to the whole affected group.
+- Stay conservative under partial opacity, rounded edges, masks,
+  destination reads and unknown coverage.
+- Select producers before resolving their resources. Skipping an occluded
+  draw never drops a release, capture use, completion or feedback.
+- Keep the [three histories](#three-histories). When a plane covers part
+  of a composed image, record what the image underneath holds, so moving
+  the plane repairs what it exposes. Renderer replacement invalidates
+  every history.
+
+Carry bounded, disjoint regions across each boundary:
+
+1. **Applications.** The [Linux presenter](../../platforms/linux/window-client/Sources/WindowClientRender/WaylandBufferPresenter.swift)
+   reports changes since the previous commit in buffer coordinates and
+   repairs its acquired image from that image's history.
+2. **Client content.** Combine surface and buffer damage for SHM and
+   DMA-BUF through scale, transform, viewport and output coordinates,
+   rounding outward. Keep reads, uploads and replay sparse.
+3. **Destinations.** Carry repair through output conversion, the copy
+   into a display without a GPU and capture. Prove preservation, load and
+   ownership transitions before clipping a pass, or draw it in full.
+   Reconvert everything a changed profile, encoding or night light
+   affects.
+4. **The display.** Test `FB_DAMAGE_CLIPS` as a hint in framebuffer
+   coordinates. Omit it when uncertain. It proves nothing about contents.
+
+Compare exact scissors, tiles, broader redraw and Smithay's hybrid
+`damage/shaper.rs` on corner edits, scattered glyphs, crossing strips and
+near-full updates. Bound region count and CPU work. wlroots
+`wlr_damage_ring.c` and `render/vulkan/pass.c` are references for keeping
+damage sparse to the last write.
+
+**Removes** the per-frame layer snapshot union and the single bounding
+rectangle.
+
+**Gate.** Match a complete redraw for opposite-corner edits, an opaque
+cover revealing a changing client, overlapping translucent siblings,
+nested blurs, rotation through three buffers, lost contents, rejected
+presentation and independent outputs. On the sparse fixture unrelated
+middle content escapes replay. [Measure](render-benchmarking.md#compare-display-paths)
+each pass through the final write with three warm destinations. Output is
+identical with display hints disabled.
+
+## Phase 4 — Execute one graph
+
+Delivers items 3 and 4 of the invariant, still drawn by Graphite.
+
+**Build the graph in preparation.** Each operation names its input
+versions, read footprints, destination writes, order, precision,
+estimated cost and last cancellable stage. Start from the required
+display and copy results and walk backward. Remove unreachable producers
+and merge compatible passes, preserving blend order, group isolation and
+prefix reads. Fix the content range before acquisition. Represent each
+appearance of a surface once, with its visible region, transform, opacity,
+color and sampling constraints, sharing content between appearances. Keep
+the [per-output contribution record](../architecture/nucleus-runtime-architecture.md#presentation-clocks)
+through culling, reuse and fusion. Barriers, shader bindings, transient
+allocation and KMS properties stay out of the graph.
+
+**Execute it on the GPU owner.** Separate logical resources from
+allocations. Each use carries device and resource generation,
+subresource, region, valid content, format, range, protection, external
+synchronization and last consumer, and tracing, cancellation and
+retirement use the same identities. Choose load, clear, discard and store
+from proven coverage. Model opaque library work as one declared use until
+its completion, and never alias storage on a guess about a hidden pass.
+Reuse storage only after every overlapping use retires.
+
+**Admit uploads by dependency.** Queue them by exact content generation
+and admit what the target needs, including backdrop and capture readers.
+Bound pending, resident and retiring storage by bytes and slots.
+
+Partition only where a result has defined meaning. A path mask can feed a
+fill. A custom blend that reads its destination keeps its whole group
+together. Keep output conversion and capture where they are in the order.
+Compare direct drawing, regional intermediates and the accumulator.
+Expose dependencies and completions in Swift without growing a general
+drawing API or a second scene graph. Show graph dependencies and damage
+decisions in the [frame inspector](render-benchmarking.md#frame-inspector).
+
+**Removes** the fixed composite, convert, copy and submit sequence, and
+summary-driven resolution.
+
+**Gate.** Direct scanout, an overlay appearing and disappearing, composed
+and direct capture, HDR conversion, mixed refresh, teardown and memory
+pressure keep pixels and capture equivalent, with zero composition passes
+on direct frames and one terminal outcome per use. Injected assignments
+and rejection, a moving overlay over changing content, a removed cover on
+a reused target and a copy that omits the cover match independent
+redraws. A device-free validator rejects uninitialized reads, stale
+imports, unordered conflicts, early reuse and missing outcomes. An
+unrelated upload held open delays no ready target, and a full budget
+admits, retires and recovers. No extra submission, readback or wait.
+Compare pass count, intermediate bytes, copies, GPU time and the time
+from last use to release with Phase 1.
+
+## Phase 5 — Present each display independently
+
+Delivers item 2 of the invariant for every display at once.
+
+Share one revision across displays and sample it at each one's target. A
+faster display never waits for a slower one. Each display has its own
+prepared frame, recording ownership, deadline, frames in flight, accepted
+snapshots and acknowledgement. Serialize only shared-resource mutation,
+context insertion, queue submission and retirement on their device.
+
+- One display's failed acquisition, pending flip, capture or retirement
+  blocks no other. Shared surfaces carry explicit read dependencies and
+  submission serials, never an order inferred from a loop.
+- Prepare on a bounded CPU pool with a share kept for the next urgent
+  target. Choose by remaining margin after measured cost, with
+  deterministic ties and a starvation bound.
+- A transaction across displays carries one revision and separate
+  outcomes. A skipped display keeps its damage.
+- Keep a surface's pacing output stable across reordering, take its
+  timing from one display that showed the commit, and retire readers on
+  every display independently.
+
+**Removes** serial output preparation on the render owner.
+
+**Gate.** Mixed refresh, hotplug, pause and resume, lock transitions,
+shared-surface replacement, simultaneous capture, direct scanout beside
+composition and device retirement pass. Two displays overlap CPU
+preparation with deterministic queue and flip accounting. One CPU gives
+bounded service. Test 60 with 144 Hz and a 240 Hz target in virtual time,
+then on mixed-refresh hardware when available. Report shared GPU
+saturation apart from CPU blocking.
+
+## Phase 6 — Batch drawing by cost
+
+Delivers cheap drawing inside item 4, on Vulkan and Metal.
+
+Batch compatible rectangles, glyphs, icons and images across views where
+order, clip, blend and sampling allow. Isolate a group where its opacity
+needs it. Describe batches by meaning so any encoder can consume the same
+order and coverage. Compare direct drawing, reused geometry, cached
+raster and tiled large content by recording, raster, sampling, copy and
+memory cost. Cache keys account for scale, pixel phase, range and image
+dependencies. Reuse an integral translation. Modify an allocation in
+place only with exclusive ownership and ended uses. Avoid switching
+strategy during motion. Catalog pipeline shapes in the warm-up path.
+
+**Removes** per-view texture storage that batching makes unnecessary, and
+the complete paint list a layer transaction carries where a changed range
+suffices.
+
+**Gate.** A dense launcher, scrolling list, moving illustration and large
+clipped drawing match the reference on both backends for order, seams,
+glyph coverage, group opacity and fractional transforms. Record batches,
+allocations, backing copies, cold compilations, GPU time and peak memory,
+first use apart from steady state. The simple batch fixture needs no
+per-view backing. Repeat the Phase 1 controls on the result, so Phase 7
+compares encoders against the best Graphite path.
+
+## Phase 7 — Try native drawing on the same graph
+
+Decides how far item 4 goes beyond Graphite, in an isolated fixture.
+
+Supply the smallest complete draw through the Swift bindings: a resident
+textured quad with color attachment, pipeline and descriptor bindings,
+viewport, scissor and instanced draws, using dynamic rendering and the
+[renderer shader build](nucleus-gpu-plan.md#renderer-shader-build). Prove
+typed and direct calls cost the same before comparing encoders.
+
+Then compare encoders on the compositor's device, queue, imports and
+presenter, with identical graphs, batches, damage and clocks. Start with
+one resident window on a display that needs composition. Add ordered
+translucent windows, transforms, clips, rounded corners and changing
+properties over persistent geometry and per-instance data. Offer Graphite
+every legal pass reduction the native path gets. Compare drawing straight
+to the target, an accumulator and regional intermediates separately.
+
+The [probe](native-render-qualification.md#native-frames-on-the-compositor-device)
+found its gain in uploads and little in composing one window, and SHM
+uploads [already take that path](native-render-qualification.md#client-uploads-through-the-shared-texture).
+Lease [worker-owned staging](native-render-qualification.md#worker-owned-staging)
+that holds only changed rows, and use a complete image on uncertain
+history. Compare several busy clients, resizing and a directly driven
+display, recording the GPU's performance state. Recheck
+[host import and the full-image decision](native-render-qualification.md#host-import-and-full-image-decision)
+under turnover, independently of drawing.
+
+Prove the interop both ways, a Skia result feeding native composition and
+the reverse, with layouts and queue ownership on Vulkan and encoder order
+and completion on Metal. Include external acquire, rejected submission,
+abandonment and device loss. Count actual submissions. Never synchronize
+by waiting on the CPU, copying through host memory or reaching into a
+private command buffer.
+
+**Removes** the experiment's switches and its losing code. The binding
+fixtures stay even if native drawing loses.
+
+**Gate.** Record which operations advance in the
+[adoption record](native-render-qualification.md#adoption-record). One
+advances only with a gain beyond noise over the best equivalent Graphite
+plan including interop, at most one extra submission per frame, no
+blocking wait and no correctness regression, also in the first two flips
+and through retirement. If the graph explains the gain, keep Graphite.
+Later phases proceed either way.
+
+## Phase 8 — Animate and scroll without the UI
+
+Delivers item 6 of the invariant for animation and scrolling.
+
+Compile presentation relationships into a typed acyclic graph of bounded
+interpolation, arithmetic, clamps, springs and mappings from scroll or
+transition progress to transforms, opacity, geometry, clips and material
+parameters. Reject cycles, invalid values and excess work at publication.
+Evaluate changed dependencies once per target. Callbacks, layout, reflow,
+gesture recognition and semantic changes stay with their owners. Reduced
+motion resolves the graph and its obligations together.
+
+- **Animation is intent.** The snapshot carries property, endpoints,
+  curve or spring and begin time. Preparation evaluates it at the target.
+  Completion, and an interrupted animation's presented value and velocity,
+  return as messages naming their revision.
+- **Momentum is presentation state.** The UI publishes offset and
+  velocity. Deceleration, bounce and snapping run with preparation, and
+  the settled offset returns. A drag that interrupts momentum starts from
+  the presented offset. Sticky headers and scroll-linked effects follow
+  that offset.
+- **Input hits what is shown.** Publish revisioned geometry with each
+  frame's outcome and hit test the latest confirmed one, under current
+  focus, lock and revocation rules. A hidden or destroyed target never
+  regains input. This replaces the [destination-based rule](../desktop/compositor/shell-agnostic-compositor-architecture.md)
+  for pointer targeting. Layout, configure and protocol geometry stay on
+  the model.
+- **Bounded completions.** During a UI stall keep the latest presented
+  geometry per display and reserve each required callback. Retire GPU and
+  display uses locally. Never invent a Wayland frame callback.
+
+Keep a window's animated root and its chrome together. The compositor,
+macOS, Linux, Windows and Android hosts all present this way.
+
+**Removes** per-target animation ticks on the scene owner and
+destination-based pointer targeting.
+
+**Gate.** With the main actor blocked for 500 ms, a spring and a fling
+keep presenting at the display's rate without a missed deadline and their
+completions arrive once it resumes. Dock displacement, a dismissed
+notification among moving neighbors, a sticky header and an interrupted
+panel transition need no per-sample UI transaction, reshaping or
+unrelated replay. Values, velocities and one terminal outcome hold across
+replacement, removal and independent clocks. Clicks at old, visible and
+destination positions hit correctly during reversal and delayed feedback.
+Pixels match the same animations before this phase.
+
+## Phase 9 — Bound residency and compose materials
+
+Delivers bounded memory for items 2 through 5, and materials as ordinary
+graph work.
+
+**Residency.** Account per process and device for scene storage, glyphs,
+images, geometry, tiles, target pools, snapshots, intermediates, uploads,
+idle imports, restoration sources, plane framebuffers and pending
+retirement, including overlap between device generations. Distinguish
+imported references from unique allocations. Reserve required uses,
+recovery and secure coverage first. Prioritize visible work, then
+exposure predicted from motion, and cancel prefetch on reversal. Evict
+reconstructible content by cost and expected reuse.
+
+**Materials.** Describe tint, saturation, contrast, mask, opacity,
+highlight, shadow and background filtering with explicit sample scope,
+precision and footprint. Resolve appearance, contrast and reduced
+transparency before choosing passes. A view owns behavior, a layer
+establishes composition and the renderer decides what needs raster
+storage. Product styling stays in the shell. Within a surface, sample the
+ordered local prefix. Behind a Wayland surface use the supported
+background-effect contract: the compositor validates regions and owns
+cross-client sampling. Define an opaque, legible appearance when the
+capability is absent. Compare region-limited and multiresolution filters,
+and share captures only for identical eligible prefixes, scale, color,
+coverage and lifetime.
+
+**Removes** separate per-cache limits that the shared budget replaces.
+
+**Gate.** Overview, panel, output and snapshot churn under pressure have
+bounded peaks, a stable idle footprint, no stale read and no added miss.
+The shell, compositor and a demanding client make independent progress
+under shared GPU load. A translucent panel over moving content, nested
+materials, content outside the halo, opaque mode, SDR and HDR, capture
+exclusion, lock and output replacement match a complete ordered
+composition. Foreground-only changes regenerate no background, and no
+protected pixel survives revocation.
+
+## Phase 10 — Put the winning operations into production
+
+Applies Phase 7's decision to item 4 of the invariant.
+
+Take each winning operation through the real compositor in dependency
+order: image sampling and ordered composition, then shapes and masks,
+shadows and bounded backdrops, then output conversion and copies. Decide
+each on its own evidence and reuse the existing color parameters and CPU
+reference. Bound in-flight geometry, property and upload storage by
+retirement. Prebuild the bounded pipeline set. Keep one completion
+authority across native and Graphite work. If no operation won, run the
+matrix on Graphite and record that. Never ship two selectable renderers.
+
+**Removes** the bridge methods, caches, warm-up entries and
+representation tests each replaced operation leaves behind.
+
+**Gate.** Pass the compositor cases of the
+[production matrix](native-render-qualification.md#production-matrix)
+with bounded memory, independent displays, secure revocation and one
+outcome per obligation. Prove any fused conversion against the
+[output color contract](../architecture/nucleus-runtime-architecture.md#output-color).
+Hold the selected operations fixed through Phase 11.
+
+## Phase 11 — Assign visible content to hardware planes
+
+Delivers the drawing-free path of items 3 and 5 for more than one
+fullscreen image.
+
+| Required result | Work to consider |
+| --- | --- |
+| Unchanged image | Keep the front buffers and service outstanding copies |
+| Cursor movement alone | Update the cursor plane |
+| One visible opaque image | Scan it out, including a child that covers the display |
+| Several independent images | Keep unchanged planes and update the rest in one atomic state |
+| A group needing effects or blending | Compose that group and put independent images on planes |
+| No safe or beneficial split | Compose with normal repair and conversion |
+
+Freeze the plane promotion, shared bandwidth and link depth controls
+first, over a game through a volume change, video under subtitles and
+floating video on a static desktop.
+
+### Explain the active display path
+
+Give `nucomp msg outputs` and [Settings](../desktop/shell/shell-settings-application-plan.md#phase-4--desktop-pages)
+one snapshot per output generation: requested and active HDR, VRR and
+link depth, render and display devices, transfer path, color conversion,
+plane assignment and the reason for composition. Distinguish
+ineligibility, test failure, rejection and a successful fallback. Count
+accepted, presented, direct and cursor-only frames separately. Keep a
+bounded record of recent decisions without client titles or pixels.
+Coalesce notifications and never wake an idle display to answer a query.
+
+### Choose and commit planes
+
+Replace the fullscreen-root shortcut with the display's ordered visible
+contributors. Start with one opaque image covering the display, then one
+primary with one overlay, then several planes with mixed GPU groups.
+Prove crop, edges and every visible effect before skipping composition.
+Apply [storage eligibility](../desktop/compositor/direct-scanout.md) to
+every plane, and offer overlay-only layouts in allocation feedback once
+they qualify.
+
+Preparation offers ordered candidates. The display owner publishes
+capabilities, arbitrates planes across its CRTCs and returns an
+assignment tagged with its generation before the rest is bound. Bound
+candidates, search time and probes. Keep the previous assignment while
+differences are within noise. If the latest safe start for composition
+arrives first, compose and discard late assignments. Cache only
+deterministic test failures, scoped to every input that affects them, and
+never a busy device, missing fence or memory pressure.
+
+Prove equivalence to the [working-space blend](../frameworks/ui/nucleus-ui-graphics-contract.md#color-gradients-and-compositing)
+and output conversion, including range, precision, HDR, profile, night
+light and gamma. Extend the [tested atomic proposal](../desktop/compositor/direct-scanout.md#stage-3--promotion-offer-and-answer)
+to every plane and clear obsolete ones. On rejection compose the same
+revision within the deadline, or keep the last permitted image, carry the
+damage and report the miss. Never leave an old overlay visible on lock.
+Attribute feedback to each surface's actual content. Keep refresh policy
+separate from planes, and test whether a brief overlay preserves a game's
+VRR cadence. Reconstruct captures from the same uses, charge them to
+capture and preserve cursor mode and exclusion through promotion. Direct
+client planes stay RGB; [YCbCr](gpu-driver-capability-adoption-plan.md#phase-5--multiplanar-ycbcr-client-buffers)
+has its own entry condition.
+
+**Removes** the fullscreen-root scanout shortcut.
+
+**Gate.** On capable hardware a game stays on its plane under a volume
+indicator with no full composition, and no GPU submission when both
+images are ready. Measure a benefit under
+[shared bandwidth contention](../desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases)
+before selecting any overlay. The path snapshot matches the trace through
+a held flip, a rejected promotion and a brief popup. Verify first and
+last overlay frames, subtitles, browser child promotion, floating video
+and [edge reveal over video](../desktop/compositor/compositor-hardware-qualification.md#fullscreen-video-and-edge-reveal).
+Forced rejection, capture, lock and renderer replacement match full
+composition. Record unavailable hardware as open.
+
+## Phase 12 — Meet deadlines with automatic GPU clocks
+
+Delivers "by its deadline" in the invariant.
+
+**Schedule against the target.** Each request carries its `FrameTarget`
+and allowed frames in flight. Start preparation at the latest safe time:
+the deadline less measured preparation, recording, queue delay and
+margin, per display and path, including the copy, capture, atomic
+validation, rejection and fallback to composition. Track prediction
+error, bound the cold-start estimate, reset stale samples after a mode or
+device change and count each margin once. A missing platform deadline
+never disqualifies an application frame. Preserve the commit latch even
+when preparation starts early, and invalidate affected work for a commit
+that becomes eligible. Never advance the client cutoff silently.
+
+**Bound the work.** Coalesce unpublished snapshots and reject obsolete
+prepared frames. Prefer the newest complete frame and keep the last
+accepted image over a queue of stale ones. Back pressure is per display.
+Latency stays within the one or two frames the presentation policy
+declares. Compare stable divisors on fixed displays with variable-rate
+delivery before choosing a quality or latency policy.
+
+**Leave the clocks to the driver.** Follow the
+[clock policy](../architecture/nucleus-runtime-architecture.md#gpu-clocks):
+no floor, dummy work, polling or repainting. Freeze a new automatic
+baseline, including idle power. Separate the first useful submission's
+cold cost from the time until work fits a refresh. Compare reducing
+full-output work, reusing storage and submitting independent uploads
+earlier, one at a time. Start from the
+[sustained full-image failure](native-render-qualification.md#sustained-full-image-commits-on-automatic-clocks),
+where the driver lowers the link until a 4K upload outlasts a refresh.
+Test selecting a target the measured cost can meet first, and state the
+largest SHM update each link speed sustains. Cover a feedback-paced client
+after idle, updates with advance notice, immediate damage and motion
+without input, each through return to idle, with driver waits during
+allocation, retirement and submission. Never pool these runs with the
+[earlier policies](native-render-qualification.md#physical-output-clock-comparison).
+
+**Removes** the desktop's per-output frame scheduling and any replaced
+synchronous entry point.
+
+**Gate.** Deterministic tests cover fixed and variable refresh, pending
+flips, misses, bursts, continuous animation and two rates. A held image,
+slow GPU, resize, cancellation and device loss keep ownership bounded,
+resume on release and replay no stale burst. Prepared-frame age and queue
+depth stay bounded, with no extra miss and no regression beyond the
+frozen allowances in p99 input latency, actor occupancy or commit to
+present, also under sustained overload. Energy falls beyond noise on a
+supported device, continuous cursor motion over static content stays near
+idle clocks, and the first frame after idle misses no more than before.
+Repeat the Phase 10 matrix with the resulting assignments and clocks.
+
+## Phase 13 — Sample input near submission
+
+Delivers item 6 of the invariant for continuous interaction.
+
+After gesture arbitration the interaction owner grants presentation one
+property, a bounded input sequence, a clip and a motion envelope. Focus,
+capture, constraints, axes, scroll chaining and semantic actions stay
+with it. Accepted samples go straight from the input owner to preparation,
+which applies the newest eligible one once, before its first dependent
+operation is recorded, and reports the sequence presented so the model
+never applies movement twice. A late sample belongs to the next frame.
+Never delay a ready frame to wait for input, and never rewrite submitted
+commands.
+
+Only samples from the same seat, surface, output, scale, topology and
+lock generation qualify. Prove the plan covers old and new bounds,
+exposed background, clip and damage. Drop the shortcut if occlusion,
+sampling, blur, shadows, input geometry, buffer choice, capture or plane
+assignment can change beyond that coverage. A directly shown image
+freezes its sample before its first copy or atomic validation. Security
+invalidation always wins.
+
+Prove a window drag, a scroll viewport and a slider with a delayed or
+rejected service response. Predict viewport coverage. At an unprepared
+edge or a layout-dependent resize hold valid coverage and request a new
+revision. Exercise minimize and restore through reversal, a removed
+destination and a shell exit. Add no cross-surface timing protocol
+without a measured mismatch and an independent shell consumer. Compare
+standard Wayland feedback with the compositor's measured latch budget
+before exposing more timing to clients.
+
+**Removes** every experimental path without a measured gain.
+
+**Gate.** An eligible update matches a full render at the same sample in
+pixels, damage, capture, hit targets and feedback, across reversals,
+crossed deadlines, focus loss and generation changes. During a 500 ms UI
+stall the granted motion continues. Keep late sampling only where input
+to presentation improves beyond noise with no extra miss. The trace shows
+the input sample and grant outcome of each frame.
+
+[Desktop concurrency Phase 6](../desktop/desktop-concurrency-plan.md#phase-6--prove-cancellation-revocation-and-shutdown)
+follows, and qualifies the combined policy under failure and contention.
+
+## Phase 14 — Carry the results into applications
+
+Applies items 3 and 4 of the invariant to every application host, on the
+[Android baseline](../platforms/android/android-render-stack-plan.md#phase-5--qualify-devices)
+and the desktop hosts.
+
+**Proven operations first.** Compare persistent geometry, property
+updates, image and glyph batches and reusable Skia coverage with fresh
+recording on shell, Swift and NitroUI workloads, on Vulkan and Metal
+separately. Text shaping, raster quality and custom drawing keep their
+semantics. Exercise macOS drawables and external textures, Wayland
+release and Android swapchain recreation. Keep one submission authority
+per device and application shaders independent of renderer shaders.
+
+**Then parallel recording, only if it pays.** Reprofile what recording
+remains. Move runtime-effect and pipeline compilation off the
+deadline path and recheck the first opaque frame against the
+[warm-up contract](../architecture/nucleus-runtime-architecture.md#gpu-pipelines).
+If producer recording is still material, add a bounded pool with one
+recorder per worker, immutable inputs, ordered insertion on the GPU owner
+and a memory budget each. Join before any operation that samples an
+earlier result. Never share a recorder or split ordered composition
+arbitrarily, and keep a serial path for small frames.
+
+**Then GPU views.** Compare the external-image view with direct
+presentation for an independent second workload, preserving clipping,
+effects, accessibility and input. An unused opportunity returns its
+resources, and a submitted image survives until its consumer releases it.
+Generalize only with demonstrated savings and external SDK tests.
+
+**Removes** each host's replaced drawing implementation.
+
+**Gate.** Repeat the production comparison on each affected host and its
+staged and published consumers. Any pool passes recorder ownership,
+order, cache replacement, backdrop, device loss, cancellation, thread
+sanitizer, pixel and memory pressure checks, and improves CPU-bound
+scenes without slowing simple or GPU-bound ones.
+
+## Phase 15 — Close the contract
+
+Verify every native host uses the asynchronous boundary under load, and
+that handoff costs still hold. Keep cross-module declarations `package`
+unless a supported product consumes them. C++ and Vulkan types stay
+behind the GPU owner. Hosts see opaque handles, scalars and immutable
+values.
+
+Move the remaining executor, graph, scheduling, encoder, synchronization
+and shutdown rules into the runtime architecture, and the accepted
+baselines into [render benchmarking](render-benchmarking.md). Re-audit
+the Android, screen recording, direct scanout, shell and compositor
+documents against them.
+
+**Gate.** Telemetry and sanitizers confirm that the compositor's main
+loop records, submits, waits for and tears down nothing on the GPU, no
+recorder is shared, prepared work and frames in flight are bounded and
+every completion names the revisions it presented. Repeat the
+[responsiveness matrix](render-benchmarking.md#desktop-responsiveness)
+with slow consumers, UI stalls, saturation and mixed displays. Publish
+the final budgets and retire this plan.

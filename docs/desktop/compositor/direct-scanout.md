@@ -6,8 +6,8 @@ imports client storage. A hardware cursor can move independently. The
 frame callback follows accepted submission. Only a confirmed flip
 supplies presentation feedback. Today this path takes one
 explicitly synchronized RGB surface on the display's own GPU. The
-[display composition plan](display-composition-plan.md) covers import reuse,
-additional planes and separate devices.
+[rendering pipeline](../../graphics/rendering-pipeline-plan.md#phase-11--assign-visible-content-to-hardware-planes)
+adds further planes.
 
 **Storage eligibility.** On `nvidia-drm` or when the display driver
 cannot be identified, omit scanout feedback, close the spare acquire

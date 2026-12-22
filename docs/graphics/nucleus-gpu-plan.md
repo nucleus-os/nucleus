@@ -3,7 +3,7 @@
 Status: active. Phase 1 is complete within system architecture Phase 9.
 Phase 2 is active. Direct Vulkan drawing and Linux Slang packaging came
 forward for an interactive consumer. The renderer's [draw fixture](swift-vulkan-qualification.md#command-cost)
-still precedes [native render execution Phase 3](native-render-execution-plan.md#phase-3--isolate-the-native-compositor-opportunity).
+still precedes [rendering Phase 7](rendering-pipeline-plan.md#phase-7--try-native-drawing-on-the-same-graph).
 
 ## Invariant
 
@@ -79,8 +79,10 @@ Retain tooling only with a concrete consumer.
 
 ## Phase 2 — Supply Vulkan and Slang
 
-The [frame scheduling plan](frame-scheduling-and-presentation-plan.md)
-owns presentation cadence and GPU view demand. Keep queue capacity,
+The [runtime architecture](../architecture/nucleus-runtime-architecture.md#frame-opportunities)
+owns presentation cadence, and the
+[rendering pipeline](rendering-pipeline-plan.md#phase-14--carry-the-results-into-applications)
+owns GPU views. Keep queue capacity,
 completion fences and resource retirement with the device and its consumer.
 
 The first Linux implementation shares `RenderDevice`, the direct drawing

@@ -28,7 +28,7 @@ through `App.main()`. The application host is built on the same
 application share one Wayland client stack.
 
 The main-loop description below records the current implementation.
-The [Linux connection migration](../../graphics/render-concurrency-and-presentation-pipeline-plan.md#3b--move-linux-connection-ownership)
+The [connection reactor](../../architecture/nucleus-runtime-architecture.md#application-frame-handoffs)
 gives both hosts the same independent display reactor. Preserve the main thread for UI work and
 apply the [application frame handoffs](../../architecture/nucleus-runtime-architecture.md#application-frame-handoffs)
 to window events, configure decisions and presentation. Run the
@@ -59,7 +59,7 @@ macOS. It hard-requires xdg-shell, `wp_viewporter`, and
   and runtime share the host reactor. Once the scenes are ready, the
   UI io_uring reactor waits on delivery and render eventfds and a signalfd for
   SIGINT and SIGTERM. Each due window samples its scene's `requestFrames`
-  callbacks at the target from its own [surface clock](../../graphics/frame-scheduling-and-presentation-plan.md).
+  callbacks at the target from its own [surface clock](../../architecture/nucleus-runtime-architecture.md#presentation-clocks).
   Wayland feedback supplies no submission deadline. The process
   exits when its last window closes, on a signal, or when the compositor
   goes away.
@@ -137,7 +137,7 @@ of that pool. A producer's release follows its last reader even when the
 window it appears in is still on screen. Preserve the separate ownership
 prerequisite below.
 
-The [Linux application render owner](../../graphics/render-concurrency-and-presentation-pipeline-plan.md#3d--move-linux-application-rendering)
+The [Linux application render owner](../../../platforms/linux/window-client/Sources/WindowClientRender/RenderOwner.swift)
 imports and retires producer buffers. Admission takes copies of up to four
 plane descriptors and one optional acquire fence. The host reserves at most
 64 external frame handlers and returns them on the UI actor. Qualify

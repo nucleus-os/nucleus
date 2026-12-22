@@ -370,6 +370,5 @@ relies on that.
 The first copies a recording takes after the GPU sat idle cost 30 to 50 ms
 of GPU time at 4K, against 0.7 ms once it is busy: a system trace shows the
 GPU still at its idle performance state then. Qualification measures a
-recording's copies once the
-[render concurrency and presentation pipeline plan](../graphics/render-concurrency-and-presentation-pipeline-plan.md)
-keeps the GPU's clocks up across motion.
+recording's copies once [rendering Phase 12](../graphics/rendering-pipeline-plan.md#phase-12--meet-deadlines-with-automatic-gpu-clocks)
+schedules copies against their cold cost.

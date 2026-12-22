@@ -58,7 +58,7 @@ of WebGPU drawing.
 
 ## Shared rendering changes
 
-At each [render concurrency phase](../../graphics/render-concurrency-and-presentation-pipeline-plan.md#web-applicability-by-render-concurrency-phase)
+At each [rendering phase](../../graphics/rendering-pipeline-plan.md#web-applicability-by-phase)
 that changes shared rendering, verify the full Swift baseline in Chromium
 without Wasm workers or shared memory. Keep this path working when native
 owners move to separate executors. Select additional checks by the changed

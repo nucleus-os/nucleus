@@ -28,8 +28,8 @@ can proceed independently of the delivery redesign.
 End at transaction acceptance, local layer updates, cache application
 and acknowledgement of the published generations. Check the resulting
 transaction against the real render model. Share that boundary with
-[incremental scene rendering Phase 1](../../graphics/incremental-scene-rendering-plan.md#phase-1--compile-immutable-revisions-incrementally).
-That plan owns persistent compilation and downstream work. Keep UI
+the [compiled scene](../../architecture/nucleus-runtime-architecture.md#rendering-and-presentation).
+The [rendering pipeline](../../graphics/rendering-pipeline-plan.md) owns downstream work. Keep UI
 publication independent of render executor migration and GPU timing.
 
 ## Phase 1 — Attribute publication cost

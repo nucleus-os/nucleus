@@ -2,7 +2,7 @@
 
 Status: active. The [ownership audit](../architecture/system-architecture-qualification.md#post-split-sdk-audit) is complete.
 Phases 1 through 5 and [client isolation](../graphics/render-benchmarking.md#client-isolation-and-frame-timing)
-are complete. Phase 6 follows render Phase 7. Preserve the [baseline](desktop-handoff-qualification.md)
+are complete. Phase 6 follows [rendering Phase 13](../graphics/rendering-pipeline-plan.md#phase-13--sample-input-near-submission). Preserve the [baseline](desktop-handoff-qualification.md)
 and extend the handoff checks with each migration.
 The [execution order](../README.md#compositor-responsiveness-and-display-correctness)
 interleaves this plan with rendering. Complete
@@ -50,7 +50,7 @@ libinput ──► input source ──► interaction and scene owner ◄── 
 The display owner returns targets to the scheduler and scene owner. It
 reports presentation to the scene owner for client feedback and releases
 display uses to their resource owners. GPU completion returns separately.
-For [display composition](compositor/display-composition-plan.md) the
+For [hardware planes](../graphics/rendering-pipeline-plan.md#phase-11--assign-visible-content-to-hardware-planes) the
 scheduler can offer eligible images directly to the display owner.
 Mixed offers include the GPU results they need. The display owner
 arbitrates shared plane resources without a global frame barrier.
@@ -199,14 +199,14 @@ completed 250 loaded cycles on three logical CPUs. The observed executor
 tail does not justify privileged scheduling or pinning. Keep the shared
 animation timeline ordered until immutable revisions permit independent
 output preparation. Recheck service delays, missed turns, preparation
-cost and worker inventory as [render ownership](../graphics/render-concurrency-and-presentation-pipeline-plan.md)
-moves in Phases 1 through 3. Preserve per-source aging and cancellation
+cost and worker inventory as [rendering](../graphics/rendering-pipeline-plan.md)
+moves preparation and scheduling. Preserve per-source aging and cancellation
 at safe boundaries when adding queues. Include game load, heterogeneous
 cores, thermal pressure and idle power in Phase 7.
 
 ## Phase 4 — Bound input acquisition without splitting seat policy
 
-After render Phase 3, separate acquisition, interpretation and routing.
+With rendering on its own owner, separate acquisition, interpretation and routing.
 The source owns libinput dispatch and destruction of native events. Convert
 to owned records with a device generation, monotonic timestamp and sequence.
 Keep normalization that depends on layout, pointer position or focus with
@@ -222,7 +222,7 @@ pause, resume and close with the context. Keep seat authorization on its
 owner. Select one production implementation.
 
 Preserve the ordered activity and authorized interaction signals needed to
-[measure GPU demand](compositor/display-composition-plan.md#phase-5--meet-deadlines-with-automatic-gpu-clocks)
+[measure GPU demand](../graphics/rendering-pipeline-plan.md#phase-12--meet-deadlines-with-automatic-gpu-clocks)
 later. Input acquisition makes no display or power decisions.
 
 Preserve key, modifier, button, gesture, touch, tablet, device and pointer
@@ -355,7 +355,7 @@ continuous composition, a loaded GPU and a recording, with no missed frame.
 
 ## Phase 6 — Prove cancellation, revocation and shutdown
 
-After render Phase 7, repeat the lifecycle tests across all owners. Each
+After rendering Phase 13, repeat the lifecycle tests across all owners. Each
 migration implements its own shutdown protocol before use. This phase
 verifies their composition.
 
@@ -377,9 +377,10 @@ output. Keep new or recovered outputs blank or secured until covered.
 Preserve the locked state across shell failure. Treat inability to establish
 secure coverage as failure and never report a successful lock prematurely.
 
-Start [display composition Phase 6](compositor/display-composition-plan.md#phase-6--qualify-the-combined-policy)
-here. Interrupt each combination of pending and front planes, GPU reads
-and copies during renderer replacement. Verify every plane is replaced
+Qualify hardware planes, capture and recovery together here. Interrupt
+promotion, rejection, capture and recovery at each irreversible step with
+full queues. Interrupt each combination of pending and front planes, GPU
+reads and copies during renderer replacement. Verify every plane is replaced
 or disabled before secure acknowledgement. Reject old display offers
 and power requests while draining uses on their original owners.
 
@@ -399,7 +400,11 @@ the Phase 1 whole-desktop baseline and each migration's immediate baseline.
 Keep the scenarios in Collider for repeated qualification after pixel,
 client, shell, driver or rendering changes.
 
-Finish display composition Phase 7 here. Repeat the idle-to-drag and
+Run the [hardware matrix](compositor/compositor-hardware-qualification.md#display-composition-scenarios)
+with independent clients and the shell. Show an overlay over a game while
+capturing a second output, then move the cursor, lock the session and
+replace the render device. Account for every visible change, omitted draw,
+rejected offer and final release. Repeat the idle-to-drag and
 game-with-overlay cases under contention on a second output. Carry all
 unobserved hardware cases into physical qualification.
 

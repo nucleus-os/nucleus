@@ -102,7 +102,7 @@ verification below.
    [GPU split](architecture/system-architecture-qualification.md#gpu-product-and-viewport)
    and [native compatibility review](architecture/system-architecture-qualification.md#baseline-review)
    are complete. Preserve [graphics backend Phase 1](graphics/graphics-backend-architecture-plan.md),
-   [Swift Vulkan Phases 1 and 2](graphics/swift-vulkan-bindings-plan.md)
+   the [Swift Vulkan checks](graphics/swift-vulkan-qualification.md)
    and [GPU Phase 1](graphics/nucleus-gpu-plan.md). Compare changes with the
    [dependency enforcement baseline](architecture/system-architecture-qualification.md#dependency-enforcement-baseline).
 4. Phases 1 and 2 of [desktop concurrency and scheduling](desktop/desktop-concurrency-plan.md)
@@ -114,51 +114,15 @@ verification below.
 6. Desktop concurrency Phase 3 is complete. Preserve the
    [service budgets](desktop/desktop-handoff-qualification.md#service-budgets)
    and remeasure as render ownership changes.
-7. Phases 1 through 3 of [render concurrency and presentation](graphics/render-concurrency-and-presentation-pipeline-plan.md)
-   are complete.
-   [Frame scheduling](graphics/frame-scheduling-and-presentation-plan.md)
-   Phase 3 still needs physical mixed-display checks. Phase 4
-   needs separate render ownership and the Phase 6 overload policy below.
-   Then qualify view ownership and compositor integration in order.
-   Phase 2 is complete. In Phase 3 the renderer and the display have their
-   own threads, and the [runs on each side of that move](graphics/render-benchmarking.md#across-the-ownership-move)
-   are frozen. Staging retires [between frames](graphics/render-benchmarking.md#staging-between-frames).
-   Display composition Phase 2 is complete: each client buffer keeps its
-   imports and framebuffer while it lives, and a matched run on the
-   physical display [timed it](graphics/render-benchmarking.md#client-imports)
-   against Phase 1. Display composition Phase 3 is complete: windows keep
-   their content when a Graphite context is replaced on a healthy device
-   and when a lost render device is replaced in the same process, also
-   locked, during unplug and with an image the new device cannot import.
-   A device that stops without a loss ends the compositor, which the
-   session starts again, and [renderer recovery](graphics/render-benchmarking.md#across-renderer-recovery)
-   cost the separated owners nothing measured.
-   The [application stages](graphics/render-concurrency-and-presentation-pipeline-plan.md#platform-clocks-and-application-connections)
-   moved presentation off the UI thread on Linux, macOS and Android.
-   The combined owner checks include Windows under Proton.
-   [Native Swift Android hosting](platforms/android/android-render-stack-plan.md#phase-4--qualify-changing-scenes)
-   passed the changing-scene checks and physical qualification on the
-   Pixel 7 Pro. NitroUI integration is deferred.
-   Both tracks passed the [Phase 3 gate](graphics/render-concurrency-and-presentation-pipeline-plan.md#phase-3-gate).
-   The other
-   controls in Phase 1 of [native render execution](graphics/native-render-execution-plan.md)
-   and [display composition](desktop/compositor/display-composition-plan.md)
-   freeze before the phase that changes them.
-   [Incremental scene rendering](graphics/incremental-scene-rendering-plan.md)
-   Phase 1 and [visual primitives and materials](graphics/visual-primitives-and-materials-plan.md)
-   Phase 1 run on the existing executor. Use the
+7. The renderer and each display run on their own threads, and applications
+   present off their UI thread. Preserve the [owner checks](desktop/desktop-handoff-qualification.md#render-and-display-owners),
+   [application checks](graphics/application-render-qualification.md),
+   [retained imports and recovery](desktop/compositor/compositor-hardware-qualification.md#retained-imports-and-renderer-recovery-on-2026-12-21),
+   [retirement checks](graphics/swift-vulkan-qualification.md#ownership-and-retirement),
    [held-reader control](graphics/render-benchmarking.md#held-revision-publication)
-   to check snapshot lifetime and reclamation. Preserve the
-   [Web handoff constraints](platforms/web/web-render-concurrency-plan.md#phase-2--transfer-immutable-revisions)
-   in render Phase 3 contracts.
-   [Swift Vulkan Phase 4](graphics/swift-vulkan-bindings-plan.md#phase-4--separate-handle-ownership-from-in-flight-use)
-   established ownership and retirement on the existing executor.
-   In render Phase 3 the render owner with its staging memory and the
-   display owner run on their own threads. Repeat the
-   [retirement checks](graphics/swift-vulkan-qualification.md#ownership-and-retirement)
-   on them. Display composition Phase 2 stabilized allocation feedback
-   and keeps client imports, and its Phase 3 restores idle windows across
-   renderer replacement. Preserve display diagnostics.
+   and [Web handoff constraints](platforms/web/web-render-concurrency-plan.md#phase-2--transfer-immutable-revisions).
+   [Cadence across displays](desktop/compositor/compositor-hardware-qualification.md#cadence-across-displays)
+   still needs displays of different refresh rates.
 8. Multi-GPU sessions are complete. Every display on the seat lights,
    each GPU renders its own displays on its own owners, which join and
    leave with them, and a GPU that shows none holds nothing and can
@@ -173,29 +137,20 @@ verification below.
    cursor plane and commits frames once their fences signal, so the
    pointer moves while the renderer, the GPU or the desktop stands still.
    Preserve the [recorded motion](desktop/compositor/compositor-hardware-qualification.md#cursor-motion-on-2026-12-21).
-10. Complete render concurrency Phases 4 through 7 in order.
-    - Open Phase 4 with Swift Vulkan Phase 5 on the copy into a display
-      without a GPU.
-      Complete incremental rendering Phases 2 and 3, native render execution
-      Phase 2 and visual primitives Phase 2. Represent display planes and
-      authorized copies in the same graph. Qualify draw encoding in
-      Swift Vulkan Phase 6, then run the native compositor experiment
-      in native execution Phase 3 against Graphite on the same graph,
-      including window transitions and resource turnover.
-    - Evaluate presentation relationships per target in Phase 5.
-    - In Phase 6 complete incremental rendering Phase 4 and visual primitives
-      Phase 3. Select GPU operations in native execution Phase 4. Complete
-      display composition Phase 4 for hardware planes. Calibrate
-      scheduling, complete display composition Phase 5
-      for power and close native execution Phase 4 on the integrated paths.
-    - Qualify delegated continuous interaction and late sampling in Phase 7.
+10. Complete Phases 1 through 13 of the [rendering pipeline](graphics/rendering-pipeline-plan.md)
+    in order. It is the only plan for rendering, frame scheduling, hardware
+    planes and GPU clocks. Phases 1 through 5 give every display its own
+    prepared frame and execution graph. Phases 6 and 7 batch drawing and
+    decide on native drawing. Phase 8 moves motion off the UI. Phases 9
+    through 12 bound memory, use hardware planes and meet deadlines, and
+    Phase 13 samples input late.
 11. Complete desktop concurrency Phases 6 and 7. Prove shutdown, secure
     revocation and [responsiveness under contention](graphics/render-benchmarking.md#desktop-responsiveness).
     Complete desktop memory safety Phase 3 with desktop concurrency Phase 6.
-    Run display composition Phase 6 across these two desktop phases.
+    Qualify planes, capture and recovery together across both phases.
 12. Resume [view pixel alignment](frameworks/ui/view-pixel-alignment-plan.md) at Phase 5.
     Complete painted layers, Xwayland, cursors, capture and view alignment.
-    Complete visual primitives Phase 4 with pixel alignment Phase 9.
+    Phase 9 also qualifies the shared controls.
 13. Complete [Wayland compositor residual qualification](desktop/wayland/wayland-compositor-residual-qualification-plan.md).
     Retain the physical scenarios as repeatable acceptance tests for later
     changes to presentation, input, capture and session ownership.
@@ -228,9 +183,9 @@ owning contracts change. Keep the native desktop sequence above.
 
 [Web render concurrency](platforms/web/web-render-concurrency-plan.md)
 passed the threaded runtime and snapshot handoff checks in Chromium.
-Render Phase 3 is complete: test and integrate worker graphics against
-its owners, and compare independent progress as render Phases 4 through
-7 land. Decide threaded SDK delivery last. Keep
+The native render owners are in place: test and integrate worker
+graphics against them, and compare independent progress as rendering
+Phases 2 through 13 land. Decide threaded SDK delivery last. Keep
 the single-threaded Web SDK independent of threaded delivery.
 
 ### Text interaction
@@ -561,11 +516,9 @@ and the following work independent of each other.
    Phases 1 through 5 passed with native Swift views, disposable emulator
    coverage and Pixel 7 Pro presentation at 120 Hz. NitroUI integration
    remains deferred.
-4. Complete Phases 8 and 9 of [render concurrency and presentation](graphics/render-concurrency-and-presentation-pipeline-plan.md).
-   Open render Phase 8 with native render execution Phase 5.
-   Qualify shared application draws on the expanded Android and desktop workloads
-   before considering parallel recording for remaining producers.
-   Repeat desktop qualification and consolidate ownership in Phase 9.
+4. Complete Phases 14 and 15 of the [rendering pipeline](graphics/rendering-pipeline-plan.md#phase-14--carry-the-results-into-applications):
+   carry the qualified operations into applications, record in parallel
+   only where that pays, then close the contract.
 5. Phase 5 of the
    [GPU driver capability adoption plan](graphics/gpu-driver-capability-adoption-plan.md)
    once its entry condition holds.

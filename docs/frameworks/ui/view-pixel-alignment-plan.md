@@ -242,9 +242,19 @@ a scale-2 client's text at 1.25 shows no aliasing on a fine-line pattern.
 
 ## Phase 9 — Views on the backing store's pixels
 
-Complete [visual primitives and materials](../../graphics/visual-primitives-and-materials-plan.md)
-Phase 4 here. Compare direct, batched, isolated and cached representations
-on the same backing grid, including a moving group that settles at rest.
+Qualify the shared controls here, once the [rendering pipeline](../../graphics/rendering-pipeline-plan.md)
+batches and materials are in place. Compare direct, batched, isolated and
+cached representations on the same backing grid, including a moving group
+that settles at rest. Cover icons, numerical labels, focus rings, panel
+borders, masks and transitions. Check optical weight, baseline stability
+and final resting edges, also when motion, appearance or accessibility
+changes interrupt a transition. Keep [glyph qualification](text-glyph-weight-plan.md)
+separate.
+
+Prove reusable drawing, material and presentation capabilities in a Swift
+application outside the shell. Document accepted APIs and update the SDK
+skill and fixtures. Batching, cache policy and GPU representation stay
+private. Record semantics in the [graphics contract](nucleus-ui-graphics-contract.md).
 
 When a window publishes its layers, it converts each view's frame to backing
 pixels through `WindowSurfaceTransform` and rounds the frame's absolute edges
@@ -264,13 +274,15 @@ Gate: image tests at 1, 1.25, 1.5, and 2 show one-point rules, borders, and
 image edges crisp and of equal thickness wherever they fall, siblings meeting
 exactly, and text baselines on the grid; animated frames and transforms stay
 smooth and land aligned; publication allocates nothing per frame beyond what
-it does today, and frame time is unchanged within noise.
+it does today, and frame time is unchanged within noise. A staged consumer
+matches the native control fixtures. Repeat with the published SDK, and
+through NitroUI at its own milestone; neither delays compositor work.
 
 Repeat at 1.75 and 160/120 with odd extents, negative origins and nested
 fractional translations. Compare a stationary window border at 1.5 against
 an independently rasterized two-pixel rule. Check the last moving frame,
 first resting frame and hit positions on both sides of the boundary.
-Repeat with [late interaction sampling](../../graphics/render-concurrency-and-presentation-pipeline-plan.md#phase-7--sample-eligible-interaction-state-near-submission)
+Repeat with [late interaction sampling](../../graphics/rendering-pipeline-plan.md#phase-13--sample-input-near-submission)
 where qualified. Align once at rest and verify capture, presented geometry
 and pointer targeting refer to the same displayed revision. Run
 the GPU pixel suite and KMS transitions, then register physical cursor and

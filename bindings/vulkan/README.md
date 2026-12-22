@@ -24,8 +24,38 @@ generated from the Khronos registry (`vk.xml`).
 
 Declare direct imports of `Vulkan` and `VulkanC` in the
 [Collider catalog](../../collider/internal/modules/bindings.go) for each
-consuming target. The [binding plan](../../docs/graphics/swift-vulkan-bindings-plan.md)
-owns the migration to scoped structures and typed command calls.
+consuming target. The [rendering pipeline](../../docs/graphics/rendering-pipeline-plan.md#phase-1--encode-a-real-copy-and-freeze-the-controls)
+adds the typed command calls with their first consumers.
+
+## Ownership
+
+Swift expresses a Vulkan command with the same arguments, lifetime and
+cost as a direct call through the C function pointer. Make invalid
+combinations hard to construct, and keep obligations that need knowledge
+of other commands explicit at the call site.
+
+| Owner | Responsibility |
+| --- | --- |
+| `VulkanC` | Vendored C layout, calling conventions, platform declarations and loader ABI |
+| `VulkanGen` | Interpret the matching registry and generate Swift declarations and checked call boundaries |
+| `Vulkan` | Typed identities, scoped borrows, dispatch, result values and structural ownership |
+| Platform integration | Native surface lifetime, presentation and image exchange requirements, evidence for queue selection |
+| Vulkan renderer backend | Requirements, capability negotiation, device creation, imports, barriers, physical resources and encoding |
+| Render device owner | Queue access, submission order, completion and retirement across Graphite and native work |
+| [GPU platform](../../docs/graphics/nucleus-gpu-plan.md) | General device capabilities and shader tools for independent consumers |
+
+- Keep the API at `package` visibility or narrower and independent of
+  graphics policy, hosts, Skia and the public GPU abstraction. Generate
+  once for all targets, driven by each target's platform guards and not
+  by the host running the generator.
+- Replace silent substitution, name collisions and skipped commands with
+  diagnostics naming the declaration. Record which declarations have raw
+  access only and why.
+- Give the renderer one declaration per capability, and derive the query,
+  selection predicate, enable set and diagnostic from it. An unused
+  feature never vetoes selection. Enable a feature with its first
+  consumer.
+- Migrate every consumer of a replaced API together.
 
 ## Regenerating the bindings
 

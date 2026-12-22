@@ -1434,7 +1434,7 @@ everything in the frame is sampled at that presentation's time.
   presents has a `PresentationClock`; each output the compositor drives has
   its own clock on its `Display`. Work arms a clock, and its tick delivers a
   `FrameTarget` with a predicted presentation, a submission deadline only
-  when supplied, and a cadence estimate when known. [Frame scheduling](../graphics/frame-scheduling-and-presentation-plan.md)
+  when supplied, and a cadence estimate when known. [Frame scheduling](#frame-opportunities)
   keeps elapsed animation time independent of the callback count. A clock with
   nothing armed delivers nothing, so a surface without work, or one the
   platform shows nowhere, renders nothing while its process keeps serving
@@ -1528,6 +1528,28 @@ everything in the frame is sampled at that presentation's time.
   compositor holds the update until the frame aimed at it. On Android, where
   the Vulkan device and surface offer `VK_EXT_present_timing`, the present
   carries its target and the driver holds the frame until then.
+
+#### Frame opportunities
+
+A request expresses demand. A tick offers work toward a target.
+Submission, GPU completion, display and release are distinct events. The
+host owns the clock and the final drawable, and a view inside a composed
+window shares its window's opportunity. A host's target and a producer's
+simulation step can differ. Leave a deadline absent when the platform
+supplies none, and never derive one by subtracting an interval.
+
+| Apple reference | Adopt | Boundary |
+| --- | --- | --- |
+| [CAMetalDisplayLink](https://developer.apple.com/documentation/quartzcore/cametaldisplaylink) | Use the update drawable and evaluate animations at the upcoming target. | A callback cannot prove display. |
+| [CAFrameRateRange](https://developer.apple.com/documentation/quartzcore/cadisplaylink/preferredframeraterange) | Negotiate preferences with the system. | Display modes, power and workload can change the delivered rate. |
+| [CAMetalDisplayLink.Update](https://developer.apple.com/documentation/quartzcore/cametaldisplaylink/update) | Distinguish a drawable, a rendering deadline and predicted display time. | Other hosts may supply only a time or no drawable. |
+| [Preferred latency](https://developer.apple.com/documentation/quartzcore/cametaldisplaylink/preferredframelatency) | Treat latency as a scheduling decision. | Buffer capacity bounds ownership independently. |
+| [CAMetalLayer](https://developer.apple.com/documentation/quartzcore/cametallayer) | Keep acquisition and presentation with the surface owner. | An external image producer owns its intermediate textures. |
+| [MTKView](https://developer.apple.com/documentation/metalkit/mtkview) | Support continuous, invalidated and explicit drawing. | Require a second consumer before creating a public GPU view. |
+
+Add a public cadence preference only for a concrete smoothness and power
+tradeoff. [Cadence across displays](../desktop/compositor/compositor-hardware-qualification.md#cadence-across-displays)
+holds the checks.
 
 #### Application frame handoffs
 
@@ -1956,7 +1978,7 @@ can suspend. Render owners have places that follow the order they joined
 in and are never reused; the server keeps each one's device facts by its
 place, and feedback names a GPU only while its render owner runs. A GPU
 whose render node udev removes, or whose device is lost beyond the
-replacements [renderer loss](../desktop/compositor/display-composition-plan.md#phase-3--restore-idle-windows-after-renderer-loss)
+replacements [renderer loss](#cursor-topology-and-publication)
 allows, is gone: the desktop
 asks its render owner nothing more, every display device it renders for
 goes with its outputs, and the render owner ends once they closed without

@@ -117,7 +117,7 @@ against these owners and [sanitizer lanes](../collider/ci-architecture.md#saniti
   Retiring a surface moves its texture out of the live table. Require
   both zero outstanding writers and the last sampling serial before
   disposal. The teardown fence wait follows Graphite teardown and can
-  block indefinitely. Render concurrency Phase 3 owns that device wait.
+  block indefinitely. The [render owner](#render-and-display-owners) has that device wait.
 - [OutputRecording](../../desktop/compositor/Sources/RenderServerRuntime/CompositorRuntime+Recording.swift)
   claims a ring slot before asking for a copy. If no slot is free it
   retries after a render pass. A delivery carries a slot, frame and
@@ -249,6 +249,54 @@ Open evidence:
   The seat's release of what a removed device held is unit-tested.
 - The acquisition cost under a motion burst on the physical display is
   unmeasured.
+
+## Render and display owners
+
+The compositor's renderer and each display device run on
+[threads of their own](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation).
+Each keeps serving while another is stopped. Repeat these checks when an
+owner gains driver work, a route changes or scheduling moves. Every one
+passed on virtual displays on the RTX 4090 on December 20, 2026, and
+again on `e9f33a65e` with repeated device loss and stalls.
+
+- [Request tests](../../desktop/compositor/Tests/RenderServerRuntimeTests/FrameRequestTests.swift)
+  deliver reports late over real clients: two outputs answer out of order
+  after newer commits, a mode change or replug replaces the binding, the
+  session locks before acceptance or before the flip, the outcome is
+  unchanged, blocked, rejected, failed or direct, the pointer moves, and
+  no room remains to publish. Every callback and feedback resolves once.
+  Settling with the current lock or revision fails them.
+- [Stall tests](../../integration-tests/session/Tests/SessionIntegrationTests/OwnerStallTests.swift)
+  stop one thread of the shipped compositor while a client draws on two
+  outputs. With the renderer stopped, the key, the request and the
+  accepted frame's flip still arrive. With the desktop stopped, frames
+  already asked for are drawn and flip. With the display stopped, keys
+  and requests are served.
+- [Owner thread tests](../../desktop/compositor/Tests/CompositorRendererLinuxTests/OwnerThreadTests.swift)
+  check work order, that nothing outlives its request, waking, ending and
+  one answer per request. They and the [snapshot storage tests](../../bindings/wayland/Tests/WaylandServerTests/WaylandShmReuseTests.swift)
+  also run under the thread sanitizer. [Readiness tests](../../desktop/compositor/Tests/CompositorRenderRuntimeTests/OutputReadinessTests.swift)
+  let an output turn ready before the reply that refused a frame.
+- The [render owner](../../desktop/compositor/Tests/CompositorRendererLinuxTests/RenderOwnerTests.swift)
+  comes up, draws, snapshots and releases while the main actor is
+  blocked. The [drawing half](../../desktop/compositor/Tests/CompositorRendererLinuxTests/ScanoutRendererTests.swift)
+  runs against a played display, and [held answers](../../desktop/compositor/Tests/CompositorRendererLinuxTests/ExternalImageDmaBufTests.swift)
+  settle after the scene changed, another output drew or the output left.
+- [Topology tests](../../desktop/compositor/Tests/RenderServerRuntimeTests/OutputTopologyTests.swift)
+  hold an answer through frames, hotplug, a display tool, a reload and a
+  pause. [Display tests](../../desktop/compositor/Tests/CompositorRendererLinuxTests/VirtualDisplayTests.swift)
+  replace a binding mid-draw, hold a copy and wait for flips. A
+  [handle test](../../desktop/compositor/Tests/CompositorRendererLinuxTests/DrmClientScanoutTests.swift)
+  imports and releases one buffer from two threads.
+
+A renderer stopped between frames holds no driver lock, so the stall
+tests cannot prove independence in the driver. The
+[driver stall](../graphics/render-benchmarking.md#driver-stall) does:
+keys arrive within 1 ms where the shared thread took up to 11 ms. The
+[ownership move](../graphics/render-benchmarking.md#across-the-ownership-move)
+and [renderer recovery](../graphics/render-benchmarking.md#across-renderer-recovery)
+cost nothing measured. Resize, drag and a matched rerun of the key and
+commit workloads were not measured across recovery.
 
 ## Virtual KMS measurements
 

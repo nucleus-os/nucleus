@@ -60,7 +60,7 @@ keyboard layouts; and a bind editor with a key recorder and conflict
 reporting. Noctalia leaves compositor settings to the compositor; Nucleus
 owns both and edits both in one place.
 
-Show the [display diagnostics](../compositor/display-composition-plan.md#explain-the-active-display-path)
+Show the [display diagnostics](../../graphics/rendering-pipeline-plan.md#explain-the-active-display-path)
 beside each output. Explain why a requested mode, color or presentation
 path is unavailable. Drive preview and confirmation through the same
 [output transaction](../compositor/shell-agnostic-compositor-architecture.md#outputs)

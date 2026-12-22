@@ -1,15 +1,15 @@
 # Web render concurrency
 
 Status: active. Phases 1 and 2 passed in Chromium. Worker graphics follow
-[render Phase 3](../../graphics/render-concurrency-and-presentation-pipeline-plan.md#phase-3--separate-rendering-gpu-submission-and-display-ownership),
-which is complete.
+the native [render owners](../../architecture/nucleus-runtime-architecture.md#rendering-and-presentation),
+which are in place.
 The [Web platform plan](nucleus-web-platform-plan.md) owns baseline SDK
 delivery independently. Threaded SDK delivery remains open.
 
 ## Invariant
 
 Keep one full Swift application model, scene representation and incremental
-compiler. The [single-threaded browser path](../../graphics/render-concurrency-and-presentation-pipeline-plan.md#browser-execution-with-full-swift-wasm)
+compiler. The [single-threaded browser path](../../graphics/rendering-pipeline-plan.md#browser-execution-with-full-swift-wasm)
 must work without cross-origin isolation. For isolated deployments, test
 whether sharing Wasm memory lets a render worker keep an animation moving
 while application code is busy, at acceptable startup, memory and input cost.
@@ -45,15 +45,14 @@ flowchart TB
 ## Decision order
 
 Run the phases in order using the [threaded checks](web-platform-qualification.md#threaded-rendering-investigation).
-Here, **render Phase** refers to the [shared rendering roadmap](../../graphics/render-concurrency-and-presentation-pipeline-plan.md).
+Here, **rendering Phase** refers to the [rendering pipeline](../../graphics/rendering-pipeline-plan.md).
 Record the first failed gate, a minimal reproducer, affected contracts and
 the condition for retry. A reproducible blocker stops dependent phases.
 Record which checks it precludes. An unattempted experiment supplies no
 evidence of incompatibility.
 
-Before freezing render Phase 3 executor contracts, review the runtime
-and handoff findings from Phases 1 and 2 below. An earlier demonstrated
-blocker can satisfy that review. Native execution can proceed without a
+The native executor contracts took in the runtime and handoff findings
+from Phases 1 and 2 below. Native execution can proceed without a
 working threaded browser build. Keep worker graphics and SDK selection
 outside the native gate.
 
@@ -77,7 +76,7 @@ eligible edit. Sharing a Swift object required no transport fields on the
 snapshot. Reclamation finished in bounded batches on the document owner.
 
 Preserve the explicit pthread ABI, single-owner mutation, asynchronous
-credit return and owner-local retirement in render Phase 3. The document
+credit return and owner-local retirement of the native owners. The document
 must be able to decline a busy lock and yield. Keep the retirement owner
 alive until all readers have returned their leases. These checks cover
 cooperative cancellation at a checkpoint. They give no guarantee that
@@ -85,7 +84,7 @@ abruptly terminating a worker will run finalizers or release GPU uses.
 
 ## Phase 3 — Establish worker graphics
 
-Proceed alongside render Phase 3. Transfer an unused canvas to the worker
+Transfer an unused canvas to the worker
 as an OffscreenCanvas. Initialize Graphite and Emdawn there against the
 browser's WebGPU implementation. Deliver worker animation callbacks,
 resize and visibility changes without synchronous calls back to the UI.
@@ -98,7 +97,7 @@ or backend when the failing control passes.
 
 ## Phase 4 — Integrate a NucleusUI application
 
-After render Phase 3, run the same application source and assets on the
+Run the same application source and assets on the
 baseline and candidate. Reuse the shared executor contracts. Keep document
 focus, text input, clipboard, accessibility and lifecycle with the host.
 Test topology A and record whether the evidence warrants B.
@@ -110,9 +109,9 @@ browser capabilities prevent equivalence.
 
 ## Phase 5 — Measure independent progress
 
-After render Phase 4 integrate bounded preparation. Exercise animation
-and momentum after render Phase 5, overload after Phase 6 and eligible
-late input after Phase 7. Preserve browser callback timing throughout.
+After rendering Phase 5 integrate bounded preparation. Exercise animation
+and momentum after rendering Phase 8, overload after Phase 12 and eligible
+late input after Phase 13. Preserve browser callback timing throughout.
 
 **Gate.** Compare both modes under the same UI stalls and normal load.
 Require useful progress on already published work, bounded queues and
