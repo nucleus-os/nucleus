@@ -5,8 +5,8 @@ Android presentation passed on the emulator and Pixel 7 Pro.
 [Android SDK delivery](android-sdk-and-samples-plan.md) extracted
 shared device operations. The [standalone CLI](#standalone-cli-distribution)
 is public. The Linux CLI passed isolated Android launch and two updates
-on the Pixel with a candidate SDK. Public Android SDK delivery remains open.
-The published Swift SDK supports macOS and Linux.
+on the Pixel with a candidate SDK. CLI v0.0.2 built Android and Web
+applications against public SDK 0.0.2 on Linux x86_64.
 
 ## Invariant
 
@@ -146,8 +146,7 @@ release ZIP, then acquire missing tools. The CLI prefers compatible
 installed tools. It can provision Swift, the Android Swift SDK, the NDK,
 Android platform and build tools, platform tools including ADB, Gradle
 and the Maven artifacts. It leaves the system JDK and OS packages to
-the host. Current public SDK commits lack Android metadata. Use an
-installed candidate until delivery includes the descriptor.
+the host. SDK 0.0.2 includes the Android descriptor.
 
 The Linux cache defaults to `$XDG_CACHE_HOME/nucleus/android` or
 `~/.cache/nucleus/android`. Its `sdks` directory holds SDK versions.
@@ -235,7 +234,10 @@ Nucleus. [CLI v0.0.1](https://github.com/nucleus-os/cli/releases/tag/v0.0.1)
 matched the local build byte for byte. The public installers verified
 the signed release and `nucleus update --check --json` reported the
 installed version as current on Linux x86_64, macOS arm64 and Windows
-x86_64. Verify an upgrade between public versions with the next release.
+x86_64. [CLI v0.0.2](https://github.com/nucleus-os/cli/releases/tag/v0.0.2)
+passed [installation on all three hosts](https://github.com/nucleus-os/cli/actions/runs/50977294372).
+An isolated Linux installation detected and applied the v0.0.1 to
+v0.0.2 update. Verify macOS and Windows upgrades separately.
 
 Android SDK Phase 3 exercises the Linux candidate first. CLI Phase 3
 applies the same contract across hosts. Installing the executable and
@@ -411,11 +413,10 @@ interface from Phase 2 on.
 
 ## Web
 
-The development CLI builds the [Web SDK](swift-sdk-distribution.md#web-distribution)
-candidate with `nucleus build --platform web --output DIR` on Linux x86_64.
+CLI v0.0.2 builds [Web applications](swift-sdk-distribution.md#web-distribution)
+with `nucleus build --platform web --output DIR` on Linux x86_64.
 An optional `--archive FILE` supplies the same verified bytes locally.
-Use the application's existing SwiftPM lock. The release CLI and separate
-Web preview remain unchanged until qualification.
+Use the application's existing SwiftPM lock.
 
 Use `nucleus doctor --platform web` to inspect local prerequisites and
 add `--yes` to acquire missing SDK and compiler downloads. Run

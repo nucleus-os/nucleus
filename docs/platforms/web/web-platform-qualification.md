@@ -4,7 +4,8 @@ Use this record for the [Web plan](nucleus-web-platform-plan.md). Recheck
 the sources on toolchain, ABI, bridge, browser, GPU or Skia changes. Keep
 observations separate from acceptance. Full Swift controls, portable
 frame preparation and the GPU-disabled recording host passed in Chromium.
-Production services, WebGPU drawing and display timing remain unqualified.
+The published WebGPU checks cover first-frame correctness on Chromium.
+Broader browser services and display timing remain unqualified.
 
 ## Browser runtime
 
@@ -770,9 +771,9 @@ if supported APIs expose a live active range or canvas highlighting.
 
 ## External browser SDK
 
-Build the Web preview on Linux x86_64 with the [browser build prerequisites](#browser-build-products).
-Select `web.distribution` explicitly. Wildcards and native publication
-exclude it. The package compiles the host and Graphite entry points once.
+Build the Web SDK on Linux x86_64 with the [browser build prerequisites](#browser-build-products).
+Protected CI builds `web.distribution` for `web.release`. Only the
+threaded probes require explicit selection. The package compiles the host and Graphite entry points once.
 It consumes the browser compiler, Swift SDK, JavaScriptKit, Emdawn, Skia,
 frameworks, host, drawing objects and browser runtime. Application sources,
 recording entry points and the fixture pages stay outside the package.
@@ -902,7 +903,15 @@ These results apply to the preview only.
 
 ## Application and delivery
 
-From a resolved Counter consumer, exercise the development CLI's
+[Protected qualification](https://github.com/nucleus-os/nucleus/actions/runs/50971840797)
+and [delivery](https://github.com/nucleus-os/nucleus/actions/runs/50976242067)
+passed at `5f89679b0`. The public Linux CLI v0.0.2 built Pelagia,
+Orbit Studio, Field Notes and Landscape from SDK 0.0.2 at `98de23c38036`.
+All four first-frame captures showed the expected scenes in headless
+Chrome 159 on the RTX 4090 with Vulkan ANGLE. Field Notes still showed
+its initial restoration status. Test persistence separately.
+
+From a resolved Counter consumer, exercise the published CLI's
 `doctor`, `build` and `run` commands with `--platform web` and the same
 verified archive. Check the preview's loopback binding, MIME types,
 cache policy and cancellation. Set `NUCLEUS_WEB_CHECK_SITE` to the

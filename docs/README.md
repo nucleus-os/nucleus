@@ -222,12 +222,11 @@ owning contracts change. Keep the native desktop sequence above.
 4. Web Phase 4 passed the [frame and recovery checks](platforms/web/browser-graphite-qualification.md#web-phase-4-qualification)
    and [normal browser acceptance](platforms/web/browser-graphite-qualification.md#normal-browser-acceptance).
 5. Web Phase 5 closed with the [single-window browser host](platforms/web/web-platform-qualification.md#browser-application-host).
-6. Web Phase 6 is active. Verify the CLI and [external browser SDK](platforms/web/web-platform-qualification.md#external-browser-sdk)
-   from the same SwiftPM selection as native applications
-   and complete the [NucleusUI graphics effects plan](graphics/ui-graphics-effects-plan.md)
-   for external applications before supported Web delivery. Native publication and the system
-   audit require their applicable portability controls and existing native
-   evidence. Neither waits for full browser delivery.
+6. Web Phase 6 is active. SDK 0.0.2 delivers the [browser SDK](platforms/web/web-platform-qualification.md#external-browser-sdk)
+   from the same SwiftPM selection as native applications. Complete
+   [application equivalence](platforms/web/web-platform-qualification.md#application-and-delivery)
+   and verify [graphics effects](graphics/ui-graphics-effects-plan.md)
+   in external applications.
 
 [Web render concurrency](platforms/web/web-render-concurrency-plan.md)
 passed the threaded runtime and snapshot handoff checks in Chromium.

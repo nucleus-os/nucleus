@@ -4,9 +4,9 @@ Status: active. Phase 3 provisions the Android toolchain and launches debug APKs
 The emulator and Pixel passed. Local CLI installation and rollback passed.
 The isolated Linux consumer passed with local candidates. The CLI is public.
 Linux and macOS passed combined candidate assembly and consumer checks.
-Delivery selection is implemented. Hosted qualification, Android SDK
-publication and public consumer verification remain open.
-The published Swift SDK serves macOS and Linux today.
+SDK 0.0.2 passed hosted qualification and publication. The public CLI
+built signed Beacon and Cape Solis debug APKs. Repeat the launch checks
+on the emulator and Pixel with the published artifacts.
 
 ## Invariant
 
@@ -236,8 +236,10 @@ side-by-side versions. Both hosts produced byte-identical
 Android from the selected commit and both hosts ran the desktop consumers.
 Keep the [qualification procedure](../collider/collider-build-qualification.md)
 independent of SDK publication. Selection and publication use the same
-Android qualification. Next, verify the hosted qualification and the
-public asset from the released SDK tag.
+combined qualification. [Delivery](https://github.com/nucleus-os/nucleus/actions/runs/50976242067)
+verified the public ZIP against the SDK tag. CLI v0.0.2 selected
+SDK 0.0.2 at `98de23c38036` in both consumers. Android build tools
+verified both APK signatures and Beacon included its bundled resource.
 
 **Tool provisioning.** The [development CLI](nucleus-command-line-tool-plan.md#android-application-workflow)
 discovers local tools and installs missing dependencies with explicit
@@ -309,7 +311,7 @@ scene at different scales and with system and keyboard insets. Compare
 observable states and important image regions. Keep host-specific
 expectations with the relevant test.
 
-Use the [Web preview](swift-sdk-distribution.md#web-distribution) for the
+Use the [Web SDK](swift-sdk-distribution.md#web-distribution) for the
 browser build and the [Windows SDK](prebuilt-swift-sdk-plan.md#phase-5--add-the-windows-archive)
 once available. Keep the same scene sources. Record unavailable APIs
 or packaging gaps in the owning platform plan. Qualify each additional

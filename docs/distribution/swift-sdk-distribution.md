@@ -126,14 +126,10 @@ each revision where every platform passes. Someone decides when one becomes a
 version and [starts its delivery](../collider/ci-architecture.md#delivery).
 No platform is published ahead of another, and there are no pre-releases.
 
-A version requires Linux x86_64 and macOS arm64, whatever CI can host on a
-given day. A suspended or failed platform leaves the last version in place.
-Adding a target to that set is a product decision. Android and
-the browser archive deliver through their own gates,
-[Android SDK and samples](android-sdk-and-samples-plan.md)
-and [Web distribution](#web-distribution), each once its own packaging and
-consumer requirements pass, and the browser archive keeps its requirement
-on a native version.
+Starting with [0.0.2](https://github.com/nucleus-os/nucleus-sdk/releases/tag/0.0.2),
+each version requires Linux x86_64, macOS arm64, [Android arm64](android-sdk-and-samples-plan.md)
+and [Web](#web-distribution). A suspended or failed target leaves the
+last version in place. One SwiftPM selection pins every download.
 
 Android host qualification covers two in-tree applications. The
 [external build gate](android-sdk-and-samples-plan.md#phase-2--prove-an-isolated-android-sdk-build)

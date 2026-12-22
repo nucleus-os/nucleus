@@ -16,7 +16,10 @@ SDK with the same graphics APIs.
 Shared SwiftPM selection and verified CLI builds passed locally with
 the [retained controls](web-platform-qualification.md#retained-controls).
 Protected CI now selects the browser archive and combined release.
-Hosted qualification and public delivery remain open. Qualify each
+[SDK 0.0.2](https://github.com/nucleus-os/nucleus-sdk/releases/tag/0.0.2)
+passed hosted qualification and public delivery. CLI v0.0.2 presented
+Pelagia in headless Chromium. Application equivalence and broader
+browser coverage remain open. Qualify each
 additional browser and application capability before expanding support.
 The [headless Foundation client](web-platform-qualification.md#headless-foundation)
 passed the original portability checks. Browser, renderer and SDK

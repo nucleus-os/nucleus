@@ -123,7 +123,7 @@ the full site over HTTPS or localhost with `application/wasm` for Wasm.
 The Web target supports Chromium with hardware WebGPU. Use explicit model
 updates because Swift Observation is unavailable in this browser SDK.
 
-Android builds currently require an SDK candidate and the development CLI.
+Use SDK 0.0.2 or later and the [Nucleus CLI](https://github.com/nucleus-os/cli) for Android.
 From a locked Swift package on Linux x86_64, run
 `nucleus doctor --platform android --json` to inspect prerequisites.
 With consent, add `--yes` to install verified tools in the user cache.
@@ -146,7 +146,7 @@ debug signing key for updates. Persist `$HOME/.android` across isolated
 builds or supply a stable absolute `ANDROID_USER_HOME`. Gradle state
 defaults to `$HOME/.gradle` unless `GRADLE_USER_HOME` is set.
 The CLI refuses to replace an installation
-it does not own. The published Swift package alone lacks this support.
+it does not own.
 
 ```swift
 import Nucleus
