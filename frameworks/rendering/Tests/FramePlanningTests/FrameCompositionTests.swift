@@ -1,0 +1,238 @@
+import RenderModel
+import Testing
+
+@testable import FramePlanning
+
+@Suite struct FrameCompositionTests {
+    private static let output = RegionRect(x: 0, y: 0, width: 100, height: 100)
+
+    private static func rect(_ x: Float, _ y: Float, _ w: Float, _ h: Float) -> PlanRect {
+        PlanRect(x: x, y: y, w: w, h: h)
+    }
+
+    private static func texture(
+        _ role: TextureQuadRole, _ raw: UInt64, _ dst: PlanRect, opaque: Bool = false
+    ) -> TextureQuad {
+        TextureQuad(
+            layerId: raw, role: role, texture: PlanTextureHandle(raw: raw), dst: dst, src: dst,
+            alpha: 1, opaqueRect: opaque ? dst : nil)
+    }
+
+    private static func backdrop(
+        _ region: PlanRect, sigma: Float? = nil, enabled: Bool = true
+    ) -> ExecSpec {
+        ExecSpec(
+            clearBlurSigma: sigma, layerId: 90, groupId: 90, region: region,
+            shape: .rect((region.x, region.y, region.w, region.h)), mask: .none, enabled: enabled)
+    }
+
+    private static func region(_ x: Int32, _ y: Int32, _ w: Int32, _ h: Int32) -> Region {
+        Region(RegionRect(x: x, y: y, width: w, height: h))
+    }
+
+    /// A repair inside an opaque window needs nothing that lies under it,
+    /// though the frame shows that elsewhere.
+    @Test func anOpaqueWindowEndsTheNeedForWhatItCovers() {
+        var plan = FramePlan(FrameInfo(width: 100, height: 100))
+        plan.appendTextureQuad(Self.texture(.paint, 1, Self.rect(0, 0, 100, 100)))
+        plan.appendTextureQuad(Self.texture(.content, 2, Self.rect(10, 10, 60, 60), opaque: true))
+        plan.appendTextureQuad(Self.texture(.content, 3, Self.rect(20, 20, 10, 10)))
+        plan.appendTextureQuad(Self.texture(.content, 4, Self.rect(80, 80, 10, 10)))
+
+        let inside = Self.region(18, 18, 20, 20)
+        let covered = FrameComposition(plan, output: Self.output, repair: inside)
+        #expect(covered.passes == [.clear(inside), .draw([1, 2])])
+        #expect(covered.clientSurfaceIDs == [2, 3])
+        #expect(covered.producers.isEmpty)
+        #expect(covered.violation(in: plan) == nil)
+
+        let edge = Self.region(5, 18, 20, 20)
+        let shown = FrameComposition(plan, output: Self.output, repair: edge)
+        #expect(shown.passes == [.clear(edge), .draw([0, 1, 2])])
+        #expect(shown.producers.count == 1)
+
+        let whole = FrameComposition(plan, output: Self.output, repair: nil)
+        #expect(whole.passes == [.clear(Region(Self.output)), .draw([0, 1, 2, 3])])
+        #expect(FrameComposition(plan, output: Self.output, repair: Region()).passes.isEmpty)
+    }
+
+    /// A backdrop needs what it samples even where an opaque window covers it
+    /// afterwards, and splits the drawing around it.
+    @Test func aBackdropKeepsWhatItSamples() {
+        var plan = FramePlan(FrameInfo(width: 100, height: 100))
+        plan.appendTextureQuad(Self.texture(.content, 1, Self.rect(0, 0, 100, 100)))
+        plan.appendBackdropExecSpec(Self.backdrop(Self.rect(40, 40, 20, 20), sigma: 2))
+        plan.appendTextureQuad(Self.texture(.content, 2, Self.rect(34, 34, 6, 32), opaque: true))
+        let repair = Self.region(34, 34, 32, 32)
+        let composition = FrameComposition(plan, output: Self.output, repair: repair)
+        #expect(
+            composition.passes == [
+                .clear(repair), .draw([0]), .backdrop(1, samples: repair), .draw([2]),
+            ])
+        #expect(composition.violation(in: plan) == nil)
+        // One that lies elsewhere, or is off, is left out.
+        let corner = Self.region(0, 0, 10, 10)
+        #expect(
+            FrameComposition(plan, output: Self.output, repair: corner).passes
+                == [.clear(corner), .draw([0])])
+        var off = FramePlan(FrameInfo(width: 100, height: 100))
+        off.appendBackdropExecSpec(Self.backdrop(Self.rect(0, 0, 50, 50), enabled: false))
+        #expect(
+            FrameComposition(off, output: Self.output, repair: nil).passes
+                == [.clear(Region(Self.output))])
+    }
+
+    /// Content is made or imported once, however often it is drawn, and equal
+    /// handles of different kinds stay apart.
+    @Test func contentIsNamedOnce() {
+        var plan = FramePlan(FrameInfo(width: 100, height: 100))
+        let material = ShadowMaterial(
+            layerId: 1, rasterWidth: 8, rasterHeight: 8, shapeRect: Self.rect(2, 2, 4, 4),
+            cornerRadii: (0, 0, 0, 0), blurSigma: 1, color: (0, 0, 0, 1))
+        for x in [Float(0), 20, 40] {
+            plan.appendShadowQuad(
+                ShadowQuad(
+                    material: material, dst: Self.rect(x, 0, 8, 8),
+                    src: Self.rect(0, 0, 8, 8), alpha: 1))
+            plan.appendTextureQuad(Self.texture(.content, 7, Self.rect(x, 0, 10, 10)))
+            plan.appendTextureQuad(Self.texture(.paint, 7, Self.rect(x, 0, 10, 10)))
+        }
+        let composition = FrameComposition(plan, output: Self.output, repair: nil)
+        #expect(composition.clientSurfaceIDs == [7])
+        #expect(
+            composition.producers.map(\.content) == [
+                .shadow(layer: 1),
+                .texture(PlanTextureReference(role: .paint, handle: PlanTextureHandle(raw: 7))),
+            ])
+        #expect(composition.violation(in: plan) == nil)
+    }
+
+    @Test func brokenCompositionsAreNamed() {
+        var plan = FramePlan(FrameInfo(width: 100, height: 100))
+        plan.appendTextureQuad(Self.texture(.content, 1, Self.rect(0, 0, 100, 100)))
+        plan.appendBackdropExecSpec(Self.backdrop(Self.rect(0, 0, 50, 50)))
+        plan.appendTextureQuad(Self.texture(.content, 1, Self.rect(0, 0, 10, 10)))
+        let whole = Region(Self.output)
+        let sampled = Self.region(0, 0, 50, 50)
+        let one = PlanTextureReference(role: .content, handle: PlanTextureHandle(raw: 1))
+        let two = PlanTextureReference(role: .content, handle: PlanTextureHandle(raw: 2))
+        func violation(
+            _ passes: [FrameComposition.Pass], imports: [PlanTextureReference]? = nil,
+            repair: Region? = nil
+        ) -> FrameComposition.Violation? {
+            FrameComposition(
+                output: Self.output, repair: repair, imports: imports ?? [one], producers: [],
+                passes: passes
+            ).violation(in: plan)
+        }
+        let backdrop = FrameComposition.Pass.backdrop(1, samples: sampled)
+        #expect(violation([.clear(whole), .draw([0]), backdrop, .draw([2])]) == nil)
+        #expect(violation([.draw([0])]) == .unclearedRepair)
+        #expect(violation([.clear(whole), .draw([2, 0])]) == .unorderedDraw(0))
+        #expect(violation([.clear(whole), .draw([2]), backdrop]) == .unorderedDraw(1))
+        #expect(
+            violation([.clear(whole), .draw([0])], imports: [])
+                == .missingContent(0, .texture(one)))
+        #expect(
+            violation([.clear(whole), .draw([0])], imports: [one, two])
+                == .unusedContent(.texture(two)))
+        // The composition holds the finished last frame outside the repair.
+        let part = Self.region(0, 0, 40, 40)
+        #expect(
+            violation([.clear(part), .draw([0]), backdrop], repair: part) == .finishedRead(1))
+    }
+
+    /// Whatever a plan draws and a frame repairs, the passes hold together
+    /// and leave every pixel as drawing all of the plan does.
+    @Test(arguments: 1...8 as ClosedRange<UInt64>)
+    func leavingOperationsOutChangesNoPixel(seed: UInt64) {
+        var state = seed &* 0x9E37_79B9_7F4A_7C15
+        func next(_ bound: UInt64) -> UInt64 {
+            state ^= state << 13
+            state ^= state >> 7
+            state ^= state << 17
+            return state % bound
+        }
+        func area() -> PlanRect {
+            Self.rect(
+                Float(next(90)), Float(next(90)), Float(4 + next(50)), Float(4 + next(50)))
+        }
+        for _ in 0..<40 {
+            var plan = FramePlan(FrameInfo(width: 100, height: 100))
+            for raw in 1...(4 + next(8)) {
+                switch next(5) {
+                case 0: plan.appendBackdropExecSpec(Self.backdrop(area()))
+                case 1, 2:
+                    plan.appendTextureQuad(Self.texture(.content, raw, area(), opaque: true))
+                default: plan.appendTextureQuad(Self.texture(.paint, raw, area()))
+                }
+            }
+            // Damage planning puts all a reached backdrop samples in a repair.
+            var repair = Region(area().outwardRect!).intersection(Region(Self.output))
+            var grown = true
+            while grown {
+                grown = false
+                for dependency in plan.resourceSummary.backdrops {
+                    let samples = Region(dependency.sampleRegion.outwardRect!)
+                        .intersection(Region(Self.output))
+                    if !samples.intersection(repair).isEmpty,
+                        !samples.subtracting(repair).isEmpty
+                    {
+                        repair.formUnion(samples)
+                        grown = true
+                    }
+                }
+            }
+            let composition = FrameComposition(plan, output: Self.output, repair: repair)
+            #expect(composition.violation(in: plan) == nil)
+            let kept = composition.passes.flatMap { pass -> [Int] in
+                switch pass {
+                case .clear: []
+                case .draw(let operations): operations
+                case .backdrop(let index, _): [index]
+                }
+            }
+            let all = Array(plan.ops.indices)
+            let wrong = Self.pixels(in: repair).filter {
+                Self.look(plan, kept, at: $0) != Self.look(plan, all, at: $0)
+            }
+            #expect(wrong.isEmpty, "\(wrong.count) pixels differ of \(repair.rectangles)")
+        }
+    }
+
+    private static func pixels(in region: Region) -> [SIMD2<Int32>] {
+        region.rectangles.flatMap { rect in
+            stride(from: rect.y, to: rect.y + rect.height, by: 3).flatMap { y in
+                stride(from: rect.x, to: rect.x + rect.width, by: 3).map { SIMD2($0, y) }
+            }
+        }
+    }
+
+    /// What drawing `operations` leaves at `pixel`: everything blended there
+    /// since the last opaque draw. A backdrop also takes in the far corners
+    /// of what it samples, as its blur does.
+    private static func look(_ plan: FramePlan, _ operations: [Int], at pixel: SIMD2<Int32>)
+        -> [Int]
+    {
+        var layers: [Int] = []
+        for (place, index) in operations.enumerated() {
+            guard let covered = plan.ops[index].footprint,
+                covered.intersection(
+                    RegionRect(x: pixel.x, y: pixel.y, width: 1, height: 1)) != nil
+            else { continue }
+            if plan.ops[index].opaqueArea != nil { layers.removeAll() }
+            if case .backdrop = plan.ops[index] {
+                let right = min(covered.x + covered.width, output.width) - 1
+                let bottom = min(covered.y + covered.height, output.height) - 1
+                for corner in [
+                    SIMD2(covered.x, covered.y), SIMD2(right, covered.y),
+                    SIMD2(covered.x, bottom), SIMD2(right, bottom),
+                ] {
+                    layers += look(plan, Array(operations[..<place]), at: corner) + [-1]
+                }
+            }
+            layers.append(index)
+        }
+        return layers
+    }
+}

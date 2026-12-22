@@ -18,14 +18,14 @@ package protocol FrameResourceResolver: AnyObject {
     func texture(for reference: PlanTextureReference) -> nucleus.skia.Image?
 }
 
-/// Resolve a plan on the recorder that will composite it. No resource
-/// callbacks escape into the returned texture snapshot.
+/// Make and find what a composition samples, on the recorder that will draw
+/// it. No resource callbacks escape into the returned texture snapshot.
 @safe struct FrameTexturePass {
     let recorder: nucleus.skia.Recorder
     let producer: TextureProducer
 
     func resolve(
-        summary: FrameResourceSummary,
+        _ composition: FrameComposition,
         paints: [PaintContentHandle: PaintContentStore.Content],
         target: RenderTarget,
         resolver: any FrameResourceResolver,
@@ -38,7 +38,16 @@ package protocol FrameResourceResolver: AnyObject {
         var resolved: [PlanTextureReference: nucleus.skia.Image] = unsafe [:]
         var resolvedPaintImages: [UInt64: nucleus.skia.Image] = unsafe [:]
         var attemptedPaintImages: Set<UInt64> = []
-        for request in summary.paintRequests {
+        var shadows: [UInt64: nucleus.skia.Image] = unsafe [:]
+        for production in composition.producers {
+            let request: FramePaintRequest
+            switch production {
+            case .paint(let paint): request = paint
+            case .shadow(let material):
+                unsafe shadows[material.layerId] = unsafe shadow(
+                    material, outputID: target.outputId)
+                continue
+            }
             let handle = request.reference.handle
             guard let content = paints[PaintContentHandle(raw: handle.raw)] else { continue }
 
@@ -67,8 +76,7 @@ package protocol FrameResourceResolver: AnyObject {
                 unsafe resolved[request.reference] = unsafe image
             }
         }
-        let shadows = unsafe produceShadowTextures(summary: summary, outputID: target.outputId)
-        unsafe Self.resolveGenericTextures(summary: summary, resolver: resolver, into: &resolved)
+        unsafe Self.resolveImports(composition.imports, resolver: resolver, into: &resolved)
         return unsafe (resolved, shadows)
     }
 
@@ -96,34 +104,25 @@ package protocol FrameResourceResolver: AnyObject {
         return unsafe images
     }
 
-    private func produceShadowTextures(
-        summary: FrameResourceSummary, outputID: UInt64
-    ) -> [UInt64: nucleus.skia.Image] {
-        var resolved: [UInt64: nucleus.skia.Image] = unsafe [:]
-        for material in summary.shadowMaterials {
-            let decoration = ShadowDecoration(
-                width: material.rasterWidth, height: material.rasterHeight,
-                shapeRect: material.shapeRect, cornerRadii: material.cornerRadii,
-                blurSigma: material.blurSigma, color: material.color)
-            guard
-                let handle = unsafe producer.produceShadow(
-                    recorder: recorder, layerId: material.layerId,
-                    outputID: outputID, shadow: decoration),
-                let image = unsafe producer.registry.resolve(.renderer(handle))
-            else { continue }
-            unsafe resolved[material.layerId] = unsafe image
-        }
-        return unsafe resolved
+    private func shadow(_ material: ShadowMaterial, outputID: UInt64) -> nucleus.skia.Image? {
+        let decoration = ShadowDecoration(
+            width: material.rasterWidth, height: material.rasterHeight,
+            shapeRect: material.shapeRect, cornerRadii: material.cornerRadii,
+            blurSigma: material.blurSigma, color: material.color)
+        guard
+            let handle = unsafe producer.produceShadow(
+                recorder: recorder, layerId: material.layerId,
+                outputID: outputID, shadow: decoration)
+        else { return nil }
+        return unsafe producer.registry.resolve(.renderer(handle))
     }
 
-    static func resolveGenericTextures(
-        summary: FrameResourceSummary,
+    static func resolveImports(
+        _ imports: [PlanTextureReference],
         resolver: any FrameResourceResolver,
         into resolved: inout [PlanTextureReference: nucleus.skia.Image]
     ) {
-        for reference in summary.textureReferences
-        where unsafe resolved[reference] == nil {
-            if reference.role == .paint { continue }
+        for reference in imports {
             if let image = unsafe resolver.texture(for: reference) {
                 unsafe resolved[reference] = unsafe image
             }

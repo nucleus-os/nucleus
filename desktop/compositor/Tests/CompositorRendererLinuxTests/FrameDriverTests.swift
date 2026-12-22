@@ -205,8 +205,10 @@ extension FrameDriver {
         let resolver = TestFrameResourceResolver()
         var resolved: [PlanTextureReference: nucleus.skia.Image] = unsafe [:]
 
-        unsafe FrameTexturePass.resolveGenericTextures(
-            summary: plan.resourceSummary,
+        unsafe FrameTexturePass.resolveImports(
+            FrameComposition(
+                plan, output: RegionRect(x: 0, y: 0, width: 10, height: 10), repair: nil
+            ).imports,
             resolver: resolver,
             into: &resolved)
 

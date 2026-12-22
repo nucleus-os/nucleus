@@ -112,53 +112,66 @@ struct RenderResult {
         return body()
     }
 
-    /// Draw `ops` again inside `repair` alone, over `background`, leaving
-    /// every other pixel of `surface` as it is.
+    /// Draw `composition`'s passes, which draw operations of `plan`, leaving
+    /// every pixel of `surface` outside its repair as it is.
     ///
     /// Each operation finishes across the whole repair before the next
     /// starts, so a backdrop finds its prefix complete. The repair holds all a
     /// backdrop in it samples, so the backdrop itself needs no clip.
-    static func repair(
-        _ repair: Region, with ops: [PlanOp], onto surface: nucleus.skia.Surface,
+    static func draw(
+        _ composition: FrameComposition, of plan: FramePlan, onto surface: nucleus.skia.Surface,
         background: nucleus.skia.Color,
         resolveTexture: (PlanTextureReference) -> nucleus.skia.Image?,
         resolveShadow: (UInt64) -> nucleus.skia.Image?
     ) -> (drawn: Int, backdropDraws: Int) {
         let canvas = unsafe surface.getCanvas()
-        for rect in repair.rectangles {
-            unsafe clipped(canvas, to: rect) { unsafe canvas.clear(background) }
-        }
         var drawn = 0
         var backdropDraws = 0
-        for op in ops {
-            guard let footprint = op.footprint else { continue }
-            let reached = repair.rectangles.filter { $0.intersection(footprint) != nil }
-            if reached.isEmpty { continue }
-            if case .backdrop = op {
-                backdropDraws +=
-                    unsafe composite(
-                        ops: [op], onto: surface, resolveTexture: resolveTexture,
-                        resolveShadow: resolveShadow
-                    ).backdropDraws
-                continue
-            }
-            var count = 0
-            for rect in reached {
-                // Clipping an operation that ends inside changes nothing, and
-                // costs a state change.
-                if rect.intersection(footprint) == footprint {
-                    count = unsafe composite(
-                        op: op, onto: canvas, resolveTexture: resolveTexture,
-                        resolveShadow: resolveShadow)
+        for pass in composition.passes {
+            switch pass {
+            case .clear(let region):
+                if composition.repair == nil {
+                    unsafe canvas.clear(background)
                 } else {
-                    unsafe clipped(canvas, to: rect) {
-                        count = unsafe composite(
-                            op: op, onto: canvas, resolveTexture: resolveTexture,
-                            resolveShadow: resolveShadow)
+                    for rect in region.rectangles {
+                        unsafe clipped(canvas, to: rect) { unsafe canvas.clear(background) }
                     }
                 }
+            case .backdrop(let index, _):
+                backdropDraws +=
+                    unsafe composite(
+                        ops: [plan.ops[index]], onto: surface, resolveTexture: resolveTexture,
+                        resolveShadow: resolveShadow
+                    ).backdropDraws
+            case .draw(let operations):
+                for index in operations {
+                    let op = plan.ops[index]
+                    guard let repair = composition.repair, let footprint = op.footprint else {
+                        drawn += unsafe composite(
+                            op: op, onto: canvas, resolveTexture: resolveTexture,
+                            resolveShadow: resolveShadow)
+                        continue
+                    }
+                    var count = 0
+                    for rect in repair.rectangles {
+                        guard let part = rect.intersection(footprint) else { continue }
+                        // Clipping an operation that ends inside changes
+                        // nothing, and costs a state change.
+                        if part == footprint {
+                            count = unsafe composite(
+                                op: op, onto: canvas, resolveTexture: resolveTexture,
+                                resolveShadow: resolveShadow)
+                        } else {
+                            unsafe clipped(canvas, to: rect) {
+                                count = unsafe composite(
+                                    op: op, onto: canvas, resolveTexture: resolveTexture,
+                                    resolveShadow: resolveShadow)
+                            }
+                        }
+                    }
+                    drawn += count
+                }
             }
-            drawn += count
         }
         return (drawn, backdropDraws)
     }

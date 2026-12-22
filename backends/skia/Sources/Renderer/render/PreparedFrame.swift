@@ -129,6 +129,8 @@ package struct PreparedFrame: Sendable {
     let colorPipeline: OutputColorPipeline?
     /// What the composition lacks to show the frame.
     let damage: FrameDamage
+    /// The passes that bring the composition up to the frame.
+    let composition: FrameComposition
     /// The pointer drawn over the composition.
     let cursor: CursorComposition
     /// The waiting copies the frame may serve.
@@ -221,13 +223,19 @@ struct FrameDraft: Sendable {
             preservesContents: facts.history.preserves(
                 width: size.width, height: size.height, range: range),
             cursorDamage: facts.cursor.damage)
+        let composition = FrameComposition(
+            plan,
+            output: RegionRect(
+                x: 0, y: 0, width: Int32(clamping: size.width), height: Int32(clamping: size.height)
+            ), repair: damage.full ? nil : damage.repair)
         let finished = clock.now
         var generations = facts.generations
         generations.history = facts.history.generation
         return PreparedFrame(
             target: target, generations: generations, plan: plan, content: content, lease: lease,
             contentRange: facts.contentRange, colorPipeline: facts.colorPipeline, damage: damage,
-            cursor: facts.cursor, copies: facts.copies, presentationNs: presentationNs,
+            composition: composition, cursor: facts.cursor, copies: facts.copies,
+            presentationNs: presentationNs,
             publicationNs: publicationNs, planNs: planNs,
             damageNs: elapsedNanoseconds(started, finished), preparedAt: finished)
     }

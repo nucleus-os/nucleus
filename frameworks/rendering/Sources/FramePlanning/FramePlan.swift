@@ -548,15 +548,6 @@ package struct FramePlan: Sendable {
         }
     }
 
-    /// The resources of the operations that reach `repair`.
-    package func resources(in repair: Region) -> FrameResourceSummary {
-        var summary = FrameResourceSummary()
-        for (index, op) in ops.enumerated() where op.reaches(repair) {
-            summary.record(op, at: index)
-        }
-        return summary
-    }
-
     /// Remove draws that fall wholly outside the output or whose complete pixel
     /// footprint is hidden by opaque draws above them, so the plan's resources
     /// name only what the frame shows. Coverage uses inward-rounded opaque
@@ -617,7 +608,7 @@ package struct FramePlan: Sendable {
             }
             kept.append(op)
             keptOwners.append(owner)
-            if let rect = Self.opaqueRect(of: op).flatMap(Self.inwardRect) {
+            if let rect = op.opaqueArea {
                 opaque.formUnion(rect)
                 if !backdropInputs.isEmpty { backdropInputs.subtract(rect) }
             }
@@ -645,30 +636,6 @@ package struct FramePlan: Sendable {
         if let summaryStart, let sampleTime {
             resourceSummaryConstructionNs = sampleTime() - summaryStart
         }
-    }
-
-    private static func opaqueRect(of op: PlanOp) -> PlanRect? {
-        switch op {
-        case .textureQuad(let quad): return quad.opaqueRect
-        case .fillQuad(let quad):
-            return quad.color.3 >= 0.999 && quad.blendMode == .src && quad.maskRRect == nil
-                ? quad.dst : nil
-        case .visualStyle(let quad):
-            let square =
-                quad.cornerRadii.0 == 0 && quad.cornerRadii.1 == 0
-                && quad.cornerRadii.2 == 0 && quad.cornerRadii.3 == 0
-            return quad.alpha >= 0.999 && quad.backgroundColor.3 >= 0.999 && square
-                ? quad.dst : nil
-        case .shadowQuad, .backdrop: return nil
-        }
-    }
-
-    private static func inwardRect(_ rect: PlanRect) -> RegionRect? {
-        let x0 = rect.x.rounded(.up)
-        let y0 = rect.y.rounded(.up)
-        let x1 = (rect.x + rect.w).rounded(.down)
-        let y1 = (rect.y + rect.h).rounded(.down)
-        return RegionRect(x0: x0, y0: y0, x1: x1, y1: y1)
     }
 
     mutating func appendTextureQuad(_ quad: TextureQuad) {
@@ -719,6 +686,28 @@ extension PlanOp {
         case .visualStyle(let quad): quad.dst.outwardRect
         case .shadowQuad(let quad): quad.dst.outwardRect
         case .backdrop(let spec): spec.region.outwardRect
+        }
+    }
+
+    /// The whole pixels the operation covers with nothing showing through.
+    var opaqueArea: RegionRect? {
+        let rect: PlanRect? =
+            switch self {
+            case .textureQuad(let quad): quad.opaqueRect
+            case .fillQuad(let quad):
+                quad.color.3 >= 0.999 && quad.blendMode == .src && quad.maskRRect == nil
+                    ? quad.dst : nil
+            case .visualStyle(let quad):
+                quad.alpha >= 0.999 && quad.backgroundColor.3 >= 0.999
+                    && quad.cornerRadii.0 == 0 && quad.cornerRadii.1 == 0
+                    && quad.cornerRadii.2 == 0 && quad.cornerRadii.3 == 0
+                    ? quad.dst : nil
+            case .shadowQuad, .backdrop: nil
+            }
+        return rect.flatMap {
+            RegionRect(
+                x0: $0.x.rounded(.up), y0: $0.y.rounded(.up), x1: ($0.x + $0.w).rounded(.down),
+                y1: ($0.y + $0.h).rounded(.down))
         }
     }
 

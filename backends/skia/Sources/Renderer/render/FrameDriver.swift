@@ -410,13 +410,13 @@ func elapsedNanoseconds(
     }
 
     private func resolveTextures(
-        _ summary: FrameResourceSummary, content: FrameContent, target: RenderTarget,
+        _ composition: FrameComposition, content: FrameContent, target: RenderTarget,
         resolver: any FrameResourceResolver
     ) -> (
         textures: [PlanTextureReference: nucleus.skia.Image], shadows: [UInt64: nucleus.skia.Image]
     ) {
         unsafe FrameTexturePass(recorder: recorder, producer: producer).resolve(
-            summary: summary, paints: content.paints, target: target, resolver: resolver,
+            composition, paints: content.paints, target: target, resolver: resolver,
             dependencies: imageResources.dependencies, paintRange: paintRange,
             resolvePaintEffect: { handle in
                 content.effects[handle].flatMap { compiledEffect(handle: handle, source: $0) }
@@ -506,22 +506,24 @@ func elapsedNanoseconds(
         _ draft: FrameDraft, resolver: any FrameResourceResolver
     ) -> (image: nucleus.skia.Image, acquiredSurfaceIDs: [UInt64])? {
         let target = draft.target
-        let summary = draft.plan.resourceSummary
-        let acquired = summary.clientSurfaceIDs.filter {
+        let composition = FrameComposition(
+            draft.plan,
+            output: RegionRect(
+                x: 0, y: 0, width: Int32(clamping: target.pixelSize.width),
+                height: Int32(clamping: target.pixelSize.height)), repair: nil)
+        let acquired = composition.clientSurfaceIDs.filter {
             resolver.hasPendingAcquire(forClientSurfaceID: $0)
         }
         let (resolved, shadows) = unsafe resolveTextures(
-            summary, content: draft.content, target: target, resolver: resolver)
+            composition, content: draft.content, target: target, resolver: resolver)
         let surface = unsafe recorder.makeOffscreenSurface(
             Int32(clamping: target.pixelSize.width), Int32(clamping: target.pixelSize.height),
             .standard)
         guard unsafe surface.isValid() else { return nil }
-        let canvas = unsafe surface.getCanvas()
         var transparent = nucleus.skia.Color()
         transparent.a = 0
-        unsafe canvas.clear(transparent)
-        _ = unsafe FramePlanRenderer.composite(
-            ops: draft.plan.ops, onto: surface,
+        _ = unsafe FramePlanRenderer.draw(
+            composition, of: draft.plan, onto: surface, background: transparent,
             resolveTexture: { unsafe resolved[$0] },
             resolveShadow: { unsafe shadows[$0] })
         return unsafe (surface.imageView(), acquired)
@@ -554,12 +556,11 @@ func elapsedNanoseconds(
         timings.damageNs = frame.damageNs
         timings.resourceSummaryNs = plan.resourceSummaryConstructionNs
 
-        // Resolve what the repair draws, all of it before drawing. Ordered
-        // unique references guarantee that missing resources are attempted
-        // only once.
-        let summary = damage.full ? plan.resourceSummary : plan.resources(in: damage.repair)
+        // Make and find what the passes sample, all of it before drawing. Each
+        // is named once, so a missing one is attempted only once.
+        let composition = frame.composition
         let (resolved, resolvedShadows) = unsafe resolveTextures(
-            summary, content: frame.content, target: target, resolver: resolver)
+            composition, content: frame.content, target: target, resolver: resolver)
         timings.resolveNs = elapsedNanoseconds(phaseStart, clock.now)
 
         phaseStart = clock.now
@@ -599,14 +600,14 @@ func elapsedNanoseconds(
         // Only the ordered resource set needs deduplication. Each
         // appearance survives independently for visibility and timing.
         let sampled = Set(contributions.filter { $0.path == .sampled }.map(\.clientSurfaceID))
-        let referencedSurfaceIDs = summary.clientSurfaceIDs.filter { sampled.contains($0) }
+        let referencedSurfaceIDs = composition.clientSurfaceIDs.filter { sampled.contains($0) }
         let acquiredSurfaceIDs = referencedSurfaceIDs.filter {
             resolver.hasPendingAcquire(forClientSurfaceID: $0)
         }
         var background = nucleus.skia.Color()
         background.a = 1
         let (drawn, backdropDraws) = unsafe accumulator.composite(
-            plan: plan, damage: damage, background: background,
+            composition, of: plan, background: background,
             textures: resolved, shadows: resolvedShadows)
         timings.compositeNs = elapsedNanoseconds(phaseStart, clock.now)
 

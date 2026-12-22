@@ -105,23 +105,17 @@ struct AccumulatorState: Equatable {
     /// The accumulator's canvas — scene composition draws here.
     var canvas: nucleus.skia.Canvas { unsafe surface.getCanvas() }
 
-    /// Draw the damaged pixels again, and only those, in drawing order.
+    /// Draw `composition`'s passes, which bring the surface up to `plan`.
     func composite(
-        plan: FramePlan, damage: FrameDamage, background: nucleus.skia.Color,
+        _ composition: FrameComposition, of plan: FramePlan, background: nucleus.skia.Color,
         textures: [PlanTextureReference: nucleus.skia.Image],
         shadows: [UInt64: nucleus.skia.Image]
     ) -> (drawn: Int, backdropDraws: Int) {
-        if damage.full {
-            unsafe canvas.clear(background)
-            let result = unsafe FramePlanRenderer.composite(
-                ops: plan.ops, onto: surface,
-                resolveTexture: { unsafe textures[$0] }, resolveShadow: { unsafe shadows[$0] })
-            markRedrawn()
-            return result
-        }
-        return unsafe FramePlanRenderer.repair(
-            damage.repair, with: plan.ops, onto: surface, background: background,
+        let result = unsafe FramePlanRenderer.draw(
+            composition, of: plan, onto: surface, background: background,
             resolveTexture: { unsafe textures[$0] }, resolveShadow: { unsafe shadows[$0] })
+        if composition.repair == nil { markRedrawn() }
+        return result
     }
 
     /// Sample only after composition, into a different target. The current

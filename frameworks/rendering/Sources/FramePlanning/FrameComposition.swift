@@ -1,0 +1,204 @@
+package import RenderModel
+
+/// The passes that bring one output's retained composition up to a frame: the
+/// operations its missing pixels need, the content those draw, and what each
+/// backdrop reads.
+///
+/// It is a value, decided before a target is acquired, and names operations by
+/// their place in the plan it was made from.
+package struct FrameComposition: Sendable {
+    /// Something an operation samples.
+    package enum Content: Hashable, Sendable {
+        case texture(PlanTextureReference)
+        /// The shadow drawn for a layer.
+        case shadow(layer: UInt64)
+    }
+
+    /// Content the frame draws for itself, unless an earlier one left it.
+    package enum Producer: Sendable {
+        case paint(FramePaintRequest)
+        case shadow(ShadowMaterial)
+
+        package var content: Content {
+            switch self {
+            case .paint(let request): .texture(request.reference)
+            case .shadow(let material): .shadow(layer: material.layerId)
+            }
+        }
+    }
+
+    package enum Pass: Sendable, Equatable {
+        /// Start these pixels again from the background.
+        case clear(Region)
+        /// Draw operations in order, inside the repair alone.
+        case draw([Int])
+        /// Filter what the operations before this one drew in `samples`.
+        case backdrop(Int, samples: Region)
+    }
+
+    package let output: RegionRect
+    /// The pixels to draw again; nil for all of them, whatever is held.
+    package let repair: Region?
+    /// Content others made, in the order it is first drawn.
+    package let imports: [PlanTextureReference]
+    package let producers: [Producer]
+    package let passes: [Pass]
+
+    package init(
+        output: RegionRect, repair: Region?, imports: [PlanTextureReference],
+        producers: [Producer], passes: [Pass]
+    ) {
+        self.output = output
+        self.repair = repair
+        self.imports = imports
+        self.producers = producers
+        self.passes = passes
+    }
+
+    /// What `plan` must draw to show `output`, where the composition already
+    /// shows it everywhere but in `repair`.
+    package init(_ plan: FramePlan, output: RegionRect, repair: Region?) {
+        let whole = Region(output)
+        let repair = repair.map { $0.intersection(whole) }
+        let started = repair ?? whole
+
+        // Walk back from the pixels to show. An operation nothing above needs
+        // is left out, an opaque one ends the need for what lies under it, and
+        // a backdrop needs everything it samples.
+        var needed = started
+        var reached: [Int] = []
+        for index in plan.ops.indices.reversed() {
+            if needed.isEmpty { break }
+            let op = plan.ops[index]
+            guard op.reaches(needed) else { continue }
+            if case .backdrop(let spec) = op {
+                guard spec.enabled else { continue }
+                needed.formUnion(Self.samples(of: spec, within: whole))
+            } else if let opaque = op.opaqueArea {
+                needed.subtract(opaque)
+            }
+            reached.append(index)
+        }
+
+        var imports: [PlanTextureReference] = []
+        var producers: [Producer] = []
+        var passes: [Pass] = started.isEmpty ? [] : [.clear(started)]
+        var known: Set<Content> = []
+        var run: [Int] = []
+        func endRun() {
+            guard !run.isEmpty else { return }
+            passes.append(.draw(run))
+            run.removeAll()
+        }
+        for index in reached.reversed() {
+            let op = plan.ops[index]
+            if case .backdrop(let spec) = op {
+                endRun()
+                passes.append(.backdrop(index, samples: Self.samples(of: spec, within: whole)))
+                continue
+            }
+            run.append(index)
+            switch op {
+            case .textureQuad(let quad):
+                guard let handle = quad.texture else { continue }
+                let reference = PlanTextureReference(role: quad.role, handle: handle)
+                guard known.insert(.texture(reference)).inserted else { continue }
+                if quad.role == .paint {
+                    producers.append(
+                        .paint(
+                            FramePaintRequest(
+                                layerID: quad.layerId, reference: reference,
+                                localDamage: quad.localPaintDamage)))
+                } else {
+                    imports.append(reference)
+                }
+            case .shadowQuad(let quad):
+                if let handle = quad.texture {
+                    let reference = PlanTextureReference(role: .shadow, handle: handle)
+                    if known.insert(.texture(reference)).inserted { imports.append(reference) }
+                }
+                if let material = quad.material,
+                    known.insert(.shadow(layer: material.layerId)).inserted
+                {
+                    producers.append(.shadow(material))
+                }
+            case .fillQuad, .visualStyle, .backdrop: break
+            }
+        }
+        endRun()
+        self.init(
+            output: output, repair: repair, imports: imports, producers: producers,
+            passes: passes)
+    }
+
+    private static func samples(of spec: ExecSpec, within output: Region) -> Region {
+        spec.sampleRegion.outwardRect.map { Region($0).intersection(output) } ?? Region()
+    }
+
+    /// The client surfaces the frame samples, in the order it first draws them.
+    package var clientSurfaceIDs: [UInt64] {
+        imports.filter { $0.role == .content }.map(\.handle.raw)
+    }
+
+    package enum Violation: Error, Equatable {
+        /// Pixels the repair names do not start from the background.
+        case unclearedRepair
+        /// A pass draws an operation that belongs before one already drawn.
+        case unorderedDraw(Int)
+        /// An operation samples content nothing makes or imports.
+        case missingContent(Int, Content)
+        /// Content is made or imported that no operation samples.
+        case unusedContent(Content)
+        /// A backdrop samples pixels that hold the last frame, finished,
+        /// instead of what lies under it in this one.
+        case finishedRead(Int)
+    }
+
+    /// The first rule the passes break, drawing the operations of `plan`.
+    package func violation(in plan: FramePlan) -> Violation? {
+        var cleared = Region()
+        var last = -1
+        var available = Set(imports.map(Content.texture))
+        for producer in producers { available.insert(producer.content) }
+        var unused = available
+        for pass in passes {
+            switch pass {
+            case .clear(let region): cleared.formUnion(region)
+            case .draw(let operations):
+                for index in operations {
+                    guard index > last else { return .unorderedDraw(index) }
+                    last = index
+                    for content in plan.ops[index].content {
+                        guard available.contains(content) else {
+                            return .missingContent(index, content)
+                        }
+                        unused.remove(content)
+                    }
+                }
+            case .backdrop(let index, let samples):
+                guard index > last else { return .unorderedDraw(index) }
+                last = index
+                if !samples.subtracting(cleared).isEmpty { return .finishedRead(index) }
+            }
+        }
+        if !(repair ?? Region(output)).subtracting(cleared).isEmpty { return .unclearedRepair }
+        return unused.first.map(Violation.unusedContent)
+    }
+}
+
+extension PlanOp {
+    /// What drawing the operation samples.
+    package var content: [FrameComposition.Content] {
+        switch self {
+        case .textureQuad(let quad):
+            quad.texture.map {
+                [.texture(PlanTextureReference(role: quad.role, handle: $0))]
+            } ?? []
+        case .shadowQuad(let quad):
+            (quad.texture.map {
+                [.texture(PlanTextureReference(role: .shadow, handle: $0))]
+            } ?? []) + (quad.material.map { [.shadow(layer: $0.layerId)] } ?? [])
+        case .fillQuad, .visualStyle, .backdrop: []
+        }
+    }
+}
