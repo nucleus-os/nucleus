@@ -214,7 +214,11 @@ checks. The SwiftPM consumer’s first debug run stalled. Its GPU-free
 fixture had constructed a view outside an explicit UI context and failed
 under Proton; the in-memory scene check now passes there. Native
 qualification separates resolution, compilation and execution, with
-bounded runs and noninteractive crash diagnostics.
+bounded runs and noninteractive crash diagnostics. The native compiler
+reported invalid-handle faults during Swift Build inside an AppContainer.
+The consumer runs SwiftPM in the host environment with its package,
+configuration, cache and security state staged separately, matching the
+macOS consumer’s use of the host build service.
 
 Build the archive in the native Windows role with the `sdk` configuration
 and the dynamic Swift runtime. Package it as decided above. Publish the

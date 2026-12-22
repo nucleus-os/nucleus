@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
@@ -66,27 +67,41 @@ let package = Package(
 			if err != nil {
 				return nil, err
 			}
-			root, variables, err := installation.Action(directory)
+			_, variables, err := installation.Action(directory)
 			if err != nil {
 				return nil, err
 			}
+			// Like the macOS consumer, exercise SwiftPM's own build service
+			// as a stock developer tool. Its compiler subprocesses have
+			// faulted with invalid handles inside the Windows AppContainer.
+			// The package and all SwiftPM state remain local to this check.
+			state := filepath.Join(directory, "swiftpm-state")
+			isolation := []string{
+				"--cache-path", filepath.Join(state, "cache"),
+				"--config-path", filepath.Join(state, "configuration"),
+				"--security-path", filepath.Join(state, "security"),
+				"--disable-dependency-cache",
+			}
 			command := process.Command{
 				Path: installation.Tool("swift"), Dir: client,
-				Env: append(variables, "SWIFT_BACKTRACE=enable=yes,interactive=no,color=no,threads=crashed"), Root: root, Isolated: true,
+				Env: append(variables, "SWIFT_BACKTRACE=enable=yes,interactive=no,color=no,threads=crashed"),
+			}
+			arguments := func(head []string, tail ...string) []string {
+				return slices.Concat(head, isolation, tail)
 			}
 			// Keep SwiftPM's dependency resolution, compilation and
 			// application execution independently observable. Give the
 			// installed toolchain time to load SDK interfaces while
 			// bounding hangs inside any one stage.
 			actions := []task.Action{
-				consumerAction(name+".resolve", task.Compile, command, 2*time.Minute, "package", "resolve", "--verbose"),
+				consumerAction(name+".resolve", task.Compile, command, 2*time.Minute, arguments([]string{"package", "resolve"}, "--verbose")...),
 			}
 			for _, configuration := range []string{"debug", "release"} {
 				actions = append(actions,
 					consumerAction(name+".build-"+configuration, task.Compile, command, 10*time.Minute,
-						"build", "--verbose", "--configuration", configuration, "--product", "WindowsConsumer"),
+						arguments([]string{"build"}, "--verbose", "--configuration", configuration, "--product", "WindowsConsumer")...),
 					consumerAction(name+".run-"+configuration, task.Test, command, time.Minute,
-						"run", "--skip-build", "--configuration", configuration, "WindowsConsumer", "--layout-check"),
+						arguments([]string{"run"}, "--skip-build", "--configuration", configuration, "WindowsConsumer", "--layout-check")...),
 				)
 			}
 			for i := 1; i < len(actions); i++ {
