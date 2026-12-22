@@ -58,7 +58,6 @@ extensions.configure<com.android.build.api.dsl.ApplicationExtension>("android") 
     }
 }
 
-
 dependencies {
     implementation(files(rootProject.file("nucleus.aar")))
 }
