@@ -235,9 +235,11 @@ One in publication belongs to [layer publication](../frameworks/ui/incremental-u
 The [rendering pipeline](rendering-pipeline-plan.md) owns the rest. For
 other clients report only what the compositor observes.
 
-Timing needs the physical display. Give rows a dark background of nearly
-equal brightness and muted content, so a fling never flashes. Virtual
-runs check row identity, counts, final offset and pixels.
+`ListScrollingTests` drives the list through a virtual touchpad, so every
+run replays the same finger motion. Virtual runs check row identity,
+counts, final offset and pixels. Timing needs the physical display: trace
+one case at a time there. Rows are dark, of nearly equal brightness and
+muted, so a fling never flashes.
 
 ### Frame inspector
 

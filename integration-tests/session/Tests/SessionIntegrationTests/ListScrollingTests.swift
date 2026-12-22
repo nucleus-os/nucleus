@@ -1,0 +1,172 @@
+import Foundation
+import NucleusConfig
+import ControlProtocol
+import SessionTestSupport
+import Testing
+
+extension SessionTests {
+    /// A list of 10,000 rows scrolled through a real touchpad: a slow drag,
+    /// a fling, a reversal in mid-fling and a jump to rows never shown. A
+    /// virtual display checks where the list rests, that it kept only the
+    /// rows on screen and that the rows shown are the right ones. The
+    /// machine's own display is the list scrolling profile, one case to a
+    /// trace.
+    @MainActor
+    @Suite
+    struct ListScrollingTests {
+        enum Rows: String, CaseIterable, Sendable, CustomTestStringConvertible {
+            case fixedText, fixedRich, variableRich
+            var testDescription: String { rawValue }
+            var arguments: [String] {
+                switch self {
+                case .fixedText: []
+                case .fixedRich: ["--rich"]
+                case .variableRich: ["--rich", "--variable"]
+                }
+            }
+        }
+
+        enum Load: String, Sendable, CustomTestStringConvertible {
+            case alone, busy, besideAnimation
+            var testDescription: String { rawValue }
+        }
+
+        /// Each kind of row alone, then the costliest under each load.
+        nonisolated private static let cases: [(Rows, Load)] =
+            Rows.allCases.map { ($0, .alone) }
+            + [(.variableRich, .busy), (.variableRich, .besideAnimation)]
+
+        @Test(arguments: cases)
+        func scroll(rows: Rows, load: Load) async throws {
+            // Without tap-to-click a brief fling can only scroll.
+            let config = """
+                {"config_version": 1, "input": {
+                 "mouse": {"accel_profile": "flat", "accel_speed": 0},
+                 "touchpad": {"tap": false, "natural_scroll": true}}}
+                """
+            try await TestSession.run(configuration: config, touchpad: true) { session in
+                let touchpad = try #require(session.touchpad)
+                let application = URL(fileURLWithPath: CommandLine.arguments[0])
+                    .deletingLastPathComponent().appendingPathComponent("LinuxHostFixtureApp").path
+                if load == .besideAnimation {
+                    let other = try session.launch(application)
+                    _ = try await session.awaitWindow {
+                        $0.processId == other.processID && $0.focused && !$0.animating
+                    }
+                    try session.perform(.tile(.right))
+                }
+                let app = try session.launch(
+                    application,
+                    arguments: ["--list"] + rows.arguments + (load == .busy ? ["--busy"] : []))
+                let opened = try await session.awaitWindow {
+                    $0.processId == app.processID && $0.focused && !$0.animating
+                }
+                // The list fills the display, or half of it beside the other
+                // window, which stays in view.
+                try session.perform(.tile(load == .besideAnimation ? .left : .maximize))
+                let window = try await session.awaitWindow {
+                    $0.id == opened.id && !$0.animating && $0.frame.height > opened.frame.height
+                }
+                let output = try #require(window.output)
+                session.pointer.move(dx: -10_000, dy: -10_000)
+                session.pointer.move(
+                    dx: Int32(window.frame.x + window.frame.width / 2),
+                    dy: Int32(window.frame.y + window.frame.height / 2))
+                try await Task.sleep(for: .milliseconds(500))
+
+                /// The list's first report from after `motion` ended.
+                @MainActor func rest(
+                    after motion: String, where matches: (Rest) -> Bool = { _ in true }
+                ) async throws -> Rest {
+                    let ended = DispatchTime.now().uptimeNanoseconds
+                    let deadline = ContinuousClock.now + .seconds(10)
+                    while ContinuousClock.now < deadline {
+                        for line in app.log.split(separator: "\n") where line.hasPrefix("rest ") {
+                            let rest = try #require(Rest(line))
+                            guard rest.time >= ended, matches(rest) else { continue }
+                            TestSession.report(
+                                "List \(rows.rawValue) \(load.rawValue) \(motion): \(line)")
+                            return rest
+                        }
+                        try await Task.sleep(for: .milliseconds(10))
+                    }
+                    throw TestSessionFailure("the list never came to rest after \(motion)")
+                }
+
+                try await touchpad.scroll(millimeters: 30, over: .seconds(1))
+                let dragged = try await rest(after: "drag")
+                // A slow drag follows the fingers and barely glides.
+                #expect((30...400).contains(dragged.offset), "a 30 mm drag moved \(dragged)")
+
+                try await touchpad.scroll(millimeters: 50, over: .milliseconds(120))
+                let flung = try await rest(after: "fling")
+                let fling = flung.offset - dragged.offset
+                #expect(
+                    fling > dragged.offset * 50 / 30 * 1.2 && fling < 4_000,
+                    "a 50 mm fling moved \(fling)")
+
+                try await touchpad.scroll(millimeters: 50, over: .milliseconds(120))
+                try await Task.sleep(for: .milliseconds(150))
+                try await touchpad.scroll(millimeters: -60, over: .milliseconds(120))
+                let reversed = try await rest(after: "reversal")
+                #expect(
+                    reversed.offset < flung.offset + fling / 2,
+                    "the reversal did not turn the fling: \(reversed)")
+
+                session.pointer.strike(TestSeatInputDevice.Code.buttonLeft)
+                session.keyboard.strike(107)  // KEY_END
+                let jumped = try await rest(after: "jump") { $0.offset == $0.maximum }
+
+                // A viewport of rows, its overscan and one fling's reuse.
+                let viewport = Int(window.frame.height / 64) + 1
+                for rest in [dragged, flung, reversed, jumped] {
+                    #expect(rest.made <= 2 * viewport + 8, "\(rest) for \(viewport) rows shown")
+                }
+
+                let display = try #require(try session.outputs().first { $0.id == output })
+                // The list ends at its window's bottom edge, below the title
+                // bar the frame also covers.
+                let list = window.frame.y + window.frame.height - jumped.viewport
+                let x = Int((window.frame.x + 8 - Double(display.x)) * display.scale)
+                let y = Int(
+                    (list + jumped.y + jumped.height / 2 - Double(display.y)) * display.scale)
+                func level(_ shift: Int) -> UInt8 { UInt8(40 + 2 * ((jumped.first >> shift) & 15)) }
+                let expected = TestColor(red: level(0), green: level(4), blue: level(8))
+                // The list reports before its frame reaches the display, and
+                // an animation beside it leaves no quiet moment to wait for.
+                let deadline = ContinuousClock.now + .seconds(5)
+                var shown = try session.capture(output, source: .composited).color(x: x, y: y)
+                while !shown.isNear(expected, tolerance: 1), ContinuousClock.now < deadline {
+                    try await Task.sleep(for: .milliseconds(50))
+                    shown = try session.capture(output, source: .composited).color(x: x, y: y)
+                }
+                #expect(
+                    shown.isNear(expected, tolerance: 1),
+                    "row \(jumped.first) shows \(shown), not \(expected)")
+            }
+        }
+
+        /// One report of the list at rest.
+        private struct Rest {
+            var offset, maximum, y, height, viewport: Double
+            var made, first: Int
+            var time: UInt64
+
+            init?(_ line: Substring) {
+                let words = line.split(separator: " ")
+                func value(_ name: Substring) -> Double? {
+                    words.firstIndex(of: name).flatMap { Double(words[$0 + 1]) }
+                }
+                guard let offset = value("offset"), let maximum = value("maximum"),
+                    let y = value("y"), let height = value("height"), let made = value("made"),
+                    let first = value("first"), let viewport = value("viewport"),
+                    let time = words.last.flatMap({ UInt64($0) })
+                else { return nil }
+                (self.offset, self.maximum, self.y, self.height) = (offset, maximum, y, height)
+                self.viewport = viewport
+                self.time = time
+                (self.made, self.first) = (Int(made), Int(first))
+            }
+        }
+    }
+}

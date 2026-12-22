@@ -1,7 +1,7 @@
 import Foundation
 import Glibc
 
-/// A keyboard or pointer on the kernel's input subsystem, made through
+/// A keyboard, pointer or touchpad on the kernel's input subsystem, made through
 /// uinput and named so the test seat's udev rule assigns it to that seat.
 /// libinput on the test seat reads it as it reads a physical device; the
 /// desktop on `seat0` never sees it. Removed with this object.
@@ -38,6 +38,9 @@ import Glibc
     private static let setEventBit: UInt = 0x4004_5564  // UI_SET_EVBIT
     private static let setKeyBit: UInt = 0x4004_5565  // UI_SET_KEYBIT
     private static let setRelativeBit: UInt = 0x4004_5566  // UI_SET_RELBIT
+    private static let setAbsoluteBit: UInt = 0x4004_5567  // UI_SET_ABSBIT
+    private static let setPropertyBit: UInt = 0x4004_556e  // UI_SET_PROPBIT
+    private static let absoluteSetup: UInt = 0x401c_5504  // UI_ABS_SETUP
     private static let deviceSetup: UInt = 0x405c_5503  // UI_DEV_SETUP
     private static let deviceCreate: UInt = 0x5501  // UI_DEV_CREATE
     private static let deviceDestroy: UInt = 0x5502  // UI_DEV_DESTROY
@@ -45,6 +48,7 @@ import Glibc
     private static let eventSync: UInt16 = 0  // EV_SYN
     private static let eventKey: UInt16 = 1  // EV_KEY
     private static let eventRelative: UInt16 = 2  // EV_REL
+    private static let eventAbsolute: UInt16 = 3  // EV_ABS
     private static let relativeX: UInt16 = 0  // REL_X
     private static let relativeY: UInt16 = 1  // REL_Y
     private static let relativeWheel: UInt16 = 8  // REL_WHEEL
@@ -77,6 +81,49 @@ import Glibc
             keys: [Code.buttonLeft, Code.buttonRight, Code.buttonMiddle], relative: true, vt: vt)
     }
 
+    /// A clickpad 100 by 70 mm that follows two fingers, which libinput
+    /// reads as a touchpad. ``scroll(millimeters:over:)`` drags them.
+    /// With `vt`, the touchpad is on the machine's own seat for the session
+    /// on that VT, as for `keyboard(keys:onVT:)`.
+    package static func touchpad(onVT vt: Int? = nil) -> TestSeatInputDevice? {
+        TestSeatInputDevice(
+            name: (vt == nil ? namePrefix : ownSeatNamePrefix) + "touchpad", product: 3,
+            keys: [
+                Code.buttonLeft, Touch.toolFinger, Touch.touch, Touch.toolDoubleTap,
+            ], relative: false, axes: Touch.axes, vt: vt)
+    }
+
+    /// The touchpad's evdev codes and geometry.
+    private enum Touch {
+        static let toolFinger: UInt16 = 0x145  // BTN_TOOL_FINGER
+        static let touch: UInt16 = 0x14a  // BTN_TOUCH
+        static let toolDoubleTap: UInt16 = 0x14d  // BTN_TOOL_DOUBLETAP
+        static let x: UInt16 = 0x00  // ABS_X
+        static let y: UInt16 = 0x01  // ABS_Y
+        static let slot: UInt16 = 0x2f  // ABS_MT_SLOT
+        static let slotX: UInt16 = 0x35  // ABS_MT_POSITION_X
+        static let slotY: UInt16 = 0x36  // ABS_MT_POSITION_Y
+        static let trackingID: UInt16 = 0x39  // ABS_MT_TRACKING_ID
+        static let unitsPerMillimeter: Int32 = 40
+        static let width: Int32 = 100 * unitsPerMillimeter
+        static let height: Int32 = 70 * unitsPerMillimeter
+        static let axes = [
+            Axis(code: x, maximum: width, resolution: unitsPerMillimeter),
+            Axis(code: y, maximum: height, resolution: unitsPerMillimeter),
+            Axis(code: slot, maximum: 1, resolution: 0),
+            Axis(code: slotX, maximum: width, resolution: unitsPerMillimeter),
+            Axis(code: slotY, maximum: height, resolution: unitsPerMillimeter),
+            Axis(code: trackingID, maximum: 65_535, resolution: 0),
+        ]
+    }
+
+    /// An absolute axis from zero to `maximum`, in units per millimeter.
+    private struct Axis {
+        var code: UInt16
+        var maximum: Int32
+        var resolution: Int32
+    }
+
     /// The VT whose session a device on the machine's own seat is for. The
     /// desktop on that seat reads the device once its own VT is in front, so
     /// the device sends nothing then.
@@ -84,7 +131,9 @@ import Glibc
     /// Whether the device removed itself because its VT was not in front.
     package private(set) var refused = false
 
-    private init?(name: String, product: UInt16, keys: [UInt16], relative: Bool, vt: Int?) {
+    private init?(
+        name: String, product: UInt16, keys: [UInt16], relative: Bool, axes: [Axis] = [], vt: Int?
+    ) {
         let descriptor = unsafe open("/dev/uinput", O_WRONLY | O_NONBLOCK | O_CLOEXEC)
         guard descriptor >= 0 else { return nil }
         // struct uinput_setup: struct input_id (bustype, vendor, product,
@@ -108,6 +157,29 @@ import Glibc
                 && ioctl(descriptor, Self.setRelativeBit, Int32(Self.relativeX)) == 0
                 && ioctl(descriptor, Self.setRelativeBit, Int32(Self.relativeY)) == 0
                 && ioctl(descriptor, Self.setRelativeBit, Int32(Self.relativeWheel)) == 0
+        }
+        if !axes.isEmpty {
+            created =
+                created
+                && ioctl(descriptor, Self.setEventBit, Int32(Self.eventAbsolute)) == 0
+                // INPUT_PROP_POINTER and INPUT_PROP_BUTTONPAD: a touchpad
+                // that is one button, not a touchscreen.
+                && ioctl(descriptor, Self.setPropertyBit, Int32(0)) == 0
+                && ioctl(descriptor, Self.setPropertyBit, Int32(2)) == 0
+        }
+        for axis in axes {
+            // struct uinput_abs_setup: __u16 code, then struct input_absinfo
+            // (value, minimum, maximum, fuzz, flat, resolution).
+            var range = [UInt8](repeating: 0, count: 28)
+            created =
+                created
+                && ioctl(descriptor, Self.setAbsoluteBit, Int32(axis.code)) == 0
+                && range.withUnsafeMutableBytes { bytes in
+                    unsafe bytes.storeBytes(of: axis.code, toByteOffset: 0, as: UInt16.self)
+                    unsafe bytes.storeBytes(of: axis.maximum, toByteOffset: 12, as: Int32.self)
+                    unsafe bytes.storeBytes(of: axis.resolution, toByteOffset: 24, as: Int32.self)
+                    return unsafe ioctl(descriptor, Self.absoluteSetup, bytes.baseAddress!) == 0
+                }
         }
         created =
             created
@@ -193,6 +265,52 @@ import Glibc
     package func move(dx: Int32, dy: Int32) {
         emit(type: Self.eventRelative, code: Self.relativeX, value: dx)
         emit(type: Self.eventRelative, code: Self.relativeY, value: dy)
+        emit(type: Self.eventSync, code: 0, value: 0)
+    }
+
+    /// Drag two fingers up the touchpad by `millimeters`, or down when
+    /// negative, at a constant speed over `duration`, then lift them. Reports
+    /// come every 8 ms, as from a 125 Hz touchpad, each at its own time from
+    /// the first, so a late one never slows the drag. The travel must fit the
+    /// pad.
+    nonisolated(nonsending) package func scroll(
+        millimeters: Double, over duration: Duration
+    ) async throws {
+        let travel = Int32((millimeters * Double(Touch.unitsPerMillimeter)).rounded())
+        let start = (Touch.height + travel) / 2
+        precondition(
+            (0...Touch.height).contains(start) && (0...Touch.height).contains(start - travel),
+            "a drag of \(millimeters) mm leaves the touchpad")
+        let interval = Duration.milliseconds(8)
+        let steps = max(1, Int((duration / interval).rounded()))
+        let began = ContinuousClock.now
+        for step in 0...steps {
+            try await Task.sleep(until: began + interval * step, clock: .continuous)
+            let y = start - Int32((Double(travel) * Double(step) / Double(steps)).rounded())
+            for finger in 0..<Int32(2) {
+                emit(type: Self.eventAbsolute, code: Touch.slot, value: finger)
+                if step == 0 {
+                    emit(type: Self.eventAbsolute, code: Touch.trackingID, value: finger + 1)
+                }
+                emit(
+                    type: Self.eventAbsolute, code: Touch.slotX,
+                    value: Touch.width / 2 + (finger * 2 - 1) * 10 * Touch.unitsPerMillimeter)
+                emit(type: Self.eventAbsolute, code: Touch.slotY, value: y)
+            }
+            emit(type: Self.eventAbsolute, code: Touch.x, value: Touch.width / 2)
+            emit(type: Self.eventAbsolute, code: Touch.y, value: y)
+            if step == 0 {
+                emit(type: Self.eventKey, code: Touch.touch, value: 1)
+                emit(type: Self.eventKey, code: Touch.toolDoubleTap, value: 1)
+            }
+            emit(type: Self.eventSync, code: 0, value: 0)
+        }
+        for finger in 0..<Int32(2) {
+            emit(type: Self.eventAbsolute, code: Touch.slot, value: finger)
+            emit(type: Self.eventAbsolute, code: Touch.trackingID, value: -1)
+        }
+        emit(type: Self.eventKey, code: Touch.touch, value: 0)
+        emit(type: Self.eventKey, code: Touch.toolDoubleTap, value: 0)
         emit(type: Self.eventSync, code: 0, value: 0)
     }
 
