@@ -85,6 +85,24 @@ package struct ForegroundVibrancy: Sendable {
 
 // MARK: - Draw commands
 
+/// Where a layer's painting differs from its earlier `paintings`: outside
+/// `rect`, a layer-local logical rectangle, each has the pixels it needs.
+package struct PaintDamage: Equatable, Sendable {
+    package let rect: RenderRect
+    package let paintings: [PaintContentHandle]
+
+    package init(rect: RenderRect, paintings: [PaintContentHandle]) {
+        self.rect = rect
+        self.paintings = paintings
+    }
+
+    /// Nil when `damage` leaves no pixel of an earlier painting proven.
+    init?(_ damage: DamageState) {
+        guard let rect = damage.localContentRect, !damage.paintings.isEmpty else { return nil }
+        self.init(rect: rect, paintings: damage.paintings)
+    }
+}
+
 /// A textured draw. Mirrors `TextureQuad`.
 package struct TextureQuad: Sendable {
     package var layerId: UInt64 = 0
@@ -101,15 +119,15 @@ package struct TextureQuad: Sendable {
     package var maskRRect: RRectMask?
     package var opaqueRect: PlanRect?
     package var foregroundVibrancy: ForegroundVibrancy?
-    /// Layer-local logical paint damage. Nil means a complete texture rebuild.
-    package var localPaintDamage: RenderRect?
+    /// What to paint again over an earlier painting. Nil means all of it.
+    package var localPaintDamage: PaintDamage?
 
     package init(
         layerId: UInt64 = 0, zBand: Int32 = 0, role: TextureQuadRole = .unknown,
         texture: PlanTextureHandle? = nil, dst: PlanRect,
         unclippedPaintDestination: PlanRect? = nil, src: PlanRect, alpha: Float,
         blendMode: BlendMode = .srcOver, maskRRect: RRectMask? = nil, opaqueRect: PlanRect? = nil,
-        foregroundVibrancy: ForegroundVibrancy? = nil, localPaintDamage: RenderRect? = nil
+        foregroundVibrancy: ForegroundVibrancy? = nil, localPaintDamage: PaintDamage? = nil
     ) {
         self.layerId = layerId
         self.zBand = zBand
@@ -351,7 +369,7 @@ package struct DrawnAppearance: Equatable, Sendable {
 package struct FramePaintRequest: Sendable {
     package var layerID: UInt64
     package var reference: PlanTextureReference
-    package var localDamage: RenderRect?
+    package var localDamage: PaintDamage?
 }
 
 /// What a backdrop reads: every operation drawn before it and none after, in

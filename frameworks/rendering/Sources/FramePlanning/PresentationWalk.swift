@@ -265,7 +265,7 @@ package enum PresentationWalk {
                     logicalSize: sample.logicalSize,
                     opaqueFullSurface: sample.opaqueFullSurface))
             if content.role == .paint {
-                quad?.localPaintDamage = input.layer.damage.localContentRect
+                quad?.localPaintDamage = PaintDamage(input.layer.damage)
             }
             quad?.foregroundVibrancy = vibrancy(input.layer, vibrancyStack)
             if let quad { plan.appendTextureQuad(quad) }
@@ -285,7 +285,7 @@ package enum PresentationWalk {
                 maskRRect: maskRRect(input, full, target),
                 foregroundVibrancy: vibrancy(input.layer, vibrancyStack),
                 localPaintDamage: content.role == .paint
-                    ? input.layer.damage.localContentRect
+                    ? PaintDamage(input.layer.damage)
                     : nil))
     }
 

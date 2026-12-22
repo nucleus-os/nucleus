@@ -158,7 +158,7 @@ import Testing
         #expect(!ledger.everyOutputShows(store.revision))
         #expect(
             ledger.entries[1]?.damage[7]?.localContentRects
-                == (accepted ? [newer] : [newer, earlier]))
+                == (accepted ? [newer] : [earlier, newer]))
         // The answer is given once.
         let settled = ledger.entries[1]
         ledger.settle(binding, accepted: true)
@@ -167,6 +167,45 @@ import Testing
         ledger.settle(binding, accepted: true)
         #expect(ledger.everyOutputShows(store.revision))
         #expect(ledger.entries[1]?.damage.isEmpty == true)
+    }
+
+    /// A refused frame's painting may be cached or gone: its display's damage
+    /// reaches back to both that one and the one before it.
+    @Test(arguments: [true, false])
+    @MainActor func damageNamesThePaintingsItReachesBackTo(accepted: Bool) throws {
+        let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
+        var ledger = OutputPresentationLedger()
+        ledger.attach(1)
+        let binding = ledger.entries[1]?.binding
+        func paint(_ handle: UInt64) throws {
+            var transaction = Transaction(contextId: compositorContextId)
+            var content = LayerPropertyUpdate(nodeId: 7)
+            content.content = .paint(PaintContentHandle(raw: handle))
+            content.contentDamage = [RenderRect(x: Float(handle), y: 0, w: 1, h: 1)]
+            transaction.propertyUpdates = [content]
+            try store.ingest(transaction).get()
+            ledger.publish(try #require(store.publish()))
+        }
+        func offer() {
+            ledger.offer(
+                binding, treeRevision: store.revision, lockGeneration: 0, resourceGeneration: 0)
+        }
+        var create = Transaction(contextId: compositorContextId)
+        var layer = LayerCreated(nodeId: 7, kind: .container, bounds: Bounds(w: 100, h: 100))
+        layer.initialContent = .paint(PaintContentHandle(raw: 1))
+        create.created = [layer]
+        create.inserted = [LayerInserted(nodeId: 7, parentId: 0, index: 0)]
+        try store.ingest(create).get()
+        ledger.publish(try #require(store.publish()))
+        offer()
+        ledger.settle(binding, accepted: true)
+
+        try paint(2)
+        offer()
+        try paint(3)
+        ledger.settle(binding, accepted: accepted)
+        #expect(
+            ledger.entries[1]?.damage[7]?.paintings.map(\.raw) == (accepted ? [2] : [1, 2]))
     }
 
     @Test @MainActor func aRefusedRepairStaysARepair() throws {

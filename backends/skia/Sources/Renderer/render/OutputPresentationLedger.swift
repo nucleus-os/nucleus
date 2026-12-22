@@ -61,7 +61,8 @@ struct OutputPresentationLedger {
                     damage[id, default: DamageState()].flags.structure = true
                 }
                 if next.flags.content {
-                    damage[id, default: DamageState()].markContent(next.localContentRects)
+                    damage[id, default: DamageState()].markContent(
+                        next.localContentRects, from: next.paintings)
                 }
             }
             // A stalled output keeps at most one rectangle per live
@@ -181,11 +182,14 @@ struct OutputPresentationLedger {
             entry.treeRevision = offer.treeRevision
             entry.lockGeneration = offer.lockGeneration
             entry.resourceGeneration = offer.resourceGeneration
-        } else if offer.fullRepair {
+        } else if offer.fullRepair || entry.fullRepair {
             entry.damage = [:]
             entry.fullRepair = true
         } else {
-            entry.accumulate(offer.damage)
+            // What changed since comes after what the frame would have shown.
+            let since = entry.damage
+            entry.damage = offer.damage
+            entry.accumulate(since)
         }
         entries[binding.outputID] = entry
     }

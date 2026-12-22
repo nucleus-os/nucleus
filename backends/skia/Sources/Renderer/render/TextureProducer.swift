@@ -37,10 +37,13 @@ struct PaintCacheKey: Hashable {
     var height: Int32
     var range: ContentRange = .standard
 
-    /// Local damage describes changes to the drawing. A replacement image
-    /// can change pixels anywhere the old recording sampled that handle.
-    func canPreservePixels(from previous: PaintCacheKey) -> Bool {
+    /// Whether `previous` holds this painting's pixels outside `damage`.
+    /// Damage describes changes to the drawing since the paintings it names.
+    /// A replacement image can change pixels anywhere the old recording
+    /// sampled that handle.
+    func canPreservePixels(from previous: PaintCacheKey, damage: PaintDamage) -> Bool {
         layerId == previous.layerId && revision != previous.revision
+            && damage.paintings.contains { $0.raw == previous.revision }
             && imageDependencies == previous.imageDependencies
             && width == previous.width && height == previous.height && range == previous.range
     }
@@ -176,7 +179,7 @@ final class TextureProducer {
         recorder: nucleus.skia.Recorder, layerId: UInt64, revision: UInt64,
         imageDependencies: PaintImageDependencies = PaintImageDependencies(),
         width: Int32, height: Int32, range: ContentRange,
-        damage: PlanRect? = nil,
+        damage: (raster: PlanRect, since: PaintDamage)?,
         draw: (nucleus.skia.Canvas, PlanRect?) -> Void
     ) -> UInt64? {
         let start = Trace.enabled ? ContinuousClock.now : nil
@@ -208,8 +211,10 @@ final class TextureProducer {
         }
         let canvas = unsafe surface.getCanvas()
         let previousImage: nucleus.skia.Image? = {
-            guard damage != nil else { return nil }
-            let oldKey = keysByLayer[layerId]?.first(where: key.canPreservePixels)
+            guard let damage else { return nil }
+            let oldKey = keysByLayer[layerId]?.first {
+                key.canPreservePixels(from: $0, damage: damage.since)
+            }
             guard let oldKey,
                 let oldHandle = handlesByKey[oldKey]
             else {
@@ -220,7 +225,7 @@ final class TextureProducer {
         let localized = unsafe Self.repaint(
             canvas: canvas,
             previousImage: previousImage,
-            damage: damage,
+            damage: damage?.raster,
             width: width,
             height: height,
             draw: draw)
@@ -330,20 +335,21 @@ final class TextureProducer {
         let height = production.height
         let sx = content.width > 0 ? Float(width) / content.width : 1
         let sy = content.height > 0 ? Float(height) / content.height : 1
-        let rasterDamage = production.localDamage.flatMap {
+        let damage = production.localDamage.flatMap { since in
             Self.rasterDamage(
-                $0,
+                since.rect,
                 scaleX: sx,
                 scaleY: sy,
                 width: width,
-                height: height)
+                height: height
+            ).map { (raster: $0, since: since) }
         }
 
         return unsafe produce(
             recorder: recorder, layerId: production.layerID, revision: production.revision,
             imageDependencies: imageDependencies,
             width: width, height: height, range: range,
-            damage: rasterDamage
+            damage: damage
         ) { canvas, preservedDamage in
             let commands =
                 preservedDamage.map { rect in

@@ -260,6 +260,27 @@ import VulkanC
             #expect(firstPaint == secondPaint)
             #expect(producer.drainStats().paintRepaint == 0)
 
+            // Painting 2 changed a corner of 1, which is cached. Painting 4
+            // changed a corner of 3, which was never painted.
+            for (revision, since, preserved) in [(2, 1, 1), (4, 3, 0)] as [(UInt64, UInt64, UInt64)]
+            {
+                let changed = PaintProduction(
+                    layerID: 12, revision: revision, content: production.content, scale: 2,
+                    localDamage: PaintDamage(
+                        rect: RenderRect(x: 0, y: 0, w: 4, h: 4),
+                        paintings: [PaintContentHandle(raw: since)]))
+                let painted = unsafe producer.producePaintCommands(
+                    recorder: recorder, production: changed, range: .standard,
+                    resolveImage: { handle in
+                        unsafe handle == 77 ? paintImage : nil
+                    },
+                    resolveEffect: { _ in nil })
+                #expect(painted != nil)
+                let stats = producer.drainStats()
+                #expect(stats.paintPartialRepaint == preserved)
+                #expect(stats.paintFullRepaint == 1 - preserved)
+            }
+
             let recording = unsafe recorder.snapRecording()
             let submissionCompleted = unsafe submitGraphiteAndWait(
                 context: context, recording: recording, serial: 1)

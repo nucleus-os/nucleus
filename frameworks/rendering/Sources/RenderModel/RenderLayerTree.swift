@@ -53,9 +53,16 @@ package struct DamageState: Equatable, Sendable {
     /// the last presented frame. `nil` while `flags.content` is true means
     /// full-bounds damage.
     package var localContentRects: [RenderRect]?
+    /// The layer's earlier paintings that the damage reaches back to, oldest
+    /// first: each shows what the layer paints now everywhere outside
+    /// `localContentRects`. Pixels of any other painting prove nothing.
+    package private(set) var paintings: [PaintContentHandle] = []
 
     /// More rectangles than this are kept as the one around them.
     package static let maximumContentRects = 16
+    /// Older paintings than this many are forgotten, and pixels of one are
+    /// then painted again in full.
+    package static let maximumPaintings = 16
 
     package init(
         flags: InvalidationFlags = InvalidationFlags(),
@@ -79,23 +86,31 @@ package struct DamageState: Equatable, Sendable {
         return union
     }
 
-    /// The content changed inside `rects`, or anywhere when nil.
-    package mutating func markContent(_ rects: [RenderRect]?) {
+    /// The content changed inside `rects`, or anywhere when nil, after every
+    /// change marked before. `paintings` are those that `rects` were measured
+    /// from, for content the layer paints.
+    package mutating func markContent(
+        _ rects: [RenderRect]?, from paintings: [PaintContentHandle] = []
+    ) {
         guard flags.content else {
             flags.content = true
             localContentRects = rects
+            self.paintings = rects == nil ? [] : paintings
             bound()
             return
         }
         guard let current = localContentRects, let rects else {
             localContentRects = nil
+            self.paintings = []
             return
         }
         localContentRects = current + rects.filter { !current.contains($0) }
+        self.paintings += paintings.filter { !self.paintings.contains($0) }
         bound()
     }
 
     private mutating func bound() {
+        paintings.removeFirst(max(0, paintings.count - Self.maximumPaintings))
         guard let rects = localContentRects, rects.count > Self.maximumContentRects else { return }
         localContentRects = localContentRect.map { [$0] }
     }

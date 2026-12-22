@@ -9,11 +9,11 @@ package struct PaintProduction {
     package let content: PaintContentStore.Content
     package let width: Int32
     package let height: Int32
-    package let localDamage: RenderRect?
+    package let localDamage: PaintDamage?
 
     package init(
         layerID: UInt64, revision: UInt64, content: PaintContentStore.Content,
-        scale: Float, localDamage: RenderRect?
+        scale: Float, localDamage: PaintDamage?
     ) {
         self.layerID = layerID
         self.revision = revision

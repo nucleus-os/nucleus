@@ -15,13 +15,29 @@ import Testing
             width: 40, height: 8)
         var next = previous
         next.revision += 1
-        #expect(next.canPreservePixels(from: previous))
+        let damage = PaintDamage(
+            rect: RenderRect(x: 0, y: 0, w: 1, h: 1), paintings: [PaintContentHandle(raw: 3)])
+        #expect(next.canPreservePixels(from: previous, damage: damage))
         next.imageDependencies.versions[0] = ImageDependencyVersion(
             handle: 1, version: 4, phase: .ready(generation: 2))
-        #expect(!next.canPreservePixels(from: previous))
+        #expect(!next.canPreservePixels(from: previous, damage: damage))
         next.imageDependencies = previous.imageDependencies
         next.imageDependencies.headroom = 2
-        #expect(!next.canPreservePixels(from: previous))
+        #expect(!next.canPreservePixels(from: previous, damage: damage))
+    }
+
+    /// A covered layer is not painted, so its cached pixels can be older than
+    /// what its display showed last.
+    @Test func damageSinceAnotherPaintingPreservesNothing() {
+        let cached = PaintCacheKey(layerId: 7, revision: 3, width: 40, height: 8)
+        let next = PaintCacheKey(layerId: 7, revision: 5, width: 40, height: 8)
+        func since(_ paintings: UInt64...) -> PaintDamage {
+            PaintDamage(
+                rect: RenderRect(x: 0, y: 0, w: 1, h: 1),
+                paintings: paintings.map { PaintContentHandle(raw: $0) })
+        }
+        #expect(!next.canPreservePixels(from: cached, damage: since(4)))
+        #expect(next.canPreservePixels(from: cached, damage: since(3, 4)))
     }
 
     @Test func revealingPaintPreservesBackingCoordinatesAndCornerMask() throws {
@@ -160,10 +176,13 @@ import Testing
         transaction.inserted = [
             LayerInserted(nodeId: 7, parentId: 0, index: 0)
         ]
+        var first = LayerPropertyUpdate(nodeId: 7)
+        first.content = .paint(PaintContentHandle(raw: 8))
+        first.contentDamage = []
         var content = LayerPropertyUpdate(nodeId: 7)
         content.content = .paint(PaintContentHandle(raw: 9))
         content.contentDamage = [RenderRect(x: 5, y: 6, w: 10, h: 12)]
-        transaction.propertyUpdates = [content]
+        transaction.propertyUpdates = [first, content]
         guard
             case .success = TransactionApplier.apply(
                 transaction,
@@ -202,11 +221,9 @@ import Testing
                 == .within([RegionRect(x: 30, y: 52, width: 20, height: 24)]))
         #expect(
             quad.localPaintDamage
-                == RenderRect(
-                    x: 5,
-                    y: 6,
-                    w: 10,
-                    h: 12))
+                == PaintDamage(
+                    rect: RenderRect(x: 5, y: 6, w: 10, h: 12),
+                    paintings: [PaintContentHandle(raw: 8)]))
     }
 
     private func pixel(

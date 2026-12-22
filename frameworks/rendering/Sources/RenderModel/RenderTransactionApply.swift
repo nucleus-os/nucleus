@@ -691,9 +691,11 @@ package enum TransactionApplier: Sendable {
         switch delta {
         case .paint(let handle):
             if !handle.isNone {
+                var replaced: [PaintContentHandle] = []
+                if case .paint(let shown) = node.model.content { replaced = [shown] }
                 node.model.content = .paint(handle)
                 node.presentation.content = .paint(handle)
-                node.damage.markContent(localDamage)
+                node.damage.markContent(localDamage, from: replaced)
             }
         case .external(let newId):
             let same: Bool = {
