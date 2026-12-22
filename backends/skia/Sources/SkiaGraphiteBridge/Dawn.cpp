@@ -55,20 +55,18 @@ wgpu::DawnTogglesDescriptor adapterToggles() {
     return toggles;
 }
 
-wgpu::Adapter chooseAdapter(const dawn::native::Instance &instance, DawnAdapter preference) {
+wgpu::Adapter chooseAdapter(const dawn::native::Instance &instance) {
     wgpu::DawnTogglesDescriptor toggles = adapterToggles();
     wgpu::RequestAdapterOptions options;
     options.nextInChain = &toggles;
     options.backendType = wgpu::BackendType::D3D12;
     options.featureLevel = wgpu::FeatureLevel::Core;
     options.powerPreference = wgpu::PowerPreference::HighPerformance;
-    options.forceFallbackAdapter = preference == DawnAdapter::software;
     for (const auto &candidate : instance.EnumerateAdapters(&options)) {
         wgpu::Adapter adapter = candidate.Get();
         wgpu::AdapterInfo info;
         if (adapter.GetInfo(&info) != wgpu::Status::Success) continue;
-        const bool software = info.adapterType == wgpu::AdapterType::CPU;
-        if (software == (preference == DawnAdapter::software)) return adapter;
+        if (info.adapterType != wgpu::AdapterType::CPU) return adapter;
     }
     return nullptr;
 }
@@ -105,7 +103,7 @@ std::vector<std::string> DawnDevice::takeErrors() const noexcept {
     return std::exchange(impl_->errors, {});
 }
 
-DawnDevice makeDawnDevice(DawnAdapter preference) noexcept {
+DawnDevice makeDawnDevice() noexcept {
     auto impl = std::make_shared<DawnDevice::Impl>();
     static const auto timedWaitAny = wgpu::InstanceFeatureName::TimedWaitAny;
     wgpu::DawnTogglesDescriptor instanceToggleList;
@@ -117,7 +115,7 @@ DawnDevice makeDawnDevice(DawnAdapter preference) noexcept {
     instanceDescriptor.requiredFeatures = &timedWaitAny;
     impl->instance = std::make_unique<dawn::native::Instance>(&instanceDescriptor);
 
-    wgpu::Adapter adapter = chooseAdapter(*impl->instance, preference);
+    wgpu::Adapter adapter = chooseAdapter(*impl->instance);
     if (!adapter) return DawnDevice(nullptr);
     std::vector<wgpu::FeatureName> features;
     for (auto feature : preferredFeatures) {

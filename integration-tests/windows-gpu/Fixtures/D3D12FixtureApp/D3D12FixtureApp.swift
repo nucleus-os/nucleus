@@ -8,16 +8,15 @@ import ucrt
 @main
 enum D3D12Fixture {
     static func main() {
-        let checks: [String: (D3D12Adapter) throws -> [String]] = [
+        let checks: [String: () throws -> [String]] = [
             "--invalid-shaders": FailureChecks.invalidShaders,
             "--failed-initialization": FailureChecks.failedInitialization,
             "--cleanup-under-load": FailureChecks.cleanupUnderLoad,
-            "--removal": FailureChecks.removal,
-            "--present": { try PresentationChecks.present($0, validation: false) },
-            "--resize": { try PresentationChecks.resize($0, validation: false) },
-            "--hidden": { try PresentationChecks.hidden($0, validation: false) },
-            "--pacing": { try PresentationChecks.pacing($0, validation: false) },
-            "--teardown": { try PresentationChecks.teardown($0, validation: false) },
+            "--present": PresentationChecks.present,
+            "--resize": PresentationChecks.resize,
+            "--hidden": PresentationChecks.hidden,
+            "--pacing": PresentationChecks.pacing,
+            "--teardown": PresentationChecks.teardown,
         ]
         do {
             let failures: [String]
@@ -26,9 +25,9 @@ enum D3D12Fixture {
                     print("unknown check \(name)")
                     exit(2)
                 }
-                failures = try check(.highPerformance)
+                failures = try check()
             } else {
-                let outcome = try TriangleScene.run(adapter: .highPerformance)
+                let outcome = try TriangleScene.run()
                 print("adapter: \(outcome.adapterName)")
                 failures =
                     outcome.front.prefix(8).map { "front: \($0)" }

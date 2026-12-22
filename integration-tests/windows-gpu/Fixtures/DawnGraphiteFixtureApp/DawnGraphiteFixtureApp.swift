@@ -1,0 +1,254 @@
+import SkiaGraphiteBridge
+import WinSDK
+import ucrt
+
+/// Draws through Graphite on Dawn's D3D12 device, on the GPU it runs on,
+/// and exits 0 once every check passed. With no argument it draws the
+/// scenes a frame is made of (solid shapes, a path, an uploaded image and
+/// text), reads each back through Graphite and compares it with Skia's CPU
+/// rasterizer drawing the same scene, then submits in order. With `--loss`
+/// it loses the device and checks that drawing on it fails.
+@main
+enum DawnGraphiteFixture {
+    static func main() {
+        let device = unsafe nucleus.skia.makeDawnDevice()
+        guard unsafe device.isValid() else { finish(["Dawn opened no D3D12 hardware adapter"]) }
+        guard unsafe device.d3d12Device() != nil else {
+            finish(["the device lent no ID3D12Device"])
+        }
+        guard var checks = Checks(device: device) else {
+            finish(["Graphite rejected the Dawn device"])
+        }
+        let failures =
+            CommandLine.arguments.dropFirst().first == "--loss"
+            ? checks.loss() : checks.scenes()
+        finish(failures)
+    }
+
+    static func finish(_ failures: [String]) -> Never {
+        for failure in failures { print(failure) }
+        print(failures.isEmpty ? "passed" : "\(failures.count) failures")
+        exit(failures.isEmpty ? 0 : 1)
+    }
+}
+
+/// One Dawn device's Graphite context and recorder, for one run.
+@safe struct Checks {
+    let device: nucleus.skia.DawnDevice
+    let context: nucleus.skia.GraphiteContext
+    let recorder: nucleus.skia.Recorder
+    var serial: UInt64 = 0
+
+    init?(device: nucleus.skia.DawnDevice) {
+        self.device = device
+        unsafe context = nucleus.skia.makeGraphiteDawnContext(device)
+        guard unsafe context.isValid() else { return nil }
+        unsafe recorder = context.makeRecorder()
+        guard unsafe recorder.isValid() else { return nil }
+    }
+
+    mutating func scenes() -> [String] {
+        var failures: [String] = []
+        failures += compare("shapes", drawShapes)
+        // Text matches within two levels a channel: the GPU blends a
+        // glyph's coverage as the CPU does, rounded its own way.
+        failures += compare("text", drawText, tolerance: 2, covering: 20)
+        failures += image()
+        failures += completion()
+        if unsafe context.failedSubmissionCallbackCount() != 0 {
+            failures.append("\(unsafe context.failedSubmissionCallbackCount()) submissions failed")
+        }
+        failures += unsafe device.takeErrors().map { "Dawn: \(String($0))" }
+        return failures
+    }
+
+    /// A lost device fails later submissions, and makes no new context.
+    mutating func loss() -> [String] {
+        var failures: [String] = []
+        unsafe device.loseDevice()
+        if unsafe !device.isLost() { failures.append("the device is not lost after loseDevice") }
+        let surface = unsafe recorder.makeOffscreenSurface(16, 16, .standard)
+        unsafe surface.getCanvas().clear(color(1, 0, 0, 1))
+        let recording = unsafe recorder.snapRecording()
+        if unsafe context.submitAsync(recording, 1).isOk() {
+            failures.append("a submission on the lost device succeeded")
+        }
+        if unsafe nucleus.skia.makeGraphiteDawnContext(device).isValid() {
+            failures.append("the lost device made a context")
+        }
+        return failures
+    }
+
+    // MARK: - Checks
+
+    /// Draws a scene through Graphite and through the CPU rasterizer, and
+    /// returns where they differ by more than `tolerance` a channel.
+    /// `covering` is how many pixels the scene must change from white.
+    private mutating func compare(
+        _ name: String, _ draw: (nucleus.skia.Canvas) -> Void, tolerance: Int = 0,
+        covering: Int = 0
+    ) -> [String] {
+        let surface = unsafe recorder.makeOffscreenSurface(width, height, .standard)
+        guard unsafe surface.isValid() else { return ["\(name): no offscreen surface"] }
+        draw(unsafe surface.getCanvas())
+        guard submit() else { return ["\(name): the submission did not complete"] }
+        guard let drawn = unsafe read(surface) else { return ["\(name): readback failed"] }
+        guard let reference = rasterize(draw) else { return ["\(name): no CPU reference"] }
+        var failures = mismatches(drawn, reference, tolerance: tolerance).map { "\(name) \($0)" }
+        let covered = stride(from: 0, to: reference.count, by: 4).filter { reference[$0] < 255 }
+        if covered.count < covering {
+            failures.append("\(name): the reference covered \(covered.count) pixels")
+        }
+        return failures
+    }
+
+    /// An uploaded image draws its own pixels where it is placed.
+    private mutating func image() -> [String] {
+        // A 4 by 4 tile: red on its left half, blue on its right.
+        let red: [UInt8] = [255, 0, 0, 255]
+        let blue: [UInt8] = [0, 0, 255, 255]
+        let tile = (0..<4).flatMap { _ in red + red + blue + blue }
+        let image = unsafe recorder.makeTextureImage(
+            nucleus.skia.makeRasterImageRGBA(4, 4, tile.span))
+        guard unsafe image.isValid() else { return ["image: the upload failed"] }
+        let surface = unsafe recorder.makeOffscreenSurface(8, 8, .standard)
+        guard unsafe surface.isValid() else { return ["image: no offscreen surface"] }
+        let canvas = unsafe surface.getCanvas()
+        unsafe canvas.clear(color(0, 0, 0, 1))
+        unsafe canvas.drawImage(image, rect(2, 2, 4, 4), 1)
+        guard submit() else { return ["image: the submission did not complete"] }
+        guard let pixels = unsafe read(surface) else { return ["image: readback failed"] }
+        var failures: [String] = []
+        for y in 0..<8 {
+            for x in 0..<8 {
+                let inside = (2..<6).contains(x) && (2..<6).contains(y)
+                let expected = !inside ? [0, 0, 0, 255] : x < 4 ? red : blue
+                let offset = (y * 8 + x) * 4
+                let got = Array(pixels[offset..<offset + 4])
+                if got != expected { failures.append("image (\(x), \(y)): \(got) for \(expected)") }
+            }
+        }
+        return Array(failures.prefix(8))
+    }
+
+    /// Submissions complete in the order they were made.
+    private mutating func completion() -> [String] {
+        for step in 1...4 {
+            let surface = unsafe recorder.makeOffscreenSurface(16, 16, .standard)
+            unsafe surface.getCanvas().clear(color(Float(step) / 4, 0, 0, 1))
+            guard submit() else { return ["completion: submission \(serial) did not complete"] }
+        }
+        return []
+    }
+
+    // MARK: - Scenes
+
+    private let width: Int32 = 64
+    private let height: Int32 = 64
+
+    /// Shapes whose every pixel the CPU rasterizer and the GPU agree on:
+    /// edges on pixel boundaries, and a path drawn without antialiasing.
+    private func drawShapes(_ canvas: nucleus.skia.Canvas) {
+        unsafe canvas.clear(color(1, 1, 1, 1))
+        unsafe canvas.drawRect(rect(4, 4, 24, 16), color(1, 0, 0, 1))
+        unsafe canvas.drawRect(rect(32, 8, 20, 40), color(0, 0.5, 0, 1))
+        var paint = nucleus.skia.Paint()
+        paint.color = color(0, 0, 1, 1)
+        paint.antialias = false
+        let move = UInt8(nucleus.skia.PathVerb.move.rawValue)
+        let line = UInt8(nucleus.skia.PathVerb.line.rawValue)
+        let close = UInt8(nucleus.skia.PathVerb.close.rawValue)
+        let verbs: [UInt8] = [move, line, line, close]
+        let points: [Float] = [8, 56, 28, 28, 28, 56]
+        let path = nucleus.skia.makePath(verbs.span, points.span, false)
+        unsafe canvas.drawPath(path, paint)
+    }
+
+    private func drawText(_ canvas: nucleus.skia.Canvas) {
+        unsafe canvas.clear(color(1, 1, 1, 1))
+        unsafe canvas.drawTextSample(rect(4, 24, 56, 32), color(0, 0, 0, 1), 1)
+    }
+
+    // MARK: - Support
+
+    private func rasterize(_ draw: (nucleus.skia.Canvas) -> Void) -> [UInt8]? {
+        let surface = unsafe nucleus.skia.makeRasterSurface(width, height)
+        guard unsafe surface.isValid() else { return nil }
+        draw(unsafe surface.getCanvas())
+        var pixels = [UInt8](repeating: 0, count: Int(width * height) * 4)
+        var span = pixels.mutableSpan
+        return unsafe surface.readPixelsRGBA(&span, width * 4) ? pixels : nil
+    }
+
+    /// The first pixels where any channel differs by more than `tolerance`.
+    private func mismatches(
+        _ drawn: [UInt8], _ reference: [UInt8], tolerance: Int
+    ) -> [String] {
+        var found: [String] = []
+        for index in stride(from: 0, to: reference.count, by: 4) {
+            let differs = (0..<4).contains {
+                abs(Int(drawn[index + $0]) - Int(reference[index + $0])) > tolerance
+            }
+            if differs, found.count < 8 {
+                let x = index / 4 % Int(width)
+                let y = index / 4 / Int(width)
+                let got = Array(drawn[index..<index + 4])
+                let expected = Array(reference[index..<index + 4])
+                found.append("(\(x), \(y)): \(got) for \(expected)")
+            }
+        }
+        return found
+    }
+
+    /// Submits what the recorder holds and waits for it to complete.
+    private mutating func submit() -> Bool {
+        serial += 1
+        let recording = unsafe recorder.snapRecording()
+        guard unsafe recording.isValid(), unsafe context.submitAsync(recording, serial).isOk()
+        else { return false }
+        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+        while unsafe context.pollCompletedSubmissionSerial() < serial {
+            guard ContinuousClock.now < deadline else { return false }
+            Sleep(1)
+        }
+        return true
+    }
+
+    private func read(_ surface: nucleus.skia.Surface) -> [UInt8]? {
+        let width = Int(unsafe surface.width())
+        let height = Int(unsafe surface.height())
+        let readback = unsafe context.beginSurfaceReadbackRGBA(surface)
+        guard unsafe readback.isValid() else { return nil }
+        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+        while unsafe !readback.isComplete() {
+            guard ContinuousClock.now < deadline else { return nil }
+            _ = unsafe context.pollCompletedSubmissionSerial()
+            Sleep(1)
+        }
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let status = pixels.withUnsafeMutableBufferPointer {
+            unsafe readback.copyPixels(.init($0), Int32(width * 4))
+        }
+        return status == .ok ? pixels : nil
+    }
+
+    private func color(_ r: Float, _ g: Float, _ b: Float, _ a: Float) -> nucleus.skia.Color {
+        var value = nucleus.skia.Color()
+        value.r = r
+        value.g = g
+        value.b = b
+        value.a = a
+        return value
+    }
+
+    private func rect(
+        _ x: Float, _ y: Float, _ width: Float, _ height: Float
+    ) -> nucleus.skia.RectF {
+        var value = nucleus.skia.RectF()
+        value.x = x
+        value.y = y
+        value.width = width
+        value.height = height
+        return value
+    }
+}

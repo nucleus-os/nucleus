@@ -35,9 +35,10 @@ resource limits before pipeline creation. Preserve native capabilities
 without imposing them on portable scene preparation.
 
 Gate on known geometry, independent pixel comparison, and execution under
-Proton's VKD3D-Proton on the development GPU and on WARP on the hosted
-Windows runner. Test invalid shaders, failed initialization, device
-removal and cleanup under load. Keep queue work and referenced resources
+Proton's VKD3D-Proton on the development GPU. Nucleus never renders on a
+software rasterizer: no device opens WARP, and the hosted Windows runner,
+which has no GPU, runs only checks no GPU influences. Test invalid
+shaders, failed initialization, device removal and cleanup under load. Keep queue work and referenced resources
 alive through completion.
 
 ### Achieved
@@ -57,10 +58,8 @@ alive through completion.
 - `test.d3d12.proton.linux-x86_64` draws the triangle scene with
   `D3D12FixtureApp` on the RTX 4090 under VKD3D-Proton. Every pixel off
   the triangle's diagonal matches the coverage its corners imply, with its
-  front face in front and culled behind. `test.GPUD3D12Tests.windows-x86_64`
-  runs the same scene and every check below on WARP on the hosted runner,
-  one check at a time: every device a process opens on one adapter is the
-  same Direct3D 12 device, so a removal reaches them all.
+  front face in front and culled behind. The same lane runs every check
+  below but removal.
 - Invalid shaders fail pipeline creation: an absent entry point and a
   damaged container with `GPUError.pipeline`, bytes that are no DXIL
   container with `GPUError.shaderLibrary`. The device then draws correctly.
@@ -70,10 +69,12 @@ alive through completion.
   buffer, more targets than the device has render target descriptors, and
   a pipeline is replaced every hundred. Once idle, the device holds only
   the live pipeline and the next frame draws correctly.
-- A removed device reports `removal`, completes frames without blocking or
-  recording, refuses readback and releases what it held.
-  `ID3D12Device5::RemoveDevice` triggers it in the check; VKD3D-Proton
-  implements that call as a stub, so WARP alone checks removal.
+- A removed device reports `removal`, and frames on it complete without
+  blocking. Every device a process opens on one adapter is the same
+  Direct3D 12 device, so a removal reaches them all. No check exercises
+  removal: VKD3D-Proton implements `ID3D12Device5::RemoveDevice` as a
+  stub that leaves the device running. Reopen when a Proton release
+  implements it.
 - GPUCore's public `BitwiseCopyable` types are frozen: the hosted runner's
   Swift toolchain, built with assertions, rejected GPUD3D12's use of
   resilient ones, and the
@@ -88,7 +89,7 @@ Bind a swapchain to a host window generation. Track output format,
 color space, scale, occlusion and zero size. Reacquire the current buffer,
 transition to present and distinguish submission, presentation status
 and measured visibility. Retire all references before resize or replacement.
-Prove pacing, loss, resize and teardown on Windows with validation enabled.
+Prove pacing, loss, resize and teardown.
 Keep offscreen execution independent of Win32.
 
 ### Achieved
@@ -109,22 +110,14 @@ Keep offscreen execution independent of Win32.
   loss that stopped presentation.
 - A frame's fence signals after DXGI presents it: `Present` queues the
   presentation's own work on the frame's queue, so a wait that ends before
-  it would let resize and release drop buffers that work still reads. The
-  debug layer on WARP reported the earlier order as corruption, which
-  VKD3D-Proton does not check.
-- An opt-in debug layer validates every call and stores what it finds
-  rather than breaking, which would end a process no debugger watches; its
-  errors fail the checks, and each check names what it found.
+  it would let resize and release drop buffers that work still reads.
 - `test.d3d12.proton.linux-x86_64` presents the triangle scene to a popup
   window on the RTX 4090 under VKD3D-Proton: the image DXGI was given
   matches the geometry pixel for pixel; it follows three resizes; a window
   with no pixels takes no image and presentation resumes after
   minimizing; sixty frames each wait on the latency object and DXGI
   accepts every one; a replaced generation gets no image, and released
-  surfaces free the window and device. `test.GPUD3D12Tests.windows-x86_64`
-  passes the same checks on WARP on the hosted runner with the debug layer
-  reporting nothing, and device removal while presenting reports the loss
-  and tears down without blocking.
+  surfaces free the window and device.
 
 ## Phase 3 — Decide the UI drawing path
 
